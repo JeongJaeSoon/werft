@@ -115,6 +115,9 @@ function harness(
       }
       return repository.getRepository();
     },
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: unused,
     setPullRequestState: unused,
     mergePullRequest: unused,

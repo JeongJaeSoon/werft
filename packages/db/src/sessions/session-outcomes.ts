@@ -112,6 +112,53 @@ function publicOutcome(row: Row): SessionOutcome {
       };
 }
 
+// What the unit has left of this hour's budget, 0 while it is paused, under
+// the quota row's lock until the transaction ends: the row lock makes the
+// check and the spend one step for every replica, so two claims or spends of
+// one unit never pass the budget together.
+async function budgetLeft(tx: Database, quotaKey: string): Promise<number> {
+  await tx
+    .insert(outcomeRefreshQuotas)
+    .values({ quotaKey })
+    .onConflictDoNothing();
+  const [quota] = await tx
+    .select({
+      rateLimit: outcomeRefreshQuotas.rateLimit,
+      used: sql<number>`CASE WHEN ${outcomeRefreshQuotas.windowStart} < now() - interval '1 hour' THEN 0 ELSE ${outcomeRefreshQuotas.used} END`.mapWith(
+        Number,
+      ),
+      paused: sql<boolean>`coalesce(${outcomeRefreshQuotas.pausedUntil} > now(), false)`,
+      stale: sql<boolean>`${outcomeRefreshQuotas.windowStart} < now() - interval '1 hour'`,
+    })
+    .from(outcomeRefreshQuotas)
+    .where(eq(outcomeRefreshQuotas.quotaKey, quotaKey))
+    .for("update");
+  if (!quota) throw new Error("outcome quota row missing");
+  if (quota.stale) {
+    await tx
+      .update(outcomeRefreshQuotas)
+      .set({ windowStart: sql`now()`, used: 0 })
+      .where(eq(outcomeRefreshQuotas.quotaKey, quotaKey));
+  }
+  if (quota.paused) return 0;
+  const budget =
+    quota.rateLimit === null
+      ? BUDGET_UNKNOWN
+      : Math.floor(quota.rateLimit * BUDGET_SHARE);
+  return budget - quota.used;
+}
+
+async function spendQuota(
+  tx: Database,
+  quotaKey: string,
+  requests: number,
+): Promise<void> {
+  await tx
+    .update(outcomeRefreshQuotas)
+    .set({ used: sql`${outcomeRefreshQuotas.used} + ${requests}` })
+    .where(eq(outcomeRefreshQuotas.quotaKey, quotaKey));
+}
+
 export function createPostgresSessionOutcomes(
   db: Database,
 ): SessionOutcomeStore {
@@ -189,37 +236,7 @@ export function createPostgresSessionOutcomes(
         return Promise.resolve([]);
       }
       return db.transaction(async (tx) => {
-        await tx
-          .insert(outcomeRefreshQuotas)
-          .values({ quotaKey: input.quotaKey })
-          .onConflictDoNothing();
-        // The row lock makes the check and the spend one step for every
-        // replica: two claims of one unit never pass the budget together.
-        const [quota] = await tx
-          .select({
-            rateLimit: outcomeRefreshQuotas.rateLimit,
-            used: sql<number>`CASE WHEN ${outcomeRefreshQuotas.windowStart} < now() - interval '1 hour' THEN 0 ELSE ${outcomeRefreshQuotas.used} END`.mapWith(
-              Number,
-            ),
-            paused: sql<boolean>`coalesce(${outcomeRefreshQuotas.pausedUntil} > now(), false)`,
-            stale: sql<boolean>`${outcomeRefreshQuotas.windowStart} < now() - interval '1 hour'`,
-          })
-          .from(outcomeRefreshQuotas)
-          .where(eq(outcomeRefreshQuotas.quotaKey, input.quotaKey))
-          .for("update");
-        if (!quota) throw new Error("outcome quota row missing");
-        if (quota.stale) {
-          await tx
-            .update(outcomeRefreshQuotas)
-            .set({ windowStart: sql`now()`, used: 0 })
-            .where(eq(outcomeRefreshQuotas.quotaKey, input.quotaKey));
-        }
-        if (quota.paused) return [];
-        const budget =
-          quota.rateLimit === null
-            ? BUDGET_UNKNOWN
-            : Math.floor(quota.rateLimit * BUDGET_SHARE);
-        const take = Math.min(input.max, budget - quota.used);
+        const take = Math.min(input.max, await budgetLeft(tx, input.quotaKey));
         if (take <= 0) return [];
         const leaseToken = randomUUID();
         const repositories = sql.join(
@@ -237,12 +254,7 @@ export function createPostgresSessionOutcomes(
           )
           .returning();
         if (claimed.length > 0) {
-          await tx
-            .update(outcomeRefreshQuotas)
-            .set({
-              used: sql`${outcomeRefreshQuotas.used} + ${claimed.length}`,
-            })
-            .where(eq(outcomeRefreshQuotas.quotaKey, input.quotaKey));
+          await spendQuota(tx, input.quotaKey, claimed.length);
         }
         return claimed.flatMap((row): ClaimedOutcome[] => {
           const number = Number(row.externalId);
@@ -266,6 +278,14 @@ export function createPostgresSessionOutcomes(
             },
           ];
         });
+      });
+    },
+
+    spend(quotaKey, requests) {
+      return db.transaction(async (tx) => {
+        if ((await budgetLeft(tx, quotaKey)) < requests) return false;
+        await spendQuota(tx, quotaKey, requests);
+        return true;
       });
     },
 
@@ -314,6 +334,13 @@ export function createPostgresSessionOutcomes(
             checkError: null,
             stateCheckedAt: sql`now()`,
             metadata: sql`${sessionOutcomes.metadata} || ${JSON.stringify(check.metadata)}::jsonb`,
+            ...(check.fileChanges === null
+              ? {}
+              : {
+                  filesAdded: check.fileChanges.added,
+                  filesModified: check.fileChanges.modified,
+                  filesRemoved: check.fileChanges.removed,
+                }),
           })
           .where(held);
         // A pull request merged or closed is changed evidence.

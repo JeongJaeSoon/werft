@@ -741,6 +741,7 @@ integration("achievement judgments on PostgreSQL", () => {
         mergedAt: null,
         closedAt: null,
         metadata,
+        fileChanges: null,
       }),
     ).toBe(true);
     expect(await judgmentsOf(sessionId)).toEqual([]);
@@ -753,6 +754,7 @@ integration("achievement judgments on PostgreSQL", () => {
         mergedAt: at,
         closedAt: at,
         metadata: { ...metadata, merge_commit_sha: "d".repeat(40) },
+        fileChanges: null,
       }),
     ).toBe(true);
     expect(await judgmentsOf(sessionId)).toMatchObject([
