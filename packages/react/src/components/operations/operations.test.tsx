@@ -1535,6 +1535,12 @@ describe("UsageCostTable", () => {
       cost_per_merged_pr_usd: "2.500000",
       conversation_cost_usd: "0.500000",
       conversation_cost_complete: true,
+      merged_pr_file_changes: {
+        added: 2,
+        modified: 5,
+        removed: 1,
+        recorded_pr_count: 3,
+      },
     };
     const rows = (view: ReturnType<typeof withPlatform>) =>
       view
@@ -1548,7 +1554,7 @@ describe("UsageCostTable", () => {
     expect(view.getByRole("table", { name: "성과당 비용" })).toBeTruthy();
     expect(rows(view)).toEqual([
       ["성과", "수", "하나당 비용"],
-      ["병합된 PR", "3", "$2.50"],
+      ["병합된 PR파일 추가 2 · 수정 5 · 삭제 1", "3", "$2.50"],
     ]);
     expect(
       view.getByText(
@@ -1618,10 +1624,93 @@ describe("UsageCostTable", () => {
     ).toBeNull();
     loading.unmount();
     const en = withPlatform(<UsageOutcomes data={outcomes} />, "en");
-    expect(rows(en)[1]).toEqual(["Merged PRs", "3", "$2.50"]);
+    expect(rows(en)[1]).toEqual([
+      "Merged PRsFiles added 2 · modified 5 · removed 1",
+      "3",
+      "$2.50",
+    ]);
     en.unmount();
   });
 
+  test("성과당 비용: 병합된 PR 줄 아래 변경 종류, 기록 없는 PR 수, 전부 기록 없음, 그 필드가 없는 옛 api", () => {
+    const outcomes = {
+      scope: "installation" as const,
+      period: {
+        since: "2026-09-25T00:00:00.000Z",
+        until: "2026-10-25T00:00:00.000Z",
+      },
+      refreshed_at: "2026-10-24T12:40:00.000Z",
+      session_count: 12,
+      cost_usd: "10.000000",
+      cost_complete: true,
+      token_count: 1000,
+      sessions_with_pr: 4,
+      sessions_with_merged_pr: 3,
+      pr_count: 5,
+      merged_pr_count: 3,
+      closed_pr_count: 1,
+      cost_of_merged_sessions_usd: "6.000000",
+      cost_per_merged_pr_usd: "2.500000",
+      conversation_cost_usd: "0.500000",
+      conversation_cost_complete: true,
+      merged_pr_file_changes: {
+        added: 1200,
+        modified: 4,
+        removed: 0,
+        recorded_pr_count: 2,
+      },
+    };
+    const line = (
+      data: typeof outcomes,
+      locale?: "en" | "ja",
+    ): string | null => {
+      const view = withPlatform(<UsageOutcomes data={data} />, locale);
+      const cell = view
+        .getAllByRole("row")[1]
+        ?.querySelector("[role=cell] span span");
+      const text = cell?.textContent ?? null;
+      view.unmount();
+      return text;
+    };
+    // One merged before file changes were recorded.
+    expect(line(outcomes)).toBe(
+      "파일 추가 1,200 · 수정 4 · 삭제 0 · 기록 없음 1건",
+    );
+    expect(line(outcomes, "en")).toBe(
+      "Files added 1,200 · modified 4 · removed 0 · 1 not recorded",
+    );
+    expect(line(outcomes, "ja")).toBe(
+      "ファイル 追加 1,200・変更 4・削除 0・記録なし 1 件",
+    );
+    const none = {
+      ...outcomes,
+      merged_pr_file_changes: {
+        added: 0,
+        modified: 0,
+        removed: 0,
+        recorded_pr_count: 0,
+      },
+    };
+    expect(line(none)).toBe("변경 종류 기록 없음");
+    expect(line(none, "en")).toBe("Change kinds not recorded");
+    expect(line(none, "ja")).toBe("変更の種類は記録なし");
+    // An api from before file changes: the row stands without the line.
+    const older = withPlatform(
+      <UsageOutcomes
+        data={
+          {
+            ...outcomes,
+            merged_pr_file_changes: undefined,
+          } as unknown as typeof outcomes
+        }
+      />,
+    );
+    const cells = [
+      ...(older.getAllByRole("row")[1]?.querySelectorAll("[role=cell]") ?? []),
+    ].map((cell) => cell.textContent);
+    expect(cells).toEqual(["병합된 PR", "3", "$2.50"]);
+    older.unmount();
+  });
   test("성과당 비용: 세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
     const previewOnly = {
       scope: "installation" as const,
@@ -1688,7 +1777,6 @@ describe("UsageCostTable", () => {
     expect(cells(counted)).toEqual(["병합된 PR", "1", "$12.00"]);
     counted.unmount();
   });
-
   test("빈 rows는 빈 상태, undefined는 자리 행을 placeholderRows만큼 둔다", () => {
     const empty = withPlatform(
       <UsageCostTable

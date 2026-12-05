@@ -20,12 +20,16 @@ import { useOperationsMessages } from "./use-messages.ts";
 export const USAGE_OUTCOME_KINDS = ["merged_pr"] as const;
 export type UsageOutcomeKind = (typeof USAGE_OUTCOME_KINDS)[number];
 
+type FileChanges = NonNullable<UsageOutcomesResponse["merged_pr_file_changes"]>;
+
 const FIGURES: Readonly<
   Record<
     UsageOutcomeKind,
     (data: UsageOutcomesResponse) => {
       readonly count: number;
       readonly costEachUsd: string | null;
+      /** Null for a kind without files, or from an api that sends none. */
+      readonly fileChanges: FileChanges | null;
     }
   >
 > = {
@@ -35,8 +39,25 @@ const FIGURES: Readonly<
     // pull requests: there is nothing the session count it is shown beside
     // could stand for.
     costEachUsd: data.session_count === 0 ? null : data.cost_per_merged_pr_usd,
+    fileChanges: data.merged_pr_file_changes ?? null,
   }),
 };
+
+function fileChangesText(
+  messages: UsageOutcomesMessages,
+  format: (n: number) => string,
+  count: number,
+  changes: FileChanges,
+): string {
+  if (changes.recorded_pr_count === 0) return messages.fileChangesNone;
+  const unrecorded = count - changes.recorded_pr_count;
+  return messages.fileChanges(
+    format(changes.added),
+    format(changes.modified),
+    format(changes.removed),
+    unrecorded > 0 ? format(unrecorded) : null,
+  );
+}
 
 export interface UsageOutcomesProps {
   /** GET /v1/usage/outcomes; undefined while read. */
@@ -60,7 +81,9 @@ export function UsageOutcomes({
   const loading = data === undefined;
   const rows = USAGE_OUTCOME_KINDS.map((kind) => ({
     kind,
-    ...(data ? FIGURES[kind](data) : { count: 0, costEachUsd: null }),
+    ...(data
+      ? FIGURES[kind](data)
+      : { count: 0, costEachUsd: null, fileChanges: null }),
   }));
   const none = !loading && rows.every((row) => row.count === 0);
   return (
@@ -89,7 +112,24 @@ export function UsageOutcomes({
               </GridTableHeader>
               {rows.map((row) => (
                 <GridTableRow key={row.kind}>
-                  <GridTableCell>{messages.kind[row.kind]}</GridTableCell>
+                  <GridTableCell>
+                    <span className="flex min-w-0 flex-col">
+                      {messages.kind[row.kind]}
+                      {row.fileChanges === null || row.count === 0 ? null : (
+                        <Text
+                          as="span"
+                          className="text-caption text-subtle-foreground"
+                        >
+                          {fileChangesText(
+                            messages,
+                            format.count,
+                            row.count,
+                            row.fileChanges,
+                          )}
+                        </Text>
+                      )}
+                    </span>
+                  </GridTableCell>
                   <GridTableCell className="tabular-nums">
                     <Value loading={loading} width="2rem">
                       {format.count(row.count)}
