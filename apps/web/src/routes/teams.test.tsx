@@ -182,6 +182,7 @@ function teamServer({
         json(200, {
           team_id: TEAM_ID,
           limit: { cost_usd: null, tokens: null },
+          revision: null,
         }),
       [`PATCH ${path}`]: async (request: Request) => {
         const { name } = (await request.json()) as { name: string };
