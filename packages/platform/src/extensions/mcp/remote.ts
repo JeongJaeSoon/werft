@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   isMcpToolName,
+  isStorableIdentifier,
   unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
   WORKSPACE_MCP_TOOLS_MAX,
@@ -183,6 +184,24 @@ const stringsOf = (value: unknown): string[] =>
     ? value.filter((item): item is string => typeof item === "string")
     : [];
 
+/**
+ * What the remote server sends that is stored as an identifier: an endpoint,
+ * a scope, an auth method, a client id, a token. One PostgreSQL cannot store
+ * whole fails the whole answer, as the server's fault; it is not cut or
+ * changed. A tool's description and notes are display text, cut by `cutText`.
+ */
+function refuseUnstorable(
+  what: string,
+  texts: readonly (string | null)[],
+): void {
+  if (texts.some((text) => text !== null && !isStorableIdentifier(text))) {
+    throw fail(
+      "mcp_failed",
+      `The ${what} holds a control character or a lone surrogate`,
+    );
+  }
+}
+
 /** The URL without one trailing `/`, as resource identifiers compare. */
 const withoutSlash = (url: string) => url.replace(/\/$/, "");
 
@@ -359,6 +378,19 @@ export async function discover(
   const defaultScope =
     challenge.scope ??
     (scopesSupported.length > 0 ? scopesSupported.join(" ") : null);
+  const tokenEndpointAuthMethods = stringsOf(
+    metadata.token_endpoint_auth_methods_supported,
+  );
+  refuseUnstorable("authorization server's metadata", [
+    issuer,
+    authorizationEndpoint,
+    tokenEndpoint,
+    revocationEndpoint,
+    registrationEndpoint,
+    defaultScope,
+    ...scopesSupported,
+    ...tokenEndpointAuthMethods,
+  ]);
   return {
     url,
     oauth: {
@@ -372,9 +404,7 @@ export async function discover(
         scope: defaultScope,
         issParameterSupported:
           metadata.authorization_response_iss_parameter_supported === true,
-        tokenEndpointAuthMethods: stringsOf(
-          metadata.token_endpoint_auth_methods_supported,
-        ),
+        tokenEndpointAuthMethods,
         client: null,
       },
       scopesSupported,
@@ -423,6 +453,7 @@ export async function registerClient(
     );
   }
   const clientSecret = stringOf(body.client_secret);
+  refuseUnstorable("client registration answer", [clientId, clientSecret]);
   const method = stringOf(body.token_endpoint_auth_method);
   const authMethod: ClientAuthMethod =
     clientSecret === null
@@ -559,9 +590,15 @@ async function tokenRequest(
   );
   const expiresIn = body.expires_in;
   const scope = stringOf(body.scope);
+  const refreshToken = stringOf(body.refresh_token);
+  refuseUnstorable("token endpoint's answer", [
+    accessToken,
+    refreshToken,
+    scope,
+  ]);
   return {
     accessToken,
-    refreshToken: stringOf(body.refresh_token),
+    refreshToken,
     expiresAt:
       typeof expiresIn === "number" &&
       Number.isFinite(expiresIn) &&

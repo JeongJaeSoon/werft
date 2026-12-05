@@ -113,7 +113,22 @@ const workspaceMcpSecretSchema = z
   .max(WORKSPACE_MCP_SECRET_MAX_LENGTH)
   .regex(/^[\x21-\x7e]+$/, "must be printable ASCII without spaces");
 
-const workspaceMcpUrlSchema = z.string().min(1).max(WORKSPACE_MCP_URL_MAX);
+/**
+ * Whether PostgreSQL can keep `text` whole, in a text column or a JSON
+ * string: it refuses NUL (a control character) and a surrogate that stands
+ * alone. Names, URLs, scopes and the like are refused, never rewritten.
+ */
+export function isStorableIdentifier(text: string): boolean {
+  return !/[\p{Cc}\p{Cs}]/u.test(text);
+}
+
+const workspaceMcpUrlSchema = z
+  .string()
+  .min(1)
+  .max(WORKSPACE_MCP_URL_MAX)
+  .refine(isStorableIdentifier, {
+    message: "must hold no control character or lone surrogate",
+  });
 
 const scopeSchema = z
   .string()
