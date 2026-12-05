@@ -53,13 +53,17 @@ import {
   loginSettings,
   memberships,
   passwordResets,
-  receipts,
   setupLinks,
   users,
   webSessions,
   workspaces,
 } from "../schema.ts";
-import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
+import {
+  insertBuiltinAchievementTypes,
+  insertReceipt,
+  systemReceipt,
+  unlinkedReceipt,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -226,23 +230,26 @@ export async function bootstrapAdmin(
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
       // Recovery writes recover_admin under the same id below instead.
       if (!recovered) {
-        await tx.insert(receipts).values({
-          id: input.receiptId,
-          ownerId: workspace.id,
-          operation: "bootstrap_admin",
-          targetRef: {
-            resource: { kind: "workspace", id: workspace.id },
-            workspace_id: workspace.id,
-          },
-          status: "succeeded",
-          result: {
-            user_id: user.id,
-            setup_link: {
-              id: spent.id,
-              created_at: spent.createdAt.toISOString(),
+        await insertReceipt(
+          tx,
+          systemReceipt({
+            id: input.receiptId,
+            ownerId: workspace.id,
+            operation: "bootstrap_admin",
+            targetRef: {
+              resource: { kind: "workspace", id: workspace.id },
+              workspace_id: workspace.id,
             },
-          },
-        });
+            status: "succeeded",
+            result: {
+              user_id: user.id,
+              setup_link: {
+                id: spent.id,
+                created_at: spent.createdAt.toISOString(),
+              },
+            },
+          }),
+        );
       }
     }
     await tx
@@ -300,21 +307,24 @@ export async function bootstrapAdmin(
           ),
         )
         .returning({ id: webSessions.id });
-      await tx.insert(receipts).values({
-        id: input.receiptId,
-        ownerId: workspace.id,
-        operation: "recover_admin",
-        targetRef: {
-          resource: { kind: "workspace", id: workspace.id },
-          workspace_id: workspace.id,
-        },
-        status: "succeeded",
-        result: {
-          user_id: user.id,
-          existing_user: restored !== undefined,
-          sessions_revoked: revoked.length,
-        },
-      });
+      await insertReceipt(
+        tx,
+        systemReceipt({
+          id: input.receiptId,
+          ownerId: workspace.id,
+          operation: "recover_admin",
+          targetRef: {
+            resource: { kind: "workspace", id: workspace.id },
+            workspace_id: workspace.id,
+          },
+          status: "succeeded",
+          result: {
+            user_id: user.id,
+            existing_user: restored !== undefined,
+            sessions_revoked: revoked.length,
+          },
+        }),
+      );
     }
     return { user, workspace, recovered };
   });
@@ -462,24 +472,27 @@ export async function issuePasswordReset(
     if (!row) {
       throw new Error("password reset insert returned no row");
     }
-    await tx.insert(receipts).values({
-      id: input.receiptId,
-      ownerId: input.workspaceId,
-      operation: "issue_password_reset",
-      targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
-      status: "succeeded",
-      // A link for another admin is the one that can take over the
-      // workspace, so it is told apart from a member's.
-      result: {
-        target_role: target.role,
-        expires_at: row.expiresAt.toISOString(),
-      },
-      actor: {
-        principal: { kind: "user", id: input.issuedBy },
-        actor_user_id: input.issuedBy,
-        agent_id: null,
-      },
-    });
+    await insertReceipt(
+      tx,
+      unlinkedReceipt({
+        id: input.receiptId,
+        ownerId: input.workspaceId,
+        operation: "issue_password_reset",
+        targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
+        status: "succeeded",
+        // A link for another admin is the one that can take over the
+        // workspace, so it is told apart from a member's.
+        result: {
+          target_role: target.role,
+          expires_at: row.expiresAt.toISOString(),
+        },
+        actor: {
+          principal: { kind: "user", id: input.issuedBy },
+          actor_user_id: input.issuedBy,
+          agent_id: null,
+        },
+      }),
+    );
     return { outcome: "issued", expiresAt: row.expiresAt };
   });
 }
@@ -539,19 +552,22 @@ export async function issueOperatorPasswordReset(
     if (!row) {
       throw new Error("password reset insert returned no row");
     }
-    await tx.insert(receipts).values({
-      id: input.receiptId,
-      ownerId: owned.workspaceId,
-      operation: "issue_password_reset",
-      targetRef: { user_id: user.id, workspace_id: owned.workspaceId },
-      status: "succeeded",
-      // No actor: a receipt's actor is a principal, and the CLI is none.
-      result: {
-        issued_by: "operator_cli",
-        target_role: "admin",
-        expires_at: row.expiresAt.toISOString(),
-      },
-    });
+    await insertReceipt(
+      tx,
+      systemReceipt({
+        id: input.receiptId,
+        ownerId: owned.workspaceId,
+        operation: "issue_password_reset",
+        targetRef: { user_id: user.id, workspace_id: owned.workspaceId },
+        status: "succeeded",
+        // No actor: a receipt's actor is a principal, and the CLI is none.
+        result: {
+          issued_by: "operator_cli",
+          target_role: "admin",
+          expires_at: row.expiresAt.toISOString(),
+        },
+      }),
+    );
     return {
       outcome: "issued",
       userId: user.id,
@@ -722,20 +738,23 @@ export async function consumePasswordReset(
         });
       }
     }
-    await tx.insert(receipts).values({
-      id: input.receiptId,
-      ownerId: reset.workspaceId,
-      operation: "reset_password",
-      targetRef: { user_id: reset.userId, workspace_id: reset.workspaceId },
-      status: "succeeded",
-      result: {
-        issued_by: reset.issuedBy ?? "operator_cli",
-        sessions_revoked: revoked,
-        ...(named
-          ? { emergency_admin_before: settings.emergencyAdminUserId }
-          : {}),
-      },
-    });
+    await insertReceipt(
+      tx,
+      systemReceipt({
+        id: input.receiptId,
+        ownerId: reset.workspaceId,
+        operation: "reset_password",
+        targetRef: { user_id: reset.userId, workspace_id: reset.workspaceId },
+        status: "succeeded",
+        result: {
+          issued_by: reset.issuedBy ?? "operator_cli",
+          sessions_revoked: revoked,
+          ...(named
+            ? { emergency_admin_before: settings.emergencyAdminUserId }
+            : {}),
+        },
+      }),
+    );
     return {
       outcome: "reset",
       userId: reset.userId,
@@ -1037,27 +1056,30 @@ async function linkByVerifiedEmail(
     lastLoginAt: DB_NOW,
   });
   // The receipt a link from a session writes, marked as made by address.
-  await tx.insert(receipts).values({
-    id: input.receiptId,
-    ownerId: membership.workspaceId,
-    operation: "link_login_method",
-    targetRef: {
-      resource: { kind: "workspace", id: membership.workspaceId },
-      workspace_id: membership.workspaceId,
-    },
-    status: "succeeded",
-    result: {
-      login_method_id: input.newLoginMethodId,
-      provider_id: input.providerId,
-      issuer: input.issuer,
-      via: "verified_email",
-    },
-    actor: {
-      principal: { kind: "user", id: user.id },
-      actor_user_id: user.id,
-      agent_id: null,
-    },
-  });
+  await insertReceipt(
+    tx,
+    unlinkedReceipt({
+      id: input.receiptId,
+      ownerId: membership.workspaceId,
+      operation: "link_login_method",
+      targetRef: {
+        resource: { kind: "workspace", id: membership.workspaceId },
+        workspace_id: membership.workspaceId,
+      },
+      status: "succeeded",
+      result: {
+        login_method_id: input.newLoginMethodId,
+        provider_id: input.providerId,
+        issuer: input.issuer,
+        via: "verified_email",
+      },
+      actor: {
+        principal: { kind: "user", id: user.id },
+        actor_user_id: user.id,
+        agent_id: null,
+      },
+    }),
+  );
   const { expiresAt } = await insertWebSession(tx, {
     ...input.session,
     userId: user.id,
@@ -1293,28 +1315,31 @@ export async function signInWithExternalIdentity(
         .set({ acceptedAt: DB_NOW })
         .where(eq(invites.id, invite.id));
       // The same receipt a password accept writes.
-      await tx.insert(receipts).values({
-        id: input.receiptId,
-        ownerId: invite.workspaceId,
-        actor: {
-          principal: { kind: "user", id: input.newUserId },
-          actor_user_id: input.newUserId,
-          agent_id: null,
-        },
-        operation: "accept_invite",
-        targetRef: {
-          resource: { kind: "invite", id: invite.id },
-          workspace_id: invite.workspaceId,
-        },
-        status: "succeeded",
-        result: {
-          user_id: input.newUserId,
-          role: admission.role,
-          new_account: true,
-          login_method: input.kind,
-          issuer: input.issuer,
-        },
-      });
+      await insertReceipt(
+        tx,
+        unlinkedReceipt({
+          id: input.receiptId,
+          ownerId: invite.workspaceId,
+          actor: {
+            principal: { kind: "user", id: input.newUserId },
+            actor_user_id: input.newUserId,
+            agent_id: null,
+          },
+          operation: "accept_invite",
+          targetRef: {
+            resource: { kind: "invite", id: invite.id },
+            workspace_id: invite.workspaceId,
+          },
+          status: "succeeded",
+          result: {
+            user_id: input.newUserId,
+            role: admission.role,
+            new_account: true,
+            login_method: input.kind,
+            issuer: input.issuer,
+          },
+        }),
+      );
     }
     const { expiresAt } = await insertWebSession(tx, {
       ...input.session,
@@ -1471,28 +1496,31 @@ export async function signUpWithInvite(
         .returning({ id: invites.id });
       if (spent.length === 0) throw new InviteExpiredWhileWaiting();
       // The same receipt a password accept writes.
-      await tx.insert(receipts).values({
-        id: input.receiptId,
-        ownerId: invite.workspaceId,
-        actor: {
-          principal: { kind: "user", id: input.newUserId },
-          actor_user_id: input.newUserId,
-          agent_id: null,
-        },
-        operation: "accept_invite",
-        targetRef: {
-          resource: { kind: "invite", id: invite.id },
-          workspace_id: invite.workspaceId,
-        },
-        status: "succeeded",
-        result: {
-          user_id: input.newUserId,
-          role,
-          new_account: true,
-          login_method: "oidc",
-          issuer: input.issuer,
-        },
-      });
+      await insertReceipt(
+        tx,
+        unlinkedReceipt({
+          id: input.receiptId,
+          ownerId: invite.workspaceId,
+          actor: {
+            principal: { kind: "user", id: input.newUserId },
+            actor_user_id: input.newUserId,
+            agent_id: null,
+          },
+          operation: "accept_invite",
+          targetRef: {
+            resource: { kind: "invite", id: invite.id },
+            workspace_id: invite.workspaceId,
+          },
+          status: "succeeded",
+          result: {
+            user_id: input.newUserId,
+            role,
+            new_account: true,
+            login_method: "oidc",
+            issuer: input.issuer,
+          },
+        }),
+      );
       const { expiresAt } = await insertWebSession(tx, {
         ...input.session,
         userId: input.newUserId,

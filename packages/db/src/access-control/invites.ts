@@ -52,10 +52,10 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
-  receipts,
   users,
   webSessions,
 } from "../schema.ts";
+import { insertReceipt, unlinkedReceipt } from "../sessions/index.ts";
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
@@ -158,7 +158,7 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await tx.insert(receipts).values({ ...input, status: "succeeded" });
+  await insertReceipt(tx, unlinkedReceipt({ ...input, status: "succeeded" }));
 }
 
 function inviteTarget(id: string, workspaceId: string) {

@@ -20,7 +20,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts, secretValues, users, workspaces } from "../schema.ts";
+import { secretValues, users, workspaces } from "../schema.ts";
+import { insertReceipt, unlinkedReceipt } from "../sessions/index.ts";
 
 type Row = typeof secretValues.$inferSelect;
 
@@ -401,16 +402,17 @@ export function createPostgresSecretStore(
           audit?.principal.actor?.userId ?? null,
         );
         if (audit) {
-          await tx
-            .insert(receipts)
-            .values(
+          await insertReceipt(
+            tx,
+            unlinkedReceipt(
               secretReceiptRow(
                 audit,
                 slot,
                 "set_slack_secret",
                 lastFour(value),
               ),
-            );
+            ),
+          );
         }
         const summary = await summaryOf(tx, bySlot(slot));
         if (!summary) throw new Error("secret write returned no row");
@@ -433,16 +435,17 @@ export function createPostgresSecretStore(
           .returning({ last4: secretValues.last4 });
         if (!deleted) return { outcome: "not_found" };
         if (audit) {
-          await tx
-            .insert(receipts)
-            .values(
+          await insertReceipt(
+            tx,
+            unlinkedReceipt(
               secretReceiptRow(
                 audit,
                 slot,
                 "delete_slack_secret",
                 deleted.last4,
               ),
-            );
+            ),
+          );
         }
         return { outcome: "deleted", last4: deleted.last4 };
       });

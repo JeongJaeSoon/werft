@@ -32,11 +32,11 @@ import {
   agentReleases,
   apiKeys,
   memberships,
-  receipts,
   sessions,
   users,
   webSessions,
 } from "../schema.ts";
+import { insertReceipt, requestReceipt } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
@@ -330,27 +330,33 @@ async function setAccess(
         ),
       );
     if (!member) throw new Error("membership vanished under its lock");
-    await tx.insert(receipts).values({
-      id: input.receiptId,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
-      requestId: actor.principal.requestId ?? null,
-      operation: OPERATIONS[scope][`${disabled}`],
-      targetRef: { user_id: userId, workspace_id: workspaceId },
-      status: "succeeded",
-      result: effects.disabled
-        ? {
-            reason: input.reason,
-            revoked_web_sessions: effects.revokedWebSessions,
-            revoked_personal_keys: effects.revokedPersonalKeys,
-            revoked_linked_accounts: effects.revokedLinkedAccounts,
-            sessions_awaiting_takeover: effects.sessionsAwaitingTakeover,
-            agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
-              (agent) => agent.id,
-            ),
-          }
-        : { reason: input.reason, sessions_released: effects.sessionsReleased },
-    });
+    await insertReceipt(
+      tx,
+      requestReceipt({
+        id: input.receiptId,
+        ownerId: actor.principal.ownerId,
+        actor: receiptActorOf(actor.principal),
+        requestId: actor.principal.requestId ?? null,
+        operation: OPERATIONS[scope][`${disabled}`],
+        targetRef: { user_id: userId, workspace_id: workspaceId },
+        status: "succeeded",
+        result: effects.disabled
+          ? {
+              reason: input.reason,
+              revoked_web_sessions: effects.revokedWebSessions,
+              revoked_personal_keys: effects.revokedPersonalKeys,
+              revoked_linked_accounts: effects.revokedLinkedAccounts,
+              sessions_awaiting_takeover: effects.sessionsAwaitingTakeover,
+              agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
+                (agent) => agent.id,
+              ),
+            }
+          : {
+              reason: input.reason,
+              sessions_released: effects.sessionsReleased,
+            },
+      }),
+    );
     return {
       outcome: "changed",
       member: memberRecord(member),
@@ -452,18 +458,25 @@ export function createPostgresMemberStore(db: Database): MemberStore {
           })
           .where(eq(sessions.id, sessionId));
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: input.principal.ownerId,
-          actor: receiptActorOf(input.principal),
-          requestId: input.principal.requestId ?? null,
-          operation: TAKEOVER,
-          targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-          status: "succeeded",
-          result: input.justification
-            ? { justification: input.justification }
-            : null,
-        });
+        await insertReceipt(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: input.principal.ownerId,
+            actor: receiptActorOf(input.principal),
+            requestId: input.principal.requestId ?? null,
+            operation: TAKEOVER,
+            targetRef: {
+              session_id: sessionId,
+              turn_id: null,
+              request_id: null,
+            },
+            status: "succeeded",
+            result: input.justification
+              ? { justification: input.justification }
+              : null,
+          }),
+        );
         return { outcome: "taken_over", receiptId };
       });
     },

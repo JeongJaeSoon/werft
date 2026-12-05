@@ -17,9 +17,9 @@ import {
   conversationCalls,
   conversationTurns,
   providerExchanges,
-  receipts,
   turns,
 } from "../schema.ts";
+import { insertReceipt, unlinkedReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockBudgetCall } from "./budget-accounts.ts";
 import {
@@ -443,34 +443,37 @@ async function closeUnknownIn(
       ? "session"
       : "unlinked";
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: row.workspaceId,
-    operation: "resolve_unknown_budget",
-    targetRef: targetOf(row.workspaceId, account),
-    status: "succeeded",
-    result: {
-      call_id: callId,
-      call_kind: callKind,
-      session_id: exchange?.sessionId ?? null,
-      agent_id: call?.agentId ?? null,
-      conversation_turn_id: call?.conversationTurnId ?? null,
-      account_id: row.accountId,
-      owner_kind: account?.ownerKind ?? null,
-      owner_id: account?.ownerId ?? null,
-      period_start: account?.periodStart ?? null,
-      resolution: input.resolution,
-      reason: input.receipt.reason,
-      held_cost_usd: held.costUsd,
-      held_tokens: held.tokens,
-      charged_cost_usd: charged.costUsd,
-      charged_tokens: charged.tokens,
-      unknown_at: input.unknownAt.toISOString(),
-      run_id: input.receipt.run_id,
-      by: input.receipt.by,
-    },
-    actor: input.actor,
-  });
+  await insertReceipt(
+    tx,
+    unlinkedReceipt({
+      id: receiptId,
+      ownerId: row.workspaceId,
+      operation: "resolve_unknown_budget",
+      targetRef: targetOf(row.workspaceId, account),
+      status: "succeeded",
+      result: {
+        call_id: callId,
+        call_kind: callKind,
+        session_id: exchange?.sessionId ?? null,
+        agent_id: call?.agentId ?? null,
+        conversation_turn_id: call?.conversationTurnId ?? null,
+        account_id: row.accountId,
+        owner_kind: account?.ownerKind ?? null,
+        owner_id: account?.ownerId ?? null,
+        period_start: account?.periodStart ?? null,
+        resolution: input.resolution,
+        reason: input.receipt.reason,
+        held_cost_usd: held.costUsd,
+        held_tokens: held.tokens,
+        charged_cost_usd: charged.costUsd,
+        charged_tokens: charged.tokens,
+        unknown_at: input.unknownAt.toISOString(),
+        run_id: input.receipt.run_id,
+        by: input.receipt.by,
+      },
+      actor: input.actor,
+    }),
+  );
   return { callKind, receiptId };
 }
 

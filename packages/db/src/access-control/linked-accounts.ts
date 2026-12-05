@@ -14,12 +14,8 @@ import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { actorStillMember } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  linkedAccounts,
-  receipts,
-  slackInstallations,
-  workspaces,
-} from "../schema.ts";
+import { linkedAccounts, slackInstallations, workspaces } from "../schema.ts";
+import { insertReceipt, unlinkedReceipt } from "../sessions/index.ts";
 import { findLiveRole } from "./identity-reader.ts";
 
 const columns = {
@@ -201,7 +197,7 @@ async function link(
       "link_account",
       record,
     );
-    await tx.insert(receipts).values(audit.values);
+    await insertReceipt(tx, unlinkedReceipt(audit.values));
     return { outcome: "linked", account: record, receiptId: audit.receiptId };
   });
 }
@@ -236,7 +232,7 @@ async function unlink(
       "unlink_account",
       recordOf(revoked),
     );
-    await tx.insert(receipts).values(audit.values);
+    await insertReceipt(tx, unlinkedReceipt(audit.values));
     return { outcome: "unlinked", receiptId: audit.receiptId };
   });
 }

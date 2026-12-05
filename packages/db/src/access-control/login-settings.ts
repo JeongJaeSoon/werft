@@ -25,10 +25,14 @@ import {
   loginProviders,
   loginSettings,
   memberships,
-  receipts,
   users,
   webSessions,
 } from "../schema.ts";
+import {
+  insertReceipt,
+  systemReceipt,
+  unlinkedReceipt,
+} from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 
@@ -233,22 +237,25 @@ export async function writeUserWorkspaceReceipt(
   operation: ReceiptOperation,
   result: Record<string, unknown>,
 ): Promise<void> {
-  await tx.insert(receipts).values({
-    id: audit.receiptId,
-    ownerId: audit.workspaceId,
-    operation,
-    targetRef: {
-      resource: { kind: "workspace", id: audit.workspaceId },
-      workspace_id: audit.workspaceId,
-    },
-    status: "succeeded",
-    result,
-    actor: {
-      principal: { kind: "user", id: audit.userId },
-      actor_user_id: audit.userId,
-      agent_id: null,
-    },
-  });
+  await insertReceipt(
+    tx,
+    unlinkedReceipt({
+      id: audit.receiptId,
+      ownerId: audit.workspaceId,
+      operation,
+      targetRef: {
+        resource: { kind: "workspace", id: audit.workspaceId },
+        workspace_id: audit.workspaceId,
+      },
+      status: "succeeded",
+      result,
+      actor: {
+        principal: { kind: "user", id: audit.userId },
+        actor_user_id: audit.userId,
+        agent_id: null,
+      },
+    }),
+  );
 }
 
 async function recordOf(
@@ -293,17 +300,20 @@ export async function writeOperatorReceipt(
   if (workspaceId === null) {
     throw new Error("no workspace to keep the receipt under");
   }
-  await tx.insert(receipts).values({
-    id: randomUUID(),
-    ownerId: workspaceId,
-    operation,
-    targetRef: {
-      resource: { kind: "workspace", id: workspaceId },
-      workspace_id: workspaceId,
-    },
-    status: "succeeded",
-    result: { ...result, by: "operator_cli" },
-  });
+  await insertReceipt(
+    tx,
+    systemReceipt({
+      id: randomUUID(),
+      ownerId: workspaceId,
+      operation,
+      targetRef: {
+        resource: { kind: "workspace", id: workspaceId },
+        workspace_id: workspaceId,
+      },
+      status: "succeeded",
+      result: { ...result, by: "operator_cli" },
+    }),
+  );
 }
 
 /** For a caller that holds the settings for update and found them closed. */

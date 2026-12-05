@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts, slackSettings } from "../schema.ts";
+import { slackSettings } from "../schema.ts";
+import {
+  insertReceipt,
+  systemReceipt,
+  unlinkedReceipt,
+} from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /** The owner saving the setting, and the receipt it leaves. */
@@ -58,22 +63,25 @@ export function createPostgresSlackSettingsStore(
         await tx
           .update(slackSettings)
           .set({ eventsPublicUrl: value, updatedAt: DB_NOW });
-        await tx.insert(receipts).values({
-          id: audit.receiptId,
-          ownerId: audit.workspaceId,
-          operation: "update_slack_settings",
-          targetRef: {
-            resource: { kind: "workspace", id: audit.workspaceId },
-            workspace_id: audit.workspaceId,
-          },
-          status: "succeeded",
-          result: { events_public_url: value, previous },
-          actor: {
-            principal: { kind: "user", id: audit.userId },
-            actor_user_id: audit.userId,
-            agent_id: null,
-          },
-        });
+        await insertReceipt(
+          tx,
+          unlinkedReceipt({
+            id: audit.receiptId,
+            ownerId: audit.workspaceId,
+            operation: "update_slack_settings",
+            targetRef: {
+              resource: { kind: "workspace", id: audit.workspaceId },
+              workspace_id: audit.workspaceId,
+            },
+            status: "succeeded",
+            result: { events_public_url: value, previous },
+            actor: {
+              principal: { kind: "user", id: audit.userId },
+              actor_user_id: audit.userId,
+              agent_id: null,
+            },
+          }),
+        );
         return { changed: true };
       });
     },
@@ -90,21 +98,24 @@ export function createPostgresSlackSettingsStore(
         // Before the first workspace there is nothing to keep a receipt under.
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId !== null) {
-          await tx.insert(receipts).values({
-            id: randomUUID(),
-            ownerId: workspaceId,
-            operation: "update_slack_settings",
-            targetRef: {
-              resource: { kind: "workspace", id: workspaceId },
-              workspace_id: workspaceId,
-            },
-            status: "succeeded",
-            result: {
-              events_public_url: value,
-              previous: null,
-              by: "env_import",
-            },
-          });
+          await insertReceipt(
+            tx,
+            systemReceipt({
+              id: randomUUID(),
+              ownerId: workspaceId,
+              operation: "update_slack_settings",
+              targetRef: {
+                resource: { kind: "workspace", id: workspaceId },
+                workspace_id: workspaceId,
+              },
+              status: "succeeded",
+              result: {
+                events_public_url: value,
+                previous: null,
+                by: "env_import",
+              },
+            }),
+          );
         }
         return true;
       });

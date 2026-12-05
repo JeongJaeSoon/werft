@@ -33,9 +33,9 @@ import {
   agents,
   envVariableGrants,
   envVariables,
-  receipts,
   sessions,
 } from "../schema.ts";
+import { insertReceipt, requestReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -726,24 +726,33 @@ export async function recordEnvResolution(
   },
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
-    id,
-    ownerId: input.ownerId,
-    actor: input.actor,
-    requestId: input.requestId,
-    operation: "resolve_session_env",
-    targetRef: { session_id: input.sessionId, turn_id: null, request_id: null },
-    status: "succeeded",
-    result: {
-      entries: input.envStart.entries.map(({ name, scope, kind, version }) => ({
-        name,
-        scope,
-        kind,
-        version,
-      })),
-      skipped: input.envStart.skipped,
-    },
-  });
+  await insertReceipt(
+    tx,
+    requestReceipt({
+      id,
+      ownerId: input.ownerId,
+      actor: input.actor,
+      requestId: input.requestId,
+      operation: "resolve_session_env",
+      targetRef: {
+        session_id: input.sessionId,
+        turn_id: null,
+        request_id: null,
+      },
+      status: "succeeded",
+      result: {
+        entries: input.envStart.entries.map(
+          ({ name, scope, kind, version }) => ({
+            name,
+            scope,
+            kind,
+            version,
+          }),
+        ),
+        skipped: input.envStart.skipped,
+      },
+    }),
+  );
   return id;
 }
 
@@ -793,20 +802,23 @@ export async function recordEnvRefusal(
     };
   }
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: input.ownerId,
-    actor: input.actor,
-    requestId: input.requestId,
-    operation: "reject_session_env",
-    targetRef,
-    status: "failed",
-    result,
-    error: {
-      code: "VARIABLE_UNRESOLVED",
-      message:
-        "A variable this agent's card declares did not reach the session",
-    },
-  });
+  await insertReceipt(
+    tx,
+    requestReceipt({
+      id: receiptId,
+      ownerId: input.ownerId,
+      actor: input.actor,
+      requestId: input.requestId,
+      operation: "reject_session_env",
+      targetRef,
+      status: "failed",
+      result,
+      error: {
+        code: "VARIABLE_UNRESOLVED",
+        message:
+          "A variable this agent's card declares did not reach the session",
+      },
+    }),
+  );
   return { receiptId };
 }
