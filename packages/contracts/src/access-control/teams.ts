@@ -112,10 +112,47 @@ export const teamBudgetLimitSchema = z
   })
   .strict();
 export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema;
-export const teamBudgetLimitResponseSchema = z
+const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
+  z
+    .object({
+      spent: amount.meta({
+        description:
+          "Charged this month, calls settled from an estimate included.",
+      }),
+      reserved: amount.meta({
+        description: "Held by calls still running, not yet charged.",
+      }),
+      agent_stopped: z.boolean().nullable().meta({
+        description:
+          "Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit.",
+      }),
+    })
+    .strict();
+export const teamBudgetUsageSchema = z
+  .object({
+    period_start: z.iso.date().meta({
+      description:
+        "The first day of this month in UTC, which the month runs from.",
+    }),
+    agent_stop_percent: z.number().int().min(1).max(100).meta({
+      description:
+        "The share of a limit, in percent, at which the work its agents do on their own stops.",
+    }),
+    estimated_call_count: z.number().int().nonnegative().meta({
+      description:
+        "Calls in `spent` charged from an estimate, since their answer did not say what they used.",
+    }),
+    cost_usd: teamBudgetPartUsageSchema(z.number().nonnegative()),
+    tokens: teamBudgetPartUsageSchema(z.number().int().nonnegative()),
+  })
+  .strict();
+const teamBudgetLimitBaseSchema = z
   .object({ team_id: teamIdSchema, limit: teamBudgetLimitSchema })
   .strict();
-export const putTeamBudgetLimitResponseSchema = teamBudgetLimitResponseSchema
+export const teamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
+  .extend({ usage: teamBudgetUsageSchema })
+  .strict();
+export const putTeamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
   .extend({
     /** Null when the limit already was what was asked: nothing was written. */
     receipt_id: receiptIdSchema.nullable(),
@@ -291,6 +328,7 @@ export type PutTeamBudgetLimitRequest = z.infer<
 export type TeamBudgetLimitResponse = z.infer<
   typeof teamBudgetLimitResponseSchema
 >;
+export type TeamBudgetUsage = z.infer<typeof teamBudgetUsageSchema>;
 export type PutTeamBudgetLimitResponse = z.infer<
   typeof putTeamBudgetLimitResponseSchema
 >;

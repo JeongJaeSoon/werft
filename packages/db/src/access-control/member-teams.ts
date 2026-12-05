@@ -35,6 +35,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import {
   budgetLimitOf,
+  budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/budget-accounts.ts";
@@ -608,22 +609,27 @@ export function createPostgresTeamStore(db: Database): TeamStore {
 
     async getBudgetLimit(workspaceId, teamId) {
       if (!UUID.test(workspaceId) || !UUID.test(teamId)) return null;
-      const [team] = await db
-        .select({ id: memberTeams.id })
-        .from(memberTeams)
-        .where(
-          and(
-            eq(memberTeams.workspaceId, workspaceId),
-            eq(memberTeams.id, teamId.toLowerCase()),
-            isNull(memberTeams.archivedAt),
-          ),
-        );
-      if (!team) return null;
-      return (
-        (await budgetLimitOf(db, workspaceId, {
-          kind: "team",
-          teamId: team.id,
-        })) ?? NO_BUDGET_LIMIT
+      // One snapshot, so the stop is judged on the limit shown beside it.
+      return db.transaction(
+        async (tx) => {
+          const [team] = await tx
+            .select({ id: memberTeams.id })
+            .from(memberTeams)
+            .where(
+              and(
+                eq(memberTeams.workspaceId, workspaceId),
+                eq(memberTeams.id, teamId.toLowerCase()),
+                isNull(memberTeams.archivedAt),
+              ),
+            );
+          if (!team) return null;
+          const owner = { kind: "team" as const, teamId: team.id };
+          const limit =
+            (await budgetLimitOf(tx, workspaceId, owner)) ?? NO_BUDGET_LIMIT;
+          const usage = await budgetUsageOf(tx, workspaceId, owner, limit);
+          return { limit, usage };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
 

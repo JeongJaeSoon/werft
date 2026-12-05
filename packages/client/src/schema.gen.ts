@@ -4791,7 +4791,7 @@ export interface paths {
         };
         /**
          * A team's monthly budget limit
-         * @description Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.
+         * @description Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -12602,6 +12602,33 @@ export interface components {
                 cost_usd: number | null;
                 /** @description Tokens a month; null leaves tokens unlimited. */
                 tokens: number | null;
+            };
+            usage: {
+                /**
+                 * Format: date
+                 * @description The first day of this month in UTC, which the month runs from.
+                 */
+                period_start: string;
+                /** @description The share of a limit, in percent, at which the work its agents do on their own stops. */
+                agent_stop_percent: number;
+                /** @description Calls in `spent` charged from an estimate, since their answer did not say what they used. */
+                estimated_call_count: number;
+                cost_usd: {
+                    /** @description Charged this month, calls settled from an estimate included. */
+                    spent: number;
+                    /** @description Held by calls still running, not yet charged. */
+                    reserved: number;
+                    /** @description Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit. */
+                    agent_stopped: boolean | null;
+                };
+                tokens: {
+                    /** @description Charged this month, calls settled from an estimate included. */
+                    spent: number;
+                    /** @description Held by calls still running, not yet charged. */
+                    reserved: number;
+                    /** @description Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit. */
+                    agent_stopped: boolean | null;
+                };
             };
         };
         PutTeamBudgetLimitResponse: {
@@ -50739,7 +50766,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The team's limit. */
+            /** @description The team's limit and its account this month. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -50752,6 +50779,21 @@ export interface operations {
                      *       "limit": {
                      *         "cost_usd": 50,
                      *         "tokens": null
+                     *       },
+                     *       "usage": {
+                     *         "period_start": "2026-12-01",
+                     *         "agent_stop_percent": 80,
+                     *         "estimated_call_count": 1,
+                     *         "cost_usd": {
+                     *           "spent": 41.6,
+                     *           "reserved": 0.5,
+                     *           "agent_stopped": true
+                     *         },
+                     *         "tokens": {
+                     *           "spent": 1250000,
+                     *           "reserved": 8000,
+                     *           "agent_stopped": null
+                     *         }
                      *       }
                      *     }
                      */

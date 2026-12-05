@@ -623,9 +623,8 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       });
 
     // No limit: the agent's own work is refused, as before.
-    expect(await teams().getBudgetLimit(workspaceId, team.id)).toEqual({
-      costUsd: null,
-      tokens: null,
+    expect(await teams().getBudgetLimit(workspaceId, team.id)).toMatchObject({
+      limit: { costUsd: null, tokens: null },
     });
     expect((await ownWork(1)).outcome).toBe("refused");
 
@@ -639,9 +638,8 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     expect(
       await setLimit(owner, { costUsd: 10.1234567, tokens: null }, receiptId),
     ).toEqual({ outcome: "set", limit: { costUsd: 10.123457, tokens: null } });
-    expect(await teams().getBudgetLimit(workspaceId, team.id)).toEqual({
-      costUsd: 10.123457,
-      tokens: null,
+    expect(await teams().getBudgetLimit(workspaceId, team.id)).toMatchObject({
+      limit: { costUsd: 10.123457, tokens: null },
     });
     // Within the limit (root none stops at 80% of it) it runs; past it not.
     expect((await ownWork(5)).outcome).toBe("reserved");

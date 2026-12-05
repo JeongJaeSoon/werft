@@ -8833,15 +8833,22 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.",
     auth: "session",
     success: {
       status: 200,
       schema: "TeamBudgetLimitResponse",
-      description: "The team's limit.",
+      description: "The team's limit and its account this month.",
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+          tokens: { spent: 1250000, reserved: 8000, agent_stopped: null },
+        },
       },
     },
     errors: [401, 403, 404, 503],

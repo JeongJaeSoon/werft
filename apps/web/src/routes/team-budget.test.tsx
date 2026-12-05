@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   putTeamBudgetLimitResponseSchema,
   type TeamBudgetLimit,
+  type TeamBudgetUsage,
   type TeamDetail,
   teamBudgetLimitResponseSchema,
   teamDetailSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -41,15 +42,37 @@ const team: TeamDetail = {
   members: [],
 };
 
+/** Nothing spent this month; a part with a limit is judged, one without is not. */
+function usageOf(
+  limit: TeamBudgetLimit,
+  usage: Partial<TeamBudgetUsage> = {},
+): TeamBudgetUsage {
+  const part = (limited: boolean) => ({
+    spent: 0,
+    reserved: 0,
+    agent_stopped: limited ? false : null,
+  });
+  return {
+    period_start: "2026-12-01",
+    agent_stop_percent: 80,
+    estimated_call_count: 0,
+    cost_usd: part(limit.cost_usd !== null),
+    tokens: part(limit.tokens !== null),
+    ...usage,
+  };
+}
+
 /** The budget-limit routes as the real ones answer, with the team page around them. */
 function budgetServer({
   limit = { cost_usd: null, tokens: null },
+  usage,
   who = me(),
   read,
   write,
   receipt = true,
 }: {
   limit?: TeamBudgetLimit;
+  usage?: TeamBudgetUsage;
   who?: ReturnType<typeof me>;
   /** Undefined answers with the held limit. */
   read?: () => Response | undefined;
@@ -65,7 +88,12 @@ function budgetServer({
       "GET /v1/auth/me": () => json(200, who),
       [`GET /v1/teams/${TEAM_ID}`]: () => json(200, team),
       [`GET ${BUDGET}`]: () =>
-        read?.() ?? json(200, { team_id: TEAM_ID, limit: held }),
+        read?.() ??
+        json(200, {
+          team_id: TEAM_ID,
+          limit: held,
+          usage: usage ?? usageOf(held),
+        }),
       [`PUT ${BUDGET}`]: async (request: Request) => {
         if (write) return write();
         held = (await request.json()) as TeamBudgetLimit;
@@ -118,7 +146,11 @@ describe("팀 월 예산 한도", () => {
       { cost_usd: null, tokens: 1_000_000 },
       { cost_usd: 50.5, tokens: 1_000_000 },
     ]) {
-      teamBudgetLimitResponseSchema.parse({ team_id: TEAM_ID, limit });
+      teamBudgetLimitResponseSchema.parse({
+        team_id: TEAM_ID,
+        limit,
+        usage: usageOf(limit),
+      });
       putTeamBudgetLimitResponseSchema.parse({
         team_id: TEAM_ID,
         limit,
@@ -481,3 +513,208 @@ describe("팀 월 예산 한도", () => {
     ).toBeDefined();
   });
 });
+
+const usageLines = (box: HTMLElement, part: "cost_usd" | "tokens") =>
+  Array.from(
+    box.querySelectorAll<HTMLElement>(
+      `[data-slot="team-budget-usage"][data-part="${part}"] p`,
+    ),
+  ).map((line) => line.textContent);
+
+const HUNDRED = { cost_usd: 100, tokens: null };
+
+describe("팀 월 예산 이번 달 쓴 양", () => {
+  test("한도 $100에 $83.20을 쓰면 83%와 80%에서 멈췄다는 문구를 보인다", async () => {
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: HUNDRED,
+        usage: usageOf(HUNDRED, {
+          estimated_call_count: 1,
+          cost_usd: { spent: 83.2, reserved: 0, agent_stopped: true },
+          tokens: { spent: 1050, reserved: 0, agent_stopped: null },
+        }),
+      }).routes,
+    );
+    const box = await loaded();
+    expect(usageLines(box, "cost_usd")).toEqual([
+      "이번 달 쓴 양: $83.20 · 한도의 83%",
+      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
+    ]);
+    // Said in words beside the dot, not by its colour alone.
+    expect(
+      box.querySelector('[data-slot="status-text"][data-status="failed"]')
+        ?.textContent,
+    ).toBe("한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다");
+    // No limit on tokens: what was spent, nothing more.
+    expect(usageLines(box, "tokens")).toEqual(["이번 달 쓴 양: 1,050 토큰"]);
+    expect(
+      within(box).getByText(
+        "쓴 양은 2026-12-01(UTC)부터 이번 달에 쓴 것입니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(box).getByText(
+        "추정 1건 포함: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("쓴 양만으로는 80% 아래여도 서버가 진행 중 예약까지 세어 멈췄다고 하면 멈춤 문구와 예약 줄을 보인다", async () => {
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: HUNDRED,
+        usage: usageOf(HUNDRED, {
+          cost_usd: { spent: 70, reserved: 15, agent_stopped: true },
+        }),
+      }).routes,
+    );
+    expect(usageLines(await loaded(), "cost_usd")).toEqual([
+      "이번 달 쓴 양: $70.00 · 한도의 70%",
+      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
+      "멈춤 판정에 진행 중 예약 $15.00 포함",
+    ]);
+  });
+
+  test("진행 중 예약이 0이면 예약 줄이 없고, 80% 아래면 멈춤 문구도 없다", async () => {
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: HUNDRED,
+        usage: usageOf(HUNDRED, {
+          cost_usd: { spent: 79.99, reserved: 0, agent_stopped: false },
+        }),
+      }).routes,
+    );
+    const box = await loaded();
+    expect(usageLines(box, "cost_usd")).toEqual([
+      "이번 달 쓴 양: $79.99 · 한도의 79%",
+    ]);
+    expect(
+      box.querySelector('[data-slot="status-text"][data-status="failed"]'),
+    ).toBeNull();
+  });
+
+  test("한도가 없는 칸은 예약이 있어도 쓴 양만 보이고 %·멈춤·예약 줄이 없다", async () => {
+    const none = { cost_usd: null, tokens: null };
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: none,
+        usage: usageOf(none, {
+          cost_usd: { spent: 12.5, reserved: 3, agent_stopped: null },
+          tokens: { spent: 300, reserved: 20, agent_stopped: null },
+        }),
+      }).routes,
+    );
+    const box = await loaded();
+    expect(usageLines(box, "cost_usd")).toEqual(["이번 달 쓴 양: $12.50"]);
+    expect(usageLines(box, "tokens")).toEqual(["이번 달 쓴 양: 300 토큰"]);
+  });
+
+  test("한도가 0이면 %를 보이지 않는다", async () => {
+    const zero = { cost_usd: 0, tokens: null };
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: zero,
+        usage: usageOf(zero, {
+          cost_usd: { spent: 0, reserved: 0, agent_stopped: true },
+        }),
+      }).routes,
+    );
+    expect(usageLines(await loaded(), "cost_usd")).toEqual([
+      "이번 달 쓴 양: $0.00",
+      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
+    ]);
+  });
+
+  test.each([
+    [
+      "en",
+      "Monthly budget limit",
+      "Monthly cost limit (USD)",
+      [
+        "Used this month: $83.20 · 83% of the limit",
+        "Reached 80% of the limit: the work the agents do on their own has stopped",
+        "The stop also counts $1.50 held by running calls",
+      ],
+      [
+        "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in UTC. Such work stops at 80% of the limit.",
+        "Usage is this month's, from 2026-12-01 (UTC).",
+        "Estimated calls included: 2, whose answer did not say what they used.",
+      ],
+    ],
+    [
+      "ja",
+      "月間予算上限",
+      "月間費用上限 (USD)",
+      [
+        "今月の使用量: $83.20 · 上限の83%",
+        "上限の80%に達したため、エージェントが自ら行う作業は止まっています",
+        "停止の判定には実行中の予約 $1.50 を含みます",
+      ],
+      [
+        "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は UTC で区切ります。そうした作業は上限の80%に達すると止まります。",
+        "使用量は 2026-12-01(UTC)からの今月分です。",
+        "推定 2件を含みます: 応答が使用量を示さなかったため推定で数えた呼び出しです。",
+      ],
+    ],
+  ] as const)(
+    "%s 문구로 쓴 양·비율·멈춤·예약·추정 줄을 보인다",
+    async (locale, heading, costLabel, costLines, texts) => {
+      renderAt(
+        PAGE,
+        budgetServer({
+          limit: HUNDRED,
+          usage: usageOf(HUNDRED, {
+            estimated_call_count: 2,
+            cost_usd: { spent: 83.2, reserved: 1.5, agent_stopped: true },
+          }),
+        }).routes,
+        locale,
+      );
+      await screen.findByRole("textbox", { name: costLabel });
+      const box = (
+        await screen.findByRole("heading", { level: 3, name: heading })
+      ).closest("section") as HTMLElement;
+      expect(usageLines(box, "cost_usd")).toEqual([...costLines]);
+      for (const text of texts)
+        expect(within(box).getByText(text)).toBeDefined();
+    },
+  );
+
+  test("360px에서도 쓴 양과 멈춤 문구를 같은 내용으로 그린다", async () => {
+    setViewport({ width: 360, height: 800 });
+    try {
+      await narrow();
+    } finally {
+      setViewport({ width: 1024, height: 768 });
+    }
+  });
+});
+
+async function narrow() {
+  renderAt(
+    PAGE,
+    budgetServer({
+      limit: HUNDRED,
+      usage: usageOf(HUNDRED, {
+        cost_usd: { spent: 83.2, reserved: 0, agent_stopped: true },
+      }),
+    }).routes,
+  );
+  const box = await loaded();
+  expect(window.innerWidth).toBe(360);
+  expect(usageLines(box, "cost_usd")).toEqual([
+    "이번 달 쓴 양: $83.20 · 한도의 83%",
+    "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
+  ]);
+  // The stop line wraps at a narrow width instead of running off the page.
+  expect(
+    box
+      .querySelector('[data-slot="status-text"][data-status="failed"]')
+      ?.className.includes("whitespace-normal"),
+  ).toBe(true);
+}

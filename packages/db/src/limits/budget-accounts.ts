@@ -11,6 +11,7 @@ import {
   type BudgetReserveResult,
   type BudgetSettleResult,
   personLimitOf,
+  ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
@@ -20,6 +21,8 @@ import {
   budgetAdjustments,
   budgetLimits,
   budgetReservations,
+  conversationCalls,
+  providerUsage,
 } from "../schema.ts";
 
 /** What a budget limit row is for. */
@@ -106,13 +109,14 @@ export async function budgetLimitOf(
     : personLimitOf(of("user"), of("person_default"));
 }
 
-// The month an account period covers, read once per reserve so the insert
-// and the lock name the same month across a boundary. a0 cuts months in UTC.
+// The month an account period covers. a0 cuts months in UTC.
+const periodStartNow = sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`;
+
+// Read once per reserve so the insert and the lock name the same month
+// across a boundary.
 async function currentPeriodStart(tx: Database): Promise<string> {
   const [row] = await tx
-    .select({
-      start: sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`,
-    })
+    .select({ start: periodStartNow })
     .from(sql`(SELECT 1) AS one`);
   if (!row) throw new Error("clock_timestamp() unreadable");
   return row.start;
@@ -537,6 +541,119 @@ export async function unknownBudgetByAccount(
       costUsd: Number(total?.costUsd ?? 0),
       tokens: Number(total?.tokens ?? 0),
     },
+  };
+}
+
+/** One part of an account's month: what it spent and holds. */
+export type BudgetPartUsage = {
+  spent: number;
+  reserved: number;
+  /** The agent's own work is refused now; null: this part has no limit. */
+  agentStopped: boolean | null;
+};
+
+/** An owner's account this month, as the reserve reads it. */
+export type BudgetUsage = {
+  periodStart: string;
+  agentStopPercent: number;
+  /** Charged calls whose amount is still an estimate. */
+  estimatedCallCount: number;
+  costUsd: BudgetPartUsage;
+  tokens: BudgetPartUsage;
+};
+
+const UUID =
+  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+
+// A conversation call's id is a uuid and a session call's is its exchange id,
+// which need not be: the cast is guarded so a text id never reaches it.
+export const conversationCallOf = sql`${conversationCalls.id} = CASE WHEN ${budgetReservations.callId} ~ ${UUID} THEN ${budgetReservations.callId}::uuid END`;
+
+// A call charged from an estimate: settled by the reconciler at what it held
+// with no late report since, or recorded from a usage its answer left out.
+const chargedFromEstimate = sql`(
+  (${budgetReservations.resolution} = 'estimated' AND NOT EXISTS (
+    SELECT 1 FROM ${budgetAdjustments}
+    WHERE ${budgetAdjustments.callId} = ${budgetReservations.callId}))
+  OR EXISTS (
+    SELECT 1 FROM ${providerUsage}
+    WHERE ${providerUsage.exchangeId} = ${budgetReservations.callId}
+      AND ${providerUsage.estimated})
+  OR EXISTS (
+    SELECT 1 FROM ${conversationCalls}
+    WHERE ${conversationCallOf}
+      AND (${conversationCalls.usage} ->> 'estimated')::boolean))`;
+
+/**
+ * What an owner's account of this month has spent and holds, read from its
+ * row (none yet: nothing), the month cut as a reserve cuts it. Whether the
+ * agent's own work stops is the reserve's own judgment of a call of nothing,
+ * each part against its own limit.
+ */
+export async function budgetUsageOf(
+  db: Database,
+  workspaceId: string,
+  owner: BudgetOwner,
+  limit: BudgetLimit,
+): Promise<BudgetUsage> {
+  const columns = ownerColumns(owner);
+  const [row] = await db
+    .select({
+      periodStart: sql<string>`now_month.start`,
+      spentCostUsd: budgetAccounts.spentCostUsd,
+      spentTokens: budgetAccounts.spentTokens,
+      reservedCostUsd: budgetAccounts.reservedCostUsd,
+      reservedTokens: budgetAccounts.reservedTokens,
+      estimated: sql<number>`(
+        SELECT count(*) FROM ${budgetReservations}
+        WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
+          AND ${chargedFromEstimate})`.mapWith(Number),
+    })
+    .from(sql`(SELECT ${periodStartNow} AS start) AS now_month`)
+    .leftJoin(
+      budgetAccounts,
+      and(
+        eq(budgetAccounts.workspaceId, workspaceId),
+        eq(budgetAccounts.ownerKind, columns.ownerKind),
+        eq(budgetAccounts.ownerId, columns.ownerId),
+        sql`${budgetAccounts.periodStart} = now_month.start::date`,
+      ),
+    );
+  if (!row) throw new Error("clock_timestamp() unreadable");
+  const held = {
+    spent: { costUsd: row.spentCostUsd ?? 0, tokens: row.spentTokens ?? 0 },
+    reserved: {
+      costUsd: row.reservedCostUsd ?? 0,
+      tokens: row.reservedTokens ?? 0,
+    },
+  };
+  const stopped = (part: BudgetLimit) =>
+    !admitsBudgetReserve({
+      rootKind: "none",
+      limit: part,
+      held,
+      reserve: { costUsd: 0, tokens: 0 },
+    });
+  const partOf = (
+    pick: (amount: BudgetAmount) => number,
+    part: BudgetLimit | null,
+  ): BudgetPartUsage => ({
+    spent: pick(held.spent),
+    reserved: pick(held.reserved),
+    agentStopped: part === null ? null : stopped(part),
+  });
+  return {
+    periodStart: row.periodStart,
+    agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
+    estimatedCallCount: row.estimated ?? 0,
+    costUsd: partOf(
+      (amount) => amount.costUsd,
+      limit.costUsd === null ? null : { costUsd: limit.costUsd, tokens: null },
+    ),
+    tokens: partOf(
+      (amount) => amount.tokens,
+      limit.tokens === null ? null : { costUsd: null, tokens: limit.tokens },
+    ),
   };
 }
 

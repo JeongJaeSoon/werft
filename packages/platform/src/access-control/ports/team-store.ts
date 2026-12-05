@@ -80,6 +80,24 @@ export type TeamMembershipResult =
 /** A team's monthly budget limit; an unset part limits nothing. */
 export type TeamBudgetLimit = { costUsd: number | null; tokens: number | null };
 
+/** One part of the team's account this month. */
+export type TeamBudgetPartUsage = {
+  spent: number;
+  reserved: number;
+  /** The agent's own work is refused now; null: this part has no limit. */
+  agentStopped: boolean | null;
+};
+
+/** The team's account this month (UTC), as the budget ledger keeps it. */
+export type TeamBudgetUsage = {
+  /** YYYY-MM-DD, the month's first day. */
+  periodStart: string;
+  agentStopPercent: number;
+  estimatedCallCount: number;
+  costUsd: TeamBudgetPartUsage;
+  tokens: TeamBudgetPartUsage;
+};
+
 /** `unchanged`: the limit already was this; no receipt. */
 export type SetTeamBudgetLimitResult =
   | { outcome: "set" | "unchanged"; limit: TeamBudgetLimit }
@@ -113,11 +131,14 @@ export interface TeamStore {
    */
   list(workspaceId: string, query: ListTeamsQuery): Promise<TeamPage<Team>>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
-  /** A live team's limit, both parts null when it has none; null: no team. */
+  /**
+   * A live team's limit, both parts null when it has none, and its account
+   * this month; null: no team.
+   */
   getBudgetLimit(
     workspaceId: string,
     teamId: string,
-  ): Promise<TeamBudgetLimit | null>;
+  ): Promise<{ limit: TeamBudgetLimit; usage: TeamBudgetUsage } | null>;
   /** Neither part set takes the team's limit off. */
   setBudgetLimit(
     input: Write & { teamId: string; limit: TeamBudgetLimit },

@@ -19,6 +19,8 @@ import type {
   Team,
   TeamActor,
   TeamBudgetLimit,
+  TeamBudgetPartUsage,
+  TeamBudgetUsage,
   TeamDetail,
   TeamStore,
 } from "./ports/team-store.ts";
@@ -83,6 +85,20 @@ function detailView(team: TeamDetail): TeamDetailView {
 const budgetLimitView = (limit: TeamBudgetLimit) => ({
   cost_usd: limit.costUsd,
   tokens: limit.tokens,
+});
+
+const budgetPartView = (part: TeamBudgetPartUsage) => ({
+  spent: part.spent,
+  reserved: part.reserved,
+  agent_stopped: part.agentStopped,
+});
+
+const budgetUsageView = (usage: TeamBudgetUsage) => ({
+  period_start: usage.periodStart,
+  agent_stop_percent: usage.agentStopPercent,
+  estimated_call_count: usage.estimatedCallCount,
+  cost_usd: budgetPartView(usage.costUsd),
+  tokens: budgetPartView(usage.tokens),
 });
 
 export function createTeamService(deps: {
@@ -316,9 +332,13 @@ export function createTeamService(deps: {
       teamId: string,
     ): Promise<TeamBudgetLimitResponse> {
       await manager(caller);
-      const limit = await store.getBudgetLimit(caller.ownerId, teamId);
-      if (!limit) throw NOT_FOUND();
-      return { team_id: teamId, limit: budgetLimitView(limit) };
+      const budget = await store.getBudgetLimit(caller.ownerId, teamId);
+      if (!budget) throw NOT_FOUND();
+      return {
+        team_id: teamId,
+        limit: budgetLimitView(budget.limit),
+        usage: budgetUsageView(budget.usage),
+      };
     },
 
     async putTeamBudgetLimit(
