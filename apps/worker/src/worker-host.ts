@@ -2207,22 +2207,18 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
-    // A turn without memory never runs beside a folder it could read: one
-    // that cannot be taken out is not started. Left open, and this attempt
-    // stops, as for the trailer files above.
-    if (this.memoryDirectory !== undefined && input.memory_access === "off") {
+    // An input that says nothing of it comes from an older control host: the
+    // folder stays closed. A turn without memory whose folder cannot be taken
+    // out is not started, as with the trailer files; any other runs anyway.
+    if (this.memoryDirectory !== undefined) {
       try {
-        this.options.memory?.turnStarts("off");
+        this.options.memory?.turnStarts(input.memory_access);
       } catch (error) {
-        const reason = describe(error);
-        this.logger.warn("worker.memory.not_cleared", {
-          turn_id: input.turn_id,
-          reason,
-        });
-        this.fail(
-          `The memory folder could not be taken out for a turn without memory: ${reason}`,
-        );
-        return;
+        const off = input.memory_access === "off";
+        const at = { turn_id: input.turn_id, reason: describe(error) };
+        const event = off ? "not_cleared" : "not_opened";
+        this.logger.warn(`worker.memory.${event}`, at);
+        if (off) return this.fail(`The memory folder stayed: ${at.reason}`);
       }
     }
     this.scope.turn_id = input.turn_id;
@@ -2263,20 +2259,6 @@ export class WorkerHost {
     let unwatch: (() => void) | undefined;
     let settledAs: Settlement | undefined;
     try {
-      // An input that says nothing of it comes from an older control host:
-      // the folder stays closed. An off turn's folder was taken out above.
-      if (this.memoryDirectory !== undefined && input.memory_access !== "off") {
-        try {
-          this.options.memory?.turnStarts(input.memory_access);
-        } catch (error) {
-          // The turn runs all the same: what it leaves in the folder is put
-          // back at its end, and handed in only if it might write.
-          this.logger.warn("worker.memory.not_opened", {
-            turn_id: input.turn_id,
-            reason: describe(error),
-          });
-        }
-      }
       // Asked before the slow stages, so an interrupt, a pause or the
       // deadline arriving during them already knows nothing was sent.
       const checking = this.checkInput(run, turn);
