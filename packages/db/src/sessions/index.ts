@@ -46,6 +46,7 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { newTurnQueue } from "./queue-keys.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,

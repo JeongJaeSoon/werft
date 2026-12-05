@@ -1,6 +1,6 @@
 {
-  "id": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
-  "prevId": "2cfc989f-4a00-494c-ae01-990ee34ca212",
+  "id": "0c843140-02fd-4e9f-852f-171d0bc77da5",
+  "prevId": "412a0dc9-9593-4089-96b1-7e60852283c9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23477,9 +23477,43 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_since": {
+          "name": "queue_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "turns_queued_owner_idx": {
+          "name": "turns_queued_owner_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"turns\".\"status\" = 'queued'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "turns_sources_idx": {
           "name": "turns_sources_idx",
           "columns": [
@@ -24195,9 +24229,42 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "worker_launches_owner_reserved_idx": {
+          "name": "worker_launches_owner_reserved_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_reserved_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "worker_launches_open_slot_idx": {
           "name": "worker_launches_open_slot_idx",
           "columns": [

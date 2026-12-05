@@ -201,6 +201,7 @@ import {
   READ_AT,
   sessionNeedsInput,
 } from "./pending-status.ts";
+import { newTurnQueue } from "./queue-keys.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
@@ -437,6 +438,7 @@ async function insertQueuedTurn(
             prependSkipReason: "continuation" as const,
           }),
       sources: input.sources,
+      ...(await newTurnQueue(tx, input)),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");

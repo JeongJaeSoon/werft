@@ -140,6 +140,8 @@ import {
   PUSH_REQUEST_FLOW_VALUES,
   PUSH_REQUEST_ORIGIN_VALUES,
   PUSH_REQUEST_STATE_VALUES,
+  type QueueOwnerKey,
+  type QueueSourceKey,
   RECEIPT_STATUS_VALUES,
   REPORT_MODE_CHOICES,
   type ReportModeChoice,
@@ -2197,8 +2199,19 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // Whose share of the slots the turn counts against and which of its
+    // lines it waits in (`queueKeysOf`), and when it joined the line. Null
+    // before 0451 and from a release that does not write them; read as the
+    // session's own, chat, and created_at.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
+    queueSince: timestamp("queue_since", { withTimezone: true }),
   },
   (table) => [
+    // Queued turns per owner.
+    index("turns_queued_owner_idx")
+      .on(table.queueOwner)
+      .where(sql`${table.status} = 'queued'`),
     check(
       "turns_memory_access_check",
       sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
@@ -4430,8 +4443,17 @@ export const workerLaunches = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Whose share and which line the launch was reserved for; null on a
+    // launch reserved before it was kept.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
   },
   (table) => [
+    // An owner's latest launch.
+    index("worker_launches_owner_reserved_idx").on(
+      table.queueOwner,
+      table.slotReservedAt.desc(),
+    ),
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
