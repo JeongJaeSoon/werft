@@ -478,7 +478,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.usage.estimatedCalls":
     "Estimated: {count} calls whose answer did not say what they used",
   "session.usage.estimatedCalls.one":
-    "Estimated: 1 call whose answer did not say what it used",
+    "Estimated: {count} call whose answer did not say what it used",
   "session.usage.incomplete": "Not final while a turn is still running",
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
@@ -803,7 +803,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 1 file with a name that cannot be shown",
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
