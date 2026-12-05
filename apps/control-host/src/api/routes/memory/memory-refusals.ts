@@ -1,5 +1,7 @@
 import {
   agentIdParamsSchema,
+  eraseMemoryRevisionParamsSchema,
+  eraseMemoryRevisionResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
   listMemoryHarvestRefusalsResponseSchema,
   listMemoryHeldRevisionsQuerySchema,
@@ -20,6 +22,7 @@ export function registerMemoryRefusalRoutes(
     | "listMemoryHeldRevisions"
     | "getMemoryHeldRevision"
     | "getMemoryIndex"
+    | "eraseMemoryRevision"
   >,
 ) {
   apiRoute(router, "listMemoryHarvestRefusals", async (context) => {
@@ -67,5 +70,18 @@ export function registerMemoryRefusalRoutes(
       service.getMemoryIndex(context.get("caller"), params.id),
     );
     return jsonWithSchema(context, memoryIndexResponseSchema, index);
+  });
+
+  apiRoute(router, "eraseMemoryRevision", async (context) => {
+    const params = requireParams(context, eraseMemoryRevisionParamsSchema);
+    const erased = await mapped(() =>
+      service.eraseMemoryRevision(
+        context.get("caller"),
+        params.id,
+        params.document_id,
+        params.revision,
+      ),
+    );
+    return jsonWithSchema(context, eraseMemoryRevisionResponseSchema, erased);
   });
 }

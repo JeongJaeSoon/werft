@@ -139,6 +139,13 @@ export type LocalDockerBackendConfig = {
    * was launched with rather than being replaced for it.
    */
   logLevel?: string;
+  /**
+   * How many worker networks may exist on the Docker daemon at once, counted
+   * across every installation on it: the ceiling is the daemon's, not this
+   * host's. A launch that would make one more waits for a later pass instead
+   * (`ExecutionRoomError`). Absent, there is no ceiling.
+   */
+  networkLimit?: number;
 };
 
 export type WorkerObjectStoreAccess = {
@@ -157,6 +164,8 @@ export type LocalDockerBackendEnvironment = {
   EXECUTION_EGRESS_CREDENTIAL_PORT?: string | undefined;
   EXECUTION_EGRESS_PROXY_URL?: string | undefined;
   EXECUTION_INSTALLATION_ID?: string | undefined;
+  /** Unset or empty: no ceiling on the daemon's worker networks. */
+  EXECUTION_NETWORK_LIMIT?: string | undefined;
   EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC?: string | undefined;
   EXECUTION_DOCKER_STOP_TIMEOUT_SEC?: string | undefined;
   EXECUTION_DOCKER_TMPFS_SIZE_MB?: string | undefined;
@@ -235,6 +244,13 @@ export function localDockerConfigFromEnv(
           }) * 1_000,
     idleTimeoutSeconds: workerIdleTimeoutSecondsOf(environment),
     maxTurnToolCalls: workerMaxTurnToolCallsOf(environment),
+    ...((environment.EXECUTION_NETWORK_LIMIT ?? "").trim() === ""
+      ? {}
+      : {
+          networkLimit: integerSetting(environment, "EXECUTION_NETWORK_LIMIT", {
+            min: 1,
+          }),
+        }),
     stopTimeoutSeconds: stopGrace(
       integerSetting(environment, "EXECUTION_DOCKER_STOP_TIMEOUT_SEC", {
         min: 1,

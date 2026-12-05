@@ -26,6 +26,7 @@ import type {
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
 import {
+  ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
   launchSpecFingerprint,
@@ -786,6 +787,11 @@ class FakeBackend implements ExecutionBackend {
   /** Session ids whose pending resource has no room, with the provider's words. */
   unschedulableFor = new Map<string, string>();
   /**
+   * How many containers the host has room for, each with its own network:
+   * one gone only once it is removed, as a network goes with its terminate.
+   */
+  roomLimit: number | undefined;
+  /**
    * Session ids whose create gets no answer from the daemon: one that never
    * took, or one that did and was never started.
    */
@@ -894,6 +900,15 @@ class FakeBackend implements ExecutionBackend {
         providerRef: this.providerRefOf(nameOf(intent), existing),
         state: "running",
       };
+    }
+    if (
+      this.roomLimit !== undefined &&
+      this.containers.size >= this.roomLimit
+    ) {
+      throw new ExecutionRoomError(
+        intent,
+        `${this.containers.size} worker networks, at the limit of ${this.roomLimit}`,
+      );
     }
     const exited = this.exitOnStartFor.has(intent.sessionId);
     const pending = this.createPendingFor.has(intent.sessionId);
@@ -6076,6 +6091,105 @@ describe("a launch waiting for room", () => {
     // The next pass carries the kill out and the slot comes back.
     await run();
     expect(store.confirmedGone).toContain(ref.executionId);
+  });
+});
+
+describe("a launch without room on the host", () => {
+  const ROOM = 2;
+
+  function crowded(sessions: number) {
+    const h = harness(10);
+    h.backend.roomLimit = ROOM;
+    const sessionIds = h.store.addUnassigned(sessions);
+    return { ...h, sessionIds };
+  }
+
+  const roomLogs = (records: Array<{ message: string }>) =>
+    records.filter(
+      (r) => r.message === "Execution waiting for room; nothing was built",
+    );
+
+  test("never builds past the room, and every launch that waits holds its slot", async () => {
+    const { backend, records, run, store } = crowded(5);
+
+    const summaries = [];
+    for (let pass = 0; pass < 4; pass += 1) {
+      summaries.push(await run());
+      expect(backend.containers.size).toBeLessThanOrEqual(ROOM);
+    }
+
+    expect(backend.containers.size).toBe(ROOM);
+    const [first, ...later] = summaries;
+    expect(first?.launched).toHaveLength(ROOM);
+    // Each launch without room is reserved and holds its slot, as it would
+    // with room: slots are counted the same either way.
+    expect(first?.waitingForRoom).toHaveLength(5 - ROOM);
+    expect(store.executions.size).toBe(5);
+    for (const summary of later) {
+      expect(summary.waitingForRoom).toEqual(first?.waitingForRoom ?? []);
+      expect(summary.failedLaunches).toEqual([]);
+      expect(summary.launchesBackingOff).toEqual([]);
+    }
+    expect(store.launchFailures).toEqual([]);
+    // Said once per launch when its wait begins, not on every pass.
+    expect(roomLogs(records)).toHaveLength(5 - ROOM);
+    expect(roomLogs(records)[0]).toMatchObject({
+      level: "warn",
+      fields: { reason: `${ROOM} worker networks, at the limit of ${ROOM}` },
+    });
+  });
+
+  test("goes on once a launch before it has ended and its network is gone", async () => {
+    const { backend, run, store } = crowded(3);
+    const first = await run();
+    const [waiting] = first.waitingForRoom;
+    if (!waiting) throw new Error("nothing waits");
+    const [done] = first.launched;
+    if (!done) throw new Error("nothing launched");
+
+    // Its worker bound, ran, and is gone: the claimed exit the slot and the
+    // network come back from.
+    const row = store.executions.get(done.executionId);
+    if (!row) throw new Error("no row");
+    row.claimed = true;
+    const container = backend.containers.get(`${done.executionId}#1`);
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const after = await run();
+
+    expect(store.confirmedGone).toContain(done.executionId);
+    // The waiting launch is ahead of any launch reserved since.
+    expect(after.waitingForRoom).not.toContainEqual(waiting);
+    expect(after.reensured).toContainEqual(waiting);
+    expect(backend.containers.has(`${waiting.executionId}#1`)).toBe(true);
+    expect(backend.containers.size).toBeLessThanOrEqual(ROOM);
+    expect(store.launchFailures).toEqual([]);
+  });
+
+  test("asks no idle worker to stop; it waits for one to end", async () => {
+    const h = harness();
+    h.backend.roomLimit = 1;
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "exec-idle",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("exec-idle#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    h.store.idleSince.set(idle.sessionId, 1_000);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.waitingForRoom).toHaveLength(1);
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.drainRequestedAt).toBeUndefined();
+    expect(h.backend.terminateCalls).toEqual([]);
   });
 });
 

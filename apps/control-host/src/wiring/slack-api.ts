@@ -363,6 +363,7 @@ export function wireSlackServices(
 export interface SlackInteractionsStageDeps {
   secrets: SlackBotStageDeps["secrets"];
   signingSecrets: SlackServicesStage["signingSecrets"];
+  gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
@@ -380,6 +381,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
+    gate: deps.gate,
     authorization: deps.authorization,
     agents: deps.agents,
     links: deps.links,

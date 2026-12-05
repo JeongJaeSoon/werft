@@ -900,6 +900,7 @@ integration(
       });
       const results: string[] = [];
       const interactions = createSlackInteractionService({
+        gate: openSlackEventsGate,
         signingSecrets: createSlackSigningSecrets({
           apps: createPostgresSlackAppStore(db, key),
           secrets: createPostgresSecretStore(db, key),

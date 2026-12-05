@@ -57,7 +57,7 @@ type Admission = { ok: true } | { ok: false; retryAfter: number };
 const SLACK_EVENTS_GLOBAL_LIMIT_PER_MINUTE = 1000;
 const SLACK_EVENTS_AGENT_LIMIT_PER_MINUTE = 600;
 
-/** Counts before the signature is checked: the interaction and GitHub routes. */
+/** Counts before the signature is checked: the GitHub webhook route. */
 export function createSlackEventsLimiter(options?: {
   globalPerMinute?: number;
   agentPerMinute?: number;

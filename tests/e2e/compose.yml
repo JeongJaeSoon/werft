@@ -8,11 +8,38 @@
 # stack or another run; the fake Messages API's control port is published,
 # so the suite can see a scripted model call in flight; the scheduler
 # loops faster, which only shortens waits; and there are more execution
-# slots. An idle session keeps its worker, and so its slot, for
-# WORKER_IDLE_TIMEOUT_SEC (30 minutes), longer than a run: the suites'
-# sessions add up, and past the product default of 10 a later suite's
-# first turn waits in `queued` for the whole run.
+# slots. An idle session keeps its worker, and so its slot, until
+# WORKER_IDLE_TIMEOUT_SEC: the suites' sessions add up, and past the product
+# default of 10 a later suite's first turn waits in `queued`.
+#
+# Two more, for the Mac this runs on beside other stacks. No service
+# restarts on its own: a daemon that comes back from a crash must not bring
+# a test stack back with it (the product's unless-stopped stays in
+# compose.core.yml). And the daemon holds at most E2E_EXECUTION_NETWORK_LIMIT
+# worker networks, counted over every stack on it: OrbStack sets up a vmnet
+# interface for each, and on 2026-12-05 a run that made and removed them
+# every few seconds took its daemon down. A launch past the limit waits for
+# one to go. An idle worker keeps its network until it ends, so workers end
+# after WORKER_IDLE_TIMEOUT_SEC (120 here) instead of the product's 30
+# minutes, or a later suite's launch would wait that long. And since nothing
+# restarts the scheduler, the reconciler or slack, their loops do not give
+# up after a few failed passes (a database outage, say): they go on, and say
+# so in their health.
 services:
+  egress-proxy:
+    restart: "no"
+  conversation-runtime:
+    restart: "no"
+  reconciler:
+    restart: "no"
+    environment:
+      RECONCILER_MAX_CONSECUTIVE_FAILURES: "1000"
+  maintenance:
+    restart: "no"
+  slack:
+    restart: "no"
+    environment:
+      SLACK_ROLE_MAX_CONSECUTIVE_FAILURES: "1000"
   postgres:
     ports: !override
       - "127.0.0.1::5432"
@@ -31,6 +58,7 @@ services:
     ports:
       - "127.0.0.1::4021"
   api:
+    restart: "no"
     ports: !override
       - "127.0.0.1::3000"
     environment:
@@ -42,6 +70,10 @@ services:
       # serves a public anthropics/skills (tests/e2e/skill-repository.e2e.ts).
       MOCK_GITHUB_API_URL: http://fake-git:3000
   scheduler:
+    restart: "no"
     environment:
       EXECUTION_SLOT_LIMIT: "18"
+      EXECUTION_NETWORK_LIMIT: ${E2E_EXECUTION_NETWORK_LIMIT:-4}
       SCHEDULER_INTERVAL_SEC: "2"
+      SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1000"
+      WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-120}

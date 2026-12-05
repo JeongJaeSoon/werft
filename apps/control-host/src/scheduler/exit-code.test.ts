@@ -21,6 +21,7 @@ const clean: SchedulerRunSummary = {
   launchesNoCapacity: [],
   waitingForCapacity: [],
   idleWorkersStopped: [],
+  waitingForRoom: [],
   launchesBackingOff: [],
   launchesQuarantined: [],
   launchesRetracted: [],
@@ -57,6 +58,10 @@ describe("scheduler exit code", () => {
   test("a kill still draining is not a failure", () => {
     expect(exitCodeFor({ ...clean, killsStopping: [ref] })).toBe(0);
     expect(exitCodeFor({ ...clean, orphansStopping: [ref] })).toBe(0);
+  });
+
+  test("a launch waiting for room on the host is neither a failure nor degraded", () => {
+    expect(exitCodeFor({ ...clean, waitingForRoom: [ref] })).toBe(0);
   });
 
   test("a skipped pass says so, so the loop counts it as neither", () => {
