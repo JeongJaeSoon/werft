@@ -745,4 +745,24 @@ describe("the next turn's input after an idle worker stopped background work", (
       `${stoppedBackgroundLine(["sleep"])}\n\nturn 3`,
     );
   });
+
+  for (const [status, reason] of [
+    ["interrupted", "interrupted_before_input"],
+    ["failed", "turn_timeout_before_input"],
+  ] as const) {
+    test(`keeps the line past a turn that ended ${reason}, which never reached the engine`, async () => {
+      const sessionId = await sessionWith(A, B);
+      await turn(sessionId, 1, "completed", A);
+      await append(fenceOf(sessionId, A), [stopped(1, ["sleep"])]);
+      const unsent = await turn(sessionId, 2, status, B);
+      await db
+        .update(turns)
+        .set({ terminalReason: reason })
+        .where(eq(turns.id, unsent.id));
+
+      expect(await delivered(sessionId, 3)).toBe(
+        `${stoppedBackgroundLine(["sleep"])}\n\nturn 3`,
+      );
+    });
+  }
 });

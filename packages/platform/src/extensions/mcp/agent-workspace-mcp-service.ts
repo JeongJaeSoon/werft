@@ -116,11 +116,19 @@ export function createAgentWorkspaceMcpService(deps: {
       const ids = request.server_ids.map((id) => id.toLowerCase());
       const repeated = ids.findIndex((id, at) => ids.indexOf(id) !== at);
       if (repeated >= 0) throw refused(`server_ids.${repeated}`, "duplicate");
+      const seen = request.seen_server_ids?.map((id) => id.toLowerCase());
+      if (seen !== undefined) {
+        const again = seen.findIndex((id, at) => seen.indexOf(id) !== at);
+        if (again >= 0) {
+          throw refused(`seen_server_ids.${again}`, "duplicate");
+        }
+      }
       const workspaceId = caller.ownerId;
       const result = await store.put({
         workspaceId,
         agentId,
         serverIds: ids,
+        seenServerIds: seen,
         userId,
         principal: caller,
         managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],

@@ -1,4 +1,5 @@
 import {
+  BEFORE_INPUT_TURN_REASONS,
   CUT_OFF_TURN_REASONS,
   type SessionAttention,
 } from "@werft-ai/contracts";
@@ -30,6 +31,8 @@ type SessionRow = typeof sessions.$inferSelect;
 // its worker's lost lease, or an emergency stop): the session goes on from
 // the checkpoint before it by design, and its notice tells the people there so.
 const RAN_TURN_STATUSES = ["completed", "failed", "interrupted"];
+// Nor does one that ended before its input reached the engine.
+const NOT_RUN_REASONS = [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS];
 
 /**
  * The facts a restore rests on: the last turn that ran, and the turn the
@@ -67,7 +70,7 @@ export async function contextCoverage(
         inArray(turns.status, RAN_TURN_STATUSES),
         isNotNull(turns.deliveryStartedAt),
         sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-          CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
+          NOT_RUN_REASONS.map((reason) => sql`${reason}`),
           sql`, `,
         )})`,
       ),
@@ -107,6 +110,10 @@ export async function ranAfter(
         inArray(turns.status, RAN_TURN_STATUSES),
         isNotNull(turns.deliveryStartedAt),
         sql`${turns.terminalReason} IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}`,
+        sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
+          BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
+          sql`, `,
+        )})`,
       ),
     )
     .limit(1);

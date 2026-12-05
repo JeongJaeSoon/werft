@@ -19,9 +19,13 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 const LOW = "00000000-0000-4000-8000-000000000001";
 const HIGH = "ffffffff-ffff-4fff-bfff-ffffffffffff";
 
+// One clock read for the file: a second boundary between two calls would
+// otherwise reorder rows a test meant to share a second.
+const NOW = Date.now();
+
 // An instant `daysAgo` back with six fraction digits, as Postgres keeps it.
 function instant(daysAgo: number, micros: string): string {
-  const iso = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+  const iso = new Date(NOW - daysAgo * 86_400_000).toISOString();
   return `${iso.slice(0, 19)}.${micros}Z`;
 }
 

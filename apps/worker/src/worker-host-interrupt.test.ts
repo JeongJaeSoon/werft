@@ -809,13 +809,23 @@ describe("WorkerHost interrupt", () => {
     });
   });
 
-  test("an interrupt that arrives before the input is sent reaches the engine right after it", async () => {
+  test("an interrupt that arrives while the input is still being checked ends the turn without the input going out", async () => {
     let release: () => void = () => {};
     const checked = new Promise<void>((resolve) => {
       release = resolve;
     });
     const order: string[] = [];
     const { gateway, host, runtime } = harness(TWO_TURNS, {
+      // An attempt continuing an engine session: the one that can checkpoint
+      // a turn it never sent anything for.
+      checkpoints: {
+        ...capturing(),
+        restorePlan: async () => ({
+          mode: "resume",
+          resume: "fake-session",
+          localTranscriptResume: true,
+        }),
+      },
       wrap: (run) =>
         new Proxy(run, {
           get(target, property, receiver) {
@@ -856,13 +866,14 @@ describe("WorkerHost interrupt", () => {
 
     const summary = await loop;
 
-    // Interrupting an engine with nothing sent would miss the turn entirely.
-    expect(order).toEqual(["send", "interrupt"]);
-    expect(runtime.inputs).toHaveLength(1);
+    // The engine never saw the input, so there is nothing to interrupt.
+    expect(order).toEqual([]);
+    expect(runtime.inputs).toHaveLength(0);
+    expect(summary.outcome).not.toBe("failed");
     expect(summary.turns[0]).toEqual({
       turnId: "1",
       status: "interrupted",
-      reason: "error_during_execution",
+      reason: "interrupted_before_input",
     });
   });
 

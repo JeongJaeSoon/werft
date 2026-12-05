@@ -3681,9 +3681,11 @@ describe("WorkerHost with a resumed engine session", () => {
 
     const summary = await host.runLoop();
 
+    // The check says the engine holds nothing: no engine ran this turn, so
+    // the timeout ends it as it ends any other.
     expect(runtime.inputs).toEqual([]);
     expect(summary.turns).toEqual([
-      { turnId: "1", status: "outcome_unknown", reason: "turn_timeout" },
+      { turnId: "1", status: "failed", reason: "turn_timeout_before_input" },
     ]);
   }, 15_000);
 

@@ -1261,6 +1261,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
           `org.opencontainers.image.title=werft-${expression("matrix.app")}`,
           `org.opencontainers.image.description=Werft ${expression("matrix.app")} image`,
           "org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft",
+          "org.opencontainers.image.url=https://github.com/JeongJaeSoon/werft",
           `org.opencontainers.image.revision=${expression("github.sha")}`,
           `org.opencontainers.image.created=${expression("steps.meta.outputs.created")}`,
         ]);
@@ -1278,6 +1279,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       "org.opencontainers.image.revision": commit,
       "org.opencontainers.image.source":
         "https://github.com/JeongJaeSoon/werft",
+      "org.opencontainers.image.url": "https://github.com/JeongJaeSoon/werft",
       "org.opencontainers.image.title": "werft-egress-proxy",
       "org.opencontainers.image.created": "2026-12-04T01:02:03Z",
       "org.opencontainers.image.version": "v1.2.3",
@@ -1363,6 +1365,7 @@ esac
     test.each([
       ["revision", "0d9b296af33f2b851fcbf4df3e9ec89751734ba4"],
       ["source", "https://github.com/oven-sh/bun"],
+      ["url", "https://github.com/oven-sh/bun"],
       ["title", "bun"],
       ["created", "2026-05-13T03:50:35.268Z"],
       ["created", ""],
