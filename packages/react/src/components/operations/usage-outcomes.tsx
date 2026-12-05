@@ -31,7 +31,10 @@ const FIGURES: Readonly<
 > = {
   merged_pr: (data) => ({
     count: data.merged_pr_count,
-    costEachUsd: data.cost_per_merged_pr_usd,
+    // With no counted session the figure is all preview spend over preview
+    // pull requests: there is nothing the session count it is shown beside
+    // could stand for.
+    costEachUsd: data.session_count === 0 ? null : data.cost_per_merged_pr_usd,
   }),
 };
 
