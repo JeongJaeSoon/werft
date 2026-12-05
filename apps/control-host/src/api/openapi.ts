@@ -8863,7 +8863,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit.",
     auth: "session",
     success: {
       status: 200,
@@ -8872,6 +8872,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800123456",
       },
     },
     errors: [401, 403, 404, 503],
@@ -8883,10 +8884,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Set a team's monthly budget limit",
     description:
-      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).",
+      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
     auth: "session",
     body: "PutTeamBudgetLimitRequest",
-    requestExample: { cost_usd: 50, tokens: null },
+    requestExample: {
+      cost_usd: 50,
+      tokens: null,
+      expected_revision: "1764892800123456",
+    },
     success: {
       status: 200,
       schema: "PutTeamBudgetLimitResponse",
@@ -8894,10 +8899,12 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800234567",
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
   },
   {
     method: "get",

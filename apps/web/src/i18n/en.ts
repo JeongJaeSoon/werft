@@ -36,7 +36,7 @@ import { workspaceMcpEn } from "./workspace-mcp.ts";
 
 export const slackEn = {
   "slack.error.config":
-    "Slack app creation needs workspace configuration. Ask an owner or admin to configure it.",
+    "Slack app creation needs workspace configuration. Ask an admin to configure it.",
   "slack.error.refused":
     "Slack refused the request (code: {code}). Give the code to an administrator.",
   "slack.error.noAnswer":
@@ -46,7 +46,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in the events entrance under Settings > Integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Integrations > Slack.",
   "slack.error.creating":
     "App creation is still being checked. Ask an administrator to check Slack for the app, then refresh.",
   "slack.error.notInstalled":
@@ -132,7 +132,7 @@ export const slackEn = {
   "slack.configToken.needs_reentry":
     "The workspace's stored token can no longer be used, so no app can be made.",
   "slack.configToken.settings": "Register the token in Integrations > Slack",
-  "slack.configToken.askAdmin": "Ask an owner or admin to register the token.",
+  "slack.configToken.askAdmin": "Ask an admin to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
   "slack.working": "Preparing…",
@@ -239,7 +239,7 @@ export const slackEn = {
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust the channel's listening, its judgments per hour, or the agent instructions in the repository (AGENTS.md).",
   "slack.judgments.forbidden":
-    "Only workspace owners and admins and this agent's admins see its judgments.",
+    "Only workspace admins and this agent's admins see its judgments.",
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":

@@ -8,6 +8,11 @@ import {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
+  teamBudgetEn,
+  teamBudgetJa,
+  teamBudgetKo,
+} from "../i18n/team-budget.ts";
+import {
   apiError,
   json,
   me,
@@ -48,6 +53,7 @@ function budgetServer({
   read,
   write,
   receipt = true,
+  legacy = false,
 }: {
   limit?: TeamBudgetLimit;
   who?: ReturnType<typeof me>;
@@ -55,23 +61,49 @@ function budgetServer({
   read?: () => Response | undefined;
   write?: () => Response | Promise<Response>;
   receipt?: boolean;
+  /** An API from before revisions: none read, expected_revision ignored. */
+  legacy?: boolean;
 } = {}) {
   let held = limit;
+  let writes = 1;
+  const revisionOf = (next: TeamBudgetLimit) =>
+    next.cost_usd === null && next.tokens === null ? null : `${writes}`;
+  let revision = revisionOf(held);
+  const replace = (next: TeamBudgetLimit) => {
+    held = next;
+    writes += 1;
+    revision = revisionOf(next);
+  };
+  const answer = () => ({
+    team_id: TEAM_ID,
+    limit: held,
+    ...(legacy ? {} : { revision }),
+  });
   return {
     get held() {
       return held;
     },
+    /** Another tab or admin saves after this page read. */
+    elsewhere: replace,
     routes: {
       "GET /v1/auth/me": () => json(200, who),
       [`GET /v1/teams/${TEAM_ID}`]: () => json(200, team),
-      [`GET ${BUDGET}`]: () =>
-        read?.() ?? json(200, { team_id: TEAM_ID, limit: held }),
+      [`GET ${BUDGET}`]: () => read?.() ?? json(200, answer()),
       [`PUT ${BUDGET}`]: async (request: Request) => {
         if (write) return write();
-        held = (await request.json()) as TeamBudgetLimit;
+        const { expected_revision, ...sent } = (await request.json()) as {
+          expected_revision?: string | null;
+        } & TeamBudgetLimit;
+        if (
+          !legacy &&
+          expected_revision !== undefined &&
+          expected_revision !== revision
+        ) {
+          return apiError(409, "REVISION_CONFLICT", "changed");
+        }
+        replace(sent);
         return json(200, {
-          team_id: TEAM_ID,
-          limit: held,
+          ...answer(),
           receipt_id: receipt ? RECEIPT_ID : null,
         });
       },
@@ -118,10 +150,15 @@ describe("팀 월 예산 한도", () => {
       { cost_usd: null, tokens: 1_000_000 },
       { cost_usd: 50.5, tokens: 1_000_000 },
     ]) {
-      teamBudgetLimitResponseSchema.parse({ team_id: TEAM_ID, limit });
+      teamBudgetLimitResponseSchema.parse({
+        team_id: TEAM_ID,
+        limit,
+        revision: "1",
+      });
       putTeamBudgetLimitResponseSchema.parse({
         team_id: TEAM_ID,
         limit,
+        revision: "2",
         receipt_id: RECEIPT_ID,
       });
     }
@@ -280,10 +317,16 @@ describe("팀 월 예산 한도", () => {
       await user.click(within(box).getByRole("button", { name: "저장" }));
       expect(await toastSaid(), each.state).toBe(SAVED);
       const puts = budgetCalls(shown.api, "PUT");
+      // The revision read: none while there was no limit.
       expect(
         puts.map((c) => c.body),
         each.state,
-      ).toEqual([each.sent]);
+      ).toEqual([
+        {
+          ...each.sent,
+          expected_revision: each.from.cost_usd === null ? null : "1",
+        },
+      ]);
       expect(server.held).toEqual(each.sent);
       // Read back from the server after the save.
       await waitFor(() =>
@@ -425,6 +468,7 @@ describe("팀 월 예산 한도", () => {
       json(200, {
         team_id: TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        revision: "2",
         receipt_id: RECEIPT_ID,
       }),
     );
@@ -442,8 +486,67 @@ describe("팀 월 예산 한도", () => {
     await user.keyboard("500{Enter}");
     expect(await toastSaid()).toBe(SAVED);
     expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
-      { cost_usd: 25, tokens: 500 },
+      { cost_usd: 25, tokens: 500, expected_revision: null },
     ]);
+  });
+
+  test("다른 곳에서 바뀌어 저장이 409면 세 언어로 알리고, 적은 값을 버린 채 다시 읽은 값을 칸에 보인다", async () => {
+    for (const [locale, copy] of [
+      ["ko", teamBudgetKo],
+      ["en", teamBudgetEn],
+      ["ja", teamBudgetJa],
+    ] as const) {
+      const user = await setupUser();
+      const server = budgetServer({ limit: { cost_usd: 66, tokens: null } });
+      const shown = renderAt(PAGE, server.routes, locale);
+      const cost = (await screen.findByRole("textbox", {
+        name: copy["teamBudget.cost.label"],
+      })) as HTMLInputElement;
+      const box = cost.closest("section") as HTMLElement;
+      // Tab B saves a token limit after this tab read {66, none}.
+      server.elsewhere({ cost_usd: 66, tokens: 5000 });
+      await user.clear(cost);
+      await user.type(cost, "70");
+      await user.click(
+        box.querySelector('button[type="submit"]') as HTMLElement,
+      );
+      expect(await toastSaid(), locale).toContain(copy["teamBudget.conflict"]);
+      expect(
+        budgetCalls(shown.api, "PUT").map((c) => c.body),
+        locale,
+      ).toEqual([{ cost_usd: 70, tokens: null, expected_revision: "1" }]);
+      expect(server.held, locale).toEqual({ cost_usd: 66, tokens: 5000 });
+      const tokens = within(box).getByRole("textbox", {
+        name: copy["teamBudget.tokens.label"],
+      }) as HTMLInputElement;
+      await waitFor(() => expect(tokens.value, locale).toBe("5000"));
+      expect(cost.value, locale).toBe("66");
+      expect(within(box).getByText(copy["teamBudget.clean"])).toBeDefined();
+      // Unmounts the page and its toasts before the next locale.
+      cleanup();
+    }
+  });
+
+  test("옛 API가 revision 없이 답하면 expected_revision 없이 지금처럼 보낸다", async () => {
+    const user = await setupUser();
+    // An older answer misses a field the contract has: production warns.
+    const { api } = renderAt(
+      PAGE,
+      budgetServer({ limit: { cost_usd: 66, tokens: null }, legacy: true })
+        .routes,
+      "ko",
+      "warn",
+    );
+    await loaded();
+    await user.clear(field(COST));
+    await user.type(field(COST), "70");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect(await toastSaid()).toBe(SAVED);
+    const bodies = budgetCalls(api, "PUT").map((c) => c.body);
+    expect(bodies).toEqual([{ cost_usd: 70, tokens: null }]);
+    expect(Object.keys(bodies[0] as object).includes("expected_revision")).toBe(
+      false,
+    );
   });
 
   test("예산 한도를 읽는 동안 칸 자리에 불러오는 중 상태를 두고 칸과 저장 버튼은 그리지 않는다", async () => {

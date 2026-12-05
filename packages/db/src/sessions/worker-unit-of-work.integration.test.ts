@@ -28,7 +28,7 @@ import { Pool } from "pg";
 import { readPointerRuntime } from "../checkpoints/checkpoint-runtime.ts";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
 import { encodeEventCursor } from "../cursors.ts";
-import { fromDbNow } from "../db-clock.ts";
+import { dbNow, fromDbNow } from "../db-clock.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
 import {
   createPostgresSchedulerStore,
@@ -69,6 +69,7 @@ import {
   launchSession,
   type TestLaunch,
 } from "../testing/launches.ts";
+import { waitsOn } from "../testing/lock-wait.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
@@ -84,6 +85,7 @@ import {
   recordEgressDenial,
 } from "./egress-denials.ts";
 import { acquireFence } from "./fence.ts";
+import { launchRefusal } from "./launch-gate.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
@@ -2876,6 +2878,106 @@ integration("worker gateway on PostgreSQL", () => {
     });
     expect(next.input?.turn_id).toBe("1");
   });
+
+  // A claim picks its session under the signal's lock alone, then locks the
+  // session row and judges it again. The holder keeps that row until the
+  // claim waits on it, so the change commits between the two reads.
+  async function claimAcrossSessionChange(change: string) {
+    const queued = await queuedSession(partitionFor("pick-then-lock"));
+    const l = await launch(queued.session_id);
+    const holder = await pool.connect();
+    let settled = false;
+    let committed = false;
+    try {
+      await holder.query("BEGIN");
+      const held = await holder.query(
+        "SELECT pg_backend_pid() AS pid FROM sessions WHERE id = $1 FOR UPDATE",
+        [queued.session_id],
+      );
+      const answer = claim(l)
+        .then(
+          () => "claimed",
+          (error: unknown) =>
+            error instanceof WorkerGatewayError ? error.code : String(error),
+        )
+        .finally(() => {
+          settled = true;
+        });
+      const waited = await waitsOn(db, held.rows[0].pid, () => settled);
+      await holder.query(`UPDATE sessions SET ${change} WHERE id = $1`, [
+        queued.session_id,
+      ]);
+      await holder.query("COMMIT");
+      committed = true;
+      const answered = await answer;
+      const [session] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, queued.session_id));
+      if (!session) throw new Error("the session is gone");
+      return {
+        waited,
+        answer: answered,
+        boundTo: session.podId,
+        refusal: await launchRefusal("claimLocked", session, {
+          now: () => dbNow(db),
+        }),
+      };
+    } finally {
+      if (!committed) await holder.query("ROLLBACK");
+      holder.release();
+    }
+  }
+
+  test("a claim refuses a session whose execution was revoked after the claim picked it and before it locked the row", async () => {
+    expect(
+      await claimAcrossSessionChange(
+        "execution_revoked_at = clock_timestamp(), execution_revoked_reason = 'operator'",
+      ),
+    ).toEqual({
+      waited: true,
+      answer: "NOT_FOUND",
+      boundTo: null,
+      refusal: "not_revoked",
+    });
+  }, 30_000);
+
+  test("a claim refuses a session whose source was deleted after the claim picked it and before it locked the row", async () => {
+    expect(
+      await claimAcrossSessionChange("source_deleted_at = clock_timestamp()"),
+    ).toEqual({
+      waited: true,
+      answer: "NOT_FOUND",
+      boundTo: null,
+      refusal: "source_kept",
+    });
+  }, 30_000);
+
+  test("a claim refuses a session that came to need a takeover after the claim picked it and before it locked the row", async () => {
+    expect(
+      await claimAcrossSessionChange(
+        "takeover_required_at = clock_timestamp()",
+      ),
+    ).toEqual({
+      waited: true,
+      answer: "NOT_FOUND",
+      boundTo: null,
+      refusal: "no_takeover",
+    });
+  }, 30_000);
+
+  test("a claim refuses a session whose restore backoff started after the claim picked it and before it locked the row", async () => {
+    expect(
+      await claimAcrossSessionChange(
+        "restore_retry_at = clock_timestamp() + interval '1 hour'",
+      ),
+    ).toEqual({
+      waited: true,
+      answer: "NOT_FOUND",
+      boundTo: null,
+      refusal: "restore_due",
+    });
+  }, 30_000);
 
   test("a claim that waits out the nonce window on the launch row is refused and binds nothing", async () => {
     const partition = partitionFor("noncewait");

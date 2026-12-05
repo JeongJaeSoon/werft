@@ -46,6 +46,8 @@ function queued(sameTopicAs?: QueuedConversationTurn): QueuedConversationTurn {
 const entryAt = (at: Date) => ({
   inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
   attempt: 1,
+  priorityClass: "called" as const,
+  requester: { kind: "user" as const, id: "U0QUEUE" },
   takeBy: new Date(at.getTime() + 30_000),
   now: at,
 });

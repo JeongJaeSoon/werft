@@ -115,6 +115,8 @@ function harness() {
       {
         inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
         attempt: 1,
+        priorityClass: "called" as const,
+        requester: { kind: "user" as const, id: "U0QUEUE" },
         takeBy: new Date(clock + 30_000),
       },
     );

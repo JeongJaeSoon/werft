@@ -175,11 +175,11 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
     expect(screen.queryByText(/옮겨 실행됩니다/)).toBeNull();
   });
 
-  test("활성화한 사람이 권한을 잃어 실패했으면 오너나 어드민이 모델을 바꾸라고 한다", async () => {
+  test("활성화한 사람이 권한을 잃어 실패했으면 어드민이 모델을 바꾸라고 한다", async () => {
     failedOn("actor_inactive");
     const title = await screen.findByText(FAILED_TITLE);
     expect(title.parentElement?.textContent).toContain(
-      "그 사람이 더는 오너나 어드민이 아닙니다. 오너나 어드민이 상세 설정 탭에서 모델을 claude-sonnet-5(으)로 바꿔 저장하세요.",
+      "그 사람이 더는 어드민이 아닙니다. 어드민이 상세 설정 탭에서 모델을 claude-sonnet-5(으)로 바꿔 저장하세요.",
     );
   });
 

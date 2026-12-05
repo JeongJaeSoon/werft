@@ -50,6 +50,7 @@ import {
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   CONVERSATION_TURN_ORIGIN_VALUES,
+  CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   CONVERSATION_TURN_REASON_MAX,
   CONVERSATION_TURN_STATE_VALUES,
   CONVERSATION_TURN_TEXT_MAX,
@@ -73,6 +74,8 @@ import {
   type ConversationTurnLimit,
   type ConversationTurnLimitSide,
   type ConversationTurnOrigin,
+  type ConversationTurnPriorityClass,
+  type ConversationTurnRequesterKind,
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
@@ -6465,6 +6468,13 @@ export const conversationTurnQueue = pgTable(
     // How long it may wait from its topic's last turn's end.
     takeMs: integer("take_ms").notNull(),
     usableUntil: timestamp("usable_until", { withTimezone: true }),
+    // Who waits on the turn and who it is for, read where a turn is picked
+    // without opening it; null on a row queued before they were kept.
+    priorityClass:
+      text("priority_class").$type<ConversationTurnPriorityClass>(),
+    requesterKind:
+      text("requester_kind").$type<ConversationTurnRequesterKind>(),
+    requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
     // A turn that decided a task with no effect yet, or a mention's try with
@@ -6515,6 +6525,10 @@ export const conversationTurnQueue = pgTable(
         WHEN 'forgotten' THEN (${table.turnNonce} IS NULL) = (${table.turnCiphertext} IS NULL) AND (${table.turnNonce} IS NULL OR ${table.inputKeptUntil} IS NOT NULL) AND (${table.leaseId} IS NULL) = (${table.runtimeId} IS NULL) AND (${table.leaseId} IS NULL) = (${table.leaseExpiresAt} IS NULL) AND ${table.outcome} IS NULL AND ${table.endedAt} IS NOT NULL
         ELSE false
       END`,
+    ),
+    check(
+      "conversation_turn_queue_priority_check",
+      sql`(${table.priorityClass} IS NULL) = (${table.requesterKind} IS NULL) AND (${table.requesterKind} IS NULL) = (${table.requesterId} IS NULL) AND (${table.priorityClass} IS NULL OR ${table.priorityClass} IN (${sql.raw(sqlList(CONVERSATION_TURN_PRIORITY_CLASS_VALUES))}))`,
     ),
   ],
 );
