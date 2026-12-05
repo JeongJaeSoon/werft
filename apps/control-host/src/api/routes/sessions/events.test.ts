@@ -3,14 +3,18 @@ import {
   apiErrorResponseSchema,
   SSE_SCHEMA_VERSION,
   type SseEvent,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
   createAuthorizationPolicy,
   createSessionService,
+  type IdentityStore,
   InvalidCursorError,
   type ReadEventsQuery,
+  type ResolvedWebSession,
   type SessionControl,
   type SessionReader,
+  type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -1439,5 +1443,112 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
     );
     expect(ended.tookMs).toBeLessThan(DRAIN_MS / 2);
     expect(ended.exits).toEqual([0]);
+  });
+});
+
+describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
+  // The cookie's session check: the middleware's first call answers at once,
+  // every later one waits for the test to answer it.
+  function signedIn() {
+    const login: ResolvedWebSession = {
+      sessionId: crypto.randomUUID(),
+      userId: crypto.randomUUID(),
+      email: "ada@example.com",
+      displayName: "Ada",
+      locale: null,
+      workspaceId: crypto.randomUUID(),
+      role: "admin",
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    };
+    const answers: Array<(live: boolean) => void> = [];
+    let checks = 0;
+    const identity = {
+      resolveWebSession: async () => {
+        checks += 1;
+        if (checks === 1) return login;
+        return new Promise<ResolvedWebSession | null>((resolve) => {
+          answers.push((live) => resolve(live ? login : null));
+        });
+      },
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const store = new FakeStore();
+    const wakeup = new FakeWakeup();
+    const read = store.reader();
+    const service = {
+      readEvents: (
+        _caller: unknown,
+        sessionId: string,
+        query: ReadEventsQuery,
+      ) => read(OWNER, sessionId, query),
+    } as unknown as SessionService;
+    const app = createApiApp({
+      authMode: "api-key",
+      identity,
+      keyStore: { find: async () => null },
+      registerRoutes: (router) => {
+        registerEventRoutes(router, service, {
+          wakeup,
+          keepaliveMs: 60_000,
+          logger: { info() {}, warn() {} },
+        });
+      },
+    });
+    const waitFor = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i += 1) await Bun.sleep(5);
+      expect(done()).toBe(true);
+    };
+    return {
+      app,
+      store,
+      wakeup,
+      login,
+      waitFor,
+      answers,
+      cookie: `${WEB_SESSION_COOKIE_NAME}=token`,
+    };
+  }
+
+  test("a wake for its sign-in holds every frame until the re-check answers; a no ends the stream with none sent", async () => {
+    const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
+    const response = await open(app, { Cookie: cookie });
+    expect(response.status).toBe(200);
+    const frames = new FrameReader(response);
+    await waitFor(() =>
+      wakeup.waiters.some((item) => item.sessionId === login.sessionId),
+    );
+
+    wakeup.notify(login.sessionId);
+    await waitFor(() => answers.length === 1);
+    // A new turn lands while the re-check is still out: its frame must wait.
+    store.append(event(1));
+    wakeup.notify(SESSION);
+    await Bun.sleep(200);
+    answers[0]?.(false);
+
+    expect(await frames.ended()).toBe(true);
+  });
+
+  test("a wake whose re-check says yes lets the held frame out and keeps watching the sign-in", async () => {
+    const { app, store, wakeup, login, waitFor, answers, cookie } = signedIn();
+    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    await waitFor(() =>
+      wakeup.waiters.some((item) => item.sessionId === login.sessionId),
+    );
+
+    wakeup.notify(login.sessionId);
+    await waitFor(() => answers.length === 1);
+    store.append(event(1));
+    wakeup.notify(SESSION);
+    answers[0]?.(true);
+    expect((await frames.next())?.id).toBe(event(1).id);
+
+    await waitFor(() =>
+      wakeup.waiters.some((item) => item.sessionId === login.sessionId),
+    );
+    wakeup.notify(login.sessionId);
+    await waitFor(() => answers.length === 2);
+    answers[1]?.(false);
+    expect(await frames.ended()).toBe(true);
   });
 });

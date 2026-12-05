@@ -218,6 +218,15 @@ Even for admins, a session outside its share scope does not appear in lists, det
 - **Takeover.** When a departed member's session is outside what the person taking it over can see, send `{"justification": "…"}` to `POST /v1/sessions/{id}/takeover`. Without it the answer is `403` (`reason_code: justification_required`).
 - **Taking over a private channel's session.** A `private_channel` session is taken over through the same route by a current member of its channel who may write to it, with no justification asked. An admin outside the channel gets `404`.
 
+<a id="8-다른-기기의-로그인-끊기" />
+### 8. Ending sign-ins on other devices
+
+A person sees and ends only their own sign-ins, from a sign-in session of their own. An API key cannot (`403`).
+
+- `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
+- `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
+- An ended sign-in gets `401` from its next request. From this release, a session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+
 <a id="확인" />
 ## Verify
 
