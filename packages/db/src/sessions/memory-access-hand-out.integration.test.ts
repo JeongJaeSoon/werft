@@ -1260,7 +1260,7 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
     ]);
   });
 
-  test("closing the session as a recovery close or a terminate does deletes its rows", async () => {
+  test("a recovery close or a terminate that closes the session deletes its rows", async () => {
     const gateway = gatewayAt();
     const a = await first(gateway);
     await release(gateway, a, { paths: ["a.md"], more: 1 });
