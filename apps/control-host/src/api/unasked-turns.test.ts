@@ -96,6 +96,7 @@ function harness(
   });
   const request: UnsolicitedTurnRequest = {
     judgmentId: conversationJudgmentIdSchema.parse(crypto.randomUUID()),
+    priorityClass: "overheard",
     workspaceId: WORKSPACE,
     agentId: AGENT,
     conversationId: conversationIdSchema.parse(crypto.randomUUID()),

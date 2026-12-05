@@ -1881,7 +1881,7 @@ describe("권한", () => {
     });
     expect(
       await screen.findByText(
-        "구성원 초대와 관리는 워크스페이스 오너나 어드민이 합니다.",
+        "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
