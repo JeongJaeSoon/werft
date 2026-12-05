@@ -270,6 +270,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | 기다림 | rollout을 `shadow`·`off`로 내림 | 지금 길(세션). `closing`·`closed` 세션은 append를 거절한다 | 이 PR 전과 같음 |
 | 작업 `closing`·`closed`, 링크 열림 | 봇이 쓴 멘션 | 기다림 | 줄 없음 |
 | 작업 `idle`(열린 작업) | 멘션 | 지금 길(세션 턴) | 이 PR 전과 같음 |
+| 시간 규칙이 내린 작업(열린 작업, `dormant_since` 있음) | 멘션 | 지금 길(그 세션의 턴). turn이 줄에 들어오며 같은 트랜잭션에서 표시를 지운다 | 같은 세션, 같은 링크. 새 세션·새 링크 없음 |
 | 작업 `stopped`·`paused`(열린 작업) | 멘션 | 기다리지 않는다. 아래 "멈추거나 일시 정지한 작업 스레드의 글(Slack)" | 그 절의 표 |
 
 막을 전이(시험은 따로 적지 않으면 `apps/control-host/src/slack/session-handler.integration.test.ts`의 "Slack mentions as conversation turns"):
@@ -391,9 +392,9 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - `bot_id` 없이 사용자로 글을 쓰는 봇은 인입에서 사람으로 분류된다(이 절이 바꾼 것이 아니다). 그런 계정의 글은 이 절에서도 사람의 글로 판정된다. 참고로 붙는 답글에서는 뺀다.
 - 롤링 업그레이드 중 앞선 image는 이 판정을 모른다. 앞선 image가 받아 세션 append까지 간 답글·멘션은 지금처럼 세션의 거절로 끝나고 일반 실패 문구가 본인에게만 간다(봇에게는 가지 않는다). 줄도 resume도 없다. 앞선 image가 resume 뒤 첫 Slack 턴을 넣으면 그 턴에는 맥락이 없고, 그 뒤 턴에도 붙지 않는다.
 
-### 작업 닫기(시간 규칙: 14일 방치, 상한 뒤 7일 답 없음)가 일으키는 전이
+### 작업 내림(시간 규칙: 14일 방치, 상한 뒤 7일 답 없음)이 일으키는 전이
 
-작업 세션(`task_closing` 있음)을 시간으로 닫는 길이다(v1-b/C2). reconciler pass마다 한 번, 한 번에 50개까지(`TASK_TIME_CLOSES_PER_PASS`) 고르고, 넘치는 것은 뒤의 pass로 넘긴다(pass마다 무작위로 다시 뽑는다). 닫기는 C1과 같은 `closeAtomic`이다. 사유는 `abandoned`이고, 닫기를 받아들인 status 이벤트의 actor는 `{kind: system, by: idle_rule}`이다(`packages/db/src/sessions/task-close.ts`의 `closeOnTimeRules`).
+작업 세션(`task_closing` 있음)에 시간 규칙을 거는 길이다(v1-b/C2). reconciler pass마다 한 번, 한 번에 50개까지(`TASK_TIME_CLOSES_PER_PASS`) 고르고, 넘치는 것은 뒤의 pass로 넘긴다(pass마다 무작위로 다시 뽑는다). 기한이 된 작업은 닫지 않고 **내린다**: admission은 그대로 두고 `sessions.dormant_since`에 DB 시계를 적는다. 내린 작업은 열린 작업이다. 스레드 링크는 열린 채 남고, 열린 작업 상한(대화 3, 에이전트 10)의 셈에서 빠지고, checkpoint가 덮으면 작업 공간 volume을 회수한다. 그 세션에 turn이 줄에 들어오면 같은 트랜잭션에서 표시를 지운다(되살림). 내릴 때 스트림에 `system` 이벤트 하나(`subtype: task_dormant`, `rule: idle | quiet_after_limit`, actor `{kind: system, by: idle_rule}`)를 쓴다. 복구 결정을 기다리는 작업(`recovery_required`)만 지금처럼 C1과 같은 `closeAtomic`으로 닫는다. 사유는 `abandoned`이고, 닫기를 받아들인 status 이벤트의 actor는 `{kind: system, by: idle_rule}`이다. 판정은 `packages/db/src/sessions/dormant.ts`의 `timeRuleVerdict`(순수 함수), 쓰기는 `packages/db/src/sessions/task-close.ts`의 `applyTimeRules`다. 작업을 열 때 고정된 `task_closing.idleDays`·`quietAfterLimitDays`는 이제 내리는 날 수로 읽는다(이미 열린 작업에도 같다).
 
 시계는 데이터베이스 시계다. 마지막 활동은 다음 가운데 가장 늦은 것이다: 세션이 만들어진 때, `last_turn_at`, turn이 queued·시작·끝난 때, 세션의 질문·승인에 답한 때(`pending_requests.answered_at`), 작업 스레드의 topic에 입력이 들어온 때(`conversation_inputs.received_at`, M1 판단을 기다리며 버퍼에 잡힌 답글과 웹에서 그 topic에 쓴 글 포함), inbox가 받은 그 스레드의 글 가운데 봇의 것이 아닌 글을 받은 때(`slack_inbound_events.received_at`. 처리 전이든 후든 센다. 처리되면 payload는 비워지지만 `conversation_key`와 받은 때는 남는다). 스레드는 세션의 열린 link로 찾는다(link는 세션이 닫힌 뒤에 닫힌다). 사람의 새 입력, 답, 스레드 답글은 시계를 다시 시작한다. M1 판정과는 상관없다: 조용히 두기로 한 답글, 버퍼 상한이나 만료로 버퍼에서 빠진 답글, 승인을 기다리는 채널에서 멘션한 글도 사람이 쓴 글이면 센다. 봇과 에이전트 자신의 글은 세지 않는다. 자신의 봇, 다른 Werft 에이전트, Slackbot의 글은 들어올 때 dropped가 되어 스레드 키가 없다. 허용 목록의 외부 봇이 쓴 글은 기록할 때 `from_bot`이 참이 된다(payload의 `bot_id`. intake와 session handler가 봇을 가르는 기준과 같고, 승인 전 채널의 redaction도 `bot_id`는 남긴다). edit·delete 이벤트도 스레드 키가 없다. 허용된 봇의 멘션이 turn이 되면 그 turn은 센다. 에이전트가 실제로 일한 것이고, 스레드의 봇 turn 예산(`SLACK_BOT_TURN_LIMIT`)이 상한이라 사람이 쓰지 않으면 예산이 다한다. 그 뒤의 봇 멘션은 turn이 되지 않고 세지도 않으므로, 봇이 작업을 끝없이 붙잡지 못한다.
 
@@ -410,38 +411,56 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| `active` (살아 있는 worker가 drain함) | `closing` 뒤 `closed` (status `stopped`) | 위 조건 하나를 채운 작업. queued·running turn이 없다. 사유는 `closed`가 될 때 쓴다(C1과 같음) | reconciler(system, `idle_rule`) |
-| `active` (drain할 worker 없음), `paused`, 이어 갈 수 있는 `stopped` | `closed` (status `stopped`) | 같음 | 같음 |
+| `active` (묶인 execution 없음), 표시 없음 | `active` 그대로 + `dormant_since` | 위 조건 하나를 채운 작업. queued·running turn이 없다. checkpoint가 마지막으로 돈 turn을 덮는다(돈 turn이 없으면 필요 없음. `pauseBlocker(closing)`과 같은 판정). 레거시 pod가 아니다 | reconciler(system, `idle_rule`) |
+| `paused`, 이어 갈 수 있는 `stopped`, 표시 없음 | 그대로 + `dormant_since` | 같음(이 상태는 그곳에 갈 때 checkpoint로 이미 판정됐다) | 같음 |
+| 표시 있음(열린 작업, admission 무엇이든) | 그 admission의 평소 전이 + 표시 지움 | turn이 줄에 들어온다: 같은 스레드의 멘션, 웹·API 입력, `route_to_task`, [이어서 하기], parked 답의 이어지는 turn, push 후속 turn, `start_fresh`의 다시 돌리기. 모두 `enqueueWithin`을 지나고, 거기서 세션 잠금 아래 지운다 | 입력을 보낸 사람(또는 그 turn을 넣는 제어) |
+| 표시 있는 `active`, restore point 있음, slot을 쥔 launch 없음, 레거시 pod 아님 | 그대로(작업 공간 volume 회수) | scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`). TTL은 두지 않는다(이미 쉰 날이 지났다) | scheduler |
+| `active` (묶인 execution 있음: 살아 있는 worker, 또는 reserve된 launch) | 그대로 | 고르지 않는다. worker가 끝난 뒤의 pass가 다시 판단한다 | — |
+| checkpoint가 마지막 turn을 덮지 못한 `active`, 이어 갈 수 없는 `stopped` | 그대로 | 내리지 않는다. pass가 이 수를 `held_count`로 센다(칸과 volume을 쥔 채 남는 규모) | — |
 | `recovery_required` (묶인 execution 없음) | `closed` (status `stopped`) | 14일 방치 조건을 채운 작업. 시계는 위와 같고, 결과를 알 수 없는 turn은 그 `ended_at`으로 센다(worker가 끝을 적고 `recovery_required`로 갔으면 그 시각, 적지 못하고 사라졌으면 실행이 멈춘 것을 확인하며 쓴 때). 복구 결정을 기다리는 대기 입력(queued turn)은 막지 않는다(결정 전에는 돌지 않는다). 대기 입력이 들어온 때는 여느 turn처럼 활동으로 센다. 상한 뒤 7일 규칙은 걸지 않는다. 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(actor `{kind: system, by: idle_rule}`, 나머지는 PR 사건과 같음) 사유 `abandoned`로 닫는다. turn은 `outcome_unknown`, `ended_at`은 그대로다 | reconciler(system, `idle_rule`) |
 | `recovery_required` (묶인 execution 있음) | 그대로 | 실행이 사라진 것이 확인되면(`confirmExecutionGone`) 다음 pass가 다시 판단한다 | — |
 | `pausing`, `stopping`, `resuming` | 그대로 | 고르지 않는다. 전이가 가라앉아 `active`·`paused`·`stopped`가 되면 다음 pass가 같은 조건으로 다시 판단한다 | — |
-| 이어 갈 수 없는 `stopped`, checkpoint가 덮지 못한 `active`, 레거시 pod | 그대로 | `closeAtomic`이 거절한다. 다음 pass에 다시 시도한다 | — |
+| 레거시 pod | 그대로 | 내리지도 닫지도 않는다 | — |
 
 막을 전이(각각 거절 시험):
 
-- 작업이 아닌 세션(`task_closing` 없음, v1-b 전의 세션)은 얼마나 오래 쉬어도 닫히지 않는다.
-- queued·running turn이 있는 작업은 어느 규칙으로도 닫히지 않는다. 다만 `recovery_required` 작업의 queued turn(복구 결정을 기다리는 입력)은 막지 않는다.
+- 작업이 아닌 세션(`task_closing` 없음, v1-b 전의 세션)은 얼마나 오래 쉬어도 내려가지도 닫히지도 않는다.
+- 시간 규칙은 `recovery_required`가 아닌 작업을 닫지 않는다. receipt·`session_closed` 이벤트를 쓰지 않고, 대기 입력을 취소하지 않고, lease epoch·revision·`updated_at`을 바꾸지 않는다.
+- `recovery_required` 작업은 내려가지 않는다. 지금 규칙대로 닫힌다.
+- queued·running turn이 있는 작업은 어느 규칙으로도 내려가거나 닫히지 않는다. 다만 `recovery_required` 작업의 queued turn(복구 결정을 기다리는 입력)은 닫기를 막지 않는다.
+- 묶인 execution이나 slot을 쥔 launch가 있는 세션은 내려가지 않고, 그 volume은 회수되지 않는다.
+- checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다.
+- 이미 내린 작업은 다시 내려가지 않는다(시각이 바뀌거나 이벤트가 두 번 나가지 않는다).
+- 내린 작업은 열린 작업 상한을 차지하지 않는다. 되살린 작업은 다시 센다. 상한은 새 작업을 받을 때만 판정하므로 되살림 자체는 상한으로 거절되지 않는다.
+- 회수 claim이 걸린 동안 그 세션은 launch되지 않는다(launch 판정표의 `not_reclaiming`, `queue`·`reserve`). 입력은 받고, launch는 claim이 끝난 뒤의 pass가 한다.
+- 멘션 없는 스레드 글, 답한 질문, 입력 없는 resume은 표시를 지우지 않는다(시계만 다시 시작한다).
+- 내린 세션의 스레드 링크는 닫히지 않고(`closeFinishedLinks`는 `closed` 세션만 본다), checkpoint 수거는 그 세션을 끝났다고 표시하지 않는다(`settleCollection`은 `closed`만 본다).
 - `recovery_required` 작업은 상한에 닿았어도 7일로 닫히지 않는다(14일만 건다).
-- 상한에 닿지 않은 작업은 7일로 닫히지 않는다(14일만 건다). `task_interpretation`이 없는 작업도 같다.
+- 상한에 닿지 않은 작업은 7일로 내려가지 않는다(14일만 건다). `task_interpretation`이 없는 작업도 같다.
 - 복구 결정을 기다리는 작업은 결과를 알 수 없는 turn이 멈춘 뒤 13일 23시간에는 닫히지 않는다.
 - 작업이 아닌 세션의 `recovery_required`는 얼마나 오래되어도 닫히지 않는다.
 - 묶인 execution이 남은 `recovery_required` 작업은 닫히지 않는다.
 - 사람이 14일 안에 복구 결정을 하면 그 결정이 이긴다. 시스템은 `abandon`을 기록하지 않고 아무것도 다시 시작하지 않는다(`abandon`이면 `stopped` 그대로, turn은 `cancelled`이고 그 `ended_at`이 결정한 때가 되어 시계가 다시 시작한다). pass가 후보를 고른 뒤 잠그기 전에 커밋된 결정도 같다. 결정으로 세션이 `stopped`·`active`가 된 뒤에는 그 상태의 평소 규칙을 따른다(예: `start_fresh` 뒤 PR이 병합되면 닫힌다. 결정 자체를 활동으로 세는지는 이 절 밖이다).
-- 후보를 고른 뒤 세션을 잠그기 전에 들어온 입력(turn)이 있으면 닫지 않는다. 답, 버퍼에 잡힌 답글, inbox의 스레드 글은 그 전에 커밋되어 있고, 그때 기준으로 idle 일수(상한에 닿은 작업은 7일)보다 새로우면 닫지 않는다.
+- 후보를 고른 뒤 세션을 잠그기 전에 들어온 입력(turn)이 있으면 내리거나 닫지 않는다. 답, 버퍼에 잡힌 답글, inbox의 스레드 글은 그 전에 커밋되어 있고, 그때 기준으로 idle 일수(상한에 닿은 작업은 7일)보다 새로우면 내리거나 닫지 않는다.
 
 지켜야 할 성질:
 
-- 조건은 닫기 트랜잭션이 세션을 잠근 뒤 같은 SQL로 다시 판단한다. turn과 답은 세션 잠금 아래에서 들어오므로(`insertQueuedTurn`, `pending-requests.ts`), 그 전에 커밋된 것은 그 판단에 보인다. 버퍼에 잡히는 답글과 inbox 이벤트는 세션을 잠그지 않는다. 그 판단 문장보다 먼저 커밋되어 그때 남아 있는 것은 보이고, 뒤에 커밋된 것은 닫힌 작업(또는 아직 `closing`인 작업)에 온 답글이 될 수 있다. checkpoint 검사가 닫기를 거절하면 작업은 `active`로 남고 다음 pass가 다시 판단한다. 받아들여진 drain은 다시 판단하지 않고 C1과 같이 가라앉는다. drain이 실패하면 `active`로 돌아가거나 복구가 필요해질 수 있다. 버퍼에서 빠진 답글은 inbox 행으로 보인다. 처리된 뒤에도 마찬가지다.
-- 한 pass에서 닫기를 시작하는 수는 고른 수(50) 이하다. 받아들여진 drain도 하나로 센다(reconciler 로그의 `closed_count`도 같다). 상한은 pass마다이고, 여러 reconciler가 동시에 돌면 각자 50이다.
-- sweep은 pass마다 새로 만들어지고(`reconcileOnce`) pass child도 바뀔 수 있어 커서가 이어지지 않는다. 그래서 고르는 순서는 무작위다. `closeAtomic`이 계속 거절하는 작업이 50개를 넘어도 다른 작업이 늘 밀려나지는 않는다. 다만 기다리는 pass 수에 상한은 없다(한 pass에 뽑힐 확률 min(1, 50/N)).
-- 닫힘 갱신의 문구는 '오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.'(`progressAbandoned`)이고, 스레드 링크는 `abandoned`로 닫힌다. 시스템이 `abandon`을 기록하고 닫은 작업(그 close만 적는 `workspace_retained_until`이 있음. 이벤트 보관이 옮겨도 행에 남는다)은 '복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.'(`progressUndecided`)다. 갱신은 그 스레드에 앞선 진행 메시지 행이 있을 때만 나가고, 철회된(revoked) link는 닫는 대상이 아니다.
-- dry run에서는 닫지 않는다.
+- 내림은 세션 행에서 `dormant_since`만 쓴다. `updated_at`을 쓰지 않는다(`stopped`의 volume TTL이 그 시계를 읽는다).
+- 표시가 있는 세션에는 queued·running turn이 없다. turn을 줄에 넣는 길은 모두 `enqueueWithin`을 지나고, 거기서 같은 트랜잭션에 표시를 지운다.
+- 내린 세션의 다음 turn은 같은 세션 id와 같은 링크에서 돈다.
+- 시스템은 내림으로 checkpoint·turn·입력·링크 행을 지우지 않는다. 놓는 것은 volume뿐이고, restore point가 있을 때만이다. 되살린 turn은 claim이 받은 restore로 새 volume에 되살린다.
+- 판단은 세션을 잠근 뒤(`lockSessionForControl`) 같은 시계로 다시 한다. 잠근 뒤에 커밋된 스레드 글은 열린 작업에 온 글이다. 닫기와 달리 "닫힌 작업에 온 글"이 되지 않는다.
+- `recovery_required` 작업의 닫기 조건은 닫기 트랜잭션이 세션을 잠근 뒤 같은 SQL로 다시 판단한다. turn과 답은 세션 잠금 아래에서 들어오므로(`insertQueuedTurn`, `pending-requests.ts`), 그 전에 커밋된 것은 그 판단에 보인다. 버퍼에 잡히는 답글과 inbox 이벤트는 세션을 잠그지 않는다. 그 판단 문장보다 먼저 커밋되어 그때 남아 있는 것은 보이고, 뒤에 커밋된 것은 닫힌 작업(또는 아직 `closing`인 작업)에 온 답글이 될 수 있다. checkpoint 검사가 닫기를 거절하면 작업은 `active`로 남고 다음 pass가 다시 판단한다. 받아들여진 drain은 다시 판단하지 않고 C1과 같이 가라앉는다. drain이 실패하면 `active`로 돌아가거나 복구가 필요해질 수 있다. 버퍼에서 빠진 답글은 inbox 행으로 보인다. 처리된 뒤에도 마찬가지다.
+- 한 pass에서 내리거나 닫기를 시작하는 수는 고른 수(50) 이하다. reconciler 로그("Task time rules applied")는 `dormant_count`(내림), `closed_count`(복구 결정 없이 닫음), `held_count`(checkpoint가 덮지 못해 남김)를 적는다. 상한은 pass마다이고, 여러 reconciler가 동시에 돌면 각자 50이다.
+- sweep은 pass마다 새로 만들어지고(`reconcileOnce`) pass child도 바뀔 수 있어 커서가 이어지지 않는다. 그래서 고르는 순서는 무작위다. 계속 남겨지는 작업(`held_count`, 레거시 pod)이 50개를 넘어도 다른 작업이 늘 밀려나지는 않는다. 다만 기다리는 pass 수에 상한은 없다(한 pass에 뽑힐 확률 min(1, 50/N)).
+- 내림은 아직 진행 글을 고치지 않는다(문구는 뒤의 변경이 더한다). 시간 규칙이 닫는 작업은 `recovery_required`뿐이므로 `progressAbandoned`는 그 길로는 나가지 않는다. 시스템이 `abandon`을 기록하고 닫은 작업(그 close만 적는 `workspace_retained_until`이 있음. 이벤트 보관이 옮겨도 행에 남는다)은 '복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.'(`progressUndecided`)다. 갱신은 그 스레드에 앞선 진행 메시지 행이 있을 때만 나가고, 철회된(revoked) link는 닫는 대상이 아니다.
+- dry run에서는 내리지도 닫지도 않는다.
 - 닫힌 세션의 `outcome_unknown` turn을 Slack이 뒤늦게 알릴 때는 [새로 시작] 버튼을 붙이지 않는다(닫힌 세션은 복구 결정을 받지 않는다). 알려진 한계: 닫기 전에 outbox에 이미 들어간 안내는 버튼을 단 채 나갈 수 있고, 누르면 `SESSION_CLOSED`로 거절된다. terminate와 사람의 복구 `close`도 이 PR 전부터 같다.
 - 시스템은 복구 결정 가운데 `abandon`만 기록한다. resume·`start_fresh`·`retry_restore`를 고르지 않고, turn·checkpoint·입력 행을 지우지 않는다(닫기가 늘 하는 정리, 곧 대기 입력 취소·디스패치 대기열에서 빼기는 그대로 한다). 작업 공간은 바로 회수하지 않는다. 그 close가 `sessions.workspace_retained_until`에 닫은 때 + 14일을 적고, scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`, 앞서 잡힌 claim을 다시 하는 `listPendingWorkspaceReclaims`)는 이 값 하나만 읽어 그때까지 남긴다. 기한은 DB 시계로 적고 DB 시계로 읽는다. 일시 정지 때 잡힌 회수 claim이 남은 채로 닫히면, 그 claim은 보관 기한 동안 다시 시도되지 않는다(`listPendingWorkspaceReclaims`). 다만 이미 시작된 삭제는 끝날 수 있으므로, claim이 남아 있는 동안과 그 claim이 workspace를 지운 뒤(`workspace_reclaimed_at`)에는 세션 상세가 `workspace_retained_until`을 null로 보인다. 칸은 Slack 닫힘 문구가 읽도록 남는다. 알려진 한계: 삭제 실패로 claim이 남은 세션이 `recovery_required` 뒤 작업 규칙으로 닫히고 그 닫기가 claim을 다시 시도하는 pass와 겹치면(그 pass는 닫기 전에 목록을 읽었다), 그 pass가 workspace를 지울 수 있다. 그동안 세션 상세는 보관 기한을 null로 보인다. 직렬화는 후속 티켓에서 다룬다. 또 scheduler가 pass lock을 잃은 채 삭제를 보내는 중에 다른 scheduler가 같은 claim을 `released`로 풀면, 늦게 도착한 삭제가 보관 중인 workspace를 지울 수 있다. 회수와 resume의 직렬화가 이 PR 전부터 가진 한계다. 결과를 알 수 없던 turn의 파일이 volume에만 있을 수 있어서다. terminate와 사람의 복구 `close`는 이 값을 적지 않아 전처럼 바로 회수한다. 이 값을 읽지 않는 앞선 이미지의 scheduler는 바로 회수한다(업그레이드 문서에 적었다). 시스템이 기록한 `abandon`은 turn을 `cancelled`로 바꾸지 않고 `ended_at`을 다시 쓰지 않는다(사람이 고른 `abandon`은 `ended_at`을 그때로 다시 써 시계를 다시 시작한다).
 - `recovery_required` 작업도 pass당 상한(50)에 든다.
 - 사람의 복구 결정과 시스템의 닫기는 같은 세션 잠금 아래에서 판단한다. 먼저 잠근 쪽이 이기고, 뒤의 쪽은 바뀐 admission을 읽는다(시스템은 `stopped`·`active`에 평소 규칙을 쓴다).
 
-시험: `packages/db/src/sessions/task-close.test.ts`의 `a task's time rules` 묶음(시간 규칙과 상세의 예상 시각은 그 묶음의 성질 시험 `a pass closes as abandoned, once, …`가 DB 하나의 작업 30개를 한 pass로 닫고 따로 적은 기한 함수와 맞춘다. 복구 결정을 기다리는 작업은 `a task left to a recovery decision no person made` 묶음. 작업 공간 보관은 그 묶음의 14일 시험, PR 사건 성질 시험 `a pass closes by its pull requests, once, …`과 `a person's recovery close keeps no workspace …`, `packages/db/src/scheduler/scheduler-store.test.ts`의 `a closed session keeps its workspace until workspace_retained_until, then gives it up at once`·`a claim left pending from before a close that keeps the workspace waits out the keep`, task-close 묶음의 `a reclaim claim from before does not hold the close; …`, `apps/web/src/routes/session-workspace.test.tsx`)과 `apps/control-host/src/slack/outbox.integration.test.ts`의 `an unknown outcome reported after its session closed offers no start_fresh`(답한 질문은 `a request answered on a paused task starts the clock again …`)과 `a close of a session no longer there is not_found, not closed work`, `apps/control-host/src/slack/outbox.integration.test.ts`의 `a task's time rules on …` 묶음(복구 결정 없이 닫힌 작업의 문구는 `14 days left to a recovery decision no person made …`, 버퍼에 잡힌 답글은 `a reply held for M1's judgment in its thread keeps it open …`, inbox의 글은 `a person's post the inbox has yet to hand on …`, `a person's post M1 kept quiet …`, 봇 글은 `an allowed bot's post the inbox has yet to hand on …`, `an allowed bot's mention that runs a turn …`, `a bot's post the inbox dropped …`, 승인 전 채널은 `a person's mention in a channel waiting for approval counts, its receipt keeping no text …`, 옛 행은 `a post an image before from_bot recorded …`), `packages/db/src/task-clock-thread-posts-migration.test.ts`, `apps/control-host/src/reconciler/reconcile.test.ts`.
+시험: `packages/db/src/sessions/dormant.test.ts`(판정 함수의 모든 칸 1296개를 전이 표와 맞춤), `packages/db/src/sessions/task-close.test.ts`의 `a task's time rules` 묶음(시간 규칙과 상세의 예상 시각은 그 묶음의 성질 시험 `a pass sets aside, once, each open task its time rules make due, …`가 DB 하나의 작업 20개를 한 pass에 걸고 따로 적은 기한 함수와 맞춘다. 내림은 `a task set aside` 묶음: 세 상태의 내림, checkpoint가 덮지 못한 작업의 `held`, 열린 작업 셈과 되살림, 링크와 수거. 내림의 기록은 `setting a task aside is the system's, …`. 회수와 launch 대기는 `packages/db/src/scheduler/scheduler-store.test.ts`의 `an active task its time rules set aside gives up its workspace …`·`a task set aside whose launch holds its slot keeps its workspace, …`, launch 판정표는 `packages/db/src/sessions/launch-gate.test.ts`. 멘션으로 되살림은 `apps/control-host/src/slack/outbox.integration.test.ts`의 `14 days without input: it is set aside, …`. 복구 결정을 기다리는 작업은 `a task left to a recovery decision no person made` 묶음. 작업 공간 보관은 그 묶음의 14일 시험, PR 사건 성질 시험 `a pass closes by its pull requests, once, …`과 `a person's recovery close keeps no workspace …`, `packages/db/src/scheduler/scheduler-store.test.ts`의 `a closed session keeps its workspace until workspace_retained_until, then gives it up at once`·`a claim left pending from before a close that keeps the workspace waits out the keep`, task-close 묶음의 `a reclaim claim from before does not hold the close; …`, `apps/web/src/routes/session-workspace.test.tsx`)과 `apps/control-host/src/slack/outbox.integration.test.ts`의 `an unknown outcome reported after its session closed offers no start_fresh`(답한 질문은 `a request answered on a paused task starts the clock again …`)과 `a close of a session no longer there is not_found, not closed work`, `apps/control-host/src/slack/outbox.integration.test.ts`의 `a task's time rules on …` 묶음(복구 결정 없이 닫힌 작업의 문구는 `14 days left to a recovery decision no person made …`, 버퍼에 잡힌 답글은 `a reply held for M1's judgment in its thread keeps it open …`, inbox의 글은 `a person's post the inbox has yet to hand on …`, `a person's post M1 kept quiet …`, 봇 글은 `an allowed bot's post the inbox has yet to hand on …`, `an allowed bot's mention that runs a turn …`, `a bot's post the inbox dropped …`, 승인 전 채널은 `a person's mention in a channel waiting for approval counts, its receipt keeping no text …`, 옛 행은 `a post an image before from_bot recorded …`), `packages/db/src/task-clock-thread-posts-migration.test.ts`, `apps/control-host/src/reconciler/reconcile.test.ts`.
 
 ### terminate가 일으키는 전이
 

@@ -5,6 +5,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
+import { wakeDormant } from "./dormant.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 
 export type EnqueueInput = {
@@ -48,6 +49,7 @@ export async function enqueueWithin(
       id: sessions.id,
       partition: sessions.partition,
       podId: sessions.podId,
+      dormantSince: sessions.dormantSince,
     })
     .from(sessions)
     .where(eq(sessions.id, input.sessionId))
@@ -55,6 +57,10 @@ export async function enqueueWithin(
     .for("update");
   if (!session) {
     throw new Error("Session not found");
+  }
+  // Every turn queued comes through here, under the session's lock.
+  if (input.turnId !== undefined && session.dormantSince !== null) {
+    await wakeDormant(tx, session.id);
   }
   if (session.podId === null) {
     await tx

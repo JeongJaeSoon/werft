@@ -6107,7 +6107,7 @@
                       "quiet_after_limit_days"
                     ],
                     "additionalProperties": false,
-                    "description": "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`."
+                    "description": "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it is set aside; `quiet_after_limit_days`, the same once it reached `limits`."
                   },
                   "limits": {
                     "anyOf": [
@@ -6170,7 +6170,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running (but for input queued behind a recovery decision), or a close the session cannot take yet, holds the close off past it. A task waiting on a recovery decision (`recovery_required`) comes due on its `idle_days` alone. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`)."
+                    "description": "When its time rules come due, from `last_activity_at`, so new activity moves it later: it is set aside then, or, waiting on a recovery decision (`recovery_required`), closed as `abandoned` on its `idle_days` alone. A turn queued or running (but for input queued behind a recovery decision), or a session they cannot act on yet, holds it off. Null on a task set aside, closing or closed, and on one in a state they do not judge (`pausing`, `stopping`, `resuming`)."
                   },
                   "estimated_close_rule": {
                     "anyOf": [
@@ -6186,6 +6186,19 @@
                       }
                     ],
                     "description": "The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is."
+                  },
+                  "dormant_since": {
+                    "description": "When its time rules set it aside: open, out of the open-task limits, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "closed_reason": {
                     "anyOf": [

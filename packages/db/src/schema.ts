@@ -1809,6 +1809,10 @@ export const sessions = pgTable(
     workspaceRetainedUntil: timestamp("workspace_retained_until", {
       withTimezone: true,
     }),
+    // When a task's time rules set it aside: open, its link kept, out of the
+    // open-task count, its volume reclaimable once a restore point covers it.
+    // Cleared when a turn is queued for it; a close leaves it as it was.
+    dormantSince: timestamp("dormant_since", { withTimezone: true }),
     // Set by a checkpoint collection pass that found the session closed for
     // a day with no open push request: nothing it could collect again, so
     // later passes leave it out (settleCollection).

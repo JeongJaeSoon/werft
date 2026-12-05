@@ -1,6 +1,6 @@
 {
-  "id": "b8de3ee3-d872-488b-b823-67b9e188596f",
-  "prevId": "a52d3247-3a39-4c58-8768-b0ba615f450b",
+  "id": "095e7f22-85d7-4468-afe8-ea4413bd8e4c",
+  "prevId": "b8de3ee3-d872-488b-b823-67b9e188596f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18527,6 +18527,12 @@
         },
         "workspace_retained_until": {
           "name": "workspace_retained_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dormant_since": {
+          "name": "dormant_since",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
