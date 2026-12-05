@@ -64,6 +64,7 @@ import {
   skillDirectoryOf,
   sourceNamesFor,
 } from "./skill-names.ts";
+import { gateBlockIssues } from "./skill-repository-gate.ts";
 import {
   listSkillRepository,
   repositoryRootFiles,
@@ -229,22 +230,15 @@ function sourceCheckOf(
   switch (result) {
     case "rejected":
       return { trigger, result, issues };
-    case "blocked": {
-      const root = name === null ? "" : `skills/${skillDirectoryOf(name)}/`;
+    case "blocked":
       return {
         trigger,
         result: "rejected",
-        issues: blocks
-          .flatMap((block) =>
-            block.paths.map((path) => ({
-              path: path.startsWith(root) ? path.slice(root.length) : path,
-              code: block.rule,
-              message: "The repository's automatic check refused this file.",
-            })),
-          )
-          .slice(0, MAX_ISSUES),
+        issues: gateBlockIssues(
+          name === null ? "" : `skills/${skillDirectoryOf(name)}/`,
+          blocks,
+        ),
       };
-    }
     case "source_missing":
     case "github_unavailable":
       return { trigger, result, issues: [] };

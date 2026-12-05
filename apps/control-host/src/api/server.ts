@@ -1878,8 +1878,14 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-// Versions a registered repository reads from GitHub pass its gate: the
-// rules and the secret scan, each in a child process of its own.
+// Versions a registered repository reads from GitHub, and uploads, pass one
+// gate: the rules and the secret scan, each in a child process of its own,
+// with one limit on how many run at once.
+const skillGate = {
+  runner: skillGateProcess(),
+  secrets: gitleaksScanner(),
+  allowedHosts: () => workerEgressHosts(process.env),
+};
 const skillBundles =
   skillObjects === undefined
     ? undefined
@@ -1887,11 +1893,7 @@ const skillBundles =
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
         hosts: skillHosts,
-        gate: {
-          runner: skillGateProcess(),
-          secrets: gitleaksScanner(),
-          allowedHosts: () => workerEgressHosts(process.env),
-        },
+        gate: skillGate,
       });
 // Registered repositories list their skills switched off; without the bucket
 // a skill could never be switched on, so the routes are absent with the rest.
@@ -1951,6 +1953,7 @@ const skills =
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
         hosts: skillHosts,
+        gate: skillGate,
         gitSources: (workspaceId) => skillGitSources.list(workspaceId),
         ...(skillRepositories === undefined
           ? {}

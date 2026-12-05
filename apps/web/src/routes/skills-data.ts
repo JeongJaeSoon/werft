@@ -190,6 +190,7 @@ const REFUSALS = {
   skill_invalid: "skills.refused.skill_invalid",
   ref_not_found: "skills.refused.ref_not_found",
   github_unreachable: "skills.refused.github_unreachable",
+  gate_unavailable: "skills.refused.gate_unavailable",
   github_rejected: "skills.refused.github_rejected",
   not_approved: "skills.refused.not_approved",
   version_not_approved: "skills.refused.version_not_approved",

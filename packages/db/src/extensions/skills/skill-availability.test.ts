@@ -13,6 +13,7 @@ import {
   resolveSessionExtensions,
   skillDirectoryOf,
 } from "@werft-ai/platform";
+import { inProcessSkillGate } from "@werft-ai/platform/testing/skill-gate";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -103,6 +104,7 @@ async function workspace() {
     store,
     objects,
     hosts: plainTextHostExtractor,
+    gate: inProcessSkillGate(),
   });
   const repositoryId = randomUUID();
   await db.insert(skillRepositories).values({
