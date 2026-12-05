@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { packBundleTar } from "@werft-ai/runtime-core";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
+import { inProcessSkillGate } from "../../testing/skill-gate.ts";
 import type {
   ExtensionBundle,
   ExtensionBundleStore,
@@ -103,7 +104,7 @@ function fakeStore() {
   return { store, rows };
 }
 
-function setup() {
+function setup(options: { gate?: boolean } = {}) {
   const { store, rows } = fakeStore();
   const objects = createMemoryCheckpointObjectStore();
   let n = 0;
@@ -111,6 +112,7 @@ function setup() {
     store,
     objects,
     hosts: plainTextHostExtractor,
+    ...(options.gate === false ? {} : { gate: inProcessSkillGate() }),
     newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
   });
   return { service, rows, objects, store };
@@ -301,6 +303,7 @@ describe("review", () => {
       },
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
       repositoryAccess: async (_workspaceId, name) => {
         asked.push(name);
         return access;
@@ -507,8 +510,9 @@ describe("a version of a registered repository's skill", () => {
     expect(seen.at(-1)?.git?.repository?.gate).toBeNull();
   });
 
-  test("is refused by a service that was given no gate", async () => {
-    const { service, rows } = setup();
+  test("is refused by a service that was given no gate, and so is an upload", async () => {
+    const { service, rows } = setup({ gate: false });
+    await expect(register(service, clean())).rejects.toThrow("needs the gate");
     await expect(
       service.register({
         principal: principal(WS_A),
