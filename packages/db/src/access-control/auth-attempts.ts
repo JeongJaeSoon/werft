@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { authAttemptWindows, memberships, users } from "../schema.ts";
+import { authAttemptWindows } from "../schema.ts";
 import { insertSystemReceiptsFrom } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -87,22 +87,15 @@ export function createPostgresAuthAttemptStore(db: Database): AuthAttemptStore {
     },
 
     async recordAccountLock(input) {
-      const result = await insertSystemReceiptsFrom(
+      const result = await insertLockReceipts(
         db,
-        sql`
-        SELECT gen_random_uuid(), m.workspace_id::text, 'lock_login',
-          jsonb_build_object('user_id', u.id, 'workspace_id', m.workspace_id),
-          'succeeded',
-          ${JSON.stringify({
-            kind: "account",
-            window_started_at: input.windowStartedAt.toISOString(),
-            window_seconds: input.windowMs / 1000,
-            failures: input.failures,
-          })}::jsonb
-        FROM ${users} u
-        JOIN ${memberships} m ON m.user_id = u.id AND m.disabled_at IS NULL
-        WHERE u.email = ${input.email} AND u.disabled_at IS NULL
-        RETURNING owner_id, target_ref ->> 'user_id' AS user_id`,
+        input.email,
+        JSON.stringify({
+          kind: "account",
+          window_started_at: input.windowStartedAt.toISOString(),
+          window_seconds: input.windowMs / 1000,
+          failures: input.failures,
+        }),
       );
       const rows = rowsOf<{ owner_id: string; user_id: string }>(result);
       const [first] = rows;
@@ -113,6 +106,22 @@ export function createPostgresAuthAttemptStore(db: Database): AuthAttemptStore {
       };
     },
   };
+}
+
+/** A lock_login receipt on each live membership of the live account `email`. */
+function insertLockReceipts(db: Database, email: string, lock: string) {
+  return insertSystemReceiptsFrom(
+    db,
+    sql`
+        SELECT gen_random_uuid(), m.workspace_id::text, 'lock_login',
+          jsonb_build_object('user_id', u.id, 'workspace_id', m.workspace_id),
+          'succeeded',
+          ${lock}::jsonb
+        FROM "users" u
+        JOIN "memberships" m ON m.user_id = u.id AND m.disabled_at IS NULL
+        WHERE u.email = ${email} AND u.disabled_at IS NULL
+        RETURNING owner_id, target_ref ->> 'user_id' AS user_id`,
+  );
 }
 
 /**
