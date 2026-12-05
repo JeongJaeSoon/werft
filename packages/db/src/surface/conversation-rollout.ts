@@ -17,7 +17,8 @@ import {
   turnThreads,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, memberships, receipts, users } from "../schema.ts";
+import { agents, memberships, users } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -170,7 +171,7 @@ export async function setConversationRollout(
         ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
         : 0;
     const person = typeof input.by === "string" ? null : input.by.userId;
-    await tx.insert(receipts).values({
+    await insertRequestReceipt(tx, {
       id: randomUUID(),
       ownerId: input.workspaceId,
       operation: "set_conversation_rollout",

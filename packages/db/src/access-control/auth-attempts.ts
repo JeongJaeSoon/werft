@@ -6,7 +6,8 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { authAttemptWindows, memberships, receipts, users } from "../schema.ts";
+import { authAttemptWindows, memberships, users } from "../schema.ts";
+import { insertSystemReceiptsFrom } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const windows = authAttemptWindows;
@@ -86,8 +87,9 @@ export function createPostgresAuthAttemptStore(db: Database): AuthAttemptStore {
     },
 
     async recordAccountLock(input) {
-      const result = await db.execute(sql`
-        INSERT INTO ${receipts} (id, owner_id, operation, target_ref, status, result)
+      const result = await insertSystemReceiptsFrom(
+        db,
+        sql`
         SELECT gen_random_uuid(), m.workspace_id::text, 'lock_login',
           jsonb_build_object('user_id', u.id, 'workspace_id', m.workspace_id),
           'succeeded',
@@ -100,7 +102,8 @@ export function createPostgresAuthAttemptStore(db: Database): AuthAttemptStore {
         FROM ${users} u
         JOIN ${memberships} m ON m.user_id = u.id AND m.disabled_at IS NULL
         WHERE u.email = ${input.email} AND u.disabled_at IS NULL
-        RETURNING owner_id, target_ref ->> 'user_id' AS user_id`);
+        RETURNING owner_id, target_ref ->> 'user_id' AS user_id`,
+      );
       const rows = rowsOf<{ owner_id: string; user_id: string }>(result);
       const [first] = rows;
       if (!first) return null;
