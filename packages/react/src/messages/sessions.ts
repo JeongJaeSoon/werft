@@ -373,6 +373,8 @@ export const sessionsKo = {
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -792,6 +794,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
     "The workspace was restored from its checkpoint without the {count} paths .gitignore leaves out. Make them again if they are needed: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1201,6 +1205,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

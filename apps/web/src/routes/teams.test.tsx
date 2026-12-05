@@ -177,6 +177,12 @@ function teamServer({
         team
           ? json(200, team)
           : apiError(404, "NOT_FOUND", "Resource not found"),
+      // The team page of a manager reads the budget limit too.
+      [`GET ${path}/budget-limit`]: () =>
+        json(200, {
+          team_id: TEAM_ID,
+          limit: { cost_usd: null, tokens: null },
+        }),
       [`PATCH ${path}`]: async (request: Request) => {
         const { name } = (await request.json()) as { name: string };
         if (team) team = { ...team, name, revision: team.revision + 1 };

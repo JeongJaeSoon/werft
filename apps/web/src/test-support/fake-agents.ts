@@ -39,7 +39,7 @@ const VERSION_IDS = [
 export const CARD: z.infer<typeof agentCardRequestSchema> = {
   language: "ko",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
   rules: [],
 };
 

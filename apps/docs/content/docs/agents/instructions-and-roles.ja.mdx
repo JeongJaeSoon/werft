@@ -50,7 +50,6 @@ description: 名前・説明とリポジトリの CLAUDE.md・AGENTS.md の違�
 | --- | --- | --- |
 | `model` | はい | モデル名。リリースを作成するときに選んだ接続のモデル一覧になければならない |
 | `capabilities.mcp` | はい | なくなった設置カタログ MCP の欄である。`null` にしておき、サーバーを書いた新しいバージョン・release は拒否される。MCP サーバーは[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)として登録するとすべてのエージェントが既定で使い、エージェントのアクセスタブでオフにする |
-| `capabilities.forbidden` | | 禁止する MCP ツール名 (`mcp__<サーバー>__<ツール>`)。Web コンソールは新しいカードに `[]` を入れ、既存の値は表示して消すことだけができる |
 | `capabilities.tool_policy` | | `per_tool` に MCP ツールごとの `allow`・`ask`・`deny` |
 | `capabilities.credential_refs` | | 使う認証情報の名前 (値ではない)。[権限](/agents/permissions) |
 | `capabilities.env` | | セッションが受け取る変数名の一覧。`[{ "name": "DEPLOY_ENV" }]` のように大文字の名前だけを書き、値はエージェントの変数に置く。ここに書いた変数だけがセッションに渡される |
@@ -64,8 +63,8 @@ description: 名前・説明とリポジトリの CLAUDE.md・AGENTS.md の違�
 
 カードは組み込みツールを選ばない。リリースは接続のランタイムが持つ組み込みツールすべてを固定し、何を人に確認するかは、権限モードとプラットフォームに組み込まれた作業スペースのルールが決める ([権限](/agents/permissions))。
 
-- 既存のカードに `forbidden` があれば一覧で表示され、「禁止ツールを消す」で空にできる。
-- 以前のカード形式の `capabilities.tools`、`forbidden`・`tool_policy.per_tool` 内の組み込みツール名、`tool_policy.default` はエラーにならずに受け付けられるが、保存されない。MCP ツールの項目だけが残る。
+- 以前のカード形式の `capabilities.tools`、`tool_policy.per_tool` 内の組み込みツール名、`tool_policy.default` はエラーにならずに受け付けられるが、保存されない。MCP ツールの項目だけが残る。
+- なくした `capabilities.forbidden` は、空の一覧か組み込みツール名だけの一覧ならエラーにならずに受け付けられ、保存されない。MCP ツール名が一つでもあれば、リクエストは 400 で拒否される。この欄は何も止めていなかったため、MCP ツールは[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)のツールの権限でブロックする。既存の version に保存された値はそのまま残るが、読むときには除かれる。
 
 
 ## 現在モデルが読むもの

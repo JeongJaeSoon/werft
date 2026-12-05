@@ -21,16 +21,27 @@ const MORE: Record<UserLocale, (more: number) => string> = {
   en: (more) => ` and ${more} more`,
 };
 
+const UNNAMED: Record<UserLocale, (count: number) => string> = {
+  ko: (count) => `보일 수 없는 이름의 파일 ${count}개`,
+  ja: (count) => `表示できない名前のファイル ${count} 件`,
+  en: (count) =>
+    `${count === 1 ? "1 file" : `${count} files`} with a name that cannot be shown`,
+};
+
 /**
  * The paths as one line: those named, then how many more there were. Each
  * name is a code span, which Slack shows as written: `_it_.txt` is not
  * italic, `evil.com` not a link, and the guard leaves `@channel.txt` whole.
- * A name never holds a backtick (UNRESTORED_PATH_PATTERN).
+ * A name never holds a backtick (UNRESTORED_PATH_PATTERN). When no name may
+ * be shown, the line only says how many files that is.
  */
 export function unrestoredPathsList(
   locale: UserLocale | null | undefined,
   unrestored: Unrestored,
 ): string {
+  if (unrestored.paths.length === 0) {
+    return UNNAMED[locale ?? DEFAULT_USER_LOCALE](unrestored.count);
+  }
   const more = unrestored.count - unrestored.paths.length;
   return `${unrestored.paths.map((path) => `\`${path}\``).join(", ")}${more > 0 ? MORE[locale ?? DEFAULT_USER_LOCALE](more) : ""}`;
 }
