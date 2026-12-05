@@ -3,10 +3,10 @@ import type {
   SurfaceAiLabel,
   SurfaceOutboxClaim,
   SurfaceOutboxEntry,
-  SurfaceOutboxKind,
   SurfaceOutboxPostedAs,
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
+import { SURFACE_OUTBOX_KIND_TABLE } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
@@ -215,31 +215,6 @@ export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
 }
 
 /**
- * Whether a kind goes out as the agent's own words, and so ends with the AI
- * line. An instruction and its mirror are a person's words under their name,
- * and a reaction is no post. A new kind has to say.
- */
-export const SLACK_AI_LABELLED_KINDS: Readonly<
-  Record<SurfaceOutboxKind, boolean>
-> = {
-  instruction: false,
-  reply: true,
-  notice: true,
-  failure_notice: true,
-  input_notice: true,
-  welcome: true,
-  action_notice: true,
-  model_notice: true,
-  input_mirror: false,
-  channel_notice: true,
-  progress: true,
-  reaction: false,
-  conversation_reply: true,
-  emergency_stop_notice: true,
-  approval_dm: true,
-};
-
-/**
  * The line a row ends with. `read` is what the store read for it, absent
  * while the agent's rollout is not `on`; a conversation's answer, which only
  * exists under `on`, always has one and carries its own name.
@@ -251,7 +226,7 @@ export function slackOutboxAiLabel(
   if (claim.kind === "conversation_reply") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
-  return SLACK_AI_LABELLED_KINDS[claim.kind] ? read : undefined;
+  return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
 }
 
 /** The blocks with the AI line last; as they are without one. */

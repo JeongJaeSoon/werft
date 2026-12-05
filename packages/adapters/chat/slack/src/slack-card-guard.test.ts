@@ -441,10 +441,10 @@ describe("a card redrawn", () => {
       id,
       claimToken: `token-${id}`,
       workspaceId: "w",
-      slackAppId: "A",
+      appId: "A",
       sessionId: "s-1",
       channelId: HERE,
-      slackTs: `1.${id}`,
+      messageTs: `1.${id}`,
       dedupeKey: `prompt:link:${id}`,
       // An open card as stored before cards were guarded.
       body: {

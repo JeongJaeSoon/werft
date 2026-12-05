@@ -3,7 +3,7 @@ import type {
   ConversationReplyEffect,
   ConversationReplyStore,
   StoredSourceSet,
-  SurfaceOutboxStore,
+  SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -21,7 +21,7 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
  */
 export function createPostgresConversationReplies(
   db: Database,
-  outbox: Pick<SurfaceOutboxStore, "enqueue">,
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): ConversationReplyStore {
   return {
     async post(turnId): Promise<ConversationReplyEffect> {
@@ -77,12 +77,12 @@ export function createPostgresConversationReplies(
       const enqueued = await outbox.enqueue({
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
-        slackAppId: turn.slack_app_id,
+        appId: turn.slack_app_id,
         installationId: turn.installation_id,
         kind: "conversation_reply",
         channelId: turn.channel_id,
         threadTs: turn.thread_ts,
-        slackUserId: null,
+        surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
         body: {

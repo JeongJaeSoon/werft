@@ -261,7 +261,7 @@ describe("closeSlackApp", () => {
   test("a row claimed before the delete is refused at its send", async () => {
     const outbox = createPostgresSlackOutboxStore(db);
     const claimed = await outbox.claim({ limit: 10, leaseMs: 60_000 });
-    const mine = claimed.filter((row) => row.slackAppId === seeded.slackAppId);
+    const mine = claimed.filter((row) => row.appId === seeded.slackAppId);
     expect(mine.length).toBeGreaterThan(0);
     await close();
     for (const row of mine) {
@@ -271,7 +271,7 @@ describe("closeSlackApp", () => {
     }
     expect(
       (await outbox.claim({ limit: 10, leaseMs: 60_000 })).filter(
-        (row) => row.slackAppId === seeded.slackAppId,
+        (row) => row.appId === seeded.slackAppId,
       ),
     ).toEqual([]);
   });

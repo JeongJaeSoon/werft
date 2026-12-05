@@ -34,8 +34,10 @@ import {
   type SecretStore,
   SessionServiceError,
   type SurfaceAppActor,
+  type SurfaceAppEvents,
+  type SurfaceAppLifecycle,
+  type SurfaceAppLookup,
   type SurfaceAppRecord,
-  type SurfaceAppStore,
 } from "@werft-ai/platform";
 import {
   SLACK_APP_GONE_CODES,
@@ -200,12 +202,14 @@ export function botItems(
   return [...live, ...gone];
 }
 
+type ServiceApps = SurfaceAppLifecycle & SurfaceAppEvents & SurfaceAppLookup;
+
 export type SlackAppService = ReturnType<typeof createSlackAppService>;
 
 export function createSlackAppService(deps: {
   authorization: AuthorizationPolicy;
   /** Null when the API runs without a master key. */
-  apps: SurfaceAppStore | null;
+  apps: ServiceApps | null;
   tokens: SlackConfigTokens | null;
   api: SlackConfigApi;
   consoleOrigin: string | null;
@@ -426,8 +430,8 @@ export function createSlackAppService(deps: {
   }
 
   async function finish(
-    apps: SurfaceAppStore,
-    input: Parameters<SurfaceAppStore["finishCreate"]>[0],
+    apps: Pick<SurfaceAppLifecycle, "finishCreate">,
+    input: Parameters<SurfaceAppLifecycle["finishCreate"]>[0],
   ): Promise<SurfaceAppRecord> {
     for (let attempt = 1; ; attempt += 1) {
       try {

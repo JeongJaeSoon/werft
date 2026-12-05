@@ -103,7 +103,7 @@ describeSlackNoticeSinkContract("the outbox notice sink", () => {
         .map((row) => ({
           channelId: row.channelId,
           threadTs: row.threadTs,
-          slackUserId: row.slackUserId ?? "",
+          slackUserId: row.surfaceUserId ?? "",
         })),
   };
 });
@@ -132,7 +132,7 @@ test("a refusal to a reader of no Werft language, a person of another organizati
     {
       workspaceId: "ws-1",
       teamId: "T0ACME",
-      slackUserId: "U0OUTSIDER",
+      surfaceUserId: "U0OUTSIDER",
       agentId: "agent-1",
     },
   ]);

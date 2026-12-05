@@ -40,14 +40,16 @@ async function rowsFor(turns: SurfaceUnansweredTurn[]) {
     consoleOrigin: "https://console.example",
     limit: 10,
   });
-  return rows.map(({ kind, channelId, slackUserId, body, dedupeKey }) => ({
-    kind,
-    channelId,
-    slackUserId,
-    text: body.text,
-    mentions: body.mention_user_ids ?? null,
-    dedupeKey,
-  }));
+  return rows.map(
+    ({ kind, channelId, surfaceUserId: slackUserId, body, dedupeKey }) => ({
+      kind,
+      channelId,
+      slackUserId,
+      text: body.text,
+      mentions: body.mention_user_ids ?? null,
+      dedupeKey,
+    }),
+  );
 }
 
 const userLine = SLACK_NOTICE_MESSAGES.ko.budgetAccountUser;

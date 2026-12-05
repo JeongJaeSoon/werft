@@ -105,9 +105,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // 167,265 (108 over that), so each takes 128 bytes more. Erasing an
   // earlier memory revision (its response, who erased a held revision and
   // when, its error code and receipt operation) put ./schemas 42 bytes and
-  // ./forms 39 bytes over that, so each takes 128 bytes more again.
-  "./schemas": 166 * 1024 + 256,
-  "./forms": 163 * 1024 + 640,
+  // ./forms 39 bytes over that, so each takes 128 bytes more again. A team's
+  // budget usage this month (spent, reserved, the agents' stop and the
+  // estimated calls) put ./schemas 135 bytes and ./forms 156 bytes over
+  // that, so each takes 256 bytes more.
+  "./schemas": 166 * 1024 + 512,
+  "./forms": 163 * 1024 + 896,
 };
 
 test("every entry has a budget", () => {

@@ -70,12 +70,12 @@ test("an answer after the turn becomes one reply in the turn's thread, under the
     {
       workspaceId: "workspace-1",
       agentId: "agent-1",
-      slackAppId: "app-1",
+      appId: "app-1",
       installationId: "installation-1",
       kind: "reply",
       channelId: "C0OPS",
       threadTs: "100.000100",
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: SESSION,
       sessionLinkId: "link-1",
       body: {
