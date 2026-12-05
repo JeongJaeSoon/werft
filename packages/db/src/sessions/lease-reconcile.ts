@@ -28,6 +28,7 @@ import {
   deleteAttemptEgressDenials,
   deleteEndedAttemptEgressDenials,
 } from "./egress-denials.ts";
+import { attemptHolds, attemptHoldsCondition } from "./fence.ts";
 
 export type ReconciledLease = {
   attemptId: string;
@@ -130,9 +131,7 @@ export async function reconcileExpiredLeases(
         !ENDED_ATTEMPT_STATES.includes(attempt.state) &&
         attempt.leaseExpiresAt.getTime() < at.getTime();
       if (!live) return null;
-      const owns =
-        session.executionId === attempt.executionId &&
-        session.leaseEpoch === attempt.leaseEpoch;
+      const owns = attemptHolds("reconcile", session, attempt);
       const result: ReconciledLease = {
         action: owns ? "fenced" : "ended",
         attemptId: attempt.id,
@@ -266,8 +265,7 @@ export async function reconcileOverdueInterrupts(
       sessions,
       and(
         eq(sessions.id, attempts.sessionId),
-        eq(sessions.executionId, attempts.executionId),
-        eq(sessions.leaseEpoch, attempts.leaseEpoch),
+        attemptHoldsCondition("reconcile"),
       ),
     )
     .innerJoin(executions, eq(executions.id, attempts.executionId))
@@ -301,9 +299,7 @@ export async function reconcileOverdueInterrupts(
       // A session that moved on already fenced this attempt, and a kill
       // already asked for is waiting on the scheduler: writing again would
       // only move the epoch on every pass.
-      const owns =
-        session.executionId === attempt.executionId &&
-        session.leaseEpoch === attempt.leaseEpoch;
+      const owns = attemptHolds("reconcile", session, attempt);
       if (!owns || execution.desiredState === "terminated") return null;
       const [still] = await tx
         .select({ id: controlIntents.id })

@@ -1,4 +1,3 @@
-import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import { AWAITABLE_STATUSES, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import {
   and,
@@ -8,7 +7,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -16,6 +14,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, pendingRequests, sessions, turns } from "../schema.ts";
+import { attemptHoldsCondition } from "./fence.ts";
 
 /**
  * The attempt that asked still owns the session and is still inside the
@@ -25,11 +24,7 @@ import { attempts, pendingRequests, sessions, turns } from "../schema.ts";
  */
 export function askerIsLive(at: Date | typeof DB_NOW) {
   return and(
-    eq(attempts.leaseEpoch, sessions.leaseEpoch),
-    eq(attempts.executionGeneration, sessions.executionGeneration),
-    eq(attempts.authRevision, sessions.authRevision),
-    notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-    gt(attempts.leaseExpiresAt, at),
+    attemptHoldsCondition("asker", at),
     inArray(turns.status, IN_FLIGHT_STATUSES),
     eq(turns.attemptId, pendingRequests.attemptId),
   );
