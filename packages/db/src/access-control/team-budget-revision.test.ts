@@ -132,7 +132,7 @@ describe("a team's budget limit against its revision", () => {
     });
     // Taken off, the row is gone and no row is what is held again.
     expect((await save({ costUsd: null, tokens: null })).outcome).toBe("set");
-    expect(await read()).toEqual({
+    expect(await read()).toMatchObject({
       limit: { costUsd: null, tokens: null },
       revision: null,
     });

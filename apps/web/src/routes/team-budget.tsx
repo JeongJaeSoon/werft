@@ -3,8 +3,11 @@ import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   PutTeamBudgetLimitResponse,
   TeamBudgetLimit,
+  TeamBudgetLimitResponse,
+  TeamBudgetUsage,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -76,6 +79,74 @@ export function budgetPartOf(
 
 const textOf = (value: number | null) => (value === null ? "" : `${value}`);
 
+// The ledger's scale: micro-dollars, whole tokens.
+const SCALE: Record<Part, number> = { cost_usd: 1_000_000, tokens: 1 };
+
+/** Floored, so a share short of the stop never reads as it; null: a limit of 0. */
+export function budgetPercentOf(
+  part: Part,
+  spent: number,
+  limit: number,
+): number | null {
+  const units = (value: number) => BigInt(Math.round(value * SCALE[part]));
+  const of = units(limit);
+  return of === 0n ? null : Number((units(spent) * 100n) / of);
+}
+
+/**
+ * What one part spent this month and its share of the limit. Whether the
+ * agent's own work stopped is the server's judgment, on spent and reserved
+ * together; shown in words beside the dot, never by colour alone.
+ */
+function PartUsage({
+  part,
+  usage,
+  limit,
+}: {
+  readonly part: Part;
+  readonly usage: TeamBudgetUsage;
+  readonly limit: number | null;
+}) {
+  const { t, locale } = useI18n();
+  const figures = usage[part];
+  const amount = (value: number) =>
+    part === "cost_usd"
+      ? OPERATIONS_MESSAGES[locale].format.usd(value)
+      : `${new Intl.NumberFormat(locale).format(value)} ${t(COPY.tokens.unit)}`;
+  const percent =
+    limit === null ? null : budgetPercentOf(part, figures.spent, limit);
+  return (
+    <div
+      data-slot="team-budget-usage"
+      data-part={part}
+      className="mt-1 flex flex-col gap-1"
+    >
+      <Text as="p" variant="meta">
+        {t("teamBudget.usage.spent", { amount: amount(figures.spent) })}
+        {percent === null
+          ? null
+          : ` · ${t("teamBudget.usage.percent", { percent })}`}
+      </Text>
+      {figures.agent_stopped ? (
+        <Text as="p" variant="meta">
+          <StatusText status="failed" className="items-start whitespace-normal">
+            {t("teamBudget.usage.stopped", {
+              percent: usage.agent_stop_percent,
+            })}
+          </StatusText>
+        </Text>
+      ) : null}
+      {figures.agent_stopped !== null && figures.reserved > 0 ? (
+        <Text as="p" variant="meta">
+          {t("teamBudget.usage.reserved", {
+            amount: amount(figures.reserved),
+          })}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
+
 function stateOf(limit: TeamBudgetLimit): keyof typeof STATE {
   if (limit.cost_usd === null) return limit.tokens === null ? "none" : "tokens";
   return limit.tokens === null ? "cost" : "both";
@@ -109,6 +180,12 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   const failure = useKeptFailure(read, teamId);
   // Untouched, a field follows the server's value as it refreshes.
   const [drafts, setDrafts] = useState<Drafts>({});
+  // The revision the draft was typed over, taken at its first edit: a
+  // refetch while typing (a tab coming back into focus) moves the read's
+  // revision, and sending that would replace a change this tab never showed.
+  const [draftBase, setDraftBase] = useState<{
+    revision: string | null | undefined;
+  } | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Part, string>>>({});
   const inputs = useRef<Partial<Record<Part, HTMLInputElement | null>>>({});
 
@@ -128,12 +205,13 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
         }),
       ),
     onSuccess: async (answer) => {
-      queryClient.setQueryData(key, {
-        team_id: answer.team_id,
-        limit: answer.limit,
-        revision: answer.revision,
-      });
+      queryClient.setQueryData<TeamBudgetLimitResponse>(key, (current) =>
+        current === undefined
+          ? current
+          : { ...current, limit: answer.limit, revision: answer.revision },
+      );
       setDrafts({});
+      setDraftBase(null);
       notify(
         t(
           answer.receipt_id === null
@@ -149,6 +227,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
         // Saved elsewhere since this was read: what was typed is dropped so
         // it is typed again over the new values, not saved over them.
         setDrafts({});
+        setDraftBase(null);
         setErrors({});
         await queryClient.invalidateQueries({ queryKey: key });
         notify(t("teamBudget.conflict"), { tone: "error", persistent: true });
@@ -161,6 +240,14 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
     },
   });
 
+  const usage = read.data?.usage;
+  const description =
+    usage === undefined
+      ? t("teamBudget.description")
+      : [
+          t("teamBudget.description"),
+          t("teamBudget.stopAt", { percent: usage.agent_stop_percent }),
+        ].join(locale === "ja" ? "" : " ");
   const section = (
     body: ReactNode,
     foot?: ReactNode,
@@ -169,7 +256,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
     <SettingsSection
       title={t("teamBudget.title")}
       titleAs="h3"
-      description={t("teamBudget.description")}
+      description={description}
       onSubmit={submit}
       foot={foot}
     >
@@ -195,6 +282,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   }
 
   const saved = read.data.limit;
+  const revisionNow = read.data.revision;
   const typed = (part: Part) => drafts[part] ?? textOf(saved[part]);
   const parsed = Object.fromEntries(
     PARTS.map((part) => [part, budgetPartOf(part, typed(part))]),
@@ -221,7 +309,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
       return;
     }
     setErrors({});
-    const { revision } = read.data;
+    const revision = draftBase?.revision;
     save.mutate({
       cost_usd: parsed.cost_usd ?? null,
       tokens: parsed.tokens ?? null,
@@ -244,6 +332,18 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
             <AlertDescription>{t("teamBudget.noneWarning")}</AlertDescription>
           </Alert>
         ) : null}
+        {usage === undefined ? null : (
+          <Text as="p" variant="meta">
+            {t("teamBudget.usage.period", { date: usage.period_start })}
+          </Text>
+        )}
+        {usage === undefined || usage.estimated_call_count === 0 ? null : (
+          <Text as="p" variant="meta">
+            {t("teamBudget.usage.estimated", {
+              count: usage.estimated_call_count,
+            })}
+          </Text>
+        )}
       </div>
       {/* One block: the form's gap would otherwise add to each row's rule. */}
       <div>
@@ -270,6 +370,8 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
                   }
                   onChange={(event) => {
                     const text = event.target.value;
+                    if (draftBase === null)
+                      setDraftBase({ revision: revisionNow });
                     setDrafts((current) => ({ ...current, [part]: text }));
                     setErrors(({ [part]: _gone, ...rest }) => rest);
                   }}
@@ -280,6 +382,9 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
                 </Text>
               </div>
               <FieldError id={`${id}-${part}-error`}>{error}</FieldError>
+              {usage === undefined ? null : (
+                <PartUsage part={part} usage={usage} limit={saved[part]} />
+              )}
             </FormRow>
           );
         })}
