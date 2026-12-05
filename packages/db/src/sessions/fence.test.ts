@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 import { ATTEMPT_STATE_VALUES } from "@werft-ai/contracts";
 import type { WorkerFence } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   attemptHolds,
-  attemptHoldsCondition,
+  attemptHoldsConditions,
   fencedAttempt,
   fencedSession,
   fenceRejection,
@@ -273,7 +273,7 @@ describe("the SQL forms", () => {
   test("each gate's condition holds for exactly the pairs attemptHolds accepts", async () => {
     for (const gate of GATES) {
       const holds = await answered(
-        attemptHoldsCondition(gate, NOW),
+        and(...attemptHoldsConditions(gate, NOW)) as SQL,
         PAIRS.map(columnsOf),
       );
       const differing = PAIRS.filter(

@@ -21,7 +21,7 @@ import {
   turns,
   workerCredentials,
 } from "../schema.ts";
-import { attemptHoldsCondition } from "./fence.ts";
+import { attemptHoldsConditions } from "./fence.ts";
 
 /**
  * The most refusals one attempt records. The token rides in the engine's
@@ -90,7 +90,7 @@ export function recordEgressDenial(
     const [judged] = await tx
       .select({
         live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
-        owns: sql<boolean>`${attemptHoldsCondition("egressDenial", DB_NOW)}`,
+        owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
       })
       .from(workerCredentials)
       .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))

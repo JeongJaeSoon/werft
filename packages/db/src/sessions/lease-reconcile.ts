@@ -28,7 +28,7 @@ import {
   deleteAttemptEgressDenials,
   deleteEndedAttemptEgressDenials,
 } from "./egress-denials.ts";
-import { attemptHolds, attemptHoldsCondition } from "./fence.ts";
+import { attemptHolds, attemptHoldsConditions } from "./fence.ts";
 
 export type ReconciledLease = {
   attemptId: string;
@@ -265,7 +265,7 @@ export async function reconcileOverdueInterrupts(
       sessions,
       and(
         eq(sessions.id, attempts.sessionId),
-        attemptHoldsCondition("reconcile"),
+        ...attemptHoldsConditions("reconcile"),
       ),
     )
     .innerJoin(executions, eq(executions.id, attempts.executionId))

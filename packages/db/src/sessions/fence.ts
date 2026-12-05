@@ -184,11 +184,11 @@ const HOLDS: Record<
 };
 
 const HOLD_CONDITIONS: Record<HoldCheck, (at: Date | SQL) => SQL> = {
-  execution: () => eq(sessions.executionId, attempts.executionId),
-  epoch: () => eq(sessions.leaseEpoch, attempts.leaseEpoch),
+  execution: () => eq(attempts.executionId, sessions.executionId),
+  epoch: () => eq(attempts.leaseEpoch, sessions.leaseEpoch),
   generation: () =>
-    eq(sessions.executionGeneration, attempts.executionGeneration),
-  auth: () => eq(sessions.authRevision, attempts.authRevision),
+    eq(attempts.executionGeneration, sessions.executionGeneration),
+  auth: () => eq(attempts.authRevision, sessions.authRevision),
   not_ended: () => notInArray(attempts.state, ENDED_ATTEMPT_STATES),
   lease: (at) => gt(attempts.leaseExpiresAt, at),
 };
@@ -211,15 +211,17 @@ export function attemptHolds<G extends HoldGate>(
   );
 }
 
-/** The same gate as a condition on `attempts` joined to its `sessions` row. */
-export function attemptHoldsCondition<G extends HoldGate>(
+/**
+ * The same gate as conditions on `attempts` joined to its `sessions` row, to
+ * spread into the query's own `and`: a statement keeps the text it had when
+ * the comparisons were written out in it.
+ */
+export function attemptHoldsConditions<G extends HoldGate>(
   gate: G,
   ...given: LeaseAt<G, Date | SQL>
-): SQL {
+): SQL[] {
   const at = given[0] as Date | SQL;
-  return and(
-    ...HOLD_GATES[gate].map((check) => HOLD_CONDITIONS[check](at)),
-  ) as SQL;
+  return HOLD_GATES[gate].map((check) => HOLD_CONDITIONS[check](at));
 }
 
 // Both tables have an `id`; the CTE's output columns need unique names.
