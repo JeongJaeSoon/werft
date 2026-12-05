@@ -111,9 +111,26 @@ export const teamBudgetLimitSchema = z
       .meta({ description: "Tokens a month; null leaves tokens unlimited." }),
   })
   .strict();
-export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema;
+// The limit row's last write. Clients compare it and send it back; it is
+// not a number or a time to read.
+const teamBudgetRevisionSchema = z.string().min(1).max(32);
+export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema
+  .extend({
+    expected_revision: teamBudgetRevisionSchema.nullable().optional().meta({
+      description:
+        "The `revision` the limit was read at, `null` when it read none. Any other revision now is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+    }),
+  })
+  .strict();
 export const teamBudgetLimitResponseSchema = z
-  .object({ team_id: teamIdSchema, limit: teamBudgetLimitSchema })
+  .object({
+    team_id: teamIdSchema,
+    limit: teamBudgetLimitSchema,
+    revision: teamBudgetRevisionSchema.nullable().meta({
+      description:
+        "Opaque: compare it, never read it as a number or a time. Changes on every write of the limit; `null` while the team has no limit.",
+    }),
+  })
   .strict();
 export const putTeamBudgetLimitResponseSchema = teamBudgetLimitResponseSchema
   .extend({

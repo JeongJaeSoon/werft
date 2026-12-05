@@ -4185,6 +4185,19 @@
               }
             ],
             "description": "Tokens a month; null leaves tokens unlimited."
+          },
+          "expected_revision": {
+            "description": "The `revision` the limit was read at, `null` when it read none. Any other revision now is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -33180,11 +33193,25 @@
               "tokens"
             ],
             "additionalProperties": false
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque: compare it, never read it as a number or a time. Changes on every write of the limit; `null` while the team has no limit."
           }
         },
         "required": [
           "team_id",
-          "limit"
+          "limit",
+          "revision"
         ],
         "additionalProperties": false
       },
@@ -33232,6 +33259,19 @@
             ],
             "additionalProperties": false
           },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque: compare it, never read it as a number or a time. Changes on every write of the limit; `null` while the team has no limit."
+          },
           "receipt_id": {
             "anyOf": [
               {
@@ -33248,6 +33288,7 @@
         "required": [
           "team_id",
           "limit",
+          "revision",
           "receipt_id"
         ],
         "additionalProperties": false
@@ -120656,7 +120697,8 @@
                   "limit": {
                     "cost_usd": 50,
                     "tokens": null
-                  }
+                  },
+                  "revision": "1764892800123456"
                 },
                 "schema": {
                   "$ref": "#/components/schemas/TeamBudgetLimitResponse"
@@ -120818,7 +120860,7 @@
           "Teams"
         ],
         "summary": "Set a team's monthly budget limit",
-        "description": "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
+        "description": "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision`: a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
         "security": [
           {
             "cookieSession": []
@@ -120866,7 +120908,8 @@
             "application/json": {
               "example": {
                 "cost_usd": 50,
-                "tokens": null
+                "tokens": null,
+                "expected_revision": "1764892800123456"
               },
               "schema": {
                 "$ref": "#/components/schemas/PutTeamBudgetLimitRequest"
@@ -120890,6 +120933,7 @@
                     "cost_usd": 50,
                     "tokens": null
                   },
+                  "revision": "1764892800234567",
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
                 "schema": {
@@ -121062,6 +121106,41 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }

@@ -4732,7 +4732,7 @@ export interface paths {
         get: operations["getTeamBudgetLimit"];
         /**
          * Set a team's monthly budget limit
-         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).
+         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision`: a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** required.
          */
@@ -6740,6 +6740,8 @@ export interface components {
             cost_usd: number | null;
             /** @description Tokens a month; null leaves tokens unlimited. */
             tokens: number | null;
+            /** @description The `revision` the limit was read at, `null` when it read none. Any other revision now is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now. */
+            expected_revision?: string | null;
         };
         AddAgentAdminRequest: {
             /** Format: uuid */
@@ -12516,6 +12518,8 @@ export interface components {
                 /** @description Tokens a month; null leaves tokens unlimited. */
                 tokens: number | null;
             };
+            /** @description Opaque: compare it, never read it as a number or a time. Changes on every write of the limit; `null` while the team has no limit. */
+            revision: string | null;
         };
         PutTeamBudgetLimitResponse: {
             /** Format: uuid */
@@ -12526,6 +12530,8 @@ export interface components {
                 /** @description Tokens a month; null leaves tokens unlimited. */
                 tokens: number | null;
             };
+            /** @description Opaque: compare it, never read it as a number or a time. Changes on every write of the limit; `null` while the team has no limit. */
+            revision: string | null;
             receipt_id: string | null;
         };
         AgentUsage: {
@@ -50386,7 +50392,8 @@ export interface operations {
                      *       "limit": {
                      *         "cost_usd": 50,
                      *         "tokens": null
-                     *       }
+                     *       },
+                     *       "revision": "1764892800123456"
                      *     }
                      */
                     "application/json": components["schemas"]["TeamBudgetLimitResponse"];
@@ -50476,7 +50483,8 @@ export interface operations {
                 /**
                  * @example {
                  *       "cost_usd": 50,
-                 *       "tokens": null
+                 *       "tokens": null,
+                 *       "expected_revision": "1764892800123456"
                  *     }
                  */
                 "application/json": components["schemas"]["PutTeamBudgetLimitRequest"];
@@ -50497,6 +50505,7 @@ export interface operations {
                      *         "cost_usd": 50,
                      *         "tokens": null
                      *       },
+                     *       "revision": "1764892800234567",
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
                      */
@@ -50574,6 +50583,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
