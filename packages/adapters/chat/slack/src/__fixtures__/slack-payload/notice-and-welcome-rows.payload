@@ -304,6 +304,7 @@
   "notices": [
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "link_url": "https://console.example/settings/slack",
         "locale": "ko",
@@ -315,13 +316,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0KO",
+      "surfaceUserId": "U0KO",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "ja",
         "text": "このリクエストを承認する権限がありません"
@@ -332,13 +333,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0JA",
+      "surfaceUserId": "U0JA",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "en",
         "text": "Only members of this workspace can use this agent"
@@ -349,13 +350,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0EN",
+      "surfaceUserId": "U0EN",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "en",
         "text": "We couldn't process the request right now. Try again shortly"
@@ -366,14 +367,14 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0NONE",
+      "surfaceUserId": "U0NONE",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     }
   ],
   "welcome": {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "text": "안녕하세요, Werft <!channel>입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"
     },
@@ -383,8 +384,7 @@
     "kind": "welcome",
     "sessionId": null,
     "sessionLinkId": null,
-    "slackAppId": "app-1",
-    "slackUserId": null,
+    "surfaceUserId": null,
     "threadTs": "",
     "workspaceId": "workspace-1"
   }

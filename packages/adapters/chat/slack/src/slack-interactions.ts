@@ -28,9 +28,10 @@ import type {
   LinkedAccountStore,
   PendingRequestService,
   RequesterCloseReason,
-  SurfaceBindingStore,
+  SurfaceBindingLookup,
   SurfaceConversationScope,
-  SurfaceOutboxStore,
+  SurfaceOutboxCards,
+  SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
   TaskClose,
@@ -99,7 +100,7 @@ export type SlackInteractionDeps = {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: Pick<
-    SurfaceBindingStore,
+    SurfaceBindingLookup,
     "resolveSlackChannel" | "findPendingApproval" | "findLiveSlackChannel"
   >;
   pending: Pick<
@@ -113,15 +114,7 @@ export type SlackInteractionDeps = {
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  outbox: Pick<
-    SurfaceOutboxStore,
-    | "readerLocale"
-    | "promptCard"
-    | "postedCard"
-    | "progressLink"
-    | "cards"
-    | "aiLabelFor"
-  >;
+  outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
   logger: SlackInboxLogger;
@@ -254,7 +247,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     try {
       const cards = deps.outbox.cards;
       if (cards !== undefined) {
-        const only = { channelId: pressed.channelId, slackTs: ts };
+        const only = { channelId: pressed.channelId, messageTs: ts };
         if (!(await cards.markDueAt(only))) return;
         await settleSlackCards({
           store: cards,
@@ -271,7 +264,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         sessionId: value.s,
         requestId: value.r,
         channelId: pressed.channelId,
-        slackTs: ts,
+        messageTs: ts,
       });
       if (posted === null) {
         deps.logger.warn("Slack card to update not found", {
@@ -350,7 +343,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         (await deps.outbox.readerLocale({
           workspaceId: app.workspaceId,
           teamId: input.teamId,
-          slackUserId: input.userId,
+          surfaceUserId: input.userId,
         })) ?? DEFAULT_USER_LOCALE
       );
     } catch (error) {
@@ -463,7 +456,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             sessionId: session.data,
             agentId: pressed.agentId,
             channelId: pressed.channelId,
-            slackTs: ts,
+            messageTs: ts,
             card,
           })
         : null;
@@ -737,7 +730,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         sessionId: value.s,
         requestId: value.r,
         channelId: pressed.channelId,
-        slackTs: payload.message.ts,
+        messageTs: payload.message.ts,
       });
       const view = slackQuestionView(
         questions,

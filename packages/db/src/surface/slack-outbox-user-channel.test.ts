@@ -43,16 +43,25 @@ function entryOf(
   return {
     workspaceId: crypto.randomUUID(),
     agentId: crypto.randomUUID(),
-    slackAppId: crypto.randomUUID(),
+    appId: crypto.randomUUID(),
     installationId: crypto.randomUUID(),
     kind,
     channelId,
     threadTs: kind === "model_notice" ? "" : "100.000100",
-    slackUserId: null,
+    surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
     body: { text: "Done." },
     dedupeKey: `${kind}:${channelId}`,
+  };
+}
+
+function rowOf({ appId, surfaceUserId, ...rest }: SurfaceOutboxEntry) {
+  return {
+    ...rest,
+    slackAppId: appId,
+    slackUserId: surfaceUserId,
+    id: crypto.randomUUID(),
   };
 }
 
@@ -79,7 +88,7 @@ describe("enqueueing an outbox row whose channel is a Slack user id", () => {
     const entry = entryOf("action_notice", "U0PERSON");
     const refused = await db
       .insert(slackOutbox)
-      .values({ ...entry, id: crypto.randomUUID() })
+      .values(rowOf(entry))
       .then(
         () => null,
         (error: Error) => String(error.cause),
@@ -102,7 +111,7 @@ describe("enqueueing an outbox row whose channel is a Slack user id", () => {
   // cut; refusing it there would roll the cut back (94S-2224 drops this).
   test("the table still takes a model notice written around the store", async () => {
     const entry = entryOf("model_notice", "U0PERSON");
-    await db.insert(slackOutbox).values({ ...entry, id: crypto.randomUUID() });
+    await db.insert(slackOutbox).values(rowOf(entry));
     expect(await channels()).toEqual(["U0PERSON"]);
   });
 });
@@ -116,5 +125,23 @@ describe("enqueueing an outbox row whose channel is a conversation", () => {
       );
     }
     expect(await channels()).toEqual(["C0PUBLIC", "G0PRIVATE", "D0DIRECT"]);
+  });
+
+  test("stores the app and the person a row names in Slack's columns", async () => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    await outbox.enqueue({
+      ...entryOf("notice", "C0PUBLIC"),
+      appId: "00000000-0000-4000-8000-0000000009a1",
+      surfaceUserId: "U0PERSON",
+    });
+    const { rows } = await client.query(
+      "SELECT slack_app_id, slack_user_id FROM slack_outbox",
+    );
+    expect(rows).toEqual([
+      {
+        slack_app_id: "00000000-0000-4000-8000-0000000009a1",
+        slack_user_id: "U0PERSON",
+      },
+    ]);
   });
 });

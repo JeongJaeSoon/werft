@@ -67,7 +67,7 @@ test("a reader's own language first; one with none reads the language the agent'
     store.readerLocale({
       workspaceId: WORKSPACE,
       teamId: "T0C1",
-      slackUserId,
+      surfaceUserId: slackUserId,
       ...(agentId === undefined ? {} : { agentId }),
     });
   expect({

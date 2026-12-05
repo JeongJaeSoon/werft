@@ -187,12 +187,12 @@ export function createPostgresConversationTasks(
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: task.workspaceId,
           agentId: task.agentId,
-          slackAppId: task.thread.appId,
+          appId: task.thread.appId,
           installationId: task.thread.installationId,
           kind: "conversation_reply",
           channelId: task.thread.channelId,
           threadTs: task.thread.threadTs,
-          slackUserId: null,
+          surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
           body: {
