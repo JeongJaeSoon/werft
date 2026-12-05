@@ -351,7 +351,7 @@ integration("M1 judgment records", () => {
       expectedVersion,
       sources: batch.inputs.map((input) => ({
         inputId: input.inputId,
-        slack: { teamId: TEAM, channelId: batch.channelId, ts: input.ts },
+        place: { teamId: TEAM, channelId: batch.channelId, ts: input.ts },
         editedAt: input.editedAt ?? null,
       })),
       messages: batch.inputs.map((input) => input.body),
@@ -375,7 +375,7 @@ integration("M1 judgment records", () => {
         lines: [
           {
             text: "rival line",
-            sources: [{ inputId: sourceInput, slack: null }],
+            sources: [{ inputId: sourceInput, place: null }],
           },
         ],
       });
@@ -464,7 +464,7 @@ integration("M1 judgment records", () => {
         agentId,
         expectedVersion: 0,
         lines: [
-          { text: "first line", sources: [{ inputId: first, slack: null }] },
+          { text: "first line", sources: [{ inputId: first, place: null }] },
         ],
       });
       if (made.outcome !== "written") throw new Error(made.outcome);
@@ -490,7 +490,7 @@ integration("M1 judgment records", () => {
           lines: [
             {
               text: "second line",
-              sources: [{ inputId: second, slack: null }],
+              sources: [{ inputId: second, place: null }],
             },
           ],
         });
@@ -1352,7 +1352,7 @@ integration("M1 judgment records", () => {
       sources: {
         keys: places.map(([place, ts]) => ({
           inputId: null,
-          slack: { teamId: TEAM, channelId: place.channelId, ts },
+          place: { teamId: TEAM, channelId: place.channelId, ts },
         })),
         overflow: false,
       },

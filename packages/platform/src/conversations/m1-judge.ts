@@ -267,7 +267,7 @@ export function m1CallKey(key: string, rejudge = false): ConversationCallKey {
 
 const refsOf = (posts: readonly M1Post[]) => posts.map((post) => post.ts);
 
-const slackKey = (place: NonNullable<SourceKey["slack"]>) =>
+const slackKey = (place: NonNullable<SourceKey["place"]>) =>
   `${place.teamId}/${place.channelId}/${place.ts}`;
 
 /** The record of a judgment stopped before the model: silence, with why. */
@@ -344,7 +344,7 @@ export function createM1Judge(deps: Deps) {
       // an old text goes with that text. Null: the message's first text.
       const readAt = new Map<string, Date | null>();
       const noteRead = (
-        slack: SourceKey["slack"],
+        slack: SourceKey["place"],
         at: Date | null | undefined,
       ) => {
         if (slack === null || at === undefined) return;
@@ -362,17 +362,17 @@ export function createM1Judge(deps: Deps) {
         const post =
           piece.inputId === null ? undefined : byInput.get(piece.inputId);
         for (const source of post?.sources ?? []) {
-          noteRead(source.slack, post?.editedAt ?? null);
+          noteRead(source.place, post?.editedAt ?? null);
         }
       }
       for (const piece of fitted.fragments) {
         if (piece.kind === "channel_summary_line") {
           piece.sources.forEach((source, i) => {
-            noteRead(source.slack, piece.sourceAt[i]);
+            noteRead(source.place, piece.sourceAt[i]);
           });
         } else if (piece.kind === "buffered_message") {
           for (const source of piece.sources) {
-            noteRead(source.slack, piece.editedAt ?? null);
+            noteRead(source.place, piece.editedAt ?? null);
           }
         }
       }
@@ -509,11 +509,11 @@ export function createM1Judge(deps: Deps) {
                 expectedVersion: fitted.summaryVersion,
                 sources: fitted.sources.keys.map((key) => {
                   const at =
-                    key.slack === null
+                    key.place === null
                       ? key.inputId === null
                         ? undefined
                         : (byInput.get(key.inputId)?.editedAt ?? null)
-                      : readAt.get(slackKey(key.slack));
+                      : readAt.get(slackKey(key.place));
                   return at === undefined ? key : { ...key, editedAt: at };
                 }),
                 messages: [

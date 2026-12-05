@@ -17,3 +17,7 @@ export {
   turnCallOfExchangeIn,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
+export {
+  endedAttemptExchanges,
+  lockProviderExchange,
+} from "./provider-exchanges.ts";

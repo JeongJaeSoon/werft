@@ -20,6 +20,7 @@ export * from "./checkpoints/durability.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/installation-limits.ts";
 export * from "./limits/metered-calls.ts";
+export * from "./limits/ended-attempt-settlement.ts";
 export * from "./limits/model-prices.ts";
 export * from "./limits/reservations.ts";
 export * from "./access-control/agent-admin-service.ts";

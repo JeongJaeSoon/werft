@@ -268,7 +268,7 @@ export async function a2Statements(
       sessionId,
       thread: {
         installationId,
-        slackAppId: null,
+        appId: null,
         teamId: TEAM,
         channelId: DM_CHANNEL,
         threadTs: ts,
@@ -915,7 +915,7 @@ export async function a2Statements(
         workspaceId: ws,
         agentId,
         conversationId: dm,
-        slackInstallationId: installationId,
+        installationId,
         place: { kind: "dm", personUserId: person },
         requester: { kind: "user", id: person },
         thread: { channelId: DM_CHANNEL },

@@ -77,7 +77,7 @@ function toolTurnOf(
     conversationId: row.conversation_id,
     topicId: row.topic_id,
     requester: { kind: row.requester_kind, id: row.requester_id },
-    slackInstallationId: row.slack_installation_id,
+    installationId: row.slack_installation_id,
     place:
       row.kind === "channel"
         ? {
@@ -380,7 +380,7 @@ export function createPostgresConversationReadToolStore(
       // person's Slack account before a relink) is not this DM's to hand to.
       const ofConversation =
         turn.place.kind === "dm"
-          ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.slackInstallationId, turn.thread?.channelId ?? null)})`
+          ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)})`
           : sql`${s}.parent_conversation_id = ${turn.conversationId}::uuid`;
       const mine =
         person === null

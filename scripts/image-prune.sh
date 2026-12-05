@@ -33,8 +33,7 @@ matches() {
          -path '*/src/test-support' -o \
          -path '*/__fixtures__' -o \
          -path '*/__snapshots__' -o \
-         -path packages/adapters/runtimes/registry/variants -o \
-         -path '*/bench' \
+         -path packages/adapters/runtimes/registry/variants \
        \) -print -prune \) -o \
     \( -type f \( \
          -name '*.test.ts' -o -name '*.test.tsx' -o \

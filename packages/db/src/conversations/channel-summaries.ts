@@ -283,9 +283,9 @@ async function resolveSources(
   keys: readonly ChannelSummarySourceKey[],
 ): Promise<{ resolved: (ResolvedSource | null)[] }> {
   const inPlace = (key: ChannelSummarySourceKey) =>
-    key.slack === null ||
-    (key.slack.teamId === place.teamId &&
-      key.slack.channelId === place.channelId);
+    key.place === null ||
+    (key.place.teamId === place.teamId &&
+      key.place.channelId === place.channelId);
   const ids = [
     ...new Set(
       keys.flatMap((key) => (key.inputId === null ? [] : [key.inputId])),
@@ -294,7 +294,7 @@ async function resolveSources(
   const tss = [
     ...new Set(
       keys.flatMap((key) =>
-        key.slack !== null && inPlace(key) ? [key.slack.ts] : [],
+        key.place !== null && inPlace(key) ? [key.place.ts] : [],
       ),
     ),
   ];
@@ -353,7 +353,7 @@ async function resolveSources(
       if (!inPlace(key)) return null;
       const input = inputs.find((row) =>
         key.inputId === null
-          ? row.slack_ts === key.slack?.ts
+          ? row.slack_ts === key.place?.ts
           : row.id === key.inputId,
       );
       if (input !== undefined) {
@@ -366,13 +366,13 @@ async function resolveSources(
         };
       }
       const source = summed.find(
-        (row) => row.input_id === key.inputId || row.ts === key.slack?.ts,
+        (row) => row.input_id === key.inputId || row.ts === key.place?.ts,
       );
       if (source === undefined) {
-        if (key.slack === null) return null;
+        if (key.place === null) return null;
         return {
-          inputId: key.inputId ?? messageKeyId(place, key.slack.ts),
-          ts: key.slack.ts,
+          inputId: key.inputId ?? messageKeyId(place, key.place.ts),
+          ts: key.place.ts,
           speakerKind: UNKNOWN_SPEAKER.kind,
           speakerId: UNKNOWN_SPEAKER.id,
           editedAt: key.editedAt ?? null,
@@ -424,7 +424,7 @@ export async function appendChannelSummaryLines(
     if (line.sources.length === 0) {
       return {
         outcome: "invalid_source",
-        source: { inputId: null, slack: null },
+        source: { inputId: null, place: null },
       };
     }
     const found = (
@@ -435,7 +435,7 @@ export async function appendChannelSummaryLines(
       const key = line.sources[missing] as ChannelSummarySourceKey;
       return {
         outcome: "invalid_source",
-        source: { inputId: key.inputId, slack: key.slack },
+        source: { inputId: key.inputId, place: key.place },
       };
     }
     // One row per message: the oldest text of it read.

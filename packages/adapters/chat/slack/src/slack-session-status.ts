@@ -219,11 +219,11 @@ export async function setMentionThreadStatus(
       slackAppId: string,
     ) => Promise<string | null>;
   },
-  turn: Pick<MentionTurnDue, "workspaceId" | "slackAppId" | "thread">,
+  turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,
   status: Extract<SlackThreadStatus, "active" | "processing">,
 ): Promise<boolean> {
-  if (turn.slackAppId === null) return false;
-  const token = await deps.botToken(turn.workspaceId, turn.slackAppId);
+  if (turn.appId === null) return false;
+  const token = await deps.botToken(turn.workspaceId, turn.appId);
   if (token === null) return false;
   try {
     await deps.slack.setStatus(token, {
