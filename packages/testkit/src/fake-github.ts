@@ -67,6 +67,8 @@ export type FakeGitHubPullRequest = {
   /** The App whose installation token opened it. */
   author_app_id: number;
   html_url: string;
+  /** Each file's `status` in its files list; one modified file when unset. */
+  file_statuses?: string[];
 };
 
 export type FakeGitHubComment = {
@@ -714,7 +716,7 @@ export async function startFakeGitHub(
       merge_commit_sha: pull.merged_at === null ? null : "c".repeat(40),
       additions: 3,
       deletions: 1,
-      changed_files: 1,
+      changed_files: pull.file_statuses?.length ?? 1,
       commits: 1,
     });
     if (rest === "/pulls" && method === "GET") {
@@ -795,6 +797,26 @@ export async function startFakeGitHub(
       found.pulls.push(pull);
       found.comments.set(number, []);
       return Response.json(pullJson(pull), { status: 201 });
+    }
+    const files = /^\/pulls\/(\d+)\/files$/.exec(rest);
+    if (files?.[1] && method === "GET") {
+      const pull = found.pulls.find(
+        (entry) => entry.number === Number(files[1]),
+      );
+      if (pull === undefined) return notFound();
+      if (!can("pull_requests", "read")) return forbidden();
+      const perPage = Number(url.searchParams.get("per_page") ?? "30");
+      const page = Number(url.searchParams.get("page") ?? "1");
+      // GitHub lists at most 3,000 of a pull request's files.
+      const statuses = (pull.file_statuses ?? ["modified"]).slice(0, 3000);
+      return Response.json(
+        statuses
+          .slice((page - 1) * perPage, page * perPage)
+          .map((status, index) => ({
+            filename: `file-${(page - 1) * perPage + index}`,
+            status,
+          })),
+      );
     }
     const single = /^\/pulls\/(\d+)$/.exec(rest);
     if (single?.[1] && (method === "GET" || method === "PATCH")) {

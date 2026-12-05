@@ -110,6 +110,9 @@ function fakeApi(): GitHubApi {
     findPullRequestsForBranch: unused,
     isAncestor: unused,
     createPullRequest: unused,
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: unused,
     updatePullRequestBody: unused,
     setPullRequestState: unused,
