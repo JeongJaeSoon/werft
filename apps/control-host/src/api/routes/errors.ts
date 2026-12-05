@@ -26,6 +26,7 @@ import {
 // routes. A code missing here answers 500.
 const STATUS_BY_CODE: Partial<Record<ApiErrorCode, ContentfulStatusCode>> = {
   BAD_REQUEST: 400,
+  MEMORY_ACCESS_ABOVE_CEILING: 400,
   // Only the Slack channel search's own cursor; session events would answer 410.
   CURSOR_EXPIRED: 400,
   NOT_FOUND: 404,

@@ -291,6 +291,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "A request the parked turn waits on is neither answered nor expired yet.",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "A requested wait is longer than the installation allows.",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "The agent's memory setting would be above the workspace's ceiling, named in `error.details.ceiling`; pick that or less, or ask a workspace admin to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
     "The team is still the managing team of live agents, named in `error.details.agent_ids`; give each another managing team first.",
   CONFIG_TOKEN_INVALID:

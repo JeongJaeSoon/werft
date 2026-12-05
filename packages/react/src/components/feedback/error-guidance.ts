@@ -129,6 +129,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "아직 답하지 않은 승인·질문이 있습니다 — 모두 답하거나 만료된 뒤 재개하세요.",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "대기 시간이 설치 한도보다 깁니다 — 한도 이하로 줄이세요.",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 관리자에게 상한을 올려 달라고 하세요.",
   TEAM_MANAGES_AGENTS:
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   VARIABLE_NAME_INVALID:
@@ -303,6 +305,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "Approvals or questions are still unanswered — answer them all, or let them expire, then resume.",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "The wait is longer than the installation's limit — lower it to that value or less.",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "This is above the workspace's memory ceiling — pick that or less, or ask a workspace admin to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
     "This team is still the managing team of some agents — move them to another team first.",
   VARIABLE_NAME_INVALID:
@@ -496,6 +500,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "まだ答えていない承認・質問があります — すべてに答えるか、期限が切れてから再開してください。",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "待ち時間がインストールの上限より長いです — 上限以下にしてください。",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "ワークスペースの記憶の上限より高い設定です — 上限以下を選ぶか、ワークスペース管理者に上限を上げてもらってください。",
   TEAM_MANAGES_AGENTS:
     "このチームが担当チームのエージェントがあります — 先にそのエージェントの担当チームを移してください。",
   VARIABLE_NAME_INVALID:
