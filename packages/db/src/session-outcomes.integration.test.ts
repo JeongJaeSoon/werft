@@ -393,7 +393,8 @@ integration("postgres session outcomes and the outcome refresher", () => {
       false,
     ]);
     expect(rows.map((row) => row.leaseToken)).toEqual([null, null]);
-    expect((await quotaOf(unit))?.used).toBe(2);
+    // Two claims, and the merge the first read found lists its one file page.
+    expect((await quotaOf(unit))?.used).toBe(3);
   });
 
   test("a claimed row no answer came for keeps its state_checked_at; a late open never overwrites the newer merged", async () => {
