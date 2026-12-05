@@ -138,11 +138,11 @@ function recordingStore() {
     },
     async getBudgetLimit(_workspaceId, teamId) {
       calls.push(`budget:${teamId}`);
-      return { costUsd: 50, tokens: null };
+      return { limit: { costUsd: 50, tokens: null }, revision: "1" };
     },
     async setBudgetLimit(input) {
       calls.push(`set_budget:${input.actor.userId}`);
-      return { outcome: "set", limit: input.limit };
+      return { outcome: "set", limit: input.limit, revision: "2" };
     },
     async listJoined(workspaceId, userId, query) {
       calls.push(`joined:${workspaceId}:${userId}:${JSON.stringify(query)}`);
@@ -312,17 +312,24 @@ describe("team.manage by role (design 4.1, D23)", () => {
   });
 });
 
-test("a team's budget limit: what is set, unchanged and a gone team", async () => {
+test("a team's budget limit: what is set, unchanged, changed since read and a gone team", async () => {
   const { store } = recordingStore();
-  let outcome: "set" | "unchanged" | "not_found" | "actor_inactive" = "set";
+  let outcome:
+    | "set"
+    | "unchanged"
+    | "not_found"
+    | "actor_inactive"
+    | "revision_conflict" = "set";
+  const expected: unknown[] = [];
   const teams = createTeamService({
     authorization: createAuthorizationPolicy({ agents }),
     newId: () => "019a0000-0000-7000-8000-0000000000e1",
     store: {
       ...store,
       async setBudgetLimit(input) {
+        expected.push(input.expectedRevision);
         return outcome === "set" || outcome === "unchanged"
-          ? { outcome, limit: input.limit }
+          ? { outcome, limit: input.limit, revision: "7" }
           : { outcome };
       },
       async getBudgetLimit() {
@@ -336,8 +343,20 @@ test("a team's budget limit: what is set, unchanged and a gone team", async () =
   expect(await ask()).toEqual({
     team_id: TEAM,
     limit: { cost_usd: 12.5, tokens: 1000 },
+    revision: "7",
     receipt_id: "019a0000-0000-7000-8000-0000000000e1",
   });
+  // The revision asked for reaches the store; left out, none is expected.
+  for (const revision of ["6", null]) {
+    await teams.putTeamBudgetLimit(owner, TEAM, {
+      cost_usd: 1,
+      tokens: null,
+      expected_revision: revision,
+    });
+  }
+  expect(expected).toEqual([undefined, "6", null]);
+  outcome = "revision_conflict";
+  expect(await refusal(ask())).toMatchObject({ code: "REVISION_CONFLICT" });
   outcome = "unchanged";
   expect(await ask()).toMatchObject({ receipt_id: null });
   outcome = "not_found";

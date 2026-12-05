@@ -389,6 +389,12 @@ export function createUsageService(deps: {
         pr_count: record.prCount,
         merged_pr_count: record.mergedPrCount,
         closed_pr_count: record.closedPrCount,
+        merged_pr_file_changes: {
+          added: record.mergedPrFileChanges.added,
+          modified: record.mergedPrFileChanges.modified,
+          removed: record.mergedPrFileChanges.removed,
+          recorded_pr_count: record.mergedPrFileChanges.recordedPrCount,
+        },
         cost_of_merged_sessions_usd: record.costOfMergedSessionsUsd,
         cost_per_merged_pr_usd: record.costPerMergedPrUsd,
         conversation_cost_usd: record.conversationCostUsd,

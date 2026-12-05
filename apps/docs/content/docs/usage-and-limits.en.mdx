@@ -1,0 +1,88 @@
+---
+title: "Usage and limits"
+description: See and change the team monthly budget limit and the execution limits, read the usage screen, and know what shows when a budget stops a call
+---
+
+Two limits cap what models cost in money and tokens, and one screen shows what was spent. The **execution limits** set what one session may use, and the **team monthly budget limit** sets what a team's agents may use in a month for the work they do on their own. Read what was spent on the **Usage & limits** screen. Every cost on this page is an estimate worked out from a price table, not a bill.
+
+| What | Where | Who |
+| --- | --- | --- |
+| Team monthly budget limit | **Members** → **Teams** tab → the team's name → **Monthly budget limit** (`/members/teams/<team id>`) | Admins. The team's own members cannot read it |
+| Execution limits | **Workspace settings** in the sidebar → **Execution limits** (`/settings/workspace/limits`) | Admins |
+| Usage | **Usage & limits** in the sidebar → **Usage** (`/operations/usage`) | Members see their own usage; admins see the whole installation too |
+| The limits in force | **Usage & limits** → **Limits** (`/operations/limits`) | Admins see the installation's; members see those on their own sessions |
+
+## Team monthly budget limit
+
+The **Monthly budget limit** section of a team's page describes itself as: "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in UTC. Such work stops at 80% of the limit." It limits the work an agent opens by itself, not work a person or an API key asked for.
+
+- **Monthly cost limit (USD)**: In USD, to six decimal places. Leave it empty for no limit on cost. It runs from 0 to 99,999,999.
+- **Monthly token limit**: Leave it empty for no limit on tokens.
+- The status line (Limit) shows one of **No limit**, **Cost limit only**, **Token limit only** or **Cost and token limits**.
+- With both empty, a warning reads "With no limit, the work this team's agents do on their own does not run. Set a cost or token limit and it runs." A team with no limit cannot run work on its own, so set a limit first to run it.
+- With an edit pending, "You have unsaved changes." shows. **Save** answers "Saved the team's monthly budget limit. The change is on record in a receipt." If the values did not change: "The limit already had these values; nothing changed."
+
+Through the API, read it with `GET /v1/teams/{team_id}/budget-limit` and change it with `PUT /v1/teams/{team_id}/budget-limit`. `PUT` replaces `cost_usd` and `tokens` together, and both `null` takes the limit off. A saved limit holds from the next reservation of a model call, against what the team's account has already spent and holds this month. A change leaves a `set_team_budget_limit` receipt with the limit before and after. Admins only, for reading and writing.
+
+## Execution limits
+
+The **Execution limits** apply to every workspace of this installation. They used to be set with server environment variables. Admins open the screen. Saving sends only the changed fields, all at once, and if any is refused nothing changes. Each field has a **Use the default** button.
+
+| Limit | What it is |
+| --- | --- |
+| Human answers | When a session asks for a permission or a question, it waits for a person to answer. |
+| Turn time | How long one turn may run, approvals included. |
+| Model request retries | How many times a failed model provider request is sent again before the turn fails. |
+| Session cost | The model cost one session may spend. |
+| Session tokens | The model tokens one session may use over its life. |
+| Waiting messages | How many messages may wait their turn in one session. |
+| Kept input | All the input messages this installation keeps. |
+| Checkpoint size | The most one checkpoint stores of a session's workspace: its git bundles and its uncommitted files together, the same content counted once. Files .gitignore ignores are never stored. |
+| Stopped sessions' workspaces | How long a stopped session keeps its workspace (Docker volume, Kubernetes PVC). |
+| Paused sessions' workspaces | How long a paused session keeps its workspace, from when it paused. |
+| Workspace size | What to do when a worker's workspace outgrows its quota. |
+| Session event archive | Moves the events of long-idle sessions out of the database into archive objects in the object store. |
+
+**Session cost** and **Session tokens** are the ones tied to budgets.
+
+- When a session reaches the **Session cost limit (USD)**: Once it is reached, the session is given nothing further, and its queued messages and resumes do not run. It still takes messages and queues them.
+- **Session token limit**: With 0 there is no token limit, only the cost limit.
+- A save applies within 10 seconds. A lowered limit stops a running session's next model call; a raised one reaches it the next time it gets a worker.
+- A session on a connection that declared no billing (`billing: none`) has no cost limit, only the token limit ([Model connections](/run-server/self-hosting/model-connections)).
+
+There is no monthly cost limit per member. The **Limits** tab says so too: "No monthly cost limit per member".
+
+## Usage
+
+On **Usage & limits** → **Usage**, pick the period (Last N days), and admins pick the **Scope** between **My usage** and **Whole installation**. Four cards come first.
+
+| Card | What it is |
+| --- | --- |
+| Sessions | Sessions started in this period |
+| Run time | From each turn's start to its end, time waiting for answers included |
+| Cost | Carries the **Estimate** mark. When "Turns still running or without a reported cost may make this lower than the real cost" shows, the total is not final. Calls of a model no price table names are counted apart, as "+ calls of unknown price: N · tokens … Their cost is not known, so it is not in this amount" |
+| Tokens | Tokens from every call |
+
+Below them come **Who started it**, **Cost per outcome**, **Cost per day**, **Token mix**, **By model** and **By agent**. **Cost per outcome** is: The cost of the task sessions started in this period and of the conversations that opened them, divided by the outcomes those sessions reached.
+
+Preview sessions do not count in the session numbers behind outcomes and pull request ratios: `session_count` and its siblings in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements`. Their cost stays in `cost_usd`. So `session_count` can be smaller than the one in `GET /v1/usage/summary`. A preview session is one you run to try an agent before publishing it ([Creating an agent](/agents/create)).
+
+How to read usage through the API is in [Session states and lifecycle](/sessions/lifecycle).
+
+## When a budget stops a call: 403 `budget_exceeded`
+
+When an agent calls a model inside a session, the egress proxy reserves what the call may cost before it lets the call out. If the reserve runs into the session's limit or the team's monthly budget, the call does not go out and the proxy answers **403**. The caller of the API does not get this 403; the engine inside the session does. A session over its limit still takes messages and queues them, but runs no new turn.
+
+The proxy's 403 body has the shape of a Messages API error. `error.message` starts with `BUDGET_EXCEEDED:` and `error.details.error_code` is `budget_exceeded`. A call of a turn a person stopped is refused with a 403 of the same shape whose `error_code` is `turn_stopped`. The engine tells the causes apart by this code, not by the text. A 403 with no code is read by the engine (2.1.334) as a gateway refusing its safety check; it sends the call again without the check, and from then on that engine process stops asking the server to judge auto mode's actions. Both refusals carry the code, so a budget refusal leaves the next turn's judgment as it was. The new egress proxy adds the code, so upgrade the proxy together with the API; an old proxy left running keeps the judgment off. The stopped turn ends as an error, and the session shows a `BUDGET_EXCEEDED` notice.
+
+| Who refused | What the session shows | When it lifts |
+| --- | --- | --- |
+| The session's cost or token limit | `attention.code: BUDGET_EXCEEDED`. A session that reached a limit has `budget_exceeded: true` in `GET /v1/sessions/{id}/usage`. A call refused because its expected usage would pass the limit leaves `attention.session_limit` | An admin raises the reached limit under **Execution limits**. A raised limit reaches the session the next time it gets a worker |
+| The team's monthly budget | `attention.code: BUDGET_EXCEEDED` with `budget_owner: team`. For a session started in Slack, one line goes into the thread: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit" | The 1st of next month (UTC), or sooner when an admin raises the **Monthly budget limit** |
+| A model with no known price | `attention.session_limit: unknown_price_tokens` | On a connection that bills, start a new session on a model with a known price. If the team's budget met a call whose cost could not be counted this month, it lifts on the 1st of next month (UTC) |
+
+`budget_owner` names the budget account that refused (`team` or `user`). The only monthly limit you set on a screen is the team's. When a budget account refuses a mention turn, it is not tried again and one budget line is left ([Slack](/integrations/slack)).
+
+## Where to read next
+
+[Session states and lifecycle](/sessions/lifecycle), [Model connections](/run-server/self-hosting/model-connections), [API guide](/reference/api-guide).

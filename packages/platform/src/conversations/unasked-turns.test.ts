@@ -132,6 +132,7 @@ describe("a batch that spoke (v1-b/U1)", () => {
     expect(spoken).toEqual([
       {
         judgmentId: ids[0] as ConversationJudgmentId,
+        grade: "buffer_m1",
         workspaceId: batch.workspaceId,
         agentId: batch.agentId,
         conversationId: batch.conversationId,
@@ -273,7 +274,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
     const { spoken, speaker } = speakerOf();
     await runReplyJudgments({
       store: {
-        claimReply: async () => claims.shift() ?? null,
+        claimReplies: async () => claims.splice(0, 1),
         finishReply: async () => "written",
         heldWorkClosed: async (id) => closed.has(id),
       },
@@ -291,6 +292,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
     expect(spoken).toEqual([
       {
         judgmentId: claim.id,
+        grade: "m1_engaged",
         workspaceId: claim.subject.workspaceId,
         agentId: claim.subject.agentId,
         conversationId: claim.subject.conversationId,
@@ -385,6 +387,7 @@ describe("unaskedTurnText", () => {
 describe("createUnsolicitedTurnSpeaker", () => {
   const spokenOf = (body = "where is the doc?"): M1Spoken => ({
     judgmentId: conversationJudgmentIdSchema.parse(randomUUID()),
+    grade: "buffer_m1",
     workspaceId: randomUUID(),
     agentId: randomUUID(),
     conversationId: conversationIdSchema.parse(randomUUID()),
@@ -419,6 +422,19 @@ describe("createUnsolicitedTurnSpeaker", () => {
     });
     return { speaker, requests, written, unused };
   }
+
+  test("a batch's turn is queued as overheard, a reply's as engaged", async () => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const { speaker, requests } = speakerWith({ outcome: "queued", turnId });
+    await speaker.speak(spokenOf());
+    await speaker.speak({ ...spokenOf(), grade: "m1" });
+    await speaker.speak({ ...spokenOf(), grade: "m1_engaged" });
+    expect(requests.map((request) => request.priorityClass)).toEqual([
+      "overheard",
+      "engaged",
+      "engaged",
+    ]);
+  });
 
   test("starts the turn of the named post, in its thread, with its sources", async () => {
     const spoken = spokenOf();

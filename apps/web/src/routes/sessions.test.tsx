@@ -2170,7 +2170,7 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
     ],
     [
       "spend",
@@ -2887,6 +2887,29 @@ describe("session detail", () => {
       ),
     ).toBeTruthy();
   });
+
+  test.each([
+    [1, "Estimated: 1 call whose answer did not say what it used"],
+    [2, "Estimated: 2 calls whose answer did not say what they used"],
+  ])(
+    "en: %p calls counted from an estimate read as one call or calls",
+    async (count, text) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, {
+              ...usage,
+              cost: { ...usage.cost, estimated_call_count: count },
+            }),
+        },
+        "en",
+      );
+      await sessionMeta();
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
 
   test("a session with no call counted from an estimate shows no estimate note", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
@@ -4901,7 +4924,7 @@ describe("session runtime", () => {
     ).toBe(true);
     expect(
       screen.getByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -4943,7 +4966,7 @@ describe("session runtime", () => {
     // Said at the request it holds for, not over the list.
     expect(
       screen.getAllByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toHaveLength(1);
   });
@@ -5190,7 +5213,7 @@ describe("세션 상세 레이아웃", () => {
     });
     expect(
       await screen.findByText(
-        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
   });

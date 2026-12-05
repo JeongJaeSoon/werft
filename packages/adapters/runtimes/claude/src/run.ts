@@ -383,8 +383,19 @@ export class ClaudeSdkRun implements DriverRun {
     this.ledger.claimConsumer();
     try {
       let cursor = 0;
+      // A streamed piece only says the model is still answering, and one
+      // comes per few tokens: each is this same frame, never a copy of it.
+      const streaming = frameFromNativeMessage(
+        { type: "stream_event" },
+        this.correlationId,
+        "sdk:stream",
+      );
       for await (const message of this.sdkQuery) {
         const native = message as SDKMessage as unknown as NativeSdkMessage;
+        if (native.type === "stream_event") {
+          yield streaming;
+          continue;
+        }
         this.ledger.observe(native);
         yield frameFromNativeMessage(
           native,

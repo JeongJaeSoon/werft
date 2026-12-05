@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
-import { commonEn, commonJa, commonKo } from "../apps/web/src/i18n/common.ts";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -31,10 +30,11 @@ const NAMES_NO_LIMIT = [
   "sessionLimitUnknownPrice",
 ] as const;
 
-const ROLES: Record<UserLocale, Record<string, string>> = {
-  ko: commonKo,
-  en: commonEn,
-  ja: commonJa,
+// The Slack notice's word for whoever changes Execution limits.
+const OWNER: Record<UserLocale, string> = {
+  ko: "어드민",
+  en: "admin",
+  ja: "アドミン",
 };
 
 for (const locale of ["ko", "en", "ja"] as const) {
@@ -45,10 +45,7 @@ for (const locale of ["ko", "en", "ja"] as const) {
     for (const [message, keys] of Object.entries(NAMED)) {
       const text = SLACK_NOTICE_MESSAGES[locale][message as keyof typeof NAMED];
       expect(text).toContain(locale === "ja" ? quoted.ja(title) : title);
-      // Only the owner may change Execution limits (installation.settings.manage).
-      const owner = ROLES[locale]["role.owner"];
-      if (owner === undefined) throw new Error("no owner role");
-      expect(text.toLowerCase()).toContain(owner.toLowerCase());
+      expect(text.toLowerCase()).toContain(OWNER[locale].toLowerCase());
       for (const key of keys) {
         const label = screen[key];
         if (label === undefined) throw new Error(`no label ${key}`);

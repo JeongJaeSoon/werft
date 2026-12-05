@@ -98,7 +98,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       [`GET ${REFUSALS}`]: () => apiError(403, "FORBIDDEN", "refused"),
     });
     await screen.findByText(
-      "받지 않은 기록은 워크스페이스 owner·admin과 이 에이전트의 관리자만 봅니다.",
+      "받지 않은 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
     );
     expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
   });
@@ -443,6 +443,128 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "버전 2의 본문입니다. 읽기만 할 수 있고, 여기서 폴더에 넣을 수는 없습니다.",
     );
     expect(bodies).toEqual(["plan.md"]);
+  });
+
+  test("a held revision's text is erased only after a confirmation that says what stays; the row then names who erased it and when, with no body to open", async () => {
+    const user = await setupUser();
+    const document = "019a0000-0000-7000-8000-0000000000d1";
+    const item = {
+      document_id: document,
+      path: "plan.md",
+      revision: 2,
+      cause: "held_apart",
+      session_id: null,
+      turn_id: null,
+      created_at: "2026-12-03T00:00:00.000Z",
+    };
+    const erased: string[] = [];
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () =>
+        json(200, {
+          items: [
+            erased.length === 0
+              ? { ...item, erased_at: null, erased_by: null }
+              : {
+                  ...item,
+                  erased_at: "2026-12-05T00:00:00.000Z",
+                  erased_by: {
+                    id: "019a0000-0000-7000-8000-0000000000a1",
+                    name: "Dana",
+                  },
+                },
+          ],
+          next_cursor: null,
+        }),
+      [`POST /v1/agents/${AGENT_ID}/memory/revisions/${document}/2/erase`]:
+        () => {
+          erased.push(document);
+          return json(200, {
+            document_id: document,
+            revision: 2,
+            erased_at: "2026-12-05T00:00:00.000Z",
+            erased_by: {
+              id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Dana",
+            },
+          });
+        },
+    });
+    const list = (await screen.findByRole("table", {
+      name: "따로 둔 기록",
+    })) as HTMLElement;
+    await user.click(
+      within(list).getByRole("button", {
+        name: "plan.md 버전 2의 내용 지우기",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "plan.md의 이 버전 내용을 지우시겠습니까?",
+    );
+    expect(dialog.textContent).toContain("되돌릴 수 없습니다.");
+    expect(dialog.textContent).toContain(
+      "이 버전을 읽은 세션의 기록에는 남아 있으니",
+    );
+    expect(erased).toEqual([]);
+    await user.click(
+      within(dialog).getByRole("button", { name: "내용 지우기" }),
+    );
+    await within(list).findByText("Dana 님이 내용을 지웠습니다");
+    expect(erased).toEqual([document]);
+    expect(
+      within(list).queryByRole("button", { name: "plan.md 본문 보기" }),
+    ).toBeNull();
+    expect(
+      within(list).queryByRole("button", {
+        name: "plan.md 버전 2의 내용 지우기",
+      }),
+    ).toBeNull();
+  });
+
+  test("an erasure the server refuses says why, and the row keeps its buttons", async () => {
+    const user = await setupUser();
+    const document = "019a0000-0000-7000-8000-0000000000d1";
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () =>
+        json(200, {
+          items: [
+            {
+              document_id: document,
+              path: "plan.md",
+              revision: 2,
+              cause: "held_apart",
+              session_id: null,
+              turn_id: null,
+              created_at: "2026-12-03T00:00:00.000Z",
+            },
+          ],
+          next_cursor: null,
+        }),
+      [`POST /v1/agents/${AGENT_ID}/memory/revisions/${document}/2/erase`]:
+        () => apiError(409, "MEMORY_REVISION_CURRENT", "current"),
+    });
+    const list = (await screen.findByRole("table", {
+      name: "따로 둔 기록",
+    })) as HTMLElement;
+    await user.click(
+      within(list).getByRole("button", {
+        name: "plan.md 버전 2의 내용 지우기",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "내용 지우기" }),
+    );
+    await within(list).findByText(/지금 버전은 지울 수 없습니다/);
+    expect(
+      within(list).getByRole("button", { name: "plan.md 본문 보기" }),
+    ).toBeTruthy();
   });
 
   test("an index file past what a session loads is said above the list", async () => {

@@ -1,6 +1,6 @@
 # 웹 콘솔
 
-API가 `WEB_DIST_DIR`(control-host 이미지는 `/app/apps/web/dist`)의 웹 콘솔을 같은 origin에서 서빙한다. 사용자는 브라우저로 `/bootstrap`에서 첫 오너(owner)를 만들고, `/login`에서 로그인해 `/`의 workspace shell(왼쪽 사이드바, 세션 항목의 답변 대기 배지)과 시작하기 checklist를 보고, 사이드바 아래 사용자 메뉴에서 로그아웃한다. `/v1`·`/internal` 밖의 경로는 모두 `index.html`이라 새로고침해도 화면이 열린다.
+API가 `WEB_DIST_DIR`(control-host 이미지는 `/app/apps/web/dist`)의 웹 콘솔을 같은 origin에서 서빙한다. 사용자는 브라우저로 `/bootstrap`에서 첫 admin을 만들고, `/login`에서 로그인해 `/`의 workspace shell(왼쪽 사이드바, 세션 항목의 답변 대기 배지)과 시작하기 checklist를 보고, 사이드바 아래 사용자 메뉴에서 로그아웃한다. `/v1`·`/internal` 밖의 경로는 모두 `index.html`이라 새로고침해도 화면이 열린다.
 
 ## Sub-features
 
@@ -20,7 +20,7 @@ API가 `WEB_DIST_DIR`(control-host 이미지는 `/app/apps/web/dist`)의 웹 콘
 ## How to get to it (user POV)
 
 - 브라우저로 `$VERIFY_API/`를 연다. 첫 설치면 운영자가 받은 설정 링크(`/bootstrap#setup=…`)를 연다.
-- 403(권한 없음) 화면은 cookie 세션이 `me`에서 403을 받아야 나오는데, 웹 사용자는 owner·member 모두 `sessions:read`를 가져 사용자 경로로는 만들 수 없다. 컴포넌트 테스트(`apps/web/src/app.test.tsx`)가 본다.
+- 403(권한 없음) 화면은 cookie 세션이 `me`에서 403을 받아야 나오는데, 웹 사용자는 admin·member 모두 `sessions:read`를 가져 사용자 경로로는 만들 수 없다. 컴포넌트 테스트(`apps/web/src/app.test.tsx`)가 본다.
 
 ## Driving it with lib.sh
 

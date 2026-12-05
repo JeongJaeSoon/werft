@@ -213,7 +213,7 @@ describe("i18n", () => {
     }
   });
 
-  test("the link-required error sends people to an owner, never to a settings page or a password", () => {
+  test("the link-required error sends people to an admin, never to a settings page or a password", () => {
     // People do not link a provider to their own account in the console,
     // and the existing account may have no password, or password sign-in
     // may be closed to it.
@@ -225,8 +225,32 @@ describe("i18n", () => {
       expect([locale, settings[locale].test(text)]).toEqual([locale, false]);
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
-      expect(text.toLowerCase()).toContain(catalog["role.owner"].toLowerCase());
+      expect(text.toLowerCase()).toContain(catalog["role.admin"].toLowerCase());
     }
+  });
+
+  test("audit retention says an admin changes it, in every locale", () => {
+    expect(ko["workspace.retentionFoot"]).toBe(
+      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    );
+    expect(en["workspace.retentionFoot"]).toBe(
+      "At least 30 days. Only an admin can change this.",
+    );
+    expect(ja["workspace.retentionFoot"]).toBe(
+      "最短 30 日です。変更できるのはアドミンのみです。",
+    );
+  });
+
+  test("the webhook-failed hint for a member asks an admin, in every locale", () => {
+    expect(ko["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+    );
+    expect(en["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    );
+    expect(ja["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    );
   });
 
   test("menu paths use one separator, '>', in every locale", () => {

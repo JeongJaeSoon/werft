@@ -3,8 +3,8 @@ import type { SessionShareScope } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { type Condition, held } from "./session-fragments.ts";
 
 /** A session as its scope is read now (no share row: workspace). */
@@ -141,18 +141,21 @@ export async function moveSessionShare(
   if (written.length === 0) return false;
   if (options.receipt !== null) {
     // On the owner's receipt list, as an owner's own share change is.
-    await tx.insert(receipts).values({
-      id: randomUUID(),
-      ownerId: session.ownerId,
-      operation: "share_session",
-      targetRef: {
-        session_id: session.sessionId,
-        turn_id: null,
-        request_id: null,
-      },
-      status: "succeeded",
-      result: options.receipt(),
-    });
+    await insertReceipt(
+      tx,
+      systemReceipt({
+        id: randomUUID(),
+        ownerId: session.ownerId,
+        operation: "share_session",
+        targetRef: {
+          session_id: session.sessionId,
+          turn_id: null,
+          request_id: null,
+        },
+        status: "succeeded",
+        result: options.receipt(),
+      }),
+    );
   }
   // Open streams re-read on this wakeup and end if they no longer see it.
   await tx.execute(

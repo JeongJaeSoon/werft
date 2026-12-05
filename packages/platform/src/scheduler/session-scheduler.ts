@@ -50,6 +50,13 @@ export async function runScheduler(
   if (!Number.isInteger(launchFailureLimit) || launchFailureLimit < 1) {
     throw new Error("launchFailureLimit must be a positive integer");
   }
+  const idleStopsPerPass = options.idleStopsPerPass;
+  if (
+    idleStopsPerPass !== undefined &&
+    (!Number.isInteger(idleStopsPerPass) || idleStopsPerPass < 0)
+  ) {
+    throw new Error("idleStopsPerPass must be a non-negative integer");
+  }
   for (const [name, value] of [
     ["launchRetryBaseMs", options.launchRetryBaseMs],
     ["launchRetryCapMs", options.launchRetryCapMs],
@@ -171,6 +178,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     launchesNoCapacity: [],
     waitingForCapacity: [],
     idleWorkersStopped: [],
+    waitingForRoom: [],
     launchesRetracted: [],
     launchesEngineDropped: [],
     launchesLimitsChanged: [],
@@ -347,6 +355,7 @@ async function pass(
     launch_no_capacity_count: summary.launchesNoCapacity.length,
     waiting_for_capacity_count: summary.waitingForCapacity.length,
     idle_workers_stopped_count: summary.idleWorkersStopped.length,
+    waiting_for_room_count: summary.waitingForRoom.length,
     launch_retracted_count: summary.launchesRetracted.length,
     launch_engine_dropped_count: summary.launchesEngineDropped.length,
     launch_limits_changed_count: summary.launchesLimitsChanged.length,

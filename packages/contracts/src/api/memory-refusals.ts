@@ -37,6 +37,11 @@ export const listMemoryHarvestRefusalsResponseSchema = pageSchema(
   memoryHarvestRefusalItemSchema,
 ).strict();
 
+/** Who erased a revision's text: a person, by id and display name. */
+export const memoryRevisionEraserSchema = z
+  .object({ id: z.uuid(), name: z.string() })
+  .strict();
+
 /**
  * A revision of an agent's memory file kept outside its folder, as its
  * admins read it: never taken in, and never let in from here.
@@ -51,6 +56,12 @@ export const memoryHeldRevisionItemSchema = z
     session_id: z.uuid().nullable(),
     turn_id: z.number().int().min(0).nullable(),
     created_at: timestampSchema,
+    /**
+     * When its text was erased and by whom; null while it has its text. An
+     * api from before erasing leaves both out.
+     */
+    erased_at: timestampSchema.nullable().optional(),
+    erased_by: memoryRevisionEraserSchema.nullable().optional(),
   })
   .strict();
 
@@ -68,9 +79,21 @@ export const memoryHeldRevisionParamsSchema = z
   })
   .strict();
 
-/** One held revision with its body, to be read; one at a time. */
+/** One held revision with its body, to be read; one at a time. Empty once erased. */
 export const memoryHeldRevisionResponseSchema = memoryHeldRevisionItemSchema
   .extend({ body: z.string() })
+  .strict();
+
+export const eraseMemoryRevisionParamsSchema = memoryHeldRevisionParamsSchema;
+
+/** The revision whose text is gone: the first erasure's time and person, however often it is asked. */
+export const eraseMemoryRevisionResponseSchema = z
+  .object({
+    document_id: z.uuid(),
+    revision: z.number().int().min(1),
+    erased_at: timestampSchema,
+    erased_by: memoryRevisionEraserSchema,
+  })
   .strict();
 
 /**
@@ -106,6 +129,10 @@ export type MemoryHeldRevisionResponse = z.infer<
   typeof memoryHeldRevisionResponseSchema
 >;
 export type MemoryIndexResponse = z.infer<typeof memoryIndexResponseSchema>;
+export type MemoryRevisionEraser = z.infer<typeof memoryRevisionEraserSchema>;
+export type EraseMemoryRevisionResponse = z.infer<
+  typeof eraseMemoryRevisionResponseSchema
+>;
 
 export type MemoryHarvestRefusalItem = z.infer<
   typeof memoryHarvestRefusalItemSchema
