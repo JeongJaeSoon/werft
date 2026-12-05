@@ -340,9 +340,7 @@ integration(
           [first.scope.topic_id],
         );
         // It lets go right after the lease's first try at the topic.
-        const leasing = afterFirstRefusedLock(db, () =>
-          holder.query("COMMIT"),
-        );
+        const leasing = afterFirstRefusedLock(db, () => holder.query("COMMIT"));
         const taken = await createPostgresConversationTurnQueue(
           leasing.db,
           key,

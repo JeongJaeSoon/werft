@@ -557,7 +557,10 @@ export function createPostgresConversationTurnQueue(
           if (open.some((row) => row.state === "leased")) return null;
           // In the order queued: the first a whole lease still fits goes.
           for (const row of open) {
-            if (row.state !== "queued" || tooLate(row.usableUntil, now, leaseMs)) {
+            if (
+              row.state !== "queued" ||
+              tooLate(row.usableUntil, now, leaseMs)
+            ) {
               continue;
             }
             // Only the turn about to be handed out is read sealed.
