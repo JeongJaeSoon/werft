@@ -178,7 +178,7 @@ describe("the GitHub webhook route", () => {
     expect((await deliver(PUSH)).status).toBe(202);
   });
 
-  test("past the per-App rate a signed delivery is 429 before its body is read", async () => {
+  test("past the per-App rate a signed push is 429 and wakes nothing", async () => {
     const { pushed, deliver } = setup();
     for (let i = 0; i < 600; i += 1) {
       expect((await deliver("{}", { "X-GitHub-Event": "ping" })).status).toBe(
