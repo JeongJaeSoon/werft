@@ -92,9 +92,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // path pattern and cap, put ./forms 83 bytes over main's 165,811 and 6
   // bytes over 162, so it takes 128 bytes more. The worker's memory folder
   // route, its files and the turn's memory_access put ./forms 83 bytes over
-  // main's 165,934 and 1 byte over that, so it moves to 163.
+  // main's 165,934 and 1 byte over that, so it moves to 163. The turn's
+  // stall time on the worker protocol, its setting, reason and Slack notice
+  // put ./forms 39 bytes over main's 166,899 and 26 bytes over 163, so it
+  // takes 128 bytes more.
   "./schemas": 166 * 1024,
-  "./forms": 163 * 1024,
+  "./forms": 163 * 1024 + 128,
 };
 
 test("every entry has a budget", () => {

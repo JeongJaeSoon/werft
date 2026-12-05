@@ -112,6 +112,8 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 一つの turn が呼ぶツール呼び出しの数には上限があります（既定 500、サブエージェントの呼び出しを含む。設置の設定 `WORKER_MAX_TURN_TOOL_CALLS`）。上限を超える呼び出しが来ると worker はその turn だけを止め、turn は `failed` で終わり `terminal_reason` は `tool_call_limit` です。その入力の受付は `INTERNAL_ERROR`（message `tool_call_limit`）で失敗します。セッションの状態は他の失敗した turn と同じく `failed` と表示されますが、セッションは閉じずに次のメッセージを受け、次の turn は呼び出しを 0 から数えます。engine が猶予のうちに止まらなければ turn は `outcome_unknown` になり、セッションは復旧の判断（`recovery_required`）を待ちます。セッションが Slack スレッドとつながっていれば、そのスレッドにツールを呼びすぎてこのターンを止めたという一行が残ります。
 
+一つの turn がモデルの応答もツールの出力もないまま長く過ぎると（既定 30 分、設置の設定 `turn_stall_after_sec`）、worker はその turn だけを止めます。turn は `failed` で終わり `terminal_reason` は `turn_stalled` です。セッションは閉じずに次のメッセージを受けます。人の回答を待つ間と、入力がまだエンジンに届いていない間は数えません。engine が猶予のうちに止まらなければ turn は `outcome_unknown` になります。セッションが Slack スレッドとつながっていれば、そのスレッドに長く進みがなかったためこのターンを止めたという一行が残ります。
+
 管理者がエージェントの Slack タブのチャンネル行で「緊急停止」を押すと(理由が要る。API は `POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`)、そのチャンネルでエージェントが行っていた作業はすぐに止まる。同じ Slack team にエージェントのインストールが複数あれば、そのチャンネルはすべてのインストールで一緒に止まり、再びオンにするときも一緒にオンになる。止まっている間に新しく保存した binding は止まった状態で始まる。そのチャンネルの開いているセッションごとに、実行中のターンは `failed` で終わり、`terminal_reason` は `emergency_stopped` になる。待っていた入力は取り消され、worker はそれ以降何も残せない。checkpoint のあるセッションは `pause_reason` `emergency_stopped` で一時停止する。チャンネルがオフの間は、そのチャンネルのどのセッションもメッセージと再開を受け付けない(`403 FORBIDDEN`)。チャンネルを再びオンにするには理由を書いて保存する。その後もセッションは自動では続かない。セッションに書き込める人が再開し、中断されたターンは「続きから進める」でのみ再び実行される。次に送ったメッセージには中断されたターンの入力を前に付けない(`prepend_skip_reason` が `emergency_stopped` になる)。
 
 ## interrupt

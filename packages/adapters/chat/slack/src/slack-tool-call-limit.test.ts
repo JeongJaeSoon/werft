@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   SLACK_NOTICE_MESSAGES,
+  TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -58,6 +59,19 @@ test.each(["ko", "en", "ja"] satisfies UserLocale[])(
     expect(row?.kind).toBe("failure_notice");
     expect(row?.dedupeKey).toBe("failure:link-1:3");
     expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES[locale].toolCallLimit);
+    expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
+  },
+);
+
+test.each(["ko", "en", "ja"] satisfies UserLocale[])(
+  "a turn that stalled tells the thread so, in %s, as its one failure notice",
+  async (locale) => {
+    const [row] = await rowsFor([
+      turn(5, { locale, terminalReason: TURN_STALLED_REASON }),
+    ]);
+    expect(row?.kind).toBe("failure_notice");
+    expect(row?.dedupeKey).toBe("failure:link-1:5");
+    expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES[locale].turnStalled);
     expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
   },
 );
