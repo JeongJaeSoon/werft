@@ -373,6 +373,11 @@ type Turn = {
   parking?: { approvals: ParkedApproval[]; controlId?: string };
   /** The input went to the engine: an interrupt can only reach it from here. */
   sent: boolean;
+  /**
+   * The input check found the engine holding no such input. While `sent` is
+   * still false, nothing of this turn ran anywhere.
+   */
+  fresh: boolean;
   settled: Promise<Settlement>;
   settle: (settlement: Settlement | Promise<Settlement>) => void;
   /** The deadline fired: whatever terminal comes now is the timeout's. */
@@ -524,6 +529,7 @@ function owedModeOf(
 }
 /** How long an interrupted engine gets to produce its terminal frame. */
 const INTERRUPT_GRACE_MS = 5_000;
+const INTERRUPTED_BEFORE_INPUT_REASON = "interrupted_before_input";
 /**
  * How long an interrupted turn's capture gets once the engine has stopped.
  * With the grace before it and finalize after it, the turn settles well
@@ -2205,7 +2211,7 @@ export class WorkerHost {
       input_id: input.input_id,
     });
     // Watched from before the send: an interrupt that comes while the input
-    // is still being checked is applied as soon as it goes out.
+    // is still being checked ends the turn before anything goes out.
     this.pending?.watch(true);
     // Armed before the delivery check, so a check that hangs spends the same
     // budget as an engine that does.
@@ -2227,6 +2233,10 @@ export class WorkerHost {
           });
         }
       }
+      // Asked before the slow stages, so an interrupt, a pause or the
+      // deadline arriving during them already knows nothing was sent.
+      const checking = this.checkInput(run, turn);
+      checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const unsaid = {
         paths: [
@@ -2245,7 +2255,12 @@ export class WorkerHost {
           ? undefined
           : this.options.memory?.indexNotice(),
       ].filter((line) => line !== undefined);
-      await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
+      await this.deliver(
+        run,
+        turn,
+        [...lines, input.message].join("\n\n"),
+        checking,
+      );
       if (turn.sent) {
         this.unrestoredLine = undefined;
         this.unmergedLine = undefined;
@@ -2374,7 +2389,7 @@ export class WorkerHost {
    * transcript the run resumed from is what says so, and when it holds the
    * input its outcome is unknown: it was recorded, not proven finished.
    */
-  private async deliver(run: AgentRun, turn: Turn, message: string) {
+  private checkInput(run: AgentRun, turn: Turn): Promise<boolean | undefined> {
     const check = run.holdsInput(turn.uuid).catch((error: unknown) => {
       // Past the deadline the timeout owns the terminal; a check failing
       // now must not unwind the turn before it is finalized.
@@ -2382,20 +2397,53 @@ export class WorkerHost {
       throw error;
     });
     // Raced with the turn too: the deadline has to end a check that hangs.
-    const held = await Promise.race([
+    return Promise.race([
       this.untilAbandoned(check),
       turn.settled.then(() => undefined),
-    ]);
+    ]).then((held) => {
+      if (held === false) turn.fresh = true;
+      return held;
+    });
+  }
+
+  /**
+   * The end of a turn whose input never went to the engine, when the deadline,
+   * an interrupt or a pause has come for it: nothing ran, so the turn ends as
+   * it would had the engine answered at once, and the session keeps going.
+   */
+  private endUnsent(turn: Turn): boolean {
+    if (turn.sent || turn.closed || !turn.fresh) return false;
+    if (turn.timedOut) {
+      this.settleTurn({
+        status: "failed",
+        reason: "turn_timeout",
+        result: null,
+        usage: null,
+      });
+      return true;
+    }
+    if (!turn.interrupting) return false;
+    this.settleTurn({
+      status: "interrupted",
+      reason: INTERRUPTED_BEFORE_INPUT_REASON,
+      result: null,
+      usage: null,
+    });
+    return true;
+  }
+
+  private async deliver(
+    run: AgentRun,
+    turn: Turn,
+    message: string,
+    checking: Promise<boolean | undefined>,
+  ) {
+    const held = await checking;
     // The check awaited: the deadline, the lease or the engine may be gone.
+    if (held === undefined || turn.closed || turn.limit !== undefined) return;
     // Past the deadline nothing is sent, even with the terminal still to
     // come: the interrupt has already been asked for and would miss it.
-    if (
-      held === undefined ||
-      turn.closed ||
-      turn.timedOut ||
-      turn.limit !== undefined
-    )
-      return;
+    if (this.endUnsent(turn) || turn.timedOut) return;
     if (this.stopKind === "failed" || this.stopKind === "lost") return;
     if (held) {
       this.logger.warn("worker.turn.already_consumed", {
@@ -2406,8 +2454,6 @@ export class WorkerHost {
     }
     run.send({ message, uuid: turn.uuid });
     turn.sent = true;
-    // An interrupt taken while the check ran reaches the engine now.
-    if (turn.interrupting) this.sendInterrupt(run, turn);
   }
 
   /**
@@ -2437,6 +2483,12 @@ export class WorkerHost {
         turn_id: turn.turnId,
         max_turn_ms: budget,
       });
+      // Nothing was sent: the engine is idle and healthy, so there is nothing
+      // to interrupt or wind down, and a pause waiting on this turn goes on.
+      if (this.endUnsent(turn)) {
+        this.pending?.cancelAll("interrupt", "The turn ran out of time");
+        return;
+      }
       this.stop({ kind: "drain", reason });
       this.pending?.cancelAll("interrupt", "The turn ran out of time");
       run.interrupt().catch((error) => {
@@ -2875,6 +2927,7 @@ export class WorkerHost {
       entered: false,
       interrupting: false,
       sent: false,
+      fresh: false,
       settled,
       settle,
       timedOut: false,
@@ -3014,6 +3067,7 @@ export class WorkerHost {
     if (turn.askingForStop === true) return;
     this.armInterruptGrace(turn);
     if (turn.sent) this.sendInterrupt(run, turn);
+    else this.endUnsent(turn);
   }
 
   /**
