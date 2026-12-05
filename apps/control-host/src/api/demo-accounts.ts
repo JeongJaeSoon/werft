@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns/promises";
 import {
   PASSWORD_MIN_LENGTH,
   passwordSchema,
@@ -23,7 +22,6 @@ import {
   createAuthorizationPolicy,
   INVITE_TTL_MS,
   managingWrite,
-  messageOf,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { withJobDatabase } from "../job-database.ts";
@@ -82,35 +80,20 @@ const LOCAL_DATABASE_HOSTS = new Set([
   "[::1]",
 ]);
 
-// The names a pod's resolver maps to the postgres Service of its own namespace.
-function previewDatabaseHosts(namespace: string) {
-  return new Set(
-    [
-      "",
-      `.${namespace}`,
-      `.${namespace}.svc`,
-      `.${namespace}.svc.cluster.local`,
-    ].map((suffix) => `postgres${suffix}`),
-  );
-}
-
 /**
  * Why this process must not create the demo accounts, or null. Only
  * scripts/local.sh sets DEMO_ACCOUNTS=local, and only on its own compose
- * stack; a database elsewhere is a real installation. So is a Kubernetes
- * pod, unless the chart's preview.enabled gave it PREVIEW_NAMESPACE and its
- * database is that namespace's postgres Service: the flag alone must not
- * open fixed passwords on a real database.
+ * stack; a database elsewhere is a real installation. So is any Kubernetes
+ * pod: the flag alone must not open fixed passwords on a real database.
  */
 export function demoAccountsRefusal(
   env: Record<string, string | undefined>,
 ): string | null {
   if (env.DEMO_ACCOUNTS !== "local") {
-    return "DEMO_ACCOUNTS=local is not set; only scripts/local.sh or a preview install creates demo accounts";
+    return "DEMO_ACCOUNTS=local is not set; only scripts/local.sh creates demo accounts";
   }
-  const preview = env.KUBERNETES_SERVICE_HOST ? env.PREVIEW_NAMESPACE : null;
-  if (preview === undefined || preview === "") {
-    return "this is a Kubernetes installation without preview.enabled";
+  if (env.KUBERNETES_SERVICE_HOST) {
+    return "this is a Kubernetes installation; demo accounts are for the local compose stack";
   }
   let url: URL;
   try {
@@ -124,76 +107,11 @@ export function demoAccountsRefusal(
     return "DATABASE_URL carries query options";
   }
   const host = url.hostname;
-  const [allowed, expected] =
-    preview === null
-      ? [LOCAL_DATABASE_HOSTS, "the local compose postgres"]
-      : [
-          previewDatabaseHosts(preview),
-          `the postgres Service of namespace ${preview}`,
-        ];
   if (
     !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !allowed.has(host)
+    !LOCAL_DATABASE_HOSTS.has(host)
   ) {
-    return `DATABASE_URL points at ${host}, not ${expected}`;
-  }
-  return null;
-}
-
-type Lookup = (host: string) => Promise<{ address: string }[]>;
-
-// The trailing dot keeps the search domains out of every lookup of it.
-function previewService(env: Record<string, string | undefined>) {
-  return `postgres.${env.PREVIEW_NAMESPACE}.svc.cluster.local.`;
-}
-
-/**
- * The URL the CLI connects with. A preview pod uses the absolute Service
- * name previewDatabaseRefusal checked: pg resolves the host again on every
- * connection, and a short name could by then fall through elsewhere.
- */
-export function demoDatabaseUrl(
-  env: Record<string, string | undefined>,
-): string {
-  const raw = env.DATABASE_URL ?? "";
-  if (!env.KUBERNETES_SERVICE_HOST) return raw;
-  const url = new URL(raw);
-  url.hostname = previewService(env);
-  return url.toString();
-}
-
-/**
- * The DNS half of the preview exception, once demoAccountsRefusal passed:
- * the DATABASE_URL host must resolve to this namespace's postgres Service.
- * With no such Service a bare `postgres` falls through the pod's search
- * domains to whatever other host answers.
- */
-export async function previewDatabaseRefusal(
-  env: Record<string, string | undefined>,
-  lookup: Lookup = (host) => dnsLookup(host, { all: true }),
-): Promise<string | null> {
-  if (!env.KUBERNETES_SERVICE_HOST) return null;
-  const service = previewService(env);
-  const host = new URL(env.DATABASE_URL ?? "").hostname;
-  const addresses = async (name: string) =>
-    (await lookup(name))
-      .map(({ address }) => address)
-      .sort()
-      .join(",");
-  let want: string;
-  try {
-    want = await addresses(service);
-  } catch (error) {
-    return `cannot resolve ${service}: ${messageOf(error)}`;
-  }
-  let got: string;
-  try {
-    got = await addresses(host);
-  } catch (error) {
-    return `cannot resolve ${host}: ${messageOf(error)}`;
-  }
-  if (got !== want) {
-    return `DATABASE_URL host ${host} does not resolve to ${service}`;
+    return `DATABASE_URL points at ${host}, not the local compose postgres`;
   }
   return null;
 }
@@ -355,9 +273,7 @@ export async function seedDemoAccounts(
 }
 
 async function main(): Promise<void> {
-  const refusal =
-    demoAccountsRefusal(process.env) ??
-    (await previewDatabaseRefusal(process.env));
+  const refusal = demoAccountsRefusal(process.env);
   if (refusal) {
     console.error(`demo accounts refused: ${refusal}`);
     process.exitCode = 2;
@@ -366,7 +282,7 @@ async function main(): Promise<void> {
   const password = demoPassword(process.env);
   await withJobDatabase(
     "demo-accounts",
-    demoDatabaseUrl(process.env),
+    process.env.DATABASE_URL ?? "",
     createLogger(),
     async ({ db }) => {
       for (const { email, outcome } of await seedDemoAccounts(db, password)) {
