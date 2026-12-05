@@ -118,7 +118,6 @@ spec:
             {{- include "ap.executionEgressEnv" . | nindent 12 }}
             {{- include "ap.removedCredentialValues" . }}
             {{- include "ap.removedCodexSandboxValues" . }}
-            {{- include "ap.previewEnvReserved" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
             {{- include "ap.checkpointEnv" . | nindent 12 }}

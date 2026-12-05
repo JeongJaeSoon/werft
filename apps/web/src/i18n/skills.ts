@@ -477,6 +477,8 @@ export const skillsKo = {
   "skills.refused.moreIssues": "외 {count}개",
   "skills.refused.ref_not_found": "저장소에서 그 ref를 찾지 못했습니다.",
   "skills.refused.github_unreachable": "GitHub에 닿지 못했습니다.",
+  "skills.refused.gate_unavailable":
+    "자동 검사가 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "skills.refused.github_rejected": "GitHub가 App의 요청을 거절했습니다.",
   "skills.refused.not_approved": "승인된 버전만 지정할 수 있습니다.",
   "skills.refused.version_not_approved": "승인된 버전만 지정할 수 있습니다.",
@@ -1030,6 +1032,8 @@ export const skillsEn = {
   "skills.refused.moreIssues": "and {count} more",
   "skills.refused.ref_not_found": "The ref was not found in the repository.",
   "skills.refused.github_unreachable": "GitHub could not be reached.",
+  "skills.refused.gate_unavailable":
+    "The automatic check did not answer, so nothing changed. Try again in a moment.",
   "skills.refused.github_rejected": "GitHub refused the App's request.",
   "skills.refused.not_approved": "Only an approved version can be attached.",
   "skills.refused.version_not_approved":
@@ -1586,6 +1590,8 @@ export const skillsJa = {
   "skills.refused.ref_not_found":
     "リポジトリにその ref が見つかりませんでした。",
   "skills.refused.github_unreachable": "GitHub に届きませんでした。",
+  "skills.refused.gate_unavailable":
+    "自動検査が応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
   "skills.refused.github_rejected":
     "GitHub が App のリクエストを拒否しました。",
   "skills.refused.not_approved": "承認済みのバージョンのみ指定できます。",
