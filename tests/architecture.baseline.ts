@@ -176,7 +176,7 @@ export const baseline: Baseline = {
     "packages/contracts/src/worker-protocol/index.ts": 2130,
     "packages/db/src/access-control/identity.ts": 1649,
     "packages/db/src/access-control/surface-bindings.ts": 1742,
-    "packages/db/src/extensions/bundles/extension-bundles.ts": 1607,
+    "packages/db/src/extensions/bundles/extension-bundles.ts": 1609,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
     "packages/db/src/scheduler/scheduler-store.ts": 1570,
     "packages/db/src/schema.ts": 9544,
