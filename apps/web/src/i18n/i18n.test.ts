@@ -241,6 +241,18 @@ describe("i18n", () => {
     );
   });
 
+  test("the webhook-failed hint for a member asks an admin, in every locale", () => {
+    expect(ko["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+    );
+    expect(en["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    );
+    expect(ja["github.newApp.webhookFailedHintMember"]).toBe(
+      "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    );
+  });
+
   test("menu paths use one separator, '>', in every locale", () => {
     // The public docs write menu paths with ">"; a "›" here reads as a
     // different menu.
