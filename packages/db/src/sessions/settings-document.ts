@@ -38,7 +38,6 @@ import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
   providerConnections,
-  receipts,
   secretValues,
   settingsGeneration,
   workspaces,
@@ -51,6 +50,11 @@ import {
   raiseSettingsGeneration,
   rebindCarriedPushes,
 } from "./installation-settings.ts";
+import {
+  insertReceipt,
+  requestReceipt,
+  systemReceipt,
+} from "./receipt-writes.ts";
 
 const PURPOSE = "settings_credential";
 
@@ -440,19 +444,22 @@ async function importIn(
     // Before bootstrap there is no workspace to keep a receipt for.
     if (target === null) continue;
     const id = randomUUID();
-    await tx.insert(receipts).values({
-      id,
-      ownerId: actor?.principal.ownerId ?? target,
-      actor: receiptActor,
-      operation: OPERATIONS[add.kind],
-      targetRef: {
-        resource: { kind: "workspace", id: target },
-        workspace_id: target,
-      },
-      result: auditOf(add),
-      status: "succeeded",
-      requestId: actor?.principal.requestId ?? null,
-    });
+    await insertReceipt(
+      tx,
+      requestReceipt({
+        id,
+        ownerId: actor?.principal.ownerId ?? target,
+        actor: receiptActor,
+        operation: OPERATIONS[add.kind],
+        targetRef: {
+          resource: { kind: "workspace", id: target },
+          workspace_id: target,
+        },
+        result: auditOf(add),
+        status: "succeeded",
+        requestId: actor?.principal.requestId ?? null,
+      }),
+    );
     receipt_ids.push(id);
   }
   return { ...plan, outcome: "applied" as const, receipt_ids };
@@ -937,25 +944,28 @@ function listRowsIn(
           return { outcome: "carried" as const, receiptId: null };
         }
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: workspaceId,
-          actor: null,
-          operation: OPERATIONS.connection,
-          targetRef: {
-            resource: { kind: "workspace", id: workspaceId },
-            workspace_id: workspaceId,
-          },
-          result: {
-            connection_id: id,
-            kind: (row.definition as { kind?: unknown }).kind ?? null,
-            ...endpointOf(row.definition),
-            network: "private",
-            by: "env_import",
-          },
-          status: "succeeded",
-          requestId: null,
-        });
+        await insertReceipt(
+          tx,
+          systemReceipt({
+            id: receiptId,
+            ownerId: workspaceId,
+            actor: null,
+            operation: OPERATIONS.connection,
+            targetRef: {
+              resource: { kind: "workspace", id: workspaceId },
+              workspace_id: workspaceId,
+            },
+            result: {
+              connection_id: id,
+              kind: (row.definition as { kind?: unknown }).kind ?? null,
+              ...endpointOf(row.definition),
+              network: "private",
+              by: "env_import",
+            },
+            status: "succeeded",
+            requestId: null,
+          }),
+        );
         return { outcome: "carried" as const, receiptId };
       });
     },

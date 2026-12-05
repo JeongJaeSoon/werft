@@ -551,7 +551,7 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
     agentId: randomUUID(),
     createdAt: new Date(Date.now() - 60_000),
     thread: { teamId: "T1", channelId: "C1", threadTs: "1.2" },
-    slackAppId: "A1",
+    appId: "A1",
     ...(unsolicited ? { unsolicited: true as const } : {}),
   });
 

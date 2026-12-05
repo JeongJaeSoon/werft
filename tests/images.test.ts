@@ -3008,6 +3008,30 @@ fi
       expect(result.out).toContain("try 4 of 5");
     });
 
+    test.each([
+      [
+        "the version check",
+        'Error response from daemon: Get "https://ghcr.io/v2/": EOF',
+      ],
+      [
+        "the manifest request",
+        'Error response from daemon: Get "https://ghcr.io/v2/o/werft-control-host/manifests/sha256:abc": EOF',
+      ],
+    ])("a connection ghcr drops on %s is pulled again", (_, says) => {
+      const result = run({ FAKE_PULL_SAYS: says, FAKE_PULL_FAILS: "2" });
+      expect(result.code).toBe(0);
+      expect(result.pulls).toHaveLength(3);
+      expect(result.out.match(/::warning::/g)).toHaveLength(2);
+    });
+
+    test("a fifth dropped connection fails with the pull's output", () => {
+      const says = 'Error response from daemon: Get "https://ghcr.io/v2/": EOF';
+      const result = run({ FAKE_PULL_SAYS: says, FAKE_PULL_FAILS: "9" });
+      expect(result.code).toBe(1);
+      expect(result.pulls).toHaveLength(5);
+      expect(result.out).toContain(says);
+    });
+
     test("a fifth manifest unknown fails with the pull's output", () => {
       const result = run({ FAKE_PULL_SAYS: unknown, FAKE_PULL_FAILS: "9" });
       expect(result.code).toBe(1);
@@ -3026,6 +3050,14 @@ fi
         "Error response from daemon: manifest for x not found",
       ],
       ["a network error", "Error response from daemon: Get: request canceled"],
+      [
+        "a dropped connection to another registry",
+        'Error response from daemon: Get "https://registry.example/v2/": EOF',
+      ],
+      [
+        "a dropped connection that is not the whole answer",
+        'Error response from daemon: Get "https://ghcr.io/v2/": EOF while reading',
+      ],
     ])("%s is not pulled again", (_, says) => {
       const result = run({ FAKE_PULL_SAYS: says, FAKE_PULL_FAILS: "9" });
       expect(result.code).toBe(1);

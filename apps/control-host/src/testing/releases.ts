@@ -100,7 +100,7 @@ export async function releaseOnConnection(
       instructions: "Do what the test asks.",
       language: "follow-user",
       model: input.model,
-      capabilities: { mcp: null, forbidden: [] },
+      capabilities: { mcp: null },
       rules: [],
     },
     contentSha256: "0".repeat(64),

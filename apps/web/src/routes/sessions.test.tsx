@@ -314,6 +314,7 @@ const usage: SessionUsageResponse = {
     reported_turn_count: 1,
     unreported_turn_count: 0,
     open_turn_count: 1,
+    estimated_call_count: 0,
   },
   cost_limit_usd: "25",
   token_count: 1234,
@@ -2868,6 +2869,52 @@ describe("session detail", () => {
       await screen.findByText(/비용을 보고하지 않고 끝난 턴이 있어/),
     ).toBeTruthy();
     expect(screen.queryByText(/진행 중인 턴이 있어/)).toBeNull();
+  });
+
+  test("calls counted from an estimate are named beside the cost, and none are not", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, {
+          ...usage,
+          cost: { ...usage.cost, estimated_call_count: 2 },
+        }),
+    });
+    await sessionMeta();
+    expect(
+      await screen.findByText(
+        "추정 2건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+      ),
+    ).toBeTruthy();
+  });
+
+  test.each([
+    [1, "Estimated: 1 call whose answer did not say what it used"],
+    [2, "Estimated: 2 calls whose answer did not say what they used"],
+  ])(
+    "en: %p calls counted from an estimate read as one call or calls",
+    async (count, text) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, {
+              ...usage,
+              cost: { ...usage.cost, estimated_call_count: count },
+            }),
+        },
+        "en",
+      );
+      await sessionMeta();
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
+
+  test("a session with no call counted from an estimate shows no estimate note", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await sessionMeta();
+    expect(screen.queryByText(/추정으로 센 호출/)).toBeNull();
   });
 
   // A pull request of the session, merged unless told otherwise.

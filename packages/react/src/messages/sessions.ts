@@ -61,6 +61,10 @@ export const sessionsKo = {
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
   "session.usage.unknownPriceNote":
     "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
+  "session.usage.estimatedCalls":
+    "추정 {count}건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+  "session.usage.estimatedCalls.one":
+    "추정 {count}건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
   "session.usage.incomplete": "진행 중인 턴이 있어 아직 확정되지 않았습니다",
   "session.usage.unreported":
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
@@ -371,6 +375,10 @@ export const sessionsKo = {
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+  "session.event.workspacePathsNotRestoredUnnamed.one":
+    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -467,6 +475,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "{amount} + calls of unknown price: {count}",
   "session.usage.unknownPriceNote":
     "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
+  "session.usage.estimatedCalls":
+    "Estimated: {count} calls whose answer did not say what they used",
+  "session.usage.estimatedCalls.one":
+    "Estimated: {count} call whose answer did not say what it used",
   "session.usage.incomplete": "Not final while a turn is still running",
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
@@ -788,6 +800,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
     "The workspace was restored from its checkpoint without the {count} paths .gitignore leaves out. Make them again if they are needed: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
+  "session.event.workspacePathsNotRestoredUnnamed.one":
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -883,6 +899,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
   "session.usage.unknownPriceNote":
     "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
+  "session.usage.estimatedCalls":
+    "推定 {count}件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
+  "session.usage.estimatedCalls.one":
+    "推定 {count}件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
   "session.usage.incomplete": "実行中のターンがあるため、まだ確定していません",
   "session.usage.unreported":
     "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",
@@ -1195,6 +1215,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
+  "session.event.workspacePathsNotRestoredUnnamed":
+    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+  "session.event.workspacePathsNotRestoredUnnamed.one":
+    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

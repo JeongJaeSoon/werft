@@ -28,12 +28,14 @@ import {
 import { skillDirectoryOf } from "../skills/skill-names.ts";
 import {
   judgeRepositoryVersion,
+  type RepositoryGateJudgment,
   type RepositorySkillGate,
 } from "../skills/skill-repository-gate.ts";
 import {
   type BundleInputFile,
   type BundleIssue,
   type BundleLimits,
+  type CanonicalBundleFile,
   DEFAULT_BUNDLE_LIMITS,
   type ValidatedBundle,
   validateExtensionBundle,
@@ -103,6 +105,22 @@ export type RegisterBundleResult =
         | "baseline_changed";
     };
 
+/** The gate refused a tree, or gave no answer, which is not a pass. */
+export type GateRefusal =
+  | { outcome: "blocked"; blocks: SkillGateFindingRecord[] }
+  | { outcome: "gate_unavailable"; detail: string };
+
+function refusalOf(judgment: RepositoryGateJudgment): GateRefusal | null {
+  switch (judgment.kind) {
+    case "unavailable":
+      return { outcome: "gate_unavailable", detail: judgment.detail };
+    case "blocked":
+      return { outcome: "blocked", blocks: judgment.blocks };
+    default:
+      return null;
+  }
+}
+
 /**
  * The review checks that say what an update changed, for the approval of a
  * repository skill's version. The gate's own warnings already read hidden characters and
@@ -142,7 +160,10 @@ export function createExtensionBundleService(deps: {
   newId?: () => string;
   /** How `new_url` reads hosts; without it every changed file is unjudged. */
   hosts?: HostExtractor;
-  /** What a registered repository's skill passes before it is stored. */
+  /**
+   * What a registered repository's skill passes before it is stored, and an
+   * upload before it is stored and again before it is approved.
+   */
   gate?: RepositorySkillGate;
   /**
    * Whether GitHub still answers for the repository of the skill `name`,
@@ -153,6 +174,31 @@ export function createExtensionBundleService(deps: {
   const { store, objects } = deps;
   const limits = deps.limits ?? DEFAULT_BUNDLE_LIMITS;
   const newId = deps.newId ?? randomUUID;
+
+  function judge(
+    before: readonly CanonicalBundleFile[] | null,
+    after: readonly CanonicalBundleFile[],
+    repositoryRootFiles: readonly string[],
+  ): Promise<RepositoryGateJudgment> {
+    if (deps.gate === undefined) {
+      throw new Error("a skill version needs the gate to judge it");
+    }
+    return judgeRepositoryVersion(deps.gate, {
+      before,
+      after,
+      repositoryRootFiles,
+    });
+  }
+
+  /**
+   * An upload is held to a repository version's rules and secret scan, whole:
+   * it has no baseline and no repository root, so only blocks count here.
+   */
+  async function judgeUpload(
+    files: readonly CanonicalBundleFile[],
+  ): Promise<GateRefusal | null> {
+    return refusalOf(await judge(null, files, []));
+  }
 
   const service = {
     /**
@@ -220,16 +266,13 @@ export function createExtensionBundleService(deps: {
           managerRoles: EXTENSION_MANAGER_ROLES,
         });
         if (may !== "ok") return { outcome: may };
+        const refusal = await judgeUpload(bundle.files);
+        if (refusal !== null) return refusal;
       }
       // Judged before anything is stored: what the gate refuses leaves no
       // object behind, and no row.
       let git: GitVersionInput | undefined;
       if (input.git !== undefined) {
-        if (deps.gate === undefined) {
-          throw new Error(
-            "a repository skill's version needs the gate to judge it",
-          );
-        }
         const { repository, ...rest } = input.git;
         const { rootFiles, ...approval } = repository;
         // Against what the reviewer's diff starts from; the write compares
@@ -257,11 +300,7 @@ export function createExtensionBundleService(deps: {
               ? null
               : ((await service.read(workspaceId, baseline.digest))?.files ??
                 null);
-          const judgment = await judgeRepositoryVersion(deps.gate, {
-            before: previous,
-            after: bundle.files,
-            repositoryRootFiles: rootFiles,
-          });
+          const judgment = await judge(previous, bundle.files, rootFiles);
           if (judgment.kind === "unavailable") {
             return { outcome: "gate_unavailable", detail: judgment.detail };
           }
@@ -385,20 +424,36 @@ export function createExtensionBundleService(deps: {
       review: "approved" | "rejected";
       /** The pending version's check the approver saw (`approvalRefusal`). */
       checkedAt?: string;
-    }): Promise<ReviewExtensionBundleResult> {
+    }): Promise<ReviewExtensionBundleResult | GateRefusal> {
       const workspaceId = input.principal.ownerId;
+      const bundle =
+        input.review === "approved"
+          ? await store.find(workspaceId, input.bundleId)
+          : null;
+      // An upload that waits from before uploads were judged would otherwise
+      // leave on one person's approval; the store's write reads the same
+      // digest, so what is judged here is what it approves.
+      if (
+        bundle !== null &&
+        bundle.source === "upload" &&
+        bundle.review !== "approved" &&
+        bundle.archivedAt === null
+      ) {
+        const tree = await service.read(workspaceId, bundle.digest);
+        if (tree !== null) {
+          const refusal = await judgeUpload(tree.files);
+          if (refusal !== null) return refusal;
+        }
+      }
       // A registered repository's version is approved only while GitHub still
       // answers for the repository: asked here, right before, as the write
       // that follows cannot.
-      if (input.review === "approved" && deps.repositoryAccess !== undefined) {
-        const bundle = await store.find(workspaceId, input.bundleId);
-        if (
-          bundle !== null &&
-          (await deps.repositoryAccess(workspaceId, bundle.name)) ===
-            "unreadable"
-        ) {
-          return { outcome: "repository_unreadable" };
-        }
+      if (
+        bundle !== null &&
+        deps.repositoryAccess !== undefined &&
+        (await deps.repositoryAccess(workspaceId, bundle.name)) === "unreadable"
+      ) {
+        return { outcome: "repository_unreadable" };
       }
       return store.review({
         receiptId: newId(),

@@ -9,7 +9,7 @@ description: 에이전트가 쓸 수 있는 도구, 사람의 승인, 에이전�
 
 release는 연결의 런타임이 가진 내장 도구 전부를 고정한다(release 응답의 `effective_tools.tools`). 내장 도구를 골라 막는 설정은 없다. 도구를 실행하기 전에 사람에게 묻는지는 아래 권한 모드와 플랫폼에 들어 있는 작업 공간 규칙(사전 허용, 거절 목록, 묻기 목록)이 정한다.
 
-카드의 `capabilities.forbidden`은 MCP 도구에 미친다. release가 허용하는 MCP 도구가 그 목록에 있으면 release를 만들 수 없다. 카드 `tool_policy`의 MCP 도구 기본값은 `ask`다.
+카드에는 MCP 도구를 막는 칸이 없다. MCP 도구는 [워크스페이스 MCP 서버](#workspace-mcp-servers)의 **도구 권한**에서 도구마다 허용하거나 차단하고, 에이전트 관리자는 접근 탭에서 그 에이전트만 더 막을 수 있다. 예전 카드의 `capabilities.forbidden`은 아무것도 막지 않아서 없앴다. 카드 `tool_policy`의 MCP 도구 기본값은 `ask`다.
 
 ## 권한 모드
 

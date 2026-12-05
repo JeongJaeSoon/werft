@@ -18,6 +18,7 @@ import {
   type SkillRepositorySkillCheck,
   type SkillRepositoryTrigger,
 } from "@werft-ai/platform";
+import { inProcessSkillGate } from "@werft-ai/platform/testing/skill-gate";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
@@ -530,6 +531,7 @@ describe("the switch", () => {
       store: createPostgresExtensionBundleStore(db),
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     // An upload's own name has no source; it shares only the directory's.
     const bare = await uploads.register({
@@ -564,6 +566,7 @@ describe("the switch", () => {
       store: createPostgresExtensionBundleStore(db),
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     const bare = await uploads.register({
       principal: ws.owner.caller,
@@ -589,6 +592,7 @@ describe("the switch", () => {
       store: createPostgresExtensionBundleStore(db),
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     const bare = await uploads.register({
       principal: ws.owner.caller,
@@ -610,6 +614,7 @@ describe("the switch", () => {
       store: createPostgresExtensionBundleStore(db),
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     // As the migration left a repository skill: renamed, its plugin kept.
     const kept = await uploads.register({
@@ -650,6 +655,7 @@ describe("the switch", () => {
         store: createPostgresExtensionBundleStore(db),
         objects: createMemoryCheckpointObjectStore(),
         hosts: plainTextHostExtractor,
+        gate: inProcessSkillGate(),
       });
       const kept = await uploads.register({
         principal: ws.owner.caller,
@@ -726,6 +732,7 @@ describe("the switch", () => {
       store: createPostgresExtensionBundleStore(db),
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     const upload = (slug: string) =>
       uploads.register({
@@ -1475,6 +1482,7 @@ describe("what changed between the gate's answer and the write", () => {
         store: ws.store,
         objects: ws.objects,
         hosts: plainTextHostExtractor,
+        gate: inProcessSkillGate(),
       }).register({
         principal: ws.owner.caller,
         name: "skills:pdf",
@@ -1523,6 +1531,7 @@ describe("the controls a repository's skill does not take", () => {
       store: ws.store,
       objects: ws.objects,
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
     });
     expect(
       await legacy.register({

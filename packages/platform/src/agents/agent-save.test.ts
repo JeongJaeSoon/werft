@@ -44,7 +44,7 @@ const CATALOG = testCatalog({
 const card = agentCardSchema.parse({
   rules: [{ id: "r1", text: "v2", source: "user" }],
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 });
 const version: AgentVersion = {
   id: VERSION,
@@ -321,7 +321,7 @@ describe("a save with activate: false makes the release and leaves it off", () =
     const draftCard = agentCardSchema.parse({
       rules: [{ id: "r1", text: "draft", source: "user" }],
       model: "claude-sonnet-5",
-      capabilities: { mcp: null, forbidden: [] },
+      capabilities: { mcp: null },
     });
     const draftVersion: AgentVersion = {
       ...version,

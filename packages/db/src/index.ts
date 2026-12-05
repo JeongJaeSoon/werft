@@ -51,6 +51,7 @@ export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
+export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export * from "./access-control/members.ts";
@@ -152,6 +153,7 @@ export {
   type EgressDenialReport,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
+export * from "./sessions/ended-attempt-exchanges.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";

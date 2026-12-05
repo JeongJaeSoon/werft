@@ -83,6 +83,7 @@ import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import { skillsEn, skillsJa, skillsKo } from "./skills.ts";
+import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
@@ -366,6 +367,7 @@ describe("i18n", () => {
         homeKo,
         membersKo,
         teamsKo,
+        teamBudgetKo,
         agentsKo,
         modelsKo,
         sessionsKo,
@@ -404,6 +406,7 @@ describe("i18n", () => {
         homeJa,
         membersJa,
         teamsJa,
+        teamBudgetJa,
         agentsJa,
         modelsJa,
         sessionsJa,
@@ -442,6 +445,7 @@ describe("i18n", () => {
         homeEn,
         membersEn,
         teamsEn,
+        teamBudgetEn,
         agentsEn,
         modelsEn,
         sessionsEn,

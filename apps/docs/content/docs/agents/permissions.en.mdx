@@ -9,7 +9,7 @@ An agent's permissions have three layers: the tools and permission mode a releas
 
 A release pins every built-in tool of its connection's runtime (the release response's `effective_tools.tools`). There is no setting that blocks a chosen built-in tool. Whether a tool asks a person before it runs is set by the permission mode below and by the workspace rules built into the platform (the pre-allowed list, the deny list and the ask list).
 
-A card's `capabilities.forbidden` applies to MCP tools. If an MCP tool the release allows is on that list, the release cannot be created. In a card's `tool_policy`, the default for MCP tools is `ask`.
+A card has no field that blocks MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block more for that agent alone on its access tab. An older card's `capabilities.forbidden` blocked nothing, so it was removed. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
 ## Permission mode
 

@@ -39,7 +39,7 @@ test("a summary line takes no speaker or place from its writer (G8)", () => {
   const line: NewChannelSummaryLine = {
     text: "x",
     sources: [
-      { inputId: conversationInputIdSchema.parse(randomUUID()), slack: null },
+      { inputId: conversationInputIdSchema.parse(randomUUID()), place: null },
     ],
     // @ts-expect-error who spoke is the input row's to say
     speaker: { kind: "user", id: "someone" },
@@ -47,7 +47,7 @@ test("a summary line takes no speaker or place from its writer (G8)", () => {
   const placed: NewChannelSummaryLine = {
     text: "x",
     sources: [
-      { inputId: conversationInputIdSchema.parse(randomUUID()), slack: null },
+      { inputId: conversationInputIdSchema.parse(randomUUID()), place: null },
     ],
     // @ts-expect-error where it was said is the input row's too
     ts: "1792800000.000100",
@@ -153,7 +153,7 @@ integration("channel summaries (0325)", () => {
 
   const src = (row: { id: ConversationInputId }) => ({
     inputId: row.id,
-    slack: null,
+    place: null,
   });
   const placeOf = (channelId: string): ChannelSummaryPlace => ({
     workspaceId,
@@ -592,7 +592,7 @@ integration("channel summaries (0325)", () => {
         }),
       ).toEqual({
         outcome: "invalid_source",
-        source: { inputId: source.id, slack: null },
+        source: { inputId: source.id, place: null },
       });
     }
     expect(await summaries.read(placeOf(channel))).toBeNull();
@@ -720,7 +720,7 @@ integration("channel summaries (0325)", () => {
       const at = (ts: string) => new Date(Number(ts) * 1000);
       const ofA = (editedAt: Date) => ({
         inputId: null,
-        slack: { teamId, channelId: channel, ts: a.ts },
+        place: { teamId, channelId: channel, ts: a.ts },
         editedAt,
       });
       // A late call read line A, made from a's first text. Meanwhile the
@@ -766,7 +766,7 @@ integration("channel summaries (0325)", () => {
             src(a),
             {
               inputId: null,
-              slack: { teamId, channelId: channel, ts: engaged },
+              place: { teamId, channelId: channel, ts: engaged },
             },
           ],
         },
@@ -808,7 +808,7 @@ integration("channel summaries (0325)", () => {
         {
           text: "line B",
           sources: [
-            { inputId: null, slack: { teamId, channelId: channel, ts: a.ts } },
+            { inputId: null, place: { teamId, channelId: channel, ts: a.ts } },
             src(b),
           ],
         },
@@ -831,7 +831,7 @@ integration("channel summaries (0325)", () => {
       await append(channel, 3, [
         {
           text: "line D",
-          sources: [{ inputId: a.id, slack: null }],
+          sources: [{ inputId: a.id, place: null }],
         },
       ]);
       expect(await marks().markDeleted(mark(channel, a.ts))).toBe("recorded");

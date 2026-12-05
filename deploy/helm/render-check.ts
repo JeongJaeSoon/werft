@@ -6,8 +6,7 @@
 // and the slack role, slack holding no provider or AWS key and its egress
 // held to DNS, HTTPS and the database, and the Ingress routing only the
 // api's public paths (the web console's "/" behind an ALB 404 on /internal)
-// on an ALB that is not internet-facing, and the preview
-// flag off in the AWS example, and the test dependency examples kept to the
+// on an ALB that is not internet-facing, and the test dependency examples kept to the
 // chart's defaults. Run from the
 // repository root:
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
@@ -784,51 +783,6 @@ function checkWorkerImages(
   return errors;
 }
 
-const PREVIEW_ENV = "PREVIEW_NAMESPACE";
-
-/**
- * PREVIEW_NAMESPACE (apps/control-host/src/api/demo-accounts.ts) is on the
- * api container exactly when `enabled`, and only from the pod's own
- * namespace: a literal value could name another namespace's database.
- */
-function checkPreview(
-  label: string,
-  manifests: Manifest[],
-  enabled: boolean,
-): string[] {
-  const errors: string[] = [];
-  let holders = 0;
-  for (const m of manifests) {
-    const pod = podSpecOf(m);
-    if (pod === undefined) continue;
-    const role = m.metadata.labels?.["app.kubernetes.io/component"] ?? "";
-    for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
-      const env: EnvVar[] = c.env ?? [];
-      // Every entry: with a duplicate name the last one wins.
-      for (const entry of env.filter((v) => v.name === PREVIEW_ENV)) {
-        const where = `${label}: ${m.kind}/${m.metadata.name}: container ${c.name}`;
-        if (!enabled || role !== "api" || c.name !== "api") {
-          errors.push(
-            `${where} has ${PREVIEW_ENV}, expected ${enabled ? "only on the api container" : "nowhere: preview.enabled is off"}`,
-          );
-          continue;
-        }
-        holders++;
-        if (
-          entry.value !== undefined ||
-          entry.valueFrom?.fieldRef?.fieldPath !== "metadata.namespace"
-        ) {
-          errors.push(`${where}: ${PREVIEW_ENV} is not the pod's namespace`);
-        }
-      }
-    }
-  }
-  if (enabled && holders !== 1) {
-    errors.push(`${label}: ${PREVIEW_ENV} is on ${holders} api containers`);
-  }
-  return errors;
-}
-
 // The api's public mounts (apps/control-host/src/api/app.ts). /internal is
 // the workers' gateway and must never be reachable from the load balancer.
 const PUBLIC_PATHS = [
@@ -1564,15 +1518,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     /images\.workerPrevious\.runtime\.profileDigestScheme must be a positive integer/,
   ],
-  ...[
-    "api.extraEnv.PREVIEW_NAMESPACE=prod",
-    "scheduler.extraEnv.PREVIEW_NAMESPACE=prod",
-    "config.limits.PREVIEW_NAMESPACE=prod",
-  ].map((set): [string, string[], RegExp] => [
-    `PREVIEW_NAMESPACE through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
-    ["-f", ciDigests, "--set", set],
-    /PREVIEW_NAMESPACE must not be set through/,
-  ]),
   ...[
     "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=x",
     "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=",
@@ -2659,32 +2604,6 @@ const exposed = checkIngress(
 if (!exposed.some((error) => error.includes("internet-facing;"))) {
   errors.push("an internet-facing ALB scheme was not refused");
 }
-errors.push(
-  ...checkPreview("default", render(["-f", ciDigests]), false),
-  ...checkPreview(
-    "aws example",
-    render(["-f", ciDigests, "-f", awsExample]),
-    false,
-  ),
-  ...checkPreview(
-    "preview",
-    render(["-f", ciDigests, "--set", "preview.enabled=true"]),
-    true,
-  ),
-  // A YAML-quoted key must stay that literal name, never PREVIEW_NAMESPACE.
-  ...checkPreview(
-    "quoted extraEnv key",
-    render([
-      "-f",
-      ciDigests,
-      "--set-json",
-      'api.extraEnv={"\\"PREVIEW_NAMESPACE\\"":"prod"}',
-      "--set-json",
-      'config.limits={"\\"PREVIEW_NAMESPACE\\"":"prod"}',
-    ]),
-    false,
-  ),
-);
 // No container is handed a BOOTSTRAP_TOKEN: the first owner comes from a
 // setup link.
 for (const m of render(["-f", ciDigests])) {
@@ -2701,14 +2620,6 @@ for (const m of render(["-f", ciDigests])) {
       );
     }
   }
-}
-const awsPreview = checkPreview(
-  "aws example, preview on",
-  render(["-f", ciDigests, "-f", awsExample, "--set", "preview.enabled=true"]),
-  false,
-);
-if (!awsPreview.some((error) => error.includes("preview.enabled is off"))) {
-  errors.push("the aws example with preview.enabled on was not refused");
 }
 const metricsOn = render(["-f", ciDigests, "--set", "metrics.enabled=true"]);
 const metricsOnNoPolicy = render([
@@ -4006,5 +3917,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, preview on, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses and a preview aws example refused; the console Ingress on and off; the test dependency examples`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
 );

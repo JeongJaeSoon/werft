@@ -1,5 +1,5 @@
 {
-  "id": "a40dee79-5437-41b7-9d71-010a3b28e38f",
+  "id": "e33a47e5-f359-42cd-9983-07a940a8f6c7",
   "prevId": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
   "version": "7",
   "dialect": "postgresql",
@@ -13548,18 +13548,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "erased_at": {
-          "name": "erased_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "erased_by": {
-          "name": "erased_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "adopted_at": {
           "name": "adopted_at",
           "type": "timestamp with time zone",
@@ -13612,15 +13600,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "memory_revisions_erased_by_users_id_fk": {
-          "name": "memory_revisions_erased_by_users_id_fk",
-          "tableFrom": "memory_revisions",
-          "tableTo": "users",
-          "columnsFrom": ["erased_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "memory_revisions_reverted_to_fk": {
           "name": "memory_revisions_reverted_to_fk",
           "tableFrom": "memory_revisions",
@@ -13650,11 +13629,7 @@
         },
         "memory_revisions_body_check": {
           "name": "memory_revisions_body_check",
-          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768 OR (\"memory_revisions\".\"erased_at\" IS NOT NULL AND \"memory_revisions\".\"body\" = '')"
-        },
-        "memory_revisions_erased_check": {
-          "name": "memory_revisions_erased_check",
-          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
+          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
@@ -23500,6 +23475,12 @@
         "prepend_skip_reason": {
           "name": "prepend_skip_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

@@ -145,10 +145,8 @@ import {
 import {
   earliestUnknownTurn,
   INPUT_RECEIPT_OPERATIONS,
-  LAUNCHABLE_ADMISSION_STATES,
   OPEN_TURN_STATUSES,
   parseTurnSequence,
-  withinBudget,
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
@@ -226,6 +224,8 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
+import { recordFirstReply } from "./first-reply.ts";
+import { launchable, launchRefusal } from "./launch-gate.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
@@ -246,7 +246,6 @@ import {
   boundedReason,
   RESTORE_FAILURES_CLEARED,
   recordStartupFailure,
-  restoreRetryDue,
   unsupportedFeaturesEndReason,
 } from "./restore-failures.ts";
 import {
@@ -1483,19 +1482,18 @@ async function engineUninstalled(
   return launch !== undefined && !known(launch.engine);
 }
 
-function replayableBinding(
+async function replayableBinding(
   session: SessionRow,
   attempt: AttemptRow,
   launch: Pick<
     typeof workerLaunches.$inferSelect,
     "executionId" | "generation"
   >,
-): boolean {
+): Promise<boolean> {
   return (
-    LAUNCHABLE_ADMISSION_STATES.includes(session.admissionState) &&
-    // An operator's revocation must not see a token rotated in
-    // after it, whatever state it left the session in.
-    session.executionRevokedAt === null &&
+    // The gate reads revocation too: an operator's must not see a token
+    // rotated in after it, whatever state it left the session in.
+    (await launchRefusal("replay", session)) === null &&
     session.podId === launch.executionId &&
     session.executionId === launch.executionId &&
     session.executionGeneration === launch.generation &&
@@ -1619,11 +1617,7 @@ export async function moveSessionsToSuccessors(
                   sql`, `,
                 )})`,
               ]),
-          isNull(sessions.podId),
-          inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-          isNull(sessions.executionRevokedAt),
-          isNull(sessions.sourceDeletedAt),
-          isNull(sessions.takeoverRequiredAt),
+          launchable("modelMove"),
           sql`NOT EXISTS (
             SELECT 1 FROM ${agentReleases} AS r
             JOIN ${agents} AS a ON a.id = r.agent_id
@@ -1769,12 +1763,12 @@ async function giveUpOnCatalogMismatch(
     .for("update");
   if (
     !session ||
-    session.podId !== null ||
     session.partition !== launch.partition ||
-    !LAUNCHABLE_ADMISSION_STATES.includes(session.admissionState) ||
     // Reserved for this launch and no later one.
     session.executionId !== launch.executionId ||
-    budgetExceeded(session, input.budget) ||
+    (await launchRefusal("catalogGiveUp", session, {
+      budget: input.budget,
+    })) !== null ||
     runsHere(session, runnable) ||
     // A runtime version this image does not ship is a newer replica's
     // session during a rolling upgrade, not a catalog mismatch: it is left
@@ -2137,6 +2131,53 @@ async function claimedExtensionsOfSession(
 
 function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
   return pinnedExtensionsOf(session).some((pin) => pin.name.includes(":"));
+}
+
+/**
+ * What the session holds that this worker did not announce it can carry, as
+ * the claim's answer; null when it can carry all of it. A new claim and a
+ * retry of one are judged alike. Each of these needs an announcement of its
+ * own: the session's variables; its workspace servers, and more of them than
+ * an older worker's claim schema takes; a repository skill's
+ * `<source>:<name>`, which that schema refuses; and two pinned sources whose
+ * plugin names the engine would show alike, which an older worker hands over
+ * unrenamed.
+ */
+async function workerCannotCarry(
+  tx: Database,
+  input: Pick<
+    ClaimInput,
+    | "userEnv"
+    | "workspaceMcp"
+    | "workspaceMcpWide"
+    | "qualifiedExtensionNames"
+    | "renamedExtensionPlugins"
+  >,
+  session: SessionRow,
+): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
+  if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
+    return { outcome: "user_env_unsupported" };
+  }
+  const workspaceServers = (await sessionWorkspaceMcpOf(tx, session)).length;
+  if (input.workspaceMcp !== true && workspaceServers > 0) {
+    return { outcome: "workspace_mcp_unsupported" };
+  }
+  if (
+    input.workspaceMcpWide !== true &&
+    workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+  ) {
+    return { outcome: "workspace_mcp_wide_unsupported" };
+  }
+  if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
+    return { outcome: "qualified_extension_names_unsupported" };
+  }
+  if (
+    input.renamedExtensionPlugins !== true &&
+    (await extensionPluginNamesOf(tx, session)).size > 0
+  ) {
+    return { outcome: "renamed_extension_plugins_unsupported" };
+  }
+  return null;
 }
 
 // A row from before extensions holds null; one created with none holds `[]`.
@@ -2667,7 +2708,9 @@ export function createPostgresWorkerUnitOfWork(
           // still the session's binding, on its epoch, and claimable
           // . Refused before anything is written, so the tokens and
           // lease stay as the exit observation expects to find them.
-          if (!replayableBinding(bound.session, bound.attempt, launch)) {
+          if (
+            !(await replayableBinding(bound.session, bound.attempt, launch))
+          ) {
             return { outcome: "invalid_credential" };
           }
           // Before anything below writes: a binding an older replica gave a
@@ -2712,38 +2755,10 @@ export function createPostgresWorkerUnitOfWork(
             );
             return { outcome: "variables_refused" };
           }
-          // Before anything rotates: a worker that cannot carry the variables
-          // changes nothing and is told so.
-          if (
-            input.userEnv !== true &&
-            plainEnvOf(bound.session.envStart) !== undefined
-          ) {
-            return { outcome: "user_env_unsupported" };
-          }
-          const workspaceServers = (
-            await sessionWorkspaceMcpOf(tx, bound.session)
-          ).length;
-          if (input.workspaceMcp !== true && workspaceServers > 0) {
-            return { outcome: "workspace_mcp_unsupported" };
-          }
-          if (
-            input.workspaceMcpWide !== true &&
-            workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-          ) {
-            return { outcome: "workspace_mcp_wide_unsupported" };
-          }
-          if (
-            input.qualifiedExtensionNames !== true &&
-            pinsQualifiedName(bound.session)
-          ) {
-            return { outcome: "qualified_extension_names_unsupported" };
-          }
-          if (
-            input.renamedExtensionPlugins !== true &&
-            (await extensionPluginNamesOf(tx, bound.session)).size > 0
-          ) {
-            return { outcome: "renamed_extension_plugins_unsupported" };
-          }
+          // Before anything rotates: a worker that cannot carry what the
+          // session holds changes nothing and is told so.
+          const uncarried = await workerCannotCarry(tx, input, bound.session);
+          if (uncarried !== null) return uncarried;
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
           // bump the revision and then fail on the way out, leaving a
@@ -2809,14 +2824,8 @@ export function createPostgresWorkerUnitOfWork(
                 // The signal carries a copy; the session's own partition is
                 // the one that says which pool may run it.
                 eq(sessions.partition, launch.partition),
-                isNull(sessions.podId),
-                inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-                isNull(sessions.executionRevokedAt),
-                isNull(sessions.sourceDeletedAt),
-                isNull(sessions.takeoverRequiredAt),
+                launchable("claimCandidate", { budget: input.budget }),
                 runnableCondition(runnable),
-                withinBudget(input.budget),
-                restoreRetryDue(),
                 ...(launch.sessionId === null
                   ? []
                   : [eq(sessions.id, launch.sessionId)]),
@@ -2867,13 +2876,9 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !locked ||
           !runsHere(locked, runnable) ||
-          locked.podId !== null ||
-          !LAUNCHABLE_ADMISSION_STATES.includes(locked.admissionState) ||
-          locked.executionRevokedAt !== null ||
-          locked.sourceDeletedAt !== null ||
-          locked.takeoverRequiredAt !== null ||
-          (locked.restoreRetryAt !== null &&
-            locked.restoreRetryAt > (await dbNow(tx)))
+          (await launchRefusal("claimLocked", locked, {
+            now: () => dbNow(tx),
+          })) !== null
         ) {
           return { outcome: "no_session" };
         }
@@ -2905,44 +2910,10 @@ export function createPostgresWorkerUnitOfWork(
           await refuseSessionVariables(tx, launch, locked, envRefusal);
           return { outcome: "variables_refused" };
         }
-        // A worker that did not announce `user_env` cannot carry them. Nothing
-        // is bound or written, so another worker claims the session later; it
-        // never runs without the values it was accepted with.
-        if (
-          input.userEnv !== true &&
-          plainEnvOf(locked.envStart) !== undefined
-        ) {
-          return { outcome: "user_env_unsupported" };
-        }
-        // Same for the workspace servers it started with, and for more of
-        // them than an older worker's claim schema takes.
-        const workspaceServers = (await sessionWorkspaceMcpOf(tx, locked))
-          .length;
-        if (input.workspaceMcp !== true && workspaceServers > 0) {
-          return { outcome: "workspace_mcp_unsupported" };
-        }
-        if (
-          input.workspaceMcpWide !== true &&
-          workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-        ) {
-          return { outcome: "workspace_mcp_wide_unsupported" };
-        }
-        // And for a repository skill's `<source>:<name>`, which an older
-        // worker's claim schema refuses.
-        if (
-          input.qualifiedExtensionNames !== true &&
-          pinsQualifiedName(locked)
-        ) {
-          return { outcome: "qualified_extension_names_unsupported" };
-        }
-        // And for two pinned sources whose plugin names the engine would
-        // show alike, which an older worker hands over unrenamed.
-        if (
-          input.renamedExtensionPlugins !== true &&
-          (await extensionPluginNamesOf(tx, locked)).size > 0
-        ) {
-          return { outcome: "renamed_extension_plugins_unsupported" };
-        }
+        // Nothing is bound or written, so another worker claims the session
+        // later; it never runs without what it was accepted with.
+        const uncarried = await workerCannotCarry(tx, input, locked);
+        if (uncarried !== null) return uncarried;
 
         // Read once: the binding hands the worker exactly the restore the
         // session holds this attempt to reporting ready from.
@@ -2963,11 +2934,10 @@ export function createPostgresWorkerUnitOfWork(
           .where(
             and(
               eq(sessions.id, candidate.sessionId),
-              isNull(sessions.podId),
               // The candidate query saw it launchable, but a terminate can
               // commit between that read and this row lock; the write is the
               // check.
-              inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
+              launchable("bind"),
             ),
           )
           .returning();
@@ -3170,136 +3140,7 @@ export function createPostgresWorkerUnitOfWork(
     recordProviderUsageAtomic(
       input: ProviderUsageInput,
     ): Promise<ProviderUsageResult> {
-      return db.transaction(async (tx) => {
-        // First, before any row lock: the exchange's ledger row is opened
-        // under the same lock, so an open never lands after this report.
-        await lockProviderExchange(tx, input.exchangeId);
-        // Session and attempt locked in the order every fenced write takes
-        // them. No fence beyond the pair: an attempt that has lost its
-        // session since the call still made it.
-        const [pair] = await tx
-          .select({ unmetered: sessions.unmetered })
-          .from(sessions)
-          .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
-          .where(
-            and(
-              eq(sessions.id, input.sessionId),
-              eq(attempts.id, input.attemptId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!pair) return { outcome: "unknown_attempt" };
-        // What the call's open reserved for, while its row is still there:
-        // the settlement below deletes it.
-        const reserved = await reservedCallOf(tx, input);
-        const priced = input.priceFor({
-          unmetered: pair.unmetered,
-          requestModel: reserved?.requestModel ?? null,
-        });
-        // What makes two reports the same call. The price is left out: it
-        // may have moved between them.
-        const call = {
-          exchangeId: input.exchangeId,
-          sessionId: input.sessionId,
-          attemptId: input.attemptId,
-          model: input.usage.model,
-          inputTokens: input.usage.inputTokens,
-          outputTokens: input.usage.outputTokens,
-          cacheCreationInputTokens: input.usage.cacheCreationInputTokens,
-          cacheCreation1hInputTokens: input.usage.cacheCreation1hInputTokens,
-          cacheReadInputTokens: input.usage.cacheReadInputTokens,
-          speed: input.usage.speed,
-          inferenceGeo: input.usage.inferenceGeo,
-          webSearchRequests: input.usage.webSearchRequests,
-          webFetchRequests: input.usage.webFetchRequests,
-          codeExecutionRequests: input.usage.codeExecutionRequests,
-          estimated: input.usage.estimated,
-        };
-        // Rounded up to the column's micro-dollar, or a stream of tiny calls
-        // would each round away to nothing; clamped to the column, so a
-        // runaway figure saturates the budget instead of failing the report.
-        const [inserted] = await tx
-          .insert(providerUsage)
-          .values({
-            ...call,
-            costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
-            pricedBy: priced.pricedBy,
-            requestModel: reserved?.requestModel ?? null,
-            priceVersion: input.priceVersion ?? null,
-            priceUnknown: priced.pricedBy === "unknown",
-          })
-          .onConflictDoNothing({ target: providerUsage.exchangeId })
-          .returning({
-            costUsd: providerUsage.costUsd,
-            pricedBy: providerUsage.pricedBy,
-          });
-        if (inserted === undefined) {
-          const [stored] = await tx
-            .select({
-              exchangeId: providerUsage.exchangeId,
-              sessionId: providerUsage.sessionId,
-              attemptId: providerUsage.attemptId,
-              model: providerUsage.model,
-              inputTokens: providerUsage.inputTokens,
-              outputTokens: providerUsage.outputTokens,
-              cacheCreationInputTokens: providerUsage.cacheCreationInputTokens,
-              cacheCreation1hInputTokens:
-                providerUsage.cacheCreation1hInputTokens,
-              cacheReadInputTokens: providerUsage.cacheReadInputTokens,
-              speed: providerUsage.speed,
-              inferenceGeo: providerUsage.inferenceGeo,
-              webSearchRequests: providerUsage.webSearchRequests,
-              webFetchRequests: providerUsage.webFetchRequests,
-              codeExecutionRequests: providerUsage.codeExecutionRequests,
-              estimated: providerUsage.estimated,
-              costUsd: providerUsage.costUsd,
-              pricedBy: providerUsage.pricedBy,
-            })
-            .from(providerUsage)
-            .where(eq(providerUsage.exchangeId, input.exchangeId));
-          if (stored === undefined) return { outcome: "conflict" };
-          const { costUsd, pricedBy, ...was } = stored;
-          if (payloadHash(was) !== payloadHash(call)) {
-            return { outcome: "conflict" };
-          }
-          const ledger = await settleProviderExchange(tx, {
-            ...input,
-            actual: { costUsd, tokens: reservationTokens(input.usage) },
-          });
-          return {
-            outcome: "replayed",
-            costUsd,
-            pricedBy,
-            ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
-          };
-        }
-        await tx
-          .update(sessions)
-          .set({
-            costUsd: sql`LEAST(${sessions.costUsd} + ${inserted.costUsd}::numeric, ${MAX_SESSION_COST_USD})`,
-          })
-          .where(eq(sessions.id, input.sessionId));
-        const ledger = await settleProviderExchange(tx, {
-          ...input,
-          actual: {
-            costUsd: inserted.costUsd,
-            tokens: reservationTokens(input.usage),
-          },
-        });
-        const reservedWith = reserved?.priceVersion ?? null;
-        return {
-          outcome: "recorded",
-          costUsd: inserted.costUsd,
-          pricedBy: inserted.pricedBy,
-          ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
-          ...(reservedWith !== null &&
-          input.priceVersion !== undefined &&
-          reservedWith !== input.priceVersion
-            ? { reservedWithPriceVersion: reservedWith }
-            : {}),
-        };
-      });
+      return db.transaction((tx) => recordProviderUsageIn(tx, input));
     },
 
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
@@ -3826,24 +3667,26 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
-          await tx.insert(events).values(
-            fresh.map((event) => {
-              floor = notBefore(new Date(event.occurred_at), floor);
-              return {
-                sessionId: fence.sessionId,
-                type: event.event,
-                payload: event.data,
-                neutral:
-                  afterTurn === null
-                    ? (input.neutral?.(event) ?? null)
-                    : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
-                turnId: turnRowId,
-                attemptId: fence.attemptId,
-                sourceSequence: event.source_sequence,
-                occurredAt: floor,
-              };
-            }),
-          );
+          const rows = fresh.map((event) => {
+            floor = notBefore(new Date(event.occurred_at), floor);
+            return {
+              sessionId: fence.sessionId,
+              type: event.event,
+              payload: event.data,
+              neutral:
+                afterTurn === null
+                  ? (input.neutral?.(event) ?? null)
+                  : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+              turnId: turnRowId,
+              attemptId: fence.attemptId,
+              sourceSequence: event.source_sequence,
+              occurredAt: floor,
+            };
+          });
+          await tx.insert(events).values(rows);
+          if (afterTurn === null && turnRowId !== null) {
+            await recordFirstReply(tx, turnRowId, rows, input.now);
+          }
         }
         // Written here, not after the commit: a failure of this insert rolls
         // the events back too and the worker resends the same batch.
@@ -5372,5 +5215,141 @@ export function createPostgresWorkerUnitOfWork(
         return result;
       });
     },
+  };
+}
+
+/**
+ * A usage report's writes, in the caller's transaction: what the egress
+ * proxy reports for a call, and what the reconciler settles a call of an
+ * ended attempt at when no report came. One path, so the two never count a
+ * call twice: the exchange id keys the usage row.
+ */
+export async function recordProviderUsageIn(
+  tx: Database,
+  input: ProviderUsageInput,
+): Promise<ProviderUsageResult> {
+  // First, before any row lock: the exchange's ledger row is opened
+  // under the same lock, so an open never lands after this report.
+  await lockProviderExchange(tx, input.exchangeId);
+  // Session and attempt locked in the order every fenced write takes
+  // them. No fence beyond the pair: an attempt that has lost its
+  // session since the call still made it.
+  const [pair] = await tx
+    .select({ unmetered: sessions.unmetered })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .where(
+      and(eq(sessions.id, input.sessionId), eq(attempts.id, input.attemptId)),
+    )
+    .limit(1)
+    .for("update");
+  if (!pair) return { outcome: "unknown_attempt" };
+  // What the call's open reserved for, while its row is still there:
+  // the settlement below deletes it.
+  const reserved = await reservedCallOf(tx, input);
+  const priced = input.priceFor({
+    unmetered: pair.unmetered,
+    requestModel: reserved?.requestModel ?? null,
+  });
+  // What makes two reports the same call. The price is left out: it
+  // may have moved between them.
+  const call = {
+    exchangeId: input.exchangeId,
+    sessionId: input.sessionId,
+    attemptId: input.attemptId,
+    model: input.usage.model,
+    inputTokens: input.usage.inputTokens,
+    outputTokens: input.usage.outputTokens,
+    cacheCreationInputTokens: input.usage.cacheCreationInputTokens,
+    cacheCreation1hInputTokens: input.usage.cacheCreation1hInputTokens,
+    cacheReadInputTokens: input.usage.cacheReadInputTokens,
+    speed: input.usage.speed,
+    inferenceGeo: input.usage.inferenceGeo,
+    webSearchRequests: input.usage.webSearchRequests,
+    webFetchRequests: input.usage.webFetchRequests,
+    codeExecutionRequests: input.usage.codeExecutionRequests,
+    estimated: input.usage.estimated,
+  };
+  // Rounded up to the column's micro-dollar, or a stream of tiny calls
+  // would each round away to nothing; clamped to the column, so a
+  // runaway figure saturates the budget instead of failing the report.
+  const [inserted] = await tx
+    .insert(providerUsage)
+    .values({
+      ...call,
+      costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
+      pricedBy: priced.pricedBy,
+      requestModel: reserved?.requestModel ?? null,
+      priceVersion: input.priceVersion ?? null,
+      priceUnknown: priced.pricedBy === "unknown",
+    })
+    .onConflictDoNothing({ target: providerUsage.exchangeId })
+    .returning({
+      costUsd: providerUsage.costUsd,
+      pricedBy: providerUsage.pricedBy,
+    });
+  if (inserted === undefined) {
+    const [stored] = await tx
+      .select({
+        exchangeId: providerUsage.exchangeId,
+        sessionId: providerUsage.sessionId,
+        attemptId: providerUsage.attemptId,
+        model: providerUsage.model,
+        inputTokens: providerUsage.inputTokens,
+        outputTokens: providerUsage.outputTokens,
+        cacheCreationInputTokens: providerUsage.cacheCreationInputTokens,
+        cacheCreation1hInputTokens: providerUsage.cacheCreation1hInputTokens,
+        cacheReadInputTokens: providerUsage.cacheReadInputTokens,
+        speed: providerUsage.speed,
+        inferenceGeo: providerUsage.inferenceGeo,
+        webSearchRequests: providerUsage.webSearchRequests,
+        webFetchRequests: providerUsage.webFetchRequests,
+        codeExecutionRequests: providerUsage.codeExecutionRequests,
+        estimated: providerUsage.estimated,
+        costUsd: providerUsage.costUsd,
+        pricedBy: providerUsage.pricedBy,
+      })
+      .from(providerUsage)
+      .where(eq(providerUsage.exchangeId, input.exchangeId));
+    if (stored === undefined) return { outcome: "conflict" };
+    const { costUsd, pricedBy, ...was } = stored;
+    if (payloadHash(was) !== payloadHash(call)) {
+      return { outcome: "conflict" };
+    }
+    const ledger = await settleProviderExchange(tx, {
+      ...input,
+      actual: { costUsd, tokens: reservationTokens(input.usage) },
+    });
+    return {
+      outcome: "replayed",
+      costUsd,
+      pricedBy,
+      ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
+    };
+  }
+  await tx
+    .update(sessions)
+    .set({
+      costUsd: sql`LEAST(${sessions.costUsd} + ${inserted.costUsd}::numeric, ${MAX_SESSION_COST_USD})`,
+    })
+    .where(eq(sessions.id, input.sessionId));
+  const ledger = await settleProviderExchange(tx, {
+    ...input,
+    actual: {
+      costUsd: inserted.costUsd,
+      tokens: reservationTokens(input.usage),
+    },
+  });
+  const reservedWith = reserved?.priceVersion ?? null;
+  return {
+    outcome: "recorded",
+    costUsd: inserted.costUsd,
+    pricedBy: inserted.pricedBy,
+    ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
+    ...(reservedWith !== null &&
+    input.priceVersion !== undefined &&
+    reservedWith !== input.priceVersion
+      ? { reservedWithPriceVersion: reservedWith }
+      : {}),
   };
 }

@@ -32,6 +32,7 @@ import {
   resolveSessionExtensions,
   type SecretFinding,
 } from "@werft-ai/platform";
+import { inProcessSkillGate } from "@werft-ai/platform/testing/skill-gate";
 import {
   createTempDatabase,
   type FakeGitHub,
@@ -131,6 +132,7 @@ integration("skill repositories against fake GitHub", () => {
       store: bundleStore,
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
+      gate: inProcessSkillGate(),
       repositoryAccess: (workspaceId, name) =>
         service.readableForApproval(workspaceId, name),
     });

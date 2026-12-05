@@ -9,6 +9,7 @@ import {
   scopesForRole,
   type UserLocale,
   WEB_SESSION_COOKIE_NAME,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
   type ApiKeyRecord,
@@ -22,8 +23,11 @@ import {
   findWorkspace,
   issuePasswordReset,
   issueSetupLink as issueSetupLinkRow,
+  listLoginSessions,
   renewWebSession,
   resolveWebSession,
+  revokeLoginSession,
+  revokeOtherLoginSessions,
   revokeWebSession,
   setUserLocale,
   setupLinkIsLive,
@@ -106,6 +110,15 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   revokeWebSession(tokenHash: Uint8Array) {
     return revokeWebSession(this.db, tokenHash);
+  }
+  listLoginSessions(userId: string) {
+    return listLoginSessions(this.db, userId);
+  }
+  revokeLoginSession(userId: string, sessionId: WebSessionId) {
+    return revokeLoginSession(this.db, userId, sessionId);
+  }
+  revokeOtherLoginSessions(userId: string, keep: WebSessionId) {
+    return revokeOtherLoginSessions(this.db, userId, keep);
   }
   setUserLocale(userId: string, locale: UserLocale) {
     return setUserLocale(this.db, userId, locale);
