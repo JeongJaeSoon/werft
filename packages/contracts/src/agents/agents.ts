@@ -314,23 +314,16 @@ function withoutRetiredToolFields(capabilities: unknown): unknown {
 export const CARD_FORBIDDEN_REMOVED_MESSAGE =
   "capabilities.forbidden was removed and blocked nothing; block MCP tools in the MCP server's tool permissions";
 
-/**
- * `forbidden` as an older client sends it. Empty or built-in names only is
- * what the console always sent, so it is dropped; an MCP tool name asks for a
- * block the card cannot give, and saying nothing would leave the caller
- * believing the tool is blocked.
- */
+// An MCP name in `forbidden` asks for a block the card cannot give, so it is
+// refused rather than dropped silently; the console only ever sent built-ins.
 function asksForbiddenTools(card: unknown): boolean {
-  const forbidden =
-    isRecord(card) && isRecord(card.capabilities)
-      ? card.capabilities.forbidden
-      : undefined;
+  const capabilities = isRecord(card) ? card.capabilities : undefined;
+  const forbidden = isRecord(capabilities)
+    ? (capabilities.forbidden ?? [])
+    : [];
   return (
-    forbidden !== undefined &&
-    !(
-      Array.isArray(forbidden) &&
-      forbidden.every((name) => typeof name === "string" && !isMcpTool(name))
-    )
+    !Array.isArray(forbidden) ||
+    forbidden.some((name) => typeof name !== "string" || isMcpTool(name))
   );
 }
 
