@@ -2201,9 +2201,13 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // When the control plane stored the turn's first answer text, on its own
+    // clock (first-reply.ts); written once. Null when no answer came, and on
+    // turns from before the column.
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
     // Whose share of the slots the turn counts against and which of its
     // lines it waits in (`queueKeysOf`), and when it joined the line. Null
-    // before 0451 and from a release that does not write them; read as the
+    // before 0452 and from a release that does not write them; read as the
     // session's own, chat, and created_at.
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),

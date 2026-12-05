@@ -7,6 +7,8 @@ import { OPENAI_CARDS } from "../../packages/platform/src/limits/model-prices-op
 import {
   compare,
   compareClaude,
+  githubHeaders,
+  httpFailure,
   parseLiteLlm,
   render,
 } from "./litellm-price-drift.ts";
@@ -407,5 +409,51 @@ describe("litellm-price-drift for the Claude table", () => {
       search_context_size_low: -1,
     };
     expect(() => parseLiteLlm(data)).toThrow(/claude-sonnet-5/);
+  });
+});
+
+describe("litellm-price-drift GitHub requests", () => {
+  test("a token becomes a bearer header", () => {
+    expect(githubHeaders("abc")).toEqual({
+      "user-agent": "werft-price-drift",
+      authorization: "Bearer abc",
+    });
+  });
+
+  test("no token, or an empty one, sends no credential", () => {
+    const anonymous = { "user-agent": "werft-price-drift" };
+    expect(githubHeaders(undefined)).toEqual(anonymous);
+    expect(githubHeaders("")).toEqual(anonymous);
+  });
+
+  test("a 403 with no calls left says the rate limit is reached", () => {
+    expect(
+      httpFailure(
+        "https://x",
+        403,
+        new Headers({ "x-ratelimit-remaining": "0" }),
+      ),
+    ).toBe(
+      "https://x: HTTP 403 (GitHub API rate limit reached; x-ratelimit-remaining is 0)",
+    );
+  });
+
+  test("a 429 says the rate limit is reached", () => {
+    expect(httpFailure("https://x", 429, new Headers())).toBe(
+      "https://x: HTTP 429 (GitHub API rate limit reached; x-ratelimit-remaining is 0)",
+    );
+  });
+
+  test("a 403 with calls left, and any other status, stay plain", () => {
+    expect(
+      httpFailure(
+        "https://x",
+        403,
+        new Headers({ "x-ratelimit-remaining": "7" }),
+      ),
+    ).toBe("https://x: HTTP 403");
+    expect(httpFailure("https://x", 500, new Headers())).toBe(
+      "https://x: HTTP 500",
+    );
   });
 });

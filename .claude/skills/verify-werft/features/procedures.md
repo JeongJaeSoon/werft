@@ -125,9 +125,9 @@ node "$B" "$RUN" open /members/teams
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 구성원·팀 LinkTabs이고 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 SegmentedControl “역할로 보기”는 전체·오너·어드민·멤버와 개수이며 검색과 함께 거른다. 구성원 표는 `role=table`, 이름 “구성원 표”의 GridTable이며 tr/td가 아니다. 행을 누르면 편집이 열린다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 구성원 표에 invitee가 상태 “초대 중” 행으로 있고, 그 행 메뉴에 “회수”가 있다. 옛 주소 `/members/invites`는 `/members`로 옮겨지고, `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
+기대: 구성원·팀 LinkTabs이고 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 SegmentedControl “역할로 보기”는 전체·어드민·멤버와 개수이며 검색과 함께 거른다. 구성원 표는 `role=table`, 이름 “구성원 표”의 GridTable이며 tr/td가 아니다. 행을 누르면 편집이 열린다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 구성원 표에 invitee가 상태 “초대 중” 행으로 있고, 그 행 메뉴에 “회수”가 있다. 옛 주소 `/members/invites`는 `/members`로 옮겨지고, `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
 
-역할·비활성은 수락한 member에만 수행한다. owner를 비활성화하지 않는다.
+역할·비활성은 수락한 member에만 수행한다. 첫 admin(`owner`)을 비활성화하지 않는다.
 
 ```sh
 # Actor: owner.
@@ -1093,7 +1093,7 @@ seen $((S + 4))
 a0_sql "select actor, result from receipts where operation='set_conversation_rollout' order by created_at"
 ```
 
-기대: 탭의 승인·스위치 자리에는 "대화 스위치" 구역 하나만 있고(채널 구역은 그대로) 고지·승인 버튼·잠금 안내가 없다. 스위치는 처음부터 켤 수 있다. 1 뒤 slack 로그 `Slack message held for the judgment`(`rollout:"shadow"`)가 있고, `seen`은 held 1이거나 held 0에 끝난 판단 한 줄이다(M1이 먼저 가져감). 둘 다 없으면 실패다. 2 뒤 스위치는 `off`, buffered 0이고, `seen $((S + 3))`은 held 0에 판단 없음이다(`off`에서는 담지도 판단하지도 않는다). 3의 `on`은 `off`에서 물었으므로 `{"outcome":"refused",…,"reason_code":"rollout_on_requires_shadow"}` exit 4, `shadow`·`off`는 `{"outcome":"changed",…}` exit 0이고 off의 `buffered_dropped`는 그 `off` 트랜잭션이 지운 행 수다. M1보다 먼저 내렸으면 1이고 그 뒤 `seen $((S + 4))`는 held 0에 판단 없음이다. 명령 전에 M1이 가져갔으면 0이고, `seen`에 끝난 판단 한 줄이 있어야 한다. 같은 값을 다시 주면 `unchanged`이고 receipt는 늘지 않는다. receipt의 `result.by`는 웹이 `web`(actor는 그 사용자), 명령이 `operator_cli`(actor 없음)다. 워크스페이스 owner·admin이 아닌 사람은 에이전트 관리자여도 화면에 스위치가 없고("워크스페이스 owner·admin만 바꿀 수 있습니다."), API는 403 `workspace_admin_required`다. 1b의 revoke와 approve는 둘 다 404 `NOT_FOUND`다(route가 없다). 앞뒤의 스위치와 receipt가 같다: 스위치 `shadow`, 이 에이전트를 가리키는 `set_conversation_rollout` 한 줄 그대로, `approve_slack_notice`·`revoke_slack_notice`는 없음. 뒤의 `seen $((S + 2))`도 held 1이거나 끝난 판단 한 줄이다. 앞에서 held였던 글이 뒤에서 판단 없이 사라지면 실패다.
+기대: 탭의 승인·스위치 자리에는 "대화 스위치" 구역 하나만 있고(채널 구역은 그대로) 고지·승인 버튼·잠금 안내가 없다. 스위치는 처음부터 켤 수 있다. 1 뒤 slack 로그 `Slack message held for the judgment`(`rollout:"shadow"`)가 있고, `seen`은 held 1이거나 held 0에 끝난 판단 한 줄이다(M1이 먼저 가져감). 둘 다 없으면 실패다. 2 뒤 스위치는 `off`, buffered 0이고, `seen $((S + 3))`은 held 0에 판단 없음이다(`off`에서는 담지도 판단하지도 않는다). 3의 `on`은 `off`에서 물었으므로 `{"outcome":"refused",…,"reason_code":"rollout_on_requires_shadow"}` exit 4, `shadow`·`off`는 `{"outcome":"changed",…}` exit 0이고 off의 `buffered_dropped`는 그 `off` 트랜잭션이 지운 행 수다. M1보다 먼저 내렸으면 1이고 그 뒤 `seen $((S + 4))`는 held 0에 판단 없음이다. 명령 전에 M1이 가져갔으면 0이고, `seen`에 끝난 판단 한 줄이 있어야 한다. 같은 값을 다시 주면 `unchanged`이고 receipt는 늘지 않는다. receipt의 `result.by`는 웹이 `web`(actor는 그 사용자), 명령이 `operator_cli`(actor 없음)다. 워크스페이스 admin이 아닌 사람은 에이전트 관리자여도 화면에 스위치가 없고("워크스페이스 admin만 바꿀 수 있습니다."), API는 403 `workspace_admin_required`다. 1b의 revoke와 approve는 둘 다 404 `NOT_FOUND`다(route가 없다). 앞뒤의 스위치와 receipt가 같다: 스위치 `shadow`, 이 에이전트를 가리키는 `set_conversation_rollout` 한 줄 그대로, `approve_slack_notice`·`revoke_slack_notice`는 없음. 뒤의 `seen $((S + 2))`도 held 1이거나 끝난 판단 한 줄이다. 앞에서 held였던 글이 뒤에서 판단 없이 사라지면 실패다.
 
 담긴 글은 15–20초 뒤 M1이 판단해 버퍼에서 뺀다(팀 한도가 없는 run에서는 `budget_refused`로 기록한다). 그래서 1의 확인은 글을 보낸 바로 뒤에 하고, 3의 `off` 명령도 글 바로 뒤에 준다. 늦으면 M1이 먼저 가져가 0이 된다. 그때는 `seen`의 판단으로 확인한다.
 
@@ -1582,7 +1582,7 @@ node "$B" "$RUN" open /sessions
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 두 login 200. 이메일 demo-owner@example.test·demo-member@example.test, 역할 owner·member. 에이전트 release-notes(릴리스 노트 작성)·code-review(코드 리뷰)·support-triage(문의 분류). 새 seed의 목록은 아래와 같다(정렬 순서는 고정하지 않는다). jq 출력의 `null`은 제목 없는 세션이다.
+기대: 두 login 200. 이메일 demo-owner@example.test·demo-member@example.test, 역할 admin·member. 에이전트 release-notes(릴리스 노트 작성)·code-review(코드 리뷰)·support-triage(문의 분류). 새 seed의 목록은 아래와 같다(정렬 순서는 고정하지 않는다). jq 출력의 `null`은 제목 없는 세션이다.
 
 | 상태 | 제목 | demo-owner | demo-member |
 |---|---|---|---|
