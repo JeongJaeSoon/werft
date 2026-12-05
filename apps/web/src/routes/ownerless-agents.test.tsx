@@ -124,7 +124,7 @@ async function openAssign(user: Awaited<ReturnType<typeof setupUser>>) {
 }
 
 describe("설정 › 관리자 없는 에이전트", () => {
-  test("오너는 메뉴에서 열어 이유와 시작 시각을 읽고, 활성 구성원이 있는 팀을 정하면 그 에이전트가 목록에서 빠진다", async () => {
+  test("어드민은 메뉴에서 열어 이유와 시작 시각을 읽고, 활성 구성원이 있는 팀을 정하면 그 에이전트가 목록에서 빠진다", async () => {
     const user = await setupUser();
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),

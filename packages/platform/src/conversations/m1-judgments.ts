@@ -3,6 +3,7 @@ import type {
   ConversationInputId,
   ConversationJudgmentId,
   ConversationTopicId,
+  JudgmentGrade,
   JudgmentVoidedReason,
   M1SummaryOutcome,
 } from "@werft-ai/contracts";
@@ -195,6 +196,8 @@ const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
  */
 export type M1Spoken = {
   judgmentId: ConversationJudgmentId;
+  /** What it judged: a batch of channel posts, or one reply. */
+  grade: JudgmentGrade;
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
@@ -316,6 +319,7 @@ export function createM1BatchJudge(deps: {
     const refs = new Set(record.refs);
     await speakSafely(deps.speaker, deps.logger, {
       judgmentId,
+      grade: "buffer_m1",
       workspaceId: batch.workspaceId,
       agentId: batch.agentId,
       conversationId: batch.conversationId,
@@ -538,6 +542,7 @@ async function judgeReply(
       ) {
         await speakSafely(deps.speaker, deps.logger, {
           judgmentId: claimed.id,
+          grade: subject.grade,
           workspaceId: subject.workspaceId,
           agentId: subject.agentId,
           conversationId: subject.conversationId,

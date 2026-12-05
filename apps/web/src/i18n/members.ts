@@ -34,7 +34,7 @@ export const membersKo = {
   "members.disable": "비활성화",
   "members.disableTitle": "{name} 계정을 비활성화할까요?",
   "members.disableConsequence":
-    "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 이 사람이 시작한 세션은 오너가 넘겨받을 때까지 멈춥니다. 다시 활성화해도 끊긴 로그인과 키는 돌아오지 않습니다.",
+    "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 이 사람이 시작한 세션은 어드민이 넘겨받을 때까지 멈춥니다. 다시 활성화해도 끊긴 로그인과 키는 돌아오지 않습니다.",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
   "members.disabledLeftWithoutAdmin":
     "{name} 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: {agents}. 담당 팀에 활성 구성원을 추가하세요.",
@@ -79,8 +79,7 @@ export const membersKo = {
   "members.invites.revokeConsequence":
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
   "members.invites.revoked": "{email} 초대를 회수했습니다.",
-  "members.withheld":
-    "구성원 초대와 관리는 워크스페이스 오너나 어드민이 합니다.",
+  "members.withheld": "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
   "members.description": "워크스페이스에 속한 사람과 역할입니다.",
   "members.edit.title": "구성원 편집",
   "members.edit.disabledNote":
@@ -132,7 +131,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.disable": "Disable",
   "members.disableTitle": "Disable {name}?",
   "members.disableConsequence":
-    "Their web logins and personal API keys stop working right away, and sessions they started wait until an owner takes them over. Re-enabling them does not restore those logins or keys.",
+    "Their web logins and personal API keys stop working right away, and sessions they started wait until an admin takes them over. Re-enabling them does not restore those logins or keys.",
   "members.disabled": "{name} is disabled.",
   "members.disabledLeftWithoutAdmin":
     "{name} is disabled. These agents now have no admin, so no one can answer their approval requests: {agents}. Add an active member to their responsible team.",
@@ -176,7 +175,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invites.revokeConsequence":
     "The link you sent stops working. To invite them again, create and send a new link.",
   "members.invites.revoked": "The invite for {email} is revoked.",
-  "members.withheld": "Workspace owners and admins invite and manage members.",
+  "members.withheld": "Workspace admins invite and manage members.",
   "members.description": "The people in this workspace and their roles.",
   "members.edit.title": "Edit member",
   "members.edit.disabledNote":
@@ -229,7 +228,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.disable": "無効化",
   "members.disableTitle": "{name}のアカウントを無効化しますか？",
   "members.disableConsequence":
-    "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションはオーナーが引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
+    "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションはアドミンが引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.disabledLeftWithoutAdmin":
     "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",
@@ -275,7 +274,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "送信したリンクからは参加できなくなります。再度招待するには、新しいリンクを作成して送ってください。",
   "members.invites.revoked": "{email}への招待を取り消しました。",
   "members.withheld":
-    "メンバーの招待と管理は、ワークスペースのオーナーまたはアドミンが行います。",
+    "メンバーの招待と管理は、ワークスペースのアドミンが行います。",
   "members.description": "このワークスペースに所属する人とロールです。",
   "members.edit.title": "メンバーを編集",
   "members.edit.disabledNote":

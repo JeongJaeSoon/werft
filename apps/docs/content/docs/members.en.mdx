@@ -88,6 +88,28 @@ The allowed domain and verified email rules, and what happens when an account wi
 
 If needed, ask the person who invited you for a new link. Accepting leaves an `accept_invite` receipt.
 
+## Change a role
+
+On the **Members** screen, open the row menu (`Menu for <name>`) and choose **Edit member**. Pick a role and the dialog shows `If you change it, <name>'s role is <role>.`; the role changes only after you press **Change role**. Calling `PATCH /v1/members/{user_id}` (`role`) with a web login cookie does the same. The role is admin or member.
+
+- What the person can do changes to match the new role as soon as you confirm.
+- An admin changes roles. A member who calls it gets 403 `FORBIDDEN`.
+- You cannot change your own role (403 `SELF_PROTECTED`), and you cannot demote the only admin to member (409 `LAST_ADMIN`). Make someone else an admin first.
+- The role of a person whose account is suspended (409 `ACCOUNT_DISABLED`) or of a disabled member (409 `MEMBER_DISABLED`) cannot change. Lift the suspension or re-enable the member first.
+- If the person already has that role the answer is 200 and nothing is written. A change leaves a `change_member_role` receipt.
+
+## Disable and re-enable
+
+To remove someone, choose **Disable** in the row menu and confirm in the dialog. It is the same as `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "…"}`).
+
+- Their web logins and their personal API keys in this workspace stop working right away. Agent keys are untouched.
+- Sessions they started wait until an admin takes them over.
+- You cannot disable yourself (403 `SELF_PROTECTED`) or the only admin (409 `LAST_ADMIN`).
+- If the person was the last admin of some agents, the screen names those agents (the API lists them in `agents_left_without_admin`) and tells you to add an active member to their responsible team.
+- Disabling leaves a `disable_member` receipt.
+
+**Re-enable** (`POST /v1/members/{user_id}/enable`) restores the membership only. The logins and personal keys that were cut do not come back, so the person logs in again and gets new keys. A person whose account is suspended cannot be re-enabled here (409 `ACCOUNT_DISABLED`). Taking over sessions and blocking a whole account are in [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
+
 ## Where to read next
 
 [API key](/api-keys), [Configure SSO sign-in](/run-server/self-hosting/sso).

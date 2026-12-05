@@ -177,8 +177,16 @@ function operatorHarness(
 ) {
   let clock = Date.parse("2026-11-24T00:00:00.000Z");
   const now = () => new Date(options.realTime ? Date.now() : clock);
+  const queue = createMemoryConversationTurnQueue();
+  const queued: unknown[] = [];
   const turns = createConversationRuntimeTurns({
-    queue: createMemoryConversationTurnQueue(),
+    queue: {
+      ...queue,
+      async enqueue(turn, entry) {
+        queued.push(entry);
+        return queue.enqueue(turn, entry);
+      },
+    },
     now,
     ...(options.realTime
       ? { pollMs: 5 }
@@ -254,7 +262,7 @@ function operatorHarness(
     text: "hello there",
     operator: { user: "ops", host: "api-host" },
   } as never;
-  return { turns, operator, issued, ended, request };
+  return { turns, operator, issued, ended, request, queued };
 }
 
 describe("an operator's conversation turn", () => {
@@ -387,6 +395,27 @@ describe("an operator's conversation turn", () => {
       turn: result,
       recorded: "decided",
     });
+  });
+
+  test("queues its turn as called, for the operator who runs it", async () => {
+    const h = operatorHarness({ realTime: true, decided: true });
+    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    const running = h.operator.run(h.request);
+    const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
+    if (turn === null) throw new Error("the turn was not queued");
+    expect(h.queued).toMatchObject([
+      {
+        priorityClass: "called",
+        requester: { kind: "operator", id: "ops@api-host" },
+      },
+    ]);
+    await h.turns.turnResult({
+      runtimeId,
+      turnId: turn.turn_id,
+      leaseId: turn.lease_id,
+      result: { outcome: "completed", text: "" },
+    });
+    expect(await running).toMatchObject({ outcome: "ended" });
   });
 
   test("in a DM is given spawn_task, as in a channel", async () => {

@@ -1660,6 +1660,34 @@ test.each([
   },
 );
 
+test("litellm-price-drift opens its issue only for a failed run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/litellm-price-drift.yml"),
+      "utf8",
+    ),
+  ) as {
+    permissions: Record<string, string>;
+    jobs: Record<
+      string,
+      {
+        needs?: string;
+        if?: string;
+        steps: { id?: string; env?: Record<string, string> }[];
+      }
+    >;
+  };
+  expect(workflow.jobs.report?.needs).toBe("compare");
+  expect(workflow.jobs.report?.if?.replace(/\s+/g, " ")).toBe(
+    "always() && github.ref == 'refs/heads/main' && (needs.compare.result == 'failure' || (needs.compare.result == 'cancelled' && github.event_name == 'schedule'))",
+  );
+  expect(workflow.permissions).toEqual({ contents: "read" });
+  expect(
+    workflow.jobs.compare?.steps.find((step) => step.id === "compare")?.env
+      ?.GITHUB_TOKEN,
+  ).toBe("${{ github.token }}");
+});
+
 // A registry download that stalls past Bun's HTTP idle timeout or ends early
 // fails the whole install; scripts/bun-install.sh runs it once more.
 test("every bun install in a workflow or an image build runs once more on failure", () => {

@@ -47,7 +47,6 @@ export const commonKo = {
   "operations.byAgent": "에이전트별",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
-  "role.owner": "오너",
   "role.admin": "어드민",
   "role.member": "멤버",
 
@@ -62,11 +61,11 @@ export const commonKo = {
   "status.loginRequired.action": "로그인 화면으로",
   "status.forbidden.title": "이 화면을 볼 권한이 없습니다",
   "status.forbidden.body":
-    "필요하면 워크스페이스 오너나 어드민에게 권한을 요청하세요.",
-  "status.bootstrapRequired.title": "아직 오너가 없습니다",
+    "필요하면 워크스페이스 어드민에게 권한을 요청하세요.",
+  "status.bootstrapRequired.title": "아직 어드민이 없습니다",
   "status.bootstrapRequired.body":
-    "운영자가 setup-link 명령으로 만든 일회용 설정 링크로 첫 오너를 만드세요.",
-  "status.bootstrapRequired.action": "첫 오너 만들기",
+    "운영자가 setup-link 명령으로 만든 일회용 설정 링크로 첫 어드민을 만드세요.",
+  "status.bootstrapRequired.action": "첫 어드민 만들기",
   "status.error.title": "문제가 생겼습니다",
 
   "field.slugFormat":
@@ -143,7 +142,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.byAgent": "By agent",
   "operations.usageEmpty": "No sessions started in this period.",
 
-  "role.owner": "Owner",
   "role.admin": "Admin",
   "role.member": "Member",
 
@@ -158,12 +156,11 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
     "After you log in, you go back to the page you were opening.",
   "status.loginRequired.action": "Log in",
   "status.forbidden.title": "You do not have access to this page",
-  "status.forbidden.body":
-    "If you need access, ask a workspace owner or admin.",
-  "status.bootstrapRequired.title": "There is no owner yet",
+  "status.forbidden.body": "If you need access, ask a workspace admin.",
+  "status.bootstrapRequired.title": "There is no admin yet",
   "status.bootstrapRequired.body":
-    "Create the first owner from the one-time setup link an operator makes with the setup-link command.",
-  "status.bootstrapRequired.action": "Create the first owner",
+    "Create the first admin from the one-time setup link an operator makes with the setup-link command.",
+  "status.bootstrapRequired.action": "Create the first admin",
   "status.error.title": "Something went wrong",
 
   "field.slugFormat":
@@ -241,7 +238,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.owner": "オーナー",
   "role.admin": "アドミン",
   "role.member": "メンバー",
 
@@ -257,11 +253,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースのオーナーまたはアドミンに権限を依頼してください。",
-  "status.bootstrapRequired.title": "オーナーがまだいません",
+    "必要な場合は、ワークスペースのアドミンに権限を依頼してください。",
+  "status.bootstrapRequired.title": "アドミンがまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のオーナーを作成してください。",
-  "status.bootstrapRequired.action": "最初のオーナーを作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のアドミンを作成してください。",
+  "status.bootstrapRequired.action": "最初のアドミンを作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":

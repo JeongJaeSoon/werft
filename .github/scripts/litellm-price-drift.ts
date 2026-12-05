@@ -15,6 +15,9 @@
  *
  * usage: bun .github/scripts/litellm-price-drift.ts [--sha <40-hex>] [--out <file>]
  * exit:  0 no drift, 1 drift (report written), 2 the data could not be read
+ *
+ * GITHUB_TOKEN, when set, is sent to api.github.com only, so the commit lookup
+ * is not held to the anonymous rate limit that runners share.
  */
 
 import { writeFileSync } from "node:fs";
@@ -526,12 +529,38 @@ export function render(commit: string, drift: Drift[]): string {
   return `${lines.join("\n")}\n`;
 }
 
-async function getText(url: string): Promise<string> {
+/** Request headers for GitHub's API; an empty token sends no credential. */
+export function githubHeaders(
+  token: string | undefined,
+): Record<string, string> {
+  return {
+    "user-agent": "werft-price-drift",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+/** The failure line for a non-2xx answer; it never carries a header value but the rate-limit count. */
+export function httpFailure(
+  url: string,
+  status: number,
+  headers: Pick<Headers, "get">,
+): string {
+  const limited =
+    status === 429 ||
+    (status === 403 && headers.get("x-ratelimit-remaining") === "0");
+  return `${url}: HTTP ${status}${limited ? " (GitHub API rate limit reached; x-ratelimit-remaining is 0)" : ""}`;
+}
+
+async function getText(
+  url: string,
+  headers: Record<string, string> = githubHeaders(undefined),
+): Promise<string> {
   const response = await fetch(url, {
-    headers: { "user-agent": "werft-price-drift" },
+    headers,
     signal: AbortSignal.timeout(60_000),
   });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(httpFailure(url, response.status, response.headers));
   const text = await response.text();
   if (text.length > MAX_BYTES)
     throw new Error(`${url}: over ${MAX_BYTES} bytes`);
@@ -546,6 +575,7 @@ async function latestCommit(): Promise<string> {
       JSON.parse(
         await getText(
           `https://api.github.com/repos/${REPO}/commits?path=${PATH}&per_page=1`,
+          githubHeaders(process.env.GITHUB_TOKEN),
         ),
       ),
     );

@@ -1,4 +1,4 @@
-/** Settings > Workspace > Audit log: the owner's list of decisions and receipts. */
+/** Settings > Workspace > Audit log: the admin's list of decisions and receipts. */
 export const auditLogKo = {
   "auditLog.nav": "감사 기록",
   "auditLog.title": "감사 기록",

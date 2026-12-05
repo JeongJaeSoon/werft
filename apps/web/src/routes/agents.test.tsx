@@ -242,13 +242,52 @@ async function seedRelease(
   );
 }
 
+const FORBIDDEN_ISSUE = (code: string) => ({
+  issues: [
+    {
+      path: "card.capabilities.forbidden",
+      message: "capabilities.forbidden was removed and blocked nothing",
+      code,
+    },
+  ],
+});
+
 describe("agentRefusal", () => {
-  const refusal = (locale: Locale, code: string, message: string) =>
+  const refusal = (
+    locale: Locale,
+    code: string,
+    message: string,
+    details: unknown = null,
+  ) =>
     agentRefusal(
       (key, vars) => translate(locale, key, vars),
-      { code, message, status: 422 } as ApiError,
+      { code, message, status: 422, details } as ApiError,
       "owner",
     );
+
+  test("카드의 금지 목록에 든 MCP 도구는 도구별 차단으로 가라는 문구를 세 언어로 보인다", () => {
+    const mcp = FORBIDDEN_ISSUE("card_forbidden_mcp");
+    expect(refusal("ko", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
+      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+    );
+    expect(refusal("en", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
+      "A card cannot block MCP tools. In Settings > MCP servers, open the server and block each tool under Tool access.",
+    );
+    expect(refusal("ja", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
+      "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+    );
+  });
+
+  test("형식 오류 code나 code 없는 400은 MCP 안내가 아니라 일반 문구를 보인다", () => {
+    for (const details of [
+      FORBIDDEN_ISSUE("card_forbidden_shape"),
+      { issues: [{ path: "card.model", message: "required" }] },
+      null,
+    ])
+      expect(
+        refusal("ko", "BAD_REQUEST", "Request body is invalid", details),
+      ).toBe(`${translate("ko", "error.BAD_REQUEST")} Request body is invalid`);
+  });
 
   test("모델 불일치는 공백이 든 모델 이름도 원문 없이 옮긴다", () => {
     const message =
@@ -551,7 +590,7 @@ describe("에이전트 목록", () => {
       "GET /v1/administered-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText(/전체 에이전트 목록은 오너와 어드민만 봅니다/),
+      await screen.findByText(/전체 에이전트 목록은 어드민만 봅니다/),
     ).toBeDefined();
     // Whoever may create is offered it once, at the head of the list.
     const [button, ...others] = screen.getAllByRole("button", {
@@ -602,9 +641,7 @@ describe("에이전트 목록", () => {
       "en",
     );
     expect(
-      await screen.findByText(
-        /Only owners and admins can see the full agent list/,
-      ),
+      await screen.findByText(/Only admins can see the full agent list/),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("agent.manage");
     expect(document.body.textContent).not.toContain("does not hold");
@@ -1248,7 +1285,7 @@ describe("목록을 볼 수 없는 구성원", () => {
         .getAttribute("href"),
     ).toBe(DETAIL);
     expect(
-      screen.getByText(/전체 에이전트 목록은 오너와 어드민만 봅니다/),
+      screen.getByText(/전체 에이전트 목록은 어드민만 봅니다/),
     ).toBeDefined();
   });
 
@@ -1847,6 +1884,28 @@ describe("새 에이전트", () => {
     expect(currentStep()).toBe("2하는 일");
   });
 
+  test("카드의 금지 목록에 든 MCP 도구로 거절되면 도구별 차단으로 가라는 문구를 보인다", async () => {
+    renderAt("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+      "POST /v1/agents": () =>
+        apiError(
+          400,
+          "BAD_REQUEST",
+          "Request body is invalid",
+          false,
+          FORBIDDEN_ISSUE("card_forbidden_mcp"),
+        ),
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    await fillJob(user);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+    );
+    expect(currentStep()).toBe("2하는 일");
+  });
+
   test("모델 목록을 읽는 동안과 못 읽었을 때는 이유를 보이고 만들지 못하게 한다", async () => {
     let fail: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -2411,6 +2470,31 @@ describe("게시 전 에이전트", () => {
     } finally {
       sessionStorage.setItem = write;
     }
+  });
+
+  test("카드 저장이 금지 목록의 MCP 도구로 거절되면 도구별 차단으로 가라는 문구를 보인다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [`PATCH /v1/agents/${AGENT_ID}`]: () =>
+        apiError(
+          400,
+          "BAD_REQUEST",
+          "Request body is invalid",
+          false,
+          FORBIDDEN_ISSUE("card_forbidden_mcp"),
+        ),
+    });
+    const user = await setupUser();
+    await openCardEditor(user);
+    await user.click(
+      await screen.findByRole("button", { name: "저장만 하고 미리 써 보기" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+    );
   });
 
   test("저장만 하고 미리 써 보기도 폼 검사를 거친다", async () => {

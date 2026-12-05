@@ -98,7 +98,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       [`GET ${REFUSALS}`]: () => apiError(403, "FORBIDDEN", "refused"),
     });
     await screen.findByText(
-      "받지 않은 기록은 워크스페이스 owner·admin과 이 에이전트의 관리자만 봅니다.",
+      "받지 않은 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
     );
     expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
   });

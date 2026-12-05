@@ -213,7 +213,7 @@ describe("i18n", () => {
     }
   });
 
-  test("the link-required error sends people to an owner, never to a settings page or a password", () => {
+  test("the link-required error sends people to an admin, never to a settings page or a password", () => {
     // People do not link a provider to their own account in the console,
     // and the existing account may have no password, or password sign-in
     // may be closed to it.
@@ -225,8 +225,20 @@ describe("i18n", () => {
       expect([locale, settings[locale].test(text)]).toEqual([locale, false]);
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
-      expect(text.toLowerCase()).toContain(catalog["role.owner"].toLowerCase());
+      expect(text.toLowerCase()).toContain(catalog["role.admin"].toLowerCase());
     }
+  });
+
+  test("audit retention says an admin changes it, in every locale", () => {
+    expect(ko["workspace.retentionFoot"]).toBe(
+      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    );
+    expect(en["workspace.retentionFoot"]).toBe(
+      "At least 30 days. Only an admin can change this.",
+    );
+    expect(ja["workspace.retentionFoot"]).toBe(
+      "最短 30 日です。変更できるのはアドミンのみです。",
+    );
   });
 
   test("menu paths use one separator, '>', in every locale", () => {
