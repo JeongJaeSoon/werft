@@ -69,10 +69,7 @@ export async function revokeLoginSession(
       .set({ revokedAt: DB_NOW })
       .where(and(eq(webSessions.id, sessionId), liveOf(userId)))
       .returning({ id: webSessions.id });
-    await wakeRevokedWebSessions(
-      tx,
-      rows.map((row) => row.id),
-    );
+    await wakeRevokedWebSessions(tx, rows);
     return rows.length > 0;
   });
 }
@@ -88,10 +85,7 @@ export async function revokeOtherLoginSessions(
       .set({ revokedAt: DB_NOW })
       .where(and(ne(webSessions.id, keep), liveOf(userId)))
       .returning({ id: webSessions.id });
-    await wakeRevokedWebSessions(
-      tx,
-      rows.map((row) => row.id),
-    );
+    await wakeRevokedWebSessions(tx, rows);
     return rows.length;
   });
 }
@@ -112,9 +106,6 @@ export async function revokeWebSession(
         ),
       )
       .returning({ id: webSessions.id });
-    await wakeRevokedWebSessions(
-      tx,
-      rows.map((row) => row.id),
-    );
+    await wakeRevokedWebSessions(tx, rows);
   });
 }

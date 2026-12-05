@@ -69,10 +69,7 @@ async function cutOff(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(
-    tx,
-    sessionsRevoked.map((row) => row.id),
-  );
+  await wakeRevokedWebSessions(tx, sessionsRevoked);
   const keysRevoked = await tx
     .update(apiKeys)
     .set({ revokedAt: DB_NOW })
