@@ -1,7 +1,22 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
-export { lateReportJoin } from "./budget-accounts.ts";
-export { expireTurnCalls } from "./conversation-calls.ts";
+export {
+  lateReportJoin,
+  lockBudgetCall,
+  reserveBudgetIn,
+} from "./budget-accounts.ts";
+export {
+  callOfExchangeIn,
+  conversationCallOfKeyIn,
+  createPostgresCallLedger,
+  expireTurnCalls,
+  holdConversationCallLimitsIn,
+  insertIssuedCallIn,
+  insertTurnCallIn,
+  requesterUserOf,
+  turnCallOfExchangeIn,
+  unknownPriceJudgeIn,
+} from "./conversation-calls.ts";
 export {
   endedAttemptExchanges,
   lockProviderExchange,

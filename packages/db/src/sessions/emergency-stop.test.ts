@@ -28,6 +28,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
@@ -37,7 +38,6 @@ import {
   createPostgresWorkerUnitOfWork,
   SESSIONS_RESOURCE,
 } from "../index.ts";
-import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {

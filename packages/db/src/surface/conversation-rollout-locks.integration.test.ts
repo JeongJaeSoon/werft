@@ -14,7 +14,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";

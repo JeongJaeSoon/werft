@@ -9,7 +9,6 @@ import {
 import { placeSource, storedSourceSet } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
@@ -19,6 +18,7 @@ import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
+import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
