@@ -1466,7 +1466,7 @@ exec "${process.execPath}" "$@"
           [
             "a re-pin that could not keep its manifests",
             "record-blocked",
-            "whole",
+            "recreated",
           ],
           [
             "a bucket with as many objects as the copy, one of other bytes",
@@ -1586,7 +1586,9 @@ exec "${bun}" "$@"
                     }
                     if (stop === "record-blocked") {
                       // A row is renamed only once the manifests it names are
-                      // kept: with the keeping refused, the row stays as it was.
+                      // kept: with the keeping refused, the row stays as it was,
+                      // and no manifest was written, so the bucket is short of
+                      // the copy and the same upgrade fills it again.
                       const named = await pool.query<{
                         manifest_sha256: string;
                       }>(
@@ -1637,9 +1639,7 @@ exec "${bun}" "$@"
                     const recreated = (await steps()).includes(
                       "up --force-recreate localstack",
                     );
-                    expect(recreated).toBe(
-                      bucketThen !== "kept" && bucketThen !== "whole",
-                    );
+                    expect(recreated).toBe(bucketThen !== "kept");
                     // A bucket the stopped run left whole is the one that stays.
                     if (bucketThen === "kept")
                       expect(await versions()).toEqual(before);
