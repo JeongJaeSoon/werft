@@ -6,9 +6,7 @@ import { withJobDatabase } from "../job-database.ts";
 import {
   DEMO_ACCOUNTS,
   demoAccountsRefusal,
-  demoDatabaseUrl,
   demoPassword,
-  previewDatabaseRefusal,
 } from "./demo-accounts.ts";
 
 // Agents, sessions and their outputs for the demo accounts to look at
@@ -824,7 +822,7 @@ async function storedConnections(): Promise<
 > {
   return withJobDatabase(
     "demo-data",
-    demoDatabaseUrl(process.env),
+    process.env.DATABASE_URL ?? "",
     createLogger(),
     async ({ db }) => {
       const rows =
@@ -840,9 +838,7 @@ async function storedConnections(): Promise<
 
 async function main(): Promise<void> {
   // The installation is checked before anything of it is read.
-  let refusal =
-    demoAccountsRefusal(process.env) ??
-    (await previewDatabaseRefusal(process.env));
+  let refusal = demoAccountsRefusal(process.env);
   if (refusal === null) {
     try {
       refusal = demoDataRefusal(process.env, await storedConnections());
