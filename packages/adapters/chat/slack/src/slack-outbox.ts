@@ -8,7 +8,11 @@ import type {
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import { messageOf, type SurfaceChannelLifecycle } from "@werft-ai/platform";
+import {
+  messageOf,
+  SURFACE_OUTBOX_KIND_TABLE,
+  type SurfaceChannelLifecycle,
+} from "@werft-ai/platform";
 import {
   type RowDelivery,
   type RowDeliveryInput,
@@ -227,30 +231,21 @@ export async function drainSlackOutbox(deps: {
               : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
         };
   };
-  // The notice kinds go through Notifiable, a decision request through
-  // Approvable; the rest the sender posts itself.
+  // The kind table picks the port: a notice goes through Notifiable, a
+  // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
-    switch (input.row.kind) {
-      case "approval_dm":
-        return (
-          (await notMember(input)) ?? deps.delivery.notifiable.notify(input)
-        );
-      case "notice":
-      case "failure_notice":
-      case "action_notice":
-      case "model_notice":
+    switch (SURFACE_OUTBOX_KIND_TABLE[input.row.kind].send) {
+      case "notify":
+        // An approver's direct message goes only to one still a member.
+        if (input.row.kind === "approval_dm") {
+          return (
+            (await notMember(input)) ?? deps.delivery.notifiable.notify(input)
+          );
+        }
         return deps.delivery.notifiable.notify(input);
-      case "input_notice":
+      case "decision":
         return deps.delivery.approvable.requestDecision(input);
-      case "instruction":
-      case "input_mirror":
-      case "reply":
-      case "welcome":
-      case "channel_notice":
-      case "progress":
-      case "reaction":
-      case "conversation_reply":
-      case "emergency_stop_notice":
+      case "direct":
         return deps.delivery.direct(input);
     }
   };

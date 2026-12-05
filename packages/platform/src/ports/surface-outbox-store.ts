@@ -82,6 +82,55 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
 /**
+ * What each kind is to a channel's sender, in one place. `send` picks the
+ * port a row goes through: `notify` a Notifiable, `decision` an Approvable,
+ * `direct` the sender's own path. `aiLabelled`: it goes out as the agent's
+ * own words, and so ends with the AI line; an instruction and its mirror are
+ * a person's words under their name, and a reaction is no post. A new kind
+ * has to say.
+ */
+export const SURFACE_OUTBOX_KIND_TABLE = {
+  instruction: { send: "direct", aiLabelled: false },
+  reply: { send: "direct", aiLabelled: true },
+  notice: { send: "notify", aiLabelled: true },
+  failure_notice: { send: "notify", aiLabelled: true },
+  input_notice: { send: "decision", aiLabelled: true },
+  welcome: { send: "direct", aiLabelled: true },
+  action_notice: { send: "notify", aiLabelled: true },
+  model_notice: { send: "notify", aiLabelled: true },
+  input_mirror: { send: "direct", aiLabelled: false },
+  channel_notice: { send: "direct", aiLabelled: true },
+  progress: { send: "direct", aiLabelled: true },
+  reaction: { send: "direct", aiLabelled: false },
+  conversation_reply: { send: "direct", aiLabelled: true },
+  emergency_stop_notice: { send: "direct", aiLabelled: true },
+  approval_dm: { send: "notify", aiLabelled: true },
+} as const satisfies Record<
+  SurfaceOutboxKind,
+  { send: "notify" | "decision" | "direct"; aiLabelled: boolean }
+>;
+
+type SurfaceOutboxSend =
+  (typeof SURFACE_OUTBOX_KIND_TABLE)[SurfaceOutboxKind]["send"];
+
+/** The kinds the table sends by `send`. */
+export type SurfaceOutboxKindSentBy<S extends SurfaceOutboxSend> = {
+  [K in SurfaceOutboxKind]: (typeof SURFACE_OUTBOX_KIND_TABLE)[K]["send"] extends S
+    ? K
+    : never;
+}[SurfaceOutboxKind];
+
+/** The same kinds, in the order `SURFACE_OUTBOX_KIND_VALUES` lists them. */
+export function surfaceOutboxKindsSentBy<S extends SurfaceOutboxSend>(
+  send: S,
+): SurfaceOutboxKindSentBy<S>[] {
+  return SURFACE_OUTBOX_KIND_VALUES.filter(
+    (kind): kind is SurfaceOutboxKindSentBy<S> =>
+      SURFACE_OUTBOX_KIND_TABLE[kind].send === send,
+  );
+}
+
+/**
  * The sends a reaction gets, its lease running out included: asking again
  * is safe (Slack answers `already_reacted` to one it holds).
  */
