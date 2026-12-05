@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Execution limits: the installation owner's limits,
+ * Settings > Workspace > Execution limits: the installation admin's limits,
  * once environment variables of the control host.
  */
 export const executionLimitsKo = {
@@ -48,6 +48,19 @@ export const executionLimitsKo = {
     "저장하면 그 뒤에 띄우는 작업자부터 적용됩니다. 쉬고 있는 작업자는 바로 내리고, 턴을 돌고 있는 작업자는 그 턴을 받을 때의 값으로 마친 뒤 내립니다. 세션은 다음에 작업자를 받을 때 새 값을 씁니다.",
   "limits.turn.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.turn.saved": "턴 시간 상한을 저장했습니다.",
+  "limits.stall.title": "멈춘 턴",
+  "limits.stall.hint":
+    "턴 하나가 모델 요청도 도구 출력도 없이 지날 수 있는 시간입니다. 사람의 답을 기다리는 동안은 세지 않습니다.",
+  "limits.stall.detail":
+    "넘으면 그 턴만 실패로 끝내고, 세션은 다음 입력을 받습니다.",
+  "limits.stall.label": "멈춘 턴 기준 (초)",
+  "limits.stall.unit": "초",
+  "limits.stall.value": "{value}초",
+  "limits.stall.refused": "작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.stall.applies":
+    "저장하면 다음 턴부터 적용됩니다. 이미 도는 턴은 받을 때의 값을 씁니다. 작업자를 다시 띄우지 않습니다.",
+  "limits.stall.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.stall.saved": "멈춘 턴 기준을 저장했습니다.",
   "limits.retries.title": "모델 요청 재시도",
   "limits.retries.hint":
     "모델 공급자 요청이 실패했을 때 턴을 실패로 끝내기 전에 다시 보내는 횟수입니다.",
@@ -240,6 +253,19 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies to workers started after it. An idle worker is stopped at once; one in a turn finishes that turn under the value it took it with, then stops. The session takes the new value with its next worker.",
     "limits.turn.invalid": "Enter a whole number of seconds from 1 to {max}.",
     "limits.turn.saved": "Saved the turn time limit.",
+    "limits.stall.title": "Stalled turn",
+    "limits.stall.hint":
+      "How long one turn may go with no model request and no tool output. Time spent waiting on a person's answer does not count.",
+    "limits.stall.detail":
+      "Past it, that turn alone ends failed, and the session takes the next input.",
+    "limits.stall.label": "Stalled turn time (seconds)",
+    "limits.stall.unit": "seconds",
+    "limits.stall.value": "{value} seconds",
+    "limits.stall.refused": "no new turn is handed to a worker.",
+    "limits.stall.applies":
+      "A save applies from the next turn. A turn already running keeps the value it started with. No worker is restarted.",
+    "limits.stall.invalid": "Enter a whole number of seconds from 60 to {max}.",
+    "limits.stall.saved": "Saved the stalled turn time.",
     "limits.retries.title": "Model request retries",
     "limits.retries.hint":
       "How many times a failed model provider request is sent again before the turn fails.",
@@ -434,6 +460,20 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると、そのあとに起動する worker から適用されます。待機中の worker はすぐに止め、ターン中の worker はそのターンを受けたときの値で終えてから止めます。セッションは次に worker を受けるときに新しい値を使います。",
     "limits.turn.invalid": "1 から {max} までの整数 (秒) を入力してください。",
     "limits.turn.saved": "ターンの時間上限を保存しました。",
+    "limits.stall.title": "止まったターン",
+    "limits.stall.hint":
+      "1 つのターンがモデル呼び出しもツール出力もないまま過ごせる時間です。人の回答を待つ間は数えません。",
+    "limits.stall.detail":
+      "超えるとそのターンだけを失敗で終え、セッションは次の入力を受けます。",
+    "limits.stall.label": "止まったターンの基準 (秒)",
+    "limits.stall.unit": "秒",
+    "limits.stall.value": "{value} 秒",
+    "limits.stall.refused": "worker に新しいターンを渡しません。",
+    "limits.stall.applies":
+      "保存すると次のターンから適用されます。動いているターンは受け取ったときの値を使います。worker を起動し直しません。",
+    "limits.stall.invalid":
+      "60 から {max} までの整数 (秒) を入力してください。",
+    "limits.stall.saved": "止まったターンの基準を保存しました。",
     "limits.retries.title": "モデル呼び出しの再試行",
     "limits.retries.hint":
       "モデルプロバイダーへのリクエストが失敗したとき、ターンを失敗にする前に送り直す回数です。",

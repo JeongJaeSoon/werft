@@ -225,6 +225,44 @@ integration("extension bundles on PostgreSQL", () => {
     expect(made[0]?.result).toMatchObject({ digest: first.digest });
   });
 
+  test("a refusal record is one failed receipt naming the rules and files, and stores no version", async () => {
+    const { store } = build();
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    await store.recordRefusal({
+      receiptId: randomUUID(),
+      workspaceId,
+      operation: "register_extension",
+      name: "notes",
+      bundleId: null,
+      blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
+      principal: owner,
+    });
+    const made = await receiptsOf(workspaceId, "register_extension");
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({
+      status: "failed",
+      targetRef: {
+        resource: { kind: "skill", id: "notes" },
+        workspace_id: workspaceId,
+      },
+      result: {
+        name: "notes",
+        bundle_id: null,
+        blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
+      },
+      error: {
+        code: "BAD_REQUEST",
+        message: "The skill did not pass the checks",
+      },
+    });
+    const rows = await db
+      .select()
+      .from(extensionBundles)
+      .where(eq(extensionBundles.workspaceId, workspaceId));
+    expect(rows).toHaveLength(0);
+  });
+
   test("two registrations of the same content at once leave one row and one receipt", async () => {
     const { service } = build();
     const workspaceId = await workspace();

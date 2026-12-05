@@ -1023,9 +1023,36 @@ describe("사용량·한도", () => {
         (cell) => cell.textContent,
       ),
     ).toEqual(["병합된 PR", "7", "$17.14"]);
+    // OUTCOMES is an api from before file changes: no line under the row.
+    expect(within(table).queryByText(/파일 추가|기록 없음/)).toBeNull();
     expect(
       screen.getByText(
-        "나눈 비용은 작업 세션 435개 $1,045.50, 그 세션을 연 대화 $0.00입니다.",
+        "나눈 비용은 작업 세션 435개 $1,045.50, 그 세션을 연 대화 $0.00입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("사용량 탭: 병합된 PR 줄 아래에 파일 변경 종류와 기록 없는 PR 수가 나오고, 그 필드가 없는 옛 api에서는 줄만 빠진다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+      "GET /v1/usage/outcomes": () =>
+        json(200, {
+          ...OUTCOMES,
+          merged_pr_file_changes: {
+            added: 12,
+            modified: 30,
+            removed: 4,
+            recorded_pr_count: 6,
+          },
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "성과당 비용" });
+    expect(
+      await within(table).findByText(
+        "파일 추가 12 · 수정 30 · 삭제 4 · 기록 없음 1건",
       ),
     ).toBeTruthy();
   });

@@ -7,7 +7,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.readOnly":
-    "보기만 할 수 있습니다. 등록과 연결은 오너와 어드민이 합니다.",
+    "보기만 할 수 있습니다. 등록과 연결은 어드민이 합니다.",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "정적 token",
   "workspaceMcp.auth.none": "인증 없음",
@@ -254,6 +254,8 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
   "agentWorkspaceMcp.tools.title": "도구 권한",
+  "agentCard.forbiddenMcp":
+    "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
   "agentWorkspaceMcp.tools.list": "{name}의 도구",
   "agentWorkspaceMcp.tools.hint":
     "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 어드민이 설정 > MCP 서버에서 허용합니다.",
@@ -279,7 +281,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.readOnly":
-    "You can only view these. Owners and admins register and connect servers.",
+    "You can only view these. Admins register and connect servers.",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "Static token",
   "workspaceMcp.auth.none": "No authentication",
@@ -527,6 +529,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
   "agentWorkspaceMcp.tools.title": "Tool access",
+  "agentCard.forbiddenMcp":
+    "A card cannot block MCP tools. In Settings > MCP servers, open the server and block each tool under Tool access.",
   "agentWorkspaceMcp.tools.list": "Tools of {name}",
   "agentWorkspaceMcp.tools.hint":
     "An agent can only add blocks. A tool the workspace blocks is allowed by an admin in Settings > MCP servers.",
@@ -551,8 +555,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "アドミンが登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
-  "workspaceMcp.readOnly":
-    "表示のみできます。登録と接続はオーナーとアドミンが行います。",
+  "workspaceMcp.readOnly": "表示のみできます。登録と接続はアドミンが行います。",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "静的 token",
   "workspaceMcp.auth.none": "認証なし",
@@ -803,6 +806,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",
   "agentWorkspaceMcp.tools.title": "ツールの権限",
+  "agentCard.forbiddenMcp":
+    "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
   "agentWorkspaceMcp.tools.list": "{name} のツール",
   "agentWorkspaceMcp.tools.hint":
     "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、管理者が設定 > MCP サーバーで許可します。",

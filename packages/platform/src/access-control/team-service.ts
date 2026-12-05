@@ -49,6 +49,12 @@ const NAME_TAKEN = () =>
     "A team by that name already exists in this workspace",
   );
 
+const BUDGET_LIMIT_CHANGED = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The team's budget limit changed since expected_revision; read it again",
+  );
+
 const MEMBER_DISABLED = () =>
   new SessionServiceError(
     "MEMBER_DISABLED",
@@ -332,12 +338,13 @@ export function createTeamService(deps: {
       teamId: string,
     ): Promise<TeamBudgetLimitResponse> {
       await manager(caller);
-      const budget = await store.getBudgetLimit(caller.ownerId, teamId);
-      if (!budget) throw NOT_FOUND();
+      const read = await store.getBudgetLimit(caller.ownerId, teamId);
+      if (!read) throw NOT_FOUND();
       return {
         team_id: teamId,
-        limit: budgetLimitView(budget.limit),
-        usage: budgetUsageView(budget.usage),
+        limit: budgetLimitView(read.limit),
+        revision: read.revision,
+        usage: budgetUsageView(read.usage),
       };
     },
 
@@ -353,16 +360,22 @@ export function createTeamService(deps: {
         receiptId,
         teamId,
         limit: { costUsd: request.cost_usd, tokens: request.tokens },
+        ...(request.expected_revision === undefined
+          ? {}
+          : { expectedRevision: request.expected_revision }),
       });
       switch (result.outcome) {
         case "not_found":
           throw NOT_FOUND();
         case "actor_inactive":
           throw OUTRANKED();
+        case "revision_conflict":
+          throw BUDGET_LIMIT_CHANGED();
         default:
           return {
             team_id: teamId,
             limit: budgetLimitView(result.limit),
+            revision: result.revision,
             receipt_id: result.outcome === "set" ? receiptId : null,
           };
       }

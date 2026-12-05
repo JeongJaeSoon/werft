@@ -766,12 +766,23 @@ describe("POST /v1/agents", () => {
         {
           path: "card.capabilities.forbidden",
           message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+          code: "card_forbidden_mcp",
         },
       ],
     );
+    const malformed = await sent([1]);
+    expect(malformed.status).toBe(400);
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(
+          apiErrorResponseSchema.parse(await malformed.json()).error.details,
+        )
+        .issues.map((issue) => issue.code),
+    ).toEqual(["card_forbidden_shape"]);
     expect(writes).toBe(0);
     expect((await sent([])).status).toBe(201);
-    expect(writes).toBe(1);
+    expect((await sent(null)).status).toBe(201);
+    expect(writes).toBe(2);
   });
 
   test("trims the name and description, and refuses a name of whitespace alone or over its length", async () => {

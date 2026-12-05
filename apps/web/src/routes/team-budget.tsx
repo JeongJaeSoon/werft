@@ -186,7 +186,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   const save = useMutation<
     PutTeamBudgetLimitResponse,
     ApiError,
-    TeamBudgetLimit
+    TeamBudgetLimit & { expected_revision?: string | null }
   >({
     mutationFn: (body) =>
       unwrap(
@@ -200,7 +200,9 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
       ),
     onSuccess: async (answer) => {
       queryClient.setQueryData<TeamBudgetLimitResponse>(key, (current) =>
-        current === undefined ? current : { ...current, limit: answer.limit },
+        current === undefined
+          ? current
+          : { ...current, limit: answer.limit, revision: answer.revision },
       );
       setDrafts({});
       notify(
@@ -213,11 +215,21 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
       // Read it back: the form shows what the server now holds.
       await queryClient.invalidateQueries({ queryKey: key });
     },
-    onError: (error) =>
+    onError: async (error) => {
+      if (isApiError(error, "REVISION_CONFLICT")) {
+        // Saved elsewhere since this was read: what was typed is dropped so
+        // it is typed again over the new values, not saved over them.
+        setDrafts({});
+        setErrors({});
+        await queryClient.invalidateQueries({ queryKey: key });
+        notify(t("teamBudget.conflict"), { tone: "error", persistent: true });
+        return;
+      }
       notify(refusalText(t, error, "team.manage", role), {
         tone: "error",
         persistent: true,
-      }),
+      });
+    },
   });
 
   const usage = read.data?.usage;
@@ -288,9 +300,12 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
       return;
     }
     setErrors({});
+    const { revision } = read.data;
     save.mutate({
       cost_usd: parsed.cost_usd ?? null,
       tokens: parsed.tokens ?? null,
+      // An older API reads no revision: the save then replaces as before.
+      ...(revision === undefined ? {} : { expected_revision: revision }),
     });
   };
 

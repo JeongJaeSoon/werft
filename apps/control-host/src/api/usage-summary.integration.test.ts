@@ -679,6 +679,107 @@ integration("usage summary on PostgreSQL", () => {
     expect(await refusal(outcomes(agent, query))).toBe("FORBIDDEN");
   });
 
+  test("GET /v1/usage/outcomes sums each merged pull request's file changes; one merged before they were recorded counts as not recorded", async () => {
+    const period = { since: "2007-03-01", until: "2007-04-01" };
+    const agent = key(agentKey, null);
+    const own = await session(
+      agent,
+      "2007-03-02T00:00:00Z",
+      1,
+      10,
+      agentReleaseId,
+    );
+    // Another person's session, which the admin reading the figures may not
+    // open: it adds its counts and nothing of its pull requests.
+    const alices = await session(
+      user("alice", "member"),
+      "2007-03-03T00:00:00Z",
+      2,
+      20,
+      agentReleaseId,
+    );
+    let number = 100;
+    const outcome = (
+      sessionId: string,
+      state: "open" | "merged",
+      files: readonly [number, number, number] | null,
+    ) => {
+      number += 1;
+      return db.insert(schema.sessionOutcomes).values({
+        id: crypto.randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        type: "github_pull_request",
+        url: `https://github.com/acme/app/pull/${number}`,
+        repositoryId: "app",
+        externalId: String(number),
+        state,
+        stateChangedAt: new Date(),
+        metadata: { title: "Secret plan" },
+        filesAdded: files?.[0] ?? null,
+        filesModified: files?.[1] ?? null,
+        filesRemoved: files?.[2] ?? null,
+      });
+    };
+    await outcome(own, "merged", [2, 5, 1]);
+    // Merged before file changes were recorded.
+    await outcome(own, "merged", null);
+    await outcome(own, "open", null);
+    await outcome(alices, "merged", [1, 0, 3]);
+
+    const body = usageOutcomesResponseSchema.parse(
+      await service.getUsageOutcomes(
+        user("owner", "admin"),
+        usageOutcomesQuerySchema.parse({
+          scope: "installation",
+          group_by: "agent",
+          ...period,
+        }),
+      ),
+    );
+    expect(body).toMatchObject({
+      merged_pr_count: 3,
+      merged_pr_file_changes: {
+        added: 3,
+        modified: 5,
+        removed: 4,
+        recorded_pr_count: 2,
+      },
+    });
+    expect(body.groups).toEqual([
+      expect.objectContaining({
+        id: agentId,
+        merged_pr_count: 3,
+        merged_pr_file_changes: {
+          added: 3,
+          modified: 5,
+          removed: 4,
+          recorded_pr_count: 2,
+        },
+      }),
+    ]);
+    // Counts only: no pull request's link or title.
+    expect(JSON.stringify(body)).not.toMatch(/Secret plan|\/pull\//);
+
+    // A period with no merged pull request records none.
+    const empty = usageOutcomesResponseSchema.parse(
+      await service.getUsageOutcomes(
+        user("owner", "admin"),
+        usageOutcomesQuerySchema.parse({
+          scope: "installation",
+          since: "2007-05-01",
+          until: "2007-06-01",
+        }),
+      ),
+    );
+    expect(empty.merged_pr_file_changes).toEqual({
+      added: 0,
+      modified: 0,
+      removed: 0,
+      recorded_pr_count: 0,
+    });
+  });
+
   test("GET /v1/usage/achievements divides every session's cost by the auto and confirmed achievements, the judge's cost apart", async () => {
     const period = { since: "2008-01-01", until: "2008-02-01" };
     const agent = key(agentKey, null);

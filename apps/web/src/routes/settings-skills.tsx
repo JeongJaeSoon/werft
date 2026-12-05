@@ -45,6 +45,11 @@ import {
   SkillsTabs,
 } from "./settings-skill-repositories.tsx";
 import {
+  findingText,
+  gateFindingsOf,
+  isGateIssue,
+} from "./skill-repositories-data.ts";
+import {
   MODE_LABEL,
   skillRefusalKey,
   skillsKey,
@@ -271,7 +276,7 @@ export function useSkillWrite<V, A>(
   write: (variables: V) => Promise<A>,
   handlers: {
     readonly onDone: (answer: A, variables: V) => void;
-    readonly onRefused: (text: string) => void;
+    readonly onRefused: (text: string, error: ApiError) => void;
   },
 ) {
   const { t } = useI18n();
@@ -281,7 +286,8 @@ export function useSkillWrite<V, A>(
   return useMutation<A, ApiError, V>({
     mutationFn: write,
     onSuccess: (answer, variables) => handlers.onDone(answer, variables),
-    onError: (error) => handlers.onRefused(skillRefusalText(t, error, role)),
+    onError: (error) =>
+      handlers.onRefused(skillRefusalText(t, error, role), error),
     onSettled: () => cache.invalidateQueries({ queryKey: skillsKey(client) }),
   });
 }
@@ -296,10 +302,16 @@ export function skillRefusalText(
   // `skill_invalid` names each file and check that failed.
   const issues = issuesOf(error);
   if (issues.length === 0) return t(known);
-  const shown = issues
-    .slice(0, ISSUES_SHOWN)
-    .map((issue) => `${issue.path || issue.code}: ${issue.message}`)
-    .join(" · ");
+  // A rule of the gate is worded as a repository's blocked check words it:
+  // the rule, then its files. The server's sentence is English and the same
+  // for every rule.
+  const listed = issues.slice(0, ISSUES_SHOWN);
+  const shown = [
+    ...gateFindingsOf(listed).map((finding) => findingText(t, finding)),
+    ...listed
+      .filter((issue) => !isGateIssue(issue))
+      .map((issue) => `${issue.path || issue.code}: ${issue.message}`),
+  ].join(" · ");
   const more = issues.length - ISSUES_SHOWN;
   return [
     t(known),
@@ -312,9 +324,9 @@ export function skillRefusalText(
 
 const ISSUES_SHOWN = 5;
 
-type SkillIssue = { path: string; code: string; message: string };
+export type SkillIssue = { path: string; code: string; message: string };
 
-function issuesOf(error: ApiError): SkillIssue[] {
+export function issuesOf(error: ApiError): SkillIssue[] {
   const issues = (error.details as { issues?: unknown } | null)?.issues;
   if (!Array.isArray(issues)) return [];
   return issues.filter((issue: unknown): issue is SkillIssue => {

@@ -18,7 +18,7 @@ export const modelsKo = {
   "agent.modelRemoved.title":
     "모델 {model}이(가) 연결 {connection}의 모델 목록에서 빠졌습니다",
   "agent.modelRemoved.text":
-    "이 에이전트로는 새 세션이 시작되지 않고, 이 모델로 실행 중인 세션은 멈춥니다. 설치 owner에게 모델을 연결의 모델 목록에 되돌려 달라고 요청하거나, 상세 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하세요.",
+    "이 에이전트로는 새 세션이 시작되지 않고, 이 모델로 실행 중인 세션은 멈춥니다. 어드민에게 모델을 연결의 모델 목록에 되돌려 달라고 요청하거나, 상세 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하세요.",
   "agent.modelMoves.title":
     "모델 {model}이(가) 연결 {connection}의 모델 목록에서 빠져 {successor}(으)로 옮겨 실행됩니다",
   "agent.modelMoves.text":
@@ -34,7 +34,7 @@ export const modelsKo = {
   "agent.modelMoves.failedText":
     "이유: {reason}. 마지막 시도 {at}. 약 {minutes}분마다 다시 시도합니다.",
   "agent.modelMoves.failedActorInactive":
-    "자동 이동은 이 에이전트를 마지막으로 활성화한 사람의 이름으로 돕니다. 그 사람이 더는 오너나 어드민이 아닙니다. 오너나 어드민이 상세 설정 탭에서 모델을 {successor}(으)로 바꿔 저장하세요.",
+    "자동 이동은 이 에이전트를 마지막으로 활성화한 사람의 이름으로 돕니다. 그 사람이 더는 어드민이 아닙니다. 어드민이 상세 설정 탭에서 모델을 {successor}(으)로 바꿔 저장하세요.",
   "agent.modelMoves.failedCredential":
     "자격 증명을 연결한 뒤 상세 설정 탭에서 모델을 {successor}(으)로 바꿔 저장하세요.",
   "agent.modelMoves.failedOther":
@@ -70,7 +70,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "agent.modelRemoved.title":
     "Model {model} was taken off the model list of connection {connection}",
   "agent.modelRemoved.text":
-    "This agent starts no new session, and sessions running this model stop. Ask the installation owner to put the model back on the connection's list, or change the model to one the connection offers in the Settings tab and save.",
+    "This agent starts no new session, and sessions running this model stop. Ask an admin to put the model back on the connection's list, or change the model to one the connection offers in the Settings tab and save.",
   "agent.modelMoves.title":
     "Model {model} was taken off the model list of connection {connection}; it now runs on {successor}",
   "agent.modelMoves.text":
@@ -86,7 +86,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "agent.modelMoves.failedText":
     "Reason: {reason}. Last tried {at}. It is tried again about every {minutes} minutes.",
   "agent.modelMoves.failedActorInactive":
-    "The automatic move runs in the name of the person who last activated this agent, and that person is no longer an owner or admin. Have an owner or admin change the model to {successor} in the Settings tab and save.",
+    "The automatic move runs in the name of the person who last activated this agent, and that person is no longer an admin. Have an admin change the model to {successor} in the Settings tab and save.",
   "agent.modelMoves.failedCredential":
     "Connect the credential, then change the model to {successor} in the Settings tab and save.",
   "agent.modelMoves.failedOther":
@@ -122,7 +122,7 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "agent.modelRemoved.title":
     "モデル {model} が接続 {connection} のモデル一覧から外れました",
   "agent.modelRemoved.text":
-    "このエージェントでは新しいセッションを開始できず、このモデルで実行中のセッションは止まります。インストールの owner にモデルを接続のモデル一覧へ戻すよう依頼するか、詳細設定タブでモデルを接続が提供するものに変更して保存してください。",
+    "このエージェントでは新しいセッションを開始できず、このモデルで実行中のセッションは止まります。アドミン にモデルを接続のモデル一覧へ戻すよう依頼するか、詳細設定タブでモデルを接続が提供するものに変更して保存してください。",
   "agent.modelMoves.title":
     "モデル {model} が接続 {connection} のモデル一覧から外れたため、{successor} に切り替えて実行されます",
   "agent.modelMoves.text":
@@ -138,7 +138,7 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "agent.modelMoves.failedText":
     "理由: {reason}。最後の試行 {at}。約 {minutes} 分ごとに再試行します。",
   "agent.modelMoves.failedActorInactive":
-    "自動切り替えは、このエージェントを最後に有効化した人の名前で実行されます。その人はもうオーナーでもアドミンでもありません。オーナーかアドミンが詳細設定タブでモデルを {successor} に変更して保存してください。",
+    "自動切り替えは、このエージェントを最後に有効化した人の名前で実行されます。その人はもうアドミンではありません。アドミンが詳細設定タブでモデルを {successor} に変更して保存してください。",
   "agent.modelMoves.failedCredential":
     "認証情報を接続してから、詳細設定タブでモデルを {successor} に変更して保存してください。",
   "agent.modelMoves.failedOther":

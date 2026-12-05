@@ -98,10 +98,19 @@ export type TeamBudgetUsage = {
   tokens: TeamBudgetPartUsage;
 };
 
-/** `unchanged`: the limit already was this; no receipt. */
+/** The limit and its opaque revision; null revision: no limit row. */
+export type TeamBudgetLimitRead = {
+  limit: TeamBudgetLimit;
+  revision: string | null;
+};
+
+/**
+ * `unchanged`: the limit already was this; no receipt. `revision_conflict`:
+ * the revision now is not the expected one; nothing is written.
+ */
 export type SetTeamBudgetLimitResult =
-  | { outcome: "set" | "unchanged"; limit: TeamBudgetLimit }
-  | { outcome: "not_found" | "actor_inactive" };
+  | ({ outcome: "set" | "unchanged" } & TeamBudgetLimitRead)
+  | { outcome: "not_found" | "actor_inactive" | "revision_conflict" };
 
 export interface TeamStore {
   create(
@@ -138,10 +147,17 @@ export interface TeamStore {
   getBudgetLimit(
     workspaceId: string,
     teamId: string,
-  ): Promise<{ limit: TeamBudgetLimit; usage: TeamBudgetUsage } | null>;
-  /** Neither part set takes the team's limit off. */
+  ): Promise<(TeamBudgetLimitRead & { usage: TeamBudgetUsage }) | null>;
+  /**
+   * Neither part set takes the team's limit off. With `expectedRevision`
+   * (null: no row was read), only that revision is replaced.
+   */
   setBudgetLimit(
-    input: Write & { teamId: string; limit: TeamBudgetLimit },
+    input: Write & {
+      teamId: string;
+      limit: TeamBudgetLimit;
+      expectedRevision?: string | null;
+    },
   ): Promise<SetTeamBudgetLimitResult>;
   /** One page of the live teams a live member of the workspace is in now. */
   listJoined(

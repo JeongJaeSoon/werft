@@ -41,6 +41,8 @@ describe("the conversation turn queue in the database (0355)", () => {
   const entry = () => ({
     inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
     attempt: 1,
+    priorityClass: "called" as const,
+    requester: { kind: "user" as const, id: "U0QUEUE" },
     takeBy: new Date(now.getTime() + 30_000),
     now,
   });

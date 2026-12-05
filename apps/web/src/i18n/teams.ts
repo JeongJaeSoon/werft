@@ -20,7 +20,7 @@ export const teamsKo = {
   "teams.memberCount": "구성원 {count}명",
   "teams.mine.title": "내가 속한 팀",
   "teams.mine.intro":
-    "오너나 어드민이 넣은 팀입니다. 팀이 담당 팀이거나 에이전트 관리자로 지정된 에이전트는 구성원 모두가 관리합니다.",
+    "어드민이 넣은 팀입니다. 팀이 담당 팀이거나 에이전트 관리자로 지정된 에이전트는 구성원 모두가 관리합니다.",
   "teams.mine.empty": "아직 속한 팀이 없습니다.",
   "teams.rename": "팀 이름 바꾸기",
   "teams.renameDescription":
@@ -106,7 +106,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "Members: {count}",
   "teams.mine.title": "Your teams",
   "teams.mine.intro":
-    "These are the teams an owner or admin added you to. All members of a team manage the agents it is the responsible team of, and the agents it is assigned as an admin of.",
+    "These are the teams an admin added you to. All members of a team manage the agents it is the responsible team of, and the agents it is assigned as an admin of.",
   "teams.mine.empty": "You are not in any team yet.",
   "teams.rename": "Rename team",
   "teams.renameDescription":
@@ -191,7 +191,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "メンバー {count}人",
   "teams.mine.title": "所属チーム",
   "teams.mine.intro":
-    "オーナーまたはアドミンが追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
+    "アドミンが追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
   "teams.mine.empty": "所属しているチームはまだありません。",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":

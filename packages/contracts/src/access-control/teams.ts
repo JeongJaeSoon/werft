@@ -111,7 +111,15 @@ export const teamBudgetLimitSchema = z
       .meta({ description: "Tokens a month; null leaves tokens unlimited." }),
   })
   .strict();
-export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema;
+// The limit row's last write. Clients compare it and send it back; it is
+// not a number or a time to read. The OpenAPI operations describe it: the
+// forms bundle carries this file.
+const teamBudgetRevisionSchema = z.string().min(1).max(32);
+export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema
+  .extend({
+    expected_revision: teamBudgetRevisionSchema.nullable().optional(),
+  })
+  .strict();
 const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
   z
     .object({
@@ -143,7 +151,11 @@ export const teamBudgetUsageSchema = z
   })
   .strict();
 const teamBudgetLimitBaseSchema = z
-  .object({ team_id: teamIdSchema, limit: teamBudgetLimitSchema })
+  .object({
+    team_id: teamIdSchema,
+    limit: teamBudgetLimitSchema,
+    revision: teamBudgetRevisionSchema.nullable(),
+  })
   .strict();
 export const teamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
   .extend({ usage: teamBudgetUsageSchema })

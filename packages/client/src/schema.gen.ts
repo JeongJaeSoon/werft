@@ -4791,14 +4791,14 @@ export interface paths {
         };
         /**
          * A team's monthly budget limit
-         * @description Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.
+         * @description Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.
          *
          *     **Auth:** cookie session only; no scope.
          */
         get: operations["getTeamBudgetLimit"];
         /**
          * Set a team's monthly budget limit
-         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).
+         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** required.
          */
@@ -5607,7 +5607,7 @@ export interface paths {
          * What the sessions created in a period cost and the pull requests they made
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
-         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
+         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. `merged_pr_file_changes` counts the files of the merged pull requests by what each merge did to them, read once when the refresher first saw the merge: `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`; an `unchanged` file counts in none. `recorded_pr_count` is how many of `merged_pr_count` have them; one merged before they were recorded, or whose files GitHub could not list whole (over 3,000 files, or a failed read), has none. It is absent from a server older than the field. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
@@ -6407,6 +6407,7 @@ export interface components {
             parked_request_ttl_sec?: number;
             timed_park_enabled?: boolean;
             checkpoint_workspace_limit_bytes?: number;
+            turn_stall_after_sec?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -6806,6 +6807,7 @@ export interface components {
             cost_usd: number | null;
             /** @description Tokens a month; null leaves tokens unlimited. */
             tokens: number | null;
+            expected_revision?: string | null;
         };
         AddAgentAdminRequest: {
             /** Format: uuid */
@@ -10002,6 +10004,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            turn_stall_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10107,6 +10115,12 @@ export interface components {
                 blocked: boolean;
             };
             checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            turn_stall_after_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11079,6 +11093,12 @@ export interface components {
             pr_count: number;
             merged_pr_count: number;
             closed_pr_count: number;
+            merged_pr_file_changes?: {
+                added: number;
+                modified: number;
+                removed: number;
+                recorded_pr_count: number;
+            };
             cost_of_merged_sessions_usd: string;
             cost_per_merged_pr_usd: string | null;
             conversation_cost_usd: string;
@@ -11103,6 +11123,12 @@ export interface components {
                 pr_count: number;
                 merged_pr_count: number;
                 closed_pr_count: number;
+                merged_pr_file_changes?: {
+                    added: number;
+                    modified: number;
+                    removed: number;
+                    recorded_pr_count: number;
+                };
                 cost_of_merged_sessions_usd: string;
                 cost_per_merged_pr_usd: string | null;
                 conversation_cost_usd: string;
@@ -12446,6 +12472,7 @@ export interface components {
             issues: {
                 path: string;
                 message: string;
+                code?: string;
             }[];
         };
         ActivationCredentialUnboundDetails: {
@@ -12603,6 +12630,7 @@ export interface components {
                 /** @description Tokens a month; null leaves tokens unlimited. */
                 tokens: number | null;
             };
+            revision: string | null;
             usage: {
                 /**
                  * Format: date
@@ -12640,6 +12668,7 @@ export interface components {
                 /** @description Tokens a month; null leaves tokens unlimited. */
                 tokens: number | null;
             };
+            revision: string | null;
             receipt_id: string | null;
         };
         AgentUsage: {
@@ -25253,6 +25282,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25441,6 +25476,12 @@ export interface operations {
                      *       "timed_park_enabled": {
                      *         "value": false,
                      *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -50780,6 +50821,7 @@ export interface operations {
                      *         "cost_usd": 50,
                      *         "tokens": null
                      *       },
+                     *       "revision": "1764892800123456",
                      *       "usage": {
                      *         "period_start": "2026-12-01",
                      *         "agent_stop_percent": 80,
@@ -50884,7 +50926,8 @@ export interface operations {
                 /**
                  * @example {
                  *       "cost_usd": 50,
-                 *       "tokens": null
+                 *       "tokens": null,
+                 *       "expected_revision": "1764892800123456"
                  *     }
                  */
                 "application/json": components["schemas"]["PutTeamBudgetLimitRequest"];
@@ -50905,6 +50948,7 @@ export interface operations {
                      *         "cost_usd": 50,
                      *         "tokens": null
                      *       },
+                     *       "revision": "1764892800234567",
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
                      */
@@ -50982,6 +51026,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -56681,6 +56740,12 @@ export interface operations {
                      *       "pr_count": 4,
                      *       "merged_pr_count": 2,
                      *       "closed_pr_count": 1,
+                     *       "merged_pr_file_changes": {
+                     *         "added": 3,
+                     *         "modified": 11,
+                     *         "removed": 2,
+                     *         "recorded_pr_count": 2
+                     *       },
                      *       "cost_of_merged_sessions_usd": "1.380000",
                      *       "cost_per_merged_pr_usd": "2.110000",
                      *       "conversation_cost_usd": "0.100000",

@@ -29,6 +29,7 @@ export const teamBudgetKo = {
   "teamBudget.saved":
     "팀 월 예산 한도를 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
   "teamBudget.unchanged": "한도가 이미 같은 값이라 바꾸지 않았습니다.",
+  "teamBudget.conflict": "다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.",
   "teamBudget.usage.period": "쓴 양은 {date}(UTC)부터 이번 달에 쓴 것입니다.",
   "teamBudget.usage.estimated":
     "추정 {count}건 포함: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다.",
@@ -70,6 +71,8 @@ export const teamBudgetEn: Record<keyof typeof teamBudgetKo, string> = {
     "Saved the team's monthly budget limit. The change is on record in a receipt.",
   "teamBudget.unchanged":
     "The limit already had these values; nothing changed.",
+  "teamBudget.conflict":
+    "This was changed elsewhere. The new values are loaded.",
   "teamBudget.usage.period": "Usage is this month's, from {date} (UTC).",
   "teamBudget.usage.estimated":
     "Estimated calls included: {count}, whose answer did not say what they used.",
@@ -111,6 +114,7 @@ export const teamBudgetJa: Record<keyof typeof teamBudgetKo, string> = {
   "teamBudget.saved":
     "チームの月間予算上限を保存しました。変更は記録(レシート)に残りました。",
   "teamBudget.unchanged": "上限はすでに同じ値のため、変更していません。",
+  "teamBudget.conflict": "別の場所で変更されました。新しい値を読み込みました。",
   "teamBudget.usage.period": "使用量は {date}(UTC)からの今月分です。",
   "teamBudget.usage.estimated":
     "推定 {count}件を含みます: 応答が使用量を示さなかったため推定で数えた呼び出しです。",

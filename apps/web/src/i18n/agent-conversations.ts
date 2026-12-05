@@ -4,7 +4,7 @@ export const agentConversationsKo = {
   "agent.conversations.hint":
     "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지만 보이고 메시지 본문은 보이지 않습니다. 비공개 채널과 DM의 턴도 함께 보입니다.",
   "agent.conversations.forbidden":
-    "대화 기록은 워크스페이스 owner·admin과 이 에이전트의 관리자만 봅니다.",
+    "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "agent.conversations.loading": "대화를 불러오는 중",
   "agent.conversations.empty": "아직 대화가 없습니다",
   "agent.conversations.emptyHint":
@@ -62,7 +62,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.hint":
     "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. No message text is shown. Turns in private channels and DMs are listed too.",
   "agent.conversations.forbidden":
-    "Only workspace owners and admins and this agent's admins see its conversations.",
+    "Only workspace admins and this agent's admins see its conversations.",
   "agent.conversations.loading": "Loading conversations",
   "agent.conversations.empty": "No conversations yet",
   "agent.conversations.emptyHint":
@@ -120,7 +120,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.hint":
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかだけを表示し、メッセージ本文は表示しません。プライベートチャンネルとDMのターンも含みます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースのowner・adminとこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
   "agent.conversations.loading": "会話を読み込み中",
   "agent.conversations.empty": "まだ会話はありません",
   "agent.conversations.emptyHint":

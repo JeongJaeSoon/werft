@@ -292,6 +292,9 @@ function harness(
       };
       return { ...open, created: true };
     },
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: async (number) => {
       calls.push(`read ${number}`);
       if (readStatus !== null) {

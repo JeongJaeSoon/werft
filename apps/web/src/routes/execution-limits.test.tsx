@@ -51,6 +51,7 @@ const DEFAULTS: InstallationConfig = {
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
   timed_park_enabled: entry(false),
+  turn_stall_after_sec: entry(1800),
   session_archive: { available: true, reason: null },
 };
 
