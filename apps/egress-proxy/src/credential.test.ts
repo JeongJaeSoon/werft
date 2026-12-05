@@ -1875,6 +1875,7 @@ describe("startCredentialProxy", () => {
           type: "permission_error",
           message:
             "BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call",
+          details: { error_code: "budget_exceeded" },
         },
       });
       await Bun.sleep(100);
@@ -2857,10 +2858,17 @@ describe("startCredentialProxy", () => {
     expect(refused.status).toBe(403);
     const body = (await refused.json()) as {
       type: string;
-      error: { type: string; message: string };
+      error: {
+        type: string;
+        message: string;
+        details?: { error_code?: string };
+      };
     };
     expect(body.type).toBe("error");
     expect(body.error.message).toStartWith("BUDGET_EXCEEDED:");
+    // A cause named, so the engine keeps its safety check (a 403 with none
+    // it resends without the check, and stops asking for it).
+    expect(body.error.details?.error_code).toBe("budget_exceeded");
 
     const forbidden = proxy(
       authorizer(() =>
@@ -2896,11 +2904,17 @@ describe("startCredentialProxy", () => {
     expect(refused.status).toBe(403);
     const body = (await refused.json()) as {
       type: string;
-      error: { type: string; message: string };
+      error: {
+        type: string;
+        message: string;
+        details?: { error_code?: string };
+      };
     };
     expect(body.type).toBe("error");
     expect(body.error.type).toBe("permission_error");
     expect(body.error.message).toStartWith("turn_stopped:");
+    // Named, as a spent budget is: the engine keeps its safety check.
+    expect(body.error.details?.error_code).toBe("turn_stopped");
     expect(up.seen).toEqual([]);
   });
 

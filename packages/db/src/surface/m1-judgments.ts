@@ -576,7 +576,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 sources: [
                   {
                     inputId,
-                    slack: {
+                    place: {
                       teamId: row.slack_team_id,
                       channelId: row.slack_channel_id,
                       ts,

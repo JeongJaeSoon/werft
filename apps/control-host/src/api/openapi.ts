@@ -4460,6 +4460,7 @@ export const API_ROUTE_DECLARATIONS = [
           reported_turn_count: 2,
           unreported_turn_count: 0,
           open_turn_count: 1,
+          estimated_call_count: 0,
         },
         cost_limit_usd: "20",
         token_count: 182450,

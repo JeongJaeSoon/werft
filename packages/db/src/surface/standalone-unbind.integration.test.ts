@@ -128,7 +128,7 @@ async function bound() {
     sessionId,
     thread: {
       installationId,
-      slackAppId: null,
+      appId: null,
       teamId: "T0DM3U",
       channelId: "D0DM3U",
       threadTs,

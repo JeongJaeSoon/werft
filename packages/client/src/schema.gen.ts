@@ -11324,6 +11324,7 @@ export interface components {
                 reported_turn_count: number;
                 unreported_turn_count: number;
                 open_turn_count: number;
+                estimated_call_count: number;
             };
             cost_limit_usd: string | null;
             token_count: number;
@@ -28044,7 +28045,8 @@ export interface operations {
                      *         "complete": false,
                      *         "reported_turn_count": 2,
                      *         "unreported_turn_count": 0,
-                     *         "open_turn_count": 1
+                     *         "open_turn_count": 1,
+                     *         "estimated_call_count": 0
                      *       },
                      *       "cost_limit_usd": "20",
                      *       "token_count": 182450,

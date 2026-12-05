@@ -29,7 +29,7 @@ export const conversationSessionSourceParticipation: SessionSourceParticipation 
     async inputReadable(tx, sources) {
       // A web input, kept by its id rather than at a Slack message.
       const web = sourceSetOf(sources).direct.flatMap((key) =>
-        key.slack === null && key.inputId !== null ? [key.inputId] : [],
+        key.place === null && key.inputId !== null ? [key.inputId] : [],
       );
       if (web.length === 0) return true;
       const texts = await inputTexts(tx, web);

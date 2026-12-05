@@ -496,8 +496,8 @@ export function createPostgresConversationCalls(
             requesterId: input.requesterUserId,
             sources,
             releaseId: input.releaseId,
-            slackInstallationId: input.slackInstallationId,
-            slackSubject: input.slackSubject ?? null,
+            slackInstallationId: input.installationId,
+            slackSubject: input.surfaceSubject ?? null,
             // Its writer's until queued: no pass ends it in between.
             slackStatusClaimedAt: sql`now()`,
           });

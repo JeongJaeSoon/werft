@@ -176,6 +176,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
    * heartbeat committed.
    */
   refuseDraining = true;
+  /** Set by `requestDrain`: every poll comes back at once, empty and `draining`. */
+  private drainRequested = false;
   /** Handed with every input when set, as the installation setting is. */
   stallAfterSec: number | undefined;
   /** Set to answer every poll, and record each finalize, the way the gateway does for a session past its cost limit. */
@@ -472,6 +474,13 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
         reason: "BUDGET_EXCEEDED",
       };
     }
+    if (this.drainRequested) {
+      return {
+        input: null,
+        lease_expires_at: this.leaseExpiresAt(),
+        draining: true,
+      };
+    }
     // Like the real gateway, a draining attempt's poll comes back at once.
     const handsNothing =
       (this.draining && this.refuseDraining) || this.recoveryRequired;
@@ -513,6 +522,15 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
             },
       lease_expires_at: this.leaseExpiresAt(),
     };
+  }
+
+  /**
+   * What the scheduler's stop request for an idle worker does: the poll
+   * waiting now, and every one after, answers with no input and `draining`.
+   */
+  requestDrain(): void {
+    this.drainRequested = true;
+    for (const wake of this.waiting.splice(0)) wake();
   }
 
   async heartbeat(request: HeartbeatRequest): Promise<HeartbeatResponse> {

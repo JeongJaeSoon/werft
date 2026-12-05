@@ -258,6 +258,43 @@ exec "$REAL_GIT" "$@"`);
     });
   });
 
+  test("counts a nested ignored directory once, by the directory itself", async () => {
+    await commitFiles({ ".gitignore": "a/b/c/d/\n", "tracked.txt": "a\n" });
+    await mkdir(join(root, "a", "b", "c", "d"), { recursive: true });
+    await writeFile(join(root, "a", "b", "c", "d", "f"), "x\n");
+
+    expect((await captured()).ignored).toEqual({
+      count: 1,
+      paths: ["a/b/c/d/"],
+    });
+  });
+
+  // macOS refuses to create a name that is not UTF-8.
+  test.skipIf(process.platform !== "linux")(
+    "an ignored name that is not UTF-8 is counted but does not silence the others",
+    async () => {
+      await commitFiles({
+        ".gitignore": "dist/\n*.bin\n",
+        "tracked.txt": "a\n",
+      });
+      await mkdir(join(root, "dist"));
+      await writeFile(join(root, "dist", "out.js"), "x\n");
+      await writeFile(
+        Buffer.concat([
+          Buffer.from(join(root, "bad")),
+          Buffer.from([0xff]),
+          Buffer.from(".bin"),
+        ]),
+        "x\n",
+      );
+
+      expect((await captured()).ignored).toEqual({
+        count: 2,
+        paths: ["dist/"],
+      });
+    },
+  );
+
   test("a workspace .gitignore leaves nothing out of is captured with no ignored paths", async () => {
     await commitFiles({ "tracked.txt": "a\n" });
 

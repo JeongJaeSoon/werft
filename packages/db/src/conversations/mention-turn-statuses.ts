@@ -171,7 +171,7 @@ export function createPostgresMentionTurnStatuses(
             channelId: row.channel_id,
             threadTs: row.thread_ts,
           },
-          slackAppId: row.slack_app_id,
+          appId: row.slack_app_id,
           ...(row.unsolicited ? { unsolicited: true as const } : {}),
         }),
       );
@@ -258,7 +258,7 @@ export function createPostgresMentionTurnStatuses(
             channelId: row.channel_id,
             threadTs: row.thread_ts,
           },
-          slackAppId: row.slack_app_id,
+          appId: row.slack_app_id,
           status: row.processing ? "processing" : "active",
           rev: Number(row.rev),
         }),
