@@ -2888,6 +2888,29 @@ describe("session detail", () => {
     ).toBeTruthy();
   });
 
+  test.each([
+    [1, "Estimated: 1 call whose answer did not say what it used"],
+    [2, "Estimated: 2 calls whose answer did not say what they used"],
+  ])(
+    "en: %p calls counted from an estimate read as one call or calls",
+    async (count, text) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, {
+              ...usage,
+              cost: { ...usage.cost, estimated_call_count: count },
+            }),
+        },
+        "en",
+      );
+      await sessionMeta();
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
+
   test("a session with no call counted from an estimate shows no estimate note", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     await sessionMeta();
