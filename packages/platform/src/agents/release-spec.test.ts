@@ -41,7 +41,7 @@ const card: AgentCard = agentCardSchema.parse({
   role: "재무 분석가",
   instructions: "분기 보고서를 읽고 이상치를 요약한다.",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 });
 
 function releaseOf(against: ReleaseRun = run) {

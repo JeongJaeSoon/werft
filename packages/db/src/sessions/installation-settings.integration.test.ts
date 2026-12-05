@@ -87,7 +87,7 @@ const CARD: AgentCard = agentCardSchema.parse({
   role: "docs",
   instructions: "Answer from the docs.",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 });
 
 // What a process reads from the stored rows: the settings with their
