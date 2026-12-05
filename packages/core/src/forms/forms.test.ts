@@ -20,7 +20,6 @@ const BASE: AgentCard = {
   model: "claude-sonnet-5",
   capabilities: {
     mcp: null,
-    forbidden: ["mcp__docs__delete"],
     tool_policy: { per_tool: { mcp__docs__search: "ask" } },
     credential_refs: ["github/app", "slack:bot"],
   },
@@ -136,7 +135,10 @@ describe("the card step keeps what its base has", () => {
   test("the form's inputs win over the base", () => {
     const card = agentCardStep(BASE).parse({ ...DRAFT, language: "ko" });
     expect(card.language).toBe("ko");
-    expect(card.capabilities.forbidden).toEqual(["mcp__docs__delete"]);
+    expect(card.capabilities.credential_refs).toEqual([
+      "github/app",
+      "slack:bot",
+    ]);
     expect(card.capabilities.tool_policy).toEqual(
       BASE.capabilities.tool_policy,
     );
@@ -145,7 +147,7 @@ describe("the card step keeps what its base has", () => {
 
   test("a card has no tool field to send", () => {
     const card = agentCardStep().parse(DRAFT);
-    expect<unknown>(card.capabilities).toEqual({ mcp: null, forbidden: [] });
+    expect<unknown>(card.capabilities).toEqual({ mcp: null });
   });
 
   test("the MCP server set elsewhere survives a wizard edit", () => {

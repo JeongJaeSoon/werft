@@ -8,6 +8,7 @@ import {
   activationCredentialUnboundDetailsSchema,
   agentDetailSchema,
   apiErrorResponseSchema,
+  CARD_FORBIDDEN_REMOVED_MESSAGE,
   countAgentsResponseSchema,
   createAgentReleaseResponseSchema,
   deleteAgentResponseSchema,
@@ -51,7 +52,7 @@ const card = {
   instructions: "분기 보고서를 읽고 이상치를 요약한다.",
   language: "ko" as const,
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
   rules: [],
 };
 
@@ -736,6 +737,41 @@ describe("POST /v1/agents", () => {
     expect(withOld.card).toEqual(card);
     expect(withOld.card).toEqual(without.card);
     expect(withOld.contentSha256).toBe(without.contentSha256);
+  });
+
+  test("an MCP tool in the removed forbidden list is 400 naming where to block it, and nothing is written", async () => {
+    let writes = 0;
+    const sent = (forbidden: unknown) =>
+      send(
+        app(
+          store({
+            create: async () => {
+              writes += 1;
+              return { outcome: "created", detail };
+            },
+          }),
+        ),
+        "POST",
+        "/v1/agents",
+        {
+          ...body,
+          card: { ...card, capabilities: { ...card.capabilities, forbidden } },
+        },
+      );
+    const refused = await sent(["mcp__docs__delete"]);
+    expect(refused.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await refused.json());
+    expect(requestBodyInvalidDetailsSchema.parse(error.details).issues).toEqual(
+      [
+        {
+          path: "card.capabilities.forbidden",
+          message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+        },
+      ],
+    );
+    expect(writes).toBe(0);
+    expect((await sent([])).status).toBe(201);
+    expect(writes).toBe(1);
   });
 
   test("trims the name and description, and refuses a name of whitespace alone or over its length", async () => {
