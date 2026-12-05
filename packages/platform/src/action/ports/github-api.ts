@@ -97,6 +97,15 @@ export interface GitHubApi {
     rateLimit: GitHubRateLimit;
   }>;
   /**
+   * Each file's `status` as GitHub lists the pull request's files, 100 a
+   * page, reading at most `pages` pages. One request a page, as for
+   * getPullRequest; `rateLimit` is the last response's.
+   */
+  listPullRequestFileStatuses(
+    number: number,
+    pages: number,
+  ): Promise<{ statuses: string[]; rateLimit: GitHubRateLimit }>;
+  /**
    * Reads the pull request's body and writes back what `edit` makes of it,
    * with `title` in the same write when one is given. When `edit` answers
    * null nothing is written, the title included.

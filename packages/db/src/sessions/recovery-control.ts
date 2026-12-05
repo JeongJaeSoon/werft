@@ -39,7 +39,6 @@ import type { Database } from "../queries.ts";
 import {
   checkpoints,
   executions,
-  idempotencyKeys,
   pendingRequests,
   queueMessages,
   receipts,
@@ -57,6 +56,7 @@ import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,
@@ -189,32 +189,34 @@ async function writeReceipt(
   },
 ): Promise<ControlAcceptedResponse> {
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: input.scope.principal,
-    actor: input.scope.actor,
-    requestId: input.scope.requestId,
-    operation: input.scope.operation,
-    targetRef: {
-      session_id: input.scope.resource,
-      turn_id: input.turnId,
-      request_id: null,
+  await insertAcceptance(
+    tx,
+    requestReceipt({
+      id: receiptId,
+      ownerId: input.scope.principal,
+      actor: input.scope.actor,
+      requestId: input.scope.requestId,
+      operation: input.scope.operation,
+      targetRef: {
+        session_id: input.scope.resource,
+        turn_id: input.turnId,
+        request_id: null,
+      },
+      // Complete as soon as it is durable: nothing outside the transaction
+      // has to happen for the decision itself to hold.
+      status: "succeeded",
+      result: input.result,
+      createdAt: input.now,
+      updatedAt: input.now,
+    }),
+    {
+      principal: input.scope.principal,
+      operation: input.scope.operation,
+      resource: input.scope.resource,
+      key: input.scope.key,
+      payloadHash: input.payloadHash,
     },
-    // Complete as soon as it is durable: nothing outside the transaction
-    // has to happen for the decision itself to hold.
-    status: "succeeded",
-    result: input.result,
-    createdAt: input.now,
-    updatedAt: input.now,
-  });
-  await tx.insert(idempotencyKeys).values({
-    principal: input.scope.principal,
-    operation: input.scope.operation,
-    resource: input.scope.resource,
-    key: input.scope.key,
-    payloadHash: input.payloadHash,
-    receiptId,
-  });
+  );
   return { receipt_id: receiptId, receipt_status: "succeeded" };
 }
 

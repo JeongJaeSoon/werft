@@ -87,6 +87,28 @@ description: 초대 링크를 만들어 전하고, 받은 사람이 비밀번호
 
 필요하면 초대한 사람에게 새 링크를 요청한다. 수락하면 `accept_invite` receipt가 남는다.
 
+## 역할 바꾸기
+
+**구성원** 화면에서 구성원 행의 메뉴(`<이름> 메뉴`)를 열고 **구성원 편집**을 누른다. 역할을 고르면 `바꾸면 <이름>의 역할은 <역할>입니다.`가 보이고, **역할 바꾸기**를 눌러야 바뀐다. 웹 로그인 cookie로 `PATCH /v1/members/{user_id}`(`role`)를 불러도 같다. 역할은 admin과 member 가운데 고른다.
+
+- 바꾸는 즉시 그 사람이 할 수 있는 일이 새 역할에 맞게 바뀐다.
+- 역할은 admin이 바꾼다. member가 부르면 403 `FORBIDDEN`이다.
+- 자기 자신의 역할은 바꿀 수 없다(403 `SELF_PROTECTED`). 하나뿐인 admin을 member로 내리는 것도 안 된다(409 `LAST_ADMIN`). 다른 사람을 먼저 admin으로 정한다.
+- 계정이 정지된 사람(409 `ACCOUNT_DISABLED`)과 비활성 구성원(409 `MEMBER_DISABLED`)의 역할은 바꿀 수 없다. 계정 정지를 풀거나 구성원을 다시 활성화한 뒤 바꾼다.
+- 이미 그 역할이면 200이고 아무것도 쓰지 않는다. 바뀌면 `change_member_role` receipt가 남는다.
+
+## 비활성화와 다시 활성화
+
+사람을 내보낼 때는 행 메뉴의 **비활성화**를 누르고 확인 대화상자에서 한 번 더 확인한다. `POST /v1/members/{user_id}/disable`(본문 `{}` 또는 `{"reason": "…"}`)과 같다.
+
+- 그 사람의 웹 로그인과 이 워크스페이스의 개인 API key가 바로 끊긴다. 에이전트 key는 그대로다.
+- 그 사람이 시작한 세션은 admin이 인수할 때까지 멈춘다.
+- 자기 자신(403 `SELF_PROTECTED`)과 하나뿐인 admin(409 `LAST_ADMIN`)은 비활성화할 수 없다.
+- 그 사람이 마지막 관리자였던 에이전트가 있으면 화면이 그 에이전트를 알려 주고(API는 응답의 `agents_left_without_admin`), 담당 팀에 활성 구성원을 추가하라고 안내한다.
+- 비활성화하면 `disable_member` receipt가 남는다.
+
+**다시 활성화**(`POST /v1/members/{user_id}/enable`)는 구성원 자격만 되살린다. 끊긴 로그인과 개인 key는 돌아오지 않으므로 그 사람은 다시 로그인하고 key를 새로 받는다. 계정이 정지된 사람은 여기서 다시 활성화할 수 없다(409 `ACCOUNT_DISABLED`). 인수 절차와 계정 전체를 막는 길은 [멤버 내보내기와 인수](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)에 있다.
+
 ## 다음에 읽을 곳
 
 [API key](/api-keys), [SSO 로그인 구성](/run-server/self-hosting/sso).

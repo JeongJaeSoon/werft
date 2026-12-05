@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "first-install",
+    "setup-checklist",
     "---시험 설치---",
     "try-kind",
     "try-localstack",

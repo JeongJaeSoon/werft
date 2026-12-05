@@ -84,6 +84,7 @@ import {
   ProviderLoginError,
 } from "../../provider-login.ts";
 import { rateLimited, requireParams } from "../errors.ts";
+import { registerLoginSessionRoutes } from "./login-sessions.ts";
 
 const flowCookie = {
   httpOnly: true,
@@ -972,6 +973,7 @@ function displayNameFor(identity: {
 
 /** Mounted inside the auth middleware. */
 export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
+  registerLoginSessionRoutes(router, deps.identity);
   apiRoute(router, "logout", async (context) => {
     const principal = context.get("principal");
     const cookie = webSessionCookie(context);

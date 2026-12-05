@@ -308,6 +308,32 @@ describe("workspace skills", () => {
     ).toEqual([403, "FORBIDDEN", "web_session_required"]);
   });
 
+  test("a gate with no answer is 503 BACKEND_UNAVAILABLE, retryable, Retry-After 5", async () => {
+    const response = await send(
+      {
+        register: async () => {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "The automatic check gave no answer; nothing was written. Try again",
+            { afterSeconds: 5 },
+            { reason_code: "gate_unavailable" },
+          );
+        },
+      },
+      "POST",
+      base,
+      upload(8),
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("5");
+    const body = (await response.json()) as {
+      error: { code: string; retryable: boolean; details: unknown };
+    };
+    expect(body.error.code).toBe("BACKEND_UNAVAILABLE");
+    expect(body.error.retryable).toBe(true);
+    expect(body.error.details).toEqual({ reason_code: "gate_unavailable" });
+  });
+
   test("a version's files: unknown is 404, a member is 403", async () => {
     expect(
       (await send({ files: fail("NOT_FOUND") }, "GET", `${versionPath}/files`))

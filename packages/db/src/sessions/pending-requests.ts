@@ -8,10 +8,12 @@ import {
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
+  type PermissionClassifier,
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
   questionAnswerMismatch,
+  rememberRuleSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -19,6 +21,7 @@ import type {
   AnswerRequestResult,
   PendingRequestDisplayReader,
   PendingRequestStore,
+  SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import {
@@ -53,7 +56,6 @@ import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
-  idempotencyKeys,
   pendingRequests,
   receipts,
   sessions,
@@ -73,6 +75,11 @@ import {
   actionableRequest,
   askerIsLive,
 } from "./pending-status.ts";
+import {
+  insertAcceptance,
+  insertReceipt,
+  requestReceipt,
+} from "./receipt-writes.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -600,6 +607,86 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
+/**
+ * A pending request as a surface prompts for it, read from its stored
+ * payload: a question with at least one question that parses, or a
+ * permission naming its tool, with the context its tool's summary reads.
+ * Null for any other payload: no surface prompts for it.
+ */
+export async function surfacePromptOf(
+  db: Database,
+  request: {
+    sessionId: string;
+    requestId: string;
+    payload: unknown;
+    expiresAt: Date;
+  },
+): Promise<SurfacePendingPrompt["prompt"] | null> {
+  const { requestId, expiresAt } = request;
+  const stored = request.payload as {
+    kind?: string;
+    tool?: string;
+    input?: unknown;
+    questions?: unknown;
+    remember_offer?: unknown;
+    classifier?: unknown;
+  };
+  if (stored.kind !== "permission" || typeof stored.tool !== "string") {
+    const questions = pendingQuestionSchema
+      .array()
+      .min(1)
+      .safeParse(stored.questions);
+    return stored.kind === "question" && questions.success
+      ? {
+          kind: "question",
+          requestId,
+          questions: questions.data,
+          expiresAt: expiresAt.toISOString(),
+        }
+      : null;
+  }
+  const input = stored.input ?? null;
+  return {
+    kind: "permission",
+    requestId,
+    tool: stored.tool,
+    input,
+    context: await toolSummaryContext(
+      db,
+      request.sessionId,
+      stored.tool,
+      input,
+    ),
+    ...rememberOfferOf(stored.remember_offer),
+    ...classifierOf(stored.classifier),
+    expiresAt: expiresAt.toISOString(),
+  };
+}
+
+// A stored offer that does not parse is no offer: the card then has no
+// session button rather than one the answer path would refuse.
+function rememberOfferOf(
+  stored: unknown,
+): { rememberOffer: { toolName: string; ruleContent?: string }[] } | object {
+  const parsed = rememberRuleSchema.array().min(1).safeParse(stored);
+  if (!parsed.success) return {};
+  return {
+    rememberOffer: parsed.data.map((rule) => ({
+      toolName: rule.tool_name,
+      ...(rule.rule_content === undefined
+        ? {}
+        : { ruleContent: rule.rule_content }),
+    })),
+  };
+}
+
+function classifierOf(
+  stored: unknown,
+): { classifier: PermissionClassifier } | object {
+  const parsed = permissionClassifierSchema.safeParse(stored);
+  return parsed.success ? { classifier: parsed.data } : {};
+}
+
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   "servedTitle" | "directSourceDeletedAt" | "continuedSources"
@@ -1018,30 +1105,32 @@ export function createPostgresPendingRequests(
 
         const waitingBefore = await inputWaitBefore(tx, session, at);
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: scope.principal,
-          actor: scope.actor,
-          requestId: scope.requestId,
-          operation: ANSWER,
-          targetRef: {
-            session_id: sessionId,
-            turn_id: String(asker.turnSequence),
-            request_id: pending.requestId,
+        await insertAcceptance(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: scope.principal,
+            actor: scope.actor,
+            requestId: scope.requestId,
+            operation: ANSWER,
+            targetRef: {
+              session_id: sessionId,
+              turn_id: String(asker.turnSequence),
+              request_id: pending.requestId,
+            },
+            status: "accepted",
+            result: null,
+            createdAt: at,
+            updatedAt: at,
+          }),
+          {
+            principal: scope.principal,
+            operation: ANSWER,
+            resource: scope.resource,
+            key: scope.key,
+            payloadHash: input.payloadHash,
           },
-          status: "accepted",
-          result: null,
-          createdAt: at,
-          updatedAt: at,
-        });
-        await tx.insert(idempotencyKeys).values({
-          principal: scope.principal,
-          operation: ANSWER,
-          resource: scope.resource,
-          key: scope.key,
-          payloadHash: input.payloadHash,
-          receiptId,
-        });
+        );
         await tx
           .update(pendingRequests)
           .set({
@@ -1103,28 +1192,31 @@ export function createPostgresPendingRequests(
 
     async recordSelfApproval(input) {
       const id = randomUUID();
-      await db.insert(receipts).values({
-        id,
-        ownerId: input.principal.ownerId,
-        actor: receiptActorOf(input.principal),
-        requestId: input.principal.requestId ?? null,
-        operation: ANSWER,
-        targetRef: {
-          session_id: input.sessionId.toLowerCase(),
-          turn_id: null,
-          request_id: input.requestId,
-        },
-        status: "failed",
-        result: {
-          reason_code: "self_approval",
-          decider_key: input.deciderKey,
-        },
-        error: {
-          code: "FORBIDDEN",
-          message:
-            "The key that started this session cannot approve its requests",
-        },
-      });
+      await insertReceipt(
+        db,
+        requestReceipt({
+          id,
+          ownerId: input.principal.ownerId,
+          actor: receiptActorOf(input.principal),
+          requestId: input.principal.requestId ?? null,
+          operation: ANSWER,
+          targetRef: {
+            session_id: input.sessionId.toLowerCase(),
+            turn_id: null,
+            request_id: input.requestId,
+          },
+          status: "failed",
+          result: {
+            reason_code: "self_approval",
+            decider_key: input.deciderKey,
+          },
+          error: {
+            code: "FORBIDDEN",
+            message:
+              "The key that started this session cannot approve its requests",
+          },
+        }),
+      );
       return id;
     },
   };
