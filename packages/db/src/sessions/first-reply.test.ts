@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  SessionCatalog,
-  WorkerEvent,
-  WorkerGateway,
-} from "@werft-ai/platform";
+import type { WorkerEvent } from "@werft-ai/contracts";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -247,10 +244,11 @@ describe("a turn's first answer from an engine's own message shape", () => {
 
   test("is stamped from the text the server's codec stores beside it", async () => {
     const gateway = gatewayWith({
-      neutralize: (_kind, event) => ({
-        ...event,
-        data: { ...(event.data as Data), text: "Looking at it now." },
-      }) as typeof event,
+      neutralize: (_kind, event) =>
+        ({
+          ...event,
+          data: { ...(event.data as Data), text: "Looking at it now." },
+        }) as typeof event,
     });
     const worker = await firstTurnHeld(gateway);
 
