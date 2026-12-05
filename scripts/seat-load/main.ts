@@ -380,6 +380,20 @@ async function answerQuestions(
   }
 }
 
+// A loop's next turn is always in line (the model's `continuous`). One ahead
+// is not enough: two turns shorter than a poll leave its worker idle, and
+// main stops an idle worker as soon as a session waits for a slot.
+const AHEAD = 2;
+async function queueNext(id: string, o: Opening, key: string) {
+  await call(
+    { key },
+    "POST",
+    `/v1/sessions/${id}/messages`,
+    { message: nextTurn(o) },
+    202,
+  );
+}
+
 async function open(o: Opening): Promise<string> {
   const p = principals.get(o.owner);
   if (!p) throw new Error(`no principal for ${o.owner}`);
@@ -398,6 +412,8 @@ async function open(o: Opening): Promise<string> {
     attached: o.at === null,
     key: p.key,
   };
+  if (o.continuous)
+    for (let q = 0; q < AHEAD; q += 1) await queueNext(id, o, p.key);
   return id;
 }
 
@@ -421,15 +437,12 @@ async function drive(o: Opening, opened?: string) {
       }>(auth, "GET", `/v1/sessions/${id}`);
       await answerQuestions(id, o, p, seen);
       if (o.continuous) {
-        if (s.queued_turn_count === 0 && Date.now() < stopAt) {
-          await call(
-            auth,
-            "POST",
-            `/v1/sessions/${id}/messages`,
-            { message: nextTurn(o) },
-            202,
-          );
-        }
+        for (
+          let q = s.queued_turn_count;
+          q < AHEAD && Date.now() < stopAt;
+          q += 1
+        )
+          await queueNext(id, o, p.key);
         continue;
       }
       if (s.current_turn_id !== null || s.queued_turn_count > 0) continue;
