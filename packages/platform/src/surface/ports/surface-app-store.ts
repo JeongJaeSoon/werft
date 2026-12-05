@@ -343,3 +343,49 @@ export interface SurfaceAppStore {
     cleanup: SlackAppCleanup,
   ): Promise<void>;
 }
+
+// The app store as each of its users sees it. A user depends on the narrow
+// port it needs; only the store's implementation and the wiring name the whole.
+
+/** An agent's or a workspace's app, and the settings read with it. */
+export type SurfaceAppLookup = Pick<
+  SurfaceAppStore,
+  | "find"
+  | "findAgentApp"
+  | "findForAgent"
+  | "manifestAgent"
+  | "getSettings"
+  | "lastTokenUser"
+  | "listMade"
+  | "linkAppClient"
+>;
+
+/** An app's events URL and manifest, set, checked and seen working. */
+export type SurfaceAppEvents = Pick<
+  SurfaceAppStore,
+  | "setEvents"
+  | "registerEventsUrl"
+  | "setEventsUnlessVerified"
+  | "markEventsReceived"
+  | "listAgentAppsForManifestCheck"
+  | "claimManifestCheck"
+  | "setManifestSync"
+>;
+
+/** An app's life: made, given its token and settings, and deleted. */
+export type SurfaceAppLifecycle = Pick<
+  SurfaceAppStore,
+  | "putSettings"
+  | "getAllowedBots"
+  | "putAllowedBots"
+  | "changeAllowedBotAsOperator"
+  | "beginAgentApp"
+  | "beginLinkApp"
+  | "finishCreate"
+  | "storeBotToken"
+  | "setBotScopes"
+  | "failCreate"
+  | "beginDelete"
+  | "finishDelete"
+  | "recordDeleteCleanup"
+>;

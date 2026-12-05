@@ -88,12 +88,12 @@ const claim = (over: Partial<SurfaceOutboxClaim>): SurfaceOutboxClaim => ({
   attempts: 1,
   workspaceId: "workspace-1",
   agentId: "agent-1",
-  slackAppId: SLACK_APP,
+  appId: SLACK_APP,
   installationId: "installation-1",
   kind: "reply",
   channelId: "C0OPS",
   threadTs: "100.000100",
-  slackUserId: null,
+  surfaceUserId: null,
   sessionId: "session-1",
   sessionLinkId: "link-1",
   body: { text: "Done." },
@@ -198,7 +198,7 @@ describe("posting over the fake Slack", () => {
         [
           claim({
             kind: "notice",
-            slackUserId: "U0READER",
+            surfaceUserId: "U0READER",
             sessionId: null,
             sessionLinkId: null,
           }),

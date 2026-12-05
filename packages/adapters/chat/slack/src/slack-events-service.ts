@@ -17,14 +17,15 @@ import {
 import type {
   AgentIdentityStore,
   SecretStore,
-  SurfaceAppStore,
+  SurfaceAppEvents,
+  SurfaceAppLookup,
   SurfaceInboundEventInput,
   SurfaceInboundEventStore,
-  SurfaceOutboxStore,
+  SurfaceMirrorEchoes,
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
-  type SurfaceBindingStore,
+  type SurfaceBindingLookup,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import { unescapeSlackText } from "./slack-entities.ts";
@@ -121,7 +122,7 @@ export type SlackEventsApp = {
 export type SlackSigningSecrets = ReturnType<typeof createSlackSigningSecrets>;
 
 export function createSlackSigningSecrets(deps: {
-  apps: Pick<SurfaceAppStore, "findAgentApp">;
+  apps: Pick<SurfaceAppLookup, "findAgentApp">;
   secrets: Pick<SecretStore, "get">;
   ttlMs?: number;
   now?: () => number;
@@ -418,13 +419,16 @@ export type SlackEventsService = ReturnType<typeof createSlackEventsService>;
 export function createSlackEventsService(deps: {
   signingSecrets: Pick<SlackSigningSecrets, "forAgent">;
   inbox: SurfaceInboundEventStore;
-  apps: Pick<SurfaceAppStore, "setEventsUnlessVerified" | "markEventsReceived">;
+  apps: Pick<
+    SurfaceAppEvents,
+    "setEventsUnlessVerified" | "markEventsReceived"
+  >;
   identities: Pick<AgentIdentityStore, "resolveSlackEvent">;
   installs: Pick<SurfaceInstallStore, "revokeInstallation">;
-  bindings: Pick<SurfaceBindingStore, "findLiveSlackChannel" | "wasRejected">;
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel" | "wasRejected">;
   sourceMarks: SlackSourceMarkStore;
   /** Links an uncertain mirror to its post when Slack sends the post back. */
-  mirrorEchoes: Pick<SurfaceOutboxStore, "matchMirrorEcho">;
+  mirrorEchoes: SurfaceMirrorEchoes;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {

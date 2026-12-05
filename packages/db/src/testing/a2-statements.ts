@@ -684,7 +684,7 @@ export async function a2Statements(
     outbox.promptCard({
       sessionId: answered,
       channelId: "C0A2STMT",
-      slackTs: "600.960001",
+      messageTs: "600.960001",
       requestId,
     } as never),
   );
@@ -734,9 +734,9 @@ export async function a2Statements(
       limit: 10,
       leaseMs: 60_000,
       graceMs: 0,
-      only: { channelId: "C0A2STMT", slackTs: "600.960002" },
+      only: { channelId: "C0A2STMT", messageTs: "600.960002" },
     });
-    if (taken.map((c) => c.slackTs).join() !== "600.960002")
+    if (taken.map((c) => c.messageTs).join() !== "600.960002")
       throw new Error("the press took another card");
   });
   // Turn cards of that thread: one whose turn has a request a person can

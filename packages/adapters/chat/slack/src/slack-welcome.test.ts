@@ -251,9 +251,9 @@ describe("deployment welcome", () => {
       kind: "welcome",
       channelId: "C0HOME",
       threadTs: "",
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: null,
-      slackAppId: SLACK_APP,
+      appId: SLACK_APP,
       installationId: INSTALLATION,
     });
     // The name goes out escaped: it notifies no one.

@@ -429,7 +429,7 @@ function deps(): SlackInteractionDeps {
           (row) =>
             row.sessionId === input.sessionId &&
             row.channelId === input.channelId &&
-            row.slackTs === input.slackTs &&
+            row.slackTs === input.messageTs &&
             (row.card === undefined || Bun.deepEquals(row.card, input.card)) &&
             // The store keeps "earlier" to the pressing agent's rows.
             (row.link !== "earlier" || input.agentId === AGENT),
@@ -583,7 +583,7 @@ describe("Slack interactions", () => {
       sessionId: SESSION,
       requestId: "toolu_1",
       channelId: CHANNEL,
-      slackTs: CARD_TS,
+      messageTs: CARD_TS,
     });
     const update = called("update")[0]?.args[1] as {
       ts: string;
@@ -1070,7 +1070,7 @@ describe("Slack interactions", () => {
     expect(update.ts).toBe(CARD_TS);
     expect(called("card")[0]?.args[0]).toMatchObject({
       requestId: "q_1",
-      slackTs: CARD_TS,
+      messageTs: CARD_TS,
     });
     // The typed answer was the presser's to see; the thread sees that one was given.
     expect(JSON.stringify(update)).not.toContain("MySQL");
