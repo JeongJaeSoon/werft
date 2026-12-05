@@ -21,7 +21,7 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { unwiredCheckpoints } from "./testing/unwired-checkpoints.ts";
 import { type RuntimeRegistry, WorkerHost } from "./worker-host.ts";
 
-const SESSION_ID = "33333333-3333-4333-8333-333333333333";
+const SESSION_ID = crypto.randomUUID();
 const MODEL = "claude-sonnet-4-5";
 const STALL_AFTER_SEC = 2;
 
