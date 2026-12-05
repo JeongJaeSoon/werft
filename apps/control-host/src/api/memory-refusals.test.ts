@@ -317,6 +317,8 @@ describe("an agent's memory refusals over the real policy and store", () => {
       session_id: ids2.session,
       turn_id: 3,
       created_at: "2026-12-03T00:00:00.000Z",
+      erased_at: null,
+      erased_by: null,
     };
     const held = {
       document_id: ids2.held,
@@ -326,6 +328,8 @@ describe("an agent's memory refusals over the real policy and store", () => {
       session_id: ids2.session,
       turn_id: 2,
       created_at: "2026-12-02T00:00:00.000Z",
+      erased_at: null,
+      erased_by: null,
     };
     for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
       expect(
@@ -366,6 +370,8 @@ describe("an agent's memory refusals over the real policy and store", () => {
       session_id: ids2.session,
       turn_id: 3,
       created_at: "2026-12-03T00:00:00.000Z",
+      erased_at: null,
+      erased_by: null,
       body: "# Plan\n- mine\n",
     });
     for (const [agentId, documentId, revision] of [

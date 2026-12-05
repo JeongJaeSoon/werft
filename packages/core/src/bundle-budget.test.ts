@@ -102,12 +102,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // 20 bytes over that, so it takes 128 bytes more once more. The three
   // Slack events limits in the installation config put ./schemas 143 bytes
   // over main's 169,929 (88 over 166) and ./forms 139 bytes over main's
-  // 167,265 (108 over that), so each takes 128 bytes more. A channel
-  // member's turn-on of a stopped private channel (its action, refusal
-  // reasons and schemas) and the session detail's stop binding put ./schemas
-  // 77 bytes and ./forms 109 bytes over those, so each takes 128 bytes more.
-  "./schemas": 166 * 1024 + 256,
-  "./forms": 163 * 1024 + 640,
+  // 167,265 (108 over that), so each takes 128 bytes more. Erasing an
+  // earlier memory revision (its response, who erased a held revision and
+  // when, its error code and receipt operation) put ./schemas 42 bytes and
+  // ./forms 39 bytes over that, so each takes 128 bytes more again. A
+  // channel member's turn-on of a stopped private channel (its action,
+  // refusal reasons and schemas) and the session detail's stop binding put
+  // ./schemas 27 bytes and ./forms 56 bytes over those, so each takes 128
+  // bytes more.
+  "./schemas": 166 * 1024 + 384,
+  "./forms": 163 * 1024 + 768,
 };
 
 test("every entry has a budget", () => {

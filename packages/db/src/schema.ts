@@ -9095,7 +9095,7 @@ export const memoryDocuments = pgTable(
 
 // Immutable once written (trigger `memory_revisions_immutable`): an edit is
 // the next revision. Only the scan result and the adoption time are filled
-// in later.
+// in later, and an earlier revision's text is erased once (`erased_at/by`).
 export const memoryRevisions = pgTable(
   "memory_revisions",
   {
@@ -9127,6 +9127,8 @@ export const memoryRevisions = pgTable(
     // worker that lost the answer asks again and is answered the same, from
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    erasedBy: uuid("erased_by").references(() => users.id),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -9144,7 +9146,11 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_body_check",
-      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))}`,
+      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))} OR (${table.erasedAt} IS NOT NULL AND ${table.body} = '')`,
+    ),
+    check(
+      "memory_revisions_erased_check",
+      sql`(${table.erasedAt} IS NULL) = (${table.erasedBy} IS NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
     ),
     check(
       "memory_revisions_body_sha256_check",
