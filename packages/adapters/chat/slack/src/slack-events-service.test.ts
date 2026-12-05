@@ -19,6 +19,7 @@ import {
   createMemorySlackInstallStore,
   createMemorySlackSourceMarkStore,
   fakeSlackValue,
+  openSlackEventsGate,
 } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -109,6 +110,7 @@ function world(
   const echoes: unknown[] = [];
   const held = options.hold ?? {};
   const service = createSlackEventsService({
+    gate: openSlackEventsGate,
     signingSecrets,
     inbox: {
       ...inbox.store,

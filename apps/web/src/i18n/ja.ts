@@ -36,7 +36,7 @@ import { workspaceMcpJa } from "./workspace-mcp.ts";
 
 export const slackJa = {
   "slack.error.config":
-    "ワークスペースの Slack アプリ作成設定が必要です。オーナーかアドミンに設定を依頼してください。",
+    "ワークスペースの Slack アプリ作成設定が必要です。アドミンに設定を依頼してください。",
   "slack.error.refused":
     "Slack がリクエストを拒否しました(コード: {code})。コードを管理者に伝えてください。",
   "slack.error.noAnswer":
@@ -46,7 +46,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はオーナーが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はアドミンが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
     "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
   "slack.error.notInstalled":
@@ -131,8 +131,7 @@ export const slackJa = {
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
   "slack.configToken.settings": "連携 > Slack でトークンを登録",
-  "slack.configToken.askAdmin":
-    "オーナーかアドミンにトークンの登録を依頼してください。",
+  "slack.configToken.askAdmin": "アドミンにトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
   "slack.working": "準備中…",
@@ -243,7 +242,7 @@ export const slackJa = {
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、1時間の判断上限、リポジトリのエージェント指示(AGENTS.md)で調整します。",
   "slack.judgments.forbidden":
-    "判断の記録は、ワークスペースのowner・adminとこのエージェントの管理者だけが見られます。",
+    "判断の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":

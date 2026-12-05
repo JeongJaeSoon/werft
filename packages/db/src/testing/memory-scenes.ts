@@ -5,6 +5,7 @@ import type {
   AttemptId,
   MemoryDocumentId,
   SessionId,
+  UserId,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
@@ -13,6 +14,7 @@ import type {
   MemoryTurnRef,
   Principal,
 } from "@werft-ai/platform";
+import { eraseMemoryRevision } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
 import {
   makeFixtureRelease,
@@ -554,6 +556,160 @@ function purgeScene(person: () => Principal): MemoryScene {
 }
 
 /**
+ * A person erasing earlier revisions' text: a request sent again that was
+ * answered with them is answered with none of it, a revert to one finds
+ * nothing, and the rows keep only their place.
+ */
+function eraseScene(person: () => Principal): MemoryScene {
+  return {
+    name: "a request sent again after a person erased the revisions it was answered with is answered with none of their text, and an erased revision is not brought back",
+    async run(h) {
+      const agent = await agentOf(h);
+      const [a, b, c] = [
+        await agent.session(),
+        await agent.session(),
+        await agent.session(),
+      ];
+      await h.memory.harvest(await a.turn(), [
+        put("merged.md", "# Deploys\nFreeze is Friday.\n"),
+        put("kept.md", "# Kept\nfirst\n"),
+      ]);
+      await h.memory.harvest(await b.turn(), [
+        put("merged.md", "# Deploys\nFreeze is Thursday.\n", 1),
+        put("kept.md", "# Kept\nsecond\n", 1),
+      ]);
+      const mine = await a.turn();
+      const files = [
+        put("merged.md", "# Deploys\nFreeze is Wednesday.\n", 1),
+        put("kept.md", null, 1),
+      ];
+      const answered = await h.memory.harvest(mine, files);
+      // Another session moves both files on: what a was answered with is
+      // an earlier revision of each.
+      await h.memory.harvest(await c.turn(), [
+        put("merged.md", "# Deploys\nFreeze is Monday.\n", 3),
+        put("kept.md", "# Kept\nthird\n", 2),
+      ]);
+      const erased = [];
+      for (const [path, revision] of [
+        ["merged.md", 3],
+        ["kept.md", 2],
+      ] as const) {
+        const done = await eraseMemoryRevision(h.db, {
+          principal: person(),
+          workspaceId: h.workspaceId,
+          agentId: agent.agentId,
+          documentId: await agent.documentId(path),
+          revision,
+          erasedBy: person().actor?.userId as UserId,
+        });
+        erased.push(done.outcome);
+      }
+      const again = await h.memory.harvest(mine, files);
+      const reverted = await h.memory.revertFile({
+        principal: person(),
+        workspaceId: h.workspaceId,
+        agentId: agent.agentId,
+        documentId: await agent.documentId("merged.md"),
+        revision: 3,
+      });
+      const { rows } = await h.query(
+        "SELECT d.path, r.revision, r.body, r.unmerged FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 AND r.erased_at IS NOT NULL ORDER BY d.path",
+        [agent.agentId],
+      );
+      return { answered, erased, again, reverted, rows };
+    },
+    expected: {
+      answered: {
+        files: [
+          {
+            path: "kept.md",
+            outcome: "accepted",
+            revision: 2,
+            body: "# Kept\nsecond\n",
+          },
+          {
+            path: "merged.md",
+            outcome: "accepted",
+            revision: 3,
+            body: "# Deploys\nFreeze is Thursday.\nFreeze is Wednesday.\n",
+            unmerged: ["Freeze is Wednesday."],
+          },
+        ],
+      },
+      erased: ["erased", "erased"],
+      again: {
+        files: [
+          { path: "kept.md", outcome: "unchanged" },
+          { path: "merged.md", outcome: "accepted", revision: 3, body: null },
+        ],
+      },
+      reverted: { outcome: "not_found" },
+      rows: [
+        { path: "kept.md", revision: 2, body: "", unmerged: null },
+        { path: "merged.md", revision: 3, body: "", unmerged: null },
+      ],
+    },
+  };
+}
+
+/**
+ * A file handed in from a revision whose text a person erased since has no
+ * base to be lined up against: it is held apart beside the folder's file as
+ * one changed too much, and the erased text is not merged back in.
+ */
+function erasedBaseScene(person: () => Principal): MemoryScene {
+  return {
+    name: "a file handed in from a revision whose text was erased is held apart beside the folder's file, not lined up against an empty base",
+    async run(h) {
+      const agent = await agentOf(h);
+      const [a, b] = [await agent.session(), await agent.session()];
+      await h.memory.harvest(await a.turn(), [
+        put("plan.md", "# Plan\n- draft\n"),
+      ]);
+      await h.memory.harvest(await b.turn(), [
+        put("plan.md", "# Plan\n- b\n", 1),
+      ]);
+      await eraseMemoryRevision(h.db, {
+        principal: person(),
+        workspaceId: h.workspaceId,
+        agentId: agent.agentId,
+        documentId: await agent.documentId("plan.md"),
+        revision: 1,
+        erasedBy: person().actor?.userId as UserId,
+      });
+      const answered = await h.memory.harvest(await a.turn(), [
+        put("plan.md", "# Plan\n- a\n", 1),
+      ]);
+      const { rows } = await h.query(
+        "SELECT r.revision, r.scan_status, r.body FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agent.agentId],
+      );
+      return { answered, rows };
+    },
+    expected: {
+      answered: {
+        files: [
+          {
+            path: "plan.md",
+            outcome: "refused",
+            reason: "size",
+            merged: true,
+            held: 3,
+            current: { revision: 2, body: "# Plan\n- b\n" },
+          },
+        ],
+      },
+      rows: [
+        { revision: 1, scan_status: "clean", body: "" },
+        { revision: 2, scan_status: "clean", body: "# Plan\n- b\n" },
+        { revision: 3, scan_status: "quarantined", body: "# Plan\n- a\n" },
+      ],
+    },
+  };
+}
+
+/**
  * The index file is merged with what it last held even when deleted. One
  * that cannot be lined up with a deleted file has nothing in the folder to
  * be held apart from.
@@ -656,5 +812,7 @@ export function memoryScenes(person: () => Principal): MemoryScene[] {
     deletedIndexScene,
     ...keyScenes,
     purgeScene(person),
+    eraseScene(person),
+    erasedBaseScene(person),
   ];
 }

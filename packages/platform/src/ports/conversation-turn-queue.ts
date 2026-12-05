@@ -4,6 +4,8 @@ import type {
   ConversationRuntimeTurn,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  ConversationTurnPriorityClass,
+  ConversationTurnRequesterKind,
   ConversationTurnResult,
 } from "@werft-ai/contracts";
 
@@ -51,6 +53,10 @@ export type EnqueueConversationTurn = {
    */
   inputId: ConversationInputId;
   attempt: number;
+  /** Who waits on the turn; the queue keeps it beside the sealed turn. */
+  priorityClass: ConversationTurnPriorityClass;
+  /** Who the turn is for, as its `conversation_turns` row says. */
+  requester: { kind: ConversationTurnRequesterKind; id: string };
   /** When a runtime must have taken it. */
   takeBy: Date;
   now?: Date;

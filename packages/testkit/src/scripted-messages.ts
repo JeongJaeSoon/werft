@@ -37,6 +37,8 @@ export type GateStep = {
   delayMs?: number;
   /** Streams the call's head at once and the rest this much later (FakeReply.holdMs). */
   holdMs?: number;
+  /** An empty delta this often while `holdMs` holds (FakeReply.holdBeatMs). */
+  holdBeatMs?: number;
   input: Record<string, unknown>;
   tool: string;
   /** What auto mode's check says of this call (FakeReply.verdicts). */
@@ -336,6 +338,7 @@ export function replyFor(
       : { verdicts: { [toolUseId]: next.verdict } }),
     ...(spec.usage === undefined ? {} : { usage: spec.usage }),
     ...(next?.holdMs === undefined ? {} : { holdMs: next.holdMs }),
+    ...(next?.holdBeatMs === undefined ? {} : { holdBeatMs: next.holdBeatMs }),
   };
   const delayMs = next === undefined ? spec.finalDelayMs : next.delayMs;
   return delayMs === undefined ? reply : Bun.sleep(delayMs).then(() => reply);

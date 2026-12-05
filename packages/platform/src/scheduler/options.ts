@@ -49,6 +49,14 @@ export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
  */
 export const CAPACITY_WAIT_LIMIT_MS = 15 * 60_000;
 
+/**
+ * Idle workers one pass may ask to go when every slot is taken and sessions
+ * that could launch wait for one. Each goes down and another comes up, so a
+ * fault in the count cannot empty the host in one pass; the next pass asks
+ * for the rest.
+ */
+export const DEFAULT_IDLE_STOPS_PER_PASS = 10;
+
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
 
@@ -133,6 +141,8 @@ export type SchedulerOptions = {
    * own engine only; without it any listed image is a candidate.
    */
   engineOfKind?: (kind: string) => string | undefined;
+  /** See `DEFAULT_IDLE_STOPS_PER_PASS`. */
+  idleStopsPerPass?: number;
   /** Failed attempts per launch before it is given up on; see the default. */
   launchFailureLimit?: number;
   /** First backoff after a failed attempt; doubles per failure up to the cap. */
@@ -240,10 +250,16 @@ export type SchedulerRunSummary = {
   launchesNoCapacity: ExecutionRef[];
   /**
    * Idle workers asked to go this pass so a launch waiting for room gets
-   * theirs. Each stops at its next poll; its session waits for its next
-   * input, as after an idle timeout.
+   * theirs, or a session waiting for a slot gets one. Each stops at its next
+   * poll; its session waits for its next input, as after an idle timeout.
    */
   idleWorkersStopped: ExecutionRef[];
+  /**
+   * Launches the provider had no room to build this pass
+   * (`ExecutionRoomError`): nothing was built, nothing counted, the slot is
+   * held, and the next pass tries again.
+   */
+  waitingForRoom: ExecutionRef[];
   /**
    * Unclaimed launches whose resource was to be built again on a retracted
    * image: given back instead, so their sessions choose an image afresh.

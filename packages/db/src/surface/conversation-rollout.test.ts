@@ -521,6 +521,8 @@ describe("lowering from on", () => {
         {
           inputId: randomUUID() as ConversationInputId,
           attempt: 1,
+          priorityClass: "called" as const,
+          requester: { kind: "user" as const, id: "U0QUEUE" },
           takeBy: new Date(at.getTime() + 60_000),
           now: at,
         },

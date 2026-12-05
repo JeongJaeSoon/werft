@@ -7,6 +7,7 @@ import {
   M1_PROMPT_VERSION,
 } from "@werft-ai/contracts";
 import {
+  type ClaimedReplyJudgment,
   type JudgmentBatch,
   M1_SUMMARY_WRITE_ATTEMPTS,
   type M1Record,
@@ -763,7 +764,7 @@ integration("M1 judgment records", () => {
     // Held for its own judgment: no batch takes it.
     const batch = await createPostgresJudgmentBatchStore(db).closeNext();
     expect(batch?.batch.channelId).not.toBe(place.channelId);
-    const claimed = await store.claimReply();
+    const [claimed = null] = await store.claimReplies();
     expect(claimed?.subject).toMatchObject({
       grade: "m1_engaged",
       key: inputId,
@@ -791,7 +792,7 @@ integration("M1 judgment records", () => {
     const place = await channel();
     const store = createPostgresM1JudgmentStore(db);
     await hold(place, "500.000001", "later", "m1_engaged");
-    const claimed = await store.claimReply();
+    const [claimed = null] = await store.claimReplies();
     if (claimed === null) throw new Error("none");
     expect(await store.finishReply(claimed.id, null)).toBe("dropped");
     expect(await rowsOf(place.channelId)).toEqual([]);
@@ -805,7 +806,7 @@ integration("M1 judgment records", () => {
       "UPDATE conversation_judgments SET created_at = now() - interval '11 minutes' WHERE slack_channel_id = $1",
       [place.channelId],
     );
-    expect(await store.claimReply()).toBeNull();
+    expect(await store.claimReplies()).toEqual([]);
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
@@ -931,7 +932,7 @@ integration("M1 judgment records", () => {
     const full = await channel();
     await counted(full, 12);
     await hold(full, "901.000001", "one more", "m1_engaged");
-    const limited = await store.claimReply();
+    const [limited] = await store.claimReplies();
     expect(limited?.subject.channelId).toBe(full.channelId);
     expect(limited?.rateLimited).toBe(true);
     if (limited) await store.finishReply(limited.id, null);
@@ -939,10 +940,86 @@ integration("M1 judgment records", () => {
     const room = await channel();
     await counted(room, 11);
     await hold(room, "902.000001", "the last place", "m1_engaged");
-    const fits = await store.claimReply();
+    const [fits] = await store.claimReplies();
     expect(fits?.subject.channelId).toBe(room.channelId);
     expect(fits?.rateLimited).toBe(false);
     if (fits) await store.finishReply(fits.id, null);
+  });
+
+  test("two judges claiming at once on two connections: each thread's waiting replies all go to one of them, in order", async () => {
+    const otherPool = new Pool({ connectionString: database.url, max: 2 });
+    try {
+      const stores = [
+        createPostgresM1JudgmentStore(db),
+        createPostgresM1JudgmentStore(
+          drizzle(otherPool, { schema }) as unknown as Database,
+        ),
+      ];
+      const threads = [await channel(), await channel(), await channel()];
+      const held = new Map<string, ConversationInputId[]>();
+      for (const [n, place] of threads.entries()) {
+        held.set(place.channelId, [
+          await hold(place, `${3200 + n}.000001`, "first", "m1_engaged"),
+          await hold(place, `${3200 + n}.000002`, "second", "m1_engaged"),
+        ]);
+      }
+      const claims: ClaimedReplyJudgment[][] = [];
+      for (;;) {
+        const taken = await Promise.all(
+          stores.map((store) => store.claimReplies()),
+        );
+        const got = taken.filter((thread) => thread.length > 0);
+        if (got.length === 0) break;
+        claims.push(...got);
+      }
+      const byThread = claims
+        .map((thread) => ({
+          channelId: thread[0]?.subject.channelId,
+          inputs: thread.map((claim) => claim.subject.posts[0]?.inputId),
+        }))
+        .sort((a, b) => String(a.channelId).localeCompare(String(b.channelId)));
+      expect(byThread).toEqual(
+        threads.map((place) => ({
+          channelId: place.channelId,
+          inputs: held.get(place.channelId) ?? [],
+        })),
+      );
+      for (const claim of claims.flat()) {
+        await stores[0]?.finishReply(claim.id, null);
+      }
+    } finally {
+      await otherPool.end();
+    }
+  });
+
+  test("a judge skips the channels it is judging, and the thread whose first reply another judge holds", async () => {
+    const store = createPostgresM1JudgmentStore(db);
+    const busy = await channel();
+    const free = await channel();
+    await hold(busy, "3300.000001", "busy", "m1_engaged");
+    const freeFirst = await hold(free, "3301.000001", "free", "m1_engaged");
+    const skipped = await store.claimReplies({
+      skip: [{ agentId, teamId: TEAM, channelId: busy.channelId }],
+    });
+    expect(skipped.map((claim) => claim.subject.posts[0]?.inputId)).toEqual([
+      freeFirst,
+    ]);
+    // A later reply of a thread being judged waits for that judge.
+    await hold(free, "3301.000002", "later", "m1_engaged");
+    const next = await store.claimReplies({
+      skip: [{ agentId, teamId: TEAM, channelId: busy.channelId }],
+    });
+    expect(next).toEqual([]);
+    for (const claim of skipped) await store.finishReply(claim.id, null);
+    const [busyClaim, laterClaim] = [
+      ...(await store.claimReplies()),
+      ...(await store.claimReplies()),
+    ];
+    expect(busyClaim?.subject.channelId).toBe(busy.channelId);
+    expect(laterClaim?.subject.posts[0]?.body).toBe("later");
+    for (const claim of [busyClaim, laterClaim]) {
+      if (claim !== undefined) await store.finishReply(claim.id, null);
+    }
   });
 
   describe("check spot ② (a1/J6)", () => {
@@ -1183,7 +1260,7 @@ integration("M1 judgment records", () => {
       );
       const place = await channel();
       const inputId = await hold(place, "1700.000001", "before", "m1_engaged");
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       await marks().markEdited(mark(place, "1700.000001"), "after");
       const first = await store().finishReply(
@@ -1224,7 +1301,7 @@ integration("M1 judgment records", () => {
       );
       const place = await channel();
       const inputId = await hold(place, "1800.000001", "gone", "m1_engaged");
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       await marks().markDeleted(mark(place, "1800.000001"));
       expect(
@@ -1265,7 +1342,7 @@ integration("M1 judgment records", () => {
           rule: { decision: "reply", reason: "default_reply" },
         }),
       );
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       expect(claimed.subject.grade).toBe("m1_to_task");
       await marks().markEdited(mark(place, "1950.000001"), "after");
@@ -1326,7 +1403,7 @@ integration("M1 judgment records", () => {
           rule: { decision: "reply", reason: "default_reply" },
         }),
       );
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       expect(claimed.subject.grade).toBe("m1");
       await marks().markEdited(mark(place, "1900.000001"));
@@ -1468,7 +1545,7 @@ integration("M1 judgment records", () => {
       );
       const place = await channel();
       const inputId = await hold(place, "2400.000002", "reply", "m1_engaged");
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       await marks().markDeleted(mark(place, "2400.000001"));
       expect(
@@ -1506,7 +1583,7 @@ integration("M1 judgment records", () => {
           rule: { decision: "reply", reason: "default_reply" },
         }),
       );
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       await marks().markDeleted(mark(place, "2500.000001"));
       expect(
@@ -1544,7 +1621,7 @@ integration("M1 judgment records", () => {
           rule: { decision: "reply", reason: "default_reply" },
         }),
       );
-      const claimed = await store().claimReply();
+      const [claimed = null] = await store().claimReplies();
       if (claimed === null) throw new Error("none");
       // The buffer's limit takes its row while the model reads it, and a
       // context message it read is deleted.
@@ -1710,14 +1787,14 @@ integration("M1 judgment records", () => {
         );
         let settled = false;
         const claiming = store()
-          .claimReply()
+          .claimReplies()
           .finally(() => {
             settled = true;
           });
         await new Promise((resolve) => setTimeout(resolve, 300));
         expect(settled).toBe(false);
         await client.query("COMMIT");
-        const claimed = await claiming;
+        const [claimed] = await claiming;
         expect(claimed?.subject.channelId).toBe(place.channelId);
         const [marked] = (
           await pool.query<{ after: boolean }>(

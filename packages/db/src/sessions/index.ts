@@ -13,7 +13,11 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
-export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
+export {
+  attemptHolds,
+  attemptStartedAt,
+  holdAttemptFence,
+} from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export {
@@ -51,6 +55,11 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { newTurnQueue } from "./queue-keys.ts";
+export {
+  insertRequestReceipt,
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,

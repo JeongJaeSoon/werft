@@ -50,6 +50,7 @@ import {
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   CONVERSATION_TURN_ORIGIN_VALUES,
+  CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   CONVERSATION_TURN_REASON_MAX,
   CONVERSATION_TURN_STATE_VALUES,
   CONVERSATION_TURN_TEXT_MAX,
@@ -73,6 +74,8 @@ import {
   type ConversationTurnLimit,
   type ConversationTurnLimitSide,
   type ConversationTurnOrigin,
+  type ConversationTurnPriorityClass,
+  type ConversationTurnRequesterKind,
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
@@ -2207,7 +2210,7 @@ export const turns = pgTable(
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
     // Whose share of the slots the turn counts against and which of its
     // lines it waits in (`queueKeysOf`), and when it joined the line. Null
-    // before 0454 and from a release that does not write them; read as the
+    // before 0456 and from a release that does not write them; read as the
     // session's own, chat, and created_at.
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),
@@ -6493,6 +6496,13 @@ export const conversationTurnQueue = pgTable(
     // How long it may wait from its topic's last turn's end.
     takeMs: integer("take_ms").notNull(),
     usableUntil: timestamp("usable_until", { withTimezone: true }),
+    // Who waits on the turn and who it is for, read where a turn is picked
+    // without opening it; null on a row queued before they were kept.
+    priorityClass:
+      text("priority_class").$type<ConversationTurnPriorityClass>(),
+    requesterKind:
+      text("requester_kind").$type<ConversationTurnRequesterKind>(),
+    requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
     // A turn that decided a task with no effect yet, or a mention's try with
@@ -6543,6 +6553,10 @@ export const conversationTurnQueue = pgTable(
         WHEN 'forgotten' THEN (${table.turnNonce} IS NULL) = (${table.turnCiphertext} IS NULL) AND (${table.turnNonce} IS NULL OR ${table.inputKeptUntil} IS NOT NULL) AND (${table.leaseId} IS NULL) = (${table.runtimeId} IS NULL) AND (${table.leaseId} IS NULL) = (${table.leaseExpiresAt} IS NULL) AND ${table.outcome} IS NULL AND ${table.endedAt} IS NOT NULL
         ELSE false
       END`,
+    ),
+    check(
+      "conversation_turn_queue_priority_check",
+      sql`(${table.priorityClass} IS NULL) = (${table.requesterKind} IS NULL) AND (${table.requesterKind} IS NULL) = (${table.requesterId} IS NULL) AND (${table.priorityClass} IS NULL OR ${table.priorityClass} IN (${sql.raw(sqlList(CONVERSATION_TURN_PRIORITY_CLASS_VALUES))}))`,
     ),
   ],
 );
@@ -9109,7 +9123,7 @@ export const memoryDocuments = pgTable(
 
 // Immutable once written (trigger `memory_revisions_immutable`): an edit is
 // the next revision. Only the scan result and the adoption time are filled
-// in later.
+// in later, and an earlier revision's text is erased once (`erased_at/by`).
 export const memoryRevisions = pgTable(
   "memory_revisions",
   {
@@ -9141,6 +9155,8 @@ export const memoryRevisions = pgTable(
     // worker that lost the answer asks again and is answered the same, from
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    erasedBy: uuid("erased_by").references(() => users.id),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -9158,7 +9174,11 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_body_check",
-      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))}`,
+      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))} OR (${table.erasedAt} IS NOT NULL AND ${table.body} = '')`,
+    ),
+    check(
+      "memory_revisions_erased_check",
+      sql`(${table.erasedAt} IS NULL) = (${table.erasedBy} IS NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
     ),
     check(
       "memory_revisions_body_sha256_check",

@@ -175,11 +175,9 @@ function apiApp() {
       });
       registerSlackEventRoutes(router, {
         events: {} as SlackEventsService,
-        limiter: createSlackEventsLimiter(),
       });
       registerSlackInteractionRoutes(router, {
         interactions: {} as SlackInteractionService,
-        limiter: createSlackEventsLimiter(),
       });
       registerGitHubWebhookRoutes(router, {
         deliveries: {} as GitHubWebhookDeliveries,

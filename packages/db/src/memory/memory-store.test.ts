@@ -1588,6 +1588,65 @@ describe("an agent's memory folder in the database", () => {
     ).toEqual({ outcome: "not_found" });
   });
 
+  test("an erased revision keeps its place and changes no more: its text goes once, with who and when, and nothing else of it moves", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await memory.harvest(await turn(), [put("erase.md", "- first\n")]);
+    await memory.harvest(await turn(), [put("erase.md", "- second\n", 1)]);
+    const doc = await documentOf(agentId, "erase.md");
+    const update = (set: string) =>
+      client
+        .query(
+          `UPDATE memory_revisions SET ${set} WHERE document_id = $1 AND revision = 1 AND $2::uuid IS NOT NULL`,
+          [doc?.id, userId],
+        )
+        .then(
+          () => "updated",
+          (error: { message?: string }) =>
+            [
+              "immutable",
+              "memory_revisions_erased_check",
+              "memory_revisions_body_check",
+            ].find((name) => error.message?.includes(name)) ?? error.message,
+        );
+    // Emptied with no one named, named with the text kept, or erased with
+    // anything else of the revision changed: each is refused.
+    expect(await update("body = ''")).toBe("immutable");
+    expect(await update("erased_at = now(), erased_by = $2")).toBe(
+      "memory_revisions_erased_check",
+    );
+    expect(await update("erased_at = now(), body = ''")).toBe(
+      "memory_revisions_erased_check",
+    );
+    expect(
+      await update(
+        "erased_at = now(), erased_by = $2, body = '', scan_status = 'quarantined'",
+      ),
+    ).toBe("immutable");
+    expect(
+      await update(
+        "erased_at = now(), erased_by = $2, body = '', unmerged = NULL",
+      ),
+    ).toBe("updated");
+    // Once erased, nothing of it changes: not brought back, not erased anew,
+    // not held or let in.
+    for (const set of [
+      "erased_at = NULL, erased_by = NULL",
+      "erased_at = now() + interval '1 day'",
+      "body = '- first\n'",
+      "scan_status = 'quarantined'",
+    ]) {
+      expect(await update(set)).toBe("immutable");
+    }
+    const { rows } = await client.query(
+      "SELECT revision, body, erased_by FROM memory_revisions WHERE document_id = $1 ORDER BY revision",
+      [doc?.id],
+    );
+    expect(rows).toEqual([
+      { revision: 1, body: "", erased_by: userId },
+      { revision: 2, body: "- second\n", erased_by: null },
+    ]);
+  });
+
   test("the folder takes 200 files and 1 MiB, no more", async () => {
     const many = await agentWithSession();
     const files = Array.from({ length: 201 }, (_, i) =>
