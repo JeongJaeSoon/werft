@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFileSync, existsSync } from "node:fs";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1309,6 +1317,198 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
     expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
       "1",
     ]);
+  });
+});
+
+/**
+ * A port that takes the files under `root` as they are when the capture
+ * runs, the way a checkpoint bundles the workspace, kept by revision.
+ */
+function snapshotPort(
+  gateway: FakeWorkerGateway,
+  root: string,
+  refusal?: CaptureRefusal,
+) {
+  const captures: Capture[] = [];
+  const snapshots = new Map<number, Record<string, string>>();
+  const port: WorkerCheckpointPort = {
+    restorePlan: async () => ({ mode: "new" }),
+    capture: async (preparation, context) => {
+      captures.push({
+        status: preparation.status,
+        kind: context.captureKind ?? "turn_end",
+      });
+      if (preparation.status !== "ready") {
+        context.refused?.({
+          reason: preparation.reason,
+          infrastructure: false,
+        });
+        return null;
+      }
+      if (refusal !== undefined) {
+        context.refused?.(refusal);
+        return null;
+      }
+      const files: Record<string, string> = {};
+      for (const name of await readdir(root)) {
+        files[name] = await readFile(join(root, name), "utf8");
+      }
+      const revision = (gateway.checkpointRevision ?? -1) + 1;
+      snapshots.set(revision, files);
+      return {
+        revision,
+        manifest_ref: `checkpoints/${revision}.json`,
+        manifest_sha256: "a".repeat(64),
+      };
+    },
+  };
+  return { captures, port, snapshots };
+}
+
+/** A background server that writes its log, and one line more as it is stopped. */
+function loggingServer(path: string) {
+  const signals: Array<[string, number[]]> = [];
+  let alive = [4243];
+  const engines: EngineExitWatch = {
+    descendants: async () => alive,
+    commands: async () => ["dev-server"],
+    signal: (pids, signal) => {
+      signals.push([signal, [...pids]]);
+      appendFileSync(path, "stopped\n");
+      alive = [];
+    },
+    exited: async () => true,
+    running: [],
+    kill() {},
+  };
+  return { engines, signals };
+}
+
+describe("WorkerHost the scheduler asks to stop while it owes the last turn a checkpoint", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "asked-drain-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  function asked(
+    work: { engines: EngineExitWatch } | undefined,
+    refusal?: CaptureRefusal,
+  ) {
+    const gateway = new FakeWorkerGateway();
+    let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    const made = harness(oneTurn, {
+      gateway,
+      ...(work === undefined ? {} : { engines: work.engines }),
+      port: (fake) => {
+        snapshot = snapshotPort(fake, root, refusal);
+        return snapshot.port;
+      },
+      outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    if (snapshot === undefined) throw new Error("the port was not made");
+    return { ...made, snapshot };
+  }
+
+  test("a drain the scheduler asks of an idle worker with background work running stops it, captures what it wrote, then goes", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    const { entries, gateway, host, snapshot } = asked(work);
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    // Written after the turn's own capture, which the running server refused.
+    await appendFile(serverLog, "GET / 200\n");
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("no more input");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(entries).toContainEqual({
+      event: "worker.drain.capture_owed",
+      fields: { turn_id: "1", processes: 1, asked_by: "gateway" },
+    });
+    expect(
+      gateway.events
+        .filter((event) => event.event === "system")
+        .map((event) => event.data),
+    ).toContainEqual({
+      type: "system",
+      subtype: "background_tasks_stopped",
+      commands: ["dev-server"],
+    });
+    expect(snapshot.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(
+      gateway.checkpointCommits.map((commit) => [
+        commit.turn_id,
+        commit.checkpoint.revision,
+      ]),
+    ).toEqual([["1", 0]]);
+    // The checkpoint holds the server's writes, its last one at the stop too.
+    expect(snapshot.snapshots.get(0)).toEqual({
+      "server.log": "listening\nGET / 200\nstopped\n",
+    });
+    expect(gateway.calls.lastIndexOf("commitCheckpoint")).toBeLessThan(
+      gateway.calls.indexOf("release"),
+    );
+    expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
+      undefined,
+    ]);
+  });
+
+  test("a drain the scheduler asks after a covered turn takes no capture and goes at once", async () => {
+    const { entries, gateway, host, snapshot } = asked(undefined);
+    gateway.enqueue("say hi");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("no more input");
+    expect(entries.map((entry) => entry.event)).not.toContain(
+      "worker.drain.capture_owed",
+    );
+    expect(snapshot.captures).toEqual([{ status: "ready", kind: "turn_end" }]);
+    expect(gateway.checkpointCommits).toEqual([]);
+    expect(gateway.releases).toHaveLength(1);
+  });
+
+  test("a drain the scheduler asks whose capture fails still goes, held by no retry", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    const { gateway, host, log, snapshot } = asked(work, INFRASTRUCTURE);
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    // Tried once: the scheduler already found the last turn covered, and
+    // no further input will come to this attempt.
+    expect(snapshot.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(gateway.checkpointCommits).toEqual([]);
+    expect(log).not.toContain("worker.idle.stop_blocked");
+    expect(gateway.releases).toHaveLength(1);
   });
 });
 
