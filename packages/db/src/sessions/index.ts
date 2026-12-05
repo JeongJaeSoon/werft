@@ -33,7 +33,10 @@ export {
 } from "./outside-writes.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
-export { createPostgresPendingRequests } from "./pending-requests.ts";
+export {
+  createPostgresPendingRequests,
+  surfacePromptOf,
+} from "./pending-requests.ts";
 export {
   actionableNow,
   actionableOfSession,

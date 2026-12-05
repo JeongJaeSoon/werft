@@ -10,6 +10,7 @@ import {
   type UsageAchievementsFilter,
   type UsageAchievementsRecord,
   type UsageConversationCostRecord,
+  type UsageOutcomeFiguresRecord,
   type UsagePeopleRecord,
   type UsageReader,
   type UsageSummaryFilter,
@@ -499,6 +500,7 @@ type OutcomeRow = {
   pr_count: number;
   merged_pr_count: number;
   closed_pr_count: number;
+  merged_pr_file_changes: UsageOutcomeFiguresRecord["mergedPrFileChanges"];
   cost_of_merged_sessions_usd: string;
   cost_per_merged_pr_usd: string | null;
   conversation_cost_usd: string;
@@ -1093,7 +1095,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         o AS (
           SELECT ${sessionOutcomes.sessionId} AS session_id, count(*) AS prs,
                  count(*) FILTER (WHERE ${sessionOutcomes.state} = 'merged') AS merged,
-                 count(*) FILTER (WHERE ${sessionOutcomes.state} = 'closed') AS closed
+                 count(*) FILTER (WHERE ${sessionOutcomes.state} = 'closed') AS closed,
+                 count(${sessionOutcomes.filesAdded}) AS files_recorded, sum(${sessionOutcomes.filesAdded}) AS files_added,
+                 sum(${sessionOutcomes.filesModified}) AS files_modified, sum(${sessionOutcomes.filesRemoved}) AS files_removed
           FROM ${sessionOutcomes}
           WHERE ${sessionOutcomes.type} = 'github_pull_request'
             AND ${sessionOutcomes.sessionId} IN (SELECT id FROM s)
@@ -1129,6 +1133,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  coalesce(sum(o.prs), 0)::int AS pr_count,
                  coalesce(sum(o.merged), 0)::int AS merged_pr_count,
                  coalesce(sum(o.closed), 0)::int AS closed_pr_count,
+                 jsonb_build_object('added', coalesce(sum(o.files_added), 0)::int, 'modified', coalesce(sum(o.files_modified), 0)::int,
+                   'removed', coalesce(sum(o.files_removed), 0)::int, 'recordedPrCount', coalesce(sum(o.files_recorded), 0)::int) AS merged_pr_file_changes,
                  coalesce(sum(s.cost_usd) FILTER (WHERE o.merged > 0), 0) AS cost_of_merged_sessions_usd
           FROM s
           LEFT JOIN o ON o.session_id = s.id
@@ -1139,7 +1145,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                ${agents.name} AS name, g.total, g.session_count,
                g.cost_usd::text AS cost_usd, g.token_count, g.incomplete,
                g.sessions_with_pr, g.sessions_with_merged_pr, g.pr_count,
-               g.merged_pr_count, g.closed_pr_count,
+               g.merged_pr_count, g.closed_pr_count, g.merged_pr_file_changes,
                g.cost_of_merged_sessions_usd::text AS cost_of_merged_sessions_usd,
                coalesce(c.cost_usd, 0)::text AS conversation_cost_usd,
                coalesce(c.incomplete, 0)::int AS conversation_incomplete,
@@ -1162,6 +1168,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         prCount: row.pr_count,
         mergedPrCount: row.merged_pr_count,
         closedPrCount: row.closed_pr_count,
+        mergedPrFileChanges: row.merged_pr_file_changes,
         costOfMergedSessionsUsd: row.cost_of_merged_sessions_usd,
         costPerMergedPrUsd: row.cost_per_merged_pr_usd,
         conversationCostUsd: row.conversation_cost_usd,
