@@ -24265,6 +24265,27 @@
           "method": "btree",
           "with": {}
         },
+        "worker_launches_owner_released_idx": {
+          "name": "worker_launches_owner_released_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "worker_launches_open_slot_idx": {
           "name": "worker_launches_open_slot_idx",
           "columns": [

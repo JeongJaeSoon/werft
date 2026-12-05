@@ -4451,10 +4451,14 @@ export const workerLaunches = pgTable(
     queueSource: text("queue_source").$type<QueueSourceKey>(),
   },
   (table) => [
-    // An owner's latest launch.
+    // An owner's latest launch, and when the owner last gave a seat back.
     index("worker_launches_owner_reserved_idx").on(
       table.queueOwner,
       table.slotReservedAt.desc(),
+    ),
+    index("worker_launches_owner_released_idx").on(
+      table.queueOwner,
+      table.slotReleasedAt.desc(),
     ),
     index("worker_launches_open_slot_idx")
       .on(table.partition)
