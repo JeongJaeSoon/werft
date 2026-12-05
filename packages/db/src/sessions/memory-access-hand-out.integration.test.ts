@@ -47,6 +47,7 @@ import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { closeSessionRow } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
@@ -1220,5 +1221,89 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
     expect(await kept(a.sessionId)).toEqual([]);
     await release(gateway, b, { paths: ["late.md"], more: 0 }).catch(() => {});
     expect(await kept(a.sessionId)).toEqual([]);
+  });
+
+  test("a first turn finalized without its input sent still clears what the attempt was handed; the release that gives them back keeps them for the attempt after it, with their count", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway, 2);
+    await release(gateway, a, { paths: ["a.md", "b.md"], more: 2 });
+    const b = await nextAttempt(gateway, a);
+    expect((await gateway.memoryFiles(b.principal, b.scope)).dropped).toEqual({
+      paths: ["a.md", "b.md"],
+      more: 2,
+    });
+    const turn = await handOut(gateway, b);
+    await finish(gateway, b as never, turn.turn_id);
+    expect(await kept(a.sessionId)).toEqual([]);
+    await release(gateway, b, { paths: ["a.md", "b.md"], more: 2 });
+    const c = await nextAttempt(gateway, b);
+    expect((await gateway.memoryFiles(c.principal, c.scope)).dropped).toEqual({
+      paths: ["a.md", "b.md"],
+      more: 2,
+    });
+  });
+
+  test("a release the gateway refuses with a 409 keeps what it names all the same", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    // No pause is open: the release is answered REQUEST_STALE.
+    await expect(
+      gateway.release(a.principal, {
+        ...a.scope,
+        reason: "pause",
+        pause_control_id: crypto.randomUUID(),
+        memory_dropped: { paths: ["a.md"], more: 0 },
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "REQUEST_STALE" });
+    expect(await kept(a.sessionId)).toEqual([
+      { path: "a.md", handed: null, more: null },
+    ]);
+  });
+
+  test("closing the session as a recovery close or a terminate does deletes its rows", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: ["a.md"], more: 1 });
+    expect(await kept(a.sessionId)).toHaveLength(2);
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, a.sessionId));
+    if (session === undefined) throw new Error("no session");
+    await closeSessionRow(db, session, new Date());
+    expect(await kept(a.sessionId)).toEqual([]);
+  });
+
+  test("an agent whose memory is off is handed no paths, and keeps them for the day it is on again", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: ["a.md"], more: 0 });
+    const release_ = await placed(a.sessionId, "off");
+    const b = await nextAttempt(gateway, a);
+    expect(
+      (await gateway.memoryFiles(b.principal, b.scope)).dropped,
+    ).toBeUndefined();
+    expect(await kept(a.sessionId)).toEqual([
+      { path: "a.md", handed: null, more: null },
+    ]);
+    await db
+      .update(agents)
+      .set({ memoryAccess: "read_write" })
+      .where(eq(agents.id, release_.agentId));
+    expect((await gateway.memoryFiles(b.principal, b.scope)).dropped).toEqual({
+      paths: ["a.md"],
+      more: 0,
+    });
+  });
+
+  test("a count with no path is handed out as it is: the response carries the count and no paths", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: [], more: 4 });
+    const b = await nextAttempt(gateway, a);
+    expect((await gateway.memoryFiles(b.principal, b.scope)).dropped).toEqual({
+      paths: [],
+      more: 4,
+    });
   });
 });

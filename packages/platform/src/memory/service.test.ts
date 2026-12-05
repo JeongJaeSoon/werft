@@ -105,6 +105,15 @@ describe("the memory service", () => {
     expect(file?.body).toContain(MASKED);
   });
 
+  test("the paths its earlier attempts could not tell are handed out while the agent's memory is on, and none while it is off", async () => {
+    expect(
+      await fakeStore("read_write").service.handDropped(sessionId, attemptId),
+    ).toEqual({ paths: ["kept.md"], more: 2 });
+    expect(
+      await fakeStore("off").service.handDropped(sessionId, attemptId),
+    ).toEqual({ paths: [], more: 0 });
+  });
+
   test("each handed file is checked against the turn's variable values, and a deletion goes through unchecked", async () => {
     const { service, handed } = fakeStore();
     await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [

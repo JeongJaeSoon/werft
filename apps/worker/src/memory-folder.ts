@@ -607,12 +607,14 @@ const RELEASE_DROPPED_MAX_BYTES = REQUEST_BODY_MAX_BYTES / 2;
 
 /**
  * What a release names of the paths its attempt could not tell: as many as
- * a release takes, and the count of the rest.
+ * a release takes, and the count of the rest, with `unnamed` the attempt
+ * already counted past the paths it holds.
  */
 export function releasedDropped(
   paths: readonly string[],
+  unnamed = 0,
 ): MemoryDropped | undefined {
-  if (paths.length === 0) return undefined;
+  if (paths.length === 0 && unnamed === 0) return undefined;
   const named: string[] = [];
   let bytes = 0;
   for (const path of paths) {
@@ -630,7 +632,10 @@ export function releasedDropped(
   }
   return {
     paths: named,
-    more: Math.min(paths.length - named.length, MEMORY_DROPPED_MORE_MAX),
+    more: Math.min(
+      unnamed + paths.length - named.length,
+      MEMORY_DROPPED_MORE_MAX,
+    ),
   };
 }
 
