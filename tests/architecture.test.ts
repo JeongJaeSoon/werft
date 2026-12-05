@@ -10,7 +10,15 @@ import {
 } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { GITHUB_MCP_TOOL_ARGUMENTS } from "@werft-ai/contracts";
 import * as ts from "typescript";
 import {
@@ -2532,7 +2540,85 @@ async function inFixture<T>(
 
 const manifestOf = (name: string) => JSON.stringify({ name });
 
+/** Lines of a file, the way `wc -l` counts them. */
+function lineCount(text: string): number {
+  return text.split("\n").length - 1;
+}
+
+const lineLimit = 1500;
+
+/**
+ * What is wrong with the line counts of the product files: a file past its
+ * cap (the limit for a file not listed), a cap above the file's size, and a
+ * cap for a file that is gone.
+ */
+export function lineCapFailures(
+  lines: Readonly<Record<string, number>>,
+  caps: Readonly<Record<string, number>>,
+): string[] {
+  const failures: string[] = [];
+  for (const [file, count] of Object.entries(lines)) {
+    const cap = caps[file];
+    if (cap === undefined) {
+      if (count > lineLimit)
+        failures.push(
+          `${file} has ${count} lines; a new file may have ${lineLimit}`,
+        );
+    } else if (count > cap) {
+      failures.push(`${file} has ${count} lines; its cap is ${cap}`);
+    } else if (count <= lineLimit) {
+      failures.push(`${file} has ${count} lines; delete its lineCap entry`);
+    } else if (count < cap) {
+      failures.push(
+        `${file} shrank to ${count} lines; lower its lineCap to ${count}`,
+      );
+    }
+  }
+  for (const file of Object.keys(caps))
+    if (!(file in lines))
+      failures.push(`${file} is gone; delete its lineCap entry`);
+  return failures;
+}
+
+async function productLineCounts(): Promise<Record<string, number>> {
+  const lines: Record<string, number> = {};
+  for (const directory of await workspacePackages()) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await sourceFiles(join(directory, "src"))) {
+      const path = slashed(relative(root, file));
+      if (/\.gen\.tsx?$|(^|\/)testing\/|\/openapi\.ts$/.test(path)) continue;
+      lines[path] = lineCount(await readFile(file, "utf8"));
+    }
+  }
+  return lines;
+}
+
 describe("architecture", () => {
+  test("no product file passes its line cap, and none passes 1,500 lines unlisted", async () => {
+    expect(
+      lineCapFailures(await productLineCounts(), baseline.lineCap),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("the line cap catches growth, a new long file, and a stale entry", () => {
+    const caps = { "a.ts": 2000, "gone.ts": 1600 };
+    expect(lineCapFailures({ "a.ts": 2000 }, caps)).toEqual([
+      "gone.ts is gone; delete its lineCap entry",
+    ]);
+    expect(lineCapFailures({ "a.ts": 2001, "gone.ts": 1600 }, caps)).toEqual([
+      "a.ts has 2001 lines; its cap is 2000",
+    ]);
+    expect(
+      lineCapFailures({ "a.ts": 1999, "gone.ts": 1600, "b.ts": 1501 }, caps),
+    ).toEqual([
+      "a.ts shrank to 1999 lines; lower its lineCap to 1999",
+      "b.ts has 1501 lines; a new file may have 1500",
+    ]);
+    expect(lineCapFailures({ "a.ts": 1500, "gone.ts": 1600 }, caps)).toEqual([
+      "a.ts has 1500 lines; delete its lineCap entry",
+    ]);
+  });
+
   test("no source file reaches outside its own package through a relative import", async () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
