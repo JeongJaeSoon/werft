@@ -526,7 +526,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
             dropClient: input.oauth.client.registration === "dcr",
           };
         }
-        return { kind: "backoff" };
+        // A refusal that has outlasted the token is not worth waiting out:
+        // say so on the connection instead of leaving it active.
+        return failedAt !== null && expiresAt.getTime() <= at.getTime()
+          ? { kind: "reauth", reason: "expired", dropClient: false }
+          : { kind: "backoff" };
       }
     };
   }

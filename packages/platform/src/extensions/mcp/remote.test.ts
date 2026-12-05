@@ -12,6 +12,7 @@ import {
   exchangeCode,
   listTools,
   manualAuthMethod,
+  refreshTokens,
   registerClient,
   scopeWidens,
   WorkspaceMcpRemoteError,
@@ -617,6 +618,83 @@ describe("exchangeCode", () => {
       const refused = error as WorkspaceMcpRemoteError;
       expect(refused.oauthError).toBeNull();
       expect(refused.message).toBe("The token endpoint answered 400");
+    }
+  });
+});
+
+describe("a token answer PostgreSQL cannot keep", () => {
+  const NUL = String.fromCharCode(0);
+  const LONE = "😀".charAt(0);
+  // What a form encoder makes of a lone surrogate.
+  const FFFD = String.fromCharCode(0xfffd);
+  const client = {
+    registration: "dcr",
+    clientId: "c1",
+    authMethod: "none",
+  } as const;
+  const refused: Record<string, string>[] = [
+    { scope: `read${NUL}` },
+    { scope: `read${LONE}` },
+    ...["access_token", "refresh_token"].flatMap((field) => [
+      { [field]: `x${NUL}` },
+      { [field]: `x${LONE}` },
+    ]),
+  ];
+
+  async function pinned(fields: Record<string, string>) {
+    const made = deps({
+      token: () => ({
+        status: 200,
+        json: { access_token: "a1", token_type: "Bearer", ...fields },
+      }),
+    });
+    const pin = (await discover(made.deps, FAKE_MCP_URL)).oauth
+      ?.pin as WorkspaceMcpOAuthPin;
+    return { ...made, pin };
+  }
+
+  const refresh = (made: Awaited<ReturnType<typeof pinned>>) =>
+    refreshTokens(made.deps, {
+      pin: made.pin,
+      client,
+      clientSecret: null,
+      refreshToken: "r0",
+      now: new Date(),
+    });
+
+  test("a refresh answer with a NUL or a lone surrogate fails as mcp_failed", async () => {
+    expect(await reasonOf(refresh(await pinned({})))).toBe("answered normally");
+    for (const fields of refused) {
+      expect(await reasonOf(refresh(await pinned(fields)))).toBe("mcp_failed");
+    }
+  });
+
+  test("a refused refresh answer revokes nothing: the token in use may be the one it holds", async () => {
+    for (const fields of refused) {
+      const made = await pinned(fields);
+      await reasonOf(refresh(made));
+      expect(made.remote.revoked).toEqual([]);
+    }
+  });
+
+  test("a refused code exchange gives back what came: the refresh token, else the access token", async () => {
+    for (const fields of refused) {
+      const made = await pinned(fields);
+      expect(
+        await reasonOf(
+          exchangeCode(made.deps, {
+            pin: made.pin,
+            client,
+            clientSecret: null,
+            code: "example-code",
+            verifier: "example-verifier-not-real",
+            redirectUri: "https://console.example.com/cb",
+            now: new Date(),
+          }),
+        ),
+      ).toBe("mcp_failed");
+      const sent = fields.refresh_token ?? fields.access_token ?? "a1";
+      expect(made.remote.revoked).toEqual([sent.replace(LONE, FFFD)]);
     }
   });
 });

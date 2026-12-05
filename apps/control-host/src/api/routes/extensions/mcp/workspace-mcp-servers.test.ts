@@ -69,6 +69,11 @@ const SERVER: WorkspaceMcpServer = {
   created_at: "2026-11-15T00:00:00.000Z",
 };
 
+const unstorableUrls = [
+  `https://mcp.example.com/v1/mcp?a=${String.fromCharCode(0)}`,
+  `https://mcp.example.com/v1/mcp?a=${"😀".charAt(0)}`,
+];
+
 const outage = () =>
   Promise.reject(
     Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" }),
@@ -181,6 +186,15 @@ describe("POST /v1/workspace/mcp-servers/discover", () => {
       ],
     );
   });
+
+  test("a url with a NUL or a lone surrogate never reaches the service", async () => {
+    for (const url of unstorableUrls) {
+      expect(
+        (await send({}, "POST", `${base}/discover`, JSON.stringify({ url })))
+          .status,
+      ).toBe(400);
+    }
+  });
 });
 
 describe("POST /v1/workspace/mcp-servers", () => {
@@ -248,6 +262,21 @@ describe("POST /v1/workspace/mcp-servers", () => {
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );
+  });
+
+  test("a url with a NUL or a lone surrogate never reaches the service", async () => {
+    for (const url of unstorableUrls) {
+      expect(
+        (
+          await send(
+            {},
+            "POST",
+            base,
+            JSON.stringify({ name: "tracker", url, auth_kind: "oauth" }),
+          )
+        ).status,
+      ).toBe(400);
+    }
   });
 });
 

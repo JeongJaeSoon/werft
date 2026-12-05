@@ -554,6 +554,7 @@ describe("text PostgreSQL cannot keep", () => {
     expect((await context.service.list(admin)).items[0]?.connection.state).toBe(
       "none",
     );
+    expect(context.remote.revoked).toEqual(["a1"]);
   });
 });
 
@@ -662,6 +663,53 @@ describe("refresh", () => {
     context.advance(10_000);
     await context.service.credentialFor(WORKSPACE, created.id);
     expect(refreshes()).toBe(2);
+  });
+
+  test("a refusal that outlasts the access token asks for a new sign-in", async () => {
+    let first = true;
+    const context = setup({
+      remote: {
+        token: () => {
+          if (first) {
+            first = false;
+            return {
+              status: 200,
+              json: {
+                access_token: "a1",
+                token_type: "Bearer",
+                refresh_token: "r1",
+                expires_in: 3600,
+              },
+            };
+          }
+          return {
+            status: 200,
+            json: {
+              access_token: "a2",
+              token_type: "Bearer",
+              scope: `read${String.fromCharCode(0)}`,
+            },
+          };
+        },
+      },
+    });
+    const { created } = await connected(context);
+    const connection = async () =>
+      (await context.service.list(admin)).items[0]?.connection;
+    context.advance(3600 * 1000 - 30_000);
+    await context.service.credentialFor(WORKSPACE, created.id);
+    expect(await connection()).toMatchObject({
+      state: "active",
+      reauth_reason: null,
+    });
+    context.advance(31_000);
+    expect(
+      await context.service.credentialFor(WORKSPACE, created.id),
+    ).toBeNull();
+    expect(await connection()).toMatchObject({
+      state: "needs_reauth",
+      reauth_reason: "expired",
+    });
   });
 });
 
