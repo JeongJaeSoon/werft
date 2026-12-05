@@ -6,6 +6,7 @@ import {
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   APPEND_MESSAGE,
@@ -23,6 +24,7 @@ import {
   type Order,
   type SessionAlias,
 } from "./session-fragments.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 const notEnded = (session: SQL) =>
   sql`${session}.status::text NOT IN (${sql.join(
@@ -249,7 +251,7 @@ export async function syncTaskClosing(
     s.task_closing IS NULL
     AND s.task_interpretation IS NULL
     AND s.parent_conversation_id IS NOT NULL
-    AND s.admission_state NOT IN ('closing', 'closed')
+    AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
     AND ${held(guards.handed)}`;
   const takenBack = sql`
     s.task_closing IS NOT NULL

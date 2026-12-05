@@ -17,6 +17,7 @@ import {
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closeAtomic,
@@ -29,6 +30,7 @@ import {
   refuseCloseWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A session that moves between the read and the close is read again.
@@ -443,7 +445,7 @@ async function closedBy(
         eq(events.type, "status"),
         // Written by the server, not a worker's stream (source_sequence).
         isNull(events.sourceSequence),
-        sql`${events.payload} ->> 'admission_state' IN ('closing', 'closed')`,
+        sql`${events.payload} ->> 'admission_state' IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`,
         sql`(${events.payload} -> 'actor' ->> 'by' IN (${IDLE_RULE}, ${PULL_REQUEST_EVENT}, ${OPERATOR_CLI})
           OR jsonb_typeof(${events.payload} -> 'actor' -> 'owner_id') = 'string'
           OR ${events.payload} ->> 'closed_by' = ${STOP_BEFORE_START})`,

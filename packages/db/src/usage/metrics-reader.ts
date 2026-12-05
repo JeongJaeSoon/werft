@@ -22,19 +22,15 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { actionableOfSession } from "../sessions/index.ts";
+import {
+  actionableOfSession,
+  SETTLED_TURN_STATUSES,
+} from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-// Endings a turn keeps. outcome_unknown is left out: an operator's recovery
-// decision rewrites it to completed or cancelled (recovery-control.ts), and
-// a counter must never lose what it counted.
-const SETTLED_TURN_STATUSES = [
-  "completed",
-  "failed",
-  "interrupted",
-  "cancelled",
-] as const;
+// Counted by the endings a turn keeps: outcome_unknown is rewritten by an
+// operator's recovery decision, and a counter must never lose what it counted.
 export type SettledTurnStatus = (typeof SETTLED_TURN_STATUSES)[number];
 
 export type ToolCallOutcome = "ok" | "failed" | "denied" | "unknown";

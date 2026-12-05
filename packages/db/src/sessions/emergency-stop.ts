@@ -17,6 +17,7 @@ import {
   turns,
   unassignedSessions,
 } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { cancelQueuedInput, stopExecution } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { pauseReceiptResult } from "./pause-control.ts";
@@ -25,6 +26,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { settleTurnInterrupts } from "./turn-interrupts.ts";
 
 export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -59,7 +61,7 @@ const refuseWithoutSurface = (participation: SessionStopParticipation) => {
 export const stoppableSessions = (workspaceId: string) => ({
   select: sql`SELECT s.id::text AS id FROM sessions s
       WHERE s.workspace_id = ${workspaceId}::uuid
-        AND s.admission_state NOT IN ('closing', 'closed')`,
+        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`,
   id: sql`s.id`,
   parentConversation: sql`s.parent_conversation_id`,
   order: sql`ORDER BY s.id`,

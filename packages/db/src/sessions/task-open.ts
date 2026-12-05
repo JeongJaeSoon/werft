@@ -1,7 +1,9 @@
 import { taskRequestSchema } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 /**
  * Whether a task of the release's agent, in `conversationId`, would pass the
@@ -39,7 +41,7 @@ export async function openTaskLimit(
       JOIN agent_releases r ON r.id = s.agent_release_id
       WHERE r.agent_id = ${agent.agent_id}::uuid
         AND s.task_closing IS NOT NULL
-        AND s.admission_state NOT IN ('closing', 'closed')`),
+        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`),
   );
   if ((open?.conversation ?? 0) >= input.limits.conversation) {
     return "conversation";
