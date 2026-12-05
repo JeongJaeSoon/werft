@@ -556,6 +556,45 @@ describe("팀 월 예산 한도", () => {
     }
   });
 
+  test("적는 중에 탭으로 돌아와 다시 읽어 revision이 바뀌면, 저장은 적기 시작할 때의 revision을 보내 409로 거절되고 세 언어로 알린다", async () => {
+    for (const [locale, copy] of [
+      ["ko", teamBudgetKo],
+      ["en", teamBudgetEn],
+      ["ja", teamBudgetJa],
+    ] as const) {
+      const user = await setupUser();
+      const server = budgetServer({ limit: { cost_usd: 66, tokens: null } });
+      const shown = renderAt(PAGE, server.routes, locale);
+      const cost = (await screen.findByRole("textbox", {
+        name: copy["teamBudget.cost.label"],
+      })) as HTMLInputElement;
+      const box = cost.closest("section") as HTMLElement;
+      // Tab A types 70 over revision 1 and does not save yet.
+      await user.clear(cost);
+      await user.type(cost, "70");
+      // Tab B saves 80; coming back to tab A reads revision 2.
+      server.elsewhere({ cost_usd: 80, tokens: null });
+      const reads = budgetCalls(shown.api, "GET").length;
+      window.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() =>
+        expect(budgetCalls(shown.api, "GET").length, locale).toBe(reads + 1),
+      );
+      // The draft stays as typed: 80 was never shown here.
+      expect(cost.value, locale).toBe("70");
+      await user.click(
+        box.querySelector('button[type="submit"]') as HTMLElement,
+      );
+      expect(await toastSaid(), locale).toContain(copy["teamBudget.conflict"]);
+      expect(
+        budgetCalls(shown.api, "PUT").map((c) => c.body),
+        locale,
+      ).toEqual([{ cost_usd: 70, tokens: null, expected_revision: "1" }]);
+      expect(server.held, locale).toEqual({ cost_usd: 80, tokens: null });
+      await waitFor(() => expect(cost.value, locale).toBe("80"));
+      cleanup();
+    }
+  });
+
   test("옛 API가 revision 없이 답하면 expected_revision 없이 지금처럼 보낸다", async () => {
     const user = await setupUser();
     // An older answer misses a field the contract has: production warns.

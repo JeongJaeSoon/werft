@@ -180,6 +180,12 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   const failure = useKeptFailure(read, teamId);
   // Untouched, a field follows the server's value as it refreshes.
   const [drafts, setDrafts] = useState<Drafts>({});
+  // The revision the draft was typed over, taken at its first edit: a
+  // refetch while typing (a tab coming back into focus) moves the read's
+  // revision, and sending that would replace a change this tab never showed.
+  const [draftBase, setDraftBase] = useState<{
+    revision: string | null | undefined;
+  } | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Part, string>>>({});
   const inputs = useRef<Partial<Record<Part, HTMLInputElement | null>>>({});
 
@@ -205,6 +211,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
           : { ...current, limit: answer.limit, revision: answer.revision },
       );
       setDrafts({});
+      setDraftBase(null);
       notify(
         t(
           answer.receipt_id === null
@@ -220,6 +227,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
         // Saved elsewhere since this was read: what was typed is dropped so
         // it is typed again over the new values, not saved over them.
         setDrafts({});
+        setDraftBase(null);
         setErrors({});
         await queryClient.invalidateQueries({ queryKey: key });
         notify(t("teamBudget.conflict"), { tone: "error", persistent: true });
@@ -274,6 +282,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   }
 
   const saved = read.data.limit;
+  const revisionNow = read.data.revision;
   const typed = (part: Part) => drafts[part] ?? textOf(saved[part]);
   const parsed = Object.fromEntries(
     PARTS.map((part) => [part, budgetPartOf(part, typed(part))]),
@@ -300,7 +309,7 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
       return;
     }
     setErrors({});
-    const { revision } = read.data;
+    const revision = draftBase?.revision;
     save.mutate({
       cost_usd: parsed.cost_usd ?? null,
       tokens: parsed.tokens ?? null,
@@ -361,6 +370,8 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
                   }
                   onChange={(event) => {
                     const text = event.target.value;
+                    if (draftBase === null)
+                      setDraftBase({ revision: revisionNow });
                     setDrafts((current) => ({ ...current, [part]: text }));
                     setErrors(({ [part]: _gone, ...rest }) => rest);
                   }}

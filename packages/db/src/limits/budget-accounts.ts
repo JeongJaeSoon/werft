@@ -68,7 +68,12 @@ export async function saveBudgetLimit(
   }
   await db
     .insert(budgetLimits)
-    .values({ workspaceId, ...subjectOf(target), ...limit })
+    .values({
+      workspaceId,
+      ...subjectOf(target),
+      ...limit,
+      updatedAt: DB_NOW,
+    })
     .onConflictDoUpdate({
       target: [
         budgetLimits.workspaceId,
