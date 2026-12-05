@@ -1,0 +1,98 @@
+{
+  "id": "d-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 자리 10·몫 1. 주인 10명이 세션 하나씩 연달아 돎. t=60에 사람 5명, 그 뒤 1분에 1명 (seat_sim.py d)",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3600,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9,
+    "sigma": 0.31
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96,
+    "sigma": 0.55
+  },
+  "timed_park": false,
+  "window": [60, 3600],
+  "overflow": null,
+  "people_demand_pct": 50,
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "checks": ["G1", "G3", "G5", "G6"],
+  "owners": [
+    {
+      "id": "G",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 139.6,
+        "max_sec": 3600,
+        "sigma": 1.2
+      },
+      "count": 4,
+      "start_attached": true
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 2,
+      "sessions": 1,
+      "arrivals": {
+        "type": "fixed",
+        "at": 60,
+        "every_sec": 2.5
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 48.1,
+        "max_sec": 3600,
+        "sigma": 1.4
+      },
+      "turns": 1,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 5,
+        "delay_max_sec": 300
+      }
+    },
+    {
+      "id": "q",
+      "kind": "person",
+      "count": 22,
+      "sessions": 1,
+      "arrivals": {
+        "type": "fixed",
+        "at": 120,
+        "every_sec": 150.0
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 48.1,
+        "max_sec": 3600,
+        "sigma": 1.4
+      },
+      "turns": 1,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 5,
+        "delay_max_sec": 300
+      }
+    }
+  ],
+  "source_scenario": "d"
+}

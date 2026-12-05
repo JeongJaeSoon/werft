@@ -1,0 +1,64 @@
+{
+  "id": "S2-n10-o1.5-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 자리 10, 넘침 1.5: 연달아 도는 에이전트 주인 15명(세션 하나씩). 10개는 붙어 시작, 나머지는 t=0부터 대기",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3600,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": 1.5,
+  "people_demand_pct": 0,
+  "checks": ["G1", "G3", "G4", "G5", "G6", "G7"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 4,
+      "start_attached": true
+    },
+    {
+      "id": "w",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 2,
+      "arrivals": {
+        "type": "fixed",
+        "at": 0
+      }
+    }
+  ],
+  "source_scenario": "S2-n10-o1.5"
+}

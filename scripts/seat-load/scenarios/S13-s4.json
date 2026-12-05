@@ -1,0 +1,67 @@
+{
+  "id": "S13-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 같은 주인: 사람 O가 자기 키로 띄운 배치 10개가 자리 10을 다 쥠(연달아 돎). t=60에 O의 대화가 와서 10~60초마다 20번 말한다",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3600,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": 1.1,
+  "people_demand_pct": 10,
+  "checks": ["G1", "G3", "G5", "G6"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "O",
+      "kind": "person",
+      "sessions": 4,
+      "continuous": true,
+      "start_attached": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      }
+    },
+    {
+      "id": "O",
+      "kind": "person",
+      "sessions": 1,
+      "turns": 20,
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "arrivals": {
+        "type": "fixed",
+        "at": 60
+      },
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 10,
+        "delay_max_sec": 60
+      }
+    }
+  ],
+  "source_scenario": "S13"
+}
