@@ -28,7 +28,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
@@ -37,7 +37,9 @@ import { createApiApp } from "./app.ts";
 import {
   DatabaseIdentityStore,
   generateWebSessionToken,
+  hashPassword,
   hashWebSessionToken,
+  WEB_SESSIONS_PER_USER,
 } from "./auth.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
@@ -260,33 +262,37 @@ for (const engine of ENGINES) {
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
         userAgent: "Mozilla/5.0",
       });
-      const cookie = `${WEB_SESSION_COOKIE_NAME}=${token}`;
-      return {
-        id,
-        send: async (method, path) =>
-          app.request(path, {
-            method,
-            headers: { ...BROWSER, Cookie: cookie },
-          }),
-        stream: async () => {
-          const response = await app.request(
-            `/v1/sessions/${agentSessionId}/events`,
-            { headers: { Cookie: cookie } },
-          );
-          expect(response.status).toBe(200);
-          const stream = new OpenStream(response);
-          opened.push(stream);
-          await stream.readUntil(() => stream.connected, Date.now() + 5_000);
-          expect(stream.connected).toBe(true);
-          return stream;
-        },
-      };
+      return { id, ...browserOf(`${WEB_SESSION_COOKIE_NAME}=${token}`) };
     }
 
-    const postJson = async (path: string, body: unknown) =>
+    const browserOf = (cookie: string): Pick<Browser, "send" | "stream"> => ({
+      send: async (method, path) =>
+        app.request(path, {
+          method,
+          headers: { ...BROWSER, Cookie: cookie },
+        }),
+      stream: async () => {
+        const response = await app.request(
+          `/v1/sessions/${agentSessionId}/events`,
+          { headers: { Cookie: cookie } },
+        );
+        expect(response.status).toBe(200);
+        const stream = new OpenStream(response);
+        opened.push(stream);
+        await stream.readUntil(() => stream.connected, Date.now() + 5_000);
+        expect(stream.connected).toBe(true);
+        return stream;
+      },
+    });
+
+    const postJson = async (
+      path: string,
+      body: unknown,
+      headers: HeadersInit = {},
+    ) =>
       app.request(path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body),
       });
 
@@ -294,8 +300,8 @@ for (const engine of ENGINES) {
     // ended sign-in's stream must carry none of it and close well before the
     // timed check, and the kept sign-in's stream gets the whole turn.
     async function endsAtOnce(
-      ended: Browser,
-      kept: Browser,
+      ended: Pick<Browser, "send" | "stream">,
+      kept: Pick<Browser, "send" | "stream">,
       revoke: () => Promise<Response>,
     ) {
       const endedStream = await ended.stream();
@@ -376,6 +382,33 @@ for (const engine of ENGINES) {
           password: `reset-${randomUUID()}`,
         }),
       );
+    });
+
+    test("a login past the per-user limit closes the oldest login's stream at once and not the others'", async () => {
+      const ada = await person("ada");
+      const password = randomUUID();
+      await db
+        .update(users)
+        .set({ passwordHash: await hashPassword(password) })
+        .where(eq(users.id, ada));
+      const login = () =>
+        postJson(
+          "/v1/auth/login",
+          { email: "ada@example.com", password },
+          BROWSER,
+        );
+      const signedIn = async () => {
+        const response = await login();
+        expect(response.status).toBe(200);
+        return browserOf(
+          (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "",
+        );
+      };
+      const oldest = await signedIn();
+      for (let i = 0; i < WEB_SESSIONS_PER_USER - 2; i += 1) await signedIn();
+      const newest = await signedIn();
+      // The next login is the one past the limit: it ends the oldest.
+      await endsAtOnce(oldest, newest, login);
     });
 
     test("recovering the admin closes the workspace's streams at once and not another workspace's", async () => {
