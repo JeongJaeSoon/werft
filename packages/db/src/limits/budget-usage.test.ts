@@ -14,7 +14,18 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { budgetUsageOf, createBudgetLedger } from "./budget-accounts.ts";
+import { usageEstimated } from "../sessions/index.ts";
+import {
+  createBudgetLedger,
+  budgetUsageOf as usageWith,
+} from "./budget-accounts.ts";
+
+const budgetUsageOf = (
+  db: Database,
+  workspaceId: string,
+  owner: Parameters<typeof usageWith>[2],
+  limit: Parameters<typeof usageWith>[3],
+) => usageWith(db, workspaceId, owner, limit, usageEstimated);
 
 let client: PGlite;
 let db: Database;

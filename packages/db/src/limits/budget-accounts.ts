@@ -13,7 +13,16 @@ import {
   personLimitOf,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -22,7 +31,6 @@ import {
   budgetLimits,
   budgetReservations,
   conversationCalls,
-  providerUsage,
 } from "../schema.ts";
 
 /** What a budget limit row is for. */
@@ -601,14 +609,11 @@ export const conversationCallOf = sql`${conversationCalls.id} = CASE WHEN ${budg
 
 // A call charged from an estimate: settled by the reconciler at what it held
 // with no late report since, or recorded from a usage its answer left out.
-const chargedFromEstimate = sql`(
+const chargedFromEstimate = (usageEstimated: EstimatedUsageOf) => sql`(
   (${budgetReservations.resolution} = 'estimated' AND NOT EXISTS (
     SELECT 1 FROM ${budgetAdjustments}
     WHERE ${budgetAdjustments.callId} = ${budgetReservations.callId}))
-  OR EXISTS (
-    SELECT 1 FROM ${providerUsage}
-    WHERE ${providerUsage.exchangeId} = ${budgetReservations.callId}
-      AND ${providerUsage.estimated})
+  OR ${usageEstimated(budgetReservations.callId)}
   OR EXISTS (
     SELECT 1 FROM ${conversationCalls}
     WHERE ${conversationCallOf}
@@ -620,11 +625,19 @@ const chargedFromEstimate = sql`(
  * agent's own work stops is the reserve's own judgment of a call of nothing,
  * each part against its own limit.
  */
+/**
+ * Whether a session call's recorded usage was an estimate. Its table belongs
+ * to sessions, which imports this folder, so the caller passes sessions'
+ * entrance in.
+ */
+export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
+
 export async function budgetUsageOf(
   db: Database,
   workspaceId: string,
   owner: BudgetOwner,
   limit: BudgetLimit,
+  usageEstimated: EstimatedUsageOf,
 ): Promise<BudgetUsage> {
   const columns = ownerColumns(owner);
   const [row] = await db
@@ -637,7 +650,7 @@ export async function budgetUsageOf(
       estimated: sql<number>`(
         SELECT count(*) FROM ${budgetReservations}
         WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
-          AND ${chargedFromEstimate})`.mapWith(Number),
+          AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
     })
     .from(sql`(SELECT ${periodStartNow} AS start) AS now_month`)
     .leftJoin(

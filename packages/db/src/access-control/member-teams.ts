@@ -52,6 +52,7 @@ import {
   receipts,
   users,
 } from "../schema.ts";
+import { usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
@@ -628,7 +629,13 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             limit: NO_BUDGET_LIMIT,
             revision: null,
           };
-          const usage = await budgetUsageOf(tx, workspaceId, owner, read.limit);
+          const usage = await budgetUsageOf(
+            tx,
+            workspaceId,
+            owner,
+            read.limit,
+            usageEstimated,
+          );
           return { ...read, usage };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
