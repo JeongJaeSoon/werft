@@ -5,7 +5,7 @@ export const homeKo = {
   "home.intro.requester":
     "{name} 님이 시작했거나 공유받은 세션을 기준으로 구성했습니다.",
   "home.checklist.title": "시작하기",
-  "home.checklist.admin": "오너 계정 만들기",
+  "home.checklist.admin": "어드민 계정 만들기",
   "home.checklist.adminHint": "워크스페이스를 만든 계정입니다.",
   "home.checklist.invite": "구성원 초대하기",
   "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
@@ -26,7 +26,7 @@ export const homeKo = {
   "home.overview.sessionsNote": "내가 볼 수 있는 세션",
   "home.overview.agents": "에이전트",
   "home.overview.agentsNote": "릴리스 {active} · 초안 {draft}",
-  "home.overview.agentsWithheld": "전체 목록은 오너와 어드민만 봅니다",
+  "home.overview.agentsWithheld": "전체 목록은 어드민만 봅니다",
   "home.recent.title": "최근 세션",
   "home.glance.installation": "설치 전체 · 설치 운영자만 볼 수 있음",
   "home.glance.installationTitle": "전체 사용량",
@@ -113,7 +113,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.intro.requester":
     "Built from sessions {name} started or that are shared with them.",
   "home.checklist.title": "Getting started",
-  "home.checklist.admin": "Create the owner account",
+  "home.checklist.admin": "Create the admin account",
   "home.checklist.adminHint": "The account that created the workspace.",
   "home.checklist.invite": "Invite members",
   "home.checklist.inviteHint": "Create an invite link under Members.",
@@ -134,7 +134,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.overview.sessionsNote": "Sessions you can see",
   "home.overview.agents": "Agents",
   "home.overview.agentsNote": "Released {active} · Draft {draft}",
-  "home.overview.agentsWithheld": "Only owners and admins see the full list",
+  "home.overview.agentsWithheld": "Only admins see the full list",
   "home.recent.title": "Recent sessions",
   "home.glance.installation":
     "Entire installation · visible to installation operators only",
@@ -225,7 +225,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.intro.requester":
     "{name} さんが開始した、または共有されたセッションをもとに表示しています。",
   "home.checklist.title": "はじめに",
-  "home.checklist.admin": "オーナーアカウントを作成",
+  "home.checklist.admin": "アドミンアカウントを作成",
   "home.checklist.adminHint": "ワークスペースを作成したアカウントです。",
   "home.checklist.invite": "メンバーを招待",
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
@@ -247,7 +247,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.overview.sessionsNote": "閲覧できるセッション",
   "home.overview.agents": "エージェント",
   "home.overview.agentsNote": "リリース済み {active} · 下書き {draft}",
-  "home.overview.agentsWithheld": "全件はオーナーとアドミンのみ表示できます",
+  "home.overview.agentsWithheld": "全件はアドミンのみ表示できます",
   "home.recent.title": "最近のセッション",
   "home.glance.installation":
     "インストール全体 · インストール運用担当者のみ閲覧可",

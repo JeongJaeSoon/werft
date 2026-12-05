@@ -18,6 +18,7 @@ export type RepositoryReadable = Pick<
 export type PullRequestReadable = Pick<
   GitHubApi,
   | "getPullRequest"
+  | "listPullRequestFileStatuses"
   | "findPullRequestForBranch"
   | "findPullRequestsForBranch"
   | "isAncestor"

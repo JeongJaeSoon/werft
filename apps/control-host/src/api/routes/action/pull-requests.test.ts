@@ -122,6 +122,9 @@ function app(
       closedAt: null,
       created: true,
     }),
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: () => {
       throw new Error("not used");
     },

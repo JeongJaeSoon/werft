@@ -9,6 +9,35 @@ import type { Database } from "./queries.ts";
 import { receipts } from "./schema.ts";
 
 /**
+ * A receipt for an act a rule refused after it was allowed: nothing else was
+ * written. `result` holds what the refusal names, never a value.
+ */
+export async function writeFailedReceipt(
+  tx: Database,
+  principal: Principal,
+  input: {
+    id: string;
+    operation: ReceiptOperation;
+    resource: { kind: string; id: string };
+    workspaceId: string;
+    result: unknown;
+    error: { code: string; message: string };
+  },
+): Promise<void> {
+  await tx.insert(receipts).values({
+    id: input.id,
+    ownerId: principal.ownerId,
+    actor: receiptActorOf(principal),
+    requestId: principal.requestId ?? null,
+    operation: input.operation,
+    targetRef: { resource: input.resource, workspace_id: input.workspaceId },
+    status: "failed",
+    result: input.result,
+    error: input.error,
+  });
+}
+
+/**
  * The receipt row of a change to a workspace's own settings, for a write that
  * inserts it with its other rows: the workspace is its owner and its target.
  */

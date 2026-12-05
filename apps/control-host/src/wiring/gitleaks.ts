@@ -12,7 +12,8 @@ import { runBounded, STDERR_KEPT_BYTES } from "./bounded-process.ts";
 
 /** Where apps/control-host/Dockerfile installs it. */
 export const GITLEAKS_EXECUTABLE = "/usr/local/bin/gitleaks";
-export const GITLEAKS_TIMEOUT_MS = 30_000;
+/** Twice the 1.6 s a 255-file, 7 MiB tree took at most (see SKILL_GATE_TIMEOUT_MS). */
+export const GITLEAKS_TIMEOUT_MS = 4_000;
 export const GITLEAKS_MAX_CONCURRENT = 2;
 /** The JSON report on stdout. */
 export const GITLEAKS_REPORT_LIMIT_BYTES = 1024 * 1024;

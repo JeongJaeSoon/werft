@@ -185,6 +185,16 @@ export const INSTALLATION_CONFIG = {
     schema: z.boolean(),
     default: false,
   },
+  /**
+   * A turn that goes this long with no model request and no tool output is
+   * ended `turn_stalled`; its session takes the next input. Handed to the
+   * worker with each turn, so a change reaches the next turn. Not counted
+   * while a request waits on a person.
+   */
+  turn_stall_after_sec: {
+    schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
+    default: 1800,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -266,6 +276,7 @@ export const installationConfigEntriesSchema = z
     checkpoint_workspace_limit_bytes: entrySchema(
       rule("checkpoint_workspace_limit_bytes"),
     ),
+    turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -301,6 +312,7 @@ export const updateInstallationConfigRequestSchema = z
     checkpoint_workspace_limit_bytes: rule(
       "checkpoint_workspace_limit_bytes",
     ).optional(),
+    turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
