@@ -68,6 +68,7 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
 // their own helpers in queries.ts so that path is untouched.
@@ -300,6 +301,10 @@ export async function bootstrapAdmin(
           ),
         )
         .returning({ id: webSessions.id });
+      await wakeRevokedWebSessions(
+        tx,
+        revoked.map((row) => row.id),
+      );
       await tx.insert(receipts).values({
         id: input.receiptId,
         ownerId: workspace.id,
@@ -777,6 +782,10 @@ async function revokeUserWebSessions(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    db,
+    rows.map((row) => row.id),
+  );
   return rows.length;
 }
 
@@ -1606,12 +1615,22 @@ export async function revokeWebSession(
   db: Database,
   tokenHash: Uint8Array,
 ): Promise<void> {
-  await db
-    .update(webSessions)
-    .set({ revokedAt: DB_NOW })
-    .where(
-      and(eq(webSessions.tokenHash, tokenHash), isNull(webSessions.revokedAt)),
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(webSessions)
+      .set({ revokedAt: DB_NOW })
+      .where(
+        and(
+          eq(webSessions.tokenHash, tokenHash),
+          isNull(webSessions.revokedAt),
+        ),
+      )
+      .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(
+      tx,
+      rows.map((row) => row.id),
     );
+  });
 }
 
 /** Rows a login cookie can no longer resolve to stay this long, then go. */

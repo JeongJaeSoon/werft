@@ -5,6 +5,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { loginMethods, loginProviders, webSessions } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // A person's own sign-ins. Every statement names the user as well as the
 // session, so a session id alone never reaches somebody else's session.
@@ -62,12 +63,18 @@ export async function revokeLoginSession(
   userId: string,
   sessionId: WebSessionId,
 ): Promise<boolean> {
-  const rows = await db
-    .update(webSessions)
-    .set({ revokedAt: DB_NOW })
-    .where(and(eq(webSessions.id, sessionId), liveOf(userId)))
-    .returning({ id: webSessions.id });
-  return rows.length > 0;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(webSessions)
+      .set({ revokedAt: DB_NOW })
+      .where(and(eq(webSessions.id, sessionId), liveOf(userId)))
+      .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(
+      tx,
+      rows.map((row) => row.id),
+    );
+    return rows.length > 0;
+  });
 }
 
 export async function revokeOtherLoginSessions(
@@ -75,10 +82,16 @@ export async function revokeOtherLoginSessions(
   userId: string,
   keep: WebSessionId,
 ): Promise<number> {
-  const rows = await db
-    .update(webSessions)
-    .set({ revokedAt: DB_NOW })
-    .where(and(ne(webSessions.id, keep), liveOf(userId)))
-    .returning({ id: webSessions.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(webSessions)
+      .set({ revokedAt: DB_NOW })
+      .where(and(ne(webSessions.id, keep), liveOf(userId)))
+      .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(
+      tx,
+      rows.map((row) => row.id),
+    );
+    return rows.length;
+  });
 }
