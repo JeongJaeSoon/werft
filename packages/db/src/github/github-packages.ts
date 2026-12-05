@@ -14,7 +14,6 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   githubPackagesSettings,
-  receipts,
   sessions,
   workspaces,
 } from "../schema.ts";
@@ -25,6 +24,7 @@ import {
   secretAuditRefusal,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { workspaceReceiptRow } from "../succeeded-receipt.ts";
 import { creatorOf } from "./mcp-egress.ts";
 
@@ -127,7 +127,8 @@ export function createPostgresGitHubPackagesStore(
               tokenExpiresAt: facts.expiresAt,
             },
           });
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, id, "set_github_packages_token", {
             purpose: "github_packages_token",
             last4: token.slice(-4),
@@ -151,7 +152,8 @@ export function createPostgresGitHubPackagesStore(
           .update(githubPackagesSettings)
           .set({ tokenLogin: null, tokenExpiresAt: null })
           .where(eq(githubPackagesSettings.workspaceId, id));
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, id, "delete_github_packages_token", {
             purpose: "github_packages_token",
             last4,
@@ -187,7 +189,8 @@ export function createPostgresGitHubPackagesStore(
               updatedAt: DB_NOW,
             },
           });
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, id, "set_github_packages_allowlist", {
             entries: allowlist.length,
             revision: revision + 1,
@@ -244,7 +247,7 @@ export function createPostgresGitHubPackagesStore(
     },
 
     async recordFetch(record) {
-      await db.insert(receipts).values({
+      await insertUnlinkedReceipt(db, {
         id: record.id,
         ownerId: record.ownerId,
         operation: "fetch_github_package",

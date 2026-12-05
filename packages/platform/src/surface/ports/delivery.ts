@@ -1,13 +1,10 @@
+import type { SurfaceOutboxKindSentBy } from "../../ports/surface-outbox-store.ts";
+
 /** The rows a `Notifiable` is handed. */
-export type NoticeRowKind =
-  | "notice"
-  | "failure_notice"
-  | "action_notice"
-  | "model_notice"
-  | "approval_dm";
+export type NoticeRowKind = SurfaceOutboxKindSentBy<"notify">;
 
 /** The row an `Approvable` is handed. */
-export type DecisionRequestRowKind = "input_notice";
+export type DecisionRequestRowKind = SurfaceOutboxKindSentBy<"decision">;
 
 /**
  * A row the sender has leased from the outbox, as far as the ports read it:

@@ -1,3 +1,4 @@
+import { type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
@@ -66,6 +67,16 @@ export function insertUnlinkedReceipt(tx: Database, values: UnlinkedValues) {
 
 export function insertSystemReceipt(tx: Database, values: SystemValues) {
   return insertReceipt(tx, systemReceipt(values));
+}
+
+/**
+ * System receipts, one per row `rows` selects as (id, owner_id, operation,
+ * target_ref, status, result), with any RETURNING after the SELECT.
+ */
+export function insertSystemReceiptsFrom(tx: Database, rows: SQL) {
+  return tx.execute(
+    sql`INSERT INTO ${receipts} (id, owner_id, operation, target_ref, status, result) ${rows}`,
+  );
 }
 
 /** The insert of one idempotency key row. */

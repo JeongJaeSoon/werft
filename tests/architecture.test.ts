@@ -2586,6 +2586,75 @@ export async function wideSurfaceStoreUses(repo: string): Promise<string[]> {
   return found.sort();
 }
 
+/**
+ * R23: which kinds go together (the port a row goes through, whether it ends
+ * with the AI line) is the platform's kind table, which the sender, the
+ * renderer and the delivery contracts read. Outbox kinds written out as a
+ * list elsewhere (an array, a union of literals, a switch's cases) are a
+ * second table that a new kind can miss. A list is read when it names two
+ * kinds or more and one of them is a kind's own name (one with an
+ * underscore: `reply` or `notice` alone may be anything). Not read:
+ * `row.kind === "a" || row.kind === "b"` chains, and kinds in SQL text.
+ */
+const outboxKindTableHome =
+  "packages/platform/src/ports/surface-outbox-store.ts";
+const outboxKindListsAllowed = new Set([
+  // contracts sits under platform and cannot read its table.
+  "packages/contracts/src/access-control/slack-outbox-channel.ts",
+]);
+
+export async function outboxKindLists(repo: string): Promise<string[]> {
+  const kinds = new Set<string>();
+  walk(await parse(join(repo, outboxKindTableHome)), (node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "SURFACE_OUTBOX_KIND_VALUES" &&
+      node.initializer
+    ) {
+      walk(node.initializer, (inner) => {
+        if (ts.isStringLiteralLike(inner)) kinds.add(inner.text);
+      });
+    }
+  });
+  const ownNames = [...kinds].filter((kind) => kind.includes("_"));
+  const found: string[] = [];
+  for (const top of ["apps", "packages"]) {
+    for (const file of await productSourcesIn(join(repo, top))) {
+      const path = slashed(relative(repo, file));
+      if (path === outboxKindTableHome || outboxKindListsAllowed.has(path))
+        continue;
+      const text = await readFile(file, "utf8");
+      if (!ownNames.some((kind) => text.includes(kind))) continue;
+      const source = parseText(file, text);
+      walk(source, (node) => {
+        const listed: ts.Node[] = ts.isArrayLiteralExpression(node)
+          ? [...node.elements]
+          : ts.isUnionTypeNode(node)
+            ? node.types.map((type) =>
+                ts.isLiteralTypeNode(type) ? type.literal : type,
+              )
+            : ts.isCaseBlock(node)
+              ? node.clauses.flatMap((clause) =>
+                  ts.isCaseClause(clause) ? [clause.expression] : [],
+                )
+              : [];
+        const names = new Set(
+          listed
+            .filter(ts.isStringLiteralLike)
+            .map((literal) => literal.text)
+            .filter((name) => kinds.has(name)),
+        );
+        if (names.size < 2 || ![...names].some((name) => name.includes("_")))
+          return;
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+        found.push(`${path}:${line + 1} -> ${[...names].join(" ")}`);
+      });
+    }
+  }
+  return found.sort();
+}
+
 /** Listed paths that are gone: a move or delete the list forbids. */
 export function missingFiles(
   repo: string,
@@ -5535,6 +5604,39 @@ describe("architecture", () => {
       `${enqueue}:1 -> SurfaceOutboxStore`,
       `${enqueue}:2 -> SurfaceAppStore`,
       `${enqueue}:2 -> SurfaceBindingStore`,
+    ]);
+  });
+
+  test("R23: outbox kinds are grouped in the platform's kind table alone", async () => {
+    expect(await outboxKindLists(root)).toEqual([]);
+  }, 60_000);
+
+  test("R23 catches a list of outbox kinds outside the table: an array, a union, a switch's cases", async () => {
+    const sender = "packages/adapters/chat/slack/src/sender.ts";
+    expect(
+      await inFixture(
+        {
+          "packages/platform/src/ports/surface-outbox-store.ts":
+            'export const SURFACE_OUTBOX_KIND_VALUES = ["reply", "notice", "failure_notice", "input_notice"] as const;',
+          [sender]: [
+            'const notices = ["notice", "failure_notice"];',
+            'type Decision = "input_notice" | "notice";',
+            'switch (kind) { case "reply": case "input_notice": break; }',
+            'const words = ["reply", "notice"];',
+            'const one = kind === "notice" || kind === "failure_notice";',
+            'const other = ["failure_notice", "approval_dm"];',
+          ].join("\n"),
+          "packages/adapters/chat/slack/src/sender.test.ts":
+            'const notices = ["notice", "failure_notice"];',
+          "packages/contracts/src/access-control/slack-outbox-channel.ts":
+            'const top = new Set(["notice", "failure_notice"]);',
+        },
+        outboxKindLists,
+      ),
+    ).toEqual([
+      `${sender}:1 -> notice failure_notice`,
+      `${sender}:2 -> input_notice notice`,
+      `${sender}:3 -> reply input_notice`,
     ]);
   });
 
