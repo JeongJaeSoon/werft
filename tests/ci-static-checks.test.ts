@@ -1637,6 +1637,29 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
   },
 );
 
+test.each([
+  ["d2-gate", "d2-gate"],
+  ["keycloak-login", "keycloak-login"],
+])(
+  "%s opens its failure issue only for a failed run of main, or a cancelled nightly",
+  (name, checked) => {
+    const jobs = (
+      Bun.YAML.parse(
+        readFileSync(
+          join(import.meta.dir, `../.github/workflows/${name}.yml`),
+          "utf8",
+        ),
+      ) as { jobs: Record<string, { needs?: string; if?: string }> }
+    ).jobs;
+    expect(jobs["report-failure"]?.needs).toBe(checked);
+    // A pull request and a branch run never match the ref; a cancelled run
+    // matches only on the nightly.
+    expect(jobs["report-failure"]?.if?.replace(/\s+/g, " ")).toBe(
+      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result == 'failure' || (needs.${checked}.result == 'cancelled' && github.event_name == 'schedule'))`,
+    );
+  },
+);
+
 // A registry download that stalls past Bun's HTTP idle timeout or ends early
 // fails the whole install; scripts/bun-install.sh runs it once more.
 test("every bun install in a workflow or an image build runs once more on failure", () => {

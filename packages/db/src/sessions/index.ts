@@ -15,6 +15,7 @@ export {
 export { enqueueWithin } from "./enqueue.ts";
 export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { launchable, launchRefusal } from "./launch-gate.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -51,7 +52,6 @@ export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
-  restoreRetryDue,
 } from "./restore-failures.ts";
 export type {
   ArchiveChunkRow,

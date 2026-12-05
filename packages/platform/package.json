@@ -10,6 +10,7 @@
     "./testing/execution-backend": "./src/testing/execution-backend-contract.ts",
     "./testing/catalog": "./src/testing/catalog-fakes.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
+    "./testing/skill-gate": "./src/testing/skill-gate.ts",
     "./testing/github": "./src/testing/github-fakes.ts",
     "./testing/refusal": "./src/testing/refusal.ts",
     "./testing/forge-subject": "./src/testing/forge-contract-subject.ts",
