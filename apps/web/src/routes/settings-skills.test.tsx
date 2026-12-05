@@ -676,6 +676,12 @@ describe("승인 대기 화면", () => {
       within(refused).getByText("비밀 값으로 보이는 문자열"),
     ).toBeDefined();
     expect(within(refused).getByText("파일: notes.txt")).toBeDefined();
+    // jsdom has no layout, so the 360px overflow is pinned by the classes that
+    // let a long rule name wrap instead of widening the page.
+    const badge = within(refused).getByText("비밀 값으로 보이는 문자열");
+    expect(badge.className).toContain("whitespace-normal");
+    expect(badge.className).toContain("max-w-full");
+    expect(badge.className).not.toContain("whitespace-nowrap");
     expect(screen.queryByText("걸린 규칙이 없습니다.")).toBe(null);
     expect(screen.queryByText(/The automatic check refused this file/)).toBe(
       null,

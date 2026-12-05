@@ -182,8 +182,12 @@ export function registerEventRoutes(
     let verifiedUntil = Date.now() + keepaliveMs;
     let inflight: Promise<boolean> | undefined;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
+    // Bumped when the sign-in may have just ended: a check that started
+    // before that read the row too early to vouch for the stream.
+    let wakes = 0;
     const verify = async (): Promise<boolean> => {
       const startedAt = Date.now();
+      const wakesAtStart = wakes;
       let bound: ReturnType<typeof setTimeout> | undefined;
       let verdict: boolean;
       try {
@@ -198,29 +202,49 @@ export function registerEventRoutes(
       } finally {
         clearTimeout(bound);
       }
-      if (verdict) verifiedUntil = startedAt + keepaliveMs;
+      if (verdict && wakesAtStart === wakes) {
+        verifiedUntil = startedAt + keepaliveMs;
+      }
+      return verdict;
+    };
+    const check = async (): Promise<boolean> => {
+      const running = verify();
+      inflight = running;
+      const verdict = await running;
+      if (inflight === running) inflight = undefined;
+      if (!verdict && !closed.signal.aborted) {
+        closeWith("credential_revoked");
+        onRevoked?.();
+      }
       return verdict;
     };
     const armWatchdog = () => {
       if (closed.signal.aborted) return;
       watchdog = setTimeout(
         async () => {
-          inflight = verify();
-          const verdict = await inflight;
-          inflight = undefined;
-          if (closed.signal.aborted) return;
-          if (!verdict) {
-            closeWith("credential_revoked");
-            onRevoked?.();
-            return;
-          }
-          armWatchdog();
+          if (await check()) armWatchdog();
         },
         Math.max(0, verifiedUntil - Date.now() - keepaliveMs / 2),
       );
     };
     const disarmWatchdog = () => clearTimeout(watchdog);
     armWatchdog();
+
+    // Ending a sign-in (one session, the others, logout, a password reset,
+    // recovery) raises its login session id on the channel new events use,
+    // so the check runs now rather than at the watchdog's next turn. Until it
+    // answers nothing is written: the frame guard below waits for it.
+    const loginSessionId = context.get("webSession")?.sessionId;
+    const watchSignIn = () => {
+      if (loginSessionId === undefined) return;
+      void options.wakeup.wait(loginSessionId, closed.signal).then(async () => {
+        if (closed.signal.aborted) return;
+        wakes += 1;
+        verifiedUntil = 0;
+        if (await check()) watchSignIn();
+      });
+    };
+    watchSignIn();
 
     // Ended like a revocation, body included, so a read in flight or a write
     // on backpressure cannot hold the drain. A request that arrives after the

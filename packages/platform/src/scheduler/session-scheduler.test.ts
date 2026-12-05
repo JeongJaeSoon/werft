@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
 import type { ExecutionIncarnation } from "../ports/worker-unit-of-work.ts";
 import {
@@ -33,6 +34,7 @@ import type {
   ActiveExecution,
   CapacityWait,
   HoldIncompatibleInput,
+  IdleStopOutcome,
   LaunchFailureInput,
   LaunchFailureOutcome,
   PendingWorkspaceReclaim,
@@ -562,19 +564,23 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
-  async requestIdleStop(ref: ExecutionRef): Promise<boolean> {
+  /** Idle sessions whose checkpoint does not cover every turn they ran. */
+  readonly uncoveredSessions = new Set<string>();
+
+  async requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome> {
     const row = this.executions.get(ref.executionId);
     if (
       !row ||
       row.generation !== ref.generation ||
       !this.claimedWorkers(row.backend).includes(row) ||
-      row.drainRequestedAt !== undefined ||
-      this.busySessions.has(row.sessionId)
+      row.drainRequestedAt !== undefined
     ) {
-      return false;
+      return "moved_on";
     }
+    if (this.busySessions.has(row.sessionId)) return "not_idle";
+    if (this.uncoveredSessions.has(row.sessionId)) return "uncovered";
     row.drainRequestedAt = this.storageNow();
-    return true;
+    return "requested";
   }
 
   async desiredStateOf(ref: ExecutionRef) {
@@ -1071,6 +1077,7 @@ function harness(
   options: {
     drainDeadlineMs?: number;
     engineOfKind?: (kind: string) => string | undefined;
+    idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     olderImages?: { image: string; runtime: ImageRuntime }[];
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
@@ -1115,6 +1122,9 @@ function harness(
       ...(options.drainDeadlineMs === undefined
         ? {}
         : { drainDeadlineMs: options.drainDeadlineMs }),
+      ...(options.idleStopsPerPass === undefined
+        ? {}
+        : { idleStopsPerPass: options.idleStopsPerPass }),
       ...(options.stopDeadlineMs === undefined
         ? {}
         : { stopDeadlineMs: options.stopDeadlineMs }),
@@ -6066,5 +6076,315 @@ describe("a launch waiting for room", () => {
     // The next pass carries the kill out and the slot comes back.
     await run();
     expect(store.confirmedGone).toContain(ref.executionId);
+  });
+});
+
+describe("a full slot limit", () => {
+  /** A claimed worker on its own session, idle since `idleSince`. */
+  function idleWorker(
+    h: ReturnType<typeof harness>,
+    executionId: string,
+    idleSince: number,
+  ) {
+    const row = h.store.seedActive({
+      claimed: true,
+      executionId,
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set(`${executionId}#1`, {
+      exited: false,
+      generation: 1,
+      operationId: row.operationId ?? "op",
+      sessionId: row.sessionId,
+    });
+    h.store.idleSince.set(row.sessionId, idleSince);
+    return { ref: { executionId, generation: 1 }, row };
+  }
+
+  const stopLogs = (h: ReturnType<typeof harness>) =>
+    h.records.filter(
+      (r) =>
+        r.message === "Idle worker asked to stop; a session waits for its slot",
+    );
+
+  test("asks the workers idle longest to stop, one for each session that would launch", async () => {
+    const h = harness(3);
+    const newest = idleWorker(h, "idle-a", 3_000);
+    const oldest = idleWorker(h, "idle-b", 1_000);
+    const middle = idleWorker(h, "idle-c", 2_000);
+    h.store.addUnassigned(2);
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.idleWorkersStopped).toEqual([oldest.ref, middle.ref]);
+    expect(newest.row.drainRequestedAt).toBeUndefined();
+    // Stopped by its worker, not torn down by the scheduler.
+    expect(h.backend.terminateCalls).toEqual([]);
+    expect(stopLogs(h).map((r) => r.fields)).toEqual([
+      expect.objectContaining({
+        execution_id: oldest.ref.executionId,
+        reason: "slot_pressure",
+        launchable_waiting: 2,
+        stopping: 0,
+      }),
+      expect.objectContaining({
+        execution_id: middle.ref.executionId,
+        reason: "slot_pressure",
+      }),
+    ]);
+  });
+
+  test("asks ten at most in one pass, and the rest on the next", async () => {
+    const h = harness(12);
+    const workers = Array.from({ length: 12 }, (_, i) =>
+      idleWorker(h, `idle-${String(i).padStart(2, "0")}`, 1_000 + i),
+    );
+    h.store.addUnassigned(12);
+
+    const first = await h.run();
+    expect(first.idleWorkersStopped).toEqual(
+      workers.slice(0, 10).map((w) => w.ref),
+    );
+    const second = await h.run();
+    expect(second.idleWorkersStopped).toEqual(
+      workers.slice(10).map((w) => w.ref),
+    );
+  });
+
+  test("the per-pass cap is the scheduler's option", async () => {
+    const h = harness(5, { idleStopsPerPass: 3 });
+    const workers = Array.from({ length: 5 }, (_, i) =>
+      idleWorker(h, `idle-${i}`, 1_000 + i),
+    );
+    h.store.addUnassigned(5);
+
+    expect((await h.run()).idleWorkersStopped).toEqual(
+      workers.slice(0, 3).map((w) => w.ref),
+    );
+  });
+
+  test("never asks a worker with a turn open, nor one whose checkpoint leaves a turn uncovered; the next idle one goes instead", async () => {
+    const h = harness(3);
+    const busy = idleWorker(h, "idle-busy", 1_000);
+    h.store.busySessions.add(busy.row.sessionId);
+    const uncovered = idleWorker(h, "idle-uncovered", 2_000);
+    h.store.uncoveredSessions.add(uncovered.row.sessionId);
+    const idle = idleWorker(h, "idle-covered", 3_000);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toEqual([idle.ref]);
+    expect(busy.row.drainRequestedAt).toBeUndefined();
+    expect(uncovered.row.drainRequestedAt).toBeUndefined();
+    expect(
+      h.records.find(
+        (r) => r.message === "Idle worker not asked to stop; the next one is",
+      )?.fields,
+    ).toEqual(
+      expect.objectContaining({
+        execution_id: uncovered.ref.executionId,
+        refused: "uncovered",
+      }),
+    );
+  });
+
+  test("workers already on their way out count against the demand, so later passes ask no more", async () => {
+    const h = harness(3);
+    const first = idleWorker(h, "idle-1", 1_000);
+    idleWorker(h, "idle-2", 2_000);
+    idleWorker(h, "idle-3", 3_000);
+    h.store.addUnassigned(2);
+    expect((await h.run()).idleWorkersStopped).toHaveLength(2);
+
+    // Asked, not gone yet: the room is on its way.
+    expect((await h.run()).idleWorkersStopped).toEqual([]);
+
+    // One went: its slot is filled, and the other one going covers the last.
+    const container = h.backend.containers.get(nameOf(first.ref));
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const next = await h.run();
+    expect(h.store.confirmedGone).toContain(first.ref.executionId);
+    expect(next.launched).toHaveLength(1);
+    expect(next.idleWorkersStopped).toEqual([]);
+  });
+
+  test("a free slot is filled, not made", async () => {
+    const h = harness(3);
+    idleWorker(h, "idle-1", 1_000);
+    idleWorker(h, "idle-2", 2_000);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.launched).toHaveLength(1);
+    expect(summary.idleWorkersStopped).toEqual([]);
+  });
+
+  test("no session waiting, or a slot limit of zero, asks no worker to stop", async () => {
+    const quiet = harness(2);
+    idleWorker(quiet, "idle-1", 1_000);
+    idleWorker(quiet, "idle-2", 2_000);
+    expect((await quiet.run()).idleWorkersStopped).toEqual([]);
+
+    const none = harness(0);
+    const left = idleWorker(none, "idle-left", 1_000);
+    none.store.addUnassigned(1);
+    expect((await none.run()).idleWorkersStopped).toEqual([]);
+    expect(left.row.drainRequestedAt).toBeUndefined();
+  });
+
+  test("a session no image could launch asks no worker to stop and is not held while no slot is free", async () => {
+    const current: ImageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const h = harness(1, {
+      imageRuntime: current,
+      engineOfKind: (kind) =>
+        ({ claude_agent_sdk: "claude", codex_app_server: "codex" })[kind],
+    });
+    const idle = idleWorker(h, "idle-1", 1_000);
+    const [sealedOld, codex] = h.store.addUnassigned(2);
+    h.store.pointers.set(sealedOld as string, {
+      pointer: {
+        kind: "recorded",
+        runtime: { ...current, sdkVersion: "0.3.270" },
+      },
+      checkpointRevision: 3,
+    });
+    h.store.runtimeKinds.set(codex as string, "codex_app_server");
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    expect(summary.heldIncompatible).toEqual([]);
+    expect(summary.waitingForEngine).toEqual([]);
+    expect(h.store.held.size).toBe(0);
+  });
+
+  test("rejects a per-pass cap that cannot be honoured", async () => {
+    const { backend, store } = harness();
+    const { logger } = recordingLogger();
+    for (const idleStopsPerPass of [-1, 1.5]) {
+      await expect(
+        runScheduler({
+          backend,
+          idleStopsPerPass,
+          image: "worker:test",
+          logger,
+          resources: RESOURCES,
+          slotLimit: 1,
+          store,
+        }),
+      ).rejects.toThrow("idleStopsPerPass");
+    }
+  });
+
+  type Step = "input" | "pass" | "exit" | "claim" | "busy" | "idle";
+
+  test("model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the cap or the demand, none while a slot is free, and every input launches in the end", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 4 }),
+        fc.integer({ min: 1, max: 3 }),
+        // Long enough that more sessions wait than there are slots.
+        fc.array(
+          fc.constantFrom<Step>(
+            "input",
+            "pass",
+            "exit",
+            "claim",
+            "busy",
+            "idle",
+          ),
+          { minLength: 10, maxLength: 60, size: "max" },
+        ),
+        async (slotLimit, cap, steps) => {
+          const h = harness(slotLimit, { idleStopsPerPass: cap });
+          const rows = () => [...h.store.executions.values()];
+          const live = () => rows().filter((r) => !r.slotReleased);
+          const inputs: string[] = [];
+          let clock = 0;
+          // The worker takes its session's input: the signal is used up.
+          const claim = (row: Launch) => {
+            row.claimed = true;
+            h.store.unassigned.delete(row.sessionId);
+            h.store.idleSince.set(row.sessionId, ++clock);
+          };
+          const exit = (row: Launch) => {
+            const container = h.backend.containers.get(nameOf(row));
+            if (container) container.exited = true;
+          };
+          const pass = async () => {
+            const busyBefore = new Set(h.store.busySessions);
+            const asked = (await h.run()).idleWorkersStopped;
+            const after = live();
+            for (const ref of asked) {
+              const row = h.store.executions.get(ref.executionId);
+              expect(row && busyBefore.has(row.sessionId)).toBe(false);
+            }
+            expect(asked.length).toBeLessThanOrEqual(cap);
+            if (after.length < slotLimit) expect(asked).toEqual([]);
+            if (asked.length > 0) {
+              const stopping = after.filter(
+                (r) =>
+                  r.drainRequestedAt !== undefined &&
+                  !h.store.busySessions.has(r.sessionId) &&
+                  !asked.some((a) => a.executionId === r.executionId),
+              ).length;
+              const waiting = [...h.store.unassigned].filter(
+                (id) => !after.some((r) => r.sessionId === id),
+              ).length;
+              expect(asked.length + stopping).toBeLessThanOrEqual(waiting);
+            }
+          };
+          for (const step of steps) {
+            if (step === "input") inputs.push(...h.store.addUnassigned(1));
+            else if (step === "pass") await pass();
+            else if (step === "claim") {
+              const row = live().find((r) => !r.claimed);
+              if (row) claim(row);
+            } else if (step === "exit") {
+              const row = live().find((r) => r.drainRequestedAt !== undefined);
+              if (row) exit(row);
+            } else if (step === "busy") {
+              // A worker asked to go is handed no turn.
+              const row = live().find(
+                (r) =>
+                  r.claimed &&
+                  r.drainRequestedAt === undefined &&
+                  !h.store.busySessions.has(r.sessionId),
+              );
+              if (row) h.store.busySessions.add(row.sessionId);
+            } else {
+              const [sessionId] = h.store.busySessions;
+              if (sessionId !== undefined) {
+                h.store.busySessions.delete(sessionId);
+                h.store.idleSince.set(sessionId, ++clock);
+              }
+            }
+          }
+          h.store.busySessions.clear();
+          for (let i = 0; i < 4 * (inputs.length + slotLimit) + 4; i += 1) {
+            await pass();
+            for (const row of live()) {
+              if (row.drainRequestedAt !== undefined) exit(row);
+              else if (!row.claimed) claim(row);
+            }
+          }
+          for (const sessionId of inputs) {
+            expect(rows().some((r) => r.sessionId === sessionId)).toBe(true);
+          }
+        },
+      ),
+      { runs: 100 },
+    );
   });
 });
