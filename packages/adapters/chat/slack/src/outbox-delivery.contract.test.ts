@@ -54,7 +54,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
     attempts: 1,
     workspaceId: WORKSPACE,
     agentId: "agent-1",
-    slackAppId: SLACK_APP,
+    appId: SLACK_APP,
     installationId: "installation-1",
     kind,
     channelId: "C0OPS",
@@ -64,7 +64,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",
-    slackUserId: kind === "notice" ? "U0A" : null,
+    surfaceUserId: kind === "notice" ? "U0A" : null,
     sessionId: kind === "model_notice" ? "session-1" : null,
     sessionLinkId: null,
     body: bodies[kind],

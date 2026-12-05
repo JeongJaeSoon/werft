@@ -19,7 +19,7 @@ import {
   type Caller,
   type LinkedAccountStore,
   type SlackEventKey,
-  type SurfaceBindingStore,
+  type SurfaceBindingLookup,
 } from "@werft-ai/platform";
 
 export type SlackInput = {
@@ -178,7 +178,7 @@ export async function authorizeSlackInput(
     agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
     links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
     bindings: Pick<
-      SurfaceBindingStore,
+      SurfaceBindingLookup,
       "resolveSlackChannel" | "findPendingApproval" | "findLiveSlackChannel"
     >;
   },

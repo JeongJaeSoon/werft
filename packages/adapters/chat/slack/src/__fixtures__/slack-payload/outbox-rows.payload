@@ -1,6 +1,7 @@
 [
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
       "locale": "ko",
@@ -15,8 +16,6 @@
     "kind": "reply",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": {
       "direct": [
         {
@@ -28,11 +27,13 @@
       "inherited": []
     },
     "sourcesTurn": 1,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   },
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
       "locale": "en",
@@ -44,15 +45,15 @@
     "kind": "reply",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": null,
     "sourcesTurn": 2,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   },
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
       "locale": "ja",
@@ -67,15 +68,15 @@
     "kind": "failure_notice",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": null,
     "sourcesTurn": 3,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   },
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "sender": {
         "slack_user_id": "U0OWNER",
@@ -89,15 +90,15 @@
     "kind": "instruction",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": null,
     "sourcesTurn": 4,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   },
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "sender": {
         "username": "API"
@@ -110,15 +111,15 @@
     "kind": "instruction",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": null,
     "sourcesTurn": 5,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   },
   {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "blocks": [
         {
@@ -213,10 +214,9 @@
     "kind": "input_notice",
     "sessionId": "019a0000-0000-7000-8000-0000000000a5",
     "sessionLinkId": "link-1",
-    "slackAppId": "app-1",
-    "slackUserId": null,
     "sources": null,
     "sourcesTurn": null,
+    "surfaceUserId": null,
     "threadTs": "100.000100",
     "workspaceId": "workspace-1"
   }

@@ -477,3 +477,45 @@ export interface SurfaceBindingStore {
     leaveNoted?: number | null,
   ): Promise<void>;
 }
+
+// The binding store as each of its users sees it. A user depends on the
+// narrow port it needs; only the store's implementation and the wiring name
+// the whole.
+
+/** A person's or an admin's settings for bindings: set, stop, list, decide. */
+export type SurfaceBindingAdmin = Pick<
+  SurfaceBindingStore,
+  "set" | "emergencyStop" | "list" | "approve" | "reject"
+>;
+
+/** The binding a place resolves to, as a message or an event finds it. */
+export type SurfaceBindingLookup = Pick<
+  SurfaceBindingStore,
+  | "resolveSlackChannel"
+  | "findLiveSlackChannel"
+  | "findPendingApproval"
+  | "wasRejected"
+  | "ensureDmBinding"
+>;
+
+/** A channel's life as the app sees it: joined, left, renamed in kind, gone. */
+export type SurfaceChannelLifecycle = Pick<
+  SurfaceBindingStore,
+  | "recordJoin"
+  | "botLeft"
+  | "channelDeleted"
+  | "channelKindChanged"
+  | "channelNotFound"
+  | "botRemovedFrom"
+  | "lastLeaveNoted"
+  | "setMembership"
+  | "observeLifecycle"
+  | "ensureInvitedChannel"
+  | "requireApproval"
+>;
+
+/** Whether a channel is shared outside its workspace. */
+export type SurfaceExternalShares = Pick<
+  SurfaceBindingStore,
+  "recordExternalShared" | "unconfirmExternalShared"
+>;

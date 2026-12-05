@@ -2540,6 +2540,52 @@ export async function surfacePendingRequestSchemaImports(
   return found.sort();
 }
 
+/**
+ * R21: the three wide surface stores are named only where they are defined,
+ * implemented, wired or faked. Every other user names the narrow port it
+ * needs (`SurfaceOutboxWriter`, `SurfaceBindingLookup`, …).
+ */
+const wideSurfaceStores = [
+  "SurfaceAppStore",
+  "SurfaceBindingStore",
+  "SurfaceOutboxStore",
+];
+const wideSurfaceStoreHomes = new Set([
+  "packages/platform/src/ports/surface-outbox-store.ts",
+  "packages/platform/src/surface/ports/surface-app-store.ts",
+  "packages/platform/src/surface/ports/surface-binding-store.ts",
+  "packages/db/src/surface/slack-outbox.ts",
+  "packages/db/src/surface/slack-apps.ts",
+  "packages/db/src/access-control/surface-bindings.ts",
+  // The slack-app CLI makes its stores and wires its services itself.
+  "apps/control-host/src/api/slack-app.ts",
+]);
+
+export async function wideSurfaceStoreUses(repo: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const top of ["apps", "packages"]) {
+    for (const file of await productSourcesIn(join(repo, top))) {
+      const path = slashed(relative(repo, file));
+      if (
+        wideSurfaceStoreHomes.has(path) ||
+        path.includes("/testing/") ||
+        path.startsWith("apps/control-host/src/wiring/")
+      )
+        continue;
+      const text = await readFile(file, "utf8");
+      if (!wideSurfaceStores.some((name) => text.includes(name))) continue;
+      const source = parseText(file, text);
+      walk(source, (node) => {
+        if (!ts.isIdentifier(node) || !wideSurfaceStores.includes(node.text))
+          return;
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+        found.push(`${path}:${line + 1} -> ${node.text}`);
+      });
+    }
+  }
+  return found.sort();
+}
+
 /** Listed paths that are gone: a move or delete the list forbids. */
 export function missingFiles(
   repo: string,
@@ -5458,6 +5504,37 @@ describe("architecture", () => {
       `${outbox}:1 -> pendingQuestionSchema`,
       `${outbox}:2 -> rememberRuleSchema`,
       `${outbox}:3 -> permissionClassifierSchema`,
+    ]);
+  });
+
+  test("R21: a surface store's users name the narrow port they need, not the whole store", async () => {
+    expect(await wideSurfaceStoreUses(root)).toEqual([]);
+  }, 60_000);
+
+  test("R21 catches a whole surface store named outside its homes, and spares the homes, wiring and fakes", async () => {
+    const enqueue = "packages/adapters/chat/slack/src/enqueue.ts";
+    expect(
+      await inFixture(
+        {
+          [enqueue]: [
+            'import type { SurfaceOutboxStore } from "@werft-ai/platform";',
+            'type Deps = { apps: SurfaceAppStore; bindings: Pick<SurfaceBindingStore, "list"> };',
+          ].join("\n"),
+          "packages/adapters/chat/slack/src/enqueue.test.ts":
+            "type Deps = { outbox: SurfaceOutboxStore };",
+          "packages/adapters/chat/slack/src/testing/fakes.ts":
+            "type Deps = { outbox: SurfaceOutboxStore };",
+          "packages/db/src/surface/slack-outbox.ts":
+            "type Deps = { outbox: SurfaceOutboxStore };",
+          "apps/control-host/src/wiring/slack-api.ts":
+            "type Deps = { apps: SurfaceAppStore };",
+        },
+        wideSurfaceStoreUses,
+      ),
+    ).toEqual([
+      `${enqueue}:1 -> SurfaceOutboxStore`,
+      `${enqueue}:2 -> SurfaceAppStore`,
+      `${enqueue}:2 -> SurfaceBindingStore`,
     ]);
   });
 

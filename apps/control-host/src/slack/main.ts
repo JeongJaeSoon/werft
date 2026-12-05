@@ -75,7 +75,7 @@ import {
   routeConversationTurn,
   type SecretKey,
   type SurfaceInboundEventStore,
-  type SurfaceOutboxStore,
+  type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
   withConsoleRepositories,
@@ -406,7 +406,7 @@ export function slackConversationTasks(deps: {
   catalog: ReturnType<typeof slackCatalog>;
   slack: Pick<SlackOutbound["api"], "postEphemeral">;
   botToken: SlackOutbound["botToken"];
-  outbox: Pick<SurfaceOutboxStore, "enqueue" | "readerLocale">;
+  outbox: SurfaceOutboxWriter;
   slackApiUrl?: string;
 }): {
   spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
@@ -447,7 +447,7 @@ export function slackConversationTasks(deps: {
           (await deps.outbox.readerLocale({
             workspaceId: task.workspaceId,
             teamId: task.thread.teamId,
-            slackUserId,
+            surfaceUserId: slackUserId,
           })) ?? DEFAULT_USER_LOCALE;
         const { message, ...link } = notice;
         const sent = await deps.slack.postEphemeral(token, {
