@@ -614,7 +614,7 @@ describe("claim lifecycle", () => {
           },
         },
         announcement: { userEnv: true as const },
-        refusal: "user_env_unsupported",
+        refusal: "user_env_unsupported" as const,
       },
       {
         holds: {
@@ -628,7 +628,7 @@ describe("claim lifecycle", () => {
           ],
         },
         announcement: { qualifiedExtensionNames: true as const },
-        refusal: "qualified_extension_names_unsupported",
+        refusal: "qualified_extension_names_unsupported" as const,
       },
     ];
     for (const { holds, announcement, refusal } of cases) {
