@@ -148,53 +148,79 @@ describe("migrated data directory cache", () => {
     expect(await data.text()).toBe("kept in memory");
   });
 
-  test("a truncated cache file is not read: it migrates again and repairs it", async () => {
-    const dir = cloned();
-    truncateSync(join(dir, TAR), 1_000_000);
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-    expect(readFileSync(join(dir, TAR)).length).toBeGreaterThan(1_000_000);
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-  }, MIGRATE_MS);
+  test(
+    "a truncated cache file is not read: it migrates again and repairs it",
+    async () => {
+      const dir = cloned();
+      truncateSync(join(dir, TAR), 1_000_000);
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+      expect(readFileSync(join(dir, TAR)).length).toBeGreaterThan(1_000_000);
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+    },
+    MIGRATE_MS,
+  );
 
-  test("a cache file with a flipped byte is not read", async () => {
-    const dir = cloned();
-    const bytes = Uint8Array.from(good);
-    bytes[1_000_000] = (bytes[1_000_000] ?? 0) ^ 0xff;
-    writeFileSync(join(dir, TAR), bytes);
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-    expect(sum(readFileSync(join(dir, TAR)))).not.toBe(sum(bytes));
-  }, MIGRATE_MS);
+  test(
+    "a cache file with a flipped byte is not read",
+    async () => {
+      const dir = cloned();
+      const bytes = Uint8Array.from(good);
+      bytes[1_000_000] = (bytes[1_000_000] ?? 0) ^ 0xff;
+      writeFileSync(join(dir, TAR), bytes);
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+      expect(sum(readFileSync(join(dir, TAR)))).not.toBe(sum(bytes));
+    },
+    MIGRATE_MS,
+  );
 
-  test("a cache file without its record is not read", async () => {
-    const dir = cloned();
-    rmSync(join(dir, `${TAR}.done`));
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-  }, MIGRATE_MS);
+  test(
+    "a cache file without its record is not read",
+    async () => {
+      const dir = cloned();
+      rmSync(join(dir, `${TAR}.done`));
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+    },
+    MIGRATE_MS,
+  );
 
-  test("a record whose cache file is gone migrates again", async () => {
-    const dir = cloned();
-    rmSync(join(dir, TAR));
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-  }, MIGRATE_MS);
+  test(
+    "a record whose cache file is gone migrates again",
+    async () => {
+      const dir = cloned();
+      rmSync(join(dir, TAR));
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+    },
+    MIGRATE_MS,
+  );
 
-  test("a temp directory that cannot be written migrates without the cache", async () => {
-    const file = join(scratch(), "a-file");
-    writeFileSync(file, "");
-    const data = await migratedDataDir(join(file, "tmp"), KEY);
-    expect(await isMigrated(data)).toBe(true);
-  }, MIGRATE_MS);
+  test(
+    "a temp directory that cannot be written migrates without the cache",
+    async () => {
+      const file = join(scratch(), "a-file");
+      writeFileSync(file, "");
+      const data = await migratedDataDir(join(file, "tmp"), KEY);
+      expect(await isMigrated(data)).toBe(true);
+    },
+    MIGRATE_MS,
+  );
 
-  test("a failed write removes this process's temporary files", async () => {
-    const dir = scratch();
-    mkdirSync(join(dir, TAR));
-    expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
-    expect(readdirSync(dir)).toEqual([TAR]);
+  test(
+    "a failed write removes this process's temporary files",
+    async () => {
+      const dir = scratch();
+      mkdirSync(join(dir, TAR));
+      expect(await isMigrated(await migratedDataDir(dir, KEY))).toBe(true);
+      expect(readdirSync(dir)).toEqual([TAR]);
 
-    const recorded = scratch();
-    mkdirSync(join(recorded, `${TAR}.done`));
-    expect(await isMigrated(await migratedDataDir(recorded, KEY))).toBe(true);
-    expect(
-      readdirSync(recorded).filter((name) => name.endsWith(`.${process.pid}`)),
-    ).toEqual([]);
-  }, MIGRATE_MS);
+      const recorded = scratch();
+      mkdirSync(join(recorded, `${TAR}.done`));
+      expect(await isMigrated(await migratedDataDir(recorded, KEY))).toBe(true);
+      expect(
+        readdirSync(recorded).filter((name) =>
+          name.endsWith(`.${process.pid}`),
+        ),
+      ).toEqual([]);
+    },
+    MIGRATE_MS,
+  );
 });
