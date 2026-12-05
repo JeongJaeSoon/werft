@@ -342,8 +342,36 @@ const WORDED: ReadonlySet<string> = new Set(["name_changed"]);
 const PATHS_SHOWN = 3;
 const ISSUES_SHOWN = 5;
 
+/** The gate's blocks, which an upload's refusal names as issues by their rule. */
+const GATE_BLOCK_RULES: ReadonlySet<string> = new Set([
+  "file_type",
+  "hidden_override",
+  "secret",
+]);
+
+/** An issue the gate raised, not the checker: its rule is its `code`. */
+export const isGateIssue = (issue: { readonly code: string }) =>
+  GATE_BLOCK_RULES.has(issue.code);
+
+/**
+ * A refused upload's gate issues as the findings a repository's blocked
+ * check lists: one per rule, with the files it matched.
+ */
+export function gateFindingsOf(
+  issues: readonly { readonly code: string; readonly path: string }[],
+): SkillGateFindingView[] {
+  const byRule = new Map<string, string[]>();
+  for (const issue of issues)
+    if (isGateIssue(issue))
+      byRule.set(issue.code, [...(byRule.get(issue.code) ?? []), issue.path]);
+  return [...byRule].map(([rule, paths]) => ({ rule, paths, samples: [] }));
+}
+
 /** A rule with the files it matched; never the matched text itself. */
-function findingText(t: Translate, finding: SkillGateFindingView): string {
+export function findingText(
+  t: Translate,
+  finding: SkillGateFindingView,
+): string {
   const rule = gateRuleText(t, finding.rule);
   if (finding.paths.length === 0) return rule;
   const paths = finding.paths.slice(0, PATHS_SHOWN).join(", ");

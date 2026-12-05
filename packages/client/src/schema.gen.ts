@@ -6429,6 +6429,7 @@ export interface components {
             parked_request_ttl_sec?: number;
             timed_park_enabled?: boolean;
             checkpoint_workspace_limit_bytes?: number;
+            turn_stall_after_sec?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10024,6 +10025,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            turn_stall_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10129,6 +10136,12 @@ export interface components {
                 blocked: boolean;
             };
             checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            turn_stall_after_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -25285,6 +25298,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25473,6 +25492,12 @@ export interface operations {
                      *       "timed_park_enabled": {
                      *         "value": false,
                      *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
