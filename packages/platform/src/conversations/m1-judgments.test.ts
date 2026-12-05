@@ -908,6 +908,41 @@ describe("createM1JudgmentRunner", () => {
     expect(batchRun.judged).toBe(1);
   });
 
+  test("a reply that comes while one place judges is taken by an idle place at its next look, not after that judgment", async () => {
+    const threads: ClaimedReplyJudgment[][] = [];
+    const { store, batches } = storesOf(threads, [batchIn("C1")]);
+    let release = () => {};
+    const judge = judgeOf(async (subject) => {
+      if (subject.grade === "buffer_m1") {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return judgedQuiet(subject);
+    });
+    const pass = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+      recheckMs: 10,
+    }).runOnce();
+    const settle = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+    await settle(5);
+    threads.push([replyIn("C9")]);
+    await settle(60);
+    expect(judge.subjects.map((subject) => subject.grade)).toEqual([
+      "buffer_m1",
+      "m1_engaged",
+    ]);
+    release();
+    const { batches: batchRun, replies } = await pass;
+    expect(batchRun.judged).toBe(1);
+    expect(replies.judged).toBe(1);
+  });
+
   test("a thread's replies claimed together are judged in order by one, all of them past the deadline", async () => {
     let now = 0;
     const thread = [replyIn("C1", "1.1"), replyIn("C1", "1.2")];

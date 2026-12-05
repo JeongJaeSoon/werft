@@ -596,13 +596,17 @@ export const M1_RUN_BUDGET_MS = 30_000;
  * installation's own place count replaces it.
  */
 export const M1_JUDGMENT_CONCURRENCY = 4;
+/** How long a place with nothing to take waits to look again. */
+export const M1_RECHECK_MS = 1_000;
 
 /**
  * Judges what is due on every replica, M1_JUDGMENT_CONCURRENCY at once. Each
  * time a place frees, a thread's waiting replies go before the buffer's
  * batches, so batches that fill the pass do not starve a reply. A channel
  * being judged is not taken again until its judgment ends: its M1 call has
- * one place. Each batch and each reply is taken by one replica alone.
+ * one place. A place with nothing to take looks again while another still
+ * judges, so a reply that comes meanwhile does not wait for the next pass.
+ * Each batch and each reply is taken by one replica alone.
  */
 export function createM1JudgmentRunner(deps: {
   batches: JudgmentBatchStore;
@@ -616,8 +620,10 @@ export function createM1JudgmentRunner(deps: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
   clock?: () => number;
+  recheckMs?: number;
 }) {
   const clock = deps.clock ?? Date.now;
+  const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
   const batchJudge = createM1BatchJudge(deps);
   const replyDeps: ReplyJudgmentDeps = {
     store: deps.store,
@@ -670,7 +676,11 @@ export function createM1JudgmentRunner(deps: {
     const place = async () => {
       for (;;) {
         const work = await pick();
-        if (work === null) return;
+        if (work === null) {
+          if (busy.length === 0 || !going()) return;
+          await new Promise((resolve) => setTimeout(resolve, recheckMs));
+          continue;
+        }
         try {
           if ("thread" in work) {
             await judgeThread(replyDeps, work.thread, replies);
