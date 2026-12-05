@@ -113,6 +113,8 @@ export function createWorkerHost(
   // host for them at each line.
   let host: WorkerHost | undefined;
   const checkpointLogger = scrubbingLogger(logger, () => host?.secrets);
+  const eventCodecFor = (kind: string) =>
+    kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   host = new WorkerHost({
     checkpoints:
       overrides.checkpoints ??
@@ -193,12 +195,12 @@ export function createWorkerHost(
     logger,
     objectStoreAccess: objectToken,
     runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),
+    eventCodecFor,
     telemetry:
       overrides.telemetry ??
       createIngestTelemetry({
         requestTimeoutMs: config.timeouts.requestTimeoutMs,
-        eventCodecFor: (kind) =>
-          kind === runtime.descriptor.kind ? runtime.eventCodec : undefined,
+        eventCodecFor,
       }),
     timeouts: config.timeouts,
     ...(config.maxTurnToolCalls === undefined

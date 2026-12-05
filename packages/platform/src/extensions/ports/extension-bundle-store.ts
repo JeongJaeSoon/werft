@@ -253,6 +253,21 @@ export interface ExtensionBundleStore {
     managerRoles: readonly WorkspaceRole[];
   }): Promise<"ok" | "actor_inactive" | "outranked">;
   /**
+   * A failed `register_extension` or `approve_extension` receipt for what
+   * the gate refused of an upload or of its approval: the rules and the files
+   * they matched, never a value. Nothing else is written.
+   */
+  recordRefusal(input: {
+    receiptId: string;
+    workspaceId: string;
+    operation: "register_extension" | "approve_extension";
+    name: string;
+    /** The waiting version an approval was for; null for an upload. */
+    bundleId: string | null;
+    blocks: readonly { rule: string; paths: readonly string[] }[];
+    principal: Principal;
+  }): Promise<void>;
+  /**
    * Inserts the row and its `register_extension` receipt in one transaction.
    * A second registration of the same digest in the workspace leaves the
    * first row as it is, whatever label or source it brings. With `skill`,

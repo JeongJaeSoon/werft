@@ -97,14 +97,15 @@ const BUDGET_BYTES: Record<string, number> = {
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
   // over 163, so it takes 128 bytes more. A person's own sign-in list and
   // its end-one and end-others answers put ./forms 113 bytes over main's
-  // 166,998 and 71 bytes over that, so it takes 128 bytes more again. A
-  // channel member's turn-on of a stopped private channel (its action,
-  // refusal reasons and schemas) and the session detail's stop binding put
-  // ./forms 70 bytes over that, so it takes 128 bytes more. Merged with
-  // main's later growth, the same turn-on put ./schemas 11 bytes over 166,
-  // so it takes 128 bytes more.
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again. The
+  // merged pull requests' file changes on the outcomes figures put ./forms
+  // 20 bytes over that, so it takes 128 bytes more once more. A channel
+  // member's turn-on of a stopped private channel (its action, refusal
+  // reasons and schemas) and the session detail's stop binding put ./schemas
+  // 46 bytes over 166 and ./forms 132 bytes over that, so they take 128 and
+  // 256 bytes more.
   "./schemas": 166 * 1024 + 128,
-  "./forms": 163 * 1024 + 384,
+  "./forms": 163 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {
