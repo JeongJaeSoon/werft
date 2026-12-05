@@ -98,8 +98,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // over 163, so it takes 128 bytes more. A person's own sign-in list and
   // its end-one and end-others answers put ./forms 113 bytes over main's
   // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
+  // Erasing an earlier memory revision (its response, who erased a held
+  // revision and when, its error code and receipt operation) put ./forms 26
+  // bytes over that, so it takes 128 bytes more.
   "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 256,
+  "./forms": 163 * 1024 + 384,
 };
 
 test("every entry has a budget", () => {
