@@ -204,7 +204,9 @@ export function createPostgresConversationTurnQueue(
     wait = true,
   ): Promise<boolean> {
     if (wait) {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${topicLock(topicId)})`);
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${topicLock(topicId)})`,
+      );
       return true;
     }
     const [taken] = rowsOf<{ taken: boolean }>(
@@ -430,7 +432,9 @@ export function createPostgresConversationTurnQueue(
       tx
         .update(queue)
         .set({ turnNonce: null, turnCiphertext: null, inputKeptUntil: null })
-        .where(sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`),
+        .where(
+          sql`${queue.inputKeptUntil} <= ${now.toISOString()}::timestamptz`,
+        ),
     );
   }
 
@@ -557,7 +561,8 @@ export function createPostgresConversationTurnQueue(
             return null;
           }
           const row = open.find(
-            (each) => each.turnId === candidate.turn_id && each.state === "queued",
+            (each) =>
+              each.turnId === candidate.turn_id && each.state === "queued",
           );
           if (row === undefined || tooLate(row.usableUntil, now, leaseMs)) {
             return null;

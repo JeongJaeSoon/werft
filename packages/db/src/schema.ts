@@ -6461,8 +6461,10 @@ export const conversationTurnQueue = pgTable(
     usableUntil: timestamp("usable_until", { withTimezone: true }),
     // Who waits on the turn and who it is for, read where a turn is picked
     // without opening it; null on a row queued before they were kept.
-    priorityClass: text("priority_class").$type<ConversationTurnPriorityClass>(),
-    requesterKind: text("requester_kind").$type<ConversationTurnRequesterKind>(),
+    priorityClass:
+      text("priority_class").$type<ConversationTurnPriorityClass>(),
+    requesterKind:
+      text("requester_kind").$type<ConversationTurnRequesterKind>(),
     requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),

@@ -322,7 +322,10 @@ export type MentionTurnStart =
 export type UnsolicitedTurnRequest = {
   judgmentId: ConversationJudgmentId;
   /** A reply's turn, or a batch of channel posts'. */
-  priorityClass: Extract<ConversationTurnPriorityClass, "engaged" | "overheard">;
+  priorityClass: Extract<
+    ConversationTurnPriorityClass,
+    "engaged" | "overheard"
+  >;
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
