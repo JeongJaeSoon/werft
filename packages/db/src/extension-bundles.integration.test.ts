@@ -240,21 +240,21 @@ integration("extension bundles on PostgreSQL", () => {
     });
     const made = await receiptsOf(workspaceId, "register_extension");
     expect(made).toHaveLength(1);
-    expect(made[0]).toMatchObject({
-      status: "failed",
-      targetRef: {
-        resource: { kind: "skill", id: "notes" },
-        workspace_id: workspaceId,
-      },
-      result: {
-        name: "notes",
-        bundle_id: null,
-        blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
-      },
-      error: {
-        code: "BAD_REQUEST",
-        message: "The skill did not pass the checks",
-      },
+    expect(made[0]?.status).toBe("failed");
+    expect(made[0]?.targetRef).toEqual({
+      resource: { kind: "skill", id: "notes" },
+      workspace_id: workspaceId,
+    });
+    // toEqual, not toMatchObject: an extra field in the stored result (a value
+    // the gate matched) must fail this test.
+    expect(made[0]?.result).toEqual({
+      name: "notes",
+      bundle_id: null,
+      blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
+    });
+    expect(made[0]?.error).toEqual({
+      code: "BAD_REQUEST",
+      message: "The skill did not pass the checks",
     });
     const rows = await db
       .select()
