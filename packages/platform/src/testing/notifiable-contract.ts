@@ -1,3 +1,4 @@
+import { surfaceOutboxKindsSentBy } from "../ports/surface-outbox-store.ts";
 import type { ClaimedOutboxRow } from "../surface/ports/delivery.ts";
 import type { Notifiable } from "../surface/ports/notifiable.ts";
 import {
@@ -19,13 +20,7 @@ export function describeNotifiableContract<Row>(
 ) {
   describeDeliveryContract(
     "Notifiable",
-    [
-      "notice",
-      "failure_notice",
-      "action_notice",
-      "model_notice",
-      "approval_dm",
-    ],
+    surfaceOutboxKindsSentBy("notify"),
     async () => {
       const subject = await make();
       return { subject, deliver: (input) => subject.notifiable.notify(input) };
