@@ -8,7 +8,6 @@ import {
   ingestThenStopClock,
   jsonWithSchema,
 } from "../../app.ts";
-import type { SlackEventsLimiter } from "../../rate-limit.ts";
 
 export const GITHUB_WEBHOOK_PATH = "/v1/github/webhook";
 
@@ -16,29 +15,14 @@ export function registerGitHubWebhookRoutes(
   router: ApiRouter,
   deps: {
     deliveries: GitHubWebhookDeliveries;
-    limiter: SlackEventsLimiter;
     logger?: StructuredLogger;
   },
 ) {
-  const { deliveries, limiter, logger } = deps;
+  const { deliveries, logger } = deps;
   apiRoute(
     router,
     "receiveGitHubWebhook",
-    async (context, next) => {
-      const appId =
-        context.req.header("X-GitHub-Hook-Installation-Target-ID") ?? "";
-      const admitted = limiter.admit(appId);
-      if (!admitted.ok) {
-        throw new ApiHttpError(
-          429,
-          "RATE_LIMITED",
-          "Too many GitHub deliveries, try again later",
-          true,
-          admitted.retryAfter,
-        );
-      }
-      return ingestThenStopClock(context, next);
-    },
+    ingestThenStopClock,
     async (context) => {
       const appId =
         context.req.header("X-GitHub-Hook-Installation-Target-ID") ?? null;
@@ -50,6 +34,15 @@ export function registerGitHubWebhookRoutes(
         signature: context.req.header("X-Hub-Signature-256") ?? null,
         body: new Uint8Array(await context.req.arrayBuffer()),
       });
+      if (typeof outcome === "object") {
+        throw new ApiHttpError(
+          429,
+          "RATE_LIMITED",
+          "Too many GitHub deliveries, try again later",
+          true,
+          outcome.retryAfter,
+        );
+      }
       if (outcome === "unauthorized") {
         logger?.warn("GitHub delivery refused", { app_id: appId });
         throw new ApiHttpError(
