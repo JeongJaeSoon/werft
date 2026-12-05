@@ -441,6 +441,7 @@ integration("postgres pull requests", () => {
           changed_files: null,
           commits: null,
         },
+        fileChanges: null,
       }) as const;
 
     test("a reopen of one closed over 30 days ago is read again, and the read moves it to open", async () => {
