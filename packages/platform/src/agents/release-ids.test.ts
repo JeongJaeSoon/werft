@@ -51,7 +51,7 @@ const card: AgentCard = agentCardSchema.parse({
   // Spelled out: the pinned digests below were taken with `ko`, not the default.
   language: "ko",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 });
 
 function identityOf(
@@ -396,7 +396,7 @@ describe("resolveReleaseContent", () => {
     const plain = resolveReleaseContent(
       agentCardSchema.parse({
         ...card,
-        capabilities: { mcp: null, forbidden: [] },
+        capabilities: { mcp: null },
       }),
       run,
     );
@@ -406,7 +406,7 @@ describe("resolveReleaseContent", () => {
         capabilities: {
           tools: ["Read"],
           mcp: null,
-          forbidden: ["Bash"],
+          forbidden: ["Bash", "mcp__docs__delete"],
           tool_policy: {
             default: { builtin: "deny", mcp: "deny" },
             per_tool: { Bash: "ask", Grep: "deny", NotATool: "allow" },
@@ -438,7 +438,6 @@ describe("resolveReleaseContent", () => {
         ...card,
         capabilities: {
           mcp: null,
-          forbidden: [],
           tool_policy: { per_tool: { mcp__docs__search: "allow" } },
         },
       }),

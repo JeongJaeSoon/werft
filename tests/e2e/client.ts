@@ -257,7 +257,7 @@ export async function e2eStack({
         instructions: "Do what the scripted prompt says.",
         language: "en",
         model,
-        capabilities: { mcp: null, forbidden: [] },
+        capabilities: { mcp: null },
         rules: [],
       },
     });

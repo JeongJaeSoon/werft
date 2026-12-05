@@ -1,0 +1,289 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import type {
+  PutTeamBudgetLimitResponse,
+  TeamBudgetLimit,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  FieldError,
+  Input,
+  SettingsSection,
+  Skeleton,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { queryKeysOf } from "../api/queries.ts";
+import { permissionReason, refusalText, useRole } from "../auth/guard.tsx";
+import { FormRow } from "../components/form-row.tsx";
+import { useKeptFailure } from "../components/kept-failure.ts";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { useNotify } from "../components/toast.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+
+type Part = keyof TeamBudgetLimit;
+type Drafts = Partial<Record<Part, string>>;
+
+const PARTS: readonly Part[] = ["cost_usd", "tokens"];
+// Each key whole, so the catalog check sees it read.
+const COPY = {
+  cost_usd: {
+    title: "teamBudget.cost.title",
+    hint: "teamBudget.cost.hint",
+    label: "teamBudget.cost.label",
+    unit: "teamBudget.cost.unit",
+    invalid: "teamBudget.cost.invalid",
+  },
+  tokens: {
+    title: "teamBudget.tokens.title",
+    hint: "teamBudget.tokens.hint",
+    label: "teamBudget.tokens.label",
+    unit: "teamBudget.tokens.unit",
+    invalid: "teamBudget.tokens.invalid",
+  },
+} as const;
+const STATE = {
+  none: "teamBudget.state.none",
+  cost: "teamBudget.state.cost",
+  tokens: "teamBudget.state.tokens",
+  both: "teamBudget.state.both",
+} as const;
+// The API's bounds: cost fits the ledger's numeric(14, 6).
+const MAX: Record<Part, number> = {
+  cost_usd: 99_999_999,
+  tokens: Number.MAX_SAFE_INTEGER,
+};
+const PATTERN: Record<Part, RegExp> = {
+  cost_usd: /^\d+(\.\d{1,6})?$/,
+  tokens: /^\d+$/,
+};
+
+/** Empty is no limit on that part; undefined is text the API would refuse. */
+export function budgetPartOf(
+  part: Part,
+  text: string,
+): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  if (!PATTERN[part].test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return value <= MAX[part] ? value : undefined;
+}
+
+const textOf = (value: number | null) => (value === null ? "" : `${value}`);
+
+function stateOf(limit: TeamBudgetLimit): keyof typeof STATE {
+  if (limit.cost_usd === null) return limit.tokens === null ? "none" : "tokens";
+  return limit.tokens === null ? "cost" : "both";
+}
+
+const budgetKey = (client: Parameters<typeof queryKeysOf>[0], teamId: string) =>
+  [...queryKeysOf(client).team(teamId), "budget-limit"] as const;
+
+/**
+ * A team's monthly budget limit, for those who manage teams: the API lets no
+ * one else read it, the team's own members included.
+ */
+export function TeamBudget({ teamId }: { readonly teamId: string }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const role = useRole();
+  const id = useId();
+  const key = budgetKey(client, teamId);
+  const read = useQuery({
+    queryKey: key,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/teams/{team_id}/budget-limit", {
+          params: { path: { team_id: teamId } },
+        }),
+      ),
+    retry: false,
+  });
+  const failure = useKeptFailure(read, teamId);
+  // Untouched, a field follows the server's value as it refreshes.
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [errors, setErrors] = useState<Partial<Record<Part, string>>>({});
+  const inputs = useRef<Partial<Record<Part, HTMLInputElement | null>>>({});
+
+  const save = useMutation<
+    PutTeamBudgetLimitResponse,
+    ApiError,
+    TeamBudgetLimit
+  >({
+    mutationFn: (body) =>
+      unwrap(
+        client.PUT("/v1/teams/{team_id}/budget-limit", {
+          params: {
+            path: { team_id: teamId },
+            header: { "Idempotency-Key": crypto.randomUUID() },
+          },
+          body,
+        }),
+      ),
+    onSuccess: async (answer) => {
+      queryClient.setQueryData(key, {
+        team_id: answer.team_id,
+        limit: answer.limit,
+      });
+      setDrafts({});
+      notify(
+        t(
+          answer.receipt_id === null
+            ? "teamBudget.unchanged"
+            : "teamBudget.saved",
+        ),
+      );
+      // Read it back: the form shows what the server now holds.
+      await queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: (error) =>
+      notify(refusalText(t, error, "team.manage", role), {
+        tone: "error",
+        persistent: true,
+      }),
+  });
+
+  const section = (
+    body: ReactNode,
+    foot?: ReactNode,
+    submit?: (event: FormEvent) => void,
+  ) => (
+    <SettingsSection
+      title={t("teamBudget.title")}
+      titleAs="h3"
+      description={t("teamBudget.description")}
+      onSubmit={submit}
+      foot={foot}
+    >
+      {body}
+    </SettingsSection>
+  );
+
+  if (!read.data) {
+    if (isApiError(failure, "FORBIDDEN")) {
+      return section(
+        <Alert variant="red" role="alert">
+          <AlertDescription>
+            {permissionReason(t, "team.manage", role)}
+          </AlertDescription>
+        </Alert>,
+      );
+    }
+    if (failure)
+      return section(
+        <LoadFailure error={failure} onRetry={() => void read.refetch()} />,
+      );
+    return section(<Skeleton width="50%" label={t("status.loading.title")} />);
+  }
+
+  const saved = read.data.limit;
+  const typed = (part: Part) => drafts[part] ?? textOf(saved[part]);
+  const parsed = Object.fromEntries(
+    PARTS.map((part) => [part, budgetPartOf(part, typed(part))]),
+  ) as Record<Part, number | null | undefined>;
+  const changed = PARTS.some((part) => parsed[part] !== saved[part]);
+  const state = stateOf(saved);
+  const maxText = (part: Part) =>
+    new Intl.NumberFormat(locale).format(MAX[part]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (save.isPending || !changed) return;
+    const invalid = PARTS.filter((part) => parsed[part] === undefined);
+    if (invalid.length > 0) {
+      setErrors(
+        Object.fromEntries(
+          invalid.map((part) => [
+            part,
+            t(COPY[part].invalid, { max: maxText(part) }),
+          ]),
+        ),
+      );
+      inputs.current[invalid[0] as Part]?.focus();
+      return;
+    }
+    setErrors({});
+    save.mutate({
+      cost_usd: parsed.cost_usd ?? null,
+      tokens: parsed.tokens ?? null,
+    });
+  };
+
+  return section(
+    <>
+      <div className="flex flex-col gap-1">
+        <Text as="div" variant="meta">
+          <span className="sr-only">{t("teamBudget.state.label")}: </span>
+          <StatusText status={state === "none" ? "wait" : "done"}>
+            {t(STATE[state])}
+          </StatusText>
+        </Text>
+        {state === "none" ? (
+          <Alert variant="amber">
+            <AlertDescription>{t("teamBudget.noneWarning")}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+      {/* One block: the form's gap would otherwise add to each row's rule. */}
+      <div>
+        {PARTS.map((part) => {
+          const copy = COPY[part];
+          const error = errors[part];
+          return (
+            <FormRow key={part} label={t(copy.title)} hint={t(copy.hint)}>
+              <div className="flex items-center gap-2">
+                <Input
+                  ref={(element) => {
+                    inputs.current[part] = element;
+                  }}
+                  className="max-w-50"
+                  name={part}
+                  inputMode={part === "tokens" ? "numeric" : "decimal"}
+                  autoComplete="off"
+                  placeholder={t("teamBudget.unlimited")}
+                  value={typed(part)}
+                  aria-label={t(copy.label)}
+                  aria-invalid={error !== undefined || undefined}
+                  aria-describedby={
+                    error === undefined ? undefined : `${id}-${part}-error`
+                  }
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    setDrafts((current) => ({ ...current, [part]: text }));
+                    setErrors(({ [part]: _gone, ...rest }) => rest);
+                  }}
+                />
+                {/* The label already says the unit; this is for sighted readers. */}
+                <Text as="span" variant="sub" aria-hidden="true">
+                  {t(copy.unit)}
+                </Text>
+              </div>
+              <FieldError id={`${id}-${part}-error`}>{error}</FieldError>
+            </FormRow>
+          );
+        })}
+      </div>
+    </>,
+    <>
+      <Text as="span" variant="meta">
+        {changed ? t("teamBudget.pending") : t("teamBudget.clean")}
+      </Text>
+      {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
+      <Button
+        type="submit"
+        size="sm"
+        aria-disabled={save.isPending || !changed || undefined}
+      >
+        {save.isPending ? t("settings.saving") : t("settings.save")}
+      </Button>
+    </>,
+    submit,
+  );
+}
