@@ -111,7 +111,7 @@ import {
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { TurnPhases } from "./turn-phases.ts";
-import { type StallWatch, watchStall } from "./turn-stall.ts";
+import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
 import { unrestoredInputLine } from "./unrestored-input.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
@@ -3584,7 +3584,7 @@ export class WorkerHost {
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
-            turn.stall?.touch();
+            if (isActivity(event)) turn.stall?.touch();
           }
           if (event.type === "public") {
             if (

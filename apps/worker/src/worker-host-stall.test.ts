@@ -85,6 +85,19 @@ function toolOutput(id: string): EngineMessage {
   };
 }
 
+/** What the engine sends about a tool that has not returned yet. */
+function toolProgress(id: string, seconds: number): EngineMessage {
+  return {
+    type: "tool_progress",
+    tool_use_id: id,
+    tool_name: "Bash",
+    parent_tool_use_id: null,
+    elapsed_time_seconds: seconds,
+    uuid: crypto.randomUUID(),
+    session_id: "fake-session",
+  };
+}
+
 function result(turn: number): EngineMessage {
   return {
     type: "result",
@@ -191,6 +204,32 @@ describe("WorkerHost stalled turn", () => {
 
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a tool that only reports it is still running, with no output, is stalled", async () => {
+    const beats: ScriptedStep[] = Array.from({ length: 20 }, (_, i) => [
+      { type: "delay", delayMs: 30 } as const,
+      { type: "emit", message: toolProgress("t1", i) } as const,
+    ]).flat();
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: toolUse(["t1"]) },
+        // Beats well inside the window for six windows, then the output.
+        ...beats,
+        { type: "emit", message: toolOutput("t1") },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ],
+      { stallAfterSec: 0.1 },
+    );
+    gateway.enqueue("build quietly");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: TURN_STALLED_REASON },
     ]);
   });
 

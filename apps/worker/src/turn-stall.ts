@@ -1,3 +1,5 @@
+import type { RuntimeEvent } from "@werft-ai/runtime-core";
+
 /**
  * While something waits on a person the clock cannot run out, and it is
  * looked at this often, so the wait's end starts it over within this much.
@@ -49,4 +51,15 @@ export function watchStall(options: {
       timer = undefined;
     },
   };
+}
+
+/**
+ * Whether an engine event is activity. A running tool's progress beat, sent
+ * every half minute or so, says only that the tool has not returned: nothing
+ * came out of it, so it does not hold the clock off.
+ */
+export function isActivity(event: RuntimeEvent): boolean {
+  if (event.type !== "public" || event.event.event !== "system") return true;
+  const data = event.event.data as { native_type?: unknown };
+  return data.native_type !== "tool_progress";
 }
