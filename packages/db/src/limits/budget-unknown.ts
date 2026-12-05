@@ -17,9 +17,9 @@ import {
   conversationCalls,
   conversationTurns,
   providerExchanges,
-  receipts,
   turns,
 } from "../schema.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockBudgetCall } from "./budget-accounts.ts";
 import {
@@ -443,7 +443,7 @@ async function closeUnknownIn(
       ? "session"
       : "unlinked";
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id: receiptId,
     ownerId: row.workspaceId,
     operation: "resolve_unknown_budget",

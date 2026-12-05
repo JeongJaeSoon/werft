@@ -18,10 +18,10 @@ import type { Database } from "../queries.ts";
 import {
   agentIdentities,
   agents,
-  receipts,
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 import {
   bindCredentialRef,
@@ -76,7 +76,7 @@ async function writeReceipt(
   identity: AgentIdentityRecord,
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id,
     ownerId: identity.workspaceId,
     actor: receiptActorOf(principal),
