@@ -33,7 +33,11 @@ import {
   RUNTIME_RETIRED_REASON,
 } from "./sessions/restore-failures.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
-import { confirmExecutionGone } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  TEST_QUEUE,
+  waitingIds,
+} from "./testing/launches.ts";
 import {
   newPartitionedSession,
   type PartitionedSession as Session,
@@ -47,6 +51,7 @@ const MANIFEST_SHA = "c".repeat(64);
 
 const SPEC = {
   image: "sha256:worker",
+  queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
 
@@ -113,7 +118,7 @@ integration("startup failures before ready on PostgreSQL", () => {
   async function claimReserved(session: Session) {
     const store = scheduler();
     const demand = await store.inspectDemand({ limit: 1_000 });
-    expect(demand.eligibleSessionIds).toContain(session.sessionId);
+    expect(waitingIds(demand)).toContain(session.sessionId);
     const intent = await store.reserveLaunch({
       ...SPEC,
       backend: "local_docker",
@@ -137,7 +142,7 @@ integration("startup failures before ready on PostgreSQL", () => {
 
   async function launchable(session: Session): Promise<boolean> {
     const demand = await scheduler().inspectDemand({ limit: 1_000 });
-    return demand.eligibleSessionIds.includes(session.sessionId);
+    return waitingIds(demand).includes(session.sessionId);
   }
 
   async function sessionRow(id: string) {
