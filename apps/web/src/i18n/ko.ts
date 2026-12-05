@@ -27,6 +27,7 @@ import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { shellKo } from "./shell.ts";
 import { skillsKo } from "./skills.ts";
+import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
 import { workspaceKo } from "./workspace.ts";
@@ -417,6 +418,7 @@ export const ko = {
   ...homeKo,
   ...membersKo,
   ...teamsKo,
+  ...teamBudgetKo,
   ...agentsKo,
   ...modelsKo,
   ...settingsKo,

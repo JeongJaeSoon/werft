@@ -340,11 +340,11 @@ describe("an operator's conversation turn", () => {
             agentId: AGENT,
             conversationId: CONVERSATION,
             topicId: TOPIC,
-            slackInstallationId: "install-1",
+            installationId: "install-1",
             message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
             requesterUserId: "user-1",
             text: "hello there",
-            slackSubject: null,
+            surfaceSubject: null,
           } as never,
           async () => {},
         );

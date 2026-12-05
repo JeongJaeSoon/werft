@@ -1426,15 +1426,34 @@ async function ignoredPaths(
     throw error;
   }
   if (listed.code !== 0) return none;
-  const names = namesOf(listed.stdout);
-  if (names === undefined) return none;
-  const all = names
-    .split("\0")
-    .filter((path) => path !== "" && !WERFT_WRITTEN.has(path))
-    .sort();
+  // Each name on its own: one that is not UTF-8 is left out of the list but
+  // still counted, and does not silence the rest.
+  const all: string[] = [];
+  const parents = new Set<string>();
+  let unreadable = 0;
+  let start = 0;
+  for (let end = 0; end <= listed.stdout.length; end += 1) {
+    if (end < listed.stdout.length && listed.stdout[end] !== 0) continue;
+    if (end > start) {
+      const path = namesOf(listed.stdout.subarray(start, end));
+      if (path === undefined) unreadable += 1;
+      else if (!WERFT_WRITTEN.has(path)) {
+        all.push(path);
+        for (let slash = path.indexOf("/"); slash >= 0; ) {
+          if (slash + 1 < path.length) parents.add(path.slice(0, slash + 1));
+          slash = path.indexOf("/", slash + 1);
+        }
+      }
+    }
+    start = end + 1;
+  }
+  // git lists every level above a nested ignored directory too; the
+  // directory itself is the one to name.
+  all.sort();
+  const leaves = all.filter((path) => !parents.has(path));
   return {
-    count: all.length,
-    paths: all
+    count: leaves.length + unreadable,
+    paths: leaves
       .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
       .slice(0, MAX_UNRESTORED_PATHS),
   };

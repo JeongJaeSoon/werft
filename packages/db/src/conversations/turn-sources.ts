@@ -41,7 +41,7 @@ async function withInputIds(
   set: SourceSet,
 ): Promise<SourceSet> {
   const unnamed = [...set.direct, ...set.inherited].filter(
-    (key) => key.inputId === null && key.slack !== null,
+    (key) => key.inputId === null && key.place !== null,
   );
   if (unnamed.length === 0) return set;
   const turn = inputTurnOfSession({
@@ -63,7 +63,7 @@ async function withInputIds(
         AND (i.slack_team_id, i.slack_channel_id, i.slack_ts) IN (${sql.join(
           unnamed.map(
             (key) =>
-              sql`(${key.slack?.teamId}::text, ${key.slack?.channelId}::text, ${key.slack?.ts}::text)`,
+              sql`(${key.place?.teamId}::text, ${key.place?.channelId}::text, ${key.place?.ts}::text)`,
           ),
           sql`, `,
         )})`),

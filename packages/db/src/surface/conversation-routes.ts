@@ -300,7 +300,7 @@ export function createPostgresConversationRoutes(
         sessionId: turn.routed_session_id,
         thread: {
           installationId: turn.installation_id,
-          slackAppId: turn.slack_app_id,
+          appId: turn.slack_app_id,
           teamId: turn.team_id,
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
@@ -469,7 +469,7 @@ export function createPostgresConversationRoutes(
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written.length === 0) return false;
         const { thread } = route;
-        if (thread.slackAppId === null) return true;
+        if (thread.appId === null) return true;
         let post: {
           text: SlackNoticeMessage;
           dedupeKey: string;
@@ -511,7 +511,7 @@ export function createPostgresConversationRoutes(
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: route.workspaceId,
           agentId: route.agentId,
-          slackAppId: thread.slackAppId,
+          slackAppId: thread.appId,
           installationId: thread.installationId,
           kind: "conversation_reply",
           channelId: thread.channelId,
