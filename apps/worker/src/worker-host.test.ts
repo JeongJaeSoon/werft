@@ -3685,7 +3685,7 @@ describe("WorkerHost with a resumed engine session", () => {
     // the timeout ends it as it ends any other.
     expect(runtime.inputs).toEqual([]);
     expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: "turn_timeout" },
+      { turnId: "1", status: "failed", reason: "turn_timeout_before_input" },
     ]);
   }, 15_000);
 

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { CheckpointRef, MemoryDropped } from "@werft-ai/contracts";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
-
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
@@ -40,38 +40,54 @@ const timeouts: WorkerTimeouts = {
 const waitFor = (condition: () => boolean, label: string): Promise<void> =>
   pollFor(condition, label, { timeoutMs: 5_000, stepMs: 2 });
 
+/** The engine answers each of these turns' input, in order. */
+function answering(...turnIds: string[]): ScriptedStep[] {
+  return [
+    ...turnIds.flatMap((turnId): ScriptedStep[] => [
+      { type: "await-input" },
+      {
+        type: "emit",
+        message: {
+          type: "result",
+          subtype: "success",
+          session_id: "fake-session",
+          is_error: false,
+          user_message_uuid: inputUuid(SESSION_ID, turnId, `msg-${turnId}`),
+        } satisfies EngineMessage,
+      },
+    ]),
+    { type: "await-input" },
+  ];
+}
+
 /** Only the second turn reaches the engine: the first never gets its input sent. */
-const SECOND_TURN_ONLY: ScriptedStep[] = [
-  { type: "await-input" },
-  {
-    type: "emit",
-    message: {
-      type: "result",
-      subtype: "success",
-      session_id: "fake-session",
-      is_error: false,
-      user_message_uuid: inputUuid(SESSION_ID, "2", "msg-2"),
-    } satisfies EngineMessage,
-  },
-  { type: "await-input" },
-];
+const SECOND_TURN_ONLY = answering("2");
 
 /**
  * A worker whose first turn is held in the stage before its input goes out
  * (the workspace baseline), with the input check already answered.
  */
-function harness(options: { maxTurnMs?: number; earlier?: MemoryDropped }) {
+function harness(options: {
+  maxTurnMs?: number;
+  earlier?: MemoryDropped;
+  /** A new session: no engine session yet, so nothing to checkpoint before the first input. */
+  fresh?: boolean;
+  steps?: ScriptedStep[];
+}) {
   const gateway = new FakeWorkerGateway({ agentMemory: true });
-  const runtime = scriptedRuntime(SECOND_TURN_ONLY);
+  const runtime = scriptedRuntime(options.steps ?? SECOND_TURN_ONLY);
   const started: string[] = [];
   const refs: CheckpointRef[] = [];
   const checkpoints: WorkerCheckpointPort = {
     // An attempt continuing an engine session: the one an unsent turn can checkpoint.
-    restorePlan: async () => ({
-      mode: "resume",
-      resume: "fake-session",
-      localTranscriptResume: true,
-    }),
+    restorePlan: async () =>
+      options.fresh === true
+        ? { mode: "new" }
+        : {
+            mode: "resume",
+            resume: "fake-session",
+            localTranscriptResume: true,
+          },
     capture: async (preparation) => {
       if (preparation.status !== "ready") return null;
       const ref: CheckpointRef = {
@@ -173,7 +189,7 @@ describe("a turn whose input has not been sent", () => {
     ]);
   });
 
-  test("the time limit ends that turn failed with turn_timeout, none of it goes to the engine, and the release hands the unsent paths on", async () => {
+  test("the time limit ends that turn failed with turn_timeout_before_input, none of it goes to the engine, and the release hands the unsent paths on", async () => {
     const { gateway, host, runtime } = harness({
       maxTurnMs: 40,
       earlier: { paths: ["MEMORY.md"], more: 0 },
@@ -185,7 +201,7 @@ describe("a turn whose input has not been sent", () => {
     expect(gateway.finalized).toHaveLength(1);
     expect(gateway.finalized[0]?.terminal).toMatchObject({
       status: "failed",
-      reason: "turn_timeout",
+      reason: "turn_timeout_before_input",
     });
     expect(summary.outcome).toBe("idle");
     expect(runtime.inputs).toEqual([]);
@@ -210,7 +226,7 @@ describe("a turn whose input has not been sent", () => {
 
     expect(gateway.finalized[0]?.terminal).toMatchObject({
       status: "failed",
-      reason: "turn_timeout",
+      reason: "turn_timeout_before_input",
     });
     expect(summary.outcome).toBe("paused");
     expect(runtime.inputs).toEqual([]);
@@ -221,4 +237,150 @@ describe("a turn whose input has not been sent", () => {
       more: 0,
     });
   });
+});
+
+describe("a new session's first turn whose input has not been sent", () => {
+  test("an interrupt ends it interrupted with no checkpoint, the session goes on, and the next turn runs with the paths the first never told", async () => {
+    const { gateway, host, runtime, open, baselineAsked } = harness({
+      fresh: true,
+      earlier: { paths: ["MEMORY.md"], more: 0 },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    const loop = host.runLoop();
+    await waitFor(baselineAsked, "first turn held before its input");
+    gateway.interrupt("1");
+    await waitFor(() => gateway.finalized.length >= 1, "first turn finalized");
+    open();
+
+    const summary = await loop;
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "interrupted",
+      reason: "interrupted_before_input",
+    });
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    expect(gateway.finalized[1]?.terminal).toMatchObject({
+      status: "completed",
+      reason: null,
+    });
+    expect(gateway.finalized[1]?.checkpoint).not.toBeNull();
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns.map((turn) => [turn.status, turn.reason])).toEqual([
+      ["interrupted", "interrupted_before_input"],
+      ["completed", null],
+    ]);
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      `${DROPPED_LINE}\n\ntwo`,
+    ]);
+  });
+
+  test("the time limit ends it failed with turn_timeout_before_input and no checkpoint, and the next turn runs", async () => {
+    const { gateway, host, runtime } = harness({
+      fresh: true,
+      maxTurnMs: 40,
+      earlier: { paths: ["MEMORY.md"], more: 0 },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+
+    const summary = await host.runLoop();
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "failed",
+      reason: "turn_timeout_before_input",
+    });
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    expect(gateway.finalized[1]?.terminal).toMatchObject({
+      status: "completed",
+      reason: null,
+    });
+    expect(summary.outcome).toBe("idle");
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      `${DROPPED_LINE}\n\ntwo`,
+    ]);
+  });
+
+  test("a control host that still asks every interrupted turn for a checkpoint gets the turn as outcome_unknown, as before", async () => {
+    const { gateway, host, runtime, open, baselineAsked } = harness({
+      fresh: true,
+    });
+    const finalize = gateway.finalize.bind(gateway);
+    gateway.finalize = async (request) => {
+      if (
+        request.terminal.status === "interrupted" &&
+        request.checkpoint === null
+      ) {
+        throw new WorkerGatewayRequestError(
+          409,
+          "CHECKPOINT_UNAVAILABLE",
+          "Checkpoint rejected: an interrupted turn must commit a checkpoint with it",
+          false,
+        );
+      }
+      return finalize(request);
+    };
+    gateway.enqueue("one");
+    const loop = host.runLoop();
+    await waitFor(baselineAsked, "first turn held before its input");
+    gateway.interrupt("1");
+    await waitFor(() => gateway.finalized.length >= 1, "first turn finalized");
+    open();
+
+    const summary = await loop;
+
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "outcome_unknown",
+      reason: "interrupt_checkpoint_unavailable",
+    });
+    expect(summary.outcome).toBe("drained");
+    expect(runtime.inputs).toEqual([]);
+  });
+});
+
+/**
+ * A pause read while the first turn's input is held before it goes out; the
+ * input then goes to the engine as usual.
+ */
+async function pauseBeforeInput(fresh: boolean) {
+  const { gateway, host, runtime, open, baselineAsked } = harness({
+    fresh,
+    steps: answering("1"),
+  });
+  gateway.enqueue("one");
+  const loop = host.runLoop();
+  await waitFor(baselineAsked, "first turn held before its input");
+  gateway.control = pause;
+  const polled = gateway.calls.filter(
+    (call) => call === "pendingControl",
+  ).length;
+  await waitFor(
+    () =>
+      gateway.calls.filter((call) => call === "pendingControl").length > polled,
+    "the pause read by the worker",
+  );
+  open();
+
+  const summary = await loop;
+
+  // Completed, so its input's receipt succeeds rather than fails.
+  expect(gateway.finalized).toHaveLength(1);
+  expect(gateway.finalized[0]?.terminal).toMatchObject({
+    status: "completed",
+    reason: null,
+  });
+  expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+  expect(summary.outcome).toBe("paused");
+  expect(runtime.inputs.map((input) => input.message)).toEqual(["one"]);
+  expect(gateway.releases).toHaveLength(1);
+  expect(gateway.releases[0]?.pause_control_id).toBe(pause.control_id);
+}
+
+describe("a pause that comes before the input is sent", () => {
+  test("a continuing attempt: the turn still runs as usual, and the pause commits once it has ended", () =>
+    pauseBeforeInput(false));
+
+  test("a new session: the turn still runs as usual, and the pause commits once it has ended", () =>
+    pauseBeforeInput(true));
 });

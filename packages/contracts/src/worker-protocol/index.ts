@@ -1723,6 +1723,20 @@ export function isCutOffTurnReason(reason: string | null | undefined) {
   return (CUT_OFF_TURN_REASONS as readonly unknown[]).includes(reason);
 }
 
+/** An interrupt that came before the turn's input reached the engine. */
+export const TURN_INTERRUPTED_BEFORE_INPUT_REASON = "interrupted_before_input";
+/** The turn's time ran out before its input reached the engine. */
+export const TURN_TIMEOUT_BEFORE_INPUT_REASON = "turn_timeout_before_input";
+
+/**
+ * A turn that ended before its input reached the engine: nothing of it ran,
+ * so it needs no checkpoint, and none has to cover it.
+ */
+export const BEFORE_INPUT_TURN_REASONS = [
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
+] as const;
+
 /**
  * The terminal reason of a turn interrupted to park it on unanswered
  * requests. Its requests stay open, and the checkpoint it commits is what an

@@ -33,6 +33,8 @@ import {
   REPOSITORY_PINS_MAX,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -529,7 +531,6 @@ function owedModeOf(
 }
 /** How long an interrupted engine gets to produce its terminal frame. */
 const INTERRUPT_GRACE_MS = 5_000;
-const INTERRUPTED_BEFORE_INPUT_REASON = "interrupted_before_input";
 /**
  * How long an interrupted turn's capture gets once the engine has stopped.
  * With the grace before it and finalize after it, the turn settles well
@@ -2416,7 +2417,7 @@ export class WorkerHost {
     if (turn.timedOut) {
       this.settleTurn({
         status: "failed",
-        reason: "turn_timeout",
+        reason: TURN_TIMEOUT_BEFORE_INPUT_REASON,
         result: null,
         usage: null,
       });
@@ -2425,7 +2426,7 @@ export class WorkerHost {
     if (!turn.interrupting) return false;
     this.settleTurn({
       status: "interrupted",
-      reason: INTERRUPTED_BEFORE_INPUT_REASON,
+      reason: TURN_INTERRUPTED_BEFORE_INPUT_REASON,
       result: null,
       usage: null,
     });
@@ -2762,8 +2763,14 @@ export class WorkerHost {
         });
         return unconfirmed;
       };
+      // A turn that ended before its input went out has nothing for a
+      // checkpoint to be consistent with: the engine never had it.
+      const beforeInput =
+        settlement.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON;
       let terminal: Settlement =
-        interrupted && checkpoint === null ? unconfirm() : settlement;
+        interrupted && checkpoint === null && !beforeInput
+          ? unconfirm()
+          : settlement;
       // Taken once: a retry has to send the very body the first try did.
       const phasesMs = phases?.report();
       const finalize = (outcome: Settlement, ref: CheckpointRef | null) => {
@@ -2833,7 +2840,23 @@ export class WorkerHost {
         finalized = await finalize(
           terminal,
           terminal === settlement ? checkpoint : null,
-        );
+        ).catch((error: unknown) => {
+          // A control host from before such turns ended `interrupted`
+          // without a checkpoint refuses one; the turn is then the unknown it
+          // always was there.
+          if (
+            terminal !== settlement ||
+            checkpoint !== null ||
+            !interrupted ||
+            !beforeInput ||
+            !(error instanceof WorkerGatewayRequestError) ||
+            error.code !== "CHECKPOINT_UNAVAILABLE"
+          ) {
+            throw error;
+          }
+          terminal = unconfirm();
+          return finalize(terminal, null);
+        });
       } catch (error) {
         // The gateway refused the manifest itself (only verification answers
         // CHECKPOINT_UNAVAILABLE to a finalize that carries one), so that

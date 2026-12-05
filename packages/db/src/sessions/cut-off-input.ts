@@ -1,4 +1,5 @@
 import {
+  BEFORE_INPUT_TURN_REASONS,
   CUT_OFF_TURN_REASONS,
   isCutOffTurnReason,
   stoppedBackgroundCommands,
@@ -9,6 +10,11 @@ import { followUpFact } from "../action/push-follow-ups.ts";
 import type { Database } from "../queries.ts";
 import { events, type PrependSkipReason, turns } from "../schema.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+
+const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
+  BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
+  sql`, `,
+)})`;
 
 /** The line before a cut-off turn's input, in the turn after it. */
 export const CUT_OFF_INPUT_LINE =
@@ -113,7 +119,9 @@ async function stoppedBackground(
         // One an operator abandoned after it was delivered.
         ne(turns.status, "cancelled"),
         sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-          CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
+          [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS].map(
+            (reason) => sql`${reason}`,
+          ),
           sql`, `,
         )})`,
       ),
@@ -222,8 +230,11 @@ async function cutOffInput(
       and(
         eq(turns.sessionId, turn.sessionId),
         lt(turns.sequence, turn.sequence),
-        // One cancelled before it ran (an emergency stop's) is passed over.
+        // One cancelled before it ran (an emergency stop's) is passed over,
+        // as is one whose input never reached the engine: what it was handed
+        // first never went out either.
         ne(turns.status, "cancelled"),
+        notBeforeInput,
       ),
     )
     .orderBy(desc(turns.sequence))

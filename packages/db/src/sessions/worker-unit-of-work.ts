@@ -22,6 +22,7 @@ import {
   type TerminalTurnStatus,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
@@ -3888,7 +3889,14 @@ export function createPostgresWorkerUnitOfWork(
         // `interrupted` is only ever recorded together with the
         // checkpoint that makes it consistent; without one the worker has to
         // say outcome_unknown. A replay above is still answered as stored.
-        if (input.terminal.status === "interrupted" && !input.checkpoint) {
+        // An interrupt before the input reached the engine is the exception:
+        // nothing ran for a checkpoint to be consistent with, and the turn
+        // counts as never run (context-gap).
+        if (
+          input.terminal.status === "interrupted" &&
+          !input.checkpoint &&
+          input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON
+        ) {
           return {
             outcome: "checkpoint_rejected",
             reason: "an interrupted turn must commit a checkpoint with it",
