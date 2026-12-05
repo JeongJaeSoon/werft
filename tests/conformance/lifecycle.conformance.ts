@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Api, e2eStack } from "../e2e/client.ts";
+import { docker, serviceContainer } from "./docker.ts";
 import { modelCallSeen, scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
 
@@ -20,6 +21,35 @@ function position(id: string | undefined): number {
   const value = Number.parseInt(String(id).slice(3), 36);
   expect(Number.isSafeInteger(value)).toBe(true);
   return value;
+}
+
+// DIAGNOSTIC ONLY (throwaway branch): what the ledger holds for the session.
+async function ledgerDiag(sessionId: string, at: string): Promise<void> {
+  const psql = async (query: string) =>
+    (
+      await docker([
+        "exec",
+        await serviceContainer("postgres"),
+        "sh",
+        "-c",
+        'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "|" -c "$1"',
+        "sh",
+        query,
+      ])
+    ).trim();
+  console.log(`LEDGER-DIAG ${at}`);
+  console.log(
+    `LEDGER-DIAG session: ${await psql(`select cost_usd, provider_tokens from sessions where id = '${sessionId}'`)}`,
+  );
+  console.log(
+    `LEDGER-DIAG exchanges:\n${await psql(`select opened_at, released_at is not null as released, priced_by, reserve::text from provider_exchanges where session_id = '${sessionId}' order by opened_at`)}`,
+  );
+  console.log(
+    `LEDGER-DIAG usage:\n${await psql(`select model, input_tokens, output_tokens, speed, cost_usd from provider_usage where session_id = '${sessionId}'`)}`,
+  );
+  console.log(
+    `LEDGER-DIAG usage api: ${JSON.stringify(await api.usage(sessionId))}`,
+  );
 }
 
 describe(`session lifecycle on ${engine.runtimeKind}`, () => {
@@ -119,6 +149,7 @@ describe(`session lifecycle on ${engine.runtimeKind}`, () => {
         "interrupted",
       );
 
+      await ledgerDiag(sessionId, "after the interrupt settled");
       // 6. terminate: a turn in flight ends unknown and the session waits
       // for a recovery decision.
       const doomedId = scriptId("life-doomed");
@@ -136,6 +167,9 @@ describe(`session lifecycle on ${engine.runtimeKind}`, () => {
         "runs the doomed turn",
         (s) => s.current_turn_id === doomed.turn_id && s.status === "running",
       );
+      await ledgerDiag(sessionId, "after the doomed turn started");
+      await Bun.sleep(3_000);
+      await ledgerDiag(sessionId, "three seconds into the doomed turn");
       await modelCallSeen(engine, doomedId, 0);
       const terminate = await api.control(sessionId, "terminate", {
         expected_revision: (await api.session(sessionId)).revision,
