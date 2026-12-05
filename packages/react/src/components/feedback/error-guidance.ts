@@ -9,8 +9,9 @@ import type { Locale } from "../../messages/index.ts";
 export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "입력을 확인하고 다시 보내세요.",
   UNAUTHORIZED: "로그인이 만료됐습니다 — 다시 로그인하세요.",
-  FORBIDDEN: "권한이 없습니다 — 오너나 어드민에게 요청하세요.",
-  BOOTSTRAP_DONE: "이미 오너가 만들어져 있습니다 — 로그인 화면으로 가세요.",
+  FORBIDDEN: "권한이 없습니다 — 어드민에게 요청하세요.",
+  BOOTSTRAP_DONE:
+    "이미 첫 어드민이 만들어져 있습니다 — 로그인 화면으로 가세요.",
   NOT_FOUND: "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.",
   PAYLOAD_TOO_LARGE: "내용이 너무 큽니다 — 나눠서 보내세요.",
   REQUEST_TIMEOUT:
@@ -56,13 +57,13 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   LOGIN_LINK_REQUIRED:
     "이 이메일로 만든 계정이 이미 있습니다 — 기존 계정으로 로그인한 뒤 설정에서 Google을 연결하세요.",
   TAKEOVER_REQUIRED:
-    "요청한 분이 떠나 오너나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 오너나 어드민에게 인수를 요청하세요.",
+    "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
   MEMORY_REVISION_CURRENT:
     "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   INVITE_EXPIRED:
-    "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 오너나 어드민에게 새 초대를 요청하세요.",
+    "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 어드민에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
   LAST_ADMIN:
     "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
@@ -81,7 +82,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CREDENTIAL_REF_IN_USE:
     "이 자격 이름은 이미 다른 곳(에이전트 또는 Slack 앱 연결)에 묶여 있어 쓸 수 없습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
-    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너나 어드민에게 요청하세요.",
+    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 어드민에게 요청하세요.",
   MEMBER_DISABLED:
     "비활성화된 구성원의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   ACCOUNT_DISABLED:
@@ -92,11 +93,11 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CATALOG_MISMATCH:
     "이 세션의 연결·모델·저장소가 더 이상 카탈로그에 없어 입력이 처리되지 않았습니다 — 운영자가 카탈로그를 되돌린 뒤 다시 보내세요.",
   SLACK_NOT_INSTALLED:
-    "Slack이 아직 설치되지 않았습니다 — 오너·어드민에게 Slack 설치를 요청하세요.",
+    "Slack이 아직 설치되지 않았습니다 — 어드민에게 Slack 설치를 요청하세요.",
   LINK_TEAM_MISMATCH:
     "연결된 Slack 워크스페이스가 아닙니다 — 안내된 워크스페이스 계정으로 다시 시도하세요.",
   LINK_TAKEN:
-    "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 오너·어드민에게 문의하세요.",
+    "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 어드민에게 문의하세요.",
   LINK_EXISTS: "이미 연결된 Slack 계정이 있습니다 — 해제한 뒤 다시 연결하세요.",
   AGENT_IDENTITY_TAKEN:
     "이 Slack 앱은 다른 에이전트에 연결돼 있습니다 — 그 연결을 회수한 뒤 다시 연결하세요.",
@@ -146,7 +147,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "MCP 서버를 더 등록할 수 없습니다 — 쓰지 않는 서버를 지운 뒤 다시 시도하세요.",
   ENDPOINT_RETIRED: "더는 쓰지 않는 기능입니다 — 화면을 새로 고치세요.",
   DECISION_MODEL_REQUIRED:
-    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 오너가 성과 규칙 화면에서 판정 모델을 설정하세요.",
+    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 어드민이 성과 규칙 화면에서 판정 모델을 설정하세요.",
   VARIABLE_UNRESOLVED:
     "이 에이전트가 쓰는 변수를 지금 받을 수 없습니다 — 워크스페이스 어드민에게 문의하세요.",
   SECRET_ACK_REQUIRED:
@@ -160,7 +161,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   PRECONDITION_REQUIRED:
     "저장하려면 읽은 버전이 필요합니다 — 새로 고친 뒤 다시 시도하세요.",
   CONFIG_TOKEN_INVALID:
-    "Slack App Configuration Token을 쓸 수 없습니다 — 오너·어드민이 새 token을 붙여 넣으세요.",
+    "Slack App Configuration Token을 쓸 수 없습니다 — 어드민이 새 token을 붙여 넣으세요.",
   SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 확인하세요.",
   SLACK_APP_GONE:
     "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
@@ -183,8 +184,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
 const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "Check what you entered and send it again.",
   UNAUTHORIZED: "Your sign-in has expired — sign in again.",
-  FORBIDDEN: "You don't have permission — ask an owner or admin.",
-  BOOTSTRAP_DONE: "An owner already exists — go to the sign-in page.",
+  FORBIDDEN: "You don't have permission — ask an admin.",
+  BOOTSTRAP_DONE: "A first admin already exists — go to the sign-in page.",
   NOT_FOUND: "It can't be found — open it again from the list.",
   PAYLOAD_TOO_LARGE: "The content is too large — send it in parts.",
   REQUEST_TIMEOUT:
@@ -230,13 +231,13 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   LOGIN_LINK_REQUIRED:
     "An account with this email already exists — sign in with it, then connect Google in settings.",
   TAKEOVER_REQUIRED:
-    "The requester has left, so this waits until an owner or admin takes it over — ask a workspace owner or admin to take it over.",
+    "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
   MEMORY_REVISION_CURRENT:
     "The current revision can't be erased — only an earlier revision's text can.",
   INVITE_EXPIRED:
-    "The invitation was revoked, replaced or has expired — ask an owner or admin for a new one.",
+    "The invitation was revoked, replaced or has expired — ask an admin for a new one.",
   INVITE_USED:
     "This invitation has already been used — go to the sign-in page.",
   LAST_ADMIN:
@@ -256,7 +257,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   CREDENTIAL_REF_IN_USE:
     "This credential name is already bound elsewhere (an agent or a Slack app connection) — pick another name.",
   SELF_PROTECTED:
-    "You can't change your own role or access — ask another owner or admin.",
+    "You can't change your own role or access — ask another admin.",
   MEMBER_DISABLED:
     "A deactivated member's role can't be changed — reactivate them first.",
   ACCOUNT_DISABLED:
@@ -267,11 +268,11 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   CATALOG_MISMATCH:
     "This session's connection, model or repository is no longer in the catalog, so the input wasn't processed — send it again after an operator restores the catalog.",
   SLACK_NOT_INSTALLED:
-    "Slack isn't installed yet — ask an owner or admin to install it.",
+    "Slack isn't installed yet — ask an admin to install it.",
   LINK_TEAM_MISMATCH:
     "That isn't the connected Slack workspace — try again with an account in the workspace shown.",
   LINK_TAKEN:
-    "This Slack account is connected to another user — contact an owner or admin.",
+    "This Slack account is connected to another user — contact an admin.",
   LINK_EXISTS:
     "A Slack account is already connected — disconnect it, then connect again.",
   AGENT_IDENTITY_TAKEN:
@@ -323,7 +324,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "No more MCP servers can be added — delete one you don't use, then try again.",
   ENDPOINT_RETIRED: "This feature is no longer available — reload the page.",
   DECISION_MODEL_REQUIRED:
-    "Achievement rules can't change without a decision model — the workspace owner sets one up on the achievement rules screen.",
+    "Achievement rules can't change without a decision model — a workspace admin sets one up on the achievement rules screen.",
   VARIABLE_UNRESOLVED:
     "A variable this agent uses can't be delivered right now — ask a workspace admin.",
   SECRET_ACK_REQUIRED:
@@ -337,7 +338,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   PRECONDITION_REQUIRED:
     "Saving needs the version you read — refresh and try again.",
   CONFIG_TOKEN_INVALID:
-    "The Slack App Configuration Token can't be used — an owner or admin should paste a new token.",
+    "The Slack App Configuration Token can't be used — an admin should paste a new token.",
   SLACK_APP_CREATING: "The Slack app is being created — check again shortly.",
   SLACK_APP_GONE:
     "Slack no longer has this app — delete it on the Slack tab and install again.",
@@ -365,9 +366,9 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "入力内容を確認して、もう一度送ってください。",
   UNAUTHORIZED:
     "ログインの有効期限が切れました — もう一度ログインしてください。",
-  FORBIDDEN: "権限がありません — オーナーかアドミンに依頼してください。",
+  FORBIDDEN: "権限がありません — アドミンに依頼してください。",
   BOOTSTRAP_DONE:
-    "オーナーはすでに作成されています — ログイン画面に進んでください。",
+    "アドミンはすでに作成されています — ログイン画面に進んでください。",
   NOT_FOUND: "対象が見つかりません — 一覧から開き直してください。",
   PAYLOAD_TOO_LARGE: "内容が大きすぎます — 分けて送ってください。",
   REQUEST_TIMEOUT:
@@ -424,13 +425,13 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   LOGIN_LINK_REQUIRED:
     "このメールアドレスのアカウントがすでにあります — 既存のアカウントでログインし、設定で Google を連携してください。",
   TAKEOVER_REQUIRED:
-    "依頼者が離れたため、オーナーかアドミンが引き継ぐまで止まります — ワークスペースのオーナーかアドミンに引き継ぎを依頼してください。",
+    "依頼者が離れたため、アドミンが引き継ぐまで止まります — ワークスペースのアドミンに引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:
     "現在の版は消去できません — 現在の版ではない古い版の内容だけを消去できます。",
   INVITE_EXPIRED:
-    "招待は取り消された、新しい招待に置き換わった、または期限切れです — オーナーかアドミンに新しい招待を依頼してください。",
+    "招待は取り消された、新しい招待に置き換わった、または期限切れです — アドミンに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
   LAST_ADMIN:
     "ワークスペースにはアドミンが 1 人以上必要です — 先に他の人をアドミンにしてください。",
@@ -449,7 +450,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   CREDENTIAL_REF_IN_USE:
     "この認証情報の名前はすでに別の場所(エージェントまたは Slack アプリの接続)に紐づいていて使えません — 別の名前を選んでください。",
   SELF_PROTECTED:
-    "自分のロールやアクセスは自分で変更できません — 他のオーナーかアドミンに依頼してください。",
+    "自分のロールやアクセスは自分で変更できません — 他のアドミンに依頼してください。",
   MEMBER_DISABLED:
     "無効化されたメンバーのロールは変更できません — 先に有効化し直してください。",
   ACCOUNT_DISABLED:
@@ -460,11 +461,11 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   CATALOG_MISMATCH:
     "このセッションの接続・モデル・リポジトリがカタログになくなったため、入力は処理されませんでした — 運用者がカタログを戻してから、もう一度送ってください。",
   SLACK_NOT_INSTALLED:
-    "Slack はまだインストールされていません — オーナー・アドミンに Slack のインストールを依頼してください。",
+    "Slack はまだインストールされていません — アドミンに Slack のインストールを依頼してください。",
   LINK_TEAM_MISMATCH:
     "連携している Slack ワークスペースではありません — 案内されたワークスペースのアカウントでもう一度お試しください。",
   LINK_TAKEN:
-    "この Slack アカウントは別のユーザーに連携されています — オーナー・アドミンに問い合わせてください。",
+    "この Slack アカウントは別のユーザーに連携されています — アドミンに問い合わせてください。",
   LINK_EXISTS:
     "すでに連携している Slack アカウントがあります — 解除してから連携し直してください。",
   AGENT_IDENTITY_TAKEN:
@@ -517,7 +518,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "これ以上 MCP サーバーを登録できません — 使っていないサーバーを削除してからやり直してください。",
   ENDPOINT_RETIRED: "この機能はもう使えません — 画面を再読み込みしてください。",
   DECISION_MODEL_REQUIRED:
-    "判定モデルがないため成果ルールを変更できません — ワークスペースのオーナーが成果ルール画面で判定モデルを設定してください。",
+    "判定モデルがないため成果ルールを変更できません — ワークスペースのアドミンが成果ルール画面で判定モデルを設定してください。",
   VARIABLE_UNRESOLVED:
     "このエージェントが使う変数を今は渡せません — ワークスペースのアドミンに連絡してください。",
   SECRET_ACK_REQUIRED:
@@ -531,7 +532,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   PRECONDITION_REQUIRED:
     "保存するには読み込んだバージョンが必要です — 再読み込みしてやり直してください。",
   CONFIG_TOKEN_INVALID:
-    "Slack App Configuration Token を使えません — オーナー・アドミンが新しい token を貼り付けてください。",
+    "Slack App Configuration Token を使えません — アドミンが新しい token を貼り付けてください。",
   SLACK_APP_CREATING:
     "Slack アプリを作成しています — しばらくしてからもう一度確認してください。",
   SLACK_APP_GONE:
