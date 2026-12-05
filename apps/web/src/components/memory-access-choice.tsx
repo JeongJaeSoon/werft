@@ -1,6 +1,7 @@
 import type { MemoryAccess } from "@werft-ai/contracts";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
   FieldLegend,
@@ -79,7 +80,8 @@ export function MemoryAccessChoice({
     .join(" ");
   return (
     <FieldSet>
-      <FieldLegend id={legendId} variant="label">
+      {/* The section's title says it; the legend names the group for a screen reader. */}
+      <FieldLegend id={legendId} variant="label" className="sr-only">
         {legend}
       </FieldLegend>
       <RadioGroup
@@ -92,20 +94,26 @@ export function MemoryAccessChoice({
         {MEMORY_ACCESS_VALUES.map((access) => {
           const why = withheld?.(access);
           return (
-            <Field key={access} orientation="horizontal">
+            <Field
+              key={access}
+              orientation="horizontal"
+              className="items-start"
+            >
               <RadioGroupItem
                 id={`${itemId}-${access}`}
                 value={access}
                 disabled={why !== undefined}
               />
-              <FieldLabel htmlFor={`${itemId}-${access}`}>
-                {t(LABEL[access])}
-              </FieldLabel>
-              <FieldDescription
-                id={why === undefined ? undefined : whyId(access)}
-              >
-                {why ?? t(HELP[access])}
-              </FieldDescription>
+              <FieldContent>
+                <FieldLabel htmlFor={`${itemId}-${access}`}>
+                  {t(LABEL[access])}
+                </FieldLabel>
+                <FieldDescription
+                  id={why === undefined ? undefined : whyId(access)}
+                >
+                  {why ?? t(HELP[access])}
+                </FieldDescription>
+              </FieldContent>
             </Field>
           );
         })}
