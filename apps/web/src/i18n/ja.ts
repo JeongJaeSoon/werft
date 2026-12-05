@@ -20,6 +20,7 @@ import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { membersJa } from "./members.ts";
+import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
@@ -443,6 +444,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentMemoryJa,
+  ...memoryAccessJa,
   ...usageJa,
   ...achievementsJa,
   ...achievementRulesJa,

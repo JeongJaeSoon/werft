@@ -75,6 +75,11 @@ import {
   loginProvidersKo,
 } from "./login-providers.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
+import {
+  memoryAccessEn,
+  memoryAccessJa,
+  memoryAccessKo,
+} from "./memory-access.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
@@ -390,6 +395,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentMemoryKo,
+        memoryAccessKo,
         usageKo,
         achievementsKo,
         achievementRulesKo,
@@ -429,6 +435,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentMemoryJa,
+        memoryAccessJa,
         usageJa,
         achievementsJa,
         achievementRulesJa,
@@ -468,6 +475,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentMemoryEn,
+        memoryAccessEn,
         usageEn,
         achievementsEn,
         achievementRulesEn,

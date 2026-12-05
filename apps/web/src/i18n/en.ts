@@ -20,6 +20,7 @@ import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { membersEn } from "./members.ts";
+import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
@@ -438,6 +439,7 @@ export const en: Record<MessageKey, string> = {
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentMemoryEn,
+  ...memoryAccessEn,
   ...usageEn,
   ...achievementsEn,
   ...achievementRulesEn,

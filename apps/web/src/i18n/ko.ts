@@ -19,6 +19,7 @@ import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { membersKo } from "./members.ts";
+import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
@@ -442,6 +443,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentMemoryKo,
+  ...memoryAccessKo,
   ...usageKo,
   ...achievementsKo,
   ...achievementRulesKo,

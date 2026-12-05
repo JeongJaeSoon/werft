@@ -49,6 +49,7 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { MemorySettings } from "./memory-settings.tsx";
 
 /** Rows on one page of the list. */
 export const REFUSAL_PAGE_SIZE = 50;
@@ -217,6 +218,7 @@ export function MemoryTab({
   const unavailable = isApiError(pages.error) && pages.error.status === 404;
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {manages ? <MemorySettings agentId={agentId} enabled={mounted} /> : null}
       <Section
         className="min-w-0"
         title={t("agent.memory.title")}
