@@ -5,8 +5,12 @@ import type { Database } from "../queries.ts";
 import {
   catalogRepositoryGitHubApps,
   githubApps,
-  receipts,
+  type receipts,
 } from "../schema.ts";
+import {
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { lockGitHubApps } from "./github-apps.ts";
 
@@ -168,7 +172,8 @@ export function createPostgresGitHubPinStore(
         const [created] = inserted;
         if (created !== undefined) {
           if (input.pinnedBy === "claim") {
-            await tx.insert(receipts).values(
+            await insertSystemReceipt(
+              tx,
               claimPinReceipt({
                 ...input.audit,
                 workspaceId: owner.workspaceId,
@@ -182,7 +187,8 @@ export function createPostgresGitHubPinStore(
             input.audit !== undefined &&
             input.pinnedBy === "selection"
           ) {
-            await tx.insert(receipts).values(
+            await insertUnlinkedReceipt(
+              tx,
               pinReceipt({
                 id: input.audit.receiptId,
                 ownerId: input.audit.ownerId,
@@ -259,7 +265,8 @@ export function createPostgresGitHubPinStore(
               updatedAt: DB_NOW,
             },
           });
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           pinReceipt({
             id: input.receiptId,
             ownerId: workspaceId,

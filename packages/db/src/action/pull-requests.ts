@@ -24,11 +24,13 @@ import {
   pullRequests,
   pushIntents,
   pushRequests,
-  receipts,
   sessionOutcomes,
   sessions,
 } from "../schema.ts";
-import { queueAchievementJudgment } from "../sessions/index.ts";
+import {
+  insertRequestReceipt,
+  queueAchievementJudgment,
+} from "../sessions/index.ts";
 
 type Row = typeof pullRequests.$inferSelect;
 
@@ -67,7 +69,7 @@ async function insertReceipt(
 ): Promise<string> {
   const id = randomUUID();
   const { refusal } = input.result;
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id,
     ownerId: input.ownerId,
     operation: input.operation,

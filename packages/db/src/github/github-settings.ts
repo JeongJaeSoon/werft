@@ -37,7 +37,11 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { queueAchievementJudgment } from "../sessions/index.ts";
+import {
+  insertRequestReceipt,
+  insertUnlinkedReceipt,
+  queueAchievementJudgment,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
@@ -486,7 +490,7 @@ export function createPostgresGitHubGateStore(
 
     async recordReceipt(input) {
       const id = randomUUID();
-      await db.insert(receipts).values({
+      await insertRequestReceipt(db, {
         id,
         ownerId: input.ownerId,
         operation: input.operation,
@@ -509,7 +513,7 @@ export function createPostgresGitHubGateStore(
     recordDispatch(input) {
       return db.transaction(async (tx) => {
         const id = randomUUID();
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id,
           ownerId: input.context.ownerId,
           operation: "dispatch_workflow",
@@ -538,7 +542,7 @@ export function createPostgresGitHubGateStore(
     recordReview(input) {
       return db.transaction(async (tx) => {
         const id = randomUUID();
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id,
           ownerId: input.context.ownerId,
           operation: "review_pull_request",
@@ -730,7 +734,7 @@ export function createPostgresGitHubSettingsStore(
             })
             .where(eq(githubWorkspaceSettings.workspaceId, input.workspaceId));
         }
-        await tx.insert(receipts).values({
+        await insertUnlinkedReceipt(tx, {
           id: randomUUID(),
           ownerId: input.workspaceId,
           actor: input.actor,
