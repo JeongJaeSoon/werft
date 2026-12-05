@@ -106,8 +106,9 @@ describe("preview sessions in the achievement and outcome reads", () => {
     });
   }
 
-  // The first migratedPGlite() in a process runs every migration (about 3 s
-  // on a loaded Mac, over bun's 5 s default); the rest of the hook is ~0.1 s.
+  // Without a cached data directory the first migratedPGlite() runs every
+  // migration: about 3 s on a Mac at load 30 and over 25 s at load 60, past
+  // bun's 5 s hook default. The rest of the hook is ~0.1 s.
   beforeAll(async () => {
     client = await migratedPGlite();
     // Users, workspaces and judgments stand apart here: no foreign keys.
