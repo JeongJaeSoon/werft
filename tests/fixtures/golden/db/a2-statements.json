@@ -469,7 +469,7 @@
     "select (\"task_closing\" ->> 'eventRules')::boolean from \"sessions\" where \"sessions\".\"id\" = $1",
     "SELECT o.state, ( s.task_interpretation IS NOT NULL OR NOT EXISTS (SELECT 1 FROM session_links fl WHERE fl.session_id = s.id AND fl.role = 'primary') OR CASE o.state WHEN 'merged' THEN coalesce(o.merged_at, o.state_changed_at) WHEN 'closed' THEN o.closed_at ELSE o.state_changed_at END >= (SELECT min(fl.created_at) FROM session_links fl WHERE fl.session_id = s.id AND fl.role = 'primary')) AS since FROM session_outcomes o JOIN \"sessions\" s ON s.id = o.session_id WHERE o.session_id = $1::uuid AND o.type = 'github_pull_request'",
     "select \"id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"status\" in ($2, $3)) limit $4",
-    "select max(\"sequence\") from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"status\" in ($2, $3, $4) and \"turns\".\"delivery_started_at\" is not null and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($5, $6))",
+    "select max(\"sequence\") from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"status\" in ($2, $3, $4) and \"turns\".\"delivery_started_at\" is not null and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($5, $6, $7, $8))",
     "update \"sessions\" set \"status\" = $1, \"admission_state\" = $2, \"revision\" = \"sessions\".\"revision\" + 1, \"lease_epoch\" = \"sessions\".\"lease_epoch\" + 1, \"updated_at\" = $3 where \"sessions\".\"id\" = $4",
     "update \"sessions\" set \"task_closed_reason\" = $1 where (\"sessions\".\"id\" = $2 and \"sessions\".\"task_closed_reason\" is null and \"sessions\".\"admission_state\" in ($3, $4)) returning \"id\"",
     "select (extract(epoch from clock_timestamp()) * 1000)::text from (SELECT 1) AS one",
@@ -588,11 +588,11 @@
     "insert into \"permission_grants\" (\"request_id\", \"session_id\", \"turn_id\", \"attempt_id\", \"consumed_at\") values ($1, $2, $3, default, default)"
   ],
   "deliveredTurnInput (after a cut-off web input)": [
-    "select \"sequence\", \"message\", \"sources\", \"terminal_reason\", \"status\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"status\" <> $3) order by \"turns\".\"sequence\" desc limit $4",
+    "select \"sequence\", \"message\", \"sources\", \"terminal_reason\", \"status\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"status\" <> $3 and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($4, $5)) order by \"turns\".\"sequence\" desc limit $6",
     "SELECT slack_team_id, slack_channel_id, slack_ts FROM conversation_inputs WHERE workspace_id = $1::uuid AND id IN ($2::uuid) ORDER BY id FOR SHARE",
     "SELECT pg_advisory_xact_lock(hashtext('slack_source_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text, $4::text)))",
     "SELECT team_id, channel_id, ts FROM deleted_sources WHERE workspace_id = $1::uuid AND (team_id, channel_id, ts) IN (($2::text, $3::text, $4::text)) LIMIT 1",
     "SELECT i.id, COALESCE(ct.input_text, i.body) AS body FROM conversation_inputs i LEFT JOIN conversation_turns ct ON ct.id = i.conversation_turn_id WHERE i.id = ANY($1::uuid[])",
-    "select \"id\", \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"delivery_started_at\" is not null and \"turns\".\"status\" <> $3 and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($4, $5)) order by \"turns\".\"sequence\" desc limit $6"
+    "select \"id\", \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"delivery_started_at\" is not null and \"turns\".\"status\" <> $3 and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($4, $5, $6, $7)) order by \"turns\".\"sequence\" desc limit $8"
   ]
 }
