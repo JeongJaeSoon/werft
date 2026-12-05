@@ -3,15 +3,15 @@ export const errorsKo = {
   "error.UNAUTHORIZED": "이메일 또는 비밀번호가 맞지 않습니다.",
   "error.SCOPE_NOT_GRANTABLE":
     "내가 가진 것보다 많은 권한을 키에 줄 수 없습니다.",
-  "error.FORBIDDEN": "권한이 없습니다 — 오너나 어드민에게 요청하세요.",
-  "error.BOOTSTRAP_DONE": "이미 오너가 있습니다. 로그인해 주세요.",
+  "error.FORBIDDEN": "권한이 없습니다 — 어드민에게 요청하세요.",
+  "error.BOOTSTRAP_DONE": "이미 첫 어드민이 있습니다. 로그인해 주세요.",
   "error.RATE_LIMITED": "시도가 너무 많습니다 — 잠시 뒤 다시 시도하세요.",
   "error.BACKEND_UNAVAILABLE":
     "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
   "error.NETWORK_ERROR":
     "서버에 연결하지 못했습니다 — 네트워크 연결을 확인하고 잠시 뒤 다시 시도하세요.",
   "error.LOGIN_LINK_REQUIRED":
-    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 오너에게 요청하세요.",
+    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 어드민에게 요청하세요.",
   "error.UNKNOWN": "처리하지 못했습니다 — 잠시 뒤 다시 시도하세요.",
   "error.NOT_FOUND": "더 이상 없는 항목입니다 — 목록을 다시 불러오세요.",
   "error.PAYLOAD_TOO_LARGE": "입력이 너무 깁니다 — 줄여서 다시 보내세요.",
@@ -26,7 +26,7 @@ export const errorsKo = {
   "error.AGENT_NOT_OWNERLESS":
     "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   "error.SELF_PROTECTED":
-    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너나 어드민에게 요청하세요.",
+    "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 어드민에게 요청하세요.",
   "error.MEMBER_DISABLED":
     "비활성화된 구성원의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   "error.ACCOUNT_DISABLED":
@@ -35,6 +35,8 @@ export const errorsKo = {
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "error.REVISION_CONFLICT":
     "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
+  "error.MEMORY_REVISION_CURRENT":
+    "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   "error.ALREADY_EXISTS": "같은 식별자(slug)가 이미 있습니다.",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
@@ -51,21 +53,21 @@ export const errorsKo = {
   "error.RELEASE_SPEC_UNAVAILABLE":
     "릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 쓸 수 있는 연결과 모델로 다시 릴리스하세요.",
   "error.DECISION_MODEL_REQUIRED":
-    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 오너가 성과 규칙 화면에서 판정 모델을 설정하세요.",
+    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 어드민이 성과 규칙 화면에서 판정 모델을 설정하세요.",
 };
 
 export const errorsEn: Record<keyof typeof errorsKo, string> = {
   "error.BAD_REQUEST": "Check what you entered and try again.",
   "error.UNAUTHORIZED": "The email or password is wrong.",
   "error.SCOPE_NOT_GRANTABLE": "A key cannot have permissions you do not have.",
-  "error.FORBIDDEN": "Not allowed — ask an owner or admin.",
-  "error.BOOTSTRAP_DONE": "An owner already exists. Please log in.",
+  "error.FORBIDDEN": "Not allowed — ask an admin.",
+  "error.BOOTSTRAP_DONE": "A first admin already exists. Please log in.",
   "error.RATE_LIMITED": "Too many attempts — try again shortly.",
   "error.BACKEND_UNAVAILABLE": "The server is unavailable — try again shortly.",
   "error.NETWORK_ERROR":
     "Could not reach the server — check your connection and try again shortly.",
   "error.LOGIN_LINK_REQUIRED":
-    "This provider account can't be connected to the console account with the same email — log in the way you used to, or ask an owner.",
+    "This provider account can't be connected to the console account with the same email — log in the way you used to, or ask an admin.",
   "error.UNKNOWN": "Something went wrong — try again shortly.",
   "error.NOT_FOUND": "It no longer exists — reload the list.",
   "error.PAYLOAD_TOO_LARGE":
@@ -81,7 +83,7 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
   "error.AGENT_NOT_OWNERLESS":
     "This agent already has an admin or is archived — check the list again.",
   "error.SELF_PROTECTED":
-    "You cannot change your own role or access — ask another owner or admin.",
+    "You cannot change your own role or access — ask another admin.",
   "error.MEMBER_DISABLED":
     "A disabled member's role cannot change — enable them first.",
   "error.ACCOUNT_DISABLED":
@@ -90,6 +92,8 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "error.REVISION_CONFLICT":
     "Someone changed this first — reload and try again.",
+  "error.MEMORY_REVISION_CURRENT":
+    "The current revision can't be erased — only an earlier revision's text can.",
   "error.ALREADY_EXISTS": "That identifier (slug) is already taken.",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack account linking isn't available yet — ask a workspace admin to set up Slack in Integrations.",
@@ -105,7 +109,7 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
   "error.RELEASE_SPEC_UNAVAILABLE":
     "The release's model connection was disabled or its model left the connection. Release again on a usable connection and model.",
   "error.DECISION_MODEL_REQUIRED":
-    "Achievement rules can't change without a decision model — an owner sets one up on the Achievement rules screen.",
+    "Achievement rules can't change without a decision model — an admin sets one up on the Achievement rules screen.",
 };
 
 export const errorsJa: Record<keyof typeof errorsKo, string> = {
@@ -113,9 +117,8 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
   "error.UNAUTHORIZED": "メールアドレスまたはパスワードが正しくありません。",
   "error.SCOPE_NOT_GRANTABLE":
     "自分が持っていない権限をキーに付与することはできません。",
-  "error.FORBIDDEN":
-    "権限がありません。オーナーまたはアドミンに依頼してください。",
-  "error.BOOTSTRAP_DONE": "オーナーはすでに存在します。ログインしてください。",
+  "error.FORBIDDEN": "権限がありません。アドミンに依頼してください。",
+  "error.BOOTSTRAP_DONE": "アドミンはすでに存在します。ログインしてください。",
   "error.RATE_LIMITED":
     "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
   "error.BACKEND_UNAVAILABLE":
@@ -123,7 +126,7 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
   "error.NETWORK_ERROR":
     "サーバーに接続できませんでした。ネットワーク接続を確認し、しばらくしてからもう一度お試しください。",
   "error.LOGIN_LINK_REQUIRED":
-    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、オーナーに依頼してください。",
+    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、アドミンに依頼してください。",
   "error.UNKNOWN":
     "問題が発生しました。しばらくしてからもう一度お試しください。",
   "error.NOT_FOUND": "すでに存在しません。一覧を再読み込みしてください。",
@@ -140,7 +143,7 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
   "error.AGENT_NOT_OWNERLESS":
     "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   "error.SELF_PROTECTED":
-    "自分のロールやアクセスは自分で変更できません。ほかのオーナーかアドミンに依頼してください。",
+    "自分のロールやアクセスは自分で変更できません。ほかのアドミンに依頼してください。",
   "error.MEMBER_DISABLED":
     "無効化されたメンバーのロールは変更できません。先に再有効化してください。",
   "error.ACCOUNT_DISABLED":
@@ -149,6 +152,8 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "error.REVISION_CONFLICT":
     "ほかの人が先に変更しました。再読み込みしてから、もう一度お試しください。",
+  "error.MEMORY_REVISION_CURRENT":
+    "現在の版は消去できません。現在の版ではない古い版の内容だけを消去できます。",
   "error.ALREADY_EXISTS": "この識別子（slug）はすでに使われています。",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack アカウント連携はまだ使えません。ワークスペースのアドミンに 連携 > Slack の設定を依頼してください。",
@@ -164,5 +169,5 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
   "error.RELEASE_SPEC_UNAVAILABLE":
     "リリースのモデル接続が無効になったか、そのモデルが接続から外れました。使える接続とモデルでリリースし直してください。",
   "error.DECISION_MODEL_REQUIRED":
-    "判定モデルがないため成果ルールを変更できません。オーナーが成果ルール画面で判定モデルを設定してください。",
+    "判定モデルがないため成果ルールを変更できません。アドミンが成果ルール画面で判定モデルを設定してください。",
 };

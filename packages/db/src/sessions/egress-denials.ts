@@ -9,7 +9,6 @@ import {
   gt,
   inArray,
   isNull,
-  notInArray,
   sql,
 } from "drizzle-orm";
 
@@ -22,6 +21,7 @@ import {
   turns,
   workerCredentials,
 } from "../schema.ts";
+import { attemptHoldsConditions } from "./fence.ts";
 
 /**
  * The most refusals one attempt records. The token rides in the engine's
@@ -90,12 +90,7 @@ export function recordEgressDenial(
     const [judged] = await tx
       .select({
         live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
-        owns: sql<boolean>`${and(
-          notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-          gt(attempts.leaseExpiresAt, DB_NOW),
-          eq(sessions.leaseEpoch, attempts.leaseEpoch),
-          eq(sessions.executionGeneration, attempts.executionGeneration),
-        )}`,
+        owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
       })
       .from(workerCredentials)
       .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))

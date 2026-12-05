@@ -3,6 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
   ReviewSkillVersionRequest,
+  SkillGateFindingView,
   SkillVersion,
   SkillVersionChangeResponse,
   SkillVersionFiles,
@@ -42,7 +43,8 @@ import { DIFF_LINE } from "../components/revision-diff.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { triggerText } from "./settings-skill-detail.tsx";
-import { useSkillWrite } from "./settings-skills.tsx";
+import { issuesOf, useSkillWrite } from "./settings-skills.tsx";
+import { gateFindingsOf, gateRuleText } from "./skill-repositories-data.ts";
 import {
   CHECK_RULE_LABEL,
   CHECK_RULE_WHY,
@@ -165,6 +167,9 @@ function ReviewBody({
   const { t } = useI18n();
   const { version, previous_approved: previous } = data;
   const ordered = reviewOrder(name, data.files);
+  // What the automatic check refused when approval was last tried: the
+  // fixed-rule checks below do not include the gate's rules.
+  const [refused, setRefused] = useState<readonly SkillGateFindingView[]>([]);
   return (
     <div className="flex flex-col gap-[var(--werft-space-section)]">
       <div className="flex flex-col gap-2">
@@ -189,9 +194,10 @@ function ReviewBody({
           label={versionLabel(t, version)}
           review={version.archived_at === null ? version.review : null}
           titleRef={titleRef}
+          onGateRefused={setRefused}
         />
       </div>
-      <ChecksSection name={name} checks={data.checks} />
+      <ChecksSection name={name} checks={data.checks} refused={refused} />
       <SettingsSection
         title={t("skills.reviewPage.files", { count: ordered.length })}
         description={t("skills.reviewPage.filesDescription")}
@@ -233,9 +239,11 @@ function ReviewBody({
 function ChecksSection({
   name,
   checks,
+  refused,
 }: {
   readonly name: string;
   readonly checks: SkillVersionFiles["checks"];
+  readonly refused: readonly SkillGateFindingView[];
 }) {
   const { t } = useI18n();
   const sample = (rule: SkillCheck["rule"], value: string) =>
@@ -252,7 +260,9 @@ function ChecksSection({
       description={t("skills.checks.description")}
     >
       {checks.length === 0 ? (
-        <Text variant="sub">{t("skills.checks.none")}</Text>
+        refused.length === 0 ? (
+          <Text variant="sub">{t("skills.checks.none")}</Text>
+        ) : null
       ) : (
         <>
           <Alert variant="red">
@@ -284,6 +294,35 @@ function ChecksSection({
                         .join(", ")}
                     </Text>
                   ) : null}
+                </RowLines>
+              </RowListItem>
+            ))}
+          </RowList>
+        </>
+      )}
+      {refused.length === 0 ? null : (
+        <>
+          <Alert variant="red">
+            <AlertDescription>
+              {t("skills.refused.skill_invalid")}
+            </AlertDescription>
+          </Alert>
+          <RowList aria-label={t("skills.refused.skill_invalid")}>
+            {refused.map((finding) => (
+              <RowListItem key={finding.rule}>
+                <RowLines>
+                  <Badge
+                    variant="red"
+                    className="h-auto min-h-5 max-w-full self-start whitespace-normal py-0.5 text-start wrap-anywhere"
+                  >
+                    {gateRuleText(t, finding.rule)}
+                  </Badge>
+                  <Text as="span" variant="meta" className="wrap-anywhere">
+                    {t("skills.checks.paths")}:{" "}
+                    {finding.paths
+                      .map((path) => relativeOf(name, path))
+                      .join(", ")}
+                  </Text>
                 </RowLines>
               </RowListItem>
             ))}
@@ -419,6 +458,7 @@ function ReviewActions({
   label,
   review: state,
   titleRef,
+  onGateRefused,
 }: {
   readonly name: string;
   readonly versionId: string;
@@ -426,6 +466,7 @@ function ReviewActions({
   /** Null for an archived version, which is not reviewed. */
   readonly review: SkillVersion["review"] | null;
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
+  readonly onGateRefused: (findings: SkillGateFindingView[]) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -462,6 +503,7 @@ function ReviewActions({
     {
       onDone: (_answer, decision) => {
         setConfirming(false);
+        onGateRefused([]);
         // A repository's page says what waits there.
         if (repositoryId !== null)
           void cache.invalidateQueries({
@@ -481,8 +523,9 @@ function ReviewActions({
           queryKey: skillFilesKey(client, versionId),
         });
       },
-      onRefused: (text) => {
+      onRefused: (text, error) => {
         setConfirming(false);
+        onGateRefused(gateFindingsOf(issuesOf(error)));
         setOutcome({ kind: "error", text });
       },
     },

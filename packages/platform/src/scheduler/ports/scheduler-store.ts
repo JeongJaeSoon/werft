@@ -248,6 +248,19 @@ export type IdleWorkers = {
   stopping: ClaimedWorker[];
 };
 
+/**
+ * What `requestIdleStop` found. `requested`: the request is written.
+ * `not_idle`: a turn open or queued, still starting up, or a checkpoint
+ * failure pending. `uncovered`: idle, but its checkpoint does not cover
+ * every turn it ran. `moved_on`: asked to drain already, its slot given
+ * back, no longer meant to run, or bound to no session.
+ */
+export type IdleStopOutcome =
+  | "requested"
+  | "not_idle"
+  | "uncovered"
+  | "moved_on";
+
 /** The scheduling pass lock, while this pass holds it. */
 export type PassLock = {
   /**
@@ -480,10 +493,9 @@ export interface SchedulerStore {
    * the `requestDrain` record, written only while the worker is idle as
    * `IdleWorkers.idle` means it and its checkpoint covers every turn it
    * ran, judged under the lock a worker's next-input takes. From then it is handed no turn, and its next poll
-   * tells it to stop, the way an idle timeout ends it. False when it is not
-   * idle any more, or the launch moved on.
+   * tells it to stop, the way an idle timeout ends it.
    */
-  requestIdleStop(ref: ExecutionRef): Promise<boolean>;
+  requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome>;
   /** Open launches for `backend` only; other backends' rows are theirs. */
   listActiveExecutions(
     backend: ExecutionBackendKind,

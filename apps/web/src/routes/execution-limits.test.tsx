@@ -51,6 +51,10 @@ const DEFAULTS: InstallationConfig = {
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
   timed_park_enabled: entry(false),
+  slack_events_global_per_minute: entry(1000),
+  slack_events_agent_per_minute: entry(600),
+  slack_events_bot_per_minute: entry(120),
+  turn_stall_after_sec: entry(1800),
   session_archive: { available: true, reason: null },
 };
 
@@ -804,6 +808,9 @@ describe("limitValueOf", () => {
         "pending_request_park_after_sec",
         "parked_request_ttl_sec",
         "timed_park_enabled",
+        "slack_events_global_per_minute",
+        "slack_events_agent_per_minute",
+        "slack_events_bot_per_minute",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
     const archive = INSTALLATION_CONFIG.session_archive_after_days;

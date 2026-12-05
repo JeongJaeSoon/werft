@@ -53,12 +53,12 @@ import {
   loginSettings,
   memberships,
   passwordResets,
-  receipts,
   setupLinks,
   users,
   webSessions,
   workspaces,
 } from "../schema.ts";
+import * as receiptWrites from "../sessions/index.ts";
 import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -68,6 +68,7 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
 // their own helpers in queries.ts so that path is untouched.
@@ -226,7 +227,7 @@ export async function bootstrapAdmin(
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
       // Recovery writes recover_admin under the same id below instead.
       if (!recovered) {
-        await tx.insert(receipts).values({
+        await receiptWrites.insertSystemReceipt(tx, {
           id: input.receiptId,
           ownerId: workspace.id,
           operation: "bootstrap_admin",
@@ -300,7 +301,11 @@ export async function bootstrapAdmin(
           ),
         )
         .returning({ id: webSessions.id });
-      await tx.insert(receipts).values({
+      await wakeRevokedWebSessions(
+        tx,
+        revoked.map((row) => row.id),
+      );
+      await receiptWrites.insertSystemReceipt(tx, {
         id: input.receiptId,
         ownerId: workspace.id,
         operation: "recover_admin",
@@ -462,7 +467,7 @@ export async function issuePasswordReset(
     if (!row) {
       throw new Error("password reset insert returned no row");
     }
-    await tx.insert(receipts).values({
+    await receiptWrites.insertUnlinkedReceipt(tx, {
       id: input.receiptId,
       ownerId: input.workspaceId,
       operation: "issue_password_reset",
@@ -539,7 +544,7 @@ export async function issueOperatorPasswordReset(
     if (!row) {
       throw new Error("password reset insert returned no row");
     }
-    await tx.insert(receipts).values({
+    await receiptWrites.insertSystemReceipt(tx, {
       id: input.receiptId,
       ownerId: owned.workspaceId,
       operation: "issue_password_reset",
@@ -722,7 +727,7 @@ export async function consumePasswordReset(
         });
       }
     }
-    await tx.insert(receipts).values({
+    await receiptWrites.insertSystemReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,
       operation: "reset_password",
@@ -777,6 +782,10 @@ async function revokeUserWebSessions(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    db,
+    rows.map((row) => row.id),
+  );
   return rows.length;
 }
 
@@ -1037,7 +1046,7 @@ async function linkByVerifiedEmail(
     lastLoginAt: DB_NOW,
   });
   // The receipt a link from a session writes, marked as made by address.
-  await tx.insert(receipts).values({
+  await receiptWrites.insertUnlinkedReceipt(tx, {
     id: input.receiptId,
     ownerId: membership.workspaceId,
     operation: "link_login_method",
@@ -1293,7 +1302,7 @@ export async function signInWithExternalIdentity(
         .set({ acceptedAt: DB_NOW })
         .where(eq(invites.id, invite.id));
       // The same receipt a password accept writes.
-      await tx.insert(receipts).values({
+      await receiptWrites.insertUnlinkedReceipt(tx, {
         id: input.receiptId,
         ownerId: invite.workspaceId,
         actor: {
@@ -1471,7 +1480,7 @@ export async function signUpWithInvite(
         .returning({ id: invites.id });
       if (spent.length === 0) throw new InviteExpiredWhileWaiting();
       // The same receipt a password accept writes.
-      await tx.insert(receipts).values({
+      await receiptWrites.insertUnlinkedReceipt(tx, {
         id: input.receiptId,
         ownerId: invite.workspaceId,
         actor: {
@@ -1600,18 +1609,6 @@ export async function renewWebSession(
     )
     .returning({ expiresAt: webSessions.expiresAt });
   return row?.expiresAt ?? null;
-}
-
-export async function revokeWebSession(
-  db: Database,
-  tokenHash: Uint8Array,
-): Promise<void> {
-  await db
-    .update(webSessions)
-    .set({ revokedAt: DB_NOW })
-    .where(
-      and(eq(webSessions.tokenHash, tokenHash), isNull(webSessions.revokedAt)),
-    );
 }
 
 /** Rows a login cookie can no longer resolve to stay this long, then go. */

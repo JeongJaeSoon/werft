@@ -20,6 +20,9 @@ export const API_ERROR_CODE_VALUES = [
   "INTERNAL_ERROR",
   "REVISION_CONFLICT",
   "IDEMPOTENCY_CONFLICT",
+  // An agent's memory file keeps its current revision's text: only an earlier
+  // revision's is erased.
+  "MEMORY_REVISION_CURRENT",
   "REQUEST_EXPIRED",
   "REQUEST_STALE",
   // A tool permission or question that no one may answer where its session
