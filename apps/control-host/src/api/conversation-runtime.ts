@@ -298,6 +298,12 @@ export function createOperatorConversationTurns(deps: {
           {
             inputId,
             attempt: 1,
+            // A person called it from the CLI and waits for its answer.
+            priorityClass: "called",
+            requester: {
+              kind: "operator",
+              id: `${request.operator.user}@${request.operator.host}`,
+            },
             takeBy,
             now: now(),
             usableUntil: issued.expiresAt,
@@ -438,6 +444,8 @@ export function createMentionConversationTurns(deps: {
         {
           inputId,
           attempt: tried.attempt,
+          priorityClass: "called",
+          requester: { kind: "user", id: request.requesterUserId },
           takeBy: new Date(
             Math.min(
               at.getTime() + OPERATOR_TURN_TAKE_MS,
@@ -598,6 +606,9 @@ export function createUnsolicitedConversationTurns(deps: {
           {
             inputId: request.target.inputId,
             attempt: 1,
+            priorityClass: request.priorityClass,
+            // No one asked: the agent's own turn.
+            requester: { kind: "agent", id: request.agentId },
             takeBy: new Date(
               Math.min(
                 at.getTime() + OPERATOR_TURN_TAKE_MS,
