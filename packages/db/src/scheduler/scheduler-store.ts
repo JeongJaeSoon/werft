@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ExecutionBackend as ExecutionBackendKind,
   executionBackendSchema,
+  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -26,7 +27,6 @@ import type {
   WorkspaceTtls,
 } from "@werft-ai/platform";
 import {
-  budgetExceeded,
   DEFAULT_NONCE_TTL_MS,
   generateLaunchNonce,
   hashWorkerToken,
@@ -55,12 +55,7 @@ import {
 } from "drizzle-orm";
 import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
 import { readPointerImageRuntime } from "../checkpoints/index.ts";
-import {
-  LAUNCHABLE_ADMISSION_STATES,
-  OPEN_TURN_STATUSES,
-  UUID,
-  withinBudget,
-} from "../control-shared.ts";
+import { OPEN_TURN_STATUSES, UUID } from "../control-shared.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -78,8 +73,9 @@ import {
   contextGap,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
+  launchable,
+  launchRefusal,
   recordEvent,
-  restoreRetryDue,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -123,9 +119,6 @@ export type PostgresSchedulerStoreOptions = {
 
 const PASS_LOCK_KEY = "scheduler:pass";
 
-/** Turns that keep a worker from being idle: open ones, and ones queued for it. */
-const BUSY_TURN_STATUSES = [...OPEN_TURN_STATUSES, "queued"];
-
 /**
  * Over a launch row joined to the session bound to it: the worker is idle.
  * An active session, past its startup (a worker that has not polled yet is
@@ -139,7 +132,7 @@ function idleWorkerCondition(): SQL {
     AND NOT EXISTS (
       SELECT 1 FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
-        AND ${inArray(turns.status, BUSY_TURN_STATUSES)}
+        AND ${inArray(turns.status, UNFINISHED_TURN_STATUSES)}
     )`;
 }
 
@@ -210,15 +203,10 @@ function launchStillWanted(db: Database) {
  */
 export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
   return and(
-    inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-    isNull(sessions.executionRevokedAt),
-    isNull(sessions.sourceDeletedAt),
-    isNull(sessions.takeoverRequiredAt),
-    // Before the LIMIT, so a backlog of spent sessions cannot crowd
-    // out the ones that can still run, nor sessions waiting out a
-    // restore backoff.
-    withinBudget(budget),
-    restoreRetryDue(),
+    // Budget and restore backoff included: before the LIMIT, so a backlog
+    // of spent sessions cannot crowd out the ones that can still run, nor
+    // sessions waiting out a restore backoff.
+    launchable("queue", { budget }),
     notExists(
       db
         .select({ one: sql`1` })
@@ -377,16 +365,11 @@ export function createPostgresSchedulerStore(
           .for("update");
         if (
           !session ||
-          !LAUNCHABLE_ADMISSION_STATES.includes(session.admissionState) ||
-          session.executionRevokedAt !== null ||
-          session.sourceDeletedAt !== null ||
-          session.takeoverRequiredAt !== null ||
-          (session.restoreRetryAt !== null &&
-            session.restoreRetryAt > (await dbNow(tx)))
+          (await launchRefusal("reserve", session, {
+            budget,
+            now: () => dbNow(tx),
+          })) !== null
         ) {
-          return null;
-        }
-        if (budgetExceeded(session, budget)) {
           return null;
         }
         const [signal] = await tx
@@ -1041,7 +1024,7 @@ export function createPostgresSchedulerStore(
       };
     },
 
-    async requestIdleStop(ref: ExecutionRef): Promise<boolean> {
+    async requestIdleStop(ref: ExecutionRef) {
       return db.transaction(async (tx) => {
         // Launch, then session, as `requestDrain`: a next-input either
         // hands its turn out before the session lock is taken here, and the
@@ -1060,7 +1043,7 @@ export function createPostgresSchedulerStore(
           )
           .limit(1)
           .for("update");
-        if (!launch) return false;
+        if (!launch) return "moved_on";
         const [execution] = await tx
           .select({ desiredState: executions.desiredState })
           .from(executions)
@@ -1071,14 +1054,14 @@ export function createPostgresSchedulerStore(
             ),
           )
           .limit(1);
-        if (execution?.desiredState !== DESIRED_RUNNING) return false;
+        if (execution?.desiredState !== DESIRED_RUNNING) return "moved_on";
         const [session] = await tx
           .select({ id: sessions.id })
           .from(sessions)
           .where(eq(sessions.executionId, ref.executionId))
           .limit(1)
           .for("update");
-        if (session === undefined) return false;
+        if (session === undefined) return "moved_on";
         const [idle] = await tx
           .select({ idle: sql<boolean>`${idleWorkerCondition()}` })
           .from(workerLaunches)
@@ -1088,7 +1071,7 @@ export function createPostgresSchedulerStore(
           )
           .where(eq(workerLaunches.executionId, ref.executionId))
           .limit(1);
-        if (idle?.idle !== true) return false;
+        if (idle?.idle !== true) return "not_idle";
         // Its checkpoint must cover every turn it ran: a worker gone with a
         // turn uncovered leaves its session to an operator, not to its next
         // input.
@@ -1098,7 +1081,7 @@ export function createPostgresSchedulerStore(
           .where(eq(sessions.id, session.id))
           .limit(1);
         if (!row || contextGap(row, await contextCoverage(tx, row))) {
-          return false;
+          return "uncovered";
         }
         await tx
           .update(workerLaunches)
@@ -1108,7 +1091,7 @@ export function createPostgresSchedulerStore(
         await tx.execute(
           sql`SELECT pg_notify('session_events', ${session.id})`,
         );
-        return true;
+        return "requested";
       });
     },
 

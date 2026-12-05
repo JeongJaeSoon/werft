@@ -188,6 +188,7 @@ domains:
       - tests/a2-fragments.
       - tests/module-load.
       - tests/module-map.
+      - tests/receipt-writes.
       - tests/server-file-read.
       - tests/server-auth-wiring.
       - tests/shell-early-close.

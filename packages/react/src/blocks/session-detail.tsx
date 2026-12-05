@@ -998,7 +998,12 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
           data-slot="session-usage-estimated"
           className="text-caption text-muted-foreground"
         >
-          {t("session.usage.estimatedCalls", { count: estimatedCalls })}
+          {t(
+            estimatedCalls === 1
+              ? "session.usage.estimatedCalls.one"
+              : "session.usage.estimatedCalls",
+            { count: estimatedCalls },
+          )}
         </span>
       ) : null}
       {cost.complete ? null : (

@@ -30,6 +30,8 @@ const entry = (
 ) => ({
   inputId,
   attempt,
+  priorityClass: "called" as const,
+  requester: { kind: "user" as const, id: "U0QUEUE" },
   takeBy: new Date(now.getTime() + 30_000),
   now,
 });
@@ -38,9 +40,9 @@ const runtime = () => conversationRuntimeIdSchema.parse(crypto.randomUUID());
 let database: Promise<TempDatabase> | undefined;
 const pools: Pool[] = [];
 /** One API process: its own pool on the shared database. */
-async function apiProcess(): Promise<{ db: Database; pool: Pool }> {
+async function apiProcess(max = 4): Promise<{ db: Database; pool: Pool }> {
   database ??= createTempDatabase({ prefix: "turn_queue" });
-  const pool = new Pool({ connectionString: (await database).url, max: 4 });
+  const pool = new Pool({ connectionString: (await database).url, max });
   pools.push(pool);
   return { db: drizzle(pool, { schema }), pool };
 }
@@ -175,3 +177,403 @@ integration("the conversation turn queue across API processes (0355)", () => {
     expect(rows.rows.map((row) => row.attempt)).toEqual([1, 2]);
   }, 60_000);
 });
+
+/** Whether a backend of the database other than `except` waits on a lock, looked at for five seconds. */
+async function waitsOnLock(pool: Pool, except: number): Promise<boolean> {
+  for (let tries = 0; tries < 100; tries += 1) {
+    const { rows } = await pool.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+       WHERE datname = current_database() AND pid <> $1
+         AND wait_event_type = 'Lock'`,
+      [except],
+    );
+    if ((rows[0]?.waiting ?? 0) > 0) return true;
+    await Bun.sleep(50);
+  }
+  return false;
+}
+
+const within = <T>(promise: Promise<T>, ms: number) =>
+  Promise.race([promise, Bun.sleep(ms).then(() => "still waiting" as const)]);
+
+/**
+ * `db`, with `then` run once, right after the first of its transactions that
+ * tried a lock another call held and did not get it.
+ */
+function afterFirstRefusedLock(db: Database, then: () => Promise<unknown>) {
+  const state = { refused: false, ran: false };
+  const watched = (tx: Database) =>
+    new Proxy(tx, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop !== "execute") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (query: Parameters<Database["execute"]>[0]) => {
+          const result = await target.execute(query);
+          const rows = (result as { rows?: { taken?: unknown }[] }).rows ?? [];
+          if (rows.some((row) => row.taken === false)) state.refused = true;
+          return result;
+        };
+      },
+    });
+  const wrapped = new Proxy(db, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (prop !== "transaction") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async (
+        work: (tx: Database) => Promise<unknown>,
+        config?: Parameters<Database["transaction"]>[1],
+      ) => {
+        const result = await target.transaction(
+          (tx) => work(watched(tx as Database)),
+          config,
+        );
+        if (state.refused && !state.ran) {
+          state.ran = true;
+          await then();
+        }
+        return result;
+      };
+    },
+  });
+  return { db: wrapped, state };
+}
+
+integration(
+  "the conversation turn queue locks one topic, not the whole queue",
+  () => {
+    test("two processes lease turns of two topics at once: a lease held on one topic does not hold up the other", async () => {
+      const a = await apiProcess();
+      const b = await apiProcess();
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(a.db);
+      const first = await fixture.turn();
+      const other = await fixture.turn();
+      const queueA = createPostgresConversationTurnQueue(a.db, key);
+      const queueB = createPostgresConversationTurnQueue(b.db, key);
+      await queueA.enqueue(first, entry());
+      await queueA.enqueue(other, entry());
+      const holder = await a.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        const { rows } = await holder.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+        // A's lease of the first stops part way, its topic's lock held.
+        await holder.query(
+          "SELECT 1 FROM conversation_turn_queue WHERE turn_id = $1 FOR UPDATE",
+          [first.turn_id],
+        );
+        const leasingFirst = queueA.lease({ runtimeId: runtime(), ...lease });
+        expect(await waitsOnLock(a.pool, rows[0]?.pid ?? 0)).toBe(true);
+
+        const taken = await within(
+          queueB.lease({ runtimeId: runtime(), ...lease }),
+          5_000,
+        );
+        expect(taken === "still waiting" ? taken : taken?.turn_id).toBe(
+          other.turn_id,
+        );
+        await holder.query("ROLLBACK");
+        expect((await leasingFirst)?.turn_id).toBe(first.turn_id);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
+    test("a lease held on a topic keeps that topic's next turn from another process until it ends", async () => {
+      const a = await apiProcess();
+      const b = await apiProcess();
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(a.db);
+      const first = await fixture.turn();
+      const second = await fixture.turn(first);
+      const queueA = createPostgresConversationTurnQueue(a.db, key);
+      const queueB = createPostgresConversationTurnQueue(b.db, key);
+      await queueA.enqueue(first, entry());
+      await queueA.enqueue(second, entry());
+      const holder = await a.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        const { rows } = await holder.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+        await holder.query(
+          "SELECT 1 FROM conversation_turn_queue WHERE turn_id = $1 FOR UPDATE",
+          [first.turn_id],
+        );
+        const leasingFirst = queueA.lease({ runtimeId: runtime(), ...lease });
+        expect(await waitsOnLock(a.pool, rows[0]?.pid ?? 0)).toBe(true);
+        const leasingSecond = queueB.lease({ runtimeId: runtime(), ...lease });
+        expect(await within(leasingSecond, 1_000)).toBe("still waiting");
+        await holder.query("ROLLBACK");
+        expect(
+          (await Promise.all([leasingFirst, leasingSecond])).map(
+            (turn) => turn?.turn_id ?? null,
+          ),
+        ).toEqual([first.turn_id, null]);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
+    test("a topic's first queued turn goes first, though its lock was held when the lease tried it and free a moment on", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const first = await fixture.turn();
+      const second = await fixture.turn(first);
+      const enqueuer = createPostgresConversationTurnQueue(db, key);
+      await enqueuer.enqueue(first, entry());
+      await enqueuer.enqueue(second, entry());
+      const holder = await pool.connect();
+      try {
+        // Another call on the topic (an enqueue, a report) holds its lock.
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'), hashtext($1::text))",
+          [first.scope.topic_id],
+        );
+        // It lets go right after the lease's first try at the topic.
+        const leasing = afterFirstRefusedLock(db, () => holder.query("COMMIT"));
+        const taken = await createPostgresConversationTurnQueue(
+          leasing.db,
+          key,
+        ).lease({ runtimeId: runtime(), ...lease });
+        expect(leasing.state).toEqual({ refused: true, ran: true });
+        expect(taken?.turn_id).toBe(first.turn_id);
+        const { rows } = await pool.query(
+          "SELECT turn_id, state FROM conversation_turn_queue ORDER BY seq",
+        );
+        expect(rows).toEqual([
+          { turn_id: first.turn_id, state: "leased" },
+          { turn_id: second.turn_id, state: "queued" },
+        ]);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
+    test("eight connections leasing and ending thirty times each hand out every topic's turns in the order queued, each once", async () => {
+      const { db, pool } = await apiProcess(8);
+      const watcher = await apiProcess(1);
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const topics: Awaited<ReturnType<typeof fixture.turn>>[][] = [];
+      for (let t = 0; t < 4; t += 1) {
+        const head = await fixture.turn();
+        topics.push([head]);
+        for (let i = 1; i < 30; i += 1) {
+          topics[t]?.push(await fixture.turn(head));
+        }
+      }
+      // Queued in turn across topics, so each topic's turns are spread out.
+      for (let i = 0; i < 30; i += 1) {
+        for (const turns of topics) {
+          const turn = turns[i];
+          if (turn) await queue.enqueue(turn, entry());
+        }
+      }
+      const leasedInOrder = new Map<string, string[]>();
+      const leased: string[] = [];
+      let running = true;
+      let twoOut = 0;
+      const watching = (async () => {
+        while (running) {
+          const { rows } = await watcher.pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM (
+               SELECT topic_id FROM conversation_turn_queue
+               WHERE state = 'leased' GROUP BY topic_id HAVING count(*) > 1) two`,
+          );
+          twoOut += rows[0]?.n ?? 0;
+          await Bun.sleep(1);
+        }
+      })();
+      await Promise.all(
+        Array.from({ length: 8 }, async () => {
+          for (let round = 0; round < 30; round += 1) {
+            const runtimeId = runtime();
+            const turn = await queue.lease({ runtimeId, ...lease });
+            if (turn === null) continue;
+            leased.push(turn.turn_id);
+            const topic = turn.scope.topic_id;
+            leasedInOrder.set(topic, [
+              ...(leasedInOrder.get(topic) ?? []),
+              turn.turn_id,
+            ]);
+            expect(
+              await queue.report({
+                turnId: turn.turn_id,
+                leaseId: turn.lease_id,
+                runtimeId,
+                result: { outcome: "completed", text: "answer" },
+                now,
+              }),
+            ).toBe("recorded");
+          }
+        }),
+      );
+      running = false;
+      await watching;
+
+      expect(twoOut).toBe(0);
+      expect(new Set(leased).size).toBe(leased.length);
+      expect(leased.length).toBeGreaterThanOrEqual(30);
+      for (const turns of topics) {
+        const topic = turns[0]?.scope.topic_id ?? "";
+        const order = leasedInOrder.get(topic) ?? [];
+        // Each topic's leases are the first of its turns, as queued.
+        expect(order).toEqual(
+          turns.slice(0, order.length).map((turn) => turn.turn_id),
+        );
+      }
+    }, 120_000);
+
+    test("a queued turn's row says who waits on it and who it is for, as its enqueue said", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const mention = await fixture.turn();
+      const unasked = await fixture.turn();
+      await queue.enqueue(mention, {
+        ...entry(),
+        priorityClass: "called",
+        requester: { kind: "user", id: "U0P2REQ" },
+      });
+      await queue.enqueue(unasked, {
+        ...entry(),
+        priorityClass: "overheard",
+        requester: { kind: "agent", id: "agent-p2" },
+      });
+      const { rows } = await pool.query(
+        `SELECT turn_id, priority_class, requester_kind, requester_id
+       FROM conversation_turn_queue ORDER BY seq`,
+      );
+      expect(rows).toEqual([
+        {
+          turn_id: mention.turn_id,
+          priority_class: "called",
+          requester_kind: "user",
+          requester_id: "U0P2REQ",
+        },
+        {
+          turn_id: unasked.turn_id,
+          priority_class: "overheard",
+          requester_kind: "agent",
+          requester_id: "agent-p2",
+        },
+      ]);
+      // A class without who it is for, or one not known, is no row.
+      await expect(
+        pool.query(
+          "UPDATE conversation_turn_queue SET requester_id = NULL WHERE turn_id = $1",
+          [mention.turn_id],
+        ),
+      ).rejects.toThrow(/conversation_turn_queue_priority_check/);
+      await expect(
+        pool.query(
+          "UPDATE conversation_turn_queue SET priority_class = 'urgent' WHERE turn_id = $1",
+          [mention.turn_id],
+        ),
+      ).rejects.toThrow(/conversation_turn_queue_priority_check/);
+    }, 60_000);
+
+    test("turns of three topics are handed out in the order they were queued", async () => {
+      const a = await apiProcess();
+      const b = await apiProcess();
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(a.db);
+      const queueA = createPostgresConversationTurnQueue(a.db, key);
+      const queueB = createPostgresConversationTurnQueue(b.db, key);
+      const turns = [
+        await fixture.turn(),
+        await fixture.turn(),
+        await fixture.turn(),
+      ];
+      for (const turn of turns) await queueA.enqueue(turn, entry());
+      const taken = [];
+      for (const queue of [queueB, queueA, queueB]) {
+        taken.push(
+          (await queue.lease({ runtimeId: runtime(), ...lease }))?.turn_id,
+        );
+      }
+      expect(taken).toEqual(turns.map((turn) => turn.turn_id));
+    }, 60_000);
+
+    test("a lease of one topic's turn first ends another topic's turn whose lease ran out, and a waiting one its permit no longer fits", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const expiring = await fixture.turn();
+      const running = await fixture.turn();
+      const late = await fixture.turn(running);
+      const next = await fixture.turn();
+      await queue.enqueue(expiring, entry());
+      await queue.enqueue(running, entry());
+      await queue.enqueue(late, {
+        ...entry(),
+        // A whole lease fits now, and no longer twenty seconds on.
+        usableUntil: new Date(
+          now.getTime() + CONVERSATION_TURN_LEASE_MS + 10_000,
+        ),
+      });
+      await queue.enqueue(next, {
+        ...entry(),
+        takeBy: new Date(now.getTime() + 60_000),
+      });
+      expect(
+        (await queue.lease({ runtimeId: runtime(), now, leaseMs: 1_000 }))
+          ?.turn_id,
+      ).toBe(expiring.turn_id);
+      expect(
+        (await queue.lease({ runtimeId: runtime(), ...lease }))?.turn_id,
+      ).toBe(running.turn_id);
+      const states = async () =>
+        (
+          await pool.query(
+            "SELECT turn_id, state, outcome FROM conversation_turn_queue ORDER BY seq",
+          )
+        ).rows;
+      expect(await states()).toEqual([
+        { turn_id: expiring.turn_id, state: "leased", outcome: null },
+        { turn_id: running.turn_id, state: "leased", outcome: null },
+        { turn_id: late.turn_id, state: "queued", outcome: null },
+        { turn_id: next.turn_id, state: "queued", outcome: null },
+      ]);
+
+      const later = new Date(now.getTime() + 20_000);
+      expect(
+        (
+          await queue.lease({
+            runtimeId: runtime(),
+            now: later,
+            leaseMs: CONVERSATION_TURN_LEASE_MS,
+          })
+        )?.turn_id,
+      ).toBe(next.turn_id);
+      expect(await states()).toEqual([
+        {
+          turn_id: expiring.turn_id,
+          state: "ended",
+          outcome: { outcome: "failed", reason: "lease_expired" },
+        },
+        { turn_id: running.turn_id, state: "leased", outcome: null },
+        {
+          turn_id: late.turn_id,
+          state: "ended",
+          outcome: { outcome: "failed", reason: "not_taken" },
+        },
+        { turn_id: next.turn_id, state: "leased", outcome: null },
+      ]);
+    }, 60_000);
+  },
+);

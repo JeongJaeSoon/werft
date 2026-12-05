@@ -13,8 +13,13 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
-export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
+export {
+  attemptHolds,
+  attemptStartedAt,
+  holdAttemptFence,
+} from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { launchable, launchRefusal } from "./launch-gate.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -28,7 +33,10 @@ export {
 } from "./outside-writes.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
-export { createPostgresPendingRequests } from "./pending-requests.ts";
+export {
+  createPostgresPendingRequests,
+  surfacePromptOf,
+} from "./pending-requests.ts";
 export {
   actionableNow,
   actionableOfSession,
@@ -46,11 +54,15 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export {
+  insertRequestReceipt,
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
-  restoreRetryDue,
 } from "./restore-failures.ts";
 export type {
   ArchiveChunkRow,

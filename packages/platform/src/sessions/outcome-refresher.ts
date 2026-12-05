@@ -7,7 +7,7 @@ import {
   type RepoRef,
   repoRefOf,
 } from "../action/ports/forge.ts";
-import type { GitHubRateLimit } from "../action/ports/github-api.ts";
+import type { GitHubApi, GitHubRateLimit } from "../action/ports/github-api.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import {
   createGitHubConnectionResolver,
@@ -24,6 +24,7 @@ import { startPolling } from "../polling.ts";
 import type {
   ClaimedOutcome,
   OutcomeCheck,
+  OutcomeFileChanges,
   SessionOutcomeStore,
 } from "./ports/session-outcomes.ts";
 import type { TaskCloses } from "./ports/task-closes.ts";
@@ -45,6 +46,32 @@ type Logger = {
   info(message: string, fields?: Readonly<Record<string, unknown>>): void;
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
+
+/** The most files GitHub lists for a pull request; past it the list is cut. */
+const PULL_REQUEST_FILES_LISTED_MAX = 3000;
+const PULL_REQUEST_FILES_PER_PAGE = 100;
+
+// GitHub's file statuses by what each did to the file: a copy adds one, a
+// rename or a mode change modifies one, and `unchanged` counts as none.
+const FILE_CHANGE_OF: Readonly<Record<string, keyof OutcomeFileChanges>> = {
+  added: "added",
+  copied: "added",
+  modified: "modified",
+  renamed: "modified",
+  changed: "modified",
+  removed: "removed",
+};
+
+export function fileChangesOf(statuses: readonly string[]): OutcomeFileChanges {
+  const counts = { added: 0, modified: 0, removed: 0 };
+  for (const status of statuses) {
+    const kind = Object.hasOwn(FILE_CHANGE_OF, status)
+      ? FILE_CHANGE_OF[status]
+      : undefined;
+    if (kind !== undefined) counts[kind] += 1;
+  }
+  return counts;
+}
 
 function rateLimited(error: GitHubCallError): boolean {
   return (
@@ -215,39 +242,9 @@ export function createOutcomeRefresher(deps: {
     // A slow grant or unit lookup can outlast the lease; another replica may
     // read the row by now.
     if (unit !== quotaKey || !leased()) return release;
+    let answer: Awaited<ReturnType<typeof grant.api.getPullRequest>>;
     try {
-      const { pullRequest, rateLimit } = await grant.api.getPullRequest(
-        outcome.number,
-      );
-      const state =
-        pullRequest.mergedAt !== null
-          ? "merged"
-          : pullRequest.state === "closed"
-            ? "closed"
-            : "open";
-      const time = (value: string | null) =>
-        value === null ? null : new Date(value);
-      return {
-        check: {
-          kind: "state",
-          state,
-          mergedAt: time(pullRequest.mergedAt),
-          closedAt: time(pullRequest.closedAt),
-          metadata: {
-            title: pullRequest.title.slice(
-              0,
-              PULL_REQUEST_OUTCOME_TITLE_MAX_LENGTH,
-            ),
-            merge_commit_sha: pullRequest.mergeCommitSha,
-            additions: pullRequest.additions,
-            deletions: pullRequest.deletions,
-            changed_files: pullRequest.changedFiles,
-            commits: pullRequest.commits,
-          },
-        },
-        rateLimit,
-        limited: false,
-      };
+      answer = await grant.api.getPullRequest(outcome.number);
     } catch (error) {
       if (!(error instanceof GitHubCallError)) {
         return failed("forge_failed");
@@ -263,6 +260,112 @@ export function createOutcomeRefresher(deps: {
         ...failed(error.status === 404 ? "not_found" : "forge_failed"),
         rateLimit: error.rateLimit,
       };
+    }
+    const { pullRequest, rateLimit } = answer;
+    const state =
+      pullRequest.mergedAt !== null
+        ? "merged"
+        : pullRequest.state === "closed"
+          ? "closed"
+          : "open";
+    const files =
+      state === "merged"
+        ? await mergedFiles(grant.api, outcome, pullRequest.changedFiles, {
+            quotaKey,
+            leased,
+          })
+        : null;
+    if (files?.kind === "release") {
+      return {
+        check: { kind: "release" },
+        rateLimit: files.rateLimit ?? rateLimit,
+        limited: files.limited,
+      };
+    }
+    const time = (value: string | null) =>
+      value === null ? null : new Date(value);
+    return {
+      check: {
+        kind: "state",
+        state,
+        mergedAt: time(pullRequest.mergedAt),
+        closedAt: time(pullRequest.closedAt),
+        metadata: {
+          title: pullRequest.title.slice(
+            0,
+            PULL_REQUEST_OUTCOME_TITLE_MAX_LENGTH,
+          ),
+          merge_commit_sha: pullRequest.mergeCommitSha,
+          additions: pullRequest.additions,
+          deletions: pullRequest.deletions,
+          changed_files: pullRequest.changedFiles,
+          commits: pullRequest.commits,
+        },
+        fileChanges: files?.fileChanges ?? null,
+      },
+      rateLimit: files?.rateLimit ?? rateLimit,
+      limited: false,
+    };
+  }
+
+  /**
+   * A merged pull request's files counted by what the merge did to each. It
+   * is their only read, as a merged row is never read again; null, logged,
+   * when the list cannot be read whole. Its pages spend from the unit as the
+   * claim's read does, and a unit without enough left reads it next pass.
+   */
+  async function mergedFiles(
+    api: Pick<GitHubApi, "listPullRequestFileStatuses">,
+    outcome: ClaimedOutcome,
+    changedFiles: number | null,
+    unit: { quotaKey: string; leased: () => boolean },
+  ): Promise<
+    | {
+        kind: "read";
+        fileChanges: OutcomeFileChanges | null;
+        rateLimit: GitHubRateLimit | null;
+      }
+    | { kind: "release"; rateLimit: GitHubRateLimit | null; limited: boolean }
+  > {
+    const unread = (reason: string, rateLimit: GitHubRateLimit | null) => {
+      logger.info("Outcome file changes not recorded", {
+        outcome_id: outcome.id,
+        pull_request: outcome.number,
+        reason,
+      });
+      return { kind: "read" as const, fileChanges: null, rateLimit };
+    };
+    if (changedFiles === null) return unread("size_unknown", null);
+    if (changedFiles > PULL_REQUEST_FILES_LISTED_MAX) {
+      return unread("too_many_files", null);
+    }
+    if (changedFiles === 0) {
+      return {
+        kind: "read",
+        fileChanges: { added: 0, modified: 0, removed: 0 },
+        rateLimit: null,
+      };
+    }
+    const pages = Math.ceil(changedFiles / PULL_REQUEST_FILES_PER_PAGE);
+    if (!unit.leased() || !(await store.spend(unit.quotaKey, pages))) {
+      return { kind: "release", rateLimit: null, limited: false };
+    }
+    try {
+      const { statuses, rateLimit } = await api.listPullRequestFileStatuses(
+        outcome.number,
+        pages,
+      );
+      return statuses.length === changedFiles
+        ? { kind: "read", fileChanges: fileChangesOf(statuses), rateLimit }
+        : unread("incomplete", rateLimit);
+    } catch (error) {
+      if (!(error instanceof GitHubCallError)) {
+        return unread("read_failed", null);
+      }
+      if (rateLimited(error)) {
+        return { kind: "release", rateLimit: error.rateLimit, limited: true };
+      }
+      return unread("read_failed", error.rateLimit);
     }
   }
 

@@ -8226,6 +8226,8 @@ describe.each(ENGINES)(
         await queue().enqueue(turn, {
           inputId: turn.input.id as ConversationInputId,
           attempt: 1,
+          priorityClass: "called" as const,
+          requester: { kind: "user" as const, id: "U0QUEUE" },
           takeBy: new Date(Date.now() + 60_000),
         }),
       ).toBe("ended");
@@ -13409,6 +13411,7 @@ describe.each(ENGINES)(
         const [input] = await replyInput();
         await speaker.speak({
           judgmentId: judged?.id as never,
+          grade: "m1",
           workspaceId: fixture.workspaceId,
           agentId: fixture.agentId,
           conversationId: conversation?.id as never,

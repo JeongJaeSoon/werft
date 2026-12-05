@@ -474,24 +474,26 @@ export function createGitHubConnection(
             rateLimit: rateLimitOf(answered),
           };
         } catch (error) {
-          const status = statusOf(error) ?? null;
-          const requestId = requestIdOf(error);
-          logger?.warn("GitHub request failed", {
-            request: "pull request read",
-            ...(status === null ? {} : { status }),
-            error: error instanceof Error ? error.name : "response",
-            ...(requestId === null ? {} : { github_request_id: requestId }),
-          });
-          throw new GitHubCallError(
-            "pull request read",
-            status,
-            requestId,
-            rateLimitOf(
-              (error as { response?: { headers?: Record<string, unknown> } })
-                ?.response?.headers,
-            ),
-          );
+          throw onceFailure(logger, "pull request read", error);
         }
+      },
+      async listPullRequestFileStatuses(number, pages) {
+        const statuses: string[] = [];
+        let rateLimit = rateLimitOf(undefined);
+        try {
+          for (let page = 1; page <= pages; page += 1) {
+            const { data, headers: answered } = await once.request(
+              "GET /repos/{owner}/{repo}/pulls/{pull_number}/files",
+              { ...target, pull_number: number, per_page: 100, page, headers },
+            );
+            rateLimit = rateLimitOf(answered);
+            statuses.push(...data.map((entry) => entry.status));
+            if (data.length < 100) break;
+          }
+        } catch (error) {
+          throw onceFailure(logger, "pull request files read", error);
+        }
+        return { statuses, rateLimit };
       },
       async updatePullRequestBody(number, edit, title) {
         await call("pull request update", async () => {
@@ -1952,6 +1954,31 @@ export function createRegisteredGitHubConnections(
 }
 
 // The status, the error's class and GitHub's reason (githubReason), never the
+/** A one-request call's failure, logged, with the response's rate limit. */
+function onceFailure(
+  logger: Logger | undefined,
+  what: string,
+  error: unknown,
+): GitHubCallError {
+  const status = statusOf(error) ?? null;
+  const requestId = requestIdOf(error);
+  logger?.warn("GitHub request failed", {
+    request: what,
+    ...(status === null ? {} : { status }),
+    error: error instanceof Error ? error.name : "response",
+    ...(requestId === null ? {} : { github_request_id: requestId }),
+  });
+  return new GitHubCallError(
+    what,
+    status,
+    requestId,
+    rateLimitOf(
+      (error as { response?: { headers?: Record<string, unknown> } })?.response
+        ?.headers,
+    ),
+  );
+}
+
 // error itself: an octokit error carries the request, whose headers hold the
 // JWT or the token.
 function failure(

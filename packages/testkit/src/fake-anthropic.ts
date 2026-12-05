@@ -42,6 +42,12 @@ export type FakeReply = {
    * a call that is mid-stream. A client that leaves meanwhile gets no more.
    */
   holdMs?: number;
+  /**
+   * While `holdMs` keeps the rest back, the open block gets an empty delta
+   * this often: an answer still streaming, as a long thought or output is,
+   * rather than one gone quiet.
+   */
+  holdBeatMs?: number;
 };
 
 export type RecordedRequest = {
@@ -441,18 +447,37 @@ function anthropicResponse(
   if (reply.holdMs === undefined) {
     return new Response(sse(events), { headers });
   }
-  const holdMs = reply.holdMs;
+  const { holdBeatMs, holdMs } = reply;
   const encoder = new TextEncoder();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let beats: ReturnType<typeof setInterval> | undefined;
+  const beat = sse([
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta:
+        reply.content[0]?.type === "tool_use"
+          ? { type: "input_json_delta", partial_json: "" }
+          : { type: "text_delta", text: "" },
+    },
+  ]);
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(encoder.encode(sse(events.slice(0, 3))));
+      if (holdBeatMs !== undefined) {
+        beats = setInterval(
+          () => controller.enqueue(encoder.encode(beat)),
+          holdBeatMs,
+        );
+      }
       timer = setTimeout(() => {
+        clearInterval(beats);
         controller.enqueue(encoder.encode(sse(events.slice(3))));
         controller.close();
       }, holdMs);
     },
     cancel() {
+      clearInterval(beats);
       clearTimeout(timer);
     },
   });

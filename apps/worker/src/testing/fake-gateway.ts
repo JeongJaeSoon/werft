@@ -178,6 +178,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   refuseDraining = true;
   /** Set by `requestDrain`: every poll comes back at once, empty and `draining`. */
   private drainRequested = false;
+  /** Handed with every input when set, as the installation setting is. */
+  stallAfterSec: number | undefined;
   /** Set to answer every poll, and record each finalize, the way the gateway does for a session past its cost limit. */
   overBudget = false;
   private draining = false;
@@ -514,6 +516,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.memoryAccess === undefined
                 ? {}
                 : { memory_access: next.memoryAccess }),
+              ...(this.stallAfterSec === undefined
+                ? {}
+                : { stall_after_sec: this.stallAfterSec }),
             },
       lease_expires_at: this.leaseExpiresAt(),
     };

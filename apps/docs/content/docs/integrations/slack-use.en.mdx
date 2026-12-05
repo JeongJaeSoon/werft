@@ -38,6 +38,7 @@ When each report is posted, and the exceptions, are in [Task reports](/integrati
 ## Turn it on and off
 
 - **Turn on**: on the agent detail's Slack tab, under **Conversation switch**, choose **Off**, **Listen quietly** or **Answer when called** in **Conversation mode**. Only a workspace admin can change it. **Answer when called** can be chosen only after **Listen quietly**; press **Turn on** in the confirmation dialog.
+- **Stage names**: design notes and verification records call these modes by stage name. **Listen quietly** (conversation rollout `shadow`) is a1 and **Answer when called** (`on`) is v1-b. **Off** (`off`) means the conversation layer is off, so it has no stage name.
 - **Turn down**: switch to **Listen quietly** or **Off**. Conversation turns that have not started are cancelled, and each of their threads gets one line, once: `This agent is turned off right now, so your request could not be handled.`
 - **Turn off one channel**: switch off its **In use** toggle in **Connected channels**, or set **Listening** to **Not listening**. Listening settings apply once the conversation switch is on.
 - **Stop a channel right away**: **Emergency stop** in **Connected channels** immediately stops what the agent was doing in that channel and turns the channel off. Running work is cut off and posts not yet sent are cancelled. The channel is told that an admin stopped the agent.

@@ -38,7 +38,6 @@ import {
   memberships,
   memberTeams,
   pendingRequests,
-  receipts,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -47,6 +46,7 @@ import {
   turns,
   users,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
@@ -394,7 +394,7 @@ async function setShare(
         })),
       );
     }
-    await tx.insert(receipts).values({
+    await insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: input.ownerId,
       actor: receiptActorOf(input.principal),

@@ -396,7 +396,7 @@ import {
   createProxyAddressReader,
   proxyAddressesDirect,
 } from "./proxy-addresses.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
+import { createSlackEventsLimiter, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -1008,6 +1008,7 @@ const {
   linkApps: slackLinkApps,
 } = wireSlackServices({
   authorization,
+  eventsGate: slackEventsGateOf(installationConfig),
   appStore: slackAppStore,
   secrets: slackSecretStore,
   config: { api: slackConfigApi, tokens: slackConfigTokens },
@@ -1878,8 +1879,12 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-// Versions a registered repository reads from GitHub pass its gate: the
-// rules and the secret scan, each in a child process of its own.
+// Repository versions and uploads share one gate and its concurrency limit.
+const skillGate = {
+  runner: skillGateProcess(),
+  secrets: gitleaksScanner(),
+  allowedHosts: () => workerEgressHosts(process.env),
+};
 const skillBundles =
   skillObjects === undefined
     ? undefined
@@ -1887,11 +1892,7 @@ const skillBundles =
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
         hosts: skillHosts,
-        gate: {
-          runner: skillGateProcess(),
-          secrets: gitleaksScanner(),
-          allowedHosts: () => workerEgressHosts(process.env),
-        },
+        gate: skillGate,
       });
 // Registered repositories list their skills switched off; without the bucket
 // a skill could never be switched on, so the routes are absent with the rest.
@@ -1951,6 +1952,7 @@ const skills =
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
         hosts: skillHosts,
+        gate: skillGate,
         gitSources: (workspaceId) => skillGitSources.list(workspaceId),
         ...(skillRepositories === undefined
           ? {}
@@ -2170,6 +2172,7 @@ const workers = createWorkerGateway({
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
+    turnStallAfterSec: () => installationConfig.get("turn_stall_after_sec"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
@@ -2354,11 +2357,7 @@ const app = createApiApp({
   slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
-    registerSlackEventRoutes(router, {
-      events: slackEvents,
-      limiter: createSlackEventsLimiter(),
-      logger,
-    });
+    registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
       interactions: slackInteractions,
       limiter: createSlackEventsLimiter(),

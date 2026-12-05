@@ -639,6 +639,55 @@ describe("승인 대기 화면", () => {
     });
   });
 
+  test("승인이 자동 검사에 거절되면 고정 규칙 검사에 '걸린 규칙이 없습니다'를 말하지 않고 걸린 규칙을 보인다", async () => {
+    renderAt(
+      `/settings/workspace/skills/release-notes/versions/${pending.id}`,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [SKILLS]: () => json(200, { items: [skill()] }),
+        [`GET /v1/workspace/skills/versions/${pending.id}/files`]: () =>
+          json(200, files),
+        [`POST /v1/workspace/skills/versions/${pending.id}/review`]: () =>
+          apiError(
+            400,
+            "BAD_REQUEST",
+            "The skill did not pass the checks",
+            false,
+            {
+              reason_code: "skill_invalid",
+              issues: [
+                {
+                  path: "notes.txt",
+                  code: "secret",
+                  message: "The automatic check refused this file.",
+                },
+              ],
+            },
+          ),
+      },
+    );
+    const user = await setupUser();
+    expect(await screen.findByText("걸린 규칙이 없습니다.")).toBeDefined();
+    await user.click(await screen.findByRole("button", { name: "승인" }));
+    const refused = await screen.findByRole("list", {
+      name: "스킬 내용이 검사를 지나지 못했습니다.",
+    });
+    expect(
+      within(refused).getByText("비밀 값으로 보이는 문자열"),
+    ).toBeDefined();
+    expect(within(refused).getByText("파일: notes.txt")).toBeDefined();
+    // jsdom has no layout, so the 360px overflow is pinned by the classes that
+    // let a long rule name wrap instead of widening the page.
+    const badge = within(refused).getByText("비밀 값으로 보이는 문자열");
+    expect(badge.className).toContain("whitespace-normal");
+    expect(badge.className).toContain("max-w-full");
+    expect(badge.className).not.toContain("whitespace-nowrap");
+    expect(screen.queryByText("걸린 규칙이 없습니다.")).toBe(null);
+    expect(screen.queryByText(/The automatic check refused this file/)).toBe(
+      null,
+    );
+  });
+
   test("주소의 이름이 달라도 그 버전의 스킬 이름으로 보인다", async () => {
     renderAt(`/settings/workspace/skills/triage/versions/${pending.id}`, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -671,6 +720,54 @@ describe("업로드 거절", () => {
     );
     expect(text).toBe(
       "스킬 내용이 검사를 지나지 못했습니다. scripts/run-0.sh: bad 0 · scripts/run-1.sh: bad 1 · scripts/run-2.sh: bad 2 · scripts/run-3.sh: bad 3 · scripts/run-4.sh: bad 4 외 2개",
+    );
+  });
+
+  test("자동 검사가 거절한 파일은 걸린 규칙 이름과 함께 세 언어로 말하고 영어 원문은 보이지 않는다", () => {
+    const issues = [
+      { path: "notes.txt", code: "secret" },
+      { path: "SKILL.md", code: "hidden_override" },
+      { path: "tool.bin", code: "file_type" },
+    ].map((issue) => ({
+      ...issue,
+      message: "The automatic check refused this file.",
+    }));
+    const text = (locale: "ko" | "en" | "ja") =>
+      skillRefusalText(
+        (key, vars) => translate(locale, key, vars),
+        new ApiError(400, "BAD_REQUEST", "invalid", {
+          details: { reason_code: "skill_invalid", issues },
+        }),
+        "owner",
+      );
+    expect(text("ko")).toBe(
+      "스킬 내용이 검사를 지나지 못했습니다. 비밀 값으로 보이는 문자열: notes.txt · 화면에 보이지 않는 Unicode 문자(tag 문자, 방향 덮어쓰기): SKILL.md · 허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일): tool.bin",
+    );
+    expect(text("en")).toBe(
+      "The skill did not pass the checks. A string that looks like a secret: notes.txt · Unicode characters that do not show (tag characters, direction overrides): SKILL.md · A file type that is not accepted (an executable, an archive or an unknown binary): tool.bin",
+    );
+    expect(text("ja")).toBe(
+      "スキルの内容が検査を通りませんでした。 シークレットに見える文字列: notes.txt · 画面に見えない Unicode 文字（tag 文字、方向の上書き）: SKILL.md · 受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）: tool.bin",
+    );
+  });
+
+  test("자동 검사가 답하지 않은 거절은 아무것도 바뀌지 않았다고 말한다", () => {
+    const text = (locale: "ko" | "en" | "ja") =>
+      skillRefusalText(
+        (key, vars) => translate(locale, key, vars),
+        new ApiError(503, "BACKEND_UNAVAILABLE", "no answer", {
+          details: { reason_code: "gate_unavailable" },
+        }),
+        "owner",
+      );
+    expect(text("ko")).toBe(
+      "자동 검사가 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
+    );
+    expect(text("en")).toBe(
+      "The automatic check did not answer, so nothing changed. Try again in a moment.",
+    );
+    expect(text("ja")).toBe(
+      "自動検査が応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
     );
   });
 

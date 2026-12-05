@@ -115,6 +115,7 @@ import {
   isNull,
   lt,
   max,
+  min,
   ne,
   notInArray,
   or,
@@ -145,10 +146,8 @@ import {
 import {
   earliestUnknownTurn,
   INPUT_RECEIPT_OPERATIONS,
-  LAUNCHABLE_ADMISSION_STATES,
   OPEN_TURN_STATUSES,
   parseTurnSequence,
-  withinBudget,
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
@@ -222,10 +221,16 @@ import {
 import {
   type AttemptRow,
   acquireFence,
+  attemptHolds,
+  fencedAttempt,
+  fencedSession,
   fenceRejection,
   leaseHeld,
+  ownedAttempt,
   type SessionRow,
 } from "./fence.ts";
+import { recordFirstReply } from "./first-reply.ts";
+import { launchable, launchRefusal } from "./launch-gate.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
@@ -246,7 +251,6 @@ import {
   boundedReason,
   RESTORE_FAILURES_CLEARED,
   recordStartupFailure,
-  restoreRetryDue,
   unsupportedFeaturesEndReason,
 } from "./restore-failures.ts";
 import {
@@ -314,36 +318,6 @@ const RECEIPT_STATUS_BY_TERMINAL: Record<
 };
 
 export { acquireFence, leaseHeld };
-
-// Every fenced write repeats these predicates so a row the lock did not
-// cover (or a concurrent epoch bump) can never be written by a stale
-// attempt, independently of the application-level check.
-function fencedSession(fence: WorkerFence) {
-  return and(
-    eq(sessions.id, fence.sessionId),
-    eq(sessions.leaseEpoch, fence.leaseEpoch),
-    eq(sessions.executionGeneration, fence.executionGeneration),
-    eq(sessions.authRevision, fence.authRevision),
-  );
-}
-
-function ownedAttempt(fence: WorkerFence) {
-  return and(
-    eq(attempts.id, fence.attemptId),
-    eq(attempts.sessionId, fence.sessionId),
-    eq(attempts.leaseEpoch, fence.leaseEpoch),
-    eq(attempts.executionGeneration, fence.executionGeneration),
-    eq(attempts.authRevision, fence.authRevision),
-    notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-  );
-}
-
-// `at` is the database time the lease was last judged held at. Re-reading
-// the clock inside the write would let the lease end between the check and
-// the write, turning an ordinary expiry into a zero-row internal error.
-function fencedAttempt(fence: WorkerFence, at: Date) {
-  return and(ownedAttempt(fence), gt(attempts.leaseExpiresAt, at));
-}
 
 function expectFenced(rows: unknown[], what: string) {
   if (rows.length !== 1) {
@@ -1088,9 +1062,7 @@ async function parkOnApprovalCheckpoint(
   // keeps this attempt's checkpoint directory.
   if (
     attempt === undefined ||
-    attempt.leaseEpoch !== session.leaseEpoch ||
-    attempt.executionGeneration !== session.executionGeneration ||
-    attempt.authRevision !== session.authRevision
+    !attemptHolds("approvalPark", session, attempt)
   ) {
     return false;
   }
@@ -1483,26 +1455,23 @@ async function engineUninstalled(
   return launch !== undefined && !known(launch.engine);
 }
 
-function replayableBinding(
+async function replayableBinding(
   session: SessionRow,
   attempt: AttemptRow,
   launch: Pick<
     typeof workerLaunches.$inferSelect,
     "executionId" | "generation"
   >,
-): boolean {
+): Promise<boolean> {
   return (
-    LAUNCHABLE_ADMISSION_STATES.includes(session.admissionState) &&
-    // An operator's revocation must not see a token rotated in
-    // after it, whatever state it left the session in.
-    session.executionRevokedAt === null &&
+    // The gate reads revocation too: an operator's must not see a token
+    // rotated in after it, whatever state it left the session in.
+    (await launchRefusal("replay", session)) === null &&
     session.podId === launch.executionId &&
     session.executionId === launch.executionId &&
     session.executionGeneration === launch.generation &&
     attempt.executionId === launch.executionId &&
-    session.leaseEpoch === attempt.leaseEpoch &&
-    session.executionGeneration === attempt.executionGeneration &&
-    session.authRevision === attempt.authRevision
+    attemptHolds("replay", session, attempt)
   );
 }
 
@@ -1619,11 +1588,7 @@ export async function moveSessionsToSuccessors(
                   sql`, `,
                 )})`,
               ]),
-          isNull(sessions.podId),
-          inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-          isNull(sessions.executionRevokedAt),
-          isNull(sessions.sourceDeletedAt),
-          isNull(sessions.takeoverRequiredAt),
+          launchable("modelMove"),
           sql`NOT EXISTS (
             SELECT 1 FROM ${agentReleases} AS r
             JOIN ${agents} AS a ON a.id = r.agent_id
@@ -1769,12 +1734,12 @@ async function giveUpOnCatalogMismatch(
     .for("update");
   if (
     !session ||
-    session.podId !== null ||
     session.partition !== launch.partition ||
-    !LAUNCHABLE_ADMISSION_STATES.includes(session.admissionState) ||
     // Reserved for this launch and no later one.
     session.executionId !== launch.executionId ||
-    budgetExceeded(session, input.budget) ||
+    (await launchRefusal("catalogGiveUp", session, {
+      budget: input.budget,
+    })) !== null ||
     runsHere(session, runnable) ||
     // A runtime version this image does not ship is a newer replica's
     // session during a rolling upgrade, not a catalog mismatch: it is left
@@ -2137,6 +2102,53 @@ async function claimedExtensionsOfSession(
 
 function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
   return pinnedExtensionsOf(session).some((pin) => pin.name.includes(":"));
+}
+
+/**
+ * What the session holds that this worker did not announce it can carry, as
+ * the claim's answer; null when it can carry all of it. A new claim and a
+ * retry of one are judged alike. Each of these needs an announcement of its
+ * own: the session's variables; its workspace servers, and more of them than
+ * an older worker's claim schema takes; a repository skill's
+ * `<source>:<name>`, which that schema refuses; and two pinned sources whose
+ * plugin names the engine would show alike, which an older worker hands over
+ * unrenamed.
+ */
+async function workerCannotCarry(
+  tx: Database,
+  input: Pick<
+    ClaimInput,
+    | "userEnv"
+    | "workspaceMcp"
+    | "workspaceMcpWide"
+    | "qualifiedExtensionNames"
+    | "renamedExtensionPlugins"
+  >,
+  session: SessionRow,
+): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
+  if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
+    return { outcome: "user_env_unsupported" };
+  }
+  const workspaceServers = (await sessionWorkspaceMcpOf(tx, session)).length;
+  if (input.workspaceMcp !== true && workspaceServers > 0) {
+    return { outcome: "workspace_mcp_unsupported" };
+  }
+  if (
+    input.workspaceMcpWide !== true &&
+    workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+  ) {
+    return { outcome: "workspace_mcp_wide_unsupported" };
+  }
+  if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
+    return { outcome: "qualified_extension_names_unsupported" };
+  }
+  if (
+    input.renamedExtensionPlugins !== true &&
+    (await extensionPluginNamesOf(tx, session)).size > 0
+  ) {
+    return { outcome: "renamed_extension_plugins_unsupported" };
+  }
+  return null;
 }
 
 // A row from before extensions holds null; one created with none holds `[]`.
@@ -2667,7 +2679,9 @@ export function createPostgresWorkerUnitOfWork(
           // still the session's binding, on its epoch, and claimable
           // . Refused before anything is written, so the tokens and
           // lease stay as the exit observation expects to find them.
-          if (!replayableBinding(bound.session, bound.attempt, launch)) {
+          if (
+            !(await replayableBinding(bound.session, bound.attempt, launch))
+          ) {
             return { outcome: "invalid_credential" };
           }
           // Before anything below writes: a binding an older replica gave a
@@ -2712,38 +2726,10 @@ export function createPostgresWorkerUnitOfWork(
             );
             return { outcome: "variables_refused" };
           }
-          // Before anything rotates: a worker that cannot carry the variables
-          // changes nothing and is told so.
-          if (
-            input.userEnv !== true &&
-            plainEnvOf(bound.session.envStart) !== undefined
-          ) {
-            return { outcome: "user_env_unsupported" };
-          }
-          const workspaceServers = (
-            await sessionWorkspaceMcpOf(tx, bound.session)
-          ).length;
-          if (input.workspaceMcp !== true && workspaceServers > 0) {
-            return { outcome: "workspace_mcp_unsupported" };
-          }
-          if (
-            input.workspaceMcpWide !== true &&
-            workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-          ) {
-            return { outcome: "workspace_mcp_wide_unsupported" };
-          }
-          if (
-            input.qualifiedExtensionNames !== true &&
-            pinsQualifiedName(bound.session)
-          ) {
-            return { outcome: "qualified_extension_names_unsupported" };
-          }
-          if (
-            input.renamedExtensionPlugins !== true &&
-            (await extensionPluginNamesOf(tx, bound.session)).size > 0
-          ) {
-            return { outcome: "renamed_extension_plugins_unsupported" };
-          }
+          // Before anything rotates: a worker that cannot carry what the
+          // session holds changes nothing and is told so.
+          const uncarried = await workerCannotCarry(tx, input, bound.session);
+          if (uncarried !== null) return uncarried;
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
           // bump the revision and then fail on the way out, leaving a
@@ -2809,14 +2795,8 @@ export function createPostgresWorkerUnitOfWork(
                 // The signal carries a copy; the session's own partition is
                 // the one that says which pool may run it.
                 eq(sessions.partition, launch.partition),
-                isNull(sessions.podId),
-                inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-                isNull(sessions.executionRevokedAt),
-                isNull(sessions.sourceDeletedAt),
-                isNull(sessions.takeoverRequiredAt),
+                launchable("claimCandidate", { budget: input.budget }),
                 runnableCondition(runnable),
-                withinBudget(input.budget),
-                restoreRetryDue(),
                 ...(launch.sessionId === null
                   ? []
                   : [eq(sessions.id, launch.sessionId)]),
@@ -2867,13 +2847,9 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !locked ||
           !runsHere(locked, runnable) ||
-          locked.podId !== null ||
-          !LAUNCHABLE_ADMISSION_STATES.includes(locked.admissionState) ||
-          locked.executionRevokedAt !== null ||
-          locked.sourceDeletedAt !== null ||
-          locked.takeoverRequiredAt !== null ||
-          (locked.restoreRetryAt !== null &&
-            locked.restoreRetryAt > (await dbNow(tx)))
+          (await launchRefusal("claimLocked", locked, {
+            now: () => dbNow(tx),
+          })) !== null
         ) {
           return { outcome: "no_session" };
         }
@@ -2905,44 +2881,10 @@ export function createPostgresWorkerUnitOfWork(
           await refuseSessionVariables(tx, launch, locked, envRefusal);
           return { outcome: "variables_refused" };
         }
-        // A worker that did not announce `user_env` cannot carry them. Nothing
-        // is bound or written, so another worker claims the session later; it
-        // never runs without the values it was accepted with.
-        if (
-          input.userEnv !== true &&
-          plainEnvOf(locked.envStart) !== undefined
-        ) {
-          return { outcome: "user_env_unsupported" };
-        }
-        // Same for the workspace servers it started with, and for more of
-        // them than an older worker's claim schema takes.
-        const workspaceServers = (await sessionWorkspaceMcpOf(tx, locked))
-          .length;
-        if (input.workspaceMcp !== true && workspaceServers > 0) {
-          return { outcome: "workspace_mcp_unsupported" };
-        }
-        if (
-          input.workspaceMcpWide !== true &&
-          workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-        ) {
-          return { outcome: "workspace_mcp_wide_unsupported" };
-        }
-        // And for a repository skill's `<source>:<name>`, which an older
-        // worker's claim schema refuses.
-        if (
-          input.qualifiedExtensionNames !== true &&
-          pinsQualifiedName(locked)
-        ) {
-          return { outcome: "qualified_extension_names_unsupported" };
-        }
-        // And for two pinned sources whose plugin names the engine would
-        // show alike, which an older worker hands over unrenamed.
-        if (
-          input.renamedExtensionPlugins !== true &&
-          (await extensionPluginNamesOf(tx, locked)).size > 0
-        ) {
-          return { outcome: "renamed_extension_plugins_unsupported" };
-        }
+        // Nothing is bound or written, so another worker claims the session
+        // later; it never runs without what it was accepted with.
+        const uncarried = await workerCannotCarry(tx, input, locked);
+        if (uncarried !== null) return uncarried;
 
         // Read once: the binding hands the worker exactly the restore the
         // session holds this attempt to reporting ready from.
@@ -2960,16 +2902,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             updatedAt: input.now,
           })
-          .where(
-            and(
-              eq(sessions.id, candidate.sessionId),
-              isNull(sessions.podId),
-              // The candidate query saw it launchable, but a terminate can
-              // commit between that read and this row lock; the write is the
-              // check.
-              inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
-            ),
-          )
+          .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
           .returning();
         if (!session) return { outcome: "no_session" };
 
@@ -3697,24 +3630,26 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
-          await tx.insert(events).values(
-            fresh.map((event) => {
-              floor = notBefore(new Date(event.occurred_at), floor);
-              return {
-                sessionId: fence.sessionId,
-                type: event.event,
-                payload: event.data,
-                neutral:
-                  afterTurn === null
-                    ? (input.neutral?.(event) ?? null)
-                    : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
-                turnId: turnRowId,
-                attemptId: fence.attemptId,
-                sourceSequence: event.source_sequence,
-                occurredAt: floor,
-              };
-            }),
-          );
+          const rows = fresh.map((event) => {
+            floor = notBefore(new Date(event.occurred_at), floor);
+            return {
+              sessionId: fence.sessionId,
+              type: event.event,
+              payload: event.data,
+              neutral:
+                afterTurn === null
+                  ? (input.neutral?.(event) ?? null)
+                  : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+              turnId: turnRowId,
+              attemptId: fence.attemptId,
+              sourceSequence: event.source_sequence,
+              occurredAt: floor,
+            };
+          });
+          await tx.insert(events).values(rows);
+          if (afterTurn === null && turnRowId !== null) {
+            await recordFirstReply(tx, turnRowId, rows, input.now);
+          }
         }
         // Written here, not after the commit: a failure of this insert rolls
         // the events back too and the worker resends the same batch.
@@ -5209,9 +5144,10 @@ export function createPostgresWorkerUnitOfWork(
         }
 
         // Re-signal only when nothing is left unresolved: an unknown turn
-        // must not be re-run by the next claim.
+        // must not be re-run by the next claim. In line from its oldest input,
+        // so a worker asked to give its slot up costs its session no place.
         const [queuedRow] = await tx
-          .select({ queued: count() })
+          .select({ queued: count(), earliest: min(turns.createdAt) })
           .from(turns)
           .where(
             and(eq(turns.sessionId, session.id), eq(turns.status, "queued")),
@@ -5229,7 +5165,7 @@ export function createPostgresWorkerUnitOfWork(
             .insert(unassignedSessions)
             .values({
               sessionId: session.id,
-              signaledAt: now,
+              signaledAt: queuedRow?.earliest ?? now,
               partition: session.partition,
             })
             .onConflictDoNothing({ target: unassignedSessions.sessionId });

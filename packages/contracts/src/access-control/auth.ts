@@ -18,6 +18,7 @@ import {
   loginProviderTestResultSchema,
   passwordLoginSchema,
 } from "./login-providers.ts";
+import { webSessionIdSchema } from "./turn-requester.ts";
 import {
   DISPLAY_NAME_MAX,
   displayNameInputSchema,
@@ -204,6 +205,42 @@ export const loginMethodsResponseSchema = z
   })
   .strict();
 
+/**
+ * One of the caller's own live sign-ins. Neither the address it came from
+ * nor a place is stored, so neither is here.
+ */
+export const loginSessionSchema = z
+  .object({
+    id: webSessionIdSchema,
+    /** The session that sent this request. */
+    current: z.boolean(),
+    /** As the browser sent it at sign-in, cut to 512 characters. */
+    user_agent: z.string().nullable(),
+    /** Null for a session made before sessions recorded how they began. */
+    login_method: z
+      .object({
+        kind: loginMethodSchema,
+        /** Null for a password, and for a provider since deleted. */
+        provider_display_name: z.string().nullable(),
+      })
+      .strict()
+      .nullable(),
+    created_at: timestampSchema,
+    /** Moves at most once an hour; null until it first does. */
+    last_seen_at: timestampSchema.nullable(),
+    expires_at: timestampSchema,
+  })
+  .strict();
+export const listLoginSessionsResponseSchema = z
+  .object({ sessions: z.array(loginSessionSchema) })
+  .strict();
+export const loginSessionParamsSchema = z
+  .object({ id: webSessionIdSchema })
+  .strict();
+export const revokeOtherLoginSessionsResponseSchema = z
+  .object({ sessions_revoked: z.number().int().nonnegative() })
+  .strict();
+
 /** The language a person reads the console and their Slack notices in. */
 export const USER_LOCALE_VALUES = ["ko", "ja", "en"] as const;
 export const userLocaleSchema = z.enum(USER_LOCALE_VALUES);
@@ -363,3 +400,6 @@ export const passwordResetResponseSchema = z
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
 export type UserLocale = z.infer<typeof userLocaleSchema>;
 export type LoginMethodsResponse = z.infer<typeof loginMethodsResponseSchema>;
+export type ListLoginSessionsResponse = z.infer<
+  typeof listLoginSessionsResponseSchema
+>;

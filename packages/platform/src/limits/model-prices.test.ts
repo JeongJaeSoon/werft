@@ -537,6 +537,39 @@ describe("priceProviderUsage for an OpenAI model", () => {
     ).toBeCloseTo(1.25 + 0.125 + 7.5, 9);
   });
 
+  test("gpt-5.6-sol pays the page's $5 in, $0.50 cached, $30 out, not the $4, $0.40 and $20 the table held", () => {
+    // Standard tab: $5 in, $0.50 cached, $6.25 30-minute write, $30 out; long
+    // (>272K): $10 in, $45 out; Fast tab: $10 in, $1 cached, $60 out
+    // (checked 2026-12-05). Before: 100K of each cost 0.4 + 0.04 + 2 = 2.44
+    // (fast 4.88), and 300K in with 1M out cost 2.4 + 30 = 32.4.
+    const sol = { ...openAi, model: "gpt-5.6-sol" };
+    const tenth = {
+      inputTokens: 100_000,
+      cacheReadInputTokens: 100_000,
+      outputTokens: 100_000,
+    };
+    expect(priceProviderUsage({ ...sol, ...tenth }).costUsd).toBeCloseTo(
+      0.5 + 0.05 + 3,
+      9,
+    );
+    expect(
+      priceProviderUsage({ ...sol, ...tenth, speed: "fast" }).costUsd,
+    ).toBeCloseTo(1 + 0.1 + 6, 9);
+    expect(
+      priceProviderUsage({
+        ...sol,
+        inputTokens: 300_000,
+        outputTokens: 1_000_000,
+      }).costUsd,
+    ).toBeCloseTo(3 + 45, 9);
+    expect(
+      priceProviderUsage({
+        ...sol,
+        cacheCreationInputTokens: 100_000,
+      }).costUsd,
+    ).toBeCloseTo(0.625, 9);
+  });
+
   test("the Ultrafast tier is 6x the standard rates, long context and cache writes included", () => {
     // Ultrafast tab, gpt-6-astra: $60 in, $6 cached, $300 out; long $120 in,
     // $450 out; a 30-minute write $75. gpt-6.1-sol long: $24 in, $90 out.
@@ -750,6 +783,24 @@ describe("priceProviderUsage for an OpenAI model", () => {
       inputTokens: 1_000_000,
     });
     expect(hourLong.costUsd).toBeCloseTo(input.costUsd * 2, 9);
+  });
+
+  test("claude-opus-4-8 keeps its $5/$25 and $0.50 cache read, and has no fast mode: a fast answer pays the highest multiple, not 2x", () => {
+    // The pricing page's fast mode lists Fable 5.2, Mythos 5.2, Opus 5.5 and
+    // Opus 5 only (checked 2026-12-05). The table held fast: 2, which priced
+    // this call at $50; it is now `$25 × 6`.
+    const call = { ...nothing, model: "claude-opus-4-8" };
+    expect(
+      priceProviderUsage({
+        ...call,
+        inputTokens: 1_000_000,
+        cacheReadInputTokens: 1_000_000,
+        outputTokens: 1_000_000,
+      }),
+    ).toEqual({ costUsd: 30.5, pricedBy: "table" });
+    expect(
+      priceProviderUsage({ ...call, speed: "fast", outputTokens: 1_000_000 }),
+    ).toEqual({ costUsd: 150, pricedBy: "table" });
   });
 });
 

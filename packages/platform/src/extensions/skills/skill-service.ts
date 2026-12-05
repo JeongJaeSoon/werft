@@ -41,6 +41,7 @@ import type {
   ExtensionBundleStore,
 } from "../ports/extension-bundle-store.ts";
 import type { SkillGitSource as GitSourceRow } from "../ports/skill-git-source-store.ts";
+import type { SkillGateFindingRecord } from "../ports/skill-repository-store.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
 import { repositoryVersionUsable } from "./repository-version-usable.ts";
 import {
@@ -48,6 +49,11 @@ import {
   checkSkillVersion,
   type HostExtractor,
 } from "./skill-checks.ts";
+import { skillDirectoryOf } from "./skill-names.ts";
+import {
+  gateBlockIssues,
+  type RepositorySkillGate,
+} from "./skill-repository-gate.ts";
 
 // Skills: one SKILL.md directory per
 // registration, stored as a single-skill bundle whose slug is the skill's
@@ -107,6 +113,25 @@ const APPROVAL_CONFLICT = (reasonCode: string, message: string) =>
   new SessionServiceError("REVISION_CONFLICT", message, undefined, {
     reason_code: reasonCode,
   });
+
+/** What the gate refused, by each file inside the skill named `name`. */
+const GATE_BLOCKED = (name: string, blocks: SkillGateFindingRecord[]) =>
+  refused("skill_invalid", "The skill did not pass the checks", {
+    issues: gateBlockIssues(`skills/${skillDirectoryOf(name)}/`, blocks),
+  });
+
+/**
+ * The gate gave no answer, which is not a pass: nothing was written. Asking
+ * again is worth it (a busy or slow check clears), hence `retry`.
+ */
+const GATE_RETRY_AFTER_SECONDS = 5;
+const GATE_UNAVAILABLE = () =>
+  new SessionServiceError(
+    "BACKEND_UNAVAILABLE",
+    "The automatic check gave no answer; nothing was written. Try again",
+    { afterSeconds: GATE_RETRY_AFTER_SECONDS },
+    { reason_code: "gate_unavailable" },
+  );
 
 const SELF_REVIEW = () =>
   new SessionServiceError(
@@ -201,6 +226,8 @@ export type SkillServiceDeps = {
   gitSources?: (workspaceId: string) => Promise<GitSourceRow[]>;
   /** Asked before a registered repository's version is approved. */
   repositoryAccess?: RepositoryAccess;
+  /** What an upload passes before it is stored and again before it is approved. */
+  gate: RepositorySkillGate;
 };
 
 export function createSkillService(deps: SkillServiceDeps) {
@@ -473,7 +500,9 @@ export function createSkillService(deps: SkillServiceDeps) {
                 ? issue.path.slice(root.length)
                 : issue.path,
               code: issue.code,
-              message: issue.message,
+              // A message may name another path (a collision); the stored
+              // prefix is ours, not the uploader's.
+              message: issue.message.replaceAll(root, ""),
             })),
           });
         case "name_taken":
@@ -501,9 +530,11 @@ export function createSkillService(deps: SkillServiceDeps) {
           throw ACTOR_INACTIVE();
         case "outranked":
           throw OUTRANKED();
-        case "lease_lost":
         case "blocked":
+          throw GATE_BLOCKED(request.name, result.blocks);
         case "gate_unavailable":
+          throw GATE_UNAVAILABLE();
+        case "lease_lost":
         case "withheld":
         case "stale":
         case "name_conflict":
@@ -656,6 +687,12 @@ export function createSkillService(deps: SkillServiceDeps) {
             "repository_unreadable",
             "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
           );
+        case "blocked": {
+          const version = await store.find(caller.ownerId, id);
+          throw GATE_BLOCKED(version?.name ?? "", result.blocks);
+        }
+        case "gate_unavailable":
+          throw GATE_UNAVAILABLE();
       }
     },
 

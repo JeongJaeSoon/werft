@@ -44,8 +44,7 @@ const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
 const TEAMS_INTRO =
   "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.";
 const MEMBERS_DESCRIPTION = "워크스페이스에 속한 사람과 역할입니다.";
-const MEMBERS_WITHHELD =
-  "구성원 초대와 관리는 워크스페이스 오너나 어드민이 합니다.";
+const MEMBERS_WITHHELD = "구성원 초대와 관리는 워크스페이스 어드민이 합니다.";
 
 const mate: MemberView = {
   user_id: MATE_ID,
@@ -182,6 +181,7 @@ function teamServer({
         json(200, {
           team_id: TEAM_ID,
           limit: { cost_usd: null, tokens: null },
+          revision: null,
         }),
       [`PATCH ${path}`]: async (request: Request) => {
         const { name } = (await request.json()) as { name: string };
@@ -252,7 +252,7 @@ describe("팀 화면", () => {
 
   // Console v4 navWs: 구성원 is the workspace managers' item; a member's
   // teams still open by address.
-  test("팀은 구성원 메뉴 아래에 있고 팀 메뉴는 따로 없다. 구성원 메뉴는 오너·어드민에게만 보인다", async () => {
+  test("팀은 구성원 메뉴 아래에 있고 팀 메뉴는 따로 없다. 구성원 메뉴는 어드민에게만 보인다", async () => {
     for (const [who, shows] of [
       [me(), true],
       [memberMe(), false],

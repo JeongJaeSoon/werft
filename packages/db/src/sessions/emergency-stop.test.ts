@@ -743,6 +743,8 @@ describe("what an emergency stop leaves the channel", () => {
     await queue.enqueue(turn, {
       inputId: conversationInputIdSchema.parse(randomUUID()),
       attempt: 1,
+      priorityClass: "called" as const,
+      requester: { kind: "user" as const, id: "U0QUEUE" },
       takeBy: new Date(now.getTime() + 30_000),
       now,
     });
