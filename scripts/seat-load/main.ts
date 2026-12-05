@@ -1,16 +1,19 @@
 /**
  * A load run of one scene against a stack tests/e2e/run.sh left up
- * (E2E_UP_ONLY=1, E2E_EXECUTION_SLOT_LIMIT=<slots>), with its vars.sh sourced:
+ * (E2E_UP_ONLY=1, E2E_EXECUTION_SLOT_LIMIT=<slots>, and the
+ * WORKER_IDLE_TIMEOUT_SEC it ran with exported here too), with its vars.sh
+ * sourced:
  *
- *   bun run scripts/seat-load/main.ts --scenario scripts/seat-load/scenarios/d.json \
- *     --out /path/result.json [--duration-sec 1200] [--step-sec 5]
+ *   bun run scripts/seat-load/main.ts --scenario scripts/seat-load/scenarios/d-s4.json \
+ *     --out /path/result.json [--duration-sec 1200] [--max-load5 N]
  *
  * Every owner is a real principal, so a later policy that tells owners
  * apart sees them apart: an agent owner is an agent with its own agent key,
  * a person owner a member with a personal key. Sessions go through the
  * public API only. The run reads the database once at the end, read-only,
- * for the turn and launch times the result is built from, then closes its
- * sessions and waits for the slots to empty, so the next scene starts clean.
+ * for the turn, launch, attempt and question times the result is built
+ * from, then closes its sessions and waits for the slots to empty, so the
+ * next scene starts clean.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
@@ -18,17 +21,19 @@ import {
   buildRun,
   checksOf,
   type LaunchRow,
+  type RequestRow,
+  type RunInput,
   type SessionInfo,
   type TurnRow,
 } from "./report.ts";
 import {
-  medianExp,
   modelOnlyNotes,
   type Opening,
   openingsOf,
   parseScenario,
   rngOf,
   scriptedTurn,
+  spreadSeconds,
   turnSeconds,
 } from "./scenario.ts";
 
@@ -39,7 +44,7 @@ const scenarioPath = args.get("--scenario");
 const outPath = args.get("--out");
 if (!scenarioPath || !outPath) {
   throw new Error(
-    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--step-sec N] [--max-load5 N]",
+    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--max-load5 N]",
   );
 }
 const apiUrl = process.env.E2E_API_URL ?? "";
@@ -53,7 +58,6 @@ const scenario = parseScenario(
   JSON.parse(await readFile(scenarioPath, "utf8")),
 );
 const until = Number(args.get("--duration-sec") ?? scenario.duration_sec);
-const stepSec = Number(args.get("--step-sec") ?? 5);
 const POLL_MS = 2000;
 const random = rngOf(scenario.seed + 1);
 const log = (...parts: unknown[]) =>
@@ -331,16 +335,20 @@ log(
 );
 
 // ---- run
+// Timed parks are an installation setting: set it each scene, the stack is reused.
+await call(owner, "PATCH", "/v1/installation-config", {
+  timed_park_enabled: scenario.timed_park === true,
+});
 const hostStart = await host();
-const t0 = Number(await psql("select extract(epoch from clock_timestamp())"));
-const started = Date.now();
-const stopAt = started + until * 1000;
 const sessions: Record<string, SessionInfo & { key: string }> = {};
 let apiErrors = 0;
+// Both are set once the attached sessions hold their slots: t0 of the scene.
+let started = Number.POSITIVE_INFINITY;
+let stopAt = Number.POSITIVE_INFINITY;
 
 function nextTurn(o: Opening): string {
-  const question = o.humanWait !== null && random() < o.humanWait.prob;
-  return scriptedTurn(turnSeconds(o.turn, random), question);
+  const ask = o.humanWait !== null && random() < o.humanWait.prob;
+  return scriptedTurn(turnSeconds(o, random), ask ? random() : null);
 }
 
 async function answerQuestions(
@@ -356,7 +364,7 @@ async function answerQuestions(
   for (const item of items) {
     if (item.kind !== "question" || seen.has(item.request_id)) continue;
     seen.add(item.request_id);
-    const wait = medianExp(o.humanWait.wait_p50_sec, random) * 1000;
+    const wait = spreadSeconds(o.humanWait.wait, random) * 1000;
     setTimeout(
       () => {
         call(p.answer, "POST", `/v1/sessions/${id}/answers`, {
@@ -372,20 +380,37 @@ async function answerQuestions(
   }
 }
 
-async function drive(o: Opening) {
-  await Bun.sleep(Math.max(0, started + o.at * 1000 - Date.now()));
-  if (Date.now() >= stopAt) return;
+async function open(o: Opening): Promise<string> {
   const p = principals.get(o.owner);
   if (!p) throw new Error(`no principal for ${o.owner}`);
-  const auth = { key: p.key };
   const { session_id: id } = await call<{ session_id: string }>(
-    auth,
+    { key: p.key },
     "POST",
     "/v1/sessions",
     { agent_release_id: p.releaseId, message: nextTurn(o) },
     201,
   );
-  sessions[id] = { owner: o.owner, ownerKind: o.ownerKind, key: p.key };
+  sessions[id] = {
+    owner: o.owner,
+    ownerKind: o.ownerKind,
+    kind: o.kind,
+    continuous: o.continuous,
+    attached: o.at === null,
+    key: p.key,
+  };
+  return id;
+}
+
+async function drive(o: Opening, opened?: string) {
+  if (opened === undefined) {
+    await Bun.sleep(Math.max(0, started + (o.at ?? 0) * 1000 - Date.now()));
+    if (Date.now() >= stopAt) return;
+  }
+  const p = principals.get(o.owner);
+  if (!p) throw new Error(`no principal for ${o.owner}`);
+  const auth = { key: p.key };
+  const id = opened ?? (await open(o));
+  let left = o.turns;
   const seen = new Set<string>();
   while (Date.now() < stopAt) {
     await Bun.sleep(POLL_MS * (0.75 + 0.5 * random()));
@@ -408,10 +433,11 @@ async function drive(o: Opening) {
         continue;
       }
       if (s.current_turn_id !== null || s.queued_turn_count > 0) continue;
-      if (o.nextMessage === null || random() >= o.nextMessage.prob) return;
+      left -= 1;
+      if (left <= 0 && random() >= o.nextMessage.prob) return;
       await Bun.sleep(
         Math.min(
-          medianExp(o.nextMessage.delay_p50_sec, random) * 1000,
+          spreadSeconds(o.nextMessage.delay, random) * 1000,
           Math.max(0, stopAt - Date.now()),
         ),
       );
@@ -430,9 +456,37 @@ async function drive(o: Opening) {
   }
 }
 
+// The model's start_attached sessions hold their slots at t=0: open them
+// first and start the clock once every one of them has its turn running.
+const attached = openings.filter((o) => o.at === null);
+const attachedIds = await Promise.all(attached.map((o) => open(o)));
+if (attachedIds.length > scenario.slots)
+  throw new Error("more sessions start attached than the stack has slots");
+const attachedList = `'{${attachedIds.join(",")}}'::uuid[]`;
+for (let i = 0; attachedIds.length > 0; i += 1) {
+  const running = Number(
+    await psql(
+      `select count(distinct session_id) from turns where session_id = any(${attachedList}) and started_at is not null`,
+    ),
+  );
+  if (running === attachedIds.length) break;
+  if (i === 150)
+    throw new Error(
+      `${running} of ${attachedIds.length} attached sessions running after 5 min`,
+    );
+  await Bun.sleep(2000);
+}
+const t0 = Number(await psql("select extract(epoch from clock_timestamp())"));
+started = Date.now();
+stopAt = started + until * 1000;
+log(`t0: ${attachedIds.length} sessions hold their slots`);
+
 await Promise.all(
   openings.map((o) =>
-    drive(o).catch((error) => {
+    drive(
+      o,
+      o.at === null ? attachedIds[attached.indexOf(o)] : undefined,
+    ).catch((error) => {
       apiErrors += 1;
       log(String(error));
     }),
@@ -451,23 +505,40 @@ const rows = JSON.parse(
   'turns', coalesce((select json_agg(json_build_object('session_id', session_id, 'sequence', sequence,
     'created', ${epoch("created_at")}, 'started', ${epoch("started_at")}, 'ended', ${epoch("ended_at")}))
     from turns where session_id = any(${list})), '[]'),
-  'launches', coalesce((select json_agg(json_build_object('session_id', session_id,
-    'reserved', ${epoch("slot_reserved_at")}, 'released', ${epoch("slot_released_at")}))
-    from worker_launches where session_id = any(${list})), '[]'))`),
-) as { turns: TurnRow[]; launches: LaunchRow[] };
+  'launches', coalesce((select json_agg(json_build_object('session_id', w.session_id,
+    'reserved', ${epoch("w.slot_reserved_at")}, 'released', ${epoch("w.slot_released_at")},
+    'claimed', (select ${epoch("min(a.started_at)")} from attempts a where a.execution_id = w.execution_id)))
+    from worker_launches w where w.session_id = any(${list})), '[]'),
+  'requests', coalesce((select json_agg(json_build_object('session_id', session_id,
+    'created', ${epoch("created_at")}, 'answered', ${epoch("answered_at")},
+    'settled', ${epoch("settled_at")}, 'reason', settled_reason))
+    from pending_requests where session_id = any(${list})), '[]'))`),
+) as { turns: TurnRow[]; launches: LaunchRow[]; requests: RequestRow[] };
 const hostEnd = await host();
 
-const input = {
+const window: [number, number] = scenario.window ?? [0, until];
+const fairOwners = [...new Set(openings.map((o) => o.owner))].filter((owner) =>
+  openings
+    .filter((o) => o.owner === owner)
+    .every((o) => o.continuous && (o.at ?? 0) <= window[0]),
+);
+const idleTimeout = Number(process.env.WORKER_IDLE_TIMEOUT_SEC ?? 1800);
+const input: RunInput = {
+  scenario,
   slots: scenario.slots,
-  sharePct: scenario.share_pct ?? 10,
   until,
-  stepSec,
+  window,
+  sampleSec:
+    scenario.sample_sec ?? Math.max(1, Math.round(scenario.duration_sec / 360)),
+  idleTimeoutSec: idleTimeout,
   sessions,
+  fairOwners,
   turns: rows.turns,
   launches: rows.launches,
+  requests: rows.requests,
 };
 const run = buildRun(input);
-const idleTimeout = Number(process.env.WORKER_IDLE_TIMEOUT_SEC ?? 1800);
+const { checks, raw } = checksOf(run, input, openings);
 const notes = [
   ...modelOnlyNotes(scenario),
   ...(until < idleTimeout
@@ -479,48 +550,57 @@ const notes = [
     ? ["load5 reached 36 or more on this host: attach times may be inflated"]
     : []),
 ];
-const share = Math.max(1, Math.floor((scenario.slots * input.sharePct) / 100));
+const share = Math.max(
+  1,
+  Math.floor((scenario.slots * (scenario.share_pct ?? 10)) / 100),
+);
 const result = {
-  scenario: scenario.id,
+  id: scenario.id,
+  case: scenario.id,
   description: scenario.description,
   source: "real",
-  git_sha: await sh(["git", "rev-parse", "HEAD"]),
-  generated_at: new Date().toISOString(),
-  duration_sec: scenario.duration_sec,
-  effective_duration_sec: until,
-  host: {
-    load5_start: hostStart.load5,
-    load5_end: hostEnd.load5,
-    containers_start: hostStart.containers,
-    containers_end: hostEnd.containers,
-  },
-  stack: {
-    project,
-    slots: scenario.slots,
-    share,
-    worker_idle_timeout_sec: idleTimeout,
-    fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
-  },
+  scenario,
   policies: {
     "real-FIFO": {
       slots: scenario.slots,
       share,
-      hold_sec: null,
+      hold_sec: 0,
+      long_cap: null,
       samples: run.samples,
       waits: run.waits,
       never_served: run.neverServed,
+      metrics: run.metrics,
+      extra: run.extra,
+      checks,
+      check_inputs: raw,
     },
   },
-  summary: {
-    ...run.summary,
+  run: {
+    git_sha: await sh(["git", "rev-parse", "HEAD"]),
+    generated_at: new Date().toISOString(),
+    effective_duration_sec: until,
+    window,
+    host: {
+      load5_start: hostStart.load5,
+      load5_end: hostEnd.load5,
+      containers_start: hostStart.containers,
+      containers_end: hostEnd.containers,
+    },
+    stack: {
+      project,
+      slots: scenario.slots,
+      worker_idle_timeout_sec: idleTimeout,
+      timed_park_enabled: scenario.timed_park === true,
+      fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
+    },
     sessions_opened: ids.length,
     api_errors: apiErrors,
     notes,
+    rows,
   },
-  checks: checksOf(run, input),
 };
 await writeFile(outPath, `${JSON.stringify(result, null, 1)}\n`);
-log("summary", JSON.stringify(result.summary));
+log("metrics", JSON.stringify(run.metrics));
 
 // ---- clean up for the next scene: close every session, wait for the slots
 // Terminate, not close: the numbers are taken, and a close would wait out

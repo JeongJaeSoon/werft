@@ -8,6 +8,7 @@ import {
 } from "../scripts/seat-load/report.ts";
 import {
   arrivalTimes,
+  type Opening,
   openingsOf,
   parseScenario,
   rngOf,
@@ -27,7 +28,7 @@ describe("seat-load scenes", () => {
     const files = (await readdir(sceneDir))
       .filter((f) => f.endsWith(".json"))
       .sort();
-    expect(files).toHaveLength(12);
+    expect(files).toHaveLength(11);
     for (const file of files) {
       const parsed = parseScenario(
         JSON.parse(await readFile(join(sceneDir, file), "utf8")),
@@ -36,14 +37,15 @@ describe("seat-load scenes", () => {
     }
   });
 
-  test("a scene without slots, or a same_owner_as of another kind, is refused", () => {
+  test("a scene without slots, one id of two kinds, or arrivals that do not fit is refused", () => {
+    const turn = { p50_sec: 1, p90_sec: 2 };
     const base = {
       id: "x",
       description: "x",
       slots: 2,
       duration_sec: 10,
       seed: 1,
-      owners: [{ id: "a", kind: "agent", turn: { p50_sec: 1, p90_sec: 2 } }],
+      owners: [{ id: "a", kind: "agent", turn }],
     };
     expect(() => parseScenario({ ...base, slots: undefined })).toThrow(
       "scenario slots",
@@ -51,129 +53,219 @@ describe("seat-load scenes", () => {
     expect(() =>
       parseScenario({
         ...base,
+        owners: [...base.owners, { id: "a", kind: "person", turn }],
+      }),
+    ).toThrow("owners[1].kind");
+    expect(() =>
+      parseScenario({
+        ...base,
         owners: [
-          ...base.owners,
+          { id: "a", kind: "agent", sessions: 2, start_attached: 3, turn },
+        ],
+      }),
+    ).toThrow("owners[0].start_attached");
+    expect(() =>
+      parseScenario({
+        ...base,
+        owners: [
           {
-            id: "b",
-            kind: "person",
-            same_owner_as: "a",
-            turn: { p50_sec: 1, p90_sec: 2 },
+            id: "a",
+            kind: "agent",
+            count: 3,
+            arrivals: { type: "fixed", at: [1, 2] },
+            turn,
           },
         ],
       }),
-    ).toThrow("owners[1].same_owner_as");
+    ).toThrow("owners[0].arrivals.at");
+    expect(() => parseScenario({ ...base, window: [5, 20] })).toThrow(
+      "scenario window",
+    );
   });
 
-  test("d opens 10 agent sessions, 5 people at 60 s and one a minute from 120 s", async () => {
-    const openings = openingsOf(await scene("d"), 3600);
-    expect(openings).toHaveLength(70);
-    expect(
-      openings.filter((o) => o.ownerKind === "agent" && o.at === 0),
-    ).toHaveLength(10);
-    expect(
-      openings
-        .filter((o) => o.at === 60)
-        .map((o) => o.owner)
-        .sort(),
-    ).toEqual(["p-0", "p-1", "p-2", "p-3", "p-4"]);
-    expect(
-      new Set(
-        openings.filter((o) => o.owner.startsWith("q-")).map((o) => o.owner),
-      ).size,
-    ).toBe(55);
-    expect(openings.at(-1)?.at).toBe(3360);
+  test("d-s4: four loops hold their slots, two people at 60 s, then one every 150 s", async () => {
+    const openings = openingsOf(await scene("d-s4"), 3600);
+    expect(openings.filter((o) => o.at === null).map((o) => o.owner)).toEqual([
+      "G0",
+      "G1",
+      "G2",
+      "G3",
+    ]);
+    expect(openings.filter((o) => o.at !== null).map((o) => o.at)).toEqual([
+      60,
+      62.5,
+      ...Array.from({ length: 22 }, (_, i) => 120 + 150 * i),
+    ]);
+    expect(openings.at(-1)?.owner).toBe("q21");
+  });
+
+  test("e-s4: the same id on two lines numbers its owners apart by first_index", async () => {
+    const openings = openingsOf(await scene("e-s4"), 3600);
+    expect(openings.map((o) => [o.owner, o.at])).toEqual([
+      ["G0", null],
+      ["G1", null],
+      ["G2", null],
+      ["G3", null],
+      ["G10", 0],
+      ["G11", 0],
+      ["G12", 0],
+      ["G13", 0],
+    ]);
+  });
+
+  test("S13-s4: one person owns four attached loops and a chat of 20 messages", async () => {
+    const openings = openingsOf(await scene("S13-s4"), 3600);
+    expect(new Set(openings.map((o) => o.owner))).toEqual(new Set(["O"]));
+    expect(openings.map((o) => [o.at, o.kind, o.turns])).toEqual([
+      [null, "agent", 1],
+      [null, "agent", 1],
+      [null, "agent", 1],
+      [null, "agent", 1],
+      [60, "person", 20],
+    ]);
   });
 
   test("a shorter run opens only what arrives inside it", async () => {
-    const s9 = await scene("s9-n30");
-    expect(openingsOf(s9, 3600)).toHaveLength(630);
-    expect(openingsOf(s9, 1200)).toHaveLength(230);
+    const s9 = await scene("S9-s4");
+    expect(openingsOf(s9, 3720)).toHaveLength(16);
+    expect(openingsOf(s9, 1200)).toHaveLength(8);
   });
 
-  test("s13's batch and chat are one owner", async () => {
-    const owners = new Set(
-      openingsOf(await scene("s13-n10"), 1800).map((o) => o.owner),
-    );
-    expect([...owners].sort()).toEqual(["batch", "g-0", "g-1"]);
-  });
-
-  test("arrivals of each type", () => {
+  test("arrivals of each type, as the model hands them out", () => {
     const random = rngOf(3);
-    expect(arrivalTimes({ type: "fixed", at: 5 }, 100, random)).toEqual([5]);
-    expect(arrivalTimes({ type: "fixed", at: 5 }, 5, random)).toEqual([]);
     expect(
-      arrivalTimes(
-        { type: "burst", from: 10, to: 30, every_sec: 10, count: 2 },
-        100,
-        random,
-      ),
-    ).toEqual([10, 10, 20, 20, 30, 30]);
+      arrivalTimes({ type: "fixed", at: 60, every_sec: 2.5 }, 3, random),
+    ).toEqual([60, 62.5, 65]);
+    expect(arrivalTimes({ type: "fixed", at: [4, 1] }, 2, random)).toEqual([
+      4, 1,
+    ]);
+    expect(arrivalTimes(undefined, 2, random)).toEqual([0, 0]);
+    const burst = arrivalTimes(
+      { type: "burst", from: 60, every_sec: 300, count: 2, spread_sec: 10 },
+      5,
+      random,
+    );
+    expect(burst.map((t) => Math.floor((t - 60) / 300))).toEqual([
+      0, 0, 1, 1, 2,
+    ]);
+    expect(burst.every((t) => (t - 60) % 300 < 10)).toBe(true);
     const uniform = arrivalTimes(
-      { type: "uniform", from: 0, to: 10, count: 4 },
+      { type: "uniform", from: 0, to: 10 },
+      4,
+      random,
+    );
+    expect(uniform.every((t) => t >= 0 && t <= 10)).toBe(true);
+    expect(arrivalTimes({ type: "ramp", from: 0, to: 100 }, 2, random)).toEqual(
+      [50, 100 * Math.sqrt(0.75)],
+    );
+    const poisson = arrivalTimes(
+      { type: "poisson", rate_per_min: 60 },
       100,
       random,
     );
-    expect(uniform).toHaveLength(4);
-    expect(uniform.every((t) => t >= 0 && t <= 10)).toBe(true);
-    const ramp = arrivalTimes(
-      { type: "ramp", from: 0, to: 100, count: 400 },
-      1000,
-      random,
+    expect(poisson.every((t, i) => i === 0 || t > (poisson[i - 1] ?? 0))).toBe(
+      true,
     );
-    // Rising density: three times as many in the second half as in the first.
-    const late = ramp.filter((t) => t >= 50).length;
-    expect(late).toBeGreaterThan(270);
-    expect(late).toBeLessThan(330);
-    const poisson = arrivalTimes(
-      { type: "poisson", from: 0, to: 100, rate_per_min: 60 },
-      1000,
-      random,
-    );
-    expect(poisson.length).toBeGreaterThan(70);
-    expect(poisson.length).toBeLessThan(130);
+    expect(poisson.at(-1)).toBeGreaterThan(70);
+    expect(poisson.at(-1)).toBeLessThan(130);
   });
 
-  test("turn lengths follow p50 and stop at max_sec", () => {
+  test("turn lengths: sigma first, the tail at its rate, cut at max_sec", () => {
     const random = rngOf(9);
-    expect(turnSeconds({ p50_sec: 8, p90_sec: 8 }, random)).toBe(8);
+    const of = (turn: Opening["turn"], tail: Opening["tail"] = null) =>
+      ({ turn, tail, ownerKind: "agent" }) as Opening;
+    expect(turnSeconds(of({ p50_sec: 8, p90_sec: 8 }), random)).toBe(8);
+    expect(turnSeconds(of({ p50_sec: 8, p90_sec: 99, sigma: 0 }), random)).toBe(
+      8,
+    );
+    expect(
+      turnSeconds(
+        of({ p50_sec: 8, p90_sec: 8 }, { prob: 1, sec: 900 }),
+        random,
+      ),
+    ).toBe(900);
     for (let i = 0; i < 200; i += 1) {
       expect(
-        turnSeconds({ p50_sec: 30, p90_sec: 140, max_sec: 60 }, random),
+        turnSeconds(of({ p50_sec: 30, p90_sec: 140, max_sec: 60 }), random),
       ).toBeLessThanOrEqual(60);
     }
   });
 
-  test("a scripted turn spreads its time over calls of at most 30 s", () => {
+  test("a scripted turn spreads its time over calls of at most 30 s and asks where told", () => {
     const spec = (text: string) => JSON.parse(text.slice("GATE-SPEC ".length));
-    const long = spec(scriptedTurn(75, false));
+    const long = spec(scriptedTurn(75, null));
     expect(long.steps).toHaveLength(2);
     expect(long.steps.map((s: { delayMs: number }) => s.delayMs)).toEqual([
       25000, 25000,
     ]);
     expect(long.finalDelayMs).toBe(25000);
-    const asking = spec(scriptedTurn(10, true));
-    expect(asking.steps.map((s: { tool: string }) => s.tool)).toEqual([
-      "AskUserQuestion",
-    ]);
-    expect(asking.finalDelayMs).toBe(10000);
-    expect(asking.id).not.toBe(spec(scriptedTurn(10, true)).id);
+    const tools = (at: number) =>
+      spec(scriptedTurn(90, at)).steps.map((s: { tool: string }) => s.tool);
+    expect(tools(0)).toEqual(["AskUserQuestion", "Bash", "Bash"]);
+    expect(tools(0.5)).toEqual(["Bash", "AskUserQuestion", "Bash"]);
+    expect(tools(0.99)).toEqual(["Bash", "Bash", "AskUserQuestion"]);
+    expect(spec(scriptedTurn(10, 0)).id).not.toBe(spec(scriptedTurn(10, 0)).id);
   });
 });
 
 describe("seat-load result", () => {
-  // Two slots, 100 s. A and B are agents' loop sessions, P a person's.
-  const input: RunInput = {
+  // Two slots, 100 s. gA's loop holds a slot from before t0; gB's loop
+  // arrives at 0 and loses its worker at 60; p0 says one thing at 61.
+  const scenario = parseScenario({
+    id: "t",
+    description: "t",
     slots: 2,
-    sharePct: 10,
+    duration_sec: 100,
+    seed: 1,
+    overflow: 1.5,
+    people_demand_pct: 10,
+    checks: ["G1", "G2", "G3", "G5", "G6", "G7"],
+    owners: [
+      {
+        id: "gA",
+        kind: "agent",
+        continuous: true,
+        start_attached: true,
+        turn: { p50_sec: 30, p90_sec: 140 },
+      },
+      {
+        id: "gB",
+        kind: "agent",
+        continuous: true,
+        arrivals: { type: "fixed", at: 0 },
+        turn: { p50_sec: 30, p90_sec: 140 },
+      },
+      {
+        id: "p0",
+        kind: "person",
+        arrivals: { type: "fixed", at: 61 },
+        turn: { p50_sec: 8, p90_sec: 50 },
+      },
+    ],
+  });
+  const openings = openingsOf(scenario, 100);
+  const loop = { ownerKind: "agent", kind: "agent", continuous: true } as const;
+  const input: RunInput = {
+    scenario,
+    slots: 2,
     until: 100,
-    stepSec: 50,
+    window: [0, 100],
+    sampleSec: 50,
+    idleTimeoutSec: 1800,
     sessions: {
-      A: { owner: "gA", ownerKind: "agent" },
-      B: { owner: "gB", ownerKind: "agent" },
-      P: { owner: "p0", ownerKind: "person" },
+      A: { ...loop, owner: "gA", attached: true },
+      B: { ...loop, owner: "gB", attached: false },
+      P: {
+        owner: "p0",
+        ownerKind: "person",
+        kind: "person",
+        continuous: false,
+        attached: false,
+      },
     },
+    fairOwners: ["gA", "gB"],
     turns: [
-      { session_id: "A", sequence: 1, created: 0, started: 3, ended: 40 },
+      { session_id: "A", sequence: 1, created: -5, started: -1, ended: 40 },
       { session_id: "A", sequence: 2, created: 30, started: 40.1, ended: 90 },
       { session_id: "A", sequence: 3, created: 80, started: null, ended: null },
       { session_id: "B", sequence: 1, created: 0, started: 5, ended: 50 },
@@ -181,20 +273,46 @@ describe("seat-load result", () => {
       { session_id: "P", sequence: 1, created: 61, started: 64, ended: 70 },
     ],
     launches: [
-      { session_id: "A", reserved: 0.5, released: null },
-      { session_id: "B", reserved: 1, released: 60 },
-      { session_id: "P", reserved: 62, released: null },
+      { session_id: "A", reserved: -10, claimed: -2, released: null },
+      { session_id: "B", reserved: 1, claimed: 4, released: 60 },
+      { session_id: "P", reserved: 62, claimed: 63.5, released: null },
+    ],
+    requests: [
+      {
+        session_id: "A",
+        created: 50,
+        answered: 55,
+        settled: 56,
+        reason: null,
+      },
     ],
   };
 
-  test("waits count only turns that had no slot; a turn behind an attached one is not waiting", () => {
+  test("waits run from a message to its turn's start; a loop counts its first message only", () => {
     const run = buildRun(input);
     expect(run.waits).toEqual([
-      { arrived: 0, wait: 3, kind: "loop" },
-      { arrived: 0, wait: 5, kind: "loop" },
+      { arrived: 0, wait: 5, kind: "agent" },
       { arrived: 61, wait: 3, kind: "person" },
     ]);
-    expect(run.neverServed).toEqual([{ waited_at_least: 30, kind: "loop" }]);
+    expect(run.neverServed).toEqual([]);
+  });
+
+  test("queue waits: wanting a slot while holding none, with the owner's state when it lined up", () => {
+    expect(
+      buildRun(input).queue.map((w) => [
+        w.session,
+        w.at,
+        w.end,
+        w.zero,
+        w.m,
+        w.q,
+        w.k,
+      ]),
+    ).toEqual([
+      ["B", 0, 1, true, 0, 1, 0],
+      ["B", 70, null, true, 0, 1, 0],
+      ["P", 61, 62, true, 0, 1, 0],
+    ]);
   });
 
   test("samples in seat_timeline.py's shape", () => {
@@ -208,7 +326,7 @@ describe("seat-load result", () => {
         s.people_running,
       ]),
     ).toEqual([
-      [0, 0, 2, 2, 0],
+      [0, 1, 1, 1, 0],
       [50, 2, 0, 0, 0],
       [100, 2, 0, 1, 1],
     ]);
@@ -222,59 +340,71 @@ describe("seat-load result", () => {
       "waiting_people",
       "waiting_agent_sessions",
       "people_running",
-      "agents_running",
+      "agents_running_total",
+      "long_running",
       "handbacks",
       "yields",
       "bounces",
       "cache_miss",
+      "crashes",
+      "parks",
+      "agents_running",
     ]);
   });
 
-  test("summary in seat_sim.py's names", () => {
-    const s = buildRun(input).summary as Record<string, unknown>;
-    expect(s).toMatchObject({
+  test("metrics in seat_sim2.py's names; a question's wait is not run time", () => {
+    const run = buildRun(input);
+    expect(run.metrics).toEqual({
+      case: "t",
+      policy: "real-FIFO",
       people_served: 1,
       people_never: 0,
       people_p50: 3,
       people_p95: 3,
       people_max: 3,
-      agent_sessions_served: 2,
-      agent_sessions_never: 1,
-      agent_sessions_never_waited_at_least: 30,
-      agent_sessions_p50: 3,
+      agent_sessions_served: 1,
+      agent_sessions_never: 0,
+      agent_sessions_p50: 5,
       agent_sessions_p95: 5,
       agent_sessions_max: 5,
       hand: 0,
       yield: 0,
       bounce: 0,
-      idle_det: 1,
+      idle_det: 0,
       reatt: 0,
       miss: 0,
-      "run%": 68.95,
-      "att%": 4.25,
+      "run%": 67.95,
+      "att%": 2.25,
       agent_turns: 3,
-      wanting_owners: 3,
-      starved_owners: 0,
-      peak_demand_ratio: 1.5,
+      out_p50: null,
+      out_p95: null,
     });
-    expect(s["idle%"]).toBeCloseTo(25.05, 2);
+    expect(run.extra).toMatchObject({ "ask%": 2.5, "held%": 98.5, parks: 0 });
+    expect(run.extra["idle%"]).toBeCloseTo(25.8, 3);
   });
 
-  test("checks G1-G8", () => {
-    const checks = checksOf(buildRun(input), input);
+  test("checks G1-G8 as the model scores FIFO", () => {
+    const { checks, raw } = checksOf(buildRun(input), input, openings);
+    expect(raw.theta).toBe(145.9);
+    expect(raw.g1_worst_ratio).toBe(0.206);
     expect(
       Object.fromEntries(
-        Object.entries(checks).map(([k, v]) => [k, [v.value, v.pass]]),
+        Object.entries(checks).map(([k, v]) => [
+          k,
+          v === null ? null : [v.value, v.pass, v.applies],
+        ]),
       ),
     ).toEqual({
-      G1: [1, false],
-      G2: [3, true],
-      G3: [4.25, false],
-      G4: [0, true],
-      G5: [0, true],
-      G6: [1, true],
-      G7: [2.62, false],
-      G8: [null, null],
+      G1: [0, true, true],
+      G2: [3, true, true],
+      G3a: [0, true, true],
+      G3b: [0, null, false],
+      G4: [0, null, false],
+      G5: [0, true, true],
+      G6: [67.95, null, false],
+      G7: [null, null, false],
+      G8: [null, null, false],
+      G9: null,
     });
   });
 });

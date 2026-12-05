@@ -1,0 +1,70 @@
+{
+  "id": "S6-h50-s4",
+  "description": "[자리 4로 줄임, 비율 0.00] 사람 비율 50%: 자리 2,000, 넘침 1.5(주인 3,000). 에이전트 1,500명은 연달아 돌고, 사람 1,500명은 처음 2분에 와서 10~60초마다 계속 말한다",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 1800,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": 1.5,
+  "people_demand_pct": 75,
+  "checks": ["G1", "G3", "G5", "G6", "G2"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 3,
+      "start_attached": true
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 3,
+      "sessions": 1,
+      "arrivals": {
+        "type": "uniform",
+        "from": 0,
+        "to": 120
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "turns": 200,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 10,
+        "delay_max_sec": 60
+      }
+    }
+  ],
+  "source_scenario": "S6-h50"
+}
