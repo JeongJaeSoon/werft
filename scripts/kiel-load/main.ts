@@ -261,7 +261,7 @@ await pool(owners, 6, async ([name, kind]) => {
   }
   const email = `kiel-${tag}-${name}@example.test`.toLowerCase();
   const password = crypto.randomUUID();
-  const invite = await call<{ token: string }>(
+  const invite = await call<{ invite_token: string }>(
     owner,
     "POST",
     "/v1/invites",
@@ -271,10 +271,16 @@ await pool(owners, 6, async ([name, kind]) => {
   const accepted = await fetch(`${apiUrl}/v1/invites/accept`, {
     method: "POST",
     headers: { ...anon, "idempotency-key": crypto.randomUUID() },
-    body: JSON.stringify({ token: invite.token, password, display_name: name }),
+    body: JSON.stringify({
+      token: invite.invite_token,
+      password,
+      display_name: name,
+    }),
   });
   if (accepted.status !== 200)
-    throw new Error(`invite accept answered ${accepted.status}`);
+    throw new Error(
+      `invite accept answered ${accepted.status}: ${(await accepted.text()).slice(0, 300)}`,
+    );
   const login = await fetch(`${apiUrl}/v1/auth/login`, {
     method: "POST",
     headers: { ...anon, "idempotency-key": crypto.randomUUID() },
@@ -506,14 +512,38 @@ await writeFile(outPath, `${JSON.stringify(result, null, 1)}\n`);
 log("summary", JSON.stringify(result.summary));
 
 // ---- clean up for the next scene: close every session, wait for the slots
+// Terminate, not close: the numbers are taken, and a close would wait out
+// running turns and open questions.
+let cleanupErrors = 0;
 await pool(ids, 8, async (id) => {
-  await call(
-    { key: sessions[id]?.key ?? "" },
-    "POST",
-    `/v1/sessions/${id}/close`,
-    {},
-    202,
-  ).catch(() => {});
+  const auth = { key: sessions[id]?.key ?? "" };
+  try {
+    const s = await call<{ revision: number; status: string }>(
+      auth,
+      "GET",
+      `/v1/sessions/${id}`,
+    );
+    if (s.status === "terminated" || s.status === "closed") return;
+    const response = await fetch(`${apiUrl}/v1/sessions/${id}/terminate`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${auth.key}`,
+        "content-type": "application/json",
+        "idempotency-key": crypto.randomUUID(),
+      },
+      body: JSON.stringify({
+        expected_revision: s.revision,
+        reason: "load run ended",
+      }),
+    });
+    if (response.status >= 300)
+      throw new Error(
+        `terminate answered ${response.status}: ${(await response.text()).slice(0, 200)}`,
+      );
+  } catch (error) {
+    cleanupErrors += 1;
+    if (cleanupErrors <= 3) log(String(error));
+  }
 });
 for (let i = 0; i < 180; i += 1) {
   const now = await call<{ usage: { execution_slots_used: number } }>(
