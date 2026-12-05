@@ -43,6 +43,9 @@ jobs:
         id: compare
         env:
           SHA: ${{ inputs.sha }}
+          # Read-only (permissions: contents: read); lifts the commit lookup
+          # above the anonymous rate limit that runners share.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set +e
           bun .github/scripts/litellm-price-drift.ts ${SHA:+--sha "$SHA"} --out report.md
@@ -57,11 +60,16 @@ jobs:
           name: litellm-price-drift
           path: report.md
 
-  # One open issue for the signal: repeats append to it. Not on a pull
-  # request, where the red check already says it.
+  # One open issue for the signal: repeats append to it. Only a run of main
+  # opens one: a pull request's red check already says it, and a run of a
+  # branch is a person who is watching it. A cancelled run says nothing about
+  # main, except a cancelled weekly run, which nobody cancels but a hung check.
   report:
     needs: compare
-    if: always() && needs.compare.result != 'success' && github.event_name != 'pull_request'
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (needs.compare.result == 'failure' ||
+      (needs.compare.result == 'cancelled' && github.event_name == 'schedule'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.

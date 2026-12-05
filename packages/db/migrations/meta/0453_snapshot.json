@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0453_snapshot.json
   "id": "bd6da4f8-3aa7-4fdf-a15a-805f94d7cc8a",
+========
+  "id": "e33a47e5-f359-42cd-9983-07a940a8f6c7",
+>>>>>>>> origin/main:packages/db/migrations/meta/0451_snapshot.json
   "prevId": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
   "version": "7",
   "dialect": "postgresql",
@@ -23493,6 +23497,12 @@
         "prepend_skip_reason": {
           "name": "prepend_skip_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
