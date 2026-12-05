@@ -2332,6 +2332,7 @@ const auth = {
 const slackInteractions = wireSlackInteractions({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
+  gate: slackEventsGateOf(installationConfig),
   botApi: slackBotApi,
   authorization,
   agents: slackIdentityStore,
@@ -2360,7 +2361,6 @@ const app = createApiApp({
     registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
       interactions: slackInteractions,
-      limiter: createSlackEventsLimiter(),
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
