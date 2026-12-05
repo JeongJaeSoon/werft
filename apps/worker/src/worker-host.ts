@@ -49,6 +49,7 @@ import {
   type CheckpointCaptureKind,
   type CheckpointLease,
   type CheckpointPreparation,
+  type EventCodec,
   type GitEnvironment,
   type ImageRuntime,
   isOwnershipLost,
@@ -235,6 +236,11 @@ export type WorkerHostOptions = {
    * `failed(tool_call_limit)`. Absent, the default.
    */
   maxTurnToolCalls?: number;
+  /**
+   * The codec of the runtime kind a session runs, when its adapter has one;
+   * the stall clock reads its neutral fields to tell a tool's progress beat.
+   */
+  eventCodecFor?: (kind: string) => EventCodec | undefined;
   /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */
   approvalCheckpointMs?: number;
   telemetry?: TelemetryFactory;
@@ -605,6 +611,7 @@ export class WorkerHost {
     return this.options.maxTurnToolCalls ?? WORKER_MAX_TURN_TOOL_CALLS.default;
   }
   private pending: PendingRequestRegistry | undefined;
+  private eventCodec: EventCodec | undefined;
   /**
    * Approval-wait checkpoints of the current turn that may be committed and
    * are not yet void, and the admission hold that voids them before any
@@ -932,6 +939,7 @@ export class WorkerHost {
     let run: AgentRun | undefined;
     try {
       const launcher = this.options.runtimes.launcherFor(claim.runtime);
+      this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();
       const startup = this.stageBudget(
@@ -3587,7 +3595,7 @@ export class WorkerHost {
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
-            if (isActivity(event)) turn.stall?.touch();
+            if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
           if (event.type === "public") {
             if (

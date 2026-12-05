@@ -9,10 +9,15 @@ import type {
   EngineMessage,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
 import type { WorkerTimeouts } from "./config.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
-import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
+import {
+  SCRIPTED_KIND,
+  scriptedRuntime,
+  startScripted,
+} from "./testing/scripted-engine.ts";
 import { unwiredCheckpoints } from "./testing/unwired-checkpoints.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import {
@@ -23,6 +28,10 @@ import {
 } from "./worker-host.ts";
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+
+const codec = installedRuntimes.find(
+  (runtime) => runtime.descriptor.kind === SCRIPTED_KIND,
+)?.eventCodec;
 
 const silent: WorkerLogger = {
   info: () => {},
@@ -140,6 +149,7 @@ function harness(
     runtimes,
     timeouts: { ...timeouts, ...options.timeouts },
     workspace: noWorkspace,
+    eventCodecFor: () => codec,
     ...(options.maxTurnToolCalls === undefined
       ? {}
       : { maxTurnToolCalls: options.maxTurnToolCalls }),

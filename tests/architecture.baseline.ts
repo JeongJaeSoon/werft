@@ -166,7 +166,7 @@ export const baseline: Baseline = {
     "apps/web/src/routes/achievement-rules.tsx": 1792,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2119,
-    "apps/worker/src/worker-host.ts": 5479,
+    "apps/worker/src/worker-host.ts": 5487,
     "apps/worker/src/workspace.ts": 1528,
     "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3344,
