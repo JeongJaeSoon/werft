@@ -3,7 +3,8 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import { Client } from "pg";
 
 // The channel the writers of new session events raise with the session id as
-// payload, inside the inserting transaction so it is delivered on commit.
+// payload, inside the inserting transaction so it is delivered on commit. A
+// revoked login session is raised on it too, with the login session's id.
 export const SESSION_EVENTS_CHANNEL = "session_events";
 
 export interface SessionEventWakeup {

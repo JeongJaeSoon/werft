@@ -39,6 +39,7 @@ import {
   writeOperatorReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 export const LOGIN_CLIENT_SECRET_PURPOSE = "login_client_secret";
 /** A replacement for a provider that is on, until a test sign-in passes. */
@@ -225,6 +226,10 @@ async function turnOff(
       ),
     )
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    tx,
+    revoked.map((r) => r.id),
+  );
   // A replacement that never passed a test is not kept for a later turn-on.
   const workspaceId = await secretOwnerWorkspace(tx);
   if (workspaceId !== null) {
