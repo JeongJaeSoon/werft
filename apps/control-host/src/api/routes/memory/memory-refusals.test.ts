@@ -282,7 +282,10 @@ describe("GET /v1/agents/{id}/memory/held/{document_id}/{revision}", () => {
 
 describe("GET /v1/agents/{id}/memory/index", () => {
   test("answers the index file's size the service reads, or null", async () => {
-    for (const index of [{ bytes: 25600, lines: 160, over: true }, null]) {
+    for (const index of [
+      { bytes: 25600, length: 25440, lines: 160, over: true },
+      null,
+    ]) {
       const response = await app({
         getMemoryIndex: async (_caller, agentId) => {
           expect(agentId).toBe(AGENT);

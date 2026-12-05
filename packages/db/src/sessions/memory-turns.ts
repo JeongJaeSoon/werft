@@ -49,6 +49,22 @@ export async function memoryTurnOf(
 }
 
 /** Records that the attempt was handed its agent's memory folder; the first time stays. */
+/**
+ * Locks the session's row, as a close does, and answers whether it is still
+ * open: a closed session keeps nothing for a later attempt.
+ */
+export async function lockSessionUnlessClosed(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ admissionState: sessions.admissionState })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .for("update");
+  return row !== undefined && row.admissionState !== "closed";
+}
+
 export async function markMemoryMounted(db: Database, attemptId: string) {
   await db
     .update(attempts)

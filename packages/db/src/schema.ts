@@ -9351,6 +9351,36 @@ export const memoryMounts = pgTable(
   ],
 );
 
+// Files a read-write turn of the session changed and could not hand in,
+// kept past the attempt that dropped them until a turn of a later attempt
+// is told: `handed_attempt_id` is the attempt last handed the row at its
+// mount, whose first finalized turn takes it away. One row per session with
+// the empty path holds `more`, how many were past the paths kept.
+export const memoryDroppedPaths = pgTable(
+  "memory_dropped_paths",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    path: text().notNull(),
+    handedAttemptId: text("handed_attempt_id"),
+    more: integer(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_dropped_paths_pk",
+      columns: [table.sessionId, table.path],
+    }),
+    check(
+      "memory_dropped_paths_more_check",
+      sql`(${table.path} = '') = (${table.more} IS NOT NULL) AND (${table.more} IS NULL OR ${table.more} >= 0)`,
+    ),
+  ],
+);
+
 // The sources behind each line of an agent's index file, by the line's hash:
 // a deleted source takes its lines out without taking the whole index.
 export const memoryIndexLines = pgTable(

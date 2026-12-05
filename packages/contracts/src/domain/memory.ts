@@ -109,27 +109,34 @@ export type MemoryHeldCause = (typeof MEMORY_HELD_CAUSE_VALUES)[number];
 export const MEMORY_INDEX_FILE = "MEMORY.md";
 /**
  * What of the index file the engine reads into a session's start: it cuts
- * at 200 lines or 25,000 bytes, and a file past 24 KiB is told a little
- * before that. Lines are counted as the engine counts them, of the file
- * with its ends trimmed.
+ * past 200 lines or 25,000 characters, and a file past 24,000 is told a
+ * little before that. Both are counted as the engine counts them, of the
+ * file with its ends trimmed; its characters are UTF-16 code units, as a
+ * JavaScript string's length is.
  */
 export const MEMORY_INDEX_LOADED_MAX_LINES = 200;
-export const MEMORY_INDEX_LOADED_MAX_BYTES = 24 * 1024;
+export const MEMORY_INDEX_LOADED_MAX_LENGTH = 24_000;
 
-/** How long an index file body is, and whether a session loads only its beginning. */
+/**
+ * How long an index file body is, and whether a session loads only its
+ * beginning. `bytes` is its UTF-8 size, for a person; `length` is what the
+ * engine counts.
+ */
 export function memoryIndexSize(body: string): {
   bytes: number;
+  length: number;
   lines: number;
   over: boolean;
 } {
-  const bytes = new TextEncoder().encode(body).length;
-  const lines = body.trim().split("\n").length;
+  const trimmed = body.trim();
+  const lines = trimmed.split("\n").length;
   return {
-    bytes,
+    bytes: new TextEncoder().encode(body).length,
+    length: trimmed.length,
     lines,
     over:
       lines > MEMORY_INDEX_LOADED_MAX_LINES ||
-      bytes > MEMORY_INDEX_LOADED_MAX_BYTES,
+      trimmed.length > MEMORY_INDEX_LOADED_MAX_LENGTH,
   };
 }
 
@@ -138,6 +145,14 @@ export function memoryIndexSize(body: string): {
  * refused one by one: it names no file, and no memory file can have it.
  */
 export const MEMORY_HARVEST_WHOLE_TURN_PATH = "(turn)";
+
+/**
+ * How many paths of files a session's read-write turns changed and could
+ * not hand in are kept for its next attempt, and how far the count of the
+ * ones past them goes; a release names no more than that either.
+ */
+export const MEMORY_DROPPED_MAX_PATHS = 1_000;
+export const MEMORY_DROPPED_MORE_MAX = 1_000_000;
 
 const MEMORY_PATH_HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);

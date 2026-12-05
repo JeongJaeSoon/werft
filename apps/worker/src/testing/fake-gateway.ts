@@ -195,6 +195,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   pauseRefusal: WorkerGatewayRequestError | undefined;
   /** Set to refuse a release that carries `stop_kind` as a 400. */
   refusesStopKind = false;
+  /** Set to refuse a release that carries `memory_dropped` as a 400. */
+  refusesMemoryDropped = false;
+  /** Thrown by every release while set. */
+  releaseFailure: WorkerGatewayRequestError | undefined;
   /** Every checkpoint request the worker made, rejected ones included. */
   readonly checkpointRequests: CheckpointRequest[] = [];
   /** Every commit outside a turn the worker asked for, refused ones included. */
@@ -779,7 +783,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     if (request.pause_control_id !== undefined && this.pauseRefusal) {
       throw this.pauseRefusal;
     }
-    if (request.stop_kind !== undefined && this.refusesStopKind) {
+    if (
+      (request.stop_kind !== undefined && this.refusesStopKind) ||
+      (request.memory_dropped !== undefined && this.refusesMemoryDropped)
+    ) {
       throw new WorkerGatewayRequestError(
         400,
         "BAD_REQUEST",
@@ -787,6 +794,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
         false,
       );
     }
+    if (this.releaseFailure !== undefined) throw this.releaseFailure;
     return { released: true };
   }
 

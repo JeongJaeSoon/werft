@@ -280,13 +280,20 @@ function IndexNotice({
     ?.index;
   if (!index?.over) return null;
   const count = new Intl.NumberFormat(locale);
+  // A control host older than `length` judged `over` by UTF-8 bytes.
+  const length: number | undefined = index.length;
   return (
     <Alert variant="amber" data-status="index-over" className="mb-4">
       <output>
-        {t("agent.memory.index.over", {
-          lines: count.format(index.lines),
-          bytes: count.format(index.bytes),
-        })}
+        {length === undefined
+          ? t("agent.memory.index.overBytes", {
+              lines: count.format(index.lines),
+              bytes: count.format(index.bytes),
+            })
+          : t("agent.memory.index.over", {
+              lines: count.format(index.lines),
+              length: count.format(length),
+            })}
       </output>
     </Alert>
   );

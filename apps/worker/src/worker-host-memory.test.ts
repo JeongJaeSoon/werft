@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MemoryFilesRequest } from "@werft-ai/contracts";
+import type { MemoryDropped, MemoryFilesRequest } from "@werft-ai/contracts";
 import {
   type AgentInput,
   type RuntimeEvent,
@@ -45,6 +45,11 @@ function setup(
     turnStarts?: () => void;
     /** What each putting back answers the turn changed. */
     dropped?: readonly string[];
+    /** What the mount answers of the session's earlier attempts. */
+    earlier?: MemoryDropped;
+    /** The input the engine answers only once it is interrupted. */
+    hangs?: string;
+    maxTurnMs?: number;
     /** The index line each turn's start is handed. */
     indexNotice?: () => string | undefined;
   } = {},
@@ -63,6 +68,7 @@ function setup(
       seen.push("mount");
       return (options.mount ?? (async () => FOLDER))();
     },
+    earlierDropped: () => options.earlier,
     turnStarts: (access) => {
       seen.push(`turn starts ${access}`);
       options.turnStarts?.();
@@ -90,8 +96,30 @@ function setup(
     },
     indexNotice: () => options.indexNotice?.(),
   };
+  const ended = (sent: AgentInput) =>
+    run.push({
+      type: "turn.ended",
+      turn: {
+        isError: true,
+        abortedByStop: true,
+        budgetExceeded: false,
+        engineResult: { outcome: "done" },
+        cost: { countRestarted: false, unknown: true },
+        inputs: [sent.uuid],
+      },
+    } satisfies RuntimeEvent);
+  let hung: AgentInput | undefined;
+  run.interrupt = async () => {
+    if (hung !== undefined) ended(hung);
+    hung = undefined;
+    return { stillQueued: [] };
+  };
   run.onSend = (sent: AgentInput) => {
     seen.push(`input ${sent.message}`);
+    if (options.hangs !== undefined && sent.message.endsWith(options.hangs)) {
+      hung = sent;
+      return;
+    }
     run.push({
       type: "turn.ended",
       turn: {
@@ -131,6 +159,9 @@ function setup(
       ...(options.heartbeatIntervalMs === undefined
         ? {}
         : { heartbeatIntervalMs: options.heartbeatIntervalMs }),
+      ...(options.maxTurnMs === undefined
+        ? {}
+        : { maxTurnMs: options.maxTurnMs }),
     },
     workspace: noWorkspace,
     ...(options.port === false ? {} : { memory }),
@@ -469,6 +500,121 @@ describe("the agent's memory folder through the worker host", () => {
       "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\ntwo",
       "input three",
     ]);
+  });
+
+  test("a read-write turn that ran past its time limit as its attempt's last names the files it changed in the release, for the session's next attempt", async () => {
+    const { gateway, worker } = setup({
+      agentMemory: true,
+      hangs: "one",
+      maxTurnMs: 40,
+      dropped: ["MEMORY.md", "notes.md"],
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "turn_timeout" },
+    ]);
+    expect(gateway.releases).toHaveLength(1);
+    expect(gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["MEMORY.md", "notes.md"],
+      more: 0,
+    });
+  });
+
+  test("files a later turn of the attempt was told are not named in its release, nor a read-only turn's", async () => {
+    const told = setup({
+      agentMemory: true,
+      ends: (message) => (message === "one" ? "error" : "done"),
+      dropped: ["notes.md"],
+    });
+    told.gateway.enqueue("one", { memoryAccess: "read_write" });
+    told.gateway.enqueue("two", { memoryAccess: "read_only" });
+    await told.worker.runLoop();
+    expect(told.gateway.releases).toHaveLength(1);
+    expect(told.gateway.releases[0]?.memory_dropped).toBeUndefined();
+
+    const readOnly = setup({
+      agentMemory: true,
+      ends: () => "error",
+      dropped: ["notes.md"],
+    });
+    readOnly.gateway.enqueue("one", { memoryAccess: "read_only" });
+    await readOnly.worker.runLoop();
+    expect(readOnly.gateway.releases[0]?.memory_dropped).toBeUndefined();
+  });
+
+  test("a release refused with BAD_REQUEST for the paths, as a gateway older than them does, is sent once more without them; one refused or failed otherwise is not", async () => {
+    const older = setup({
+      agentMemory: true,
+      ends: () => "error",
+      dropped: ["notes.md"],
+    });
+    older.gateway.refusesMemoryDropped = true;
+    older.gateway.enqueue("one", { memoryAccess: "read_write" });
+    await older.worker.runLoop();
+    expect(
+      // `?? null`: toEqual reads a trailing undefined as no item at all.
+      older.gateway.releases.map((release) => release.memory_dropped ?? null),
+    ).toEqual([{ paths: ["notes.md"], more: 0 }, null]);
+
+    for (const failure of [
+      new WorkerGatewayRequestError(
+        500,
+        "INTERNAL_ERROR",
+        "POST /release failed",
+        true,
+      ),
+      new WorkerGatewayRequestError(
+        503,
+        "BACKEND_UNAVAILABLE",
+        "POST /release failed",
+        true,
+      ),
+      new WorkerGatewayRequestError(
+        0,
+        "REQUEST_TIMEOUT",
+        "POST /release timed out",
+        true,
+      ),
+      new WorkerGatewayRequestError(
+        409,
+        "LEASE_EXPIRED",
+        "POST /release failed",
+        false,
+      ),
+    ]) {
+      const failing = setup({
+        agentMemory: true,
+        ends: () => "error",
+        dropped: ["notes.md"],
+      });
+      failing.gateway.releaseFailure = failure;
+      failing.gateway.enqueue("one", { memoryAccess: "read_write" });
+      await failing.worker.runLoop();
+      expect(
+        failing.gateway.releases.map(
+          (release) => release.memory_dropped ?? null,
+        ),
+      ).toEqual([{ paths: ["notes.md"], more: 0 }]);
+    }
+  });
+
+  test("what the mount answers of the session's earlier attempts starts the first turn's input, once, with the count past the paths named", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      earlier: { paths: ["MEMORY.md", "notes.md"], more: 3 },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_only" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
+      "input two",
+    ]);
+    // Already the server's: the release does not hand them back.
+    expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
   });
 
   test("the index line starts each turn's input it is handed, after the other lines, and a turn it is not handed to is told nothing", async () => {

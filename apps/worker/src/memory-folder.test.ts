@@ -35,6 +35,7 @@ import {
   keptInputLine,
   MemoryFolder,
   memoryFolderPath,
+  releasedDropped,
   sessionMemoryFolder,
   unkeptInputLine,
   unmergedInputLine,
@@ -1431,25 +1432,128 @@ describe("what the next turn is told of its memory folder", () => {
     ).toEqual(shownRisky.map((line) => `${line}: - x`));
   });
 
+  test("an unmerged line with a carriage return, a line separator, a next-line or a tab is told on its one line, the character written as its UTF-8 %XX, as a path is", () => {
+    const NEL = String.fromCodePoint(0x85);
+    expect(
+      (
+        unmergedInputLine([
+          {
+            path: "notes.md",
+            lines: ["- a\rb", `- c${LS}d`, `- e${NEL}f`, "- g\th"],
+          },
+        ]) ?? ""
+      )
+        .split("\n")
+        .slice(1),
+    ).toEqual([
+      "- notes.md: - a%0Db",
+      "- notes.md: - c%E2%80%A8d",
+      "- notes.md: - e%C2%85f",
+      "- notes.md: - g%09h",
+    ]);
+  });
+
+  test("a name with two risky characters has both written out, and a tag character is written out too", () => {
+    const TAG_A = String.fromCodePoint(0xe0041);
+    expect(
+      (droppedInputLine([`a\nb${RLO}c.md`, `t${TAG_A}.md`]) ?? "")
+        .split("\n")
+        .slice(1),
+    ).toEqual(["- a%0Ab%E2%80%AEc.md", "- t%F3%A0%81%81.md"]);
+  });
+
+  test("files the session's earlier attempts could not tell are named as a dropped turn's are: risky names on one line each, 20 at most, and the count past the paths added to how many more there are", () => {
+    expect(droppedInputLine([], 0)).toBeUndefined();
+    expect((droppedInputLine([], 2) ?? "").split("\n").slice(1)).toEqual([
+      "- and 2 more",
+    ]);
+    const lines = (droppedInputLine([...risky, ...paths(14)], 5) ?? "").split(
+      "\n",
+    );
+    expect(lines).toHaveLength(22);
+    expect(lines.slice(1, 8)).toEqual(shownRisky);
+    // 21 paths: the 21st and the 5 the server counted.
+    expect(lines.slice(-2)).toEqual(["- f13.md", "- and 6 more"]);
+  });
+
+  test("a release names as many paths as a release takes, 1,000 and half a request at most, none empty or longer than a harvest names, and counts the rest", () => {
+    expect(releasedDropped([])).toBeUndefined();
+    const many = Array.from({ length: 1_001 }, (_, at) => `f${at}.md`);
+    const named = releasedDropped(many);
+    expect(named?.paths).toEqual(many.slice(0, 1_000));
+    expect(named?.more).toBe(1);
+    const long = `${"l".repeat(MEMORY_HARVEST_PATH_MAX_LENGTH)}.md`;
+    expect(releasedDropped(["", long, "a.md"])).toEqual({
+      paths: ["a.md"],
+      more: 2,
+    });
+    const wide = Array.from(
+      { length: 100 },
+      (_, at) => `${String(at).padStart(3, "0")}${"w".repeat(1_000)}.md`,
+    );
+    const budgeted = releasedDropped(wide);
+    const bytes = new TextEncoder().encode(
+      JSON.stringify(budgeted?.paths),
+    ).length;
+    expect(bytes).toBeLessThanOrEqual(REQUEST_BODY_MAX_BYTES / 2 + 1_000);
+    expect((budgeted?.paths.length ?? 0) + (budgeted?.more ?? 0)).toBe(100);
+    expect(budgeted?.more).toBeGreaterThan(0);
+  });
+
+  test("the mount keeps what the server answers of the session's earlier attempts, and an answer without it leaves none", async () => {
+    const answering = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: [],
+        dropped: { paths: ["notes.md"], more: 1 },
+      }),
+    });
+    expect(answering.earlierDropped()).toBeUndefined();
+    await answering.mount({ ...SCOPE, turn_id: null } as never);
+    expect(answering.earlierDropped()).toEqual({
+      paths: ["notes.md"],
+      more: 1,
+    });
+    const older = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({ files: [] }),
+    });
+    await older.mount({ ...SCOPE, turn_id: null } as never);
+    expect(older.earlierDropped()).toBeUndefined();
+  });
+
   test("an index file of 200 lines is not told, and one of 201 is", () => {
     expect(indexInputLine("- a\n".repeat(200))).toBeUndefined();
     // Blank lines at its ends are not lines the engine counts.
     expect(indexInputLine(`\n\n${"- a\n".repeat(200)}\n\n`)).toBeUndefined();
     expect(indexInputLine("- a\n".repeat(201))).toBe(
-      "Your memory index file MEMORY.md is 201 lines and 804 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+      "Your memory index file MEMORY.md is 201 lines and 803 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
   });
 
-  test("an index file of 24,576 bytes is not told, and one of 24,577 is; bytes are counted in UTF-8", () => {
-    expect(indexInputLine("a".repeat(24_576))).toBeUndefined();
-    expect(indexInputLine("a".repeat(24_577))).toBe(
-      "Your memory index file MEMORY.md is 1 line and 24577 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+  test("an index file of 24,000 characters is not told, and one of 24,001 is; characters are UTF-16 code units of the file with its ends trimmed, as the engine counts them", () => {
+    expect(indexInputLine("a".repeat(23_999))).toBeUndefined();
+    expect(indexInputLine("a".repeat(24_000))).toBeUndefined();
+    expect(indexInputLine("a".repeat(24_001))).toBe(
+      "Your memory index file MEMORY.md is 1 line and 24001 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
-    // Three bytes a character: 8,192 of them are 24,576 bytes.
-    expect(indexInputLine("가".repeat(8_192))).toBeUndefined();
-    expect(indexInputLine("가".repeat(8_193))).toBe(
-      "Your memory index file MEMORY.md is 1 line and 24579 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    // Three UTF-8 bytes each, but one character each to the engine.
+    expect(indexInputLine("가".repeat(24_000))).toBeUndefined();
+    expect(indexInputLine("가".repeat(24_001))).toStartWith(
+      "Your memory index file MEMORY.md is 1 line and 24001 characters,",
     );
+    // Outside the Basic Multilingual Plane: two characters each.
+    expect(indexInputLine("😀".repeat(12_000))).toBeUndefined();
+    expect(indexInputLine(`${"😀".repeat(12_000)}a`)).toStartWith(
+      "Your memory index file MEMORY.md is 1 line and 24001 characters,",
+    );
+    // A CRLF inside counts its CR; the whitespace at the ends does not count.
+    expect(
+      indexInputLine(`${"a".repeat(11_999)}\r\n${"a".repeat(12_000)}`),
+    ).toStartWith(
+      "Your memory index file MEMORY.md is 2 lines and 24001 characters,",
+    );
+    expect(
+      indexInputLine(` \r\n\t${"a".repeat(24_000)}\r\n\n `),
+    ).toBeUndefined();
   });
 
   test("a long index file is told once an attempt, again only once it changed and is still long, and again after it was short", async () => {
@@ -1487,12 +1591,12 @@ describe("what the next turn is told of its memory folder", () => {
     };
 
     expect(port.indexNotice()).toBe(
-      "Your memory index file MEMORY.md is 201 lines and 804 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+      "Your memory index file MEMORY.md is 201 lines and 803 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
     expect(port.indexNotice()).toBeUndefined();
     await write(`${long}- b\n`);
     expect(port.indexNotice()).toBe(
-      "Your memory index file MEMORY.md is 202 lines and 808 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+      "Your memory index file MEMORY.md is 202 lines and 807 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
     expect(port.indexNotice()).toBeUndefined();
     await write("- short\n");
@@ -1502,7 +1606,7 @@ describe("what the next turn is told of its memory folder", () => {
     await write("- shorter\n");
     expect(readFileSync(index, "utf8")).toBe(`${long}- b\n`);
     expect(port.indexNotice()).toBe(
-      "Your memory index file MEMORY.md is 202 lines and 808 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+      "Your memory index file MEMORY.md is 202 lines and 807 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
   });
 

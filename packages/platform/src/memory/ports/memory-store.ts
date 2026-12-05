@@ -3,6 +3,7 @@ import type {
   AttemptId,
   MemoryAccess,
   MemoryDocumentId,
+  MemoryDropped,
   MemoryHarvestRefusalReason,
   SessionId,
   WorkspaceId,
@@ -178,6 +179,19 @@ export interface MemoryStore {
     attemptId: AttemptId,
     files: readonly MemoryFile[],
   ): Promise<void>;
+  /**
+   * Keeps for the session's next attempt the files its read-write turns
+   * changed and an attempt could not tell; nothing for a closed session.
+   */
+  recordDropped(sessionId: SessionId, dropped: MemoryDropped): Promise<void>;
+  /**
+   * Hands what the session keeps of them to the attempt mounting its folder,
+   * until a turn of that attempt is finalized.
+   */
+  handDropped(
+    sessionId: SessionId,
+    attemptId: AttemptId,
+  ): Promise<MemoryDropped>;
   revision(
     workspaceId: WorkspaceId,
     agentId: AgentId,

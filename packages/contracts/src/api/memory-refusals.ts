@@ -82,8 +82,10 @@ export const memoryIndexResponseSchema = z
     index: z
       .object({
         bytes: z.number().int().min(0),
+        /** Of the file with its ends trimmed, in UTF-16 code units. */
+        length: z.number().int().min(0),
         lines: z.number().int().min(0),
-        /** Past 200 lines or 24 KiB: only its beginning is loaded. */
+        /** Past 200 lines or 24,000 of `length`: only its beginning is loaded. */
         over: z.boolean(),
       })
       .strict()

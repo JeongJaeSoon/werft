@@ -383,7 +383,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   test("the index file's size is read against what a session loads, never its body; a folder without one reads null", async () => {
     const admin = user("admin", "admin");
     expect(await refusals.getMemoryIndex(admin, agents.a)).toEqual({
-      index: { bytes: 1096, lines: 201, over: true },
+      index: { bytes: 1096, length: 1095, lines: 201, over: true },
     });
     expect(await refusals.getMemoryIndex(admin, agents.b)).toEqual({
       index: null,

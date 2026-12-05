@@ -39,6 +39,8 @@ import {
   SKILL_NAME_PATTERN,
 } from "../api/skill-name.ts";
 import {
+  MEMORY_DROPPED_MAX_PATHS,
+  MEMORY_DROPPED_MORE_MAX,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
@@ -1396,9 +1398,6 @@ export const memoryFolderFileSchema = z.object({
 // Empty while the agent's memory is off. Called only by a worker that
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
-export const memoryFilesResponseSchema = z.object({
-  files: z.array(memoryFolderFileSchema),
-});
 
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
@@ -1410,6 +1409,21 @@ const memoryHarvestPathSchema = z
   .string()
   .min(1)
   .max(MEMORY_HARVEST_PATH_MAX_LENGTH);
+// Files a read-write turn of the session changed and could not hand in, not
+// yet told to a turn of it, by path; `more` counts the ones past the paths
+// named (past the session's limit, or with a path longer than a harvest
+// names). A release carries what its attempt could not tell; a mount answers
+// what the session's earlier attempts left, for its first turn's input.
+// Optional on both: a gateway older than it refuses it in a release with
+// BAD_REQUEST, and a worker older than it drops it from the answer.
+export const memoryDroppedSchema = z.object({
+  paths: z.array(memoryHarvestPathSchema).max(MEMORY_DROPPED_MAX_PATHS),
+  more: z.number().int().min(0).max(MEMORY_DROPPED_MORE_MAX),
+});
+export const memoryFilesResponseSchema = z.object({
+  files: z.array(memoryFolderFileSchema),
+  dropped: memoryDroppedSchema.optional(),
+});
 // What a turn that ended changed in the agent's memory folder, handed in by
 // its worker after the turn's finalize was taken, in as many requests as the
 // request size makes it: for each file the revision its copy came from (null
@@ -1832,13 +1846,16 @@ export const finalizeResponseSchema = z.object({
 // keeps its lease. Without it the release is unconditional.
 // `stop_kind: "drain"` says the worker was asked to stop (SIGTERM), not that
 // it failed: a startup it ends is not counted against the session.
-// A gateway older than the field refuses it with BAD_REQUEST, and the worker
-// then releases without it.
+// A gateway older than `stop_kind` refuses it with BAD_REQUEST.
+// `memory_dropped`: what the attempt's turns could not hand in and no turn
+// of it was told, kept for the session's next attempt; the worker resends
+// the release once without it when a gateway older than it refuses it.
 export const releaseRequestSchema = workerScopeSchema
   .extend({
     reason: z.string().min(1),
     pause_control_id: z.string().min(1).optional(),
     stop_kind: z.literal("drain").optional(),
+    memory_dropped: memoryDroppedSchema.optional(),
   })
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });
@@ -1911,6 +1928,7 @@ export type RepositoryPinsResponse = z.infer<
 >;
 export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
 export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
+export type MemoryDropped = z.infer<typeof memoryDroppedSchema>;
 export type MemoryHarvestRequest = z.infer<typeof memoryHarvestRequestSchema>;
 export type MemoryHarvestResponse = z.infer<typeof memoryHarvestResponseSchema>;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;

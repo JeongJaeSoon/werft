@@ -451,8 +451,29 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
       [`GET ${INDEX}`]: () =>
-        json(200, { index: { bytes: 25600, lines: 160, over: true } }),
+        json(200, {
+          index: { bytes: 25600, length: 25440, lines: 160, over: true },
+        }),
     });
+    await screen.findByText(
+      "MEMORY.md가 160줄, 25,440자입니다. 세션은 앞에서부터 200줄 또는 24,000자 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
+    );
+  });
+
+  test("a control host older than length is said in its bytes", async () => {
+    // Off the contract by design: production only warns of it, as here.
+    renderAt(
+      TAB,
+      {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+        [`GET ${INDEX}`]: () =>
+          json(200, { index: { bytes: 25600, lines: 160, over: true } }),
+      },
+      "ko",
+      "warn",
+    );
     await screen.findByText(
       "MEMORY.md가 160줄, 25,600바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
     );
@@ -464,7 +485,9 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
       [`GET ${INDEX}`]: () =>
-        json(200, { index: { bytes: 24576, lines: 200, over: false } }),
+        json(200, {
+          index: { bytes: 72000, length: 24000, lines: 200, over: false },
+        }),
     });
     await screen.findByText("받지 않은 기록이 없습니다");
     await waitFor(() =>

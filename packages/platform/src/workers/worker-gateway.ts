@@ -905,7 +905,14 @@ export function createWorkerGateway(deps: {
   repositoryPins?: RepositoryPinStore;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
-  memory?: Pick<MemoryService, "sessionMounts" | "mountFolder" | "harvestTurn">;
+  memory?: Pick<
+    MemoryService,
+    | "sessionMounts"
+    | "mountFolder"
+    | "harvestTurn"
+    | "handDropped"
+    | "recordDropped"
+  >;
   // Absent or 0, the public registries are relayed as they answer; else
   // the proxy holds back releases younger than this many days.
   packagesMinReleaseAgeDays?: number;
@@ -2580,6 +2587,10 @@ export function createWorkerGateway(deps: {
         fence.sessionId as SessionId,
         fence.attemptId as AttemptId,
       );
+      const dropped = await deps.memory.handDropped(
+        fence.sessionId as SessionId,
+        fence.attemptId as AttemptId,
+      );
       return {
         files: files.map((file) => ({
           path: file.path,
@@ -2587,6 +2598,7 @@ export function createWorkerGateway(deps: {
           body_sha256: file.bodySha256,
           body: file.body,
         })),
+        ...(dropped.paths.length > 0 || dropped.more > 0 ? { dropped } : {}),
       };
     },
 
@@ -4057,6 +4069,14 @@ export function createWorkerGateway(deps: {
       request: ReleaseRequest,
     ): Promise<ReleaseResponse> {
       const fence = requireScope(principal, request);
+      // Before the fence is judged: an attempt already superseded still
+      // leaves what it could not tell for the session's next attempt.
+      if (request.memory_dropped !== undefined) {
+        await deps.memory?.recordDropped(
+          fence.sessionId as SessionId,
+          request.memory_dropped,
+        );
+      }
       const result = await work.releaseAtomic({
         fence,
         now: now(),

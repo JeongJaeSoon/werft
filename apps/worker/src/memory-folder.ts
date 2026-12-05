@@ -13,16 +13,19 @@ import {
 import { dirname, join, sep } from "node:path";
 import {
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_DROPPED_MAX_PATHS,
+  MEMORY_DROPPED_MORE_MAX,
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_PATH_MAX_LENGTH,
   MEMORY_HARVEST_UNREAD_MAX_FILES,
   MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_INDEX_FILE,
-  MEMORY_INDEX_LOADED_MAX_BYTES,
+  MEMORY_INDEX_LOADED_MAX_LENGTH,
   MEMORY_INDEX_LOADED_MAX_LINES,
   MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
+  type MemoryDropped,
   type MemoryFilesRequest,
   type MemoryHarvestRequest,
   type MemoryHarvestResponse,
@@ -502,9 +505,9 @@ const cut = (line: string): string => {
     ? `${points.slice(0, NOTICE_LINE_MAX_LENGTH).join("")}...`
     : line;
 };
-// A path is the engine's own name, read back into the user's turn: one with
-// a line break would stand as a line of its own.
-const shown = (path: string): string => cut(memoryShownPath(path));
+// A path or a line of a file is the engine's own text, read back into the
+// user's turn: one with a line break would stand as a line of its own.
+const shown = (text: string): string => cut(memoryShownPath(text));
 
 /**
  * The line a turn's input starts with after a harvest merged this session's
@@ -515,7 +518,7 @@ export function unmergedInputLine(
   files: readonly { path: string; lines: readonly string[] }[],
 ): string | undefined {
   const named = files.flatMap((file) =>
-    file.lines.map((line) => `${shown(file.path)}: ${cut(line)}`),
+    file.lines.map((line) => `${shown(file.path)}: ${shown(line)}`),
   );
   if (named.length === 0) return undefined;
   const more = named.length - NOTICE_MAX_LINES;
@@ -546,8 +549,8 @@ export function unkeptInputLine(
   ].join("\n");
 }
 
-const named = (paths: readonly string[]): string[] => {
-  const more = paths.length - NOTICE_MAX_LINES;
+const named = (paths: readonly string[], unnamed = 0): string[] => {
+  const more = Math.max(0, paths.length - NOTICE_MAX_LINES) + unnamed;
   return [
     ...paths.slice(0, NOTICE_MAX_LINES).map((path) => `- ${shown(path)}`),
     ...(more > 0 ? [`- and ${more} more`] : []),
@@ -588,12 +591,47 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
  * not answered. The folder is back as it was before that turn, and nothing
  * else tells the engine that what it saved is gone.
  */
-export function droppedInputLine(paths: readonly string[]): string | undefined {
-  if (paths.length === 0) return undefined;
+export function droppedInputLine(
+  paths: readonly string[],
+  unnamed = 0,
+): string | undefined {
+  if (paths.length === 0 && unnamed === 0) return undefined;
   return [
     "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:",
-    ...named(paths),
+    ...named(paths, unnamed),
   ].join("\n");
+}
+
+// Half a request: the release's other fields fit beside it.
+const RELEASE_DROPPED_MAX_BYTES = REQUEST_BODY_MAX_BYTES / 2;
+
+/**
+ * What a release names of the paths its attempt could not tell: as many as
+ * a release takes, and the count of the rest.
+ */
+export function releasedDropped(
+  paths: readonly string[],
+): MemoryDropped | undefined {
+  if (paths.length === 0) return undefined;
+  const named: string[] = [];
+  let bytes = 0;
+  for (const path of paths) {
+    const size = new TextEncoder().encode(JSON.stringify(path)).length;
+    if (
+      path.length === 0 ||
+      path.length > MEMORY_HARVEST_PATH_MAX_LENGTH ||
+      named.length >= MEMORY_DROPPED_MAX_PATHS ||
+      bytes + size > RELEASE_DROPPED_MAX_BYTES
+    ) {
+      continue;
+    }
+    named.push(path);
+    bytes += size;
+  }
+  return {
+    paths: named,
+    more: Math.min(paths.length - named.length, MEMORY_DROPPED_MORE_MAX),
+  };
 }
 
 /**
@@ -602,9 +640,9 @@ export function droppedInputLine(paths: readonly string[]): string | undefined {
  * not otherwise told so before it relies on the file.
  */
 export function indexInputLine(body: string): string | undefined {
-  const { lines, bytes, over } = memoryIndexSize(body);
+  const { lines, length, over } = memoryIndexSize(body);
   if (!over) return undefined;
-  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} ${lines === 1 ? "line" : "lines"} and ${bytes} bytes, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
+  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} ${lines === 1 ? "line" : "lines"} and ${length} characters, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_LENGTH} characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
 }
 
 /**
@@ -631,17 +669,21 @@ export function sessionMemoryFolder(
     | undefined;
   // The index body the engine was last told it loads only the start of.
   let toldIndex: string | undefined;
+  let earlier: MemoryDropped | undefined;
   return {
     /** Lays out what the server hands over; answers where the engine keeps its memory. */
     async mount(scope: MemoryFilesRequest): Promise<string> {
       if (gateway.memoryFiles === undefined) {
         throw new Error("This worker's gateway hands out no memory folder");
       }
-      const { files } = await gateway.memoryFiles(scope);
+      const { files, dropped } = await gateway.memoryFiles(scope);
       folder = new MemoryFolder(home, files);
       folder.layOut();
+      earlier = dropped;
       return folder.path;
     },
+    /** What the mount answered of files the session's earlier attempts could not tell. */
+    earlierDropped: (): MemoryDropped | undefined => earlier,
     turnStarts: (access: MemoryAccess | undefined) =>
       folder?.turnStarts(access),
     /**
