@@ -551,7 +551,7 @@ describe("에이전트 목록", () => {
       "GET /v1/administered-agents": () => json(200, { items: [] }),
     });
     expect(
-      await screen.findByText(/전체 에이전트 목록은 오너와 어드민만 봅니다/),
+      await screen.findByText(/전체 에이전트 목록은 어드민만 봅니다/),
     ).toBeDefined();
     // Whoever may create is offered it once, at the head of the list.
     const [button, ...others] = screen.getAllByRole("button", {
@@ -602,9 +602,7 @@ describe("에이전트 목록", () => {
       "en",
     );
     expect(
-      await screen.findByText(
-        /Only owners and admins can see the full agent list/,
-      ),
+      await screen.findByText(/Only admins can see the full agent list/),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain("agent.manage");
     expect(document.body.textContent).not.toContain("does not hold");
@@ -1248,7 +1246,7 @@ describe("목록을 볼 수 없는 구성원", () => {
         .getAttribute("href"),
     ).toBe(DETAIL);
     expect(
-      screen.getByText(/전체 에이전트 목록은 오너와 어드민만 봅니다/),
+      screen.getByText(/전체 에이전트 목록은 어드민만 봅니다/),
     ).toBeDefined();
   });
 

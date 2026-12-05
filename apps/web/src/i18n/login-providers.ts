@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Login: the sign-in providers the owner sets up, and
+ * Settings > Workspace > Login: the sign-in providers the admin sets up, and
  * what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
@@ -234,7 +234,7 @@ export const loginProvidersKo = {
   "loginProviders.access.reason.noAdmin":
     "비상 관리자가 없습니다. 먼저 지정하세요.",
   "loginProviders.access.reason.lapsed":
-    "비상 관리자가 더는 비밀번호로 로그인할 수 없습니다. 다른 오너를 지정하세요.",
+    "비상 관리자가 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
   "loginProviders.access.reason.locksOut":
     "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.",
   "loginProviders.access.error.locksOut":
@@ -248,14 +248,14 @@ export const loginProvidersKo = {
   "loginProviders.emergency.change": "바꾸기",
   "loginProviders.emergency.change.name": "비상 관리자 바꾸기",
   "loginProviders.emergency.changeDescription":
-    "비밀번호 로그인을 닫아도 비밀번호로 로그인할 수 있는 오너 한 명입니다. 켜져 있고 비밀번호가 있는 오너만 지정할 수 있습니다.",
+    "비밀번호 로그인을 닫아도 비밀번호로 로그인할 수 있는 어드민 한 명입니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
   "loginProviders.emergency.changeClosed":
     "비밀번호 로그인이 닫혀 있어, 지금 비상 관리자의 비밀번호 세션은 끊깁니다.",
-  "loginProviders.emergency.field": "오너",
+  "loginProviders.emergency.field": "어드민",
   "loginProviders.emergency.reason.noCandidate":
-    "지정할 수 있는 다른 오너가 없습니다. 켜져 있고 비밀번호가 있는 오너만 지정할 수 있습니다.",
+    "지정할 수 있는 다른 어드민이 없습니다. 켜져 있고 비밀번호가 있는 어드민만 지정할 수 있습니다.",
   "loginProviders.emergency.error.notEligible":
-    "이 오너는 지정할 수 없습니다. 켜져 있고 비밀번호가 있어야 합니다.",
+    "이 어드민은 지정할 수 없습니다. 켜져 있고 비밀번호가 있어야 합니다.",
   "loginProviders.emergency.done": "비상 관리자를 바꿨습니다: {name}",
 } as const;
 
@@ -494,7 +494,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.noAdmin":
     "There is no emergency admin. Name one first.",
   "loginProviders.access.reason.lapsed":
-    "The emergency admin can no longer log in with a password. Name another owner.",
+    "The emergency admin can no longer log in with a password. Name another admin.",
   "loginProviders.access.reason.locksOut":
     "You can't close it yet. No provider that is on is connected to your account, so you would not be able to get back in. Log in once with a provider that is on to connect it to your account. It connects by itself when the email the provider verified is your account's email.",
   "loginProviders.access.error.locksOut":
@@ -508,14 +508,14 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.change": "Change",
   "loginProviders.emergency.change.name": "Change the emergency admin",
   "loginProviders.emergency.changeDescription":
-    "The one owner who can log in with a password even while password login is closed. Only an owner who is on and has a password can be named.",
+    "The one admin who can log in with a password even while password login is closed. Only an admin who is on and has a password can be named.",
   "loginProviders.emergency.changeClosed":
     "Password login is closed, so the current emergency admin's password sessions end.",
-  "loginProviders.emergency.field": "Owner",
+  "loginProviders.emergency.field": "Admin",
   "loginProviders.emergency.reason.noCandidate":
-    "There is no other owner to name. Only an owner who is on and has a password can be named.",
+    "There is no other admin to name. Only an admin who is on and has a password can be named.",
   "loginProviders.emergency.error.notEligible":
-    "This owner cannot be named. They must be on and have a password.",
+    "This admin cannot be named. They must be on and have a password.",
   "loginProviders.emergency.done": "The emergency admin is now {name}.",
 };
 
@@ -758,7 +758,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.noAdmin":
     "緊急管理者がいません。先に指定してください。",
   "loginProviders.access.reason.lapsed":
-    "緊急管理者はパスワードでログインできなくなっています。別のオーナーを指定してください。",
+    "緊急管理者はパスワードでログインできなくなっています。別のアドミンを指定してください。",
   "loginProviders.access.reason.locksOut":
     "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。オンのプロバイダーで一度ログインして、自分のアカウントに連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら自動で連携されます。",
   "loginProviders.access.error.locksOut":
@@ -772,13 +772,13 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.change": "変更",
   "loginProviders.emergency.change.name": "緊急管理者を変更",
   "loginProviders.emergency.changeDescription":
-    "パスワードログインを閉じていてもパスワードでログインできるオーナー 1 人です。オンになっていてパスワードを持つオーナーだけを指定できます。",
+    "パスワードログインを閉じていてもパスワードでログインできるアドミン 1 人です。オンになっていてパスワードを持つアドミンだけを指定できます。",
   "loginProviders.emergency.changeClosed":
     "パスワードログインを閉じているため、現在の緊急管理者のパスワードセッションは終了します。",
-  "loginProviders.emergency.field": "オーナー",
+  "loginProviders.emergency.field": "アドミン",
   "loginProviders.emergency.reason.noCandidate":
-    "指定できる別のオーナーがいません。オンになっていてパスワードを持つオーナーだけを指定できます。",
+    "指定できる別のアドミンがいません。オンになっていてパスワードを持つアドミンだけを指定できます。",
   "loginProviders.emergency.error.notEligible":
-    "このオーナーは指定できません。オンになっていて、パスワードを持っている必要があります。",
+    "このアドミンは指定できません。オンになっていて、パスワードを持っている必要があります。",
   "loginProviders.emergency.done": "緊急管理者を {name} に変更しました。",
 };

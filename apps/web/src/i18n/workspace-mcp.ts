@@ -7,7 +7,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.readOnly":
-    "보기만 할 수 있습니다. 등록과 연결은 오너와 어드민이 합니다.",
+    "보기만 할 수 있습니다. 등록과 연결은 어드민이 합니다.",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "정적 token",
   "workspaceMcp.auth.none": "인증 없음",
@@ -279,7 +279,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.readOnly":
-    "You can only view these. Owners and admins register and connect servers.",
+    "You can only view these. Admins register and connect servers.",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "Static token",
   "workspaceMcp.auth.none": "No authentication",
@@ -551,8 +551,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "アドミンが登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
-  "workspaceMcp.readOnly":
-    "表示のみできます。登録と接続はオーナーとアドミンが行います。",
+  "workspaceMcp.readOnly": "表示のみできます。登録と接続はアドミンが行います。",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "静的 token",
   "workspaceMcp.auth.none": "認証なし",

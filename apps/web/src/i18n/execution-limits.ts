@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Execution limits: the installation owner's limits,
+ * Settings > Workspace > Execution limits: the installation admin's limits,
  * once environment variables of the control host.
  */
 export const executionLimitsKo = {
