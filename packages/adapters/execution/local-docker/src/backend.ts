@@ -11,7 +11,6 @@ import {
   type ExecutionBackendCapabilities,
   type ExecutionObservation,
   type ExecutionRef,
-  ExecutionRoomError,
   hashWorkerToken,
   isolationStampOf,
   type LaunchIntent,
@@ -46,6 +45,7 @@ import {
   type NetworkInspect,
   type VolumeInspect,
 } from "./docker-client.ts";
+import { assertNetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -658,7 +658,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     // actually inspected closes that window.
     const image = await this.inspectedImage(intent.image);
     // Before the volume, so a launch that has to wait leaves nothing behind.
-    await this.assertNetworkRoom(intent);
+    await assertNetworkRoom(this.client, intent, {
+      name: networkNameFor(intent, this.config.installationId),
+      label: LABELS.workerNetwork,
+      limit: this.config.networkLimit,
+    });
     const volume = await this.ensureWorkspaceVolume(intent.sessionId);
     const network = await this.ensureWorkerNetwork(
       intent,
@@ -1183,32 +1187,6 @@ export class LocalDockerBackend implements ExecutionBackend {
       ]),
       this.config,
     );
-  }
-
-  /**
-   * Refuses a launch whose network does not exist yet while the daemon holds
-   * `networkLimit` worker networks, of any installation. Every one is a
-   * bridge the daemon (on macOS, its VM's vmnet too) sets up and tears down,
-   * and a daemon fed them faster than it removes them stops answering. One
-   * that is already there — a replacement coming back to it — costs nothing
-   * more. Only checked here, so two hosts on one daemon can each pass it
-   * before either creates: the ceiling may be passed by as many hosts as
-   * share it, never by one.
-   */
-  private async assertNetworkRoom(intent: LaunchIntent): Promise<void> {
-    const limit = this.config.networkLimit;
-    if (limit === undefined) return;
-    const name = networkNameFor(intent, this.config.installationId);
-    if ((await this.client.inspectNetwork(name)) !== null) return;
-    const held = (
-      await this.client.listNetworks([`${LABELS.workerNetwork}=true`])
-    ).length;
-    if (held >= limit) {
-      throw new ExecutionRoomError(
-        intent,
-        `the Docker daemon holds ${held} worker networks, at EXECUTION_NETWORK_LIMIT ${limit}`,
-      );
-    }
   }
 
   /**
