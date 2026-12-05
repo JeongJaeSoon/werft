@@ -28,7 +28,7 @@ import { Pool } from "pg";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
-import { createPostgresConversationCalls } from "./limits/conversation-calls.ts";
+import { createPostgresConversationCalls } from "./conversations/conversation-call-store.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {

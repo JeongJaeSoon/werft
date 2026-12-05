@@ -27,7 +27,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -48,6 +47,7 @@ import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
 

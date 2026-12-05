@@ -33,6 +33,7 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { dropBufferedInputs } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -50,7 +51,6 @@ import {
   reserveBudgetIn,
   saveBudgetLimit,
 } from "./budget-accounts.ts";
-import { createPostgresConversationCalls } from "./conversation-calls.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
