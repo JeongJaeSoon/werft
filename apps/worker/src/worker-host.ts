@@ -34,6 +34,7 @@ import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_STALLED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
@@ -48,6 +49,7 @@ import {
   type CheckpointCaptureKind,
   type CheckpointLease,
   type CheckpointPreparation,
+  type EventCodec,
   type GitEnvironment,
   type ImageRuntime,
   isOwnershipLost,
@@ -110,6 +112,7 @@ import {
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { TurnPhases } from "./turn-phases.ts";
+import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
 import { unrestoredInputLine } from "./unrestored-input.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
@@ -233,6 +236,11 @@ export type WorkerHostOptions = {
    * `failed(tool_call_limit)`. Absent, the default.
    */
   maxTurnToolCalls?: number;
+  /**
+   * The codec of the runtime kind a session runs, when its adapter has one;
+   * the stall clock reads its neutral fields to tell a tool's progress beat.
+   */
+  eventCodecFor?: (kind: string) => EventCodec | undefined;
   /** Overrides APPROVAL_CHECKPOINT_MS; for tests. */
   approvalCheckpointMs?: number;
   telemetry?: TelemetryFactory;
@@ -386,6 +394,9 @@ type Turn = {
   timedOut: boolean;
   /** A limit the worker keeps ended the turn: its terminal fails with this. */
   limit?: TurnLimit;
+  /** From the input; none from a control host that predates it. */
+  stallAfterSec?: number | undefined;
+  stall?: StallWatch;
   /** The tool calls the turn made, its subagents' included. */
   toolCalls: Set<string>;
   timers: ReturnType<typeof setTimeout>[];
@@ -397,7 +408,8 @@ type Turn = {
 
 type TurnLimit =
   | typeof TURN_WORKSPACE_QUOTA_EXCEEDED_REASON
-  | typeof TURN_TOOL_CALL_LIMIT_REASON;
+  | typeof TURN_TOOL_CALL_LIMIT_REASON
+  | typeof TURN_STALLED_REASON;
 
 /** What a limit's cut says to the requests it voids, and when it goes unanswered. */
 const LIMIT_CUTS: Record<
@@ -415,6 +427,12 @@ const LIMIT_CUTS: Record<
     unanswered:
       "The engine did not settle after the turn reached its tool call limit",
     unknown: "tool_call_limit_interrupt_unanswered",
+  },
+  [TURN_STALLED_REASON]: {
+    pending: "The turn went too long with no activity",
+    unanswered:
+      "The engine did not settle after the turn went too long with no activity",
+    unknown: "turn_stalled_interrupt_unanswered",
   },
 };
 
@@ -593,6 +611,7 @@ export class WorkerHost {
     return this.options.maxTurnToolCalls ?? WORKER_MAX_TURN_TOOL_CALLS.default;
   }
   private pending: PendingRequestRegistry | undefined;
+  private eventCodec: EventCodec | undefined;
   /**
    * Approval-wait checkpoints of the current turn that may be committed and
    * are not yet void, and the admission hold that voids them before any
@@ -920,6 +939,7 @@ export class WorkerHost {
     let run: AgentRun | undefined;
     try {
       const launcher = this.options.runtimes.launcherFor(claim.runtime);
+      this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();
       const startup = this.stageBudget(
@@ -2141,6 +2161,7 @@ export class WorkerHost {
       trace_context?: string | undefined;
       content_mode?: "full" | "metadata" | undefined;
       memory_access?: MemoryAccess | undefined;
+      stall_after_sec?: number | undefined;
     },
   ): Promise<void> {
     // Delivered while the engine was already gone, or to an attempt whose
@@ -2195,6 +2216,7 @@ export class WorkerHost {
       input.input_id,
     );
     const turn = this.beginTurn(input.turn_id, uuid);
+    turn.stallAfterSec = input.stall_after_sec;
     const telemetry = claim?.telemetry;
     if (this.tracing !== undefined && telemetry?.enabled === true) {
       turn.spans = this.tracing.emitter.beginTurn(
@@ -2458,6 +2480,7 @@ export class WorkerHost {
     }
     run.send({ message, uuid: turn.uuid });
     turn.sent = true;
+    this.armStall(run, turn);
   }
 
   /**
@@ -2587,6 +2610,39 @@ export class WorkerHost {
       value: 1,
     });
     this.cutAtLimit(run, turn, TURN_TOOL_CALL_LIMIT_REASON);
+  }
+
+  /**
+   * Armed once the input reached the engine: before that the turn's time
+   * limit alone covers it. Every engine event of the turn starts the clock
+   * over (pump); a turn something else already ends is left to that.
+   */
+  private armStall(run: AgentRun, turn: Turn): void {
+    const afterSec = turn.stallAfterSec;
+    if (afterSec === undefined) return;
+    turn.stall = watchStall({
+      afterMs: afterSec * 1000,
+      waiting: () => (this.pending?.outstanding ?? 0) > 0,
+      onStall: () => {
+        if (
+          this.turn !== turn ||
+          turn.closed ||
+          turn.interrupting ||
+          turn.askingForStop === true ||
+          turn.timedOut ||
+          turn.limit !== undefined ||
+          this.ownerLost
+        )
+          return;
+        this.logger.warn("worker.turn.stalled", {
+          turn_id: turn.turnId,
+          stall_after_sec: afterSec,
+          metric: "turn_stalled_total",
+          value: 1,
+        });
+        this.cutAtLimit(run, turn, TURN_STALLED_REASON);
+      },
+    });
   }
 
   /**
@@ -3539,6 +3595,7 @@ export class WorkerHost {
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
+            if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
           if (event.type === "public") {
             if (
@@ -5371,6 +5428,7 @@ function failureReason(ended: TurnEnded): string {
 
 function clearTurnTimers(turn: Turn): void {
   for (const timer of turn.timers.splice(0)) clearTimeout(timer);
+  turn.stall?.stop();
 }
 
 /**

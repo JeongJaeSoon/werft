@@ -267,7 +267,23 @@ export function createExtensionBundleService(deps: {
         });
         if (may !== "ok") return { outcome: may };
         const refusal = await judgeUpload(bundle.files);
-        if (refusal !== null) return refusal;
+        if (refusal !== null) {
+          if (refusal.outcome === "blocked") {
+            await store.recordRefusal({
+              receiptId: newId(),
+              workspaceId,
+              operation: "register_extension",
+              name,
+              bundleId: null,
+              blocks: refusal.blocks.map(({ rule, paths }) => ({
+                rule,
+                paths,
+              })),
+              principal: input.principal,
+            });
+          }
+          return refusal;
+        }
       }
       // Judged before anything is stored: what the gate refuses leaves no
       // object behind, and no row.
@@ -442,7 +458,23 @@ export function createExtensionBundleService(deps: {
         const tree = await service.read(workspaceId, bundle.digest);
         if (tree !== null) {
           const refusal = await judgeUpload(tree.files);
-          if (refusal !== null) return refusal;
+          if (refusal !== null) {
+            if (refusal.outcome === "blocked") {
+              await store.recordRefusal({
+                receiptId: newId(),
+                workspaceId,
+                operation: "approve_extension",
+                name: bundle.name,
+                bundleId: bundle.id,
+                blocks: refusal.blocks.map(({ rule, paths }) => ({
+                  rule,
+                  paths,
+                })),
+                principal: input.principal,
+              });
+            }
+            return refusal;
+          }
         }
       }
       // A registered repository's version is approved only while GitHub still

@@ -100,6 +100,21 @@ export type ConversationTurnOrigin =
   (typeof CONVERSATION_TURN_ORIGIN_VALUES)[number];
 
 /**
+ * Who waits on a queued conversation turn, the first the most: `called`, a
+ * person who called the agent and waits for its answer (a mention, a DM, a
+ * web input, an operator's input); `engaged`, a reply nobody addressed to it
+ * in a thread it took part in; `overheard`, channel posts nobody addressed
+ * to it.
+ */
+export const CONVERSATION_TURN_PRIORITY_CLASS_VALUES = [
+  "called",
+  "engaged",
+  "overheard",
+] as const;
+export type ConversationTurnPriorityClass =
+  (typeof CONVERSATION_TURN_PRIORITY_CLASS_VALUES)[number];
+
+/**
  * Where a conversation turn's row is: `running` until it ends `decided`
  * (with one decision), `no_decision` (a limit or a failure ended it first)
  * or `voided_by_delete` (a message it read was deleted before its result was

@@ -11,6 +11,7 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  type ConversationTurnPriorityClass,
   type ConversationTurnResult,
   type ConversationTurnState,
   conversationTurnLeaseIdSchema,
@@ -320,6 +321,11 @@ export type MentionTurnStart =
  */
 export type UnsolicitedTurnRequest = {
   judgmentId: ConversationJudgmentId;
+  /** A reply's turn, or a batch of channel posts'. */
+  priorityClass: Extract<
+    ConversationTurnPriorityClass,
+    "engaged" | "overheard"
+  >;
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
@@ -425,6 +431,8 @@ export function createUnsolicitedTurnSpeaker(deps: {
           ? { outcome: "too_long" }
           : await deps.start({
               judgmentId: spoken.judgmentId,
+              priorityClass:
+                spoken.grade === "buffer_m1" ? "overheard" : "engaged",
               workspaceId: spoken.workspaceId,
               agentId: spoken.agentId,
               conversationId: spoken.conversationId,

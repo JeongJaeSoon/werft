@@ -53,6 +53,7 @@ function fakeStore() {
     async mayManage({ principal }) {
       return principal.ownerId === DENIED ? "outranked" : "ok";
     },
+    async recordRefusal() {},
     async register(input): Promise<RegisterExtensionBundleResult> {
       const existing = rows.find(
         (r) => r.workspaceId === input.workspaceId && r.digest === input.digest,

@@ -156,7 +156,7 @@ describe("워크스페이스 설정", () => {
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
       "허용·거절한 요청 기록을 이 기간 동안 보관합니다.",
-      "30일보다 짧게 할 수 없고, 오너만 바꿀 수 있습니다.",
+      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
     await user.clear(input);
@@ -595,7 +595,7 @@ describe("워크스페이스 설정", () => {
         apiError(
           403,
           "FORBIDDEN",
-          "Only an owner or admin can change the Slack guest setting",
+          "Only an admin can change the Slack guest setting",
         ),
     });
     const user = await setupUser();
@@ -663,7 +663,7 @@ describe("워크스페이스 설정", () => {
     expect(globalThis.getSelection?.()?.toString()).toBe(WORKSPACE_ID);
   });
 
-  test("오너·어드민의 설정 메뉴는 워크스페이스 일반으로 연다", async () => {
+  test("어드민의 설정 메뉴는 워크스페이스 일반으로 연다", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, adminMe()) });
     expect(
       (
@@ -979,7 +979,7 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`PUT ${TOKEN}`]: () =>
-        apiError(403, "FORBIDDEN", "Only an owner or admin can set it"),
+        apiError(403, "FORBIDDEN", "Only an admin can set it"),
     });
     const user = await setupUser();
     await tokenMenu(user, "토큰 교체");

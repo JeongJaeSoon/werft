@@ -348,6 +348,12 @@ export type WorkerGatewayOptions = {
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
   /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
   checkpointWorkspaceLimitBytes?: Setting<number>;
+  /**
+   * How long a turn may go with no engine activity, handed out with each
+   * input. Read when there is input to hand; one that cannot read it is a
+   * retryable 503. Absent, no input carries one and workers watch nothing.
+   */
+  turnStallAfterSec?: Setting<number>;
   /** How long a heartbeat extends the lease. */
   leaseTtlMs: number;
   /**
@@ -1353,6 +1359,15 @@ export function createWorkerGateway(deps: {
       );
     } catch (error) {
       throw unreadable("What one checkpoint may hold of the workspace", error);
+    }
+  };
+  const stallAfterSecNow = async (): Promise<number | undefined> => {
+    const setting = deps.options.turnStallAfterSec;
+    if (setting === undefined) return undefined;
+    try {
+      return await readSetting(setting);
+    } catch (error) {
+      throw unreadable("How long a turn may go with no activity", error);
     }
   };
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
@@ -3228,6 +3243,9 @@ export function createWorkerGateway(deps: {
           const budget = await budgetNow();
           const pending = first || due() || (await ask(budget));
           if (pending) {
+            // Read before anything is handed out, so a failure leaves the
+            // input where it was.
+            const stallAfterSec = await stallAfterSecNow();
             const result = await work.nextInputAtomic({
               fence,
               now: now(),
@@ -3266,6 +3284,9 @@ export function createWorkerGateway(deps: {
                         ? {}
                         : { content_mode: contentMode }),
                       memory_access: result.input.memoryAccess,
+                      ...(stallAfterSec === undefined
+                        ? {}
+                        : { stall_after_sec: stallAfterSec }),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

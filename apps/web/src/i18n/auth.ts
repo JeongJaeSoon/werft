@@ -5,10 +5,10 @@ export const authKo = {
   "login.submit": "로그인",
   "login.submitting": "로그인하는 중…",
   "login.notice.bootstrapDone":
-    "이미 오너가 있습니다. 그 계정으로 로그인하세요.",
+    "이미 첫 어드민이 있습니다. 그 계정으로 로그인하세요.",
   "login.notice.loggedOut": "로그아웃했습니다.",
   "login.notice.created":
-    "오너를 만들었습니다. 방금 정한 비밀번호로 로그인하세요.",
+    "첫 어드민을 만들었습니다. 방금 정한 비밀번호로 로그인하세요.",
 
   "login.or": "또는",
   "login.alternatives": "다른 로그인 방법",
@@ -29,10 +29,10 @@ export const authKo = {
   "login.provider.unavailable":
     "이 로그인 방법은 지금 쓸 수 없습니다 — 로그인 화면에서 다른 방법을 고르세요.",
 
-  "bootstrap.title": "첫 오너 만들기",
+  "bootstrap.title": "첫 어드민 만들기",
   "bootstrap.intro":
-    "이 설치의 첫 오너와 워크스페이스를 만듭니다. 이 설정 링크는 한 번만 쓸 수 있습니다.",
-  "bootstrap.email": "오너 이메일",
+    "이 설치의 첫 어드민과 워크스페이스를 만듭니다. 이 설정 링크는 한 번만 쓸 수 있습니다.",
+  "bootstrap.email": "어드민 이메일",
   "bootstrap.displayName": "이름",
   "bootstrap.password": "비밀번호",
   "bootstrap.passwordHint": "{min}자 이상",
@@ -40,16 +40,16 @@ export const authKo = {
   "bootstrap.workspaceSlug": "워크스페이스 식별자 (slug)",
   "bootstrap.workspaceSlugHint":
     "워크스페이스를 서로 구분하는 이름이라 다른 워크스페이스와 겹칠 수 없고, 나중에 바꿀 수 없습니다. 영문 소문자, 숫자, 하이픈(-)",
-  "bootstrap.submit": "오너 만들기",
+  "bootstrap.submit": "어드민 만들기",
   "bootstrap.submitting": "만드는 중…",
-  "bootstrap.loginLink": "이미 오너가 있다면 로그인",
+  "bootstrap.loginLink": "이미 어드민이 있다면 로그인",
   "bootstrap.ownerExistsLogin": "로그인하기",
   "bootstrap.linkMissing.title": "설정 링크로 열어야 합니다",
   "bootstrap.linkMissing.body":
-    "첫 오너는 운영자가 setup-link 명령으로 만든 일회용 설정 링크로만 만들 수 있습니다. 그 링크를 그대로 여세요.",
+    "첫 어드민은 운영자가 setup-link 명령으로 만든 일회용 설정 링크로만 만들 수 있습니다. 그 링크를 그대로 여세요.",
   "bootstrap.linkInvalid.title": "이 설정 링크는 쓸 수 없습니다",
   "bootstrap.linkInvalid.body":
-    "이미 썼거나, {hours}시간이 지났거나, 더 새 링크로 바뀌었습니다. 아직 오너가 없다면 운영자에게 setup-link 명령을 다시 실행해 달라고 하세요.",
+    "이미 썼거나, {hours}시간이 지났거나, 더 새 링크로 바뀌었습니다. 아직 어드민이 없다면 운영자에게 setup-link 명령을 다시 실행해 달라고 하세요.",
 
   "invite.title": "초대 수락",
   "invite.intro":
@@ -62,7 +62,7 @@ export const authKo = {
   "invite.submit": "초대 수락",
   "invite.submitting": "수락하는 중…",
   "invite.wrongPassword":
-    "비밀번호가 맞지 않습니다. 이 이메일로 이미 계정이 있으면 그 계정의 비밀번호를 넣으세요. SSO로만 로그인해 온 계정은 비밀번호가 없어 여기서 수락할 수 없습니다 — 오너나 어드민에게 다시 활성화해 달라고 요청하세요.",
+    "비밀번호가 맞지 않습니다. 이 이메일로 이미 계정이 있으면 그 계정의 비밀번호를 넣으세요. SSO로만 로그인해 온 계정은 비밀번호가 없어 여기서 수락할 수 없습니다 — 어드민에게 다시 활성화해 달라고 요청하세요.",
   "invite.expired.title": "쓸 수 없는 초대입니다",
   "invite.expired.body":
     "만료됐거나 회수된 초대입니다. 초대한 사람에게 새 링크를 요청하세요.",
@@ -117,10 +117,10 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.submit": "Log in",
   "login.submitting": "Logging in…",
   "login.notice.bootstrapDone":
-    "An owner already exists. Log in with that account.",
+    "A first admin already exists. Log in with that account.",
   "login.notice.loggedOut": "You are logged out.",
   "login.notice.created":
-    "The owner is ready. Log in with the password you just set.",
+    "The first admin is ready. Log in with the password you just set.",
 
   "login.or": "or",
   "login.alternatives": "Other ways to log in",
@@ -141,10 +141,10 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.provider.unavailable":
     "This way to log in is not available right now — pick another one on the login page.",
 
-  "bootstrap.title": "Create the first owner",
+  "bootstrap.title": "Create the first admin",
   "bootstrap.intro":
-    "Create the first owner and the workspace of this installation. This setup link works once.",
-  "bootstrap.email": "Owner email",
+    "Create the first admin and the workspace of this installation. This setup link works once.",
+  "bootstrap.email": "Admin email",
   "bootstrap.displayName": "Name",
   "bootstrap.password": "Password",
   "bootstrap.passwordHint": "At least {min} characters",
@@ -152,16 +152,16 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "bootstrap.workspaceSlug": "Workspace identifier (slug)",
   "bootstrap.workspaceSlugHint":
     "Tells workspaces apart, so no other workspace can use it, and it cannot be changed later. Lowercase letters, digits and hyphens (-)",
-  "bootstrap.submit": "Create owner",
+  "bootstrap.submit": "Create admin",
   "bootstrap.submitting": "Creating…",
-  "bootstrap.loginLink": "Already have an owner? Log in",
+  "bootstrap.loginLink": "Already have an admin? Log in",
   "bootstrap.ownerExistsLogin": "Log in",
   "bootstrap.linkMissing.title": "Open this page from a setup link",
   "bootstrap.linkMissing.body":
-    "The first owner can only be created from the one-time setup link an operator makes with the setup-link command. Open that link as it is.",
+    "The first admin can only be created from the one-time setup link an operator makes with the setup-link command. Open that link as it is.",
   "bootstrap.linkInvalid.title": "This setup link can't be used",
   "bootstrap.linkInvalid.body":
-    "It was already used, is more than {hours} hours old, or a newer link replaced it. If there is no owner yet, ask an operator to run the setup-link command again.",
+    "It was already used, is more than {hours} hours old, or a newer link replaced it. If there is no admin yet, ask an operator to run the setup-link command again.",
 
   "invite.title": "Accept invite",
   "invite.intro":
@@ -175,7 +175,7 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "invite.submit": "Accept invite",
   "invite.submitting": "Accepting…",
   "invite.wrongPassword":
-    "The password does not match. If this email already has an account, enter that account's password. An account that only signs in with SSO has no password and cannot accept here — ask an owner or admin to re-enable it.",
+    "The password does not match. If this email already has an account, enter that account's password. An account that only signs in with SSO has no password and cannot accept here — ask an admin to re-enable it.",
   "invite.expired.title": "This invite cannot be used",
   "invite.expired.body":
     "It expired or was revoked. Ask whoever invited you for a new link.",
@@ -231,10 +231,10 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.submit": "ログイン",
   "login.submitting": "ログイン中…",
   "login.notice.bootstrapDone":
-    "オーナーはすでに存在します。そのアカウントでログインしてください。",
+    "アドミンはすでに存在します。そのアカウントでログインしてください。",
   "login.notice.loggedOut": "ログアウトしました。",
   "login.notice.created":
-    "オーナーを作成しました。設定したパスワードでログインしてください。",
+    "アドミンを作成しました。設定したパスワードでログインしてください。",
 
   "login.or": "または",
   "login.alternatives": "その他のログイン方法",
@@ -256,10 +256,10 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.provider.unavailable":
     "このログイン方法は現在利用できません。ログイン画面で別の方法を選んでください。",
 
-  "bootstrap.title": "最初のオーナーを作成",
+  "bootstrap.title": "最初のアドミンを作成",
   "bootstrap.intro":
-    "このインストールの最初のオーナーとワークスペースを作成します。この設定リンクは一度だけ使えます。",
-  "bootstrap.email": "オーナーのメールアドレス",
+    "このインストールの最初のアドミンとワークスペースを作成します。この設定リンクは一度だけ使えます。",
+  "bootstrap.email": "アドミンのメールアドレス",
   "bootstrap.displayName": "名前",
   "bootstrap.password": "パスワード",
   "bootstrap.passwordHint": "{min}文字以上",
@@ -267,16 +267,16 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "bootstrap.workspaceSlug": "ワークスペース識別子（slug）",
   "bootstrap.workspaceSlugHint":
     "ワークスペースを区別する名前のため、ほかのワークスペースと重複できず、あとから変更できません。英小文字・数字・ハイフン（-）",
-  "bootstrap.submit": "オーナーを作成",
+  "bootstrap.submit": "アドミンを作成",
   "bootstrap.submitting": "作成中…",
-  "bootstrap.loginLink": "オーナーがすでにいる場合はログイン",
+  "bootstrap.loginLink": "アドミンがすでにいる場合はログイン",
   "bootstrap.ownerExistsLogin": "ログイン",
   "bootstrap.linkMissing.title": "設定リンクから開いてください",
   "bootstrap.linkMissing.body":
-    "最初のオーナーは、運用者が setup-link コマンドで作る一回限りの設定リンクからのみ作成できます。そのリンクをそのまま開いてください。",
+    "最初のアドミンは、運用者が setup-link コマンドで作る一回限りの設定リンクからのみ作成できます。そのリンクをそのまま開いてください。",
   "bootstrap.linkInvalid.title": "この設定リンクは使えません",
   "bootstrap.linkInvalid.body":
-    "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだオーナーがいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
+    "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだアドミンがいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
 
   "invite.title": "招待を承諾",
   "invite.intro":
@@ -290,7 +290,7 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.submit": "招待を承諾",
   "invite.submitting": "承諾中…",
   "invite.wrongPassword":
-    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。SSO ログインのみで利用してきたアカウントにはパスワードがないため、ここでは承諾できません。オーナーまたはアドミンに再有効化を依頼してください。",
+    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。SSO ログインのみで利用してきたアカウントにはパスワードがないため、ここでは承諾できません。アドミンに再有効化を依頼してください。",
   "invite.expired.title": "この招待は使用できません",
   "invite.expired.body":
     "期限切れか、取り消された招待です。招待した人に新しいリンクを依頼してください。",

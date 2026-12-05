@@ -3,6 +3,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns, workerCredentials } from "../schema.ts";
+import { attemptHolds } from "./fence.ts";
 
 const ENDED = new Set(ENDED_ATTEMPT_STATES);
 
@@ -69,10 +70,15 @@ export function createPostgresTelemetryIngestStore(db: Database) {
         past(row.expiresAt),
         past(row.leaseExpiresAt),
       ].filter((mark): mark is number => mark !== undefined);
-      const fenceMoved =
-        row.sessionLeaseEpoch !== row.leaseEpoch ||
-        row.sessionGeneration !== row.executionGeneration ||
-        row.sessionAuthRevision !== row.authRevision;
+      const fenceMoved = !attemptHolds(
+        "telemetry",
+        {
+          leaseEpoch: row.sessionLeaseEpoch,
+          executionGeneration: row.sessionGeneration,
+          authRevision: row.sessionAuthRevision,
+        },
+        row,
+      );
       const held =
         lostMarks.length === 0 && !ENDED.has(row.attemptState) && !fenceMoved;
       // A moved fence leaves no timestamp of its own; the last sign of life
