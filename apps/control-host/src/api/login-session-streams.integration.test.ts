@@ -283,7 +283,7 @@ for (const engine of ENGINES) {
       };
     }
 
-    const postJson = (path: string, body: unknown) =>
+    const postJson = async (path: string, body: unknown) =>
       app.request(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

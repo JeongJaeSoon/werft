@@ -95,3 +95,26 @@ export async function revokeOtherLoginSessions(
     return rows.length;
   });
 }
+
+/** Logout: the cookie's own session, found by its token. */
+export async function revokeWebSession(
+  db: Database,
+  tokenHash: Uint8Array,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(webSessions)
+      .set({ revokedAt: DB_NOW })
+      .where(
+        and(
+          eq(webSessions.tokenHash, tokenHash),
+          isNull(webSessions.revokedAt),
+        ),
+      )
+      .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(
+      tx,
+      rows.map((row) => row.id),
+    );
+  });
+}

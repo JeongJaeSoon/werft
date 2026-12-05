@@ -1611,28 +1611,6 @@ export async function renewWebSession(
   return row?.expiresAt ?? null;
 }
 
-export async function revokeWebSession(
-  db: Database,
-  tokenHash: Uint8Array,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    const rows = await tx
-      .update(webSessions)
-      .set({ revokedAt: DB_NOW })
-      .where(
-        and(
-          eq(webSessions.tokenHash, tokenHash),
-          isNull(webSessions.revokedAt),
-        ),
-      )
-      .returning({ id: webSessions.id });
-    await wakeRevokedWebSessions(
-      tx,
-      rows.map((row) => row.id),
-    );
-  });
-}
-
 /** Rows a login cookie can no longer resolve to stay this long, then go. */
 export const EXPIRED_WEB_SESSION_KEEP_DAYS = 30;
 
