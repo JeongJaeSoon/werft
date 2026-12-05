@@ -3,20 +3,11 @@ import type { Database } from "../queries.ts";
 import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-/**
- * Whether an emergency stop holds in a Slack channel the session works in
- * (one of its threads, or its parent conversation's channel): it stays
- * paused until a binding manager turns that channel on again.
- */
-export async function emergencyStopHolds(
-  tx: Database,
+// The session's Slack channels (one of its threads', or its parent
+// conversation's) joined to `b`, a binding that holds a stop there.
+const stoppedChannelOf = (
   sessionId: string,
-): Promise<boolean> {
-  const [row] = rowsOf<{ held: boolean }>(
-    await tx.execute(sql`
-      SELECT EXISTS (
-        SELECT 1 ${fromSessions("s")}
-        -- Revoked or not: a stop holds until a save turns the channel on,
+) => sql`-- Revoked or not: a stop holds until a save turns the channel on,
         -- whatever became of the binding it marked.
         JOIN surface_bindings b
           ON b.emergency_stopped_at IS NOT NULL
@@ -39,10 +30,43 @@ export async function emergencyStopHolds(
                 AND c.agent_id = b.agent_id
                 AND c.channel_id = b.external_surface_id
                 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = b.installation_id))
-          )
+          )`;
+
+/**
+ * Whether an emergency stop holds in a Slack channel the session works in
+ * (one of its threads, or its parent conversation's channel): it stays
+ * paused until the channel is turned on again.
+ */
+export async function emergencyStopHolds(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ held: boolean }>(
+    await tx.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 ${fromSessions("s")}
+        ${stoppedChannelOf(sessionId)}
       ) AS held`),
   );
   return row?.held === true;
+}
+
+/**
+ * The binding whose stop holds a channel the session works in, a live one
+ * first: whom to ask to turn it on. Null when no stop holds it.
+ */
+export async function emergencyStopBindingOf(
+  db: Database,
+  sessionId: string,
+): Promise<string | null> {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT b.id::text AS id ${fromSessions("s")}
+        ${stoppedChannelOf(sessionId)}
+      ORDER BY b.revoked_at IS NOT NULL, b.id
+      LIMIT 1`),
+  );
+  return row?.id ?? null;
 }
 
 /**

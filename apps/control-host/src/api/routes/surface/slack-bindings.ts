@@ -5,6 +5,8 @@ import {
   listSlackBindingsResponseSchema,
   putSlackBindingRequestSchema,
   putSlackBindingResponseSchema,
+  reenableSlackBindingRequestSchema,
+  reenableSlackBindingResponseSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   slackBindingParamsSchema,
@@ -77,6 +79,34 @@ export function registerSlackBindingRoutes(
       context,
       emergencyStopSlackBindingResponseSchema,
       stopped,
+    );
+  });
+
+  apiRoute(router, "reenableSlackBinding", async (context) => {
+    const params = requireParams(context, slackBindingParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      reenableSlackBindingRequestSchema,
+    );
+    const reenabled = await mapped(() =>
+      service.reenableSlackBinding(
+        context.get("caller"),
+        params.id,
+        params.binding_id,
+        body,
+      ),
+    );
+    // Ids only: the reason is the receipt's.
+    logger?.warn("Slack binding turned on by a channel member", {
+      agent_id: params.id,
+      surface_binding_id: reenabled.surface_binding_id,
+      receipt_id: reenabled.receipt_id,
+      replayed: reenabled.receipt_id === null,
+    });
+    return jsonWithSchema(
+      context,
+      reenableSlackBindingResponseSchema,
+      reenabled,
     );
   });
 

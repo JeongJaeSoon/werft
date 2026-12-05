@@ -18,6 +18,7 @@ import {
   revisionSchema,
   sessionIdSchema,
   sha256HexSchema,
+  surfaceBindingIdSchema,
   timestampSchema,
   turnIdSchema,
   userIdSchema,
@@ -696,6 +697,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
       "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again). Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+  }),
+  emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
+    description:
+      "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
   }),
   pending_request_count: z.number().int().nonnegative().meta({
     description:
