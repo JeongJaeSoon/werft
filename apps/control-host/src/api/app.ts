@@ -333,6 +333,9 @@ export async function parseJsonBody<T extends z.ZodType>(
       issues: parsed.error.issues.map((issue) => ({
         path: issue.path.map(String).join("."),
         message: issue.message,
+        ...(issue.code === "custom" && typeof issue.params?.code === "string"
+          ? { code: issue.params.code }
+          : {}),
       })),
     };
     throw new ApiHttpError(

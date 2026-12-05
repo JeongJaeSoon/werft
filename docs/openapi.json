@@ -32459,6 +32459,9 @@
                 "message": {
                   "type": "string",
                   "minLength": 1
+                },
+                "code": {
+                  "type": "string"
                 }
               },
               "required": [

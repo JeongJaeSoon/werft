@@ -8,6 +8,16 @@ const MODEL_REFUSAL =
 const JUDGMENT_MODEL_REFUSAL =
   /^card\.judgment_model: model (.+) is not a model of connection (.+)$/;
 
+// The issue code of an MCP name in the removed card.capabilities.forbidden
+// (packages/contracts card-forbidden.ts); web imports no contracts value.
+const FORBIDDEN_MCP_ISSUE = "card_forbidden_mcp";
+
+const namesIssue = (error: ApiError, code: string) =>
+  error.code === "BAD_REQUEST" &&
+  (
+    (error.details as { issues?: { code?: unknown }[] } | null)?.issues ?? []
+  ).some((issue) => issue.code === code);
+
 /**
  * What a refused agent action says: a 403 in the words of the disabled
  * button, a model mismatch in our words, any other capability the connection
@@ -40,6 +50,8 @@ export function agentRefusal(
       model: judgment[1] ?? "",
       connection: judgment[2] ?? "",
     });
+  if (namesIssue(error, FORBIDDEN_MCP_ISSUE))
+    return t("agentCard.forbiddenMcp");
   if (error.code === "UNSUPPORTED_CAPABILITY" || error.code === "BAD_REQUEST")
     return `${t(errorKey(error.code))} ${error.message}`;
   return t(errorKey(error.code));
