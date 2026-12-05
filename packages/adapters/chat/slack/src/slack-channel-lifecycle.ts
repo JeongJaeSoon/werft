@@ -3,7 +3,7 @@ import {
   type AgentIdentityStore,
   agentForSlackEvent,
   type ConversationStore,
-  type SurfaceBindingStore,
+  type SurfaceChannelLifecycle,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { lifecycleTime } from "./slack-channel-join.ts";
@@ -46,7 +46,7 @@ export function lifecycleChannelOf(event: unknown): string | null {
  */
 export function createSlackChannelLifecycleHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  bindings: Pick<SurfaceBindingStore, "channelDeleted">;
+  bindings: Pick<SurfaceChannelLifecycle, "channelDeleted">;
   conversations: Pick<
     ConversationStore,
     "recordChannelState" | "recordChannelName"

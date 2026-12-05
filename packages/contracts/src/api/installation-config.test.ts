@@ -32,6 +32,9 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
     1.5,
     "10737418240",
   ],
+  slack_events_global_per_minute: [0, 1.5, 100_001, "1000"],
+  slack_events_agent_per_minute: [0, 1.5, 100_001, "600"],
+  slack_events_bot_per_minute: [0, 1.5, 100_001, "120"],
   turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
 };
 
@@ -57,6 +60,9 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
     10 * 1024 ** 3,
     1024 ** 4,
   ],
+  slack_events_global_per_minute: [1, 1000, 100_000],
+  slack_events_agent_per_minute: [1, 600, 100_000],
+  slack_events_bot_per_minute: [1, 120, 100_000],
   turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
 };
 

@@ -81,6 +81,17 @@ describe("operation 이름은 세 언어 모두 contracts의 목록과 같다", 
   }
 });
 
+describe("owner 시절 접수 이름도 화면에는 admin으로 나온다", () => {
+  test("ko/en/ja 문구", () => {
+    expect(RECEIPT_OPERATION_LABEL.recover_owner).toBe("admin 복구");
+    expect(RECEIPT_OPERATION_LABEL.bootstrap_owner).toBe("첫 admin 생성");
+    expect(receiptOperationEn.recover_owner).toBe("Recover admin");
+    expect(receiptOperationEn.bootstrap_owner).toBe("Create first admin");
+    expect(receiptOperationJa.recover_owner).toBe("admin の復旧");
+    expect(receiptOperationJa.bootstrap_owner).toBe("最初の admin の作成");
+  });
+});
+
 describe("접수 문구는 화면 언어로 나온다", () => {
   for (const [
     locale,

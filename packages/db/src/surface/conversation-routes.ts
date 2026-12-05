@@ -511,12 +511,12 @@ export function createPostgresConversationRoutes(
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: route.workspaceId,
           agentId: route.agentId,
-          slackAppId: thread.appId,
+          appId: thread.appId,
           installationId: thread.installationId,
           kind: "conversation_reply",
           channelId: thread.channelId,
           threadTs: thread.threadTs,
-          slackUserId: null,
+          surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
           body: {

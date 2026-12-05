@@ -199,6 +199,10 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "@werft-ai/contracts";
 import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
+import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
   PricedBy,
@@ -2204,8 +2208,19 @@ export const turns = pgTable(
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    // Whose share of the slots the turn counts against and which of its
+    // lines it waits in (`queueKeysOf`), and when it joined the line. Null
+    // before 0456 and from a release that does not write them; read as the
+    // session's own, chat, and created_at.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
+    queueSince: timestamp("queue_since", { withTimezone: true }),
   },
   (table) => [
+    // Queued turns per owner.
+    index("turns_queued_owner_idx")
+      .on(table.queueOwner)
+      .where(sql`${table.status} = 'queued'`),
     check(
       "turns_memory_access_check",
       sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
@@ -4442,8 +4457,21 @@ export const workerLaunches = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Whose share and which line the launch was reserved for; null on a
+    // launch reserved before it was kept.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
   },
   (table) => [
+    // An owner's latest launch, and when the owner last gave a seat back.
+    index("worker_launches_owner_reserved_idx").on(
+      table.queueOwner,
+      table.slotReservedAt.desc(),
+    ),
+    index("worker_launches_owner_released_idx").on(
+      table.queueOwner,
+      table.slotReleasedAt.desc(),
+    ),
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
@@ -9095,7 +9123,7 @@ export const memoryDocuments = pgTable(
 
 // Immutable once written (trigger `memory_revisions_immutable`): an edit is
 // the next revision. Only the scan result and the adoption time are filled
-// in later.
+// in later, and an earlier revision's text is erased once (`erased_at/by`).
 export const memoryRevisions = pgTable(
   "memory_revisions",
   {
@@ -9127,6 +9155,8 @@ export const memoryRevisions = pgTable(
     // worker that lost the answer asks again and is answered the same, from
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    erasedBy: uuid("erased_by").references(() => users.id),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -9144,7 +9174,11 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_body_check",
-      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))}`,
+      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))} OR (${table.erasedAt} IS NOT NULL AND ${table.body} = '')`,
+    ),
+    check(
+      "memory_revisions_erased_check",
+      sql`(${table.erasedAt} IS NULL) = (${table.erasedBy} IS NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
     ),
     check(
       "memory_revisions_body_sha256_check",

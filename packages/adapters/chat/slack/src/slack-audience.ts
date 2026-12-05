@@ -6,7 +6,7 @@ import {
   slackUnheardReasonOf,
   slackUserKindOf,
 } from "@werft-ai/contracts";
-import type { SurfaceBindingStore } from "@werft-ai/platform";
+import type { SurfaceExternalShares } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -93,7 +93,7 @@ export function createSlackAudienceCache(): SlackAudienceCache {
 export async function observeChannelSharing(
   deps: {
     audience: Pick<SlackAudience, "channelSharing">;
-    bindings: Pick<SurfaceBindingStore, "unconfirmExternalShared">;
+    bindings: Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   },
   question: SlackChannelQuestion,
 ): Promise<SlackChannelSharing | null> {
@@ -113,7 +113,7 @@ export async function observeChannelSharing(
 
 export function createSlackAudience(deps: {
   slack: Pick<SlackBotApi, "userInfo"> & SlackChannelSharingApi;
-  bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
+  bindings: Pick<SurfaceExternalShares, "recordExternalShared">;
   logger: Pick<SlackInboxLogger, "warn">;
   cache?: SlackAudienceCache;
   ttlMs?: number;

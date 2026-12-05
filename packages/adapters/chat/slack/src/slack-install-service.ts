@@ -18,8 +18,9 @@ import {
   requirePermitted,
   type SecretStore,
   SessionServiceError,
+  type SurfaceAppLifecycle,
+  type SurfaceAppLookup,
   type SurfaceAppRecord,
-  type SurfaceAppStore,
   type SurfaceInstallState,
   type SurfaceInstallStore,
   secretOwnerRef,
@@ -172,7 +173,10 @@ export type SlackInstallService = ReturnType<typeof createSlackInstallService>;
 export function createSlackInstallService(deps: {
   authorization: AuthorizationPolicy;
   /** The three are null when the API runs without a master key. */
-  apps: SurfaceAppStore | null;
+  apps:
+    | (Pick<SurfaceAppLookup, "findForAgent"> &
+        Pick<SurfaceAppLifecycle, "storeBotToken">)
+    | null;
   states: SurfaceInstallStore | null;
   secrets: SecretStore | null;
   tokens: SlackConfigTokens | null;

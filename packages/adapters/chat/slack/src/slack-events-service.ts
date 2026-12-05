@@ -17,14 +17,15 @@ import {
 import type {
   AgentIdentityStore,
   SecretStore,
-  SurfaceAppStore,
+  SurfaceAppEvents,
+  SurfaceAppLookup,
   SurfaceInboundEventInput,
   SurfaceInboundEventStore,
-  SurfaceOutboxStore,
+  SurfaceMirrorEchoes,
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
-  type SurfaceBindingStore,
+  type SurfaceBindingLookup,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import { unescapeSlackText } from "./slack-entities.ts";
@@ -121,7 +122,7 @@ export type SlackEventsApp = {
 export type SlackSigningSecrets = ReturnType<typeof createSlackSigningSecrets>;
 
 export function createSlackSigningSecrets(deps: {
-  apps: Pick<SurfaceAppStore, "findAgentApp">;
+  apps: Pick<SurfaceAppLookup, "findAgentApp">;
   secrets: Pick<SecretStore, "get">;
   ttlMs?: number;
   now?: () => number;
@@ -152,6 +153,13 @@ export function createSlackSigningSecrets(deps: {
       };
       cached.set(key, { app, until: now() + ttlMs });
       return app;
+    },
+    /**
+     * Whether this agent's app was found here before. Its secret is read
+     * again once stale, and that read is not one an unknown id makes.
+     */
+    known(agentId: string): boolean {
+      return cached.has(agentId.toLowerCase());
     },
     invalidate(agentId: string): void {
       cached.delete(agentId.toLowerCase());
@@ -201,8 +209,41 @@ export type SlackEventsStep =
 /** Stops an envelope at its next step once `signal` aborts. */
 export type SlackEventsRun = { signal: AbortSignal; step: SlackEventsStep };
 
+export type SlackEventsAdmission =
+  | { ok: true }
+  | { ok: false; retryAfter: number };
+
+/**
+ * Bounds what a request may cost: `lookup` before a signing secret is read
+ * from the store, `admit` once the signature holds.
+ */
+export type SlackEventsGate = {
+  lookup(): SlackEventsAdmission;
+  admit(input: {
+    agentId: string;
+    bot: boolean;
+  }): Promise<SlackEventsAdmission>;
+};
+
+/**
+ * Counts the signing secret read an id causes before the signature is
+ * checked: only an id that could be an agent's and was not found here.
+ */
+export function admitSecretLookup(
+  deps: {
+    signingSecrets: Pick<SlackSigningSecrets, "known">;
+    gate: Pick<SlackEventsGate, "lookup">;
+  },
+  agentId: string,
+): SlackEventsAdmission {
+  return UUID.test(agentId) && !deps.signingSecrets.known(agentId)
+    ? deps.gate.lookup()
+    : { ok: true };
+}
+
 export type SlackEventsOutcome =
   | { kind: "unauthorized" }
+  | { kind: "rate_limited"; retryAfter: number }
   | { kind: "bad_request" }
   /** Not recorded within the deadline; Slack's retry is told apart by event_id. */
   | {
@@ -415,16 +456,36 @@ function idsOf(body: unknown): { eventId?: string; teamId?: string } {
 
 export type SlackEventsService = ReturnType<typeof createSlackEventsService>;
 
+/**
+ * Another bot's post, which the gate counts apart from people's. This app's
+ * own posts come back too, and stay with people's as before.
+ */
+function fromAnotherBot(body: unknown, appId: string): boolean {
+  const event = (body as { type?: unknown; event?: unknown } | undefined)
+    ?.event as SlackEventCallback["event"] | undefined;
+  return (
+    (body as { type?: unknown } | undefined)?.type === "event_callback" &&
+    typeof event === "object" &&
+    event !== null &&
+    typeof event.bot_id === "string" &&
+    postingAppId(event) !== appId
+  );
+}
+
 export function createSlackEventsService(deps: {
-  signingSecrets: Pick<SlackSigningSecrets, "forAgent">;
+  signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
+  gate: SlackEventsGate;
   inbox: SurfaceInboundEventStore;
-  apps: Pick<SurfaceAppStore, "setEventsUnlessVerified" | "markEventsReceived">;
+  apps: Pick<
+    SurfaceAppEvents,
+    "setEventsUnlessVerified" | "markEventsReceived"
+  >;
   identities: Pick<AgentIdentityStore, "resolveSlackEvent">;
   installs: Pick<SurfaceInstallStore, "revokeInstallation">;
-  bindings: Pick<SurfaceBindingStore, "findLiveSlackChannel" | "wasRejected">;
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel" | "wasRejected">;
   sourceMarks: SlackSourceMarkStore;
   /** Links an uncertain mirror to its post when Slack sends the post back. */
-  mirrorEchoes: Pick<SurfaceOutboxStore, "matchMirrorEcho">;
+  mirrorEchoes: SurfaceMirrorEchoes;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {
@@ -808,14 +869,23 @@ export function createSlackEventsService(deps: {
   return {
     receiveEnvelope,
     async receive(request: SlackSignedRequest): Promise<SlackEventsOutcome> {
+      const lookup = admitSecretLookup(deps, request.agentId);
+      if (!lookup.ok) {
+        return { kind: "rate_limited", retryAfter: lookup.retryAfter };
+      }
       const verified = await verifySlackRequest(deps, request, now);
       if (verified === null) return { kind: "unauthorized" };
       const { signingSecret: _, ...app } = verified.app;
-      return withinAckDeadline({
+      const body = jsonOf(request.rawBody);
+      // Only a signed request is counted, so a forged one takes no one's room.
+      const admitted = await deps.gate.admit({
         agentId: verified.agentId,
-        app,
-        body: jsonOf(request.rawBody),
+        bot: fromAnotherBot(body, app.appId),
       });
+      if (!admitted.ok) {
+        return { kind: "rate_limited", retryAfter: admitted.retryAfter };
+      }
+      return withinAckDeadline({ agentId: verified.agentId, app, body });
     },
   };
 }

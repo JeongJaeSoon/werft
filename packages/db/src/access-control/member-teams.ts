@@ -35,6 +35,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import {
   budgetLimitRowOf,
+  budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/budget-accounts.ts";
@@ -48,9 +49,9 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
-  receipts,
   users,
 } from "../schema.ts";
+import { insertRequestReceipt, usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
@@ -264,7 +265,7 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id: input.id,
     ownerId: actor.principal.ownerId,
     actor: receiptActorOf(actor.principal),
@@ -608,22 +609,36 @@ export function createPostgresTeamStore(db: Database): TeamStore {
 
     async getBudgetLimit(workspaceId, teamId) {
       if (!UUID.test(workspaceId) || !UUID.test(teamId)) return null;
-      const [team] = await db
-        .select({ id: memberTeams.id })
-        .from(memberTeams)
-        .where(
-          and(
-            eq(memberTeams.workspaceId, workspaceId),
-            eq(memberTeams.id, teamId.toLowerCase()),
-            isNull(memberTeams.archivedAt),
-          ),
-        );
-      if (!team) return null;
-      const row = await budgetLimitRowOf(db, workspaceId, {
-        kind: "team",
-        teamId: team.id,
-      });
-      return row ?? { limit: NO_BUDGET_LIMIT, revision: null };
+      // One snapshot, so the stop is judged on the limit shown beside it.
+      return db.transaction(
+        async (tx) => {
+          const [team] = await tx
+            .select({ id: memberTeams.id })
+            .from(memberTeams)
+            .where(
+              and(
+                eq(memberTeams.workspaceId, workspaceId),
+                eq(memberTeams.id, teamId.toLowerCase()),
+                isNull(memberTeams.archivedAt),
+              ),
+            );
+          if (!team) return null;
+          const owner = { kind: "team" as const, teamId: team.id };
+          const read = (await budgetLimitRowOf(tx, workspaceId, owner)) ?? {
+            limit: NO_BUDGET_LIMIT,
+            revision: null,
+          };
+          const usage = await budgetUsageOf(
+            tx,
+            workspaceId,
+            owner,
+            read.limit,
+            usageEstimated,
+          );
+          return { ...read, usage };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
 
     async setBudgetLimit(input) {
