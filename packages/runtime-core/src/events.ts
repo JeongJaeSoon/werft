@@ -55,6 +55,12 @@ export type RuntimeEventBody =
    * publishes nothing.
    */
   | { type: "inputs.named"; inputs: readonly string[] }
+  /**
+   * A model request began, or a piece of its answer arrived while it still
+   * streams. Says only that the model is at work: nothing of it is stored or
+   * shown.
+   */
+  | { type: "model.activity" }
   | { type: "tool.called"; toolCallId: string; tool: string }
   | { type: "tool.admitted"; toolCallId: string }
   | { type: "approval.requested"; request: ApprovalRequested }

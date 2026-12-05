@@ -217,6 +217,34 @@ describe("WorkerHost stalled turn", () => {
     ]);
   });
 
+  test("tool outputs alone, with no model event between them, hold the clock off", async () => {
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: toolUse(["t1", "t2", "t3", "t4"]) },
+        { type: "delay", delayMs: 200 },
+        { type: "emit", message: toolOutput("t1") },
+        { type: "delay", delayMs: 200 },
+        { type: "emit", message: toolOutput("t2") },
+        { type: "delay", delayMs: 200 },
+        { type: "emit", message: toolOutput("t3") },
+        { type: "delay", delayMs: 200 },
+        { type: "emit", message: toolOutput("t4") },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ],
+      // The calls are 800ms behind the last output: only the outputs count.
+      { stallAfterSec: 0.3 },
+    );
+    gateway.enqueue("run four tools");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
   test("a tool that only reports it is still running, with no output, is stalled", async () => {
     const beats: ScriptedStep[] = Array.from({ length: 20 }, (_, i) => [
       { type: "delay", delayMs: 30 } as const,

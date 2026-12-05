@@ -58,7 +58,9 @@ export function watchStall(options: {
  * Whether an engine event is activity. A running tool's progress beat, sent
  * every half minute or so, says only that the tool has not returned: nothing
  * came out of it, so it does not hold the clock off. Without the runtime's
- * codec the beat cannot be told apart, and every event counts.
+ * codec the beat cannot be told apart, and every event counts. A piece of a
+ * model answer still streaming does count: bytes came, unlike a request
+ * that stays open with nothing arriving.
  */
 export function isActivity(
   event: RuntimeEvent,
