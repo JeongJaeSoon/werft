@@ -522,21 +522,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               FOR UPDATE OF j SKIP LOCKED`),
           );
           if (head === undefined) return null;
-          const inThread =
-            head.input_id === null
-              ? null
-              : sql`FROM conversation_judgments j
-                    JOIN conversation_inputs ji ON ji.id = j.input_id
-                    WHERE ${waiting} AND j.id <> ${head.id}::uuid
-                      AND j.agent_id = ${head.agent_id}::uuid
-                      AND ji.topic_id = (
-                        SELECT topic_id FROM conversation_inputs
-                        WHERE id = ${head.input_id}::uuid)
-                    ORDER BY j.created_at, j.id`;
           const rest: WaitingRow[] = [];
-          if (inThread !== null) {
+          if (head.input_id !== null) {
+            const inThread = sql`${waiting} AND j.id <> ${head.id}::uuid
+              AND j.agent_id = ${head.agent_id}::uuid
+              AND ji.topic_id = (
+                SELECT topic_id FROM conversation_inputs
+                WHERE id = ${head.input_id}::uuid)`;
             const ordered = rowsOf<Pick<WaitingRow, "id">>(
-              await tx.execute(sql`SELECT j.id ${inThread}`),
+              await tx.execute(sql`
+                SELECT j.id
+                FROM conversation_judgments j
+                JOIN conversation_inputs ji ON ji.id = j.input_id
+                WHERE ${inThread}
+                ORDER BY j.created_at, j.id`),
             );
             const locked = new Map(
               rowsOf<WaitingRow>(
@@ -544,7 +543,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   SELECT j.id, j.workspace_id, j.agent_id,
                     j.conversation_id, j.grade, j.slack_team_id,
                     j.slack_channel_id, j.input_id, j.refs, ${heldInput}
-                  ${inThread}
+                  FROM conversation_judgments j
+                  JOIN conversation_inputs ji ON ji.id = j.input_id
+                  WHERE ${inThread}
+                  ORDER BY j.created_at, j.id
                   FOR UPDATE OF j SKIP LOCKED`),
               ).map((row) => [row.id, row]),
             );
