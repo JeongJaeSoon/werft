@@ -40,9 +40,9 @@ const runtime = () => conversationRuntimeIdSchema.parse(crypto.randomUUID());
 let database: Promise<TempDatabase> | undefined;
 const pools: Pool[] = [];
 /** One API process: its own pool on the shared database. */
-async function apiProcess(): Promise<{ db: Database; pool: Pool }> {
+async function apiProcess(max = 4): Promise<{ db: Database; pool: Pool }> {
   database ??= createTempDatabase({ prefix: "turn_queue" });
-  const pool = new Pool({ connectionString: (await database).url, max: 4 });
+  const pool = new Pool({ connectionString: (await database).url, max });
   pools.push(pool);
   return { db: drizzle(pool, { schema }), pool };
 }
@@ -196,6 +196,52 @@ async function waitsOnLock(pool: Pool, except: number): Promise<boolean> {
 const within = <T>(promise: Promise<T>, ms: number) =>
   Promise.race([promise, Bun.sleep(ms).then(() => "still waiting" as const)]);
 
+/**
+ * `db`, with `then` run once, right after the first of its transactions that
+ * tried a lock another call held and did not get it.
+ */
+function afterFirstRefusedLock(db: Database, then: () => Promise<unknown>) {
+  const state = { refused: false, ran: false };
+  const watched = (tx: Database) =>
+    new Proxy(tx, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop !== "execute") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (query: Parameters<Database["execute"]>[0]) => {
+          const result = await target.execute(query);
+          const rows = (result as { rows?: { taken?: unknown }[] }).rows ?? [];
+          if (rows.some((row) => row.taken === false)) state.refused = true;
+          return result;
+        };
+      },
+    });
+  const wrapped = new Proxy(db, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (prop !== "transaction") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async (
+        work: (tx: Database) => Promise<unknown>,
+        config?: Parameters<Database["transaction"]>[1],
+      ) => {
+        const result = await target.transaction(
+          (tx) => work(watched(tx as Database)),
+          config,
+        );
+        if (state.refused && !state.ran) {
+          state.ran = true;
+          await then();
+        }
+        return result;
+      };
+    },
+  });
+  return { db: wrapped, state };
+}
+
 integration(
   "the conversation turn queue locks one topic, not the whole queue",
   () => {
@@ -275,6 +321,122 @@ integration(
         holder.release();
       }
     }, 60_000);
+
+    test("a topic's first queued turn goes first, though its lock was held when the lease tried it and free a moment on", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const first = await fixture.turn();
+      const second = await fixture.turn(first);
+      const enqueuer = createPostgresConversationTurnQueue(db, key);
+      await enqueuer.enqueue(first, entry());
+      await enqueuer.enqueue(second, entry());
+      const holder = await pool.connect();
+      try {
+        // Another call on the topic (an enqueue, a report) holds its lock.
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'), hashtext($1::text))",
+          [first.scope.topic_id],
+        );
+        // It lets go right after the lease's first try at the topic.
+        const leasing = afterFirstRefusedLock(db, () =>
+          holder.query("COMMIT"),
+        );
+        const taken = await createPostgresConversationTurnQueue(
+          leasing.db,
+          key,
+        ).lease({ runtimeId: runtime(), ...lease });
+        expect(leasing.state).toEqual({ refused: true, ran: true });
+        expect(taken?.turn_id).toBe(first.turn_id);
+        const { rows } = await pool.query(
+          "SELECT turn_id, state FROM conversation_turn_queue ORDER BY seq",
+        );
+        expect(rows).toEqual([
+          { turn_id: first.turn_id, state: "leased" },
+          { turn_id: second.turn_id, state: "queued" },
+        ]);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
+    test("eight connections leasing and ending thirty times each hand out every topic's turns in the order queued, each once", async () => {
+      const { db, pool } = await apiProcess(8);
+      const watcher = await apiProcess(1);
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const topics: Awaited<ReturnType<typeof fixture.turn>>[][] = [];
+      for (let t = 0; t < 4; t += 1) {
+        const head = await fixture.turn();
+        topics.push([head]);
+        for (let i = 1; i < 30; i += 1) {
+          topics[t]?.push(await fixture.turn(head));
+        }
+      }
+      // Queued in turn across topics, so each topic's turns are spread out.
+      for (let i = 0; i < 30; i += 1) {
+        for (const turns of topics) {
+          const turn = turns[i];
+          if (turn) await queue.enqueue(turn, entry());
+        }
+      }
+      const leasedInOrder = new Map<string, string[]>();
+      const leased: string[] = [];
+      let running = true;
+      let twoOut = 0;
+      const watching = (async () => {
+        while (running) {
+          const { rows } = await watcher.pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM (
+               SELECT topic_id FROM conversation_turn_queue
+               WHERE state = 'leased' GROUP BY topic_id HAVING count(*) > 1) two`,
+          );
+          twoOut += rows[0]?.n ?? 0;
+          await Bun.sleep(1);
+        }
+      })();
+      await Promise.all(
+        Array.from({ length: 8 }, async () => {
+          for (let round = 0; round < 30; round += 1) {
+            const runtimeId = runtime();
+            const turn = await queue.lease({ runtimeId, ...lease });
+            if (turn === null) continue;
+            leased.push(turn.turn_id);
+            const topic = turn.scope.topic_id;
+            leasedInOrder.set(topic, [
+              ...(leasedInOrder.get(topic) ?? []),
+              turn.turn_id,
+            ]);
+            expect(
+              await queue.report({
+                turnId: turn.turn_id,
+                leaseId: turn.lease_id,
+                runtimeId,
+                result: { outcome: "completed", text: "answer" },
+                now,
+              }),
+            ).toBe("recorded");
+          }
+        }),
+      );
+      running = false;
+      await watching;
+
+      expect(twoOut).toBe(0);
+      expect(new Set(leased).size).toBe(leased.length);
+      expect(leased.length).toBeGreaterThanOrEqual(30);
+      for (const turns of topics) {
+        const topic = turns[0]?.scope.topic_id ?? "";
+        const order = leasedInOrder.get(topic) ?? [];
+        // Each topic's leases are the first of its turns, as queued.
+        expect(order).toEqual(
+          turns.slice(0, order.length).map((turn) => turn.turn_id),
+        );
+      }
+    }, 120_000);
 
     test("a queued turn's row says who waits on it and who it is for, as its enqueue said", async () => {
       const { db, pool } = await apiProcess();

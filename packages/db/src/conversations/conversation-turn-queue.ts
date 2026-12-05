@@ -536,89 +536,84 @@ export function createPostgresConversationTurnQueue(
 
     async lease({ runtimeId, now, leaseMs }) {
       await sweep(now);
-      // Oldest first; one of a topic with a turn out waits for its end.
-      const waiting = rowsOf<{
-        turn_id: ConversationTurnId;
-        topic_id: ConversationTopicId;
-      }>(
+      // Topics with a turn waiting and none out, the oldest waiting first.
+      // Which of a topic's turns goes is read under its lock: a list read
+      // before it may name a turn that another queued before it still waits
+      // in front of.
+      const topics = rowsOf<{ topic_id: ConversationTopicId }>(
         await db.execute(sql`
-          SELECT q.turn_id, q.topic_id::text AS topic_id FROM ${queue} q
+          SELECT q.topic_id::text AS topic_id FROM ${queue} q
           WHERE q.state = 'queued' AND NOT EXISTS (
             SELECT 1 FROM ${queue} leased
             WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
-          ORDER BY q.seq`),
-      );
-      // A topic found with a turn out is passed over for the rest of the call.
-      const busy = new Set<string>();
+          GROUP BY q.topic_id
+          ORDER BY min(q.seq)`),
+      ).map((row) => row.topic_id);
       return firstOnTopics(
-        waiting,
-        (row) => row.topic_id,
-        async (tx, candidate) => {
-          if (busy.has(candidate.topic_id)) return null;
-          const open = await settleTopic(tx, candidate.topic_id, now);
-          if (open.some((row) => row.state === "leased")) {
-            busy.add(candidate.topic_id);
-            return null;
-          }
-          const row = open.find(
-            (each) =>
-              each.turnId === candidate.turn_id && each.state === "queued",
-          );
-          if (row === undefined || tooLate(row.usableUntil, now, leaseMs)) {
-            return null;
-          }
-          // Only the turn about to be handed out is read sealed.
-          const [sealed] = await tx
-            .select({
-              nonce: queue.turnNonce,
-              ciphertext: queue.turnCiphertext,
-            })
-            .from(queue)
-            .where(eq(queue.turnId, row.turnId));
-          let turn: ReturnType<typeof queuedTurnSchema.parse>;
-          try {
-            turn = queuedTurnSchema.parse(
-              JSON.parse(
-                openWithKey(key, aadOf(row.turnId), {
-                  nonce: Buffer.from(sealed?.nonce ?? []),
-                  ciphertext: Buffer.from(sealed?.ciphertext ?? []),
-                }),
-              ),
+        topics,
+        (topicId) => topicId,
+        async (tx, topicId) => {
+          const open = await settleTopic(tx, topicId, now);
+          if (open.some((row) => row.state === "leased")) return null;
+          // In the order queued: the first a whole lease still fits goes.
+          for (const row of open) {
+            if (row.state !== "queued" || tooLate(row.usableUntil, now, leaseMs)) {
+              continue;
+            }
+            // Only the turn about to be handed out is read sealed.
+            const [sealed] = await tx
+              .select({
+                nonce: queue.turnNonce,
+                ciphertext: queue.turnCiphertext,
+              })
+              .from(queue)
+              .where(eq(queue.turnId, row.turnId));
+            let turn: ReturnType<typeof queuedTurnSchema.parse>;
+            try {
+              turn = queuedTurnSchema.parse(
+                JSON.parse(
+                  openWithKey(key, aadOf(row.turnId), {
+                    nonce: Buffer.from(sealed?.nonce ?? []),
+                    ciphertext: Buffer.from(sealed?.ciphertext ?? []),
+                  }),
+                ),
+              );
+            } catch {
+              // Sealed under another key, or not a turn: no runtime can take it.
+              await end(tx, row.turnId, notTaken, now);
+              await keepInputAlone(tx, row.turnId);
+              continue;
+            }
+            const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
+            const expiresAt = new Date(now.getTime() + leaseMs);
+            // The turn's input alone stays sealed while it runs, for a task
+            // its decision may ask for; its permit never outlives the lease.
+            const input = sealWithKey(
+              key,
+              aadOf(row.turnId),
+              JSON.stringify({ input: turn.input }),
             );
-          } catch {
-            // Sealed under another key, or not a turn: no runtime can take it.
-            await end(tx, row.turnId, notTaken, now);
-            await keepInputAlone(tx, row.turnId);
-            return null;
+            await tx
+              .update(queue)
+              .set({
+                state: "leased",
+                leaseId,
+                runtimeId,
+                leaseExpiresAt: expiresAt,
+                turnNonce: input.nonce,
+                turnCiphertext: input.ciphertext,
+                // Its deadline goes with it, so the sweep lets it go whoever
+                // ends the turn, an older image included.
+                inputKeptUntil: new Date(now.getTime() + SPAWN_INPUT_KEPT_MS),
+              })
+              .where(eq(queue.turnId, row.turnId));
+            return {
+              ...turn,
+              lease_id: leaseId,
+              lease_expires_at: expiresAt.toISOString(),
+            };
           }
-          const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
-          const expiresAt = new Date(now.getTime() + leaseMs);
-          // The turn's input alone stays sealed while it runs, for a task
-          // its decision may ask for; its permit never outlives the lease.
-          const input = sealWithKey(
-            key,
-            aadOf(row.turnId),
-            JSON.stringify({ input: turn.input }),
-          );
-          await tx
-            .update(queue)
-            .set({
-              state: "leased",
-              leaseId,
-              runtimeId,
-              leaseExpiresAt: expiresAt,
-              turnNonce: input.nonce,
-              turnCiphertext: input.ciphertext,
-              // Its deadline goes with it, so the sweep lets it go whoever
-              // ends the turn, an older image included.
-              inputKeptUntil: new Date(now.getTime() + SPAWN_INPUT_KEPT_MS),
-            })
-            .where(eq(queue.turnId, row.turnId));
-          return {
-            ...turn,
-            lease_id: leaseId,
-            lease_expires_at: expiresAt.toISOString(),
-          };
+          return null;
         },
       );
     },

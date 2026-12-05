@@ -366,6 +366,73 @@ describe("an operator's conversation turn", () => {
     expect(claude.issued).toHaveLength(1);
   });
 
+  test("a mention queues its turn as called, for the person who mentioned the agent", async () => {
+    const queued: unknown[] = [];
+    const mentions = createMentionConversationTurns({
+      calls: {
+        issueMentionTurn: async () =>
+          ({
+            outcome: "issued",
+            token: CALL_TOKEN,
+            expiresAt: new Date(Date.now() + 180_000),
+            place: "channel",
+          }) as never,
+        endTurn: async () => {
+          throw new Error("a queued turn is not ended here");
+        },
+      },
+      queue: {
+        async enqueue(_turn, entry) {
+          queued.push(entry);
+          return "queued";
+        },
+      },
+      statuses: { releaseReset: async () => {} },
+      agents: {
+        get: async () => ({
+          active_release: {
+            id: RELEASE,
+            connection_id: "anthropic",
+            runtime_config_snapshot: { model: "claude-haiku-5" },
+          },
+        }),
+      } as never,
+      catalog: {
+        connections: {
+          anthropic: {
+            provider: {
+              kind: "anthropic",
+              endpoint: "https://api.anthropic.com",
+            },
+          },
+        },
+      } as never,
+      runtimeKinds: ["claude_agent_sdk"],
+    });
+    const started = await mentions.start(
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId: CONVERSATION,
+        topicId: TOPIC,
+        installationId: "install-1",
+        message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+        requesterUserId: "user-1",
+        text: "hello there",
+        surfaceSubject: null,
+      } as never,
+      async () => {},
+    );
+    expect(started).toMatchObject({ outcome: "queued" });
+    expect(queued).toMatchObject([
+      {
+        attempt: 1,
+        priorityClass: "called",
+        requester: { kind: "user", id: "user-1" },
+      },
+    ]);
+  });
+
   test("is given every decision tool, and ends on the record the server wrote of its decision", async () => {
     const h = operatorHarness({ realTime: true, decided: true });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
