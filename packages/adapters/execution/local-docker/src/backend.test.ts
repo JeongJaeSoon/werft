@@ -2752,11 +2752,12 @@ describe("LocalDockerBackend worker networks", () => {
 });
 
 describe("LocalDockerBackend worker network limit", () => {
+  const secondSession = crypto.randomUUID();
   const second = () =>
     intentFor({
       executionId: "exec-second",
       operationId: "op-2",
-      sessionId: "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee",
+      sessionId: secondSession,
     });
   const workerNetworks = () =>
     [...docker.networks.values()].filter(

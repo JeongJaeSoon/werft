@@ -6099,7 +6099,7 @@ describe("a launch without room on the host", () => {
       (r) => r.message === "Execution waiting for room; nothing was built",
     );
 
-  test("never builds past the room, and holds one slot for the launch next in line", async () => {
+  test("never builds past the room, and every launch that waits holds its slot", async () => {
     const { backend, records, run, store } = crowded(5);
 
     const summaries = [];
