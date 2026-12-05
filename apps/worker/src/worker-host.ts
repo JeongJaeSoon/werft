@@ -1898,14 +1898,11 @@ export class WorkerHost {
       if (next.input === null) {
         // Nothing will come however long this waits: give the slot back now
         // rather than at the idle timeout.
-        if (next.reason === "BUDGET_EXCEEDED") {
-          await this.captureOwedWhenQuiet(run, "before_idle_exit");
-          if (this.stopping !== undefined) return;
-        } else if (next.draining === true) {
-          // Asked to go, most often for the slot: as with a signalled drain,
-          // background work is stopped at once and its writes captured
-          // rather than lost with the container.
-          await this.captureOwedAtOnce(run, "gateway");
+        if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
+          // A drain asked for the slot captures as a signalled one does.
+          await (next.reason === "BUDGET_EXCEEDED"
+            ? this.captureOwedWhenQuiet(run, "before_idle_exit")
+            : this.captureOwedAtOnce(run, "gateway"));
           if (this.stopping !== undefined) return;
         }
         if (next.reason === "BUDGET_EXCEEDED") {
@@ -4883,10 +4880,8 @@ export class WorkerHost {
   }
 
   /**
-   * Takes what the last finalized turn is owed with no grace for background
-   * work: it is stopped at once, the run left to go quiet, and the capture
-   * tried once (again after an answer of the engine's cut into it). Nothing
-   * is held on a failure: the caller goes either way.
+   * Takes what the last finalized turn is owed with background work stopped
+   * at once, no grace; tried once, as the caller goes either way.
    */
   private async captureOwedAtOnce(
     run: AgentRun,
