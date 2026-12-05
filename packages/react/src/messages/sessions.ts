@@ -61,6 +61,8 @@ export const sessionsKo = {
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
   "session.usage.unknownPriceNote":
     "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
+  "session.usage.estimatedCalls":
+    "추정 {count}건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
   "session.usage.incomplete": "진행 중인 턴이 있어 아직 확정되지 않았습니다",
   "session.usage.unreported":
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
@@ -467,6 +469,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "{amount} + calls of unknown price: {count}",
   "session.usage.unknownPriceNote":
     "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
+  "session.usage.estimatedCalls":
+    "Estimated: {count} calls whose answer did not say what they used",
   "session.usage.incomplete": "Not final while a turn is still running",
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
@@ -883,6 +887,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
   "session.usage.unknownPriceNote":
     "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
+  "session.usage.estimatedCalls":
+    "推定 {count}件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
   "session.usage.incomplete": "実行中のターンがあるため、まだ確定していません",
   "session.usage.unreported":
     "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",

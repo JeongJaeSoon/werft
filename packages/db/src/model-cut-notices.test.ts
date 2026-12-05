@@ -748,7 +748,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     ]);
     const rows = await w.outbox();
     expect(posts(rows)).toHaveLength(1);
-    expect(rows[0]?.body.text).toContain("dist/, node_modules/ 외 1개");
+    expect(rows[0]?.body.text).toContain("`dist/`, `node_modules/` 외 1개");
   });
 
   test("another revision brought back tells again", async () => {

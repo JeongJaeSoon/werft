@@ -25,6 +25,7 @@ import {
   reconcileProviderExchanges,
   remindParkedGroups,
   settleDeadUnknownBudget,
+  settleEndedAttemptExchanges,
   syncHandOffClosing,
   timedParksOn,
   unknownBudgetByAccount,
@@ -44,6 +45,7 @@ import {
   runUnknownBudgetReport,
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
+import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
@@ -73,6 +75,20 @@ export async function main(
     logger,
     async ({ db }) => {
       await reconcileOnce(db, environment, logger);
+      // Before the ledger's pass, so a call it settles is not first logged
+      // as expired unsettled.
+      await runEndedAttemptExchangeSettle({
+        environment: {
+          ...(environment.RECONCILER_BATCH_SIZE === undefined
+            ? {}
+            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
+          ...(environment.RECONCILER_DRY_RUN === undefined
+            ? {}
+            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
+        },
+        logger,
+        settle: (options) => settleEndedAttemptExchanges(db, options),
+      });
       await runProviderExchangeReconciler({
         environment: {
           ...(environment.RECONCILER_BATCH_SIZE === undefined
