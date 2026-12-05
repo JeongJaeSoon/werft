@@ -400,6 +400,16 @@ class MemoryIdentityStore implements IdentityStore {
       }
     }
   }
+  // Own sign-ins are tested in login-sessions.test.ts.
+  async listLoginSessions() {
+    return [];
+  }
+  async revokeLoginSession() {
+    return false;
+  }
+  async revokeOtherLoginSessions() {
+    return 0;
+  }
 }
 
 const SETUP_TOKEN = "t".repeat(40);

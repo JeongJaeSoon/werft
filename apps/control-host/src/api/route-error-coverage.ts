@@ -36,6 +36,11 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/auth/me/login-methods/{provider_id}/link/start",
     "DELETE /v1/auth/me/login-methods/{id}",
   ],
+  "login-sessions.test.ts": [
+    "GET /v1/auth/me/login-sessions",
+    "DELETE /v1/auth/me/login-sessions/{id}",
+    "POST /v1/auth/me/login-sessions/revoke-others",
+  ],
   "routes/access-control/login-providers.test.ts": [
     "GET /v1/login-providers",
     "POST /v1/login-providers/discover",

@@ -1,6 +1,7 @@
 import type {
   ListMembersQuery,
   UserLocale,
+  WebSessionId,
   WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../access-control/index.ts";
@@ -129,6 +130,20 @@ export type ResolvedWebSession = {
   expiresAt: Date;
 };
 
+/** One of a user's live web sessions, as its owner sees it. */
+export type LoginSession = {
+  id: WebSessionId;
+  userAgent: string | null;
+  /** Null for a session made before sessions recorded their login method. */
+  loginMethod: {
+    kind: "password" | "oidc";
+    providerDisplayName: string | null;
+  } | null;
+  createdAt: Date;
+  lastSeenAt: Date | null;
+  expiresAt: Date;
+};
+
 /**
  * An external account the provider vouched for: `email` is verified and
  * already normalized, and every domain restriction has been applied.
@@ -242,6 +257,12 @@ export interface IdentityStore {
     renewAfterMs: number,
   ): Promise<Date | null>;
   revokeWebSession(tokenHash: Uint8Array): Promise<void>;
+  /** The user's live sessions, most recently used first. */
+  listLoginSessions(userId: string): Promise<LoginSession[]>;
+  /** False when the user has no live session with this id. */
+  revokeLoginSession(userId: string, sessionId: WebSessionId): Promise<boolean>;
+  /** Ends every live session of the user but `keep`; how many it ended. */
+  revokeOtherLoginSessions(userId: string, keep: WebSessionId): Promise<number>;
   setUserLocale(userId: string, locale: UserLocale): Promise<void>;
 }
 
