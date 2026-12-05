@@ -252,6 +252,45 @@ describe("settling the calls of ended attempts", () => {
     expect(await sessionCost(who.sessionId)).toBe(0);
   });
 
+  test("a call released after the pass picked it is judged again and left uncharged", async () => {
+    const who = await owner("exited");
+    const first = await opened(who);
+    const second = await opened(who);
+    // The proxy's release of the second call lands after the pass picked
+    // both, before the first call's transaction.
+    let released = false;
+    const releasing = new Proxy(db, {
+      get(target, property) {
+        if (property === "transaction") {
+          return async (...args: Parameters<Database["transaction"]>) => {
+            if (!released) {
+              released = true;
+              await db
+                .update(providerExchanges)
+                .set({ releasedAt: sql`clock_timestamp()` })
+                .where(eq(providerExchanges.exchangeId, second));
+            }
+            return target.transaction(...args);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    expect(
+      (
+        await settleEndedAttemptExchanges(releasing, {
+          limit: 10,
+          dryRun: false,
+        })
+      ).map((line) => line.exchangeId),
+    ).toEqual([first]);
+    expect(await sessionCost(who.sessionId)).toBe(0.022);
+    expect(
+      (await ledgerRows()).map((row) => [row.exchangeId, row.releasedAt !== null]),
+    ).toEqual([[second, true]]);
+  });
+
   test("two passes at once settle a call once", async () => {
     const who = await owner("exited");
     const exchangeId = await opened(who);
