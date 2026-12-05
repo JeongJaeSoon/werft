@@ -2749,10 +2749,16 @@ export class WorkerHost {
       // A turn is `interrupted` only when the engine's terminal comes
       // with a checkpoint consistent with it; without one nobody can say what
       // the transcript holds, and the turn goes to recovery instead.
+      // A turn that ended before its input went out, whichever way it did.
+      const unsent =
+        settlement.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON ||
+        settlement.reason === TURN_TIMEOUT_BEFORE_INPUT_REASON;
       const unconfirmed: Settlement = {
         ...settlement,
         status: "outcome_unknown",
-        reason: "interrupt_checkpoint_unavailable",
+        reason: interrupted
+          ? "interrupt_checkpoint_unavailable"
+          : "turn_timeout",
       };
       // The session goes to recovery with it, as runTurn arranges for an
       // unknown the engine reported itself.
@@ -2842,13 +2848,13 @@ export class WorkerHost {
           terminal === settlement ? checkpoint : null,
         ).catch((error: unknown) => {
           // A control host from before such turns ended `interrupted`
-          // without a checkpoint refuses one; the turn is then the unknown it
-          // always was there.
+          // without a checkpoint refuses one, and a current one refuses a
+          // turn that wrote events; the turn is then the unknown it always
+          // was.
           if (
             terminal !== settlement ||
             checkpoint !== null ||
-            !interrupted ||
-            !beforeInput ||
+            !unsent ||
             !(error instanceof WorkerGatewayRequestError) ||
             error.code !== "CHECKPOINT_UNAVAILABLE"
           ) {
@@ -2889,7 +2895,7 @@ export class WorkerHost {
           ...this.scope,
         });
         // An interrupted turn is `interrupted` only with its checkpoint.
-        terminal = interrupted ? unconfirm() : settlement;
+        terminal = interrupted || unsent ? unconfirm() : settlement;
         finalized = await finalize(terminal, null);
       }
       if (finalized === undefined) return;

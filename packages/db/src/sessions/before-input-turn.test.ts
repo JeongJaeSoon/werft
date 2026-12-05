@@ -17,6 +17,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { ranAfter } from "./context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
@@ -171,6 +172,8 @@ async function endedBeforeInput(
     admission: "active",
     checkpointRevision: null,
   });
+  // The turn is no turn that ran, for what start_fresh would write off too.
+  expect(await ranAfter(db as never, worker.sessionId, 0)).toBe(false);
 
   await send(worker.sessionId, "second input");
   await gone(worker);
@@ -194,6 +197,7 @@ describe("a new session's first turn that ended before its input reached the eng
   test("a first turn that ran and ended failed turn_timeout with no checkpoint still leaves its session to recovery", async () => {
     const worker = await firstTurnDelivered();
     await ended(worker, "1", "failed", "turn_timeout");
+    expect(await ranAfter(db as never, worker.sessionId, 0)).toBe(true);
     await send(worker.sessionId, "second input");
 
     await gone(worker);
@@ -216,6 +220,109 @@ describe("a new session's first turn that ended before its input reached the eng
     expect(await turnRow(worker.sessionId, 1)).toEqual({
       status: "running",
       reason: null,
+    });
+  });
+});
+
+describe("a turn that wrote events is never recorded as ended before its input", () => {
+  async function wroteEvent() {
+    const worker = await firstTurnDelivered();
+    await gateway.appendEvents(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      batch_key: "assistant",
+      events: [
+        {
+          event: "assistant",
+          data: { type: "assistant", message: { content: [] } },
+          source_sequence: 1,
+          occurred_at: new Date().toISOString(),
+        },
+      ],
+    });
+    return worker;
+  }
+
+  const finalizeWith = (
+    worker: Pick<Worker, "principal" | "scope">,
+    status: "interrupted" | "failed" | "outcome_unknown",
+    reason: string,
+  ) =>
+    gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.scope.attempt_id}:1`,
+      final_source_sequence: 1,
+      terminal: { status, reason, result: null, usage: null },
+      checkpoint: null,
+    });
+
+  for (const [status, reason] of [
+    ["interrupted", "interrupted_before_input"],
+    ["failed", "turn_timeout_before_input"],
+  ] as const) {
+    test(`${status} ${reason} is refused 409 CHECKPOINT_UNAVAILABLE, the turn stays running and the session active, and outcome_unknown is then taken`, async () => {
+      const worker = await wroteEvent();
+
+      await expect(finalizeWith(worker, status, reason)).rejects.toMatchObject({
+        status: 409,
+        code: "CHECKPOINT_UNAVAILABLE",
+      });
+      expect(await turnRow(worker.sessionId, 1)).toEqual({
+        status: "running",
+        reason: null,
+      });
+      expect(await sessionRow(worker.sessionId)).toEqual({
+        admission: "active",
+        checkpointRevision: null,
+      });
+
+      expect(
+        await finalizeWith(worker, "outcome_unknown", "turn_timeout"),
+      ).toMatchObject({ turn_id: "1", status: "outcome_unknown" });
+      expect(await turnRow(worker.sessionId, 1)).toEqual({
+        status: "outcome_unknown",
+        reason: "turn_timeout",
+      });
+    });
+  }
+});
+
+describe("an interrupt the worker took before its input went out", () => {
+  test("its own status event on the turn does not make the turn one that ran", async () => {
+    const worker = await firstTurnDelivered();
+    await gateway.appendEvents(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      batch_key: "control",
+      events: [
+        {
+          event: "status",
+          data: { phase: "interrupting" },
+          source_sequence: 1,
+          occurred_at: new Date().toISOString(),
+        },
+      ],
+    });
+
+    expect(
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: "1",
+        finalize_key: `${worker.scope.attempt_id}:1`,
+        final_source_sequence: 1,
+        terminal: {
+          status: "interrupted",
+          reason: "interrupted_before_input",
+          result: null,
+          usage: null,
+        },
+        checkpoint: null,
+      }),
+    ).toMatchObject({ turn_id: "1", status: "interrupted" });
+    expect(await turnRow(worker.sessionId, 1)).toEqual({
+      status: "interrupted",
+      reason: "interrupted_before_input",
     });
   });
 });

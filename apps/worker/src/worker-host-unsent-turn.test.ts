@@ -339,6 +339,72 @@ describe("a new session's first turn whose input has not been sent", () => {
   });
 });
 
+describe("a control host that refuses a turn as ended before its input", () => {
+  /** What the current control host answers a turn that wrote events. */
+  function refusing(gateway: FakeWorkerGateway) {
+    const finalize = gateway.finalize.bind(gateway);
+    gateway.finalize = async (request) => {
+      if (
+        request.terminal.reason === "interrupted_before_input" ||
+        request.terminal.reason === "turn_timeout_before_input"
+      ) {
+        throw new WorkerGatewayRequestError(
+          409,
+          "CHECKPOINT_UNAVAILABLE",
+          "Checkpoint rejected: a turn that wrote events reached the engine",
+          false,
+        );
+      }
+      return finalize(request);
+    };
+  }
+
+  const cases = [
+    { name: "a time limit on a new session", fresh: true, maxTurnMs: 40 },
+    {
+      name: "a time limit on a continuing session",
+      fresh: false,
+      maxTurnMs: 40,
+    },
+    {
+      name: "an interrupt on a continuing session",
+      fresh: false,
+      interrupt: true,
+    },
+  ];
+  for (const { name, fresh, maxTurnMs, interrupt } of cases) {
+    test(`${name} is finalized again as outcome_unknown and the worker drains for recovery`, async () => {
+      const { gateway, host, runtime, open, baselineAsked } = harness({
+        fresh,
+        ...(maxTurnMs === undefined ? {} : { maxTurnMs }),
+      });
+      refusing(gateway);
+      gateway.enqueue("one");
+      const loop = host.runLoop();
+      if (interrupt === true) {
+        await waitFor(baselineAsked, "first turn held before its input");
+        gateway.interrupt("1");
+        await waitFor(() => gateway.finalized.length >= 1, "turn finalized");
+        open();
+      }
+
+      const summary = await loop;
+
+      expect(gateway.finalized).toHaveLength(1);
+      expect(gateway.finalized[0]?.terminal).toMatchObject({
+        status: "outcome_unknown",
+        reason:
+          interrupt === true
+            ? "interrupt_checkpoint_unavailable"
+            : "turn_timeout",
+      });
+      expect(gateway.finalized[0]?.checkpoint).toBeNull();
+      expect(summary.outcome).toBe("drained");
+      expect(runtime.inputs).toEqual([]);
+    });
+  }
+});
+
 /**
  * A pause read while the first turn's input is held before it goes out; the
  * input then goes to the engine as usual.
