@@ -3539,15 +3539,6 @@
                       }
                     ]
                   },
-                  "forbidden": {
-                    "default": [],
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
-                  },
                   "tool_policy": {
                     "type": "object",
                     "properties": {
@@ -3746,15 +3737,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "forbidden": {
-                    "default": [],
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 128
-                    }
                   },
                   "tool_policy": {
                     "type": "object",
@@ -29104,15 +29086,6 @@
                             }
                           ]
                         },
-                        "forbidden": {
-                          "default": [],
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 128
-                          }
-                        },
                         "tool_policy": {
                           "type": "object",
                           "properties": {
@@ -29165,8 +29138,7 @@
                         }
                       },
                       "required": [
-                        "mcp",
-                        "forbidden"
+                        "mcp"
                       ],
                       "additionalProperties": false
                     },
@@ -30542,15 +30514,6 @@
                             }
                           ]
                         },
-                        "forbidden": {
-                          "default": [],
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 128
-                          }
-                        },
                         "tool_policy": {
                           "type": "object",
                           "properties": {
@@ -30603,8 +30566,7 @@
                         }
                       },
                       "required": [
-                        "mcp",
-                        "forbidden"
+                        "mcp"
                       ],
                       "additionalProperties": false
                     },

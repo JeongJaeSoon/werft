@@ -64,7 +64,7 @@ const card = {
   language: "en",
   model: "claude-sonnet-5",
   // No catalog server: the workspace's servers are turned on per agent.
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
   rules: [],
 };
 
