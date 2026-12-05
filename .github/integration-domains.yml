@@ -173,6 +173,7 @@ domains:
       - packages/ui/
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-github.
+      - packages/testkit/src/fake-latency.
       - packages/testkit/src/property.
       - packages/testkit/src/git-http.
       - packages/testkit/src/request-log.
@@ -223,6 +224,7 @@ domains:
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
+      - tests/kiel-load.
       - tests/kind-smoke.
       - tests/local-sh.
       - tests/pages-target.

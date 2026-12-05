@@ -39,7 +39,7 @@ const scenarioPath = args.get("--scenario");
 const outPath = args.get("--out");
 if (!scenarioPath || !outPath) {
   throw new Error(
-    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--step-sec N]",
+    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--step-sec N] [--max-load5 N]",
   );
 }
 const apiUrl = process.env.E2E_API_URL ?? "";
@@ -139,6 +139,17 @@ const host = async () => ({
   containers: (await sh(["docker", "ps", "-q"])).split("\n").filter(Boolean)
     .length,
 });
+
+// Numbers taken past two runnable processes per core measure the host, not
+// the scheduler; such a run is no baseline.
+const cores = Number(await sh(["sysctl", "-n", "hw.ncpu"]));
+const maxLoad5 = Number(args.get("--max-load5") ?? cores * 2);
+const loadNow = (await host()).load5;
+if (loadNow >= maxLoad5) {
+  throw new Error(
+    `load5 is ${loadNow}, at or past --max-load5 ${maxLoad5}: wait for the host to calm down`,
+  );
+}
 
 // ---- setup: the first owner, a team, the agents and the people
 const owner: Auth = { cookie: await e2eOwnerCookie(apiUrl) };
