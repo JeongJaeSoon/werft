@@ -26,6 +26,10 @@ import { createPostgresUsageReader } from "./usage-reader.ts";
 // nor open a counted pull request: counting it in the denominator of the
 // achievement and pull request figures only lowers them. Its cost is real
 // spend and stays in every cost figure.
+//
+// The fixture is lopsided on purpose (two real sessions, three preview ones,
+// one real and two preview with a pull request): a condition turned around
+// to select previews would otherwise count as many as the right one does.
 describe("preview sessions in the achievement and outcome reads", () => {
   let client: PGlite;
   let db: Database;
@@ -102,6 +106,8 @@ describe("preview sessions in the achievement and outcome reads", () => {
     });
   }
 
+  // The first migratedPGlite() in a process runs every migration (about 3 s
+  // on a loaded Mac, over bun's 5 s default); the rest of the hook is ~0.1 s.
   beforeAll(async () => {
     client = await migratedPGlite();
     // Users, workspaces and judgments stand apart here: no foreign keys.
@@ -143,14 +149,15 @@ describe("preview sessions in the achievement and outcome reads", () => {
       createdBy: user,
     });
     // Two real sessions (cost 1 and 2), one with a merged pull request and
-    // an achievement; two preview sessions (cost 4 and 8), the first with
-    // the same, the second with a turn still running.
+    // an achievement; three preview sessions (cost 4, 8 and 16), two with
+    // the same and the third with a turn still running.
     const real = await session(1, false);
     await session(2, false);
-    const previewDone = await session(4, true);
-    const previewOpen = await session(8, true);
-    for (const id of [real, previewDone]) {
-      await mergedPullRequest(id, id === real ? 1 : 2);
+    const previewDone = [await session(4, true), await session(8, true)];
+    const previewOpen = await session(16, true);
+    const withOutcome = [real, ...previewDone];
+    for (const [i, id] of withOutcome.entries()) {
+      await mergedPullRequest(id, i + 1);
       await achievement(id);
     }
     await db.insert(turns).values({
@@ -160,7 +167,7 @@ describe("preview sessions in the achievement and outcome reads", () => {
       status: "running",
       startedAt: new Date("2026-10-20T09:00:00Z"),
     });
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await client.close();
@@ -168,7 +175,7 @@ describe("preview sessions in the achievement and outcome reads", () => {
 
   const reader = () => createPostgresUsageReader(db);
 
-  test("the outcome read counts two sessions and one with a pull request, over a cost of 15", async () => {
+  test("the outcome read counts two sessions and one with a pull request, over a cost of 31", async () => {
     const outcomes = await reader().usageOutcomes(
       { kind: "installation" },
       period,
@@ -176,11 +183,13 @@ describe("preview sessions in the achievement and outcome reads", () => {
     expect(outcomes.sessionCount).toBe(2);
     expect(outcomes.sessionsWithPr).toBe(1);
     expect(outcomes.sessionsWithMergedPr).toBe(1);
-    expect(Number(outcomes.costUsd)).toBe(15);
+    // The totals above the ratios keep the previews' three pull requests.
+    expect(outcomes.mergedPrCount).toBe(3);
+    expect(Number(outcomes.costUsd)).toBe(31);
     expect(outcomes.groups.map((g) => g.sessionCount)).toEqual([2]);
   });
 
-  test("the achievement read counts two sessions and one with an achievement, over a cost of 15", async () => {
+  test("the achievement read counts two sessions and one with an achievement, over a cost of 31", async () => {
     const read = await reader().usageAchievements(
       { kind: "installation" },
       {
@@ -192,7 +201,8 @@ describe("preview sessions in the achievement and outcome reads", () => {
     );
     expect(read.sessionCount).toBe(2);
     expect(read.sessionsWithAchievementCount).toBe(1);
-    expect(Number(read.costUsd)).toBe(15);
+    expect(read.achievementCount).toBe(3);
+    expect(Number(read.costUsd)).toBe(31);
     expect(read.incompleteTurnCount).toBe(1);
     expect(read.byAgent.map((a) => a.sessionCount)).toEqual([2]);
   });
@@ -202,8 +212,8 @@ describe("preview sessions in the achievement and outcome reads", () => {
       { kind: "installation" },
       period,
     );
-    // 1 + 2 + 4 + 8: the previews' 12 is in, not set aside.
-    expect(Number(outcomes.costUsd)).toBe(15);
+    // 1 + 2 + 4 + 8 + 16: the previews' 28 is in, not set aside.
+    expect(Number(outcomes.costUsd)).toBe(31);
     expect(outcomes.incompleteTurnCount).toBe(1);
   });
 });
