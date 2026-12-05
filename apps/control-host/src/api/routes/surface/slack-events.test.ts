@@ -394,6 +394,8 @@ describe("POST /v1/slack/events/{agent_id}", () => {
         },
       },
       secrets: secrets.store,
+      // Stale at once: the known agent's secret is read again on each event.
+      ttlMs: 0,
     });
     await fresh.forAgent(AGENT);
     const limited = appWith(

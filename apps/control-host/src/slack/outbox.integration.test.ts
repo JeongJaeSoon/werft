@@ -1642,7 +1642,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       const gate = createSlackEventsService({
         gate: openSlackEventsGate,
         signingSecrets: {
-          cached: () => false,
+          known: () => false,
           forAgent: async () => ({
             workspaceId: fixture.workspaceId,
             slackAppId: fixture.slackAppId,
@@ -9042,7 +9042,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     const gate = createSlackEventsService({
       gate: openSlackEventsGate,
       signingSecrets: {
-        cached: () => false,
+        known: () => false,
         forAgent: async () => ({
           workspaceId: fixture.workspaceId,
           slackAppId: fixture.slackAppId,

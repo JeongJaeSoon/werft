@@ -851,7 +851,7 @@ integration(
         // and still nothing changes.
         const late = createSlackEventsService({
           gate: openSlackEventsGate,
-          signingSecrets: { cached: () => false, forAgent: async () => before },
+          signingSecrets: { known: () => false, forAgent: async () => before },
           inbox: createPostgresSlackInboundEventStore(db),
           apps: createPostgresSlackAppStore(db, key),
           identities: createPostgresAgentIdentityStore(db),

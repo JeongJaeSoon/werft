@@ -88,9 +88,10 @@ export function createSlackEventsLimiter(options?: {
 export type SlackEventsLimiter = ReturnType<typeof createSlackEventsLimiter>;
 
 /**
- * Signing secret reads that missed the cache, per process: an unknown agent
- * id is read from the database each time, and a forged request is not
- * counted anywhere else.
+ * Signing secret reads for agents this process has not found, per process:
+ * an unknown agent id is read from the database each time, and a forged
+ * request is not counted anywhere else. A known agent's stale secret is read
+ * again without counting, so such a flood never refuses a real agent.
  */
 export const SLACK_EVENTS_SECRET_LOOKUPS_PER_MINUTE = 1000;
 

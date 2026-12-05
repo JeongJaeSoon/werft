@@ -153,10 +153,12 @@ export function createSlackSigningSecrets(deps: {
       cached.set(key, { app, until: now() + ttlMs });
       return app;
     },
-    /** Whether a fresh secret is held, so `forAgent` would not read the store. */
-    cached(agentId: string): boolean {
-      const hit = cached.get(agentId.toLowerCase());
-      return hit !== undefined && hit.until > now();
+    /**
+     * Whether this agent's app was found here before. Its secret is read
+     * again once stale, and that read is not one an unknown id makes.
+     */
+    known(agentId: string): boolean {
+      return cached.has(agentId.toLowerCase());
     },
     invalidate(agentId: string): void {
       cached.delete(agentId.toLowerCase());
@@ -454,7 +456,7 @@ function fromAnotherBot(body: unknown, appId: string): boolean {
 }
 
 export function createSlackEventsService(deps: {
-  signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "cached">;
+  signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
   gate: SlackEventsGate;
   inbox: SurfaceInboundEventStore;
   apps: Pick<SurfaceAppStore, "setEventsUnlessVerified" | "markEventsReceived">;
@@ -849,7 +851,7 @@ export function createSlackEventsService(deps: {
     async receive(request: SlackSignedRequest): Promise<SlackEventsOutcome> {
       if (
         UUID.test(request.agentId) &&
-        !deps.signingSecrets.cached(request.agentId)
+        !deps.signingSecrets.known(request.agentId)
       ) {
         const lookup = deps.gate.lookup();
         if (!lookup.ok) {
