@@ -30,7 +30,7 @@ import type {
   SessionViewer,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
-import type { SurfaceBindingStore } from "../surface/ports/surface-binding-store.ts";
+import type { SurfaceBindingAdmin } from "../surface/ports/surface-binding-store.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
@@ -567,7 +567,7 @@ export function createAuthorizationPolicy(
     /** Without it every conversation decision is refused. */
     conversations?: ConversationAccess;
     /** Without it no one turns a channel on as its member. */
-    bindings?: Pick<SurfaceBindingStore, "findBinding">;
+    bindings?: Pick<SurfaceBindingAdmin, "findBinding">;
     newDecisionId?: () => string;
     decisions?: DecisionLog;
     /**

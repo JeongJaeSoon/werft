@@ -519,10 +519,19 @@ export interface SurfaceBindingStore {
 // narrow port it needs; only the store's implementation and the wiring name
 // the whole.
 
-/** A person's or an admin's settings for bindings: set, stop, list, decide. */
+/**
+ * A person's or an admin's settings for bindings: set, stop, turn on again,
+ * list, decide, and the binding a decision reads.
+ */
 export type SurfaceBindingAdmin = Pick<
   SurfaceBindingStore,
-  "set" | "emergencyStop" | "list" | "approve" | "reject"
+  | "set"
+  | "emergencyStop"
+  | "endEmergencyStop"
+  | "findBinding"
+  | "list"
+  | "approve"
+  | "reject"
 >;
 
 /** The binding a place resolves to, as a message or an event finds it. */
