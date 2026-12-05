@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { MemoryRefusalListStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { userDisplayName } from "../access-control/index.ts";
 import {
   decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
@@ -59,11 +60,11 @@ const heldRows = (
         AND r.body_sha256 = v.body_sha256 AND r.reason = 'size'
     ) THEN 'held_apart' ELSE 'instructions' END AS cause,
     v.author_session_id, v.author_turn_id, v.created_at,
-    v.erased_at, v.erased_by, u.display_name AS erased_by_name,
+    v.erased_at, v.erased_by,
+    ${userDisplayName(sql`v.erased_by`)} AS erased_by_name,
     v.created_at::text AS cursor_at${extra}
   FROM memory_revisions v
   JOIN memory_documents d ON d.id = v.document_id
-  LEFT JOIN users u ON u.id = v.erased_by
   WHERE d.workspace_id = ${workspaceId}::uuid
     AND d.scope = 'agent'
     AND d.agent_id = ${agentId}::uuid

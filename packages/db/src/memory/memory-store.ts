@@ -43,7 +43,7 @@ import {
   turnMemoryAccess,
 } from "@werft-ai/platform";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
-import { plainEnvOf } from "../access-control/index.ts";
+import { plainEnvOf, userDisplayName } from "../access-control/index.ts";
 import { agentMemoryAccessOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -55,7 +55,6 @@ import {
   memoryMounts,
   memoryRevisions,
   memoryWorkspaceSettings,
-  users,
 } from "../schema.ts";
 import {
   markMemoryMounted,
@@ -785,10 +784,11 @@ async function lockedDocument(tx: Database, input: MemoryFileAction) {
 }
 
 async function eraserOf(tx: Database, userId: string) {
-  const [user] = await tx
-    .select({ id: users.id, name: users.displayName })
-    .from(users)
-    .where(eq(users.id, userId));
+  const [user] = rowsOf<{ name: string | null }>(
+    await tx.execute(
+      sql`SELECT ${userDisplayName(sql`${userId}::uuid`)} AS name`,
+    ),
+  );
   return { id: userId as UserId, name: user?.name ?? "" };
 }
 
