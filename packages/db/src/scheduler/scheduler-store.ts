@@ -76,6 +76,8 @@ import {
   launchable,
   launchRefusal,
   recordEvent,
+  recordRoomWait,
+  waitedSinceCapacityWait,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -87,7 +89,6 @@ import {
   quarantineLaunch,
   releaseForCapacity,
 } from "./launch-quarantine.ts";
-import { recordRoomWait, waitedSinceCapacityWait } from "./room-wait.ts";
 
 /** A connection the pass lock can live on for as long as the pass runs. */
 export type PassLockClient = {
