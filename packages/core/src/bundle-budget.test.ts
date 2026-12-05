@@ -100,8 +100,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // 166,998 and 71 bytes over that, so it takes 128 bytes more again. A
   // channel member's turn-on of a stopped private channel (its action,
   // refusal reasons and schemas) and the session detail's stop binding put
-  // ./forms 70 bytes over that, so it takes 128 bytes more.
-  "./schemas": 166 * 1024,
+  // ./forms 70 bytes over that, so it takes 128 bytes more. Merged with
+  // main's later growth, the same turn-on put ./schemas 11 bytes over 166,
+  // so it takes 128 bytes more.
+  "./schemas": 166 * 1024 + 128,
   "./forms": 163 * 1024 + 384,
 };
 
