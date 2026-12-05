@@ -1,6 +1,7 @@
 import {
   AFTER_TURN_FIELD,
   AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  BEFORE_INPUT_TURN_REASONS,
   budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
@@ -114,6 +115,7 @@ import {
   isNull,
   lt,
   max,
+  ne,
   notInArray,
   or,
   type SQL,
@@ -753,6 +755,26 @@ function durableThrough(tx: Database, fence: WorkerFence) {
       ),
     );
   return sql<number | null>`CASE WHEN (${first}) = 1 THEN (${end}) END`;
+}
+
+/**
+ * What the engine said on the turn. The control plane's rows carry no source
+ * sequence, and the worker's own `status` rows (an interrupt it took) are not
+ * the engine's.
+ */
+async function turnWroteEvents(tx: Database, turnRowId: number) {
+  const [row] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.turnId, turnRowId),
+        isNotNull(events.sourceSequence),
+        ne(events.type, "status"),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 async function contiguousThrough(
@@ -3900,6 +3922,20 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "checkpoint_rejected",
             reason: "an interrupted turn must commit a checkpoint with it",
+          };
+        }
+        // A turn that wrote events reached the engine, whatever the worker
+        // says: claiming it never did would have context-gap and the cut-off
+        // input skip a turn that ran. The worker answers outcome_unknown.
+        if (
+          (BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
+            input.terminal.reason ?? null,
+          ) &&
+          (await turnWroteEvents(tx, turn.id))
+        ) {
+          return {
+            outcome: "checkpoint_rejected",
+            reason: "a turn that wrote events reached the engine",
           };
         }
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
