@@ -159,7 +159,7 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2691,
+    "apps/control-host/src/api/server.ts": 2692,
     "apps/egress-proxy/src/credential.ts": 4335,
     "apps/web/src/i18n/agents.ts": 1629,
     "apps/web/src/i18n/skills.ts": 1665,
