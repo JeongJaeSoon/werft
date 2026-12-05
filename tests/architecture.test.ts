@@ -2484,6 +2484,35 @@ export async function conversationPortSlackFields(
   return found.sort();
 }
 
+/**
+ * The schemas of a pending request's stored payload: Kiel reads them, and a
+ * surface takes the prompt Kiel projects from them.
+ */
+const pendingRequestSchemas = new Set([
+  "pendingQuestionSchema",
+  "permissionClassifierSchema",
+  "rememberRuleSchema",
+]);
+
+export async function surfacePendingRequestSchemaImports(
+  repo: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(
+    join(repo, "packages", "db", "src", "surface"),
+  )) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      if (!ts.isImportSpecifier(node)) return;
+      const name = (node.propertyName ?? node.name).text;
+      if (!pendingRequestSchemas.has(name)) return;
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+      found.push(`${slashed(relative(repo, file))}:${line + 1} -> ${name}`);
+    });
+  }
+  return found.sort();
+}
+
 /** Listed paths that are gone: a move or delete the list forbids. */
 export function missingFiles(
   repo: string,
@@ -5360,6 +5389,34 @@ describe("architecture", () => {
       `${port}:1 -> slackInstallationId`,
       `${port}:2 -> slackAppId`,
       `${port}:3 -> slack`,
+    ]);
+  });
+
+  test("R37: the Slack outbox reads no pending request's stored payload, only the prompt Kiel projects", async () => {
+    expect(await surfacePendingRequestSchemaImports(root)).toEqual([]);
+  });
+
+  test("R37 catches a pending request schema a surface file imports, renamed or not", async () => {
+    const outbox = "packages/db/src/surface/outbox.ts";
+    expect(
+      await inFixture(
+        {
+          [outbox]: [
+            'import { pendingQuestionSchema } from "@werft-ai/contracts";',
+            'import { rememberRuleSchema as rules, sessionMessageSchema } from "@werft-ai/contracts";',
+            'import { permissionClassifierSchema } from "../sessions/index.ts";',
+          ].join("\n"),
+          "packages/db/src/surface/outbox.test.ts":
+            'import { pendingQuestionSchema } from "@werft-ai/contracts";',
+          "packages/db/src/sessions/pending-requests.ts":
+            'import { pendingQuestionSchema } from "@werft-ai/contracts";',
+        },
+        surfacePendingRequestSchemaImports,
+      ),
+    ).toEqual([
+      `${outbox}:1 -> pendingQuestionSchema`,
+      `${outbox}:2 -> rememberRuleSchema`,
+      `${outbox}:3 -> permissionClassifierSchema`,
     ]);
   });
 

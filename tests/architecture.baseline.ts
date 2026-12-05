@@ -182,7 +182,7 @@ export const baseline: Baseline = {
     "packages/db/src/schema.ts": 9535,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2727,
     "packages/db/src/sessions/worker-unit-of-work.ts": 5383,
-    "packages/db/src/surface/slack-outbox.ts": 3143,
+    "packages/db/src/surface/slack-outbox.ts": 3055,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/agents/agent-service.ts": 1610,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2701,
