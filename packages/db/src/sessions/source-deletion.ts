@@ -16,6 +16,7 @@ import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -186,26 +187,33 @@ export function stopOnDeletedSource(
       // draining worker a pause, never a park, now that pause_reason is
       // clear.
       const settled = transition.pauseReceipt === "settled";
-      await tx.insert(receipts).values({
-        id: randomUUID(),
-        ownerId: session.ownerId,
-        actor: null,
-        requestId: null,
-        operation: PAUSE,
-        targetRef: { session_id: session.id, turn_id: null, request_id: null },
-        status: settled ? "succeeded" : "accepted",
-        result: settled
-          ? {
-              resulting_admission_state: "paused",
-              checkpoint_revision:
-                session.checkpointFallbackRevision ??
-                session.checkpointRevision,
-              queued_turn_count: await queuedTurnCount(tx, session.id),
-            }
-          : null,
-        createdAt: sql`clock_timestamp()`,
-        updatedAt: sql`clock_timestamp()`,
-      });
+      await insertReceipt(
+        tx,
+        systemReceipt({
+          id: randomUUID(),
+          ownerId: session.ownerId,
+          actor: null,
+          requestId: null,
+          operation: PAUSE,
+          targetRef: {
+            session_id: session.id,
+            turn_id: null,
+            request_id: null,
+          },
+          status: settled ? "succeeded" : "accepted",
+          result: settled
+            ? {
+                resulting_admission_state: "paused",
+                checkpoint_revision:
+                  session.checkpointFallbackRevision ??
+                  session.checkpointRevision,
+                queued_turn_count: await queuedTurnCount(tx, session.id),
+              }
+            : null,
+          createdAt: sql`clock_timestamp()`,
+          updatedAt: sql`clock_timestamp()`,
+        }),
+      );
     }
     if (into !== session.admissionState) {
       await recordStatus(tx, {

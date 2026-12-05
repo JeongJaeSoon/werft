@@ -202,6 +202,7 @@ import {
   sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue } from "./queue-keys.ts";
+import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
@@ -259,23 +260,20 @@ async function recordAcceptance(
     result: unknown;
   },
 ) {
-  await tx.insert(receipts).values({
-    id: receipt.id,
-    ownerId: scope.principal,
-    actor: scope.actor,
-    requestId: scope.requestId,
-    operation: scope.operation,
-    targetRef: receipt.targetRef,
-    result: receipt.result,
-  });
-  await tx.insert(idempotencyKeys).values({
-    principal: scope.principal,
-    operation: scope.operation,
-    resource: scope.resource,
-    key: scope.key,
-    payloadHash,
-    receiptId: receipt.id,
-  });
+  const { principal, operation, resource, key } = scope;
+  await insertAcceptance(
+    tx,
+    requestReceipt({
+      id: receipt.id,
+      ownerId: scope.principal,
+      actor: scope.actor,
+      requestId: scope.requestId,
+      operation: scope.operation,
+      targetRef: receipt.targetRef,
+      result: receipt.result,
+    }),
+    { principal, operation, resource, key, payloadHash },
+  );
 }
 
 // What a turn, and the session's first one, keep of who asked and why they

@@ -23,9 +23,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   controlIntents,
-  idempotencyKeys,
   pendingRequests,
-  receipts,
   sessions,
   turnContinuations,
   turns,
@@ -36,6 +34,11 @@ import {
 } from "./control-observability.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import {
+  insertIdempotencyKey,
+  insertReceipt,
+  requestReceipt,
+} from "./receipt-writes.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { interruptReceiptResult } from "./turn-interrupts.ts";
@@ -132,29 +135,32 @@ export function createPostgresTurnInterrupts(
           receipt_id: receiptId,
           receipt_status: open ? "accepted" : "succeeded",
         };
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: scope.principal,
-          actor: scope.actor,
-          requestId: scope.requestId,
-          operation: INTERRUPT,
-          targetRef: {
-            session_id: sessionId,
-            turn_id: String(turn.sequence),
-            request_id: null,
-          },
-          status: response.receipt_status,
-          // A turn that already ended answers at once, naming how it ended.
-          result: open
-            ? null
-            : interruptReceiptResult(
-                turn.sequence,
-                terminalTurnStatusSchema.parse(turn.status),
-                false,
-              ),
-          createdAt: at,
-          updatedAt: at,
-        });
+        await insertReceipt(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: scope.principal,
+            actor: scope.actor,
+            requestId: scope.requestId,
+            operation: INTERRUPT,
+            targetRef: {
+              session_id: sessionId,
+              turn_id: String(turn.sequence),
+              request_id: null,
+            },
+            status: response.receipt_status,
+            // A turn that already ended answers at once, naming how it ended.
+            result: open
+              ? null
+              : interruptReceiptResult(
+                  turn.sequence,
+                  terminalTurnStatusSchema.parse(turn.status),
+                  false,
+                ),
+            createdAt: at,
+            updatedAt: at,
+          }),
+        );
         const waitingBefore = await inputWaitBefore(tx, session, at);
         if (open) {
           await tx.insert(controlIntents).values({
@@ -208,7 +214,7 @@ export function createPostgresTurnInterrupts(
           turnRowId: turn.id,
           at,
         });
-        await tx.insert(idempotencyKeys).values({
+        await insertIdempotencyKey(tx, {
           principal: scope.principal,
           operation: scope.operation,
           resource: scope.resource,
