@@ -69,7 +69,7 @@ export function createMemoryAccessService(deps: {
     workspaceId: string,
     action: "workspace.read" | "workspace.manage",
   ) {
-    // Another workspace's id is the policy's not_found, so a 404.
+    if (workspaceId !== caller.ownerId) throw NOT_FOUND();
     await requirePermitted(authorization, caller, action, {
       kind: "workspace",
       id: workspaceId,

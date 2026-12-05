@@ -21,6 +21,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
 import { createPostgresMemoryStore } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -333,6 +334,52 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await askedBy(member.sessionId, slackAsk("member"));
     await handOut(gateway, member);
     expect(await judged(member.sessionId)).toEqual(["read_write"]);
+  });
+
+  test("an admin lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write", 2);
+    const adminId = crypto.randomUUID();
+    await db.insert(schema.users).values({
+      id: adminId,
+      email: `${adminId}@example.test`,
+      passwordHash: "x",
+      displayName: "admin",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({
+        workspaceId: worker.workspaceId,
+        userId: adminId,
+        role: "admin",
+      });
+    const setCeiling = (access: MemoryAccess) =>
+      createPostgresMemoryAccessStore(db).setCeiling({
+        workspaceId: worker.workspaceId,
+        actorUserId: adminId,
+        principal: OWNER,
+        ceiling: access,
+      });
+
+    await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
+    expect((await setCeiling("off")).outcome).toBe("saved");
+    expect((await handOut(gateway, worker)).memory_access).toBe("off");
+    expect(await judged(worker.sessionId)).toEqual(["read_write", "off"]);
+    const setting = async () =>
+      (
+        await db
+          .select({ access: agents.memoryAccess })
+          .from(agents)
+          .where(eq(agents.id, worker.agentId))
+      )[0]?.access;
+    expect(await setting()).toBe("read_write");
+
+    expect((await setCeiling("read_write")).outcome).toBe("saved");
+    const fresh = await claimedSession(db, gateway, OWNER);
+    const placedAgain = await placed(fresh.sessionId, "read_write");
+    expect(placedAgain.agentId).toBe(worker.agentId);
+    expect((await handOut(gateway, fresh)).memory_access).toBe("read_write");
+    expect(await judged(fresh.sessionId)).toEqual(["read_write"]);
   });
 
   test("once a turn of a session was read-only, a later one is too, though the place now allows more", async () => {
