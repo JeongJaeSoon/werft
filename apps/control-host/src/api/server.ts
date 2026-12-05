@@ -1878,9 +1878,8 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-// Versions a registered repository reads from GitHub, and uploads, pass one
-// gate: the rules and the secret scan, each in a child process of its own,
-// with one limit on how many run at once.
+// Repository versions and uploads pass one gate: the rules and the secret
+// scan, each in a child process, with one limit on how many run at once.
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
