@@ -950,7 +950,6 @@ async function insertWebSession(
       ),
     )
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(tx, evicted);
   return row;
 }
 

@@ -270,7 +270,6 @@ async function unlinkLoginMethod(
         ),
       )
       .returning({ id: webSessions.id });
-    await wakeRevokedWebSessions(tx, revoked);
     if (target.kind === "password") {
       await tx
         .update(users)

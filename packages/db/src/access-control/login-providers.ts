@@ -226,7 +226,6 @@ async function turnOff(
       ),
     )
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(tx, revoked);
   // A replacement that never passed a test is not kept for a later turn-on.
   const workspaceId = await secretOwnerWorkspace(tx);
   if (workspaceId !== null) {

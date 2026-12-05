@@ -220,7 +220,6 @@ export async function revokePasswordSessions(
       ),
     )
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(tx, revoked);
   return revoked.length;
 }
 
