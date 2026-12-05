@@ -446,6 +446,21 @@ describe("팀 월 예산 한도", () => {
     ]);
   });
 
+  test("예산 한도를 읽는 동안 칸 자리에 불러오는 중 상태를 두고 칸과 저장 버튼은 그리지 않는다", async () => {
+    renderAt(
+      PAGE,
+      budgetServer({
+        read: () => new Promise<Response>(() => {}) as unknown as Response,
+      }).routes,
+    );
+    const box = await section();
+    expect(within(box).getByRole("status").textContent).toBe(
+      "불러오는 중입니다",
+    );
+    expect(within(box).queryByRole("textbox")).toBeNull();
+    expect(within(box).queryByRole("button", { name: "저장" })).toBeNull();
+  });
+
   test("읽기에 실패하면 다시 시도를 보이고, 누르면 다시 읽어 칸을 그린다", async () => {
     const user = await setupUser();
     let fail = true;
