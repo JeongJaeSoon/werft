@@ -78,7 +78,7 @@ import { namedInputs, turnEndedOf } from "./turn-ended.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
 const TOOL_CALLS_REMEMBERED = 1_000;
-const MODEL_STREAMING: readonly RuntimeEvent[] = [{ type: "model.streaming" }];
+const MODEL_ACTIVITY: readonly RuntimeEvent[] = [{ type: "model.activity" }];
 
 const CANCELLED: Record<CancelReason, string> = {
   park: "The approval was set aside for a later turn",
@@ -769,7 +769,16 @@ class ClaudeContractRun implements AgentRun {
     compaction?: TurnCompactionReport | null,
   ): readonly RuntimeEvent[] {
     const message = frame.envelope.message;
-    if (message.type === "stream_event") return MODEL_STREAMING;
+    // With partial messages on, the engine also says when each request
+    // starts; that is only the model at work, as the pieces are.
+    if (
+      message.type === "stream_event" ||
+      (message.type === "system" &&
+        message.subtype === "status" &&
+        message.status === "requesting")
+    ) {
+      return MODEL_ACTIVITY;
+    }
     this.accounting.observe(message);
     this.turnContext.observe(message);
     const named = namedInputs(message);

@@ -127,7 +127,8 @@ describe("WorkerHost stalled turn against the actual Claude SDK", () => {
       heartbeats: gateway.heartbeats,
     });
     expect(sent).not.toContain("stream_event");
-    expect(sent).not.toContain("model.streaming");
+    expect(sent).not.toContain("model.activity");
+    expect(sent).not.toContain("requesting");
     expect(sent).not.toContain("content_block_delta");
   }, 60_000);
 
