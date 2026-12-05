@@ -329,7 +329,10 @@ export function checksOf(
     G7: {
       value: fairness === null ? null : round(fairness, 2),
       pass: fairness === null ? null : fairness <= 1.5,
-      note: `max/min time-average slots of owners under their share (${share})`,
+      note:
+        fairness === Number.POSITIVE_INFINITY
+          ? `an owner under its share (${share}) held no slot at all: the ratio is unbounded`
+          : `max/min time-average slots of owners under their share (${share})`,
     },
     G8:
       overflow < 1
