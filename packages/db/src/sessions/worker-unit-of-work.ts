@@ -220,8 +220,12 @@ import {
 import {
   type AttemptRow,
   acquireFence,
+  attemptHolds,
+  fencedAttempt,
+  fencedSession,
   fenceRejection,
   leaseHeld,
+  ownedAttempt,
   type SessionRow,
 } from "./fence.ts";
 import { recordFirstReply } from "./first-reply.ts";
@@ -314,36 +318,6 @@ const RECEIPT_STATUS_BY_TERMINAL: Record<
 };
 
 export { acquireFence, leaseHeld };
-
-// Every fenced write repeats these predicates so a row the lock did not
-// cover (or a concurrent epoch bump) can never be written by a stale
-// attempt, independently of the application-level check.
-function fencedSession(fence: WorkerFence) {
-  return and(
-    eq(sessions.id, fence.sessionId),
-    eq(sessions.leaseEpoch, fence.leaseEpoch),
-    eq(sessions.executionGeneration, fence.executionGeneration),
-    eq(sessions.authRevision, fence.authRevision),
-  );
-}
-
-function ownedAttempt(fence: WorkerFence) {
-  return and(
-    eq(attempts.id, fence.attemptId),
-    eq(attempts.sessionId, fence.sessionId),
-    eq(attempts.leaseEpoch, fence.leaseEpoch),
-    eq(attempts.executionGeneration, fence.executionGeneration),
-    eq(attempts.authRevision, fence.authRevision),
-    notInArray(attempts.state, ENDED_ATTEMPT_STATES),
-  );
-}
-
-// `at` is the database time the lease was last judged held at. Re-reading
-// the clock inside the write would let the lease end between the check and
-// the write, turning an ordinary expiry into a zero-row internal error.
-function fencedAttempt(fence: WorkerFence, at: Date) {
-  return and(ownedAttempt(fence), gt(attempts.leaseExpiresAt, at));
-}
 
 function expectFenced(rows: unknown[], what: string) {
   if (rows.length !== 1) {
@@ -1085,9 +1059,7 @@ async function parkOnApprovalCheckpoint(
   // keeps this attempt's checkpoint directory.
   if (
     attempt === undefined ||
-    attempt.leaseEpoch !== session.leaseEpoch ||
-    attempt.executionGeneration !== session.executionGeneration ||
-    attempt.authRevision !== session.authRevision
+    !attemptHolds("approvalPark", session, attempt)
   ) {
     return false;
   }
@@ -1496,9 +1468,7 @@ async function replayableBinding(
     session.executionId === launch.executionId &&
     session.executionGeneration === launch.generation &&
     attempt.executionId === launch.executionId &&
-    session.leaseEpoch === attempt.leaseEpoch &&
-    session.executionGeneration === attempt.executionGeneration &&
-    session.authRevision === attempt.authRevision
+    attemptHolds("replay", session, attempt)
   );
 }
 
@@ -2929,15 +2899,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             updatedAt: input.now,
           })
-          .where(
-            and(
-              eq(sessions.id, candidate.sessionId),
-              // The candidate query saw it launchable, but a terminate can
-              // commit between that read and this row lock; the write is the
-              // check.
-              launchable("bind"),
-            ),
-          )
+          .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
           .returning();
         if (!session) return { outcome: "no_session" };
 

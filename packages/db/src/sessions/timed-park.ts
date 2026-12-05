@@ -1,6 +1,5 @@
 import {
   type ADMISSION_STATE_VALUES,
-  ENDED_ATTEMPT_STATES,
   parseSessionId,
   permissionWaitRequestSchema,
   type SessionId,
@@ -17,6 +16,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { attemptHolds } from "./fence.ts";
 import { openSystemPark } from "./pause-control.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
@@ -225,11 +225,7 @@ async function turnFacts(
     OPEN_TURN_STATUSES.includes(turn.status) &&
     turn.attemptId === due.attemptId &&
     attempt !== undefined &&
-    !ENDED_ATTEMPT_STATES.includes(attempt.state) &&
-    attempt.leaseEpoch === session.leaseEpoch &&
-    attempt.executionGeneration === session.executionGeneration &&
-    attempt.authRevision === session.authRevision &&
-    attempt.leaseExpiresAt.getTime() > at.getTime();
+    attemptHolds("timedPark", session, attempt, at);
   // An answer resolves its row when taken; it is in flight until settled.
   const [answered] = await tx
     .select({ one: sql<number>`1` })

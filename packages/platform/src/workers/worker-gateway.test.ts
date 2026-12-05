@@ -110,6 +110,7 @@ function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
 function gateway(
   overrides: Partial<WorkerUnitOfWork>,
   clock: { now: Date } = { now: new Date("2026-09-22T00:00:00Z") },
+  options: Partial<Parameters<typeof createWorkerGateway>[0]["options"]> = {},
 ) {
   const slept: number[] = [];
   const instance = createWorkerGateway({
@@ -122,6 +123,7 @@ function gateway(
       maxWaitMs: 1_000,
       pollIntervalMs: 100,
       now: () => clock.now,
+      ...options,
       sleep: async (ms) => {
         slept.push(ms);
         clock.now = new Date(clock.now.getTime() + ms);
@@ -386,6 +388,65 @@ describe("WorkerGateway", () => {
     await expect(instance.nextInput(principal, scope)).rejects.toThrow(
       "ledger down",
     );
+  });
+
+  test("nextInput hands each input the stall time read then, and none while the setting is not wired", async () => {
+    let fenced = 0;
+    const handing: Partial<WorkerUnitOfWork> = {
+      async nextInputAtomic(input) {
+        fenced += 1;
+        return {
+          outcome: "ok",
+          leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+          input: GO(input.now),
+        };
+      },
+    };
+    let stallAfterSec = 1800;
+    const wired = gateway(handing, undefined, {
+      turnStallAfterSec: async () => stallAfterSec,
+    });
+    expect(
+      (await wired.instance.nextInput(principal, scope)).input?.stall_after_sec,
+    ).toBe(1800);
+    // A save reaches the next input, with no new launch.
+    stallAfterSec = 600;
+    expect(
+      (await wired.instance.nextInput(principal, scope)).input?.stall_after_sec,
+    ).toBe(600);
+    const unwired = gateway(handing);
+    expect(
+      (await unwired.instance.nextInput(principal, scope)).input,
+    ).not.toHaveProperty("stall_after_sec");
+    expect(fenced).toBe(3);
+  });
+
+  test("nextInput that cannot read the stall time hands out nothing and answers a retryable 503", async () => {
+    let fenced = 0;
+    const { instance } = gateway(
+      {
+        async nextInputAtomic(input) {
+          fenced += 1;
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+            input: GO(input.now),
+          };
+        },
+      },
+      undefined,
+      {
+        turnStallAfterSec: async () => {
+          throw new Error("the installation settings could not be read");
+        },
+      },
+    );
+    await expect(instance.nextInput(principal, scope)).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(fenced).toBe(0);
   });
 
   test("nextInput without wait_ms asks once", async () => {
