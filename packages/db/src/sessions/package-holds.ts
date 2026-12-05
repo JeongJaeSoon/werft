@@ -9,6 +9,7 @@ import { DB_NOW } from "../db-clock.ts";
 import { creatorOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
+import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -116,9 +117,9 @@ export async function recordPackageHold(
     report.publishedAt.getTime() + report.minReleaseAgeDays * DAY_MS,
   ).toISOString();
   const id = receiptIdOf(row.attemptId, report);
-  const inserted = await db
-    .insert(receipts)
-    .values({
+  const inserted = await insertReceipt(
+    db,
+    unlinkedReceipt({
       id,
       ownerId: row.ownerId,
       operation: "fetch_package",
@@ -141,7 +142,8 @@ export async function recordPackageHold(
         message: `${report.package}@${report.version} is held until ${availableAt}: releases are taken once they are ${report.minReleaseAgeDays} days old`,
       },
       actor: creatorOf(row, agentId),
-    })
+    }),
+  )
     .onConflictDoNothing()
     .returning({ id: receipts.id });
   return inserted.length === 0
