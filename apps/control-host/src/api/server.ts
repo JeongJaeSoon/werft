@@ -396,7 +396,7 @@ import {
   createProxyAddressReader,
   proxyAddressesDirect,
 } from "./proxy-addresses.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
+import { createSlackEventsLimiter, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -1008,6 +1008,7 @@ const {
   linkApps: slackLinkApps,
 } = wireSlackServices({
   authorization,
+  eventsGate: slackEventsGateOf(installationConfig),
   appStore: slackAppStore,
   secrets: slackSecretStore,
   config: { api: slackConfigApi, tokens: slackConfigTokens },
@@ -2356,11 +2357,7 @@ const app = createApiApp({
   slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
-    registerSlackEventRoutes(router, {
-      events: slackEvents,
-      limiter: createSlackEventsLimiter(),
-      logger,
-    });
+    registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
       interactions: slackInteractions,
       limiter: createSlackEventsLimiter(),

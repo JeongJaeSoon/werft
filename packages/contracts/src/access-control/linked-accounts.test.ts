@@ -16,4 +16,22 @@ describe("LINK_MESSAGES", () => {
       .map(([key]) => key);
     expect(withChevron).toEqual([]);
   });
+
+  test("people who cannot link are sent to an admin, not an owner", () => {
+    expect(LINK_MESSAGES.signInRequired).toBe(
+      "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 어드민에게 초대를 요청하세요",
+    );
+    expect(LINK_MESSAGES.notInstalled).toBe(
+      "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+    );
+    expect(LINK_MESSAGES.taken).toBe(
+      "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+    );
+    expect(LINK_MESSAGES.githubTaken).toBe(
+      "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+    );
+    expect(LINK_MESSAGES.githubUnset).toBe(
+      "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+    );
+  });
 });

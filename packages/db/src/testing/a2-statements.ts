@@ -1083,13 +1083,11 @@ export async function a2Statements(
     UPDATE conversation_judgments SET created_at = created_at + interval '1 second'
     WHERE input_id = ${heldReply}::uuid`);
   const judgments = createPostgresM1JudgmentStore(db);
-  let claimed: Awaited<ReturnType<typeof judgments.claimReply>> = null;
-  await path("m1.claimReply", async () => {
-    claimed = await judgments.claimReply();
+  let claimed: Awaited<ReturnType<typeof judgments.claimReplies>> = [];
+  await path("m1.claimReplies", async () => {
+    claimed = await judgments.claimReplies();
   });
-  const claimedReply = claimed as Awaited<
-    ReturnType<typeof judgments.claimReply>
-  >;
+  const [claimedReply] = claimed;
   if (
     claimedReply?.id !== turnJudgment ||
     claimedReply?.subject.posts.map((p) => p.body).join() !== "the turn's text"
@@ -1100,13 +1098,17 @@ export async function a2Statements(
     await db.execute(sql`
       SELECT id FROM conversation_judgments WHERE input_id = ${inSession}::uuid`),
   );
-  // Next, the buffered reply: its own text, with no turn.
-  const buffered = await judgments.claimReply();
+  // Taken with it, its thread's: the buffered reply, its own text with no
+  // turn, then the held one.
+  const [, buffered, held] = claimed;
   if (
     buffered?.id !== inSessionJudgment?.id ||
     buffered?.subject.posts.map((p) => p.body).join() !== "a reply"
   ) {
     throw new Error("the reply judge skipped the buffered reply");
+  }
+  if (held?.subject.posts[0]?.inputId !== heldReply || claimed.length !== 3) {
+    throw new Error("the thread's replies were not taken together, in order");
   }
   // Held for open work, then for work that is closing: closed only then.
   if (await judgments.heldWorkClosed(inSessionJudgment?.id as never)) {
