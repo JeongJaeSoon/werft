@@ -899,6 +899,236 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(row?.unlistable).toEqual(note);
   });
 
+  function serviceListing(listed: unknown[]) {
+    return createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store,
+      secretStoreOn: true,
+      remote: listingRemote(listed),
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: () => null,
+    });
+  }
+
+  test("annotations that are not an object reach the registration and a read again as the annotations hint", async () => {
+    const { ws, admin } = await team();
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const cases: [unknown, string][] = [
+      [null, "null"],
+      ["x", '"x"'],
+      [[], "[]"],
+      [5, "5"],
+    ];
+    for (const [index, [annotations, value]] of cases.entries()) {
+      const service = serviceListing([{ name: "ann_t", annotations }]);
+      const registered = await service.create(caller, {
+        name: `ann${index}`,
+        url: MCP_URL,
+        auth_kind: "bearer",
+        token: FAKE_BEARER,
+      });
+      const expected = {
+        tool: "ann_t",
+        hint: "annotations" as const,
+        value,
+      };
+      expect(registered.tools_unlistable).toEqual(expected);
+      expect(
+        (await service.refreshTools(caller, registered.id)).tools_unlistable,
+      ).toEqual(expected);
+      const [row] = await db
+        .select({ unlistable: workspaceMcpServers.toolsUnlistable })
+        .from(workspaceMcpServers)
+        .where(eq(workspaceMcpServers.id, registered.id));
+      expect(row?.unlistable).toEqual(expected);
+    }
+  });
+
+  test("a tool named with a surrogate alone is left out of a registration and a read again; an emoji name is kept", async () => {
+    const { ws, admin } = await team();
+    const grin = "😀";
+    const service = serviceListing([
+      { name: `n${grin.charAt(0)}m` },
+      { name: `n${grin.charAt(1)}m` },
+      { name: `n${grin}m` },
+    ]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(answered.tools.map((tool) => tool.name)).toEqual([`n${grin}m`]);
+      expect(answered.tools_skipped).toBe(2);
+      expect(answered.tools_read_at).not.toBeNull();
+    }
+    const [row] = await db
+      .select({
+        tools: workspaceMcpServers.tools,
+        deletedAt: workspaceMcpServers.deletedAt,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.tools).toEqual([{ name: `n${grin}m`, description: null }]);
+    expect(row?.deletedAt).toBeNull();
+  });
+
+  const NUL = String.fromCharCode(0);
+  const FFFD = String.fromCharCode(0xfffd);
+
+  test("a NUL in a tool's description registers and reads again, stored as U+FFFD", async () => {
+    const { ws, admin } = await team();
+    const service = serviceListing([
+      { name: "search", description: `a${NUL}b` },
+    ]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(
+        answered.tools.map((tool) => [tool.name, tool.description]),
+      ).toEqual([["search", `a${FFFD}b`]]);
+    }
+    const [row] = await db
+      .select({
+        tools: workspaceMcpServers.tools,
+        deletedAt: workspaceMcpServers.deletedAt,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.tools).toEqual([{ name: "search", description: `a${FFFD}b` }]);
+    expect(row?.deletedAt).toBeNull();
+  });
+
+  test("a tool named with a NUL is left out of a registration and a read again", async () => {
+    const { ws, admin } = await team();
+    const service = serviceListing([{ name: `n${NUL}m` }, { name: "search" }]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(answered.tools.map((tool) => tool.name)).toEqual(["search"]);
+      expect(answered.tools_skipped).toBe(1);
+    }
+    const [row] = await db
+      .select({ deletedAt: workspaceMcpServers.deletedAt })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.deletedAt).toBeNull();
+  });
+
+  test("a tool named with a NUL whose annotations are null registers; the note names it with U+FFFD", async () => {
+    const { ws, admin } = await team();
+    const service = serviceListing([{ name: `x${NUL}y`, annotations: null }]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    const expected = {
+      tool: `x${FFFD}y`,
+      hint: "annotations" as const,
+      value: "null",
+    };
+    expect(registered.tools).toEqual([]);
+    expect(registered.tools_skipped).toBe(1);
+    expect(registered.tools_unlistable).toEqual(expected);
+    expect(
+      (await service.refreshTools(caller, registered.id)).tools_unlistable,
+    ).toEqual(expected);
+    const [row] = await db
+      .select({ unlistable: workspaceMcpServers.toolsUnlistable })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.unlistable).toEqual(expected);
+  });
+
+  test("a new token whose tools cannot be stored leaves the existing server in place", async () => {
+    const { ws, admin } = await team();
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await serviceListing([{ name: "search" }]).create(
+      caller,
+      {
+        name: "tracker",
+        url: MCP_URL,
+        auth_kind: "bearer",
+        token: FAKE_BEARER,
+      },
+    );
+    const failing = createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store: {
+        ...store,
+        saveTools: async () => {
+          throw new Error("storage went away");
+        },
+      },
+      secretStoreOn: true,
+      remote: listingRemote([{ name: "search" }]),
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: () => null,
+    });
+    await expect(
+      failing.putBearerToken(caller, registered.id, { token: FAKE_BEARER }),
+    ).rejects.toThrow("storage went away");
+    const [row] = await db
+      .select({
+        deletedAt: workspaceMcpServers.deletedAt,
+        tools: workspaceMcpServers.tools,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.deletedAt).toBeNull();
+    expect(row?.tools).toEqual([{ name: "search", description: null }]);
+  });
+
   test("a refresh stores what it decided under the lock", async () => {
     const { ws, admin } = await team();
     const server = await connectedOAuth(ws, admin);

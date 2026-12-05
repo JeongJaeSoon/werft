@@ -202,6 +202,20 @@ let db: Database;
 
 const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
 
+/**
+ * A session's share, and whether the transaction that made the session wrote
+ * it: a row's xmin is the transaction that wrote it last.
+ */
+const shareAsMade = (sessionId: string) =>
+  db
+    .select({
+      scope: sessionShares.scope,
+      sameTransaction: sql<boolean>`session_shares.xmin = sessions.xmin`,
+    })
+    .from(sessions)
+    .innerJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
+    .where(eq(sessions.id, sessionId));
+
 function useDatabase(engine: string) {
   let close = async () => {};
   beforeEach(async () => {
@@ -2375,13 +2389,9 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     ).toEqual([{ scope: "private_channel" }]);
     // The scope came with the session, not from attaching its link: one made
     // unscoped is the workspace's until its thread learns it.
-    const [made] = await db
-      .select({ madeAt: sessions.createdAt, scopedAt: sessionShares.updatedAt })
-      .from(sessions)
-      .innerJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
-      .where(eq(sessions.id, id));
-    if (made === undefined) throw new Error("the session has no share");
-    expect(made.scopedAt.getTime() - made.madeAt.getTime()).toBe(0);
+    expect(await shareAsMade(id)).toEqual([
+      { scope: "private_channel", sameTransaction: true },
+    ]);
     const shares = createPostgresSessionShareStore(db);
     const [place, ...more] = await shares.privateChannels(
       fixture.workspaceId,
@@ -4649,6 +4659,46 @@ describe.each(ENGINES)(
         slack.messages.filter((posted) => posted.text.includes("MODEL-TEXT")),
       ).toEqual([]);
       expect(await conversationRepliesOf(fixture)).toEqual([]);
+    });
+
+    test("a mention in an approved private channel ending in spawn_task opens a private_channel task, its share written with it", async () => {
+      const fixture = await agentInSlack("main", {
+        rollout: "on",
+        channelKind: "private_channel",
+      });
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      // A private channel's task is its members': the requester is one.
+      const listed = {
+        id: CHANNEL,
+        name: "ops",
+        isPrivate: true,
+        isArchived: false,
+        members: [APP_ID],
+        people: [PERSON],
+      };
+      slack.conversations.push(listed);
+      try {
+        const approved = await createPostgresSurfaceBindingStore(db).approve({
+          principal: fixture.owner,
+          workspaceId: fixture.workspaceId,
+          agentId: fixture.agentId,
+          bindingId: fixture.bindingId,
+          revision: 1,
+        });
+        expect(approved.outcome).toBe("resolved");
+        const fresh = `${Math.floor(Date.now() / 1000) + 60}.000100`;
+        await deliver(fixture, mention(fresh, { channel_type: "C" }));
+        await drain(handler().handle);
+        await spawnDecided();
+        expect(await endings()).toMatchObject({ ended: 1, spawned: 1 });
+        const [session, ...others] = await sessionsOf(fixture);
+        expect(others).toEqual([]);
+        expect(await shareAsMade(session?.id ?? "")).toEqual([
+          { scope: "private_channel", sameTransaction: true },
+        ]);
+      } finally {
+        slack.conversations.splice(slack.conversations.indexOf(listed), 1);
+      }
     });
 
     test("a stop word mentioned in an idle task's thread makes no turn: only whoever wrote it is told nothing is running (94S-2472)", async () => {

@@ -28,6 +28,14 @@ describe("cutText", () => {
     expect(cutText(`${low}${high}`, 10)).toBe(`${mark}${mark}`);
   });
 
+  test("a NUL becomes U+FFFD, wherever it is", () => {
+    const nul = String.fromCharCode(0);
+    const mark = String.fromCharCode(0xfffd);
+    expect(cutText(`a${nul}b`, 10)).toBe(`a${mark}b`);
+    expect(cutText(`${nul}${nul}`, 10)).toBe(`${mark}${mark}`);
+    expect(cutText(`ab${nul}`, 10)).toBe(`ab${mark}`);
+  });
+
   test("what is kept never exceeds max UTF-16 units, as the contract's max counts them", () => {
     const text = `${GRIN}é`.repeat(300);
     for (const max of [1, 2, 3, 199, 200, 201]) {
