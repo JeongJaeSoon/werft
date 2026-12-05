@@ -945,6 +945,59 @@ describe("reading a pull request for the outcome refresher", () => {
       rateLimit: { retryAfterSeconds: 30 },
     });
   });
+
+  test("file statuses are read 100 a page, one request a page, no more pages than asked", async () => {
+    const { forge, warnings } = await appForge();
+    await forge.getPullRequest(1);
+    const pull = github
+      .pullRequests("acme", "app")
+      .find((entry) => entry.number === 1);
+    if (pull === undefined) throw new Error("no pull request 1");
+    const statuses = [
+      ...Array<string>(150).fill("modified"),
+      ...Array<string>(80).fill("added"),
+    ];
+    pull.file_statuses = statuses;
+    try {
+      let before = github.apiRequests.length;
+      const read = await forge.listPullRequestFileStatuses(1, 3);
+      expect(read.statuses).toEqual(statuses);
+      expect(github.apiRequests.length - before).toBe(3);
+
+      before = github.apiRequests.length;
+      const cut = await forge.listPullRequestFileStatuses(1, 2);
+      expect(cut.statuses).toEqual(statuses.slice(0, 200));
+      expect(github.apiRequests.length - before).toBe(2);
+
+      // A page short of 100 is the last, whatever was asked.
+      pull.file_statuses = ["removed"];
+      before = github.apiRequests.length;
+      expect((await forge.listPullRequestFileStatuses(1, 30)).statuses).toEqual(
+        ["removed"],
+      );
+      expect(github.apiRequests.length - before).toBe(1);
+
+      github.failNext(1, 500);
+      before = github.apiRequests.length;
+      expect(
+        await callError(forge.listPullRequestFileStatuses(1, 1)),
+      ).toMatchObject({ status: 500 });
+      expect(github.apiRequests.length - before).toBe(1);
+      expect(warnings.at(-1)).toEqual({
+        message: "GitHub request failed",
+        request: "pull request files read",
+        status: 500,
+        error: "HttpError",
+      });
+
+      github.rateLimitNext(1, "primary", 60);
+      expect(
+        await callError(forge.listPullRequestFileStatuses(1, 1)),
+      ).toMatchObject({ status: 429, rateLimit: { remaining: 0 } });
+    } finally {
+      delete pull.file_statuses;
+    }
+  });
 });
 
 describe("the rate-limit unit of a connection", () => {

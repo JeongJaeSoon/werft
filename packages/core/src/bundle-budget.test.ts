@@ -97,10 +97,9 @@ const BUDGET_BYTES: Record<string, number> = {
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
   // over 163, so it takes 128 bytes more. A person's own sign-in list and
   // its end-one and end-others answers put ./forms 113 bytes over main's
-  // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
-  // Erasing an earlier memory revision (its response, who erased a held
-  // revision and when, its error code and receipt operation) put ./forms 26
-  // bytes over that, so it takes 128 bytes more.
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again. The
+  // merged pull requests' file changes on the outcomes figures put ./forms
+  // 20 bytes over that, so it takes 128 bytes more once more.
   "./schemas": 166 * 1024,
   "./forms": 163 * 1024 + 384,
 };
