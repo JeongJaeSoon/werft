@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
   createGitHubWebhookDeliveries,
   type GitHubPush,
@@ -28,6 +28,10 @@ function setup() {
     },
     pushed: async (push) => {
       pushed.push(push);
+    },
+    gate: {
+      lookup: () => ({ ok: true }),
+      admit: async () => ({ ok: true }),
     },
   });
   const deliver = (
@@ -127,6 +131,85 @@ describe("a push delivery", () => {
     ]) {
       expect(await deliver(body)).toBe("accepted");
     }
+    expect(pushed).toEqual([]);
+  });
+});
+
+describe("the counters a delivery meets", () => {
+  function counted(options: { lookupOk?: boolean; admitOk?: boolean } = {}) {
+    const secret = randomBytes(24).toString("hex");
+    const calls: string[] = [];
+    const pushed: GitHubPush[] = [];
+    const deliveries = createGitHubWebhookDeliveries({
+      webhookSecrets: async (appId) => {
+        calls.push(`read:${appId}`);
+        return appId === 1234
+          ? [{ workspaceId: "w-1", connectionId: "c-1", secret }]
+          : [];
+      },
+      pushed: async (push) => {
+        pushed.push(push);
+      },
+      gate: {
+        lookup: () => {
+          calls.push("lookup");
+          return options.lookupOk === false
+            ? { ok: false, retryAfter: 7 }
+            : { ok: true };
+        },
+        admit: async (appId) => {
+          calls.push(`admit:${appId}`);
+          return options.admitOk === false
+            ? { ok: false, retryAfter: 9 }
+            : { ok: true };
+        },
+      },
+    });
+    const deliver = (appId: string, signer = secret) =>
+      deliveries.receive({
+        appId,
+        event: "push",
+        deliveryId: "d-1",
+        signature: sign(PUSH_BODY, signer),
+        body: new TextEncoder().encode(PUSH_BODY),
+      });
+    return { calls, pushed, deliver };
+  }
+
+  test("a forged delivery is counted nowhere, and an unknown App's read is counted once before it", async () => {
+    const { calls, deliver } = counted();
+    expect(await deliver("1234", randomBytes(24).toString("hex"))).toBe(
+      "unauthorized",
+    );
+    expect(await deliver("999")).toBe("unauthorized");
+    expect(calls).toEqual(["lookup", "read:1234", "lookup", "read:999"]);
+  });
+
+  test("an App found once is read again without counting", async () => {
+    const { calls, deliver } = counted();
+    await deliver("1234");
+    calls.length = 0;
+    await deliver("1234", randomBytes(24).toString("hex"));
+    expect(calls).toEqual(["read:1234"]);
+  });
+
+  test("past the secret-read cap an unknown App is refused before anything is read", async () => {
+    const { calls, pushed, deliver } = counted({ lookupOk: false });
+    expect(await deliver("1234")).toEqual({
+      kind: "rate_limited",
+      retryAfter: 7,
+    });
+    expect(calls).toEqual(["lookup"]);
+    expect(pushed).toEqual([]);
+  });
+
+  test("a verified delivery past the App's rate hands nothing on", async () => {
+    const { calls, pushed, deliver } = counted({ admitOk: false });
+    expect(await deliver("1234")).toEqual({
+      kind: "rate_limited",
+      retryAfter: 9,
+    });
+    expect(calls).toEqual(["lookup", "read:1234", "admit:1234"]);
     expect(pushed).toEqual([]);
   });
 });

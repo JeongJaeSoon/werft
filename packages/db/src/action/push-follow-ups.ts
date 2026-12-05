@@ -16,7 +16,11 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { carriedTurnRefusal, enqueueWithin } from "../sessions/index.ts";
+import {
+  carriedTurnRefusal,
+  enqueueWithin,
+  newTurnQueue,
+} from "../sessions/index.ts";
 
 export type PushFollowUpHold = "now" | "held" | "pull_request" | "queued";
 
@@ -298,6 +302,7 @@ export async function queuePushFollowUps(
         // The agent's turn: no person sent it.
         actorId: null,
         ...requester,
+        ...(await newTurnQueue(tx, { ...requester, sessionId: session.id })),
         sources: await newTurnSources(tx, {
           sessionId: session.id,
           slackMessage: null,

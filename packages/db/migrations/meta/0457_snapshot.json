@@ -1,6 +1,6 @@
 {
-  "id": "062d0dc8-676a-4463-aed2-4bf13107e9e6",
-  "prevId": "b8de3ee3-d872-488b-b823-67b9e188596f",
+  "id": "35e9f29c-0b29-467f-9706-a67997b36263",
+  "prevId": "062d0dc8-676a-4463-aed2-4bf13107e9e6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23548,9 +23548,43 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_since": {
+          "name": "queue_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "turns_queued_owner_idx": {
+          "name": "turns_queued_owner_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"turns\".\"status\" = 'queued'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "turns_sources_idx": {
           "name": "turns_sources_idx",
           "columns": [
@@ -24266,9 +24300,63 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "worker_launches_owner_reserved_idx": {
+          "name": "worker_launches_owner_reserved_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_reserved_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_owner_released_idx": {
+          "name": "worker_launches_owner_released_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "worker_launches_open_slot_idx": {
           "name": "worker_launches_open_slot_idx",
           "columns": [
