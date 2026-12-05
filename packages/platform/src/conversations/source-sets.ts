@@ -22,7 +22,7 @@ export type SourcePlace = { teamId: string; channelId: string; ts: string };
  */
 export type SourceKey = {
   inputId: ConversationInputId | null;
-  slack: SourcePlace | null;
+  place: SourcePlace | null;
 };
 
 /**
@@ -76,12 +76,12 @@ export function isStoredSourceSet(value: unknown): value is StoredSourceSet {
 function storedKey(key: SourceKey): StoredSourceSet["direct"][number] {
   return {
     ...(key.inputId === null ? {} : { input_id: key.inputId }),
-    ...(key.slack === null
+    ...(key.place === null
       ? {}
       : {
-          team_id: key.slack.teamId,
-          channel_id: key.slack.channelId,
-          ts: key.slack.ts,
+          team_id: key.place.teamId,
+          channel_id: key.place.channelId,
+          ts: key.place.ts,
         }),
   };
 }
@@ -105,7 +105,7 @@ export function sourceSetOf(stored: unknown): SourceSet {
   if (!parsed.success) return EMPTY_SOURCE_SET;
   const keyOf = (key: StoredSourceSet["direct"][number]): SourceKey => ({
     inputId: key.input_id ?? null,
-    slack:
+    place:
       key.ts === undefined
         ? null
         : {
@@ -135,7 +135,7 @@ function samePlace(a: SourcePlace | null, b: SourcePlace | null): boolean {
 export function sameSource(a: SourceKey, b: SourceKey): boolean {
   return (
     (a.inputId !== null && a.inputId === b.inputId) ||
-    samePlace(a.slack, b.slack)
+    samePlace(a.place, b.place)
   );
 }
 
@@ -163,7 +163,7 @@ export function mergeSources(
           const kept = keys[i] as SourceKey;
           joined = {
             inputId: kept.inputId ?? joined.inputId,
-            slack: kept.slack ?? joined.slack,
+            place: kept.place ?? joined.place,
           };
         }
         keys[first] = joined;
@@ -233,5 +233,5 @@ export function withDirectSources(
 
 /** A Slack message's key before its input row is known. */
 export function placeSource(place: SourcePlace): SourceKey {
-  return { inputId: null, slack: place };
+  return { inputId: null, place: place };
 }

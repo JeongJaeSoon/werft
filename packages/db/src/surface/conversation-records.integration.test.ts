@@ -184,7 +184,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       lines: [
         {
           text: "Friday it is",
-          sources: [{ inputId: rows[0].id, slack: null }],
+          sources: [{ inputId: rows[0].id, place: null }],
         },
       ],
     });

@@ -43,7 +43,7 @@ function turnOf(
     conversationId: conversationIdSchema.parse(crypto.randomUUID()),
     topicId: conversationTopicIdSchema.parse(crypto.randomUUID()),
     requester: { kind: "user", id: crypto.randomUUID() },
-    slackInstallationId: "install-1",
+    installationId: "install-1",
     place: { kind: "channel", teamId: "T1", channelId: "C1", private: false },
     thread,
     ...overrides,
@@ -295,7 +295,7 @@ describe("createConversationReadTools", () => {
       turnOf({
         place,
         requester: { kind: "slack_user", id: "U1" },
-        slackInstallationId: null,
+        installationId: null,
       }),
     );
     expect(await s.call("read_thread")).toEqual({
@@ -373,7 +373,7 @@ describe("createConversationReadTools", () => {
     const s = setup();
     const lineSource: SourceKey = {
       inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
-      slack: at("5.0"),
+      place: at("5.0"),
     };
     s.state.summaryLines = [
       {
@@ -392,7 +392,7 @@ describe("createConversationReadTools", () => {
         },
       ],
     });
-    const source = { inputId: null, slack: at("7.0") };
+    const source = { inputId: null, place: at("7.0") };
     s.state.records = [
       {
         turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),

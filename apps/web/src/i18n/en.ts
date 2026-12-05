@@ -28,6 +28,7 @@ import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { shellEn } from "./shell.ts";
 import { skillsEn } from "./skills.ts";
+import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
 import { workspaceEn } from "./workspace.ts";
@@ -413,6 +414,7 @@ export const en: Record<MessageKey, string> = {
   ...homeEn,
   ...membersEn,
   ...teamsEn,
+  ...teamBudgetEn,
   ...agentsEn,
   ...modelsEn,
   ...settingsEn,

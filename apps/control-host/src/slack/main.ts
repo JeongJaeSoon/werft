@@ -428,20 +428,17 @@ export function slackConversationTasks(deps: {
       > & {
         thread: Pick<
           PendingConversationTask["thread"],
-          "slackAppId" | "teamId" | "channelId" | "threadTs"
+          "appId" | "teamId" | "channelId" | "threadTs"
         >;
       },
       notice: SlackNotice,
     ) {
       const slackUserId = task.subject?.slackUserId;
-      if (slackUserId === undefined || task.thread.slackAppId === null) {
+      if (slackUserId === undefined || task.thread.appId === null) {
         return false;
       }
       try {
-        const token = await deps.botToken(
-          task.workspaceId,
-          task.thread.slackAppId,
-        );
+        const token = await deps.botToken(task.workspaceId, task.thread.appId);
         if (token === null) return false;
         // A requester unlinked or never linked has no Werft language, so
         // reads the deployment's: Slack events carry no locale, and asking
@@ -491,12 +488,12 @@ export function slackConversationTasks(deps: {
       reason: string,
     ) {
       const slackUserId = task.subject?.slackUserId;
-      if (slackUserId === undefined || task.thread.slackAppId === null) return;
+      if (slackUserId === undefined || task.thread.appId === null) return;
       await notices.record({
         workspaceId: task.workspaceId,
         agentId: task.agentId,
         installationId: task.thread.installationId,
-        slackAppId: task.thread.slackAppId,
+        slackAppId: task.thread.appId,
         teamId: task.thread.teamId,
         channelId: task.thread.channelId,
         threadTs: task.thread.threadTs,

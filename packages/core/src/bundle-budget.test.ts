@@ -92,12 +92,15 @@ const BUDGET_BYTES: Record<string, number> = {
   // path pattern and cap, put ./forms 83 bytes over main's 165,811 and 6
   // bytes over 162, so it takes 128 bytes more. The worker's memory folder
   // route, its files and the turn's memory_access put ./forms 83 bytes over
-  // main's 165,934 and 1 byte over that, so it moves to 163. A channel
-  // member's turn-on of a stopped private channel (its action, refusal
-  // reasons and schemas) and the session detail's stop binding put ./forms
-  // 131 bytes over 163, so it moves to 164.
+  // main's 165,934 and 1 byte over that, so it moves to 163. Refusing an
+  // MCP tool in the removed card forbidden list, with the message naming
+  // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
+  // over 163, so it takes 128 bytes more. A channel member's turn-on of a
+  // stopped private channel (its action, refusal reasons and schemas) and
+  // the session detail's stop binding put ./forms 101 bytes over that, so
+  // it takes 128 bytes more.
   "./schemas": 166 * 1024,
-  "./forms": 164 * 1024,
+  "./forms": 163 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

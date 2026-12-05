@@ -36,7 +36,7 @@ const idOf = (fragment: ContextFragment) =>
     ? `line:${fragment.lineId}`
     : fragment.kind === "buffered_message"
       ? `input:${fragment.inputId}`
-      : `engaged:${fragment.sources[0]?.slack?.ts}`;
+      : `engaged:${fragment.sources[0]?.place?.ts}`;
 
 integration("context assembler (G1, 9-2 leak table)", () => {
   let database: TempDatabase;
@@ -242,7 +242,7 @@ integration("context assembler (G1, 9-2 leak table)", () => {
       place: summaryPlace,
       agentId: key.agentId,
       expectedVersion: current?.version ?? 0,
-      lines: [{ text, sources: [{ inputId, slack: null }] }],
+      lines: [{ text, sources: [{ inputId, place: null }] }],
     });
     if (written.outcome !== "written") throw new Error(written.outcome);
     return { lineId: written.lineIds[0] as string, ts };
@@ -282,14 +282,14 @@ integration("context assembler (G1, 9-2 leak table)", () => {
       [
         {
           inputId: expect.any(String),
-          slack: { teamId, channelId: channel, ts: line.ts },
+          place: { teamId, channelId: channel, ts: line.ts },
         },
       ],
-      [{ inputId: null, slack: { teamId, channelId: channel, ts: engagedTs } }],
+      [{ inputId: null, place: { teamId, channelId: channel, ts: engagedTs } }],
       [
         {
           inputId: held.id,
-          slack: { teamId, channelId: channel, ts: held.ts },
+          place: { teamId, channelId: channel, ts: held.ts },
         },
       ],
     ]);

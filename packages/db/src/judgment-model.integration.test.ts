@@ -86,7 +86,7 @@ function card(judgment?: string) {
   return agentCardRequestSchema.parse({
     model: CARD_MODEL,
     ...(judgment === undefined ? {} : { judgment_model: judgment }),
-    capabilities: { mcp: null, forbidden: [] },
+    capabilities: { mcp: null },
   });
 }
 

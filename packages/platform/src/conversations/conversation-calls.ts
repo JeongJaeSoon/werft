@@ -328,9 +328,9 @@ export function createConversationCalls(deps: {
       topicId: ConversationTopicId;
       turnId: ConversationTurnId;
       requesterUserId: string;
-      slackInstallationId: string;
+      installationId: string;
       message: { teamId: string; channelId: string; ts: string };
-      slackSubject: ConversationTurnSurfaceSubject | null;
+      surfaceSubject: ConversationTurnSurfaceSubject | null;
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
       carried?: {

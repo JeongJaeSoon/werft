@@ -454,7 +454,7 @@ async function ensureAgent(
         instructions: agent.instructions,
         language: "ko",
         model: MODEL,
-        capabilities: { mcp: null, forbidden: [] },
+        capabilities: { mcp: null },
         rules: [],
       },
     });

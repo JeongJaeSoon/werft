@@ -506,7 +506,7 @@ describe("the read tools' store on PostgreSQL", () => {
         conversationId: open,
         topicId: turn.topicId,
         requester: { kind: "user", id: userId },
-        slackInstallationId: installationId,
+        installationId,
         place: {
           kind: "channel",
           teamId: TEAM,

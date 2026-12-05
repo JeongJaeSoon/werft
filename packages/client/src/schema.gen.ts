@@ -5561,7 +5561,7 @@ export interface paths {
         };
         /**
          * What the sessions created in a period cost and the pull requests they made
-         * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `session_count` and `cost_usd` are the summary's.
+         * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
          *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
          *
@@ -5587,7 +5587,7 @@ export interface paths {
         };
         /**
          * What the sessions created in a period cost and the achievements they earned
-         * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `session_count` and `cost_usd` are the summary's; each session's cost adds once however many achievements it has.
+         * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `cost_usd` is the summary's; each session's cost adds once however many achievements it has. `session_count` and `sessions_with_achievement_count` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
          *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
          *
@@ -6625,8 +6625,6 @@ export interface components {
                     mcp: {
                         server: string;
                     }[] | null;
-                    /** @default [] */
-                    forbidden: string[];
                     tool_policy?: {
                         per_tool: {
                             [key: string]: "allow" | "ask" | "deny";
@@ -6668,8 +6666,6 @@ export interface components {
                     mcp: {
                         server: string;
                     }[] | null;
-                    /** @default [] */
-                    forbidden: string[];
                     tool_policy?: {
                         per_tool: {
                             [key: string]: "allow" | "ask" | "deny";
@@ -11338,6 +11334,7 @@ export interface components {
                 reported_turn_count: number;
                 unreported_turn_count: number;
                 open_turn_count: number;
+                estimated_call_count: number;
             };
             cost_limit_usd: string | null;
             token_count: number;
@@ -11780,8 +11777,6 @@ export interface components {
                         mcp: {
                             server: string;
                         }[] | null;
-                        /** @default [] */
-                        forbidden: string[];
                         tool_policy?: {
                             per_tool: {
                                 [key: string]: "allow" | "ask" | "deny";
@@ -12049,8 +12044,6 @@ export interface components {
                         mcp: {
                             server: string;
                         }[] | null;
-                        /** @default [] */
-                        forbidden: string[];
                         tool_policy?: {
                             per_tool: {
                                 [key: string]: "allow" | "ask" | "deny";
@@ -28051,7 +28044,8 @@ export interface operations {
                      *         "complete": false,
                      *         "reported_turn_count": 2,
                      *         "unreported_turn_count": 0,
-                     *         "open_turn_count": 1
+                     *         "open_turn_count": 1,
+                     *         "estimated_call_count": 0
                      *       },
                      *       "cost_limit_usd": "20",
                      *       "token_count": 182450,
