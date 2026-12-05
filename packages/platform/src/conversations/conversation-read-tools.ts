@@ -131,11 +131,11 @@ export function createConversationReadTools(deps: {
       case "user":
         return deps.door.membership({ ...asked, userId: turn.requester.id });
       case "slack_user":
-        return turn.slackInstallationId === null
+        return turn.installationId === null
           ? "unconfirmed"
           : deps.door.slackMembership({
               ...asked,
-              installationId: turn.slackInstallationId,
+              installationId: turn.installationId,
               slackUserId: turn.requester.id,
             });
       default:

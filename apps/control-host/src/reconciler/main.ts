@@ -25,6 +25,7 @@ import {
   reconcileProviderExchanges,
   remindParkedGroups,
   settleDeadUnknownBudget,
+  settleEndedAttemptExchanges,
   syncHandOffClosing,
   timedParksOn,
   unknownBudgetByAccount,
@@ -44,6 +45,7 @@ import {
   runUnknownBudgetReport,
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
+import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
@@ -51,10 +53,10 @@ import {
   runReconciler,
 } from "./reconcile.ts";
 
-// From packages/db/bench/tool-calls.ts on 18M events: a batch of results
-// alone took 4s at 20,000 and up to 99s while backfill writes piled up. The
-// pass (RECONCILER_PASS_TIMEOUT_SEC, 60) must also fit this budget plus the
-// last batch's statements, each cut at the job pool's 10s.
+// Measured on 18M events: a batch of results alone took 4s at 20,000 and up
+// to 99s while backfill writes piled up. The pass (RECONCILER_PASS_TIMEOUT_SEC,
+// 60) must also fit this budget plus the last batch's statements, each cut at
+// the job pool's 10s.
 const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
@@ -73,6 +75,20 @@ export async function main(
     logger,
     async ({ db }) => {
       await reconcileOnce(db, environment, logger);
+      // Before the ledger's pass, so a call it settles is not first logged
+      // as expired unsettled.
+      await runEndedAttemptExchangeSettle({
+        environment: {
+          ...(environment.RECONCILER_BATCH_SIZE === undefined
+            ? {}
+            : { RECONCILER_BATCH_SIZE: environment.RECONCILER_BATCH_SIZE }),
+          ...(environment.RECONCILER_DRY_RUN === undefined
+            ? {}
+            : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
+        },
+        logger,
+        settle: (options) => settleEndedAttemptExchanges(db, options),
+      });
       await runProviderExchangeReconciler({
         environment: {
           ...(environment.RECONCILER_BATCH_SIZE === undefined

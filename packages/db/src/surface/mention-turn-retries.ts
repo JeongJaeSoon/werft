@@ -264,7 +264,7 @@ export function createPostgresMentionTurnRetries(
         agentId: turn.agent_id,
         conversationId: turn.conversation_id,
         topicId: turn.topic_id,
-        slackInstallationId: turn.slack_installation_id,
+        installationId: turn.slack_installation_id,
         message: {
           teamId: turn.team_id,
           channelId: turn.channel_id,
@@ -272,7 +272,7 @@ export function createPostgresMentionTurnRetries(
         },
         requesterUserId: turn.requester_id,
         text,
-        slackSubject: turn.slack_subject,
+        surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,
         attempt: Number(turn.attempt),
       } as MentionTurnRetryRequest;

@@ -21,13 +21,18 @@ const MORE: Record<UserLocale, (more: number) => string> = {
   en: (more) => ` and ${more} more`,
 };
 
-/** The paths as one line: those named, then how many more there were. */
+/**
+ * The paths as one line: those named, then how many more there were. Each
+ * name is a code span, which Slack shows as written: `_it_.txt` is not
+ * italic, `evil.com` not a link, and the guard leaves `@channel.txt` whole.
+ * A name never holds a backtick (UNRESTORED_PATH_PATTERN).
+ */
 export function unrestoredPathsList(
   locale: UserLocale | null | undefined,
   unrestored: Unrestored,
 ): string {
   const more = unrestored.count - unrestored.paths.length;
-  return `${unrestored.paths.join(", ")}${more > 0 ? MORE[locale ?? DEFAULT_USER_LOCALE](more) : ""}`;
+  return `${unrestored.paths.map((path) => `\`${path}\``).join(", ")}${more > 0 ? MORE[locale ?? DEFAULT_USER_LOCALE](more) : ""}`;
 }
 
 const COPY: Record<UserLocale, (list: string) => string> = {
