@@ -55,6 +55,11 @@ export type RuntimeEventBody =
    * publishes nothing.
    */
   | { type: "inputs.named"; inputs: readonly string[] }
+  /**
+   * A piece of a model response arrived while it still streams. Says only
+   * that the model is answering: nothing in it is stored or shown.
+   */
+  | { type: "model.streaming" }
   | { type: "tool.called"; toolCallId: string; tool: string }
   | { type: "tool.admitted"; toolCallId: string }
   | { type: "approval.requested"; request: ApprovalRequested }

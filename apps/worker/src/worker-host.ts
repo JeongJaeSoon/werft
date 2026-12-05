@@ -3577,6 +3577,11 @@ export class WorkerHost {
         // A `tool.called` follows the public event that carries its call.
         let publicIsOurs = true;
         for await (const event of run.events()) {
+          if (event.type === "model.streaming") {
+            // Only the stall clock reads it: nothing is published or stored.
+            if (this.turn?.closed === false) this.turn.stall?.touch();
+            continue;
+          }
           const framed =
             event.type === "public" ? this.frameTurn(event.inputs) : undefined;
           if (event.type === "public") publicIsOurs = framed !== null;
