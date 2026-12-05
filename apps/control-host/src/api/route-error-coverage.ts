@@ -1,8 +1,7 @@
 import { afterAll, expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
-import ts from "typescript";
 import {
   bodyRouteErrors,
   createApiApp,
@@ -16,6 +15,7 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import { scopedRouteErrors } from "./scope-policy.ts";
+import { stringLiteralsIn } from "./test-support/string-literals.ts";
 
 // Each route belongs to the test file named after the file that registers
 // its handler: a handler file x.ts that names an operationId owns that route
@@ -89,22 +89,11 @@ function routesNamedByHandler(testFile: string): string[] {
   // openapi.ts names every operationId and registers none.
   if (path === OPENAPI_DECLARATIONS || !existsSync(path)) return [];
   const routes = new Set<string>();
-  // A name in a type registers nothing.
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeNode(node)) return;
-    if (ts.isStringLiteralLike(node)) {
-      const route = ROUTE_OF_OPERATION.get(node.text);
-      if (route && !EXCEPTED.has(route)) routes.add(route);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(
-    ts.createSourceFile(
-      path,
-      readFileSync(path, "utf8"),
-      ts.ScriptTarget.Latest,
-    ),
-  );
+  // A name in a type registers nothing, so only value literals count.
+  for (const text of stringLiteralsIn(path)) {
+    const route = ROUTE_OF_OPERATION.get(text);
+    if (route && !EXCEPTED.has(route)) routes.add(route);
+  }
   return [...routes];
 }
 
