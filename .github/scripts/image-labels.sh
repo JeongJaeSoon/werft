@@ -29,6 +29,7 @@ expect() {
 
 expect revision "$sha"
 expect source https://github.com/JeongJaeSoon/werft
+expect url https://github.com/JeongJaeSoon/werft
 expect title "werft-${app}"
 
 created="$(label created)"

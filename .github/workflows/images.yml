@@ -242,6 +242,7 @@ jobs:
             org.opencontainers.image.title=werft-${{ matrix.app }}
             org.opencontainers.image.description=Werft ${{ matrix.app }} image
             org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft
+            org.opencontainers.image.url=https://github.com/JeongJaeSoon/werft
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.meta.outputs.created }}
           load: true
@@ -497,6 +498,7 @@ jobs:
             org.opencontainers.image.title=werft-${{ matrix.app }}
             org.opencontainers.image.description=Werft ${{ matrix.app }} image
             org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft
+            org.opencontainers.image.url=https://github.com/JeongJaeSoon/werft
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.meta.outputs.created }}
           push: true
