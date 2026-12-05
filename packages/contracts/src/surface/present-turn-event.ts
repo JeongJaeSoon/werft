@@ -54,6 +54,7 @@ export type TurnEventMessageKey =
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
+  | "session.event.workspacePathsNotRestoredUnnamedOne"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -398,9 +399,14 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [
-          message("session.event.workspacePathsNotRestoredUnnamed", {
-            count: String(unrestored.count),
-          }),
+          message(
+            unrestored.count === 1
+              ? "session.event.workspacePathsNotRestoredUnnamedOne"
+              : "session.event.workspacePathsNotRestoredUnnamed",
+            {
+              count: String(unrestored.count),
+            },
+          ),
         ],
       };
     }

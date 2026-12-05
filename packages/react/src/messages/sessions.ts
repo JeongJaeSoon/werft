@@ -375,6 +375,8 @@ export const sessionsKo = {
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+  "session.event.workspacePathsNotRestoredUnnamedOne":
+    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -796,6 +798,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace was restored from its checkpoint without the {count} paths .gitignore leaves out. Make them again if they are needed: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
+  "session.event.workspacePathsNotRestoredUnnamedOne":
+    "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 1 file with a name that cannot be shown",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1206,6 +1210,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestored":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
+    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+  "session.event.workspacePathsNotRestoredUnnamedOne":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
