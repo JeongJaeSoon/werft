@@ -2292,6 +2292,11 @@ export const sessionOutcomes = pgTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // A merged pull request's files by what it did to each, read once at the
+    // merge; null when unread: merged before they were kept, or not listed whole.
+    filesAdded: integer("files_added"),
+    filesModified: integer("files_modified"),
+    filesRemoved: integer("files_removed"),
     receiptId: uuid("receipt_id").references((): AnyPgColumn => receipts.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

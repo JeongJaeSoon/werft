@@ -68,6 +68,7 @@ import {
   SWITCH_OFF,
   skillCheckJson,
 } from "../skills/skill-repositories.ts";
+import { recordSkillRefusal } from "./refusal-receipt.ts";
 
 type Row = typeof extensionBundles.$inferSelect;
 
@@ -1008,6 +1009,7 @@ export function createPostgresExtensionBundleStore(
       return rows.map(bundleOf);
     },
 
+    recordRefusal: (input) => recordSkillRefusal(db, input),
     async mayManage(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
