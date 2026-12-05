@@ -74,6 +74,7 @@ export * from "./checkpoints/checkpoint-store.ts";
 export * from "./conversations/channel-summaries.ts";
 export * from "./conversations/context-fragments.ts";
 export * from "./conversations/conversation-access.ts";
+export * from "./conversations/conversation-call-store.ts";
 export * from "./conversations/conversation-inputs.ts";
 export { createPostgresConversationReadToolStore } from "./conversations/conversation-read-tools.ts";
 export * from "./conversations/conversation-store.ts";

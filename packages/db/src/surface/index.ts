@@ -16,4 +16,5 @@ export {
   type StopScopeBinding,
   stopChannelWork,
 } from "./channel-stop.ts";
+export { conversationReplyDedupeKey } from "./conversation-replies.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";

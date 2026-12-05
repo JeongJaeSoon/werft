@@ -26,6 +26,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { dropBufferedInputs } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -47,7 +48,6 @@ import {
   reserveBudgetIn,
   saveBudgetLimit,
 } from "./budget-accounts.ts";
-import { createPostgresConversationCalls } from "./conversation-calls.ts";
 
 let client: PGlite;
 let db: Database;
