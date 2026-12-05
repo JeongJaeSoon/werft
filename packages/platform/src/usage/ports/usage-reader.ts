@@ -38,6 +38,12 @@ export type SessionUsageRecord = {
   openTurnCount: number;
   queuedInputCount: number;
   /**
+   * The session's calls counted from an estimate, not from what the answer
+   * said: a stream cut short, or a call of an ended attempt the reconciler
+   * settled with no report.
+   */
+  estimatedCallCount: number;
+  /**
    * The calls of the conversation turn that opened the session, apart from
    * its own cost; null when no turn opened it.
    */
