@@ -20,7 +20,7 @@ import {
   memberships,
   users,
 } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 import { RELEASE_CARD_REFS, SESSION_REFS } from "./release-card-refs.ts";
@@ -165,22 +165,19 @@ async function writeReceipt(
     binding: CredentialBinding;
   },
 ) {
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id: input.id,
-      ownerId: principal.ownerId,
-      actor: receiptActorOf(principal),
-      requestId: principal.requestId ?? null,
-      operation: input.operation,
-      targetRef: {
-        resource: { kind: "agent", id: input.binding.agentId },
-        workspace_id: principal.ownerId,
-      },
-      status: "succeeded",
-      result: { credential_ref: input.binding.credentialRef },
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id: input.id,
+    ownerId: principal.ownerId,
+    actor: receiptActorOf(principal),
+    requestId: principal.requestId ?? null,
+    operation: input.operation,
+    targetRef: {
+      resource: { kind: "agent", id: input.binding.agentId },
+      workspace_id: principal.ownerId,
+    },
+    status: "succeeded",
+    result: { credential_ref: input.binding.credentialRef },
+  });
 }
 
 // The release's names (`RELEASE_CARD_REFS`) for a session it starts or its
@@ -267,30 +264,27 @@ export async function recordUnboundRefusal(
     .limit(1);
   if (!release) throw new Error("A refused input names no stored release");
   const receiptId = randomUUID();
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id: receiptId,
-      ownerId: input.ownerId,
-      actor: input.actor,
-      requestId: input.requestId,
-      operation: input.operation,
-      targetRef:
-        input.sessionId === null
-          ? {
-              resource: { kind: "agent", id: release.agentId },
-              workspace_id: input.ownerId,
-            }
-          : { session_id: input.sessionId, turn_id: null, request_id: null },
-      status: "failed",
-      result: { agent_id: release.agentId, release_id: input.releaseId },
-      error: {
-        code: "CREDENTIAL_UNBOUND",
-        message:
-          "A credential this agent's release uses is no longer bound to the agent",
-      },
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id: receiptId,
+    ownerId: input.ownerId,
+    actor: input.actor,
+    requestId: input.requestId,
+    operation: input.operation,
+    targetRef:
+      input.sessionId === null
+        ? {
+            resource: { kind: "agent", id: release.agentId },
+            workspace_id: input.ownerId,
+          }
+        : { session_id: input.sessionId, turn_id: null, request_id: null },
+    status: "failed",
+    result: { agent_id: release.agentId, release_id: input.releaseId },
+    error: {
+      code: "CREDENTIAL_UNBOUND",
+      message:
+        "A credential this agent's release uses is no longer bound to the agent",
+    },
+  });
   return { agentId: release.agentId, receiptId };
 }
 

@@ -21,7 +21,7 @@ import { lockedRole } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { secretValues, users, workspaces } from "../schema.ts";
-import { insertReceipt, unlinkedReceipt } from "../sessions/index.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 
 type Row = typeof secretValues.$inferSelect;
 
@@ -402,16 +402,9 @@ export function createPostgresSecretStore(
           audit?.principal.actor?.userId ?? null,
         );
         if (audit) {
-          await insertReceipt(
+          await insertUnlinkedReceipt(
             tx,
-            unlinkedReceipt(
-              secretReceiptRow(
-                audit,
-                slot,
-                "set_slack_secret",
-                lastFour(value),
-              ),
-            ),
+            secretReceiptRow(audit, slot, "set_slack_secret", lastFour(value)),
           );
         }
         const summary = await summaryOf(tx, bySlot(slot));
@@ -435,16 +428,9 @@ export function createPostgresSecretStore(
           .returning({ last4: secretValues.last4 });
         if (!deleted) return { outcome: "not_found" };
         if (audit) {
-          await insertReceipt(
+          await insertUnlinkedReceipt(
             tx,
-            unlinkedReceipt(
-              secretReceiptRow(
-                audit,
-                slot,
-                "delete_slack_secret",
-                deleted.last4,
-              ),
-            ),
+            secretReceiptRow(audit, slot, "delete_slack_secret", deleted.last4),
           );
         }
         return { outcome: "deleted", last4: deleted.last4 };

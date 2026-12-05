@@ -46,7 +46,7 @@ import {
   turns,
   users,
 } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
@@ -394,19 +394,16 @@ async function setShare(
         })),
       );
     }
-    await insertReceipt(
-      tx,
-      requestReceipt({
-        id: input.receiptId,
-        ownerId: input.ownerId,
-        actor: receiptActorOf(input.principal),
-        requestId: input.principal.requestId ?? null,
-        operation: "share_session",
-        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-        status: "succeeded",
-        result: { scope: input.scope },
-      }),
-    );
+    await insertRequestReceipt(tx, {
+      id: input.receiptId,
+      ownerId: input.ownerId,
+      actor: receiptActorOf(input.principal),
+      requestId: input.principal.requestId ?? null,
+      operation: "share_session",
+      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+      status: "succeeded",
+      result: { scope: input.scope },
+    });
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
     await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);

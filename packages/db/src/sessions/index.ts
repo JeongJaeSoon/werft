@@ -48,10 +48,9 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export {
-  insertReceipt,
-  requestReceipt,
-  systemReceipt,
-  unlinkedReceipt,
+  insertRequestReceipt,
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {

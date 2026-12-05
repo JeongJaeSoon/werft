@@ -52,7 +52,7 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cancelChannelPosts,
@@ -197,40 +197,37 @@ async function writeReceipt(
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const id = randomUUID();
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id,
-      ownerId: binding.workspaceId,
-      actor:
-        principal === null
-          ? installationActor(binding.installationId)
-          : receiptActorOf(principal),
-      requestId: principal?.requestId ?? null,
-      operation,
-      targetRef: {
-        resource: { kind: "surface_binding", id: binding.id },
-        workspace_id: binding.workspaceId,
-      },
-      status: "succeeded",
-      result: {
-        surface_binding_id: binding.id,
-        agent_id: binding.agentId,
-        installation_id: binding.installationId,
-        channel_id: binding.channelId,
-        channel_kind: binding.channelKind,
-        mode: binding.mode,
-        listen: binding.listen,
-        m1_judgments_per_hour: binding.m1JudgmentsPerHour,
-        report_mode: binding.reportMode,
-        home: binding.home,
-        ceiling: binding.ceiling,
-        status: binding.status,
-        revision: binding.revision,
-        ...extra,
-      },
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id,
+    ownerId: binding.workspaceId,
+    actor:
+      principal === null
+        ? installationActor(binding.installationId)
+        : receiptActorOf(principal),
+    requestId: principal?.requestId ?? null,
+    operation,
+    targetRef: {
+      resource: { kind: "surface_binding", id: binding.id },
+      workspace_id: binding.workspaceId,
+    },
+    status: "succeeded",
+    result: {
+      surface_binding_id: binding.id,
+      agent_id: binding.agentId,
+      installation_id: binding.installationId,
+      channel_id: binding.channelId,
+      channel_kind: binding.channelKind,
+      mode: binding.mode,
+      listen: binding.listen,
+      m1_judgments_per_hour: binding.m1JudgmentsPerHour,
+      report_mode: binding.reportMode,
+      home: binding.home,
+      ceiling: binding.ceiling,
+      status: binding.status,
+      revision: binding.revision,
+      ...extra,
+    },
+  });
   return id;
 }
 

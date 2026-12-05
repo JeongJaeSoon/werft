@@ -21,7 +21,7 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 import {
   bindCredentialRef,
@@ -76,31 +76,28 @@ async function writeReceipt(
   identity: AgentIdentityRecord,
 ): Promise<string> {
   const id = randomUUID();
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id,
-      ownerId: identity.workspaceId,
-      actor: receiptActorOf(principal),
-      requestId: principal.requestId ?? null,
-      operation,
-      targetRef: {
-        resource: { kind: "agent", id: identity.agentId },
-        workspace_id: identity.workspaceId,
-      },
-      status: "succeeded",
-      // The token's name, never a value: the row holds none.
-      result: {
-        agent_identity_id: identity.id,
-        provider: identity.provider,
-        app_id: identity.appId,
-        team_id: identity.teamId,
-        bot_user_id: identity.externalPrincipalId,
-        credential_ref: identity.credentialRef,
-        revision: identity.revision,
-      },
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id,
+    ownerId: identity.workspaceId,
+    actor: receiptActorOf(principal),
+    requestId: principal.requestId ?? null,
+    operation,
+    targetRef: {
+      resource: { kind: "agent", id: identity.agentId },
+      workspace_id: identity.workspaceId,
+    },
+    status: "succeeded",
+    // The token's name, never a value: the row holds none.
+    result: {
+      agent_identity_id: identity.id,
+      provider: identity.provider,
+      app_id: identity.appId,
+      team_id: identity.teamId,
+      bot_user_id: identity.externalPrincipalId,
+      credential_ref: identity.credentialRef,
+      revision: identity.revision,
+    },
+  });
   return id;
 }
 

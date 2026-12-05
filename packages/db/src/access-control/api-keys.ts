@@ -36,7 +36,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, apiKeys, memberships, users } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
@@ -160,28 +160,25 @@ async function writeReceipt(
     key: WorkspaceKey;
   },
 ) {
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id: input.id,
-      ownerId: principal.ownerId,
-      actor: receiptActorOf(principal),
-      requestId: principal.requestId ?? null,
-      operation: input.operation,
-      targetRef: {
-        resource: { kind: "api_key", id: input.key.id },
-        workspace_id: input.key.workspaceId,
-      },
-      status: "succeeded",
-      // What the key may do, never the key itself.
-      result: {
-        kind: input.key.kind,
-        name: input.key.name,
-        agent_id: input.key.agentId,
-        scopes: input.key.scopes,
-      },
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id: input.id,
+    ownerId: principal.ownerId,
+    actor: receiptActorOf(principal),
+    requestId: principal.requestId ?? null,
+    operation: input.operation,
+    targetRef: {
+      resource: { kind: "api_key", id: input.key.id },
+      workspace_id: input.key.workspaceId,
+    },
+    status: "succeeded",
+    // What the key may do, never the key itself.
+    result: {
+      kind: input.key.kind,
+      name: input.key.name,
+      agent_id: input.key.agentId,
+      scopes: input.key.scopes,
+    },
+  });
 }
 
 export function createPostgresWorkspaceKeyStore(

@@ -50,7 +50,7 @@ import {
   memberTeams,
   users,
 } from "../schema.ts";
-import { insertReceipt, requestReceipt } from "../sessions/index.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
@@ -264,19 +264,16 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await insertReceipt(
-    tx,
-    requestReceipt({
-      id: input.id,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
-      operation: input.operation,
-      targetRef: input.targetRef,
-      result: input.result,
-      status: "succeeded",
-      requestId: actor.principal.requestId ?? null,
-    }),
-  );
+  await insertRequestReceipt(tx, {
+    id: input.id,
+    ownerId: actor.principal.ownerId,
+    actor: receiptActorOf(actor.principal),
+    operation: input.operation,
+    targetRef: input.targetRef,
+    result: input.result,
+    status: "succeeded",
+    requestId: actor.principal.requestId ?? null,
+  });
 }
 
 // Two renames racing to one free name: the live-name index refuses the
