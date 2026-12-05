@@ -114,7 +114,7 @@ export function createPostgresConversationTasks(
         topicId: turn.topic_id,
         thread: {
           installationId: turn.installation_id,
-          slackAppId: turn.slack_app_id,
+          appId: turn.slack_app_id,
           surfaceBindingId: turn.binding_id,
           teamId: turn.team_id,
           channelId: turn.channel_id,
@@ -177,7 +177,7 @@ export function createPostgresConversationTasks(
         if (settled.effect === "opened") {
           await recordOpenedSession(tx, task.turnId, settled.sessionId);
         }
-        if (line === null || task.thread.slackAppId === null) return true;
+        if (line === null || task.thread.appId === null) return true;
         const { message, count: _count, ...link } = line;
         const [requester] = rowsOf<{ locale: UserLocale | null }>(
           await tx.execute(sql`
@@ -187,7 +187,7 @@ export function createPostgresConversationTasks(
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: task.workspaceId,
           agentId: task.agentId,
-          slackAppId: task.thread.slackAppId,
+          slackAppId: task.thread.appId,
           installationId: task.thread.installationId,
           kind: "conversation_reply",
           channelId: task.thread.channelId,

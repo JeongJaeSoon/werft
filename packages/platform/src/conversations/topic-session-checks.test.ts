@@ -18,7 +18,7 @@ import { createTopicSessionChecks } from "./topic-session-checks.ts";
 
 const place = (ts: string): SourceKey => ({
   inputId: null,
-  slack: { teamId: "T1", channelId: "C1", ts },
+  place: { teamId: "T1", channelId: "C1", ts },
 });
 const scope = {
   workspace_id: crypto.randomUUID(),
@@ -76,7 +76,7 @@ function contexts() {
     },
     async anyDeleted(_workspaceId, sources) {
       if (state.checkThrows) throw new Error("database down");
-      return sources.some((s) => state.deleted.has(s.slack?.ts ?? ""));
+      return sources.some((s) => state.deleted.has(s.place?.ts ?? ""));
     },
   };
   return { state, value };

@@ -305,11 +305,11 @@ export type ConversationMentionTurnInput = Omit<
 > & {
   /** Who mentioned the agent, as the server knows them: the turn's requester and its budget root. */
   requesterUserId: string;
-  slackInstallationId: string;
+  installationId: string;
   /** The mention: the turn's source and the message it engages. */
   message: { teamId: string; channelId: string; ts: string };
   /** The Slack subject the mention was judged on, for a task it asks for. */
-  slackSubject?: ConversationTurnSurfaceSubject | null;
+  surfaceSubject?: ConversationTurnSurfaceSubject | null;
   /**
    * The mention's earlier try, tried again as this turn: the
    * mention's engagement moves to this turn and that one's thread status is

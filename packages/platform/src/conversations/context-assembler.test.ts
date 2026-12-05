@@ -215,7 +215,7 @@ const OWN = readableScopes(CHANNEL)[0] as ScopeKey;
 const at = (n: number) => new Date(Date.UTC(2026, 10, 24, 0, n));
 const key = (ts: string): SourceKey => ({
   inputId: null,
-  slack: { teamId: "T1", channelId: "C1", ts },
+  place: { teamId: "T1", channelId: "C1", ts },
 });
 
 function summaryLine(n: number, text: string): ContextFragment {

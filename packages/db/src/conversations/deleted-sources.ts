@@ -58,7 +58,7 @@ export async function lockedDeletedSource(
   }
   const places = new Map<string, SourcePlace>();
   for (const key of keys) {
-    if (key.slack !== null) places.set(placeOrder(key.slack), key.slack);
+    if (key.place !== null) places.set(placeOrder(key.place), key.place);
   }
   // A web input's key names no place: its Slack alias, once its mirror was
   // posted, is where it is. Held for share, so an alias being written is
@@ -66,7 +66,7 @@ export async function lockedDeletedSource(
   const unplaced = [
     ...new Set(
       keys.flatMap((key) =>
-        key.slack === null && key.inputId !== null ? [key.inputId] : [],
+        key.place === null && key.inputId !== null ? [key.inputId] : [],
       ),
     ),
   ].sort();
@@ -237,7 +237,7 @@ export async function lockedReadChanges(
   const places = new Map<string, SourcePlace>();
   for (const place of read) places.set(placeOrder(place), place);
   for (const key of context) {
-    if (key.slack !== null) places.set(placeOrder(key.slack), key.slack);
+    if (key.place !== null) places.set(placeOrder(key.place), key.place);
   }
   if (input.overflow === true) {
     await tx.execute(lockSlackChannelMarks(input, "exclusive"));
@@ -246,7 +246,7 @@ export async function lockedReadChanges(
   const unplaced = [
     ...new Set(
       context.flatMap((key) =>
-        key.slack === null && key.inputId !== null ? [key.inputId] : [],
+        key.place === null && key.inputId !== null ? [key.inputId] : [],
       ),
     ),
   ].sort();

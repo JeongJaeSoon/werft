@@ -243,8 +243,7 @@ function periodBounds(period: { since: Date; until?: Date }) {
 }
 
 // On a 90-day installation read JIT spent longer compiling than the
-// aggregate took to run (packages/db/bench/usage-reads.ts), so it is off for
-// that one transaction.
+// aggregate took to run, so it is off for that one transaction.
 async function executeWithoutJit<Row>(db: Database, query: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
@@ -955,6 +954,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           ),
           openTurnCount: counted(inArray(turns.status, IN_FLIGHT_STATUSES)),
           queuedInputCount: counted(eq(turns.status, "queued")),
+          estimatedCallCount: sql<number>`(
+            SELECT count(*) FROM ${providerUsage}
+            WHERE ${providerUsage.sessionId} = ${sessions.id}
+              AND ${providerUsage.estimated})`.mapWith(Number),
         })
         .from(sessions)
         .leftJoin(turns, eq(turns.sessionId, sessions.id))

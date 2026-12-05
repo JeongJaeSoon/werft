@@ -152,6 +152,7 @@ export {
   type EgressDenialReport,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
+export * from "./sessions/ended-attempt-exchanges.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";

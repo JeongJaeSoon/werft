@@ -411,7 +411,7 @@ function codeSettings(): Set<string> {
   const names = new Set<string>();
   for (const file of scan("{apps,packages}/**/*.ts")) {
     if (
-      /(^|\/)(node_modules|dist|bench)\//.test(file) ||
+      /(^|\/)(node_modules|dist)\//.test(file) ||
       file.startsWith("packages/testkit/") ||
       /\.(test|integration)\.ts$/.test(file)
     ) {

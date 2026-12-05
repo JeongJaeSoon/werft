@@ -188,7 +188,7 @@ export function createPostgresContextFragmentSource(
               scope,
               sources: line.sources.map((source) => ({
                 inputId: source.inputId,
-                slack: {
+                place: {
                   teamId: source.teamId,
                   channelId: source.channelId,
                   ts: source.ts,
@@ -240,7 +240,7 @@ export function createPostgresContextFragmentSource(
             sources: [
               {
                 inputId: null,
-                slack: {
+                place: {
                   teamId: row.e_team_id,
                   channelId: row.e_channel_id,
                   ts: row.ts,
@@ -348,7 +348,7 @@ export function createPostgresContextFragmentSource(
             sources: [
               {
                 inputId: row.input_id,
-                slack: {
+                place: {
                   teamId: row.slack_team_id,
                   channelId: row.slack_channel_id,
                   ts: row.slack_ts,
