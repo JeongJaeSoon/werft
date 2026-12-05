@@ -3362,7 +3362,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
           lines: [
             {
               text: "asked for the next step",
-              sources: [{ inputId: held.id as never, slack: null }],
+              sources: [{ inputId: held.id as never, place: null }],
             },
           ],
         })

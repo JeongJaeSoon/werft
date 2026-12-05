@@ -264,7 +264,7 @@ integration("channel summary folds (a1/J10)", () => {
           sources: [
             {
               inputId: source.inputId,
-              slack: {
+              place: {
                 teamId: TEAM,
                 channelId: channel.channelId,
                 ts: source.ts,

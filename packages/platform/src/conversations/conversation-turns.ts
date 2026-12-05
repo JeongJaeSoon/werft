@@ -276,13 +276,13 @@ export type MentionTurnRequest = {
   agentId: string;
   conversationId: ConversationId;
   topicId: ConversationTopicId;
-  slackInstallationId: string;
+  installationId: string;
   message: { teamId: string; channelId: string; ts: string };
   requesterUserId: string;
   /** The mention's text, the bot's own mention taken out: the turn's instruction. */
   text: string;
   /** The Slack subject the mention was judged on, for a task it asks for. */
-  slackSubject: ConversationTurnSurfaceSubject | null;
+  surfaceSubject: ConversationTurnSurfaceSubject | null;
   /**
    * Posts behind the mention in its thread, released with it and taken into
    * its one turn: the mentions among them are engaged by this turn, and
@@ -467,7 +467,7 @@ export type MentionTurnDue = {
   createdAt: Date;
   thread: { teamId: string; channelId: string; threadTs: string };
   /** The agent's Slack app; null when it is gone. */
-  slackAppId: string | null;
+  appId: string | null;
   /**
    * The agent's own turn of a judgment that spoke: its thread was never set to
    * "processing", no 👀 marks it, and it is not tried again.
@@ -482,7 +482,7 @@ export type MentionTurnDue = {
  */
 export type MentionThreadDue = Pick<
   MentionTurnDue,
-  "workspaceId" | "agentId" | "thread" | "slackAppId"
+  "workspaceId" | "agentId" | "thread" | "appId"
 > & {
   status: "active" | "processing";
   /** How many times it was left; a newer leave keeps it after this send. */
@@ -751,7 +751,7 @@ export async function endMentionTurns(deps: {
    * it.
    */
   setStatus(
-    turn: Pick<MentionTurnDue, "workspaceId" | "slackAppId" | "thread">,
+    turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,
     status: "active" | "processing",
   ): Promise<boolean>;
   /** How long a turn may wait to be taken, and then run. */

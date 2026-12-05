@@ -59,7 +59,7 @@ export type PendingConversationTask = {
   thread: {
     installationId: string;
     /** The agent's Slack app; null when it is gone. */
-    slackAppId: string | null;
+    appId: string | null;
     /** The channel's binding the link is kept under; null when gone. */
     surfaceBindingId: string | null;
     teamId: string;
@@ -247,7 +247,7 @@ export async function spawnConversationTask(
   if (
     subject === null ||
     task.releaseId === null ||
-    thread.slackAppId === null ||
+    thread.appId === null ||
     thread.surfaceBindingId === null
   ) {
     return told("failed", "taskFailed", "turn_unbound");

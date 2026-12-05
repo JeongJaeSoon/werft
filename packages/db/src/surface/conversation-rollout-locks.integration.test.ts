@@ -264,7 +264,7 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
           conversationId,
           topicId,
           requesterUserId: randomUUID(),
-          slackInstallationId: randomUUID(),
+          installationId: randomUUID(),
           message: { teamId: "T0LOCKS", channelId: "C0LOCKS", ts: "3.000001" },
           releaseId: null,
           connectionId: "conn-messages",
