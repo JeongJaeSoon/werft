@@ -15,14 +15,13 @@ import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SCANNED = ["packages", "apps", "scripts"];
-// Fixtures and benchmarks write turns to set a scene, not to take input.
+// Fixtures write turns to set a scene, not to take input.
 const SKIPPED = new Set([
   "node_modules",
   "dist",
   "migrations",
   "testing",
   "testkit",
-  "bench",
 ]);
 
 const SITES: Record<string, "input" | "platform"> = {
