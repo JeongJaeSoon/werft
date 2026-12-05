@@ -51,6 +51,8 @@ export interface AgentWorkspaceMcpStore {
     workspaceId: string;
     agentId: string;
     serverIds: readonly string[];
+    /** The servers the client saw; one outside it and `serverIds` is left as it is. Undefined: every server not named is off. */
+    seenServerIds?: readonly string[] | undefined;
     userId: string;
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];

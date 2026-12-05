@@ -92,13 +92,13 @@ export function AgentWorkspaceMcp({
   const save = useMutation<
     PutAgentWorkspaceMcpServersResponse,
     ApiError,
-    readonly string[]
+    { readonly ids: readonly string[]; readonly seen: readonly string[] }
   >({
-    mutationFn: (ids) =>
+    mutationFn: ({ ids, seen }) =>
       unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers", {
           params: { path: { id: agentId } },
-          body: { server_ids: [...ids] },
+          body: { server_ids: [...ids], seen_server_ids: [...seen] },
         }),
       ),
     onMutate: () => onOutcome(null),
@@ -181,11 +181,12 @@ export function AgentWorkspaceMcp({
   const on = items.filter((item) => item.on).map((item) => item.server_id);
   const toggle = (server: AgentWorkspaceMcpServer, next: boolean) => {
     if (busy) return;
-    save.mutate(
-      next
+    save.mutate({
+      ids: next
         ? [...on, server.server_id]
         : on.filter((id) => id !== server.server_id),
-    );
+      seen: items.map((item) => item.server_id),
+    });
   };
 
   return (

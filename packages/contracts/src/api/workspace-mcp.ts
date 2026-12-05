@@ -458,12 +458,20 @@ export type AgentWorkspaceMcpServerList = z.infer<
   typeof agentWorkspaceMcpServerListSchema
 >;
 
-/** The servers the agent uses; every other server of the workspace is turned off for it. */
+/**
+ * The servers the agent uses. With `seen_server_ids` (the servers the client
+ * last read), only a seen server not named is turned off and one it never saw
+ * stays as it is; without it every other server of the workspace is turned off.
+ */
 export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
     server_ids: z
       .array(workspaceMcpServerIdSchema)
       .max(WORKSPACE_MCP_SERVERS_MAX),
+    seen_server_ids: z
+      .array(workspaceMcpServerIdSchema)
+      .max(WORKSPACE_MCP_SERVERS_MAX)
+      .optional(),
   })
   .strict();
 export type PutAgentWorkspaceMcpServersRequest = z.infer<

@@ -238,9 +238,15 @@ export function createPostgresAgentWorkspaceMcpStore(
         if (unknown >= 0) {
           return { outcome: "server_unknown" as const, at: unknown };
         }
-        // Every server of the workspace gets the agent's word: the ones not
-        // named are off, so a server added later is the only one left on by
-        // default.
+        // Every server of the workspace the client saw gets the agent's word:
+        // the ones not named are off. A server it never saw keeps the state it
+        // has, so one added since the client's last read is not turned off
+        // by a save that never mentioned it. Without a seen list every server
+        // not named is off, and a server added later is on by default.
+        const seen =
+          input.seenServerIds === undefined
+            ? null
+            : new Set(input.seenServerIds);
         const servers = await tx
           .select({
             id: workspaceMcpServers.id,
@@ -265,9 +271,13 @@ export function createPostgresAgentWorkspaceMcpStore(
         const before = servers
           .filter((row) => row.off === null)
           .map(({ id, name }) => ({ id, name }));
-        const after = servers
-          .filter((row) => nameOf.has(row.id))
-          .map(({ id, name }) => ({ id, name }));
+        const kept = servers.filter(
+          (row) =>
+            nameOf.has(row.id) ||
+            (seen !== null && !seen.has(row.id) && row.off === null),
+        );
+        const keptIds = new Set(kept.map((row) => row.id));
+        const after = kept.map(({ id, name }) => ({ id, name }));
         // A row an earlier control-host reads as on must not name a server
         // left off: a pair left in both tables reads as on there.
         const rows = await tx
@@ -276,14 +286,14 @@ export function createPostgresAgentWorkspaceMcpStore(
           .where(eq(agentWorkspaceMcpServers.agentId, agentId));
         const same =
           before.length === after.length &&
-          before.every((row) => nameOf.has(row.id)) &&
-          rows.every((row) => nameOf.has(row.serverId));
+          before.every((row) => keptIds.has(row.id)) &&
+          rows.every((row) => keptIds.has(row.serverId));
         if (same) return { outcome: "saved" as const, receiptId: null };
         // Off pairs are kept apart from agentWorkspaceMcpServers, and its
         // rows name exactly the servers left on: a control-host from before
         // default-on reads a row there as on, so it too keeps the off ones off.
         const onIds = after.map((row) => row.id);
-        const off = servers.filter((row) => !nameOf.has(row.id));
+        const off = servers.filter((row) => !keptIds.has(row.id));
         if (onIds.length > 0) {
           await tx
             .delete(agentWorkspaceMcpServersOff)
