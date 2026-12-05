@@ -2,8 +2,13 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { installationConfig, receipts } from "../schema.ts";
+import { installationConfig } from "../schema.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
+import {
+  insertReceipt,
+  systemReceipt,
+  unlinkedReceipt,
+} from "./receipt-writes.ts";
 
 /** The owner saving the settings, and the receipt it leaves. */
 export type InstallationConfigAudit = {
@@ -92,27 +97,32 @@ export function createPostgresInstallationConfigStore(
               set: { value: values[key], updatedAt: DB_NOW },
             });
         }
-        await tx.insert(receipts).values({
-          id: audit.receiptId,
-          ownerId: audit.workspaceId,
-          operation: OPERATION,
-          targetRef: {
-            resource: { kind: "workspace", id: audit.workspaceId },
-            workspace_id: audit.workspaceId,
-          },
-          status: "succeeded",
-          result: {
-            values: Object.fromEntries(changedKeys.map((k) => [k, values[k]])),
-            previous: Object.fromEntries(
-              changedKeys.map((k) => [k, before.get(k) ?? null]),
-            ),
-          },
-          actor: {
-            principal: { kind: "user", id: audit.userId },
-            actor_user_id: audit.userId,
-            agent_id: null,
-          },
-        });
+        await insertReceipt(
+          tx,
+          unlinkedReceipt({
+            id: audit.receiptId,
+            ownerId: audit.workspaceId,
+            operation: OPERATION,
+            targetRef: {
+              resource: { kind: "workspace", id: audit.workspaceId },
+              workspace_id: audit.workspaceId,
+            },
+            status: "succeeded",
+            result: {
+              values: Object.fromEntries(
+                changedKeys.map((k) => [k, values[k]]),
+              ),
+              previous: Object.fromEntries(
+                changedKeys.map((k) => [k, before.get(k) ?? null]),
+              ),
+            },
+            actor: {
+              principal: { kind: "user", id: audit.userId },
+              actor_user_id: audit.userId,
+              agent_id: null,
+            },
+          }),
+        );
         return { changed: true };
       });
     },
@@ -134,21 +144,24 @@ export function createPostgresInstallationConfigStore(
         // Before the first workspace there is nothing to keep a receipt under.
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId !== null) {
-          await tx.insert(receipts).values({
-            id: randomUUID(),
-            ownerId: workspaceId,
-            operation: OPERATION,
-            targetRef: {
-              resource: { kind: "workspace", id: workspaceId },
-              workspace_id: workspaceId,
-            },
-            status: "succeeded",
-            result: {
-              values: { [key]: value },
-              previous: { [key]: null },
-              by: "env_import",
-            },
-          });
+          await insertReceipt(
+            tx,
+            systemReceipt({
+              id: randomUUID(),
+              ownerId: workspaceId,
+              operation: OPERATION,
+              targetRef: {
+                resource: { kind: "workspace", id: workspaceId },
+                workspace_id: workspaceId,
+              },
+              status: "succeeded",
+              result: {
+                values: { [key]: value },
+                previous: { [key]: null },
+                by: "env_import",
+              },
+            }),
+          );
         }
         return true;
       });

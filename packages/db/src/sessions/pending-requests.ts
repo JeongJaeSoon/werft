@@ -53,7 +53,6 @@ import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
-  idempotencyKeys,
   pendingRequests,
   receipts,
   sessions,
@@ -73,6 +72,11 @@ import {
   actionableRequest,
   askerIsLive,
 } from "./pending-status.ts";
+import {
+  insertAcceptance,
+  insertReceipt,
+  requestReceipt,
+} from "./receipt-writes.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -1018,30 +1022,32 @@ export function createPostgresPendingRequests(
 
         const waitingBefore = await inputWaitBefore(tx, session, at);
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: scope.principal,
-          actor: scope.actor,
-          requestId: scope.requestId,
-          operation: ANSWER,
-          targetRef: {
-            session_id: sessionId,
-            turn_id: String(asker.turnSequence),
-            request_id: pending.requestId,
+        await insertAcceptance(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: scope.principal,
+            actor: scope.actor,
+            requestId: scope.requestId,
+            operation: ANSWER,
+            targetRef: {
+              session_id: sessionId,
+              turn_id: String(asker.turnSequence),
+              request_id: pending.requestId,
+            },
+            status: "accepted",
+            result: null,
+            createdAt: at,
+            updatedAt: at,
+          }),
+          {
+            principal: scope.principal,
+            operation: ANSWER,
+            resource: scope.resource,
+            key: scope.key,
+            payloadHash: input.payloadHash,
           },
-          status: "accepted",
-          result: null,
-          createdAt: at,
-          updatedAt: at,
-        });
-        await tx.insert(idempotencyKeys).values({
-          principal: scope.principal,
-          operation: ANSWER,
-          resource: scope.resource,
-          key: scope.key,
-          payloadHash: input.payloadHash,
-          receiptId,
-        });
+        );
         await tx
           .update(pendingRequests)
           .set({
@@ -1103,28 +1109,31 @@ export function createPostgresPendingRequests(
 
     async recordSelfApproval(input) {
       const id = randomUUID();
-      await db.insert(receipts).values({
-        id,
-        ownerId: input.principal.ownerId,
-        actor: receiptActorOf(input.principal),
-        requestId: input.principal.requestId ?? null,
-        operation: ANSWER,
-        targetRef: {
-          session_id: input.sessionId.toLowerCase(),
-          turn_id: null,
-          request_id: input.requestId,
-        },
-        status: "failed",
-        result: {
-          reason_code: "self_approval",
-          decider_key: input.deciderKey,
-        },
-        error: {
-          code: "FORBIDDEN",
-          message:
-            "The key that started this session cannot approve its requests",
-        },
-      });
+      await insertReceipt(
+        db,
+        requestReceipt({
+          id,
+          ownerId: input.principal.ownerId,
+          actor: receiptActorOf(input.principal),
+          requestId: input.principal.requestId ?? null,
+          operation: ANSWER,
+          targetRef: {
+            session_id: input.sessionId.toLowerCase(),
+            turn_id: null,
+            request_id: input.requestId,
+          },
+          status: "failed",
+          result: {
+            reason_code: "self_approval",
+            decider_key: input.deciderKey,
+          },
+          error: {
+            code: "FORBIDDEN",
+            message:
+              "The key that started this session cannot approve its requests",
+          },
+        }),
+      );
       return id;
     },
   };
