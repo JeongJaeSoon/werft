@@ -27,6 +27,7 @@ import {
   sessions,
 } from "../schema.ts";
 import { acquireFence } from "./fence.ts";
+import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
 const sessionRelease = alias(agentReleases, "session_release");
@@ -149,16 +150,19 @@ export function createPostgresRepositoryAttachments(
           return { outcome: "preattached" as const };
         }
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: input.ownerId,
-          operation: "attach_repository",
-          targetRef: sessionTarget(input.sessionId),
-          status: "accepted",
-          result: input.result,
-          error: null,
-          actor: input.actor,
-        });
+        await insertReceipt(
+          tx,
+          unlinkedReceipt({
+            id: receiptId,
+            ownerId: input.ownerId,
+            operation: "attach_repository",
+            targetRef: sessionTarget(input.sessionId),
+            status: "accepted",
+            result: input.result,
+            error: null,
+            actor: input.actor,
+          }),
+        );
         const values = {
           attemptId: input.attemptId,
           branch: input.branch,
@@ -212,16 +216,19 @@ export function createPostgresRepositoryAttachments(
 
     async recordRefusal(input) {
       const id = randomUUID();
-      await db.insert(receipts).values({
-        id,
-        ownerId: input.ownerId,
-        operation: "attach_repository",
-        targetRef: sessionTarget(input.sessionId),
-        status: "failed",
-        result: input.result,
-        error: input.error,
-        actor: input.actor,
-      });
+      await insertReceipt(
+        db,
+        unlinkedReceipt({
+          id,
+          ownerId: input.ownerId,
+          operation: "attach_repository",
+          targetRef: sessionTarget(input.sessionId),
+          status: "failed",
+          result: input.result,
+          error: input.error,
+          actor: input.actor,
+        }),
+      );
       return id;
     },
 

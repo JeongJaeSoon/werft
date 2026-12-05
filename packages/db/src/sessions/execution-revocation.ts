@@ -7,7 +7,7 @@ import {
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
+import { attempts, sessions, workerCredentials } from "../schema.ts";
 import {
   announceStopped,
   REVOKE_EXECUTION,
@@ -16,6 +16,7 @@ import {
   terminateReceiptResult,
 } from "./control-unit-of-work.ts";
 import { deleteSessionEgressDenials } from "./egress-denials.ts";
+import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
 export const EXECUTION_REVOKED = "execution_revoked";
@@ -127,24 +128,27 @@ export async function revokeExecutionAtomic(
 
     const receiptId = randomUUID();
     const receiptStatus = pendingKill ? "accepted" : "succeeded";
-    await tx.insert(receipts).values({
-      id: receiptId,
-      // The owner's receipt list is where the owner learns why the session
-      // stopped; the operator is named on the audit event.
-      ownerId: session.ownerId,
-      operation: REVOKE_EXECUTION,
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: receiptStatus,
-      result: pendingKill
-        ? null
-        : terminateReceiptResult({
-            checkpointRevision: session.checkpointRevision,
-            unconfirmedTurnId: await earliestUnknownTurn(tx, sessionId),
-          }),
-      // Same as terminate: the deadline counts from durable acceptance.
-      createdAt: sql`clock_timestamp()`,
-      updatedAt: sql`clock_timestamp()`,
-    });
+    await insertReceipt(
+      tx,
+      systemReceipt({
+        id: receiptId,
+        // The owner's receipt list is where the owner learns why the session
+        // stopped; the operator is named on the audit event.
+        ownerId: session.ownerId,
+        operation: REVOKE_EXECUTION,
+        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+        status: receiptStatus,
+        result: pendingKill
+          ? null
+          : terminateReceiptResult({
+              checkpointRevision: session.checkpointRevision,
+              unconfirmedTurnId: await earliestUnknownTurn(tx, sessionId),
+            }),
+        // Same as terminate: the deadline counts from durable acceptance.
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
+      }),
+    );
     await recordEvent(tx, {
       sessionId,
       type: "system",
