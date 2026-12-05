@@ -1066,7 +1066,7 @@ case "$*" in
   *" port localstack 4566") cat "${world}/localstack-addr" ;;
   *" port postgres 5432") cat "${world}/postgres-addr" ;;
   *" --force-recreate localstack") echo "0 0" > "${world}/versions"; cp "${world}/hash-release" "${world}/hash-running"
-    [ ! -e "${world}/on-recreate" ] || sh "${world}/on-recreate" ;;
+    [ ! -e "${world}/on-recreate" ] || sh "${world}/on-recreate" || exit 1 ;;
   *" postgres localstack") [ ! -e "${world}/recreated-anyway" ] || echo "0 0" > "${world}/versions" ;;
 esac
 exit 0`,
@@ -1463,7 +1463,14 @@ exec "${process.execPath}" "$@"
                         ].join("\n"),
                         "localstack-addr": `127.0.0.1:${ls.port || "4566"}`,
                         "manifest-refs": seeded.manifestRef,
-                        "on-recreate": `"${bun}" "${join(repoRoot, "tests/fixtures/localstack-recreated.ts")}" "${bucket.bucket}"`,
+                        // test-ops.sh hands compose no AWS_* of its own.
+                        "on-recreate": [
+                          `AWS_ENDPOINT_URL='${bucket.env.endpoint}'`,
+                          `AWS_REGION='${bucket.env.region}'`,
+                          `AWS_ACCESS_KEY_ID='${bucket.env.accessKeyId}'`,
+                          `AWS_SECRET_ACCESS_KEY='${bucket.env.secretAccessKey}'`,
+                          `"${bun}" "${join(repoRoot, "tests/fixtures/localstack-recreated.ts")}" "${bucket.bucket}"`,
+                        ].join(" "),
                         "postgres-addr": `127.0.0.1:${pg.port || "5432"}`,
                         sessions: seeded.sessionId,
                         [stop]: "1",
@@ -1499,6 +1506,19 @@ exec "${bun}" "$@"
 
                     const stopped = await upgrade();
                     expect(stopped.exitCode).toBe(1);
+                    // Where it stopped, and no earlier.
+                    expect(stopped.stderr).toContain(
+                      {
+                        "count-off": "after the re-pin, the copy has",
+                        "repin-commit-fails": "error: the re-pin refused",
+                        "stop-after-count":
+                          "error: could not count the objects in",
+                        "stop-after-upload": "error: the upload stopped;",
+                      }[stop],
+                    );
+                    expect(stopped.stderr).not.toContain(
+                      "already holds an object",
+                    );
                     expect(stopped.stderr).toContain(
                       `the copy stays in ${carry} — run the same upgrade again`,
                     );
