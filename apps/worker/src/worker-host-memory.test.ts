@@ -52,6 +52,8 @@ function setup(
     maxTurnMs?: number;
     /** The index line each turn's start is handed. */
     indexNotice?: () => string | undefined;
+    /** What the engine answers to whether it already holds an input. */
+    holds?: () => Promise<boolean>;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -108,6 +110,7 @@ function setup(
         inputs: [sent.uuid],
       },
     } satisfies RuntimeEvent);
+  if (options.holds !== undefined) run.holdsInput = options.holds;
   let hung: AgentInput | undefined;
   run.interrupt = async () => {
     if (hung !== undefined) ended(hung);
@@ -615,6 +618,61 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
     // Already the server's: the release does not hand them back.
     expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
+  });
+
+  test("a first turn that ran out of time before its input was sent gave the engine none of what the mount answered: the release hands the paths and their count back, for the attempt after it", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      earlier: { paths: ["MEMORY.md", "notes.md"], more: 3 },
+      maxTurnMs: 40,
+      // Still checking when the time is up.
+      holds: () =>
+        new Promise((resolve) => setTimeout(() => resolve(false), 300)),
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    const summary = await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([]);
+    expect(summary.turns).toHaveLength(1);
+    expect(summary.turns[0]?.status).not.toBe("completed");
+    // The finalize of that turn drops the server's copy of them.
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.releases).toHaveLength(1);
+    expect(gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["MEMORY.md", "notes.md"],
+      more: 3,
+    });
+  });
+
+  test("a release after a sent first turn does not hand back what the mount answered, and a pause release hands back what the last turn changed", async () => {
+    const pause = {
+      control_id: "0b6f7d1e-6a55-4c1e-9d59-2f7ad3a4c001",
+      kind: "pause" as const,
+      target_turn_id: null,
+      issued_at: "2026-09-23T00:00:00.000Z",
+    };
+    const holder: { gateway?: FakeWorkerGateway } = {};
+    const { gateway, worker } = setup({
+      agentMemory: true,
+      earlier: { paths: ["MEMORY.md"], more: 1 },
+      ends: () => "error",
+      dropped: ["notes.md"],
+      heartbeatIntervalMs: 5,
+      turnEnded: () => {
+        if (holder.gateway !== undefined) holder.gateway.control = pause;
+      },
+    });
+    holder.gateway = gateway;
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    const summary = await worker.runLoop();
+
+    expect(summary.outcome).toBe("paused");
+    expect(gateway.releases).toHaveLength(1);
+    expect(gateway.releases[0]?.pause_control_id).toBe(pause.control_id);
+    expect(gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["notes.md"],
+      more: 0,
+    });
   });
 
   test("the index line starts each turn's input it is handed, after the other lines, and a turn it is not handed to is told nothing", async () => {

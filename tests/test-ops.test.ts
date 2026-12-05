@@ -12,7 +12,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PutBucketEncryptionCommand } from "@aws-sdk/client-s3";
+import {
+  PutBucketEncryptionCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { manifestRefFor } from "@werft-ai/platform";
 import {
   CLAUDE_RUNTIME_FINGERPRINT,
@@ -1090,7 +1093,7 @@ case "$*" in
     echo 2; exit 0 ;;
   *"checkpoint-pins-cli.ts capture "*) [ ! -e "${world}/capture-fails" ] || exit 1; echo '{}'; exit 0 ;;
   *"object-store-cli.ts upload "*) echo "2 300" > "${world}/versions"; echo 1; exit 0 ;;
-  *"checkpoint-pins-cli.ts repin "*) echo '{}'; exit 0 ;;
+  *"checkpoint-pins-cli.ts repin "*) [ ! -e "${world}/repin-fails" ] || { echo "problem: an object differs from the manifest" >&2; exit 1; }; echo '{}'; exit 0 ;;
   *"object-store-cli.ts count") cat "${world}/count"; exit 0 ;;
 esac
 exec "${process.execPath}" "$@"
@@ -1314,6 +1317,45 @@ exec "${process.execPath}" "$@"
       },
     );
 
+    test("a re-pin that refuses points at the problems above instead of naming a cause, and a bucket that differs from the copy has a way out", async () => {
+      await installation({ "hash-running": "old", "repin-fails": "1" });
+      const refilled = await upgrade();
+      expect(refilled.exitCode).toBe(1);
+      expect(refilled.stderr).toContain(
+        "error: the re-pin refused for the problems listed above; the installation stays stopped",
+      );
+      expect(refilled.stderr).not.toContain("most likely");
+
+      // The bucket now holds as many objects as the copy: only the re-pin
+      // runs again, refuses again, and names the way out.
+      const kept = await upgrade();
+      expect(kept.stderr).toContain(
+        "already holds the 2 object(s) of the copy",
+      );
+      expect(kept.stderr).toContain(
+        "error: the re-pin refused for the problems listed above. If one is an object in bucket",
+      );
+      expect(kept.stderr).toContain("restart the LocalStack container first");
+      expect(kept.stderr).not.toContain("most likely");
+      expect(kept.exitCode).toBe(1);
+      expect(await pending()).toBe(true);
+
+      // The restart leaves LocalStack empty; the same upgrade fills it from the copy.
+      await rm(join(world, "repin-fails"));
+      await writeFile(join(world, "count"), "0\n");
+      await writeFile(
+        join(world, "on-recreate"),
+        `echo 2 > "${join(world, "count")}"\n`,
+      );
+      await writeFile(calls, "");
+      const again = await upgrade();
+      expect(again.stderr).toContain("upgrade: done");
+      expect(again.exitCode).toBe(0);
+      expect(await steps()).toContain("up --force-recreate localstack");
+      await expect(stat(carry)).rejects.toThrow();
+      expect(await pending()).toBe(false);
+    }, 30_000);
+
     // The same fake compose, with the real bun scripts on a real LocalStack
     // bucket and a real PostgreSQL: an upgrade stopped at each point of the
     // refill, then run again. Off rather than skipped without them, as above.
@@ -1402,6 +1444,7 @@ exec "${process.execPath}" "$@"
           return {
             keys: [manifestRef, ...refsOf(manifest).map((ref) => ref.key)],
             manifestRef,
+            manifestSha256: sealed.sha256,
             sessionId,
           };
         }
@@ -1419,6 +1462,16 @@ exec "${process.execPath}" "$@"
             "a stop after the count, then LocalStack recreated",
             "stop-after-count",
             "lost",
+          ],
+          [
+            "a re-pin that could not keep its manifests",
+            "record-blocked",
+            "recreated",
+          ],
+          [
+            "a bucket with as many objects as the copy, one of other bytes",
+            "stop-after-count",
+            "differs",
           ],
         ] as const)(
           "after %s, the same upgrade comes back with the checkpoint restorable",
@@ -1491,6 +1544,8 @@ case "$*" in
     if once stop-after-count; then "${bun}" "$@" >/dev/null; exit 130; fi ;;
   *"object-store-cli.ts upload "*)
     if once stop-after-upload; then "${bun}" "$@" >/dev/null || exit 1; exit 130; fi ;;
+  *"checkpoint-pins-cli.ts repin "*)
+    if once record-blocked; then : > "${carry}/repinned"; fi ;;
 esac
 exec "${bun}" "$@"
 `,
@@ -1510,6 +1565,7 @@ exec "${bun}" "$@"
                     expect(stopped.stderr).toContain(
                       {
                         "count-off": "after the re-pin, the copy has",
+                        "record-blocked": "error: the re-pin refused",
                         "repin-commit-fails": "error: the re-pin refused",
                         "stop-after-count":
                           "error: could not count the objects in",
@@ -1527,6 +1583,45 @@ exec "${bun}" "$@"
                       await pool.query(
                         "DROP TRIGGER carry_stop ON checkpoints",
                       );
+                    }
+                    if (stop === "record-blocked") {
+                      // A row is renamed only once the manifests it names are
+                      // kept: with the keeping refused, the row stays as it was,
+                      // and no manifest was written, so the bucket is short of
+                      // the copy and the same upgrade fills it again.
+                      const named = await pool.query<{
+                        manifest_sha256: string;
+                      }>(
+                        "SELECT manifest_sha256 FROM checkpoints WHERE session_id = $1",
+                        [seeded.sessionId],
+                      );
+                      expect(named.rows[0]?.manifest_sha256).toBe(
+                        seeded.manifestSha256,
+                      );
+                      await rm(join(carry, "repinned"));
+                    }
+                    if (bucketThen === "differs") {
+                      const key = seeded.keys[1] ?? "";
+                      await bucket.deletePrefix(key);
+                      await bucket.s3.send(
+                        new PutObjectCommand({
+                          Body: "other bytes",
+                          Bucket: bucket.bucket,
+                          Key: key,
+                        }),
+                      );
+                      const refused = await upgrade();
+                      expect(refused.exitCode).toBe(1);
+                      expect(refused.stderr).toContain("already holds the");
+                      expect(refused.stderr).toContain(
+                        "does not match the manifest",
+                      );
+                      expect(refused.stderr).toContain(
+                        "restart the LocalStack container first",
+                      );
+                      expect(refused.stderr).not.toContain("most likely");
+                      // The restart the message names leaves the bucket empty.
+                      await bucket.deletePrefix("");
                     }
                     if (bucketThen === "lost") await bucket.deletePrefix("");
                     const versions = async () =>

@@ -923,7 +923,7 @@ refill_bucket() {
   if localstack_stays && [ "$(object_store "$PROJECT" "$bucket" count 2>/dev/null)" = "$expected" ]; then
     log "upgrade: $bucket already holds the $expected object(s) of the copy; LocalStack is not recreated"
     checkpoint_pins "$PROJECT" "$bucket" repin "$CARRY/objects" "$CARRY/repinned" >/dev/null \
-      || die "the re-pin refused, most likely because the database moved on since the copy; $left"
+      || die "the re-pin refused for the problems listed above. If one is an object in bucket $bucket that differs from the copy, restart the LocalStack container first (its S3 is in memory, so it comes back empty); $left"
   else
     ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --force-recreate localstack \
       || die "upgrade: LocalStack did not come up; $left"
@@ -1167,7 +1167,7 @@ fill_bucket() {
   object_store "$PROJECT" "$bucket" upload "$dir" "$skip" >/dev/null \
     || die "the upload stopped; $left"
   checkpoint_pins "$PROJECT" "$bucket" repin "$dir" ${recorded:+"$recorded"} >/dev/null \
-    || die "the re-pin refused, most likely because the database moved on since the backup; $left"
+    || die "the re-pin refused for the problems listed above; $left"
 }
 
 reseed() {

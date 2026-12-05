@@ -591,11 +591,26 @@ async function tokenRequest(
   const expiresIn = body.expires_in;
   const scope = stringOf(body.scope);
   const refreshToken = stringOf(body.refresh_token);
-  refuseUnstorable("token endpoint's answer", [
-    accessToken,
-    refreshToken,
-    scope,
-  ]);
+  try {
+    refuseUnstorable("token endpoint's answer", [
+      accessToken,
+      refreshToken,
+      scope,
+    ]);
+  } catch (error) {
+    // A refresh may hand back the token in use, which must stay; a code
+    // exchange has nothing earlier, so what came is given back.
+    if (params.grant_type === "authorization_code") {
+      await revokeToken(deps, {
+        pin,
+        client,
+        clientSecret,
+        token: refreshToken ?? accessToken,
+        hint: refreshToken === null ? "access_token" : "refresh_token",
+      });
+    }
+    throw error;
+  }
   return {
     accessToken,
     refreshToken,

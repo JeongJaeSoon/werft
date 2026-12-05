@@ -660,6 +660,8 @@ export class WorkerHost {
    * read-write turns changed and could not tell, as the mount answered them.
    */
   private earlierDropped: MemoryDropped | undefined;
+  /** Set when `earlierDropped` is no longer the gateway's to hand out again. */
+  private earlierUnsent = false;
   /**
    * Said before the next input: files the last read-write turn changed and
    * could not hand in. A release carries what no turn was told.
@@ -2226,27 +2228,38 @@ export class WorkerHost {
         }
       }
       unwatch = await this.armQuota(run, turn);
+      const unsaid = {
+        paths: [
+          ...new Set([
+            ...(this.earlierDropped?.paths ?? []),
+            ...this.turnDropped,
+          ]),
+        ],
+        more: this.earlierDropped?.more ?? 0,
+      };
       const lines = [
         this.unrestoredLine,
         this.unmergedLine,
-        droppedInputLine(
-          [
-            ...new Set([
-              ...(this.earlierDropped?.paths ?? []),
-              ...this.turnDropped,
-            ]),
-          ],
-          this.earlierDropped?.more,
-        ),
+        droppedInputLine(unsaid.paths, unsaid.more),
         this.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.indexNotice(),
       ].filter((line) => line !== undefined);
-      this.unrestoredLine = undefined;
-      this.unmergedLine = undefined;
-      this.earlierDropped = undefined;
-      this.turnDropped = [];
       await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
+      if (turn.sent) {
+        this.unrestoredLine = undefined;
+        this.unmergedLine = undefined;
+        this.earlierDropped = undefined;
+        this.earlierUnsent = false;
+        this.turnDropped = [];
+      } else if (unsaid.paths.length > 0 || unsaid.more > 0) {
+        // The turn ends without the engine having seen them, and its
+        // finalize drops the server's copy: they stay for the next turn, and
+        // for the release when this attempt ends first.
+        this.earlierDropped = unsaid;
+        this.earlierUnsent = true;
+        this.turnDropped = [];
+      }
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([
@@ -4929,7 +4942,11 @@ export class WorkerHost {
    */
   private releaseCarrying(request: ReleaseRequest): Promise<ReleaseResponse> {
     const gateway = this.options.gateway;
-    const dropped = releasedDropped(this.turnDropped);
+    const unsent = this.earlierUnsent ? this.earlierDropped : undefined;
+    const dropped = releasedDropped(
+      [...new Set([...(unsent?.paths ?? []), ...this.turnDropped])],
+      unsent?.more,
+    );
     if (dropped === undefined) return gateway.release(request);
     return gateway
       .release({ ...request, memory_dropped: dropped })
