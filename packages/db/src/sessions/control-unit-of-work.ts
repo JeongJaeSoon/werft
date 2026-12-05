@@ -34,7 +34,6 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   executions,
-  idempotencyKeys,
   permissionGrants,
   pushIntents,
   queueMessages,
@@ -57,6 +56,11 @@ import {
   recordLostInputWait,
 } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import {
+  insertIdempotencyKey,
+  insertReceipt,
+  requestReceipt,
+} from "./receipt-writes.ts";
 import {
   closeSessionRow,
   decideRecoveryAtomic,
@@ -680,34 +684,37 @@ export function createPostgresSessionControl(
               earliestUnknownTurn(tx, sessionId),
             );
         await measure("insert_receipt_ms", () =>
-          tx.insert(receipts).values({
-            id: receiptId,
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: TERMINATE,
-            targetRef: {
-              session_id: sessionId,
-              turn_id: null,
-              request_id: null,
-            },
-            status: response.receipt_status,
-            // Nothing to kill: the command is complete as soon as it is durable.
-            result: pendingKill
-              ? null
-              : terminateReceiptResult({
-                  checkpointRevision: session.checkpointRevision,
-                  unconfirmedTurnId,
-                }),
-            // The deadline counts from durable acceptance, not from when the
-            // caller read its clock: lock waits inside this transaction must
-            // not eat into the kill's observation window.
-            createdAt: sql`clock_timestamp()`,
-            updatedAt: sql`clock_timestamp()`,
-          }),
+          insertReceipt(
+            tx,
+            requestReceipt({
+              id: receiptId,
+              ownerId: scope.principal,
+              actor: scope.actor,
+              requestId: scope.requestId,
+              operation: TERMINATE,
+              targetRef: {
+                session_id: sessionId,
+                turn_id: null,
+                request_id: null,
+              },
+              status: response.receipt_status,
+              // Nothing to kill: the command is complete as soon as it is durable.
+              result: pendingKill
+                ? null
+                : terminateReceiptResult({
+                    checkpointRevision: session.checkpointRevision,
+                    unconfirmedTurnId,
+                  }),
+              // The deadline counts from durable acceptance, not from when the
+              // caller read its clock: lock waits inside this transaction must
+              // not eat into the kill's observation window.
+              createdAt: sql`clock_timestamp()`,
+              updatedAt: sql`clock_timestamp()`,
+            }),
+          ),
         );
         await measure("insert_idempotency_key_ms", () =>
-          tx.insert(idempotencyKeys).values({
+          insertIdempotencyKey(tx, {
             principal: scope.principal,
             operation: scope.operation,
             resource: scope.resource,
