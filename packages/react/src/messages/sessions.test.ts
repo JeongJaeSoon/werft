@@ -67,3 +67,17 @@ describe("호출자 제한에 막힌 턴의 문구", () => {
     });
   }
 });
+
+describe("보일 이름이 없는 경로 알림", () => {
+  test("세 언어 모두 이름 목록 없이 파일 수만 말한다", () => {
+    expect(sessionsKo["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
+      "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+    );
+    expect(sessionsEn["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
+    );
+    expect(sessionsJa["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
+      "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    );
+  });
+});
