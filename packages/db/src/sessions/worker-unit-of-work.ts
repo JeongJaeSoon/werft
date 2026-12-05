@@ -2845,10 +2845,7 @@ export function createPostgresWorkerUnitOfWork(
         // and so can an exit that starts a restore backoff.
         if (
           !locked ||
-          !runsHere(locked, runnable) ||
-          (await launchRefusal("claimLocked", locked, {
-            now: () => dbNow(tx),
-          })) !== null
+          !runsHere(locked, runnable)
         ) {
           return { outcome: "no_session" };
         }
