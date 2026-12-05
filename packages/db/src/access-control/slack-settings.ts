@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts, slackSettings } from "../schema.ts";
+import { slackSettings } from "../schema.ts";
+import {
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /** The owner saving the setting, and the receipt it leaves. */
@@ -58,7 +62,7 @@ export function createPostgresSlackSettingsStore(
         await tx
           .update(slackSettings)
           .set({ eventsPublicUrl: value, updatedAt: DB_NOW });
-        await tx.insert(receipts).values({
+        await insertUnlinkedReceipt(tx, {
           id: audit.receiptId,
           ownerId: audit.workspaceId,
           operation: "update_slack_settings",
@@ -90,7 +94,7 @@ export function createPostgresSlackSettingsStore(
         // Before the first workspace there is nothing to keep a receipt under.
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId !== null) {
-          await tx.insert(receipts).values({
+          await insertSystemReceipt(tx, {
             id: randomUUID(),
             ownerId: workspaceId,
             operation: "update_slack_settings",

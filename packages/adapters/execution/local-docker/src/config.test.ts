@@ -199,6 +199,21 @@ describe("localDockerConfigFromEnv", () => {
     ).toBe(0);
   });
 
+  test("the worker network limit is off unless set, and a set one is a positive integer", () => {
+    expect(localDockerConfigFromEnv(base).networkLimit).toBeUndefined();
+    expect(
+      localDockerConfigFromEnv({ ...base, EXECUTION_NETWORK_LIMIT: "" })
+        .networkLimit,
+    ).toBeUndefined();
+    expect(
+      localDockerConfigFromEnv({ ...base, EXECUTION_NETWORK_LIMIT: "4" })
+        .networkLimit,
+    ).toBe(4);
+    expect(() =>
+      localDockerConfigFromEnv({ ...base, EXECUTION_NETWORK_LIMIT: "0" }),
+    ).toThrow("EXECUTION_NETWORK_LIMIT must be a positive integer");
+  });
+
   test("an entrypoint override is split on whitespace and omitted when empty", () => {
     expect(
       localDockerConfigFromEnv({
