@@ -184,7 +184,8 @@ export interface UsageOutcomesMessages {
   readonly empty: string;
   /**
    * The divided cost: the sessions it covers, their cost, and the cost of
-   * the conversation turns that opened them.
+   * the conversation turns that opened them. Says that the PR count and the
+   * cost each count preview sessions too, which the session count leaves out.
    */
   readonly basis: (
     sessions: string,
@@ -193,6 +194,18 @@ export interface UsageOutcomesMessages {
   ) => string;
   /** Appended when a session's or a turn's cost is not reported yet. */
   readonly incomplete: string;
+  /**
+   * Under the merged pull requests: the files their merges added, modified
+   * and removed, and how many merged without that recorded (null for none).
+   */
+  readonly fileChanges: (
+    added: string,
+    modified: string,
+    removed: string,
+    unrecorded: string | null,
+  ) => string;
+  /** Under the merged pull requests when none had its files recorded. */
+  readonly fileChangesNone: string;
 }
 
 export interface UsageDailyCostMessages {
@@ -658,8 +671,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         kind: { merged_pr: "병합된 PR" },
         empty: "이 기간에 시작한 세션이 병합한 PR이 없습니다.",
         basis: (sessions, cost, conversation) =>
-          `나눈 비용은 작업 세션 ${sessions}개 ${cost}, 그 세션을 연 대화 ${conversation}입니다.`,
+          `나눈 비용은 작업 세션 ${sessions}개 ${cost}, 그 세션을 연 대화 ${conversation}입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.`,
         incomplete: "보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        fileChanges: (added, modified, removed, unrecorded) =>
+          `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
+        fileChangesNone: "변경 종류 기록 없음",
       },
       usageDailyCost: {
         title: "일자별 비용",
@@ -911,9 +927,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         kind: { merged_pr: "マージされたPR" },
         empty: "この期間に始まったセッションからマージされたPRはありません。",
         basis: (sessions, cost, conversation) =>
-          `割ったコストは作業セッション${sessions}件の${cost}と、それを開いた会話の${conversation}です。`,
+          `割ったコストは作業セッション${sessions}件の${cost}と、それを開いた会話の${conversation}です。マージされたPRの数と1件あたりのコストにはプレビューのセッションも含まれ、セッション数には含まれません。`,
         incomplete:
           "未報告のコストがあるため、実際のコストはもっと多い可能性があります。",
+        fileChanges: (added, modified, removed, unrecorded) =>
+          `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
+        fileChangesNone: "変更の種類は記録なし",
       },
       usageDailyCost: {
         title: "日別コスト",
@@ -1168,9 +1187,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         kind: { merged_pr: "Merged PRs" },
         empty: "No PR from sessions started in this period was merged.",
         basis: (sessions, cost, conversation) =>
-          `The divided cost is ${cost} from ${sessions} task sessions and ${conversation} from the conversations that opened them.`,
+          `The divided cost is ${cost} from ${sessions} task sessions and ${conversation} from the conversations that opened them. The merged PR count and the cost each include preview sessions; the session count does not.`,
         incomplete:
           "Some cost is not reported yet, so the real cost may be higher.",
+        fileChanges: (added, modified, removed, unrecorded) =>
+          `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
+        fileChangesNone: "Change kinds not recorded",
       },
       usageDailyCost: {
         title: "Cost per day",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CALLER_LIMIT_DIMENSION_VALUES,
+  presentTurnEvent,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 
@@ -78,6 +79,33 @@ describe("보일 이름이 없는 경로 알림", () => {
     );
     expect(sessionsJa["session.event.workspacePathsNotRestoredUnnamed"]).toBe(
       "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    );
+  });
+
+  // The web catalog has no plural syntax: the key is chosen by the count.
+  test("en: says 1 file and 2 files, as the screen renders it", () => {
+    const render = (count: number) => {
+      const part = presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_paths_not_restored",
+          restored_revision: 2,
+          paths: [],
+          count,
+        },
+      }).summary[0];
+      if (part === undefined || !("key" in part)) throw new Error("no message");
+      return sessionsEn[part.key as keyof typeof sessionsEn].replace(
+        /\{(\w+)\}/g,
+        (whole, name: string) => String(part.params?.[name] ?? whole),
+      );
+    };
+    expect(render(1)).toBe(
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 1 file with a name that cannot be shown",
+    );
+    expect(render(2)).toBe(
+      "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: 2 files with a name that cannot be shown",
     );
   });
 });

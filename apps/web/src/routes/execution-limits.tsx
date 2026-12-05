@@ -60,6 +60,7 @@ export type NumberLimit = {
   readonly name:
     | "wait"
     | "turn"
+    | "stall"
     | "retries"
     | "cost"
     | "tokens"
@@ -94,6 +95,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     name: "turn",
     env: "MAX_TURN_SECONDS",
     min: 1,
+    aboveMin: false,
+    max: 604_800,
+    whole: true,
+  },
+  {
+    key: "turn_stall_after_sec",
+    name: "stall",
+    env: undefined,
+    min: 60,
     aboveMin: false,
     max: 604_800,
     whole: true,

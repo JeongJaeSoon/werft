@@ -120,12 +120,16 @@ const GATE_BLOCKED = (name: string, blocks: SkillGateFindingRecord[]) =>
     issues: gateBlockIssues(`skills/${skillDirectoryOf(name)}/`, blocks),
   });
 
-/** The gate gave no answer, which is not a pass: nothing was written. */
+/**
+ * The gate gave no answer, which is not a pass: nothing was written. Asking
+ * again is worth it (a busy or slow check clears), hence `retry`.
+ */
+const GATE_RETRY_AFTER_SECONDS = 5;
 const GATE_UNAVAILABLE = () =>
   new SessionServiceError(
     "BACKEND_UNAVAILABLE",
     "The automatic check gave no answer; nothing was written. Try again",
-    undefined,
+    { afterSeconds: GATE_RETRY_AFTER_SECONDS },
     { reason_code: "gate_unavailable" },
   );
 
@@ -496,7 +500,9 @@ export function createSkillService(deps: SkillServiceDeps) {
                 ? issue.path.slice(root.length)
                 : issue.path,
               code: issue.code,
-              message: issue.message,
+              // A message may name another path (a collision); the stored
+              // prefix is ours, not the uploader's.
+              message: issue.message.replaceAll(root, ""),
             })),
           });
         case "name_taken":

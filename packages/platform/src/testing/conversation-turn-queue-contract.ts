@@ -59,6 +59,8 @@ function harness(subject: ConversationTurnQueueSubject) {
       const queued = await turns.queue.enqueue(turn, {
         inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
         attempt: 1,
+        priorityClass: "called" as const,
+        requester: { kind: "user" as const, id: "U0QUEUE" },
         takeBy: new Date(clock + (options.takeInMs ?? 30_000)),
         now: at(),
         ...(options.usableUntil === undefined
@@ -310,6 +312,8 @@ export function conversationTurnQueueContract(
       const entry = (attempt: number) => ({
         inputId,
         attempt,
+        priorityClass: "called" as const,
+        requester: { kind: "user" as const, id: "U0QUEUE" },
         takeBy: new Date(h.at().getTime() + 30_000),
         now: h.at(),
       });
@@ -349,6 +353,8 @@ export function conversationTurnQueueContract(
       await h.turns.queue.enqueue(turn, {
         inputId,
         attempt: 1,
+        priorityClass: "called" as const,
+        requester: { kind: "user" as const, id: "U0QUEUE" },
         takeBy: new Date(h.at().getTime() + 30_000),
         now: h.at(),
       });
@@ -368,6 +374,8 @@ export function conversationTurnQueueContract(
         await h.turns.queue.enqueue(await subject.turn(turn), {
           inputId,
           attempt: 1,
+          priorityClass: "called" as const,
+          requester: { kind: "user" as const, id: "U0QUEUE" },
           takeBy: new Date(h.at().getTime() + 30_000),
           now: h.at(),
         }),
@@ -399,6 +407,8 @@ export function conversationTurnQueueContract(
         h.turns.queue.enqueue(turn, {
           inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
           attempt: 1,
+          priorityClass: "called" as const,
+          requester: { kind: "user" as const, id: "U0QUEUE" },
           takeBy: new Date(h.at().getTime() + 30_000),
         }),
       ).rejects.toThrow(/already queued/);

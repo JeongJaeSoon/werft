@@ -12,7 +12,7 @@ export const agentsKo = {
   "agents.column.state": "상태",
   "agents.slackActionShort": "Slack 조치 필요",
   "agents.listWithheld":
-    "전체 에이전트 목록은 오너와 어드민만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
+    "전체 에이전트 목록은 어드민만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
   "agent.notFound.title": "에이전트를 찾을 수 없습니다",
   "agent.notFound.body":
     "지워졌거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
@@ -358,8 +358,8 @@ export const agentsKo = {
   "agent.glance.waitingNote": "담당자가 답할 요청",
   "agent.glance.running": "작업 중",
   "agent.glance.runningNote": "지금 실행 중인 세션",
-  "agent.glance.countsWithheld": "오너와 어드민만 볼 수 있음",
-  "agent.glance.costWithheld": "오너·어드민과 에이전트 관리자만 볼 수 있음",
+  "agent.glance.countsWithheld": "어드민만 볼 수 있음",
+  "agent.glance.costWithheld": "어드민과 에이전트 관리자만 볼 수 있음",
   "agent.glance.costPartial": "일부 미집계",
   "agent.ready.title": "켜기까지",
   "agent.ready.on": "켜짐",
@@ -409,7 +409,7 @@ export const agentsKo = {
   "agentAdmins.intro":
     "담당 팀과 별개로, 여기에 추가한 사람이나 팀이 이 에이전트의 카드·릴리스·자격 증명 연결과 에이전트 키를 관리합니다. 팀을 추가하면 그 팀 구성원 모두가 관리자가 됩니다.",
   "agentAdmins.empty":
-    "아직 에이전트 관리자가 없습니다. 워크스페이스 오너와 어드민은 여기에 추가하지 않아도 모든 에이전트를 관리할 수 있습니다.",
+    "아직 에이전트 관리자가 없습니다. 워크스페이스 어드민은 여기에 추가하지 않아도 모든 에이전트를 관리할 수 있습니다.",
   "agentAdmins.person": "사람",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
@@ -516,7 +516,7 @@ export const agentsKo = {
   "agentCard.connectionHint":
     "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 새 릴리스가 만들어집니다.",
   "agentCard.connectionNone":
-    "켜진 모델 연결이 없습니다. 설치 owner가 설정 > 에이전트 연결 > 모델 연결에서 연결과 모델을 추가해야 합니다.",
+    "켜진 모델 연결이 없습니다. 어드민이 설정 > 에이전트 연결 > 모델 연결에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (이 모델을 제공하지 않음)",
   "agent.save.reason.model_not_in_connection":
@@ -554,7 +554,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agents.column.state": "Status",
   "agents.slackActionShort": "Slack needs attention",
   "agents.listWithheld":
-    "Only owners and admins can see the full agent list. Agents you create appear under 'Agents I manage' below.",
+    "Only admins can see the full agent list. Agents you create appear under 'Agents I manage' below.",
   "agent.notFound.title": "Agent not found",
   "agent.notFound.body":
     "It was deleted, the address is wrong, or you cannot see it.",
@@ -902,9 +902,9 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agent.glance.waitingNote": "Requests for managers to answer",
   "agent.glance.running": "Working",
   "agent.glance.runningNote": "Sessions running now",
-  "agent.glance.countsWithheld": "Only owners and admins can see this",
+  "agent.glance.countsWithheld": "Only admins can see this",
   "agent.glance.costWithheld":
-    "Only owners, admins and the agent's admins can see this",
+    "Only admins and the agent's admins can see this",
   "agent.glance.costPartial": "Partial",
   "agent.ready.title": "Before it runs",
   "agent.ready.on": "On",
@@ -951,7 +951,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.intro":
     "Apart from the responsible team, the people and teams added here manage this agent's card, releases, linked credentials and agent keys. Adding a team makes all of its members admins.",
   "agentAdmins.empty":
-    "No agent admins yet. Workspace owners and admins can manage every agent without being added here.",
+    "No agent admins yet. Workspace admins can manage every agent without being added here.",
   "agentAdmins.person": "Person",
   "agentAdmins.team": "Team",
   "agentAdmins.remove": "Remove",
@@ -1058,7 +1058,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentCard.connectionHint":
     "Where the agent calls its model. Saving makes a new release on this connection.",
   "agentCard.connectionNone":
-    "No model connection is enabled. The installation owner adds connections and their models under Settings > Agent connections > Model connections.",
+    "No model connection is enabled. An admin adds connections and their models under Settings > Agent connections > Model connections.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (does not offer this model)",
   "agent.save.reason.model_not_in_connection":
@@ -1086,7 +1086,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agents.title": "エージェント",
   "agents.new": "新規エージェント",
   "agents.listWithheld":
-    "すべてのエージェントの一覧を見られるのはオーナーとアドミンのみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
+    "すべてのエージェントの一覧を見られるのはアドミンのみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
   "agent.notFound.title": "エージェントが見つかりません",
   "agent.notFound.body":
     "削除されたか、アドレスが間違っているか、閲覧できないエージェントです。",
@@ -1424,9 +1424,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.glance.waitingNote": "担当者が回答するリクエスト",
   "agent.glance.running": "作業中",
   "agent.glance.runningNote": "いま実行中のセッション",
-  "agent.glance.countsWithheld": "オーナーとアドミンのみ表示できます",
-  "agent.glance.costWithheld":
-    "オーナー・アドミンとエージェント管理者のみ表示できます",
+  "agent.glance.countsWithheld": "アドミンのみ表示できます",
+  "agent.glance.costWithheld": "アドミンとエージェント管理者のみ表示できます",
   "agent.glance.costPartial": "一部未集計",
   "agent.ready.title": "有効にするまで",
   "agent.ready.on": "有効",
@@ -1477,7 +1476,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.intro":
     "担当チームとは別に、ここに追加した人やチームがこのエージェントのカード・リリース・接続した認証情報・エージェントキーを管理します。チームを追加すると、そのチームのメンバー全員が管理者になります。",
   "agentAdmins.empty":
-    "エージェント管理者はまだいません。ワークスペースのオーナーとアドミンは、ここに追加しなくてもすべてのエージェントを管理できます。",
+    "エージェント管理者はまだいません。ワークスペースのアドミンは、ここに追加しなくてもすべてのエージェントを管理できます。",
   "agentAdmins.person": "人",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",
@@ -1604,7 +1603,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続で新しいリリースが作成されます。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。インストールの owner が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。アドミン が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",

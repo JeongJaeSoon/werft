@@ -32,6 +32,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
     1.5,
     "10737418240",
   ],
+  turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -56,6 +57,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
     10 * 1024 ** 3,
     1024 ** 4,
   ],
+  turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
 };
 
 test("each key holds the range its env variable held", () => {

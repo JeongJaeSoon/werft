@@ -53,6 +53,7 @@ const CONFIG: InstallationConfig = {
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
   timed_park_enabled: unsaved(false),
+  turn_stall_after_sec: unsaved(1800),
   session_archive: { available: false, reason: "unversioned" },
 };
 

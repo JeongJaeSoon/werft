@@ -30,12 +30,18 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
+import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
 } from "../shared/agent-card.ts";
+export {
+  CARD_FORBIDDEN_MCP_ISSUE,
+  CARD_FORBIDDEN_REMOVED_MESSAGE,
+  CARD_FORBIDDEN_SHAPE_ISSUE,
+} from "./card-forbidden.ts";
 
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
@@ -311,22 +317,6 @@ function withoutRetiredToolFields(capabilities: unknown): unknown {
   };
 }
 
-export const CARD_FORBIDDEN_REMOVED_MESSAGE =
-  "capabilities.forbidden was removed and blocked nothing; block MCP tools in the MCP server's tool permissions";
-
-// An MCP name in `forbidden` asks for a block the card cannot give, so it is
-// refused rather than dropped silently; the console only ever sent built-ins.
-function asksForbiddenTools(card: unknown): boolean {
-  const capabilities = isRecord(card) ? card.capabilities : undefined;
-  const forbidden = isRecord(capabilities)
-    ? (capabilities.forbidden ?? [])
-    : [];
-  return (
-    !Array.isArray(forbidden) ||
-    forbidden.some((name) => typeof name !== "string" || isMcpTool(name))
-  );
-}
-
 /**
  * Only the retired `default` and the built-in `per_tool` names go; any other
  * key stays, so a misspelled one is still refused by the strict schema.
@@ -364,13 +354,14 @@ function withoutRetiredCardFields(card: unknown): unknown {
  * Its documented shape is `agentCardSchema`.
  */
 export const agentCardRequestSchema = z.preprocess((card, ctx) => {
-  if (asksForbiddenTools(card)) {
+  const issue = forbiddenIssue(card, isMcpTool);
+  if (issue)
     ctx.addIssue({
       code: "custom",
       path: ["capabilities", "forbidden"],
-      message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+      message: issue.message,
+      params: { code: issue.code },
     });
-  }
   return withoutRetiredCardFields(card);
 }, agentCardSchema);
 
