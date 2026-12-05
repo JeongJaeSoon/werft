@@ -507,6 +507,7 @@ const rows = JSON.parse(
     from turns where session_id = any(${list})), '[]'),
   'launches', coalesce((select json_agg(json_build_object('session_id', w.session_id,
     'reserved', ${epoch("w.slot_reserved_at")}, 'released', ${epoch("w.slot_released_at")},
+    'drain_requested', ${epoch("w.drain_requested_at")},
     'claimed', (select ${epoch("min(a.started_at)")} from attempts a where a.execution_id = w.execution_id)))
     from worker_launches w where w.session_id = any(${list})), '[]'),
   'requests', coalesce((select json_agg(json_build_object('session_id', session_id,
@@ -593,7 +594,11 @@ const result = {
       timed_park_enabled: scenario.timed_park === true,
       fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
     },
+    t0_epoch: t0,
     sessions_opened: ids.length,
+    sessions: Object.fromEntries(
+      Object.entries(sessions).map(([id, { key: _, ...info }]) => [id, info]),
+    ),
     api_errors: apiErrors,
     notes,
     rows,

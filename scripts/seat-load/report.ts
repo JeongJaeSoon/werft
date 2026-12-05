@@ -30,6 +30,8 @@ export type LaunchRow = {
   /** The first attempt the launch's worker claimed: the end of attaching. */
   claimed: number | null;
   released: number | null;
+  /** When the scheduler asked its idle worker to go for a waiting session (main's slot-pressure stop, the model's B2). */
+  drain_requested: number | null;
 };
 export type RequestRow = {
   session_id: string;
@@ -207,6 +209,8 @@ export function buildRun(input: RunInput) {
   let askS = 0;
   let heldS = 0;
   let idleTimeouts = 0;
+  let idleDetaches = 0;
+  let b2LossS = 0;
   const reattach: { at: number; miss: boolean }[] = [];
   const outTimes: number[] = [];
   for (const [id, s] of Object.entries(sessions)) {
@@ -223,10 +227,14 @@ export function buildRun(input: RunInput) {
     }
     let lastEnd: number | null = null;
     let lastOut: number | null = null;
+    // The model books a re-attach to why the session last let go.
+    let afterB2 = false;
     for (const l of launchesBy.get(id) ?? []) {
       const end = l.released ?? until;
       heldS += clip(l.reserved, end);
       attachS += clip(l.reserved, l.claimed ?? end);
+      if (afterB2) b2LossS += clip(l.reserved, l.claimed ?? end);
+      afterB2 = false;
       if (l.claimed !== null && lastEnd !== null && l.claimed <= until) {
         reattach.push({
           at: l.claimed,
@@ -248,7 +256,13 @@ export function buildRun(input: RunInput) {
           r.settled <= end,
       );
       if (l.released !== null) {
-        if (park?.settled != null) {
+        if (l.drain_requested !== null && park?.settled == null) {
+          releaseS += clip(l.drain_requested, l.released);
+          b2LossS += clip(l.drain_requested, l.released);
+          if (l.drain_requested <= until) idleDetaches += 1;
+          lastOut = l.drain_requested;
+          afterB2 = true;
+        } else if (park?.settled != null) {
           releaseS += clip(park.settled, l.released);
           lastOut = park.settled;
         } else if (ends.length > 0) {
@@ -296,7 +310,12 @@ export function buildRun(input: RunInput) {
     const row: Record<string, unknown> = {
       t: round(t),
       used,
-      releasing: null,
+      releasing: input.launches.filter(
+        (l) =>
+          l.drain_requested !== null &&
+          l.drain_requested <= t &&
+          (l.released === null || l.released > t),
+      ).length,
       free: slots - used,
       waiting: waiting.length,
       waiting_people: waitingPeople,
@@ -359,7 +378,7 @@ export function buildRun(input: RunInput) {
     hand: 0,
     yield: 0,
     bounce: 0,
-    idle_det: 0,
+    idle_det: idleDetaches,
     reatt: reattach.length,
     miss: reattach.filter((r) => r.miss).length,
     "run%": round((100 * runS) / slotS, 2),
@@ -383,6 +402,7 @@ export function buildRun(input: RunInput) {
       3,
     ),
     "held%": round((100 * heldS) / slotS, 3),
+    "b2_loss%": round((100 * b2LossS) / slotS, 3),
   };
   const fair = [...fairSum.entries()].map(([o, v]) => [o, v / fairN] as const);
   return {
@@ -501,7 +521,7 @@ export function checksOf(
     g2_over_bound: pOver + pn.filter((w) => w > theta).length,
     g3_loss_pct: run.metrics["att%"],
     g3a_pct: 0,
-    g3b_pct: 0,
+    g3b_pct: run.extra["b2_loss%"],
     run_pct: round(run.runPct, 3),
     g4_returns: 0,
     g4_miss: 0,
@@ -515,7 +535,7 @@ export function checksOf(
     g7_time_average: Object.fromEntries(
       run.fair.map(([o, v]) => [o, round(v, 3)]),
     ),
-    g8_moves: 0,
+    g8_moves: run.metrics.idle_det as number,
   };
 
   const scope = new Set(sc.checks ?? ["G1", "G3", "G5", "G6"]);
@@ -556,13 +576,13 @@ export function checksOf(
     "G3a",
     0,
     true,
-    `attach+detach after hand-backs and yields, limit ${lim}%: main hands back and yields nothing; all attach+detach (${run.metrics["att%"]}%) is first attaches, idle timeouts and parks`,
+    `attach+detach after hand-backs and yields, limit ${lim}%: main hands back and yields nothing; all attach+detach (${run.metrics["att%"]}%) is first attaches, slot-pressure stops, idle timeouts and parks`,
   );
   put(
     "G3b",
-    0,
+    raw.g3b_pct,
     null,
-    "B2 idle detach and its re-attach (shown only): main has none",
+    "B2 idle detach and its re-attach (shown only): main's slot-pressure stop of the worker idle longest",
     false,
   );
   if (ov !== null && ov <= 3)
@@ -594,9 +614,9 @@ export function checksOf(
   if (ov !== null && ov < 1)
     put(
       "G8",
-      0,
-      true,
-      "hand-backs, yields, B2 detaches, parks under pressure: main makes none",
+      raw.g8_moves,
+      raw.g8_moves === 0,
+      "hand-backs, yields, B2 detaches (main's slot-pressure stops), parks under pressure",
     );
   else put("G8", null, null, "overflow 1 or more", false);
   checks.G9 = null;

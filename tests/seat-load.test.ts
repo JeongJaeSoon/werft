@@ -273,9 +273,27 @@ describe("seat-load result", () => {
       { session_id: "P", sequence: 1, created: 61, started: 64, ended: 70 },
     ],
     launches: [
-      { session_id: "A", reserved: -10, claimed: -2, released: null },
-      { session_id: "B", reserved: 1, claimed: 4, released: 60 },
-      { session_id: "P", reserved: 62, claimed: 63.5, released: null },
+      {
+        session_id: "A",
+        reserved: -10,
+        claimed: -2,
+        released: null,
+        drain_requested: null,
+      },
+      {
+        session_id: "B",
+        reserved: 1,
+        claimed: 4,
+        released: 60,
+        drain_requested: 58,
+      },
+      {
+        session_id: "P",
+        reserved: 62,
+        claimed: 63.5,
+        released: null,
+        drain_requested: null,
+      },
     ],
     requests: [
       {
@@ -352,7 +370,7 @@ describe("seat-load result", () => {
     ]);
   });
 
-  test("metrics in seat_sim2.py's names; a question's wait is not run time", () => {
+  test("metrics in seat_sim2.py's names; a question's wait is not run time, a slot-pressure stop is a B2 detach", () => {
     const run = buildRun(input);
     expect(run.metrics).toEqual({
       case: "t",
@@ -370,17 +388,22 @@ describe("seat-load result", () => {
       hand: 0,
       yield: 0,
       bounce: 0,
-      idle_det: 0,
+      idle_det: 1,
       reatt: 0,
       miss: 0,
       "run%": 67.95,
-      "att%": 2.25,
+      "att%": 3.25,
       agent_turns: 3,
       out_p50: null,
       out_p95: null,
     });
-    expect(run.extra).toMatchObject({ "ask%": 2.5, "held%": 98.5, parks: 0 });
-    expect(run.extra["idle%"]).toBeCloseTo(25.8, 3);
+    expect(run.extra).toMatchObject({
+      "ask%": 2.5,
+      "held%": 98.5,
+      parks: 0,
+      "b2_loss%": 1,
+    });
+    expect(run.extra["idle%"]).toBeCloseTo(24.8, 3);
   });
 
   test("checks G1-G8 as the model scores FIFO", () => {
@@ -398,7 +421,7 @@ describe("seat-load result", () => {
       G1: [0, true, true],
       G2: [3, true, true],
       G3a: [0, true, true],
-      G3b: [0, null, false],
+      G3b: [1, null, false],
       G4: [0, null, false],
       G5: [0, true, true],
       G6: [67.95, null, false],
