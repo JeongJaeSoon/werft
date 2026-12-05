@@ -2793,6 +2793,20 @@ describe("LocalDockerBackend worker network limit", () => {
     ).toBeUndefined();
   });
 
+  test("counts no other Docker network, an installation's own included, without the worker network label", async () => {
+    docker.addNetwork("compose_default", { labels: {} });
+    docker.addNetwork("werft-test-a-egress", {
+      labels: { [LABELS.installation]: "test-a" },
+    });
+    const backend = limited(2);
+    await backend.ensureExecution(intentFor());
+
+    const ensured = await backend.ensureExecution(second());
+
+    expect(ensured.created).toBe(true);
+    expect(workerNetworks()).toBe(2);
+  });
+
   test("a launch refused for room is built once one before it is terminated", async () => {
     const backend = limited(1);
     const first = intentFor();

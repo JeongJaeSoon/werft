@@ -76,6 +76,8 @@ import {
   launchable,
   launchRefusal,
   recordEvent,
+  recordRoomWait,
+  waitedSinceCapacityWait,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -214,11 +216,6 @@ export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
         .where(and(eq(workerLaunches.sessionId, sessions.id), holdsSlot())),
     ),
   ) as SQL;
-}
-
-/** How long the launch has waited for room, in ms on the database clock. */
-function waitedSinceCapacityWait() {
-  return sql<number>`(extract(epoch from (${DB_NOW} - ${workerLaunches.capacityWaitSince})) * 1000)::float8`;
 }
 
 /** The scheduler, with the surface's part its worker side reads sources through. */
@@ -621,6 +618,9 @@ export function createPostgresSchedulerStore(
         };
       });
     },
+
+    recordRoomWait: (ref, message) =>
+      recordRoomWait(db, ref, message.slice(0, LAUNCH_ERROR_MAX_CHARS)),
 
     async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
       return db.transaction(async (tx) => {
