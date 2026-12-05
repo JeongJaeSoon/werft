@@ -396,7 +396,7 @@ import {
   createProxyAddressReader,
   proxyAddressesDirect,
 } from "./proxy-addresses.ts";
-import { createSlackEventsLimiter, slackEventsGateOf } from "./rate-limit.ts";
+import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -2369,6 +2369,7 @@ const app = createApiApp({
       registerGitHubWebhookRoutes(router, {
         deliveries: createGitHubWebhookDeliveries({
           webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+          gate: githubWebhookGateOf(),
           pushed: async ({ deliveryId, connectionIds, ...push }) => {
             const woken = await skillRepositories.pushed({
               ...push,
@@ -2383,7 +2384,6 @@ const app = createApiApp({
             });
           },
         }),
-        limiter: createSlackEventsLimiter(),
         logger,
       });
     }
