@@ -73,7 +73,7 @@ API로 읽는 법은 [세션 상태와 수명](/sessions/lifecycle)에 있다.
 
 세션 안에서 에이전트가 모델을 부르면, egress proxy가 호출을 내보내기 전에 그 호출이 쓸 비용을 예약한다. 예약이 세션의 한도나 팀 월 예산에 걸리면 호출은 나가지 않고 proxy가 **403**으로 답한다. 이 403은 API를 부르는 쪽이 받는 응답이 아니라 세션 안의 엔진이 받는 응답이다. 한도를 넘은 세션도 메시지는 받아 큐에 쌓지만 새 턴은 돌지 않는다.
 
-proxy의 403 본문은 Messages API의 오류 꼴이다. `error.message`는 `BUDGET_EXCEEDED:`로 시작하고, `error.details.error_code`는 `budget_exceeded`다. 사람이 멈춘 턴이 보내려던 호출을 막을 때도 같은 꼴의 403이 나가고 `error_code`만 `turn_stopped`다. 엔진은 글이 아니라 이 코드로 거절의 까닭을 가른다. 코드가 없는 403은 엔진(2.1.334)이 안전 검사를 거절하는 게이트웨이로 읽고 검사 없이 다시 보내며, 그러면 그 엔진 프로세스는 auto mode의 서버 판정을 더 받지 않는다. 두 거절에 코드가 있으므로 예산 거절이 있어도 다음 턴의 판정은 그대로다. 막힌 턴은 오류로 끝나고 세션에 `BUDGET_EXCEEDED` 안내가 붙는다.
+proxy의 403 본문은 Messages API의 오류 꼴이다. `error.message`는 `BUDGET_EXCEEDED:`로 시작하고, `error.details.error_code`는 `budget_exceeded`다. 사람이 멈춘 턴이 보내려던 호출을 막을 때도 같은 꼴의 403이 나가고 `error_code`만 `turn_stopped`다. 엔진은 글이 아니라 이 코드로 거절의 까닭을 가른다. 코드가 없는 403은 엔진(2.1.334)이 안전 검사를 거절하는 게이트웨이로 읽고 검사 없이 다시 보내며, 그러면 그 엔진 프로세스는 auto mode의 서버 판정을 더 받지 않는다. 두 거절에 코드가 있으므로 예산 거절이 있어도 다음 턴의 판정은 그대로다. 코드는 새 egress proxy가 달므로 api와 함께 proxy도 올려야 하고, 옛 proxy가 남아 있으면 판정이 계속 꺼진다. 막힌 턴은 오류로 끝나고 세션에 `BUDGET_EXCEEDED` 안내가 붙는다.
 
 | 거절한 쪽 | 세션에서 보이는 것 | 풀리는 때 |
 | --- | --- | --- |
