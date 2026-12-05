@@ -1,0 +1,528 @@
+/**
+ * A load run of one scene against a stack tests/e2e/run.sh left up
+ * (E2E_UP_ONLY=1, E2E_EXECUTION_SLOT_LIMIT=<slots>), with its vars.sh sourced:
+ *
+ *   bun run scripts/kiel-load/main.ts --scenario scripts/kiel-load/scenarios/d.json \
+ *     --out /path/result.json [--duration-sec 1200] [--step-sec 5]
+ *
+ * Every owner is a real principal, so a later policy that tells owners
+ * apart sees them apart: an agent owner is an agent with its own agent key,
+ * a person owner a member with a personal key. Sessions go through the
+ * public API only. The run reads the database once at the end, read-only,
+ * for the turn and launch times the result is built from, then closes its
+ * sessions and waits for the slots to empty, so the next scene starts clean.
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
+import {
+  buildRun,
+  checksOf,
+  type LaunchRow,
+  type SessionInfo,
+  type TurnRow,
+} from "./report.ts";
+import {
+  medianExp,
+  modelOnlyNotes,
+  type Opening,
+  openingsOf,
+  parseScenario,
+  rngOf,
+  scriptedTurn,
+  turnSeconds,
+} from "./scenario.ts";
+
+const args = new Map<string, string>();
+for (let i = 2; i < Bun.argv.length; i += 2)
+  args.set(Bun.argv[i] ?? "", Bun.argv[i + 1] ?? "");
+const scenarioPath = args.get("--scenario");
+const outPath = args.get("--out");
+if (!scenarioPath || !outPath) {
+  throw new Error(
+    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--step-sec N]",
+  );
+}
+const apiUrl = process.env.E2E_API_URL ?? "";
+const project = process.env.E2E_COMPOSE_PROJECT ?? "";
+if (!apiUrl || !/^e2e-[0-9a-zA-Z-]+$/.test(project)) {
+  throw new Error(
+    "source the vars.sh of tests/e2e/run.sh (E2E_UP_ONLY=1) first",
+  );
+}
+const scenario = parseScenario(
+  JSON.parse(await readFile(scenarioPath, "utf8")),
+);
+const until = Number(args.get("--duration-sec") ?? scenario.duration_sec);
+const stepSec = Number(args.get("--step-sec") ?? 5);
+const POLL_MS = 2000;
+const random = rngOf(scenario.seed + 1);
+const log = (...parts: unknown[]) =>
+  console.error(`[kiel-load ${scenario.id}]`, ...parts);
+
+type Auth = { cookie: string } | { key: string };
+async function call<T>(
+  auth: Auth,
+  method: string,
+  path: string,
+  body?: unknown,
+  expect = 200,
+): Promise<T> {
+  const headers: Record<string, string> =
+    "cookie" in auth
+      ? { cookie: auth.cookie, "x-requested-with": "werft-web" }
+      : { authorization: `Bearer ${auth.key}` };
+  if (method === "POST") headers["idempotency-key"] = crypto.randomUUID();
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`${apiUrl}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (response.status !== expect) {
+    throw new Error(
+      `${method} ${path} answered ${response.status}, expected ${expect}: ${text.slice(0, 300)}`,
+    );
+  }
+  return (text === "" ? null : JSON.parse(text)) as T;
+}
+
+async function pool<T>(
+  items: T[],
+  width: number,
+  run: (item: T) => Promise<void>,
+) {
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: width }, async () => {
+      for (let item = queue.shift(); item !== undefined; item = queue.shift())
+        await run(item);
+    }),
+  );
+}
+
+async function sh(command: string[]): Promise<string> {
+  const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0)
+    throw new Error(
+      `${command.slice(0, 3).join(" ")} exited ${code}: ${err.slice(0, 300)}`,
+    );
+  return out.trim();
+}
+
+const psql = (sql: string) =>
+  sh([
+    "docker",
+    "exec",
+    `${project}-postgres-1`,
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "sessions",
+    "-At",
+    "-c",
+    sql,
+  ]);
+const host = async () => ({
+  load5: Number(
+    (await sh(["sysctl", "-n", "vm.loadavg"]))
+      .replace(/[{}]/g, "")
+      .trim()
+      .split(/\s+/)[1],
+  ),
+  containers: (await sh(["docker", "ps", "-q"])).split("\n").filter(Boolean)
+    .length,
+});
+
+// ---- setup: the first owner, a team, the agents and the people
+const owner: Auth = { cookie: await e2eOwnerCookie(apiUrl) };
+const limits = await call<{
+  limits: { execution_slot_limit: number };
+  usage: { execution_slots_used: number };
+}>(owner, "GET", "/v1/limits");
+if (limits.limits.execution_slot_limit !== scenario.slots) {
+  throw new Error(
+    `the stack has ${limits.limits.execution_slot_limit} slots, the scene ${scenario.slots}: start it with E2E_EXECUTION_SLOT_LIMIT=${scenario.slots}`,
+  );
+}
+if (limits.usage.execution_slots_used !== 0) {
+  throw new Error(
+    `${limits.usage.execution_slots_used} slots are still held: an earlier run has not drained`,
+  );
+}
+const { items: connections } = await call<{
+  items: { id: string; models: string[] }[];
+}>(owner, "GET", "/v1/connections");
+const connection = connections[0];
+const model = connection?.models[0];
+if (!connection || !model)
+  throw new Error("the stack offers no connection with a model");
+const tag = crypto.randomUUID().slice(0, 8);
+const me = await call<{ user: { id: string } }>(owner, "GET", "/v1/auth/me");
+const { team } = await call<{ team: { id: string } }>(
+  owner,
+  "POST",
+  "/v1/teams",
+  { name: `kiel-${tag}` },
+  201,
+);
+await call(owner, "POST", `/v1/teams/${team.id}/members`, {
+  user_id: me.user.id,
+});
+
+async function makeAgent(slug: string) {
+  const made = await call<{
+    agent: { id: string; activation_revision: number };
+    versions: { id: string }[];
+  }>(
+    owner,
+    "POST",
+    "/v1/agents",
+    {
+      slug,
+      name: slug,
+      managing_team_id: team.id,
+      card: {
+        role: "load",
+        instructions: "Do what the scripted prompt says.",
+        language: "en",
+        model,
+        capabilities: { mcp: null },
+        rules: [],
+      },
+    },
+    201,
+  );
+  const { release } = await call<{ release: { id: string } }>(
+    owner,
+    "POST",
+    `/v1/agents/${made.agent.id}/releases`,
+    {
+      version_id: made.versions[0]?.id,
+      connection_id: connection?.id,
+    },
+  );
+  await call(owner, "POST", `/v1/agents/${made.agent.id}/activate`, {
+    release_id: release.id,
+    expected_revision: made.agent.activation_revision,
+  });
+  return { agentId: made.agent.id, releaseId: release.id };
+}
+
+const SCOPES = ["sessions:read", "sessions:write", "sessions:control"];
+const openings = openingsOf(scenario, until);
+type Principal = {
+  kind: "person" | "agent";
+  releaseId: string;
+  key: string;
+  answer: Auth;
+};
+const principals = new Map<string, Principal>();
+const owners = [
+  ...new Map(openings.map((o) => [o.owner, o.ownerKind])).entries(),
+];
+const people = owners.some(([, kind]) => kind === "person")
+  ? await makeAgent(`kiel-${tag}-people`)
+  : null;
+const anon = {
+  "content-type": "application/json",
+  "x-requested-with": "werft-web",
+};
+await pool(owners, 6, async ([name, kind]) => {
+  if (kind === "agent") {
+    const agent = await makeAgent(
+      `kiel-${tag}-${name}`.toLowerCase().slice(0, 60),
+    );
+    const made = await call<{ secret: string }>(
+      owner,
+      "POST",
+      "/v1/api-keys",
+      {
+        kind: "agent",
+        name: `kiel-${tag}-${name}`.slice(0, 60),
+        agent_id: agent.agentId,
+        scopes: SCOPES,
+      },
+      201,
+    );
+    principals.set(name, {
+      kind,
+      releaseId: agent.releaseId,
+      key: made.secret,
+      answer: owner,
+    });
+    return;
+  }
+  const email = `kiel-${tag}-${name}@example.test`.toLowerCase();
+  const password = crypto.randomUUID();
+  const invite = await call<{ token: string }>(
+    owner,
+    "POST",
+    "/v1/invites",
+    { email, role: "member" },
+    201,
+  );
+  const accepted = await fetch(`${apiUrl}/v1/invites/accept`, {
+    method: "POST",
+    headers: { ...anon, "idempotency-key": crypto.randomUUID() },
+    body: JSON.stringify({ token: invite.token, password, display_name: name }),
+  });
+  if (accepted.status !== 200)
+    throw new Error(`invite accept answered ${accepted.status}`);
+  const login = await fetch(`${apiUrl}/v1/auth/login`, {
+    method: "POST",
+    headers: { ...anon, "idempotency-key": crypto.randomUUID() },
+    body: JSON.stringify({ email, password }),
+  });
+  const cookie = login.headers
+    .getSetCookie()
+    .find((v) => v.startsWith("__Host-werft_session="))
+    ?.split(";")[0];
+  if (login.status !== 200 || !cookie)
+    throw new Error(`member login answered ${login.status}`);
+  const member: Auth = { cookie };
+  const self = await call<{ user: { id: string } }>(
+    member,
+    "GET",
+    "/v1/auth/me",
+  );
+  await call(owner, "POST", `/v1/teams/${team.id}/members`, {
+    user_id: self.user.id,
+  });
+  const made = await call<{ secret: string }>(
+    member,
+    "POST",
+    "/v1/api-keys",
+    { kind: "personal", scopes: SCOPES },
+    201,
+  );
+  principals.set(name, {
+    kind,
+    releaseId: people?.releaseId ?? "",
+    key: made.secret,
+    answer: member,
+  });
+});
+log(
+  `set up ${owners.length} owners, ${openings.length} sessions to open over ${until} s`,
+);
+
+// ---- run
+const hostStart = await host();
+const t0 = Number(await psql("select extract(epoch from clock_timestamp())"));
+const started = Date.now();
+const stopAt = started + until * 1000;
+const sessions: Record<string, SessionInfo & { key: string }> = {};
+let apiErrors = 0;
+
+function nextTurn(o: Opening): string {
+  const question = o.humanWait !== null && random() < o.humanWait.prob;
+  return scriptedTurn(turnSeconds(o.turn, random), question);
+}
+
+async function answerQuestions(
+  id: string,
+  o: Opening,
+  p: Principal,
+  seen: Set<string>,
+) {
+  if (o.humanWait === null) return;
+  const { items } = await call<{
+    items: { request_id: string; kind: string }[];
+  }>({ key: p.key }, "GET", `/v1/sessions/${id}/pending-requests`);
+  for (const item of items) {
+    if (item.kind !== "question" || seen.has(item.request_id)) continue;
+    seen.add(item.request_id);
+    const wait = medianExp(o.humanWait.wait_p50_sec, random) * 1000;
+    setTimeout(
+      () => {
+        call(p.answer, "POST", `/v1/sessions/${id}/answers`, {
+          request_id: item.request_id,
+          kind: "question",
+          answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
+        }).catch(() => {
+          apiErrors += 1;
+        });
+      },
+      Math.min(wait, Math.max(0, stopAt - Date.now())),
+    );
+  }
+}
+
+async function drive(o: Opening) {
+  await Bun.sleep(Math.max(0, started + o.at * 1000 - Date.now()));
+  if (Date.now() >= stopAt) return;
+  const p = principals.get(o.owner);
+  if (!p) throw new Error(`no principal for ${o.owner}`);
+  const auth = { key: p.key };
+  const { session_id: id } = await call<{ session_id: string }>(
+    auth,
+    "POST",
+    "/v1/sessions",
+    { agent_release_id: p.releaseId, message: nextTurn(o) },
+    201,
+  );
+  sessions[id] = { owner: o.owner, ownerKind: o.ownerKind, key: p.key };
+  const seen = new Set<string>();
+  while (Date.now() < stopAt) {
+    await Bun.sleep(POLL_MS * (0.75 + 0.5 * random()));
+    try {
+      const s = await call<{
+        current_turn_id: string | null;
+        queued_turn_count: number;
+      }>(auth, "GET", `/v1/sessions/${id}`);
+      await answerQuestions(id, o, p, seen);
+      if (o.continuous) {
+        if (s.queued_turn_count === 0 && Date.now() < stopAt) {
+          await call(
+            auth,
+            "POST",
+            `/v1/sessions/${id}/messages`,
+            { message: nextTurn(o) },
+            202,
+          );
+        }
+        continue;
+      }
+      if (s.current_turn_id !== null || s.queued_turn_count > 0) continue;
+      if (o.nextMessage === null || random() >= o.nextMessage.prob) return;
+      await Bun.sleep(
+        Math.min(
+          medianExp(o.nextMessage.delay_p50_sec, random) * 1000,
+          Math.max(0, stopAt - Date.now()),
+        ),
+      );
+      if (Date.now() < stopAt)
+        await call(
+          auth,
+          "POST",
+          `/v1/sessions/${id}/messages`,
+          { message: nextTurn(o) },
+          202,
+        );
+    } catch (error) {
+      apiErrors += 1;
+      if (apiErrors <= 5) log(String(error));
+    }
+  }
+}
+
+await Promise.all(
+  openings.map((o) =>
+    drive(o).catch((error) => {
+      apiErrors += 1;
+      log(String(error));
+    }),
+  ),
+);
+await Bun.sleep(Math.max(0, stopAt - Date.now()));
+
+// ---- measure, read-only
+const ids = Object.keys(sessions);
+if (!ids.every((id) => /^[0-9a-f-]{36}$/.test(id)))
+  throw new Error("a session id is not a uuid");
+const list = `'{${ids.join(",")}}'::uuid[]`;
+const epoch = (column: string) => `extract(epoch from ${column}) - ${t0}`;
+const rows = JSON.parse(
+  await psql(`select json_build_object(
+  'turns', coalesce((select json_agg(json_build_object('session_id', session_id, 'sequence', sequence,
+    'created', ${epoch("created_at")}, 'started', ${epoch("started_at")}, 'ended', ${epoch("ended_at")}))
+    from turns where session_id = any(${list})), '[]'),
+  'launches', coalesce((select json_agg(json_build_object('session_id', session_id,
+    'reserved', ${epoch("slot_reserved_at")}, 'released', ${epoch("slot_released_at")}))
+    from worker_launches where session_id = any(${list})), '[]'))`),
+) as { turns: TurnRow[]; launches: LaunchRow[] };
+const hostEnd = await host();
+
+const input = {
+  slots: scenario.slots,
+  sharePct: scenario.share_pct ?? 10,
+  until,
+  stepSec,
+  sessions,
+  turns: rows.turns,
+  launches: rows.launches,
+};
+const run = buildRun(input);
+const idleTimeout = Number(process.env.WORKER_IDLE_TIMEOUT_SEC ?? 1800);
+const notes = [
+  ...modelOnlyNotes(scenario),
+  ...(until < idleTimeout
+    ? [
+        `the run (${until} s) is shorter than WORKER_IDLE_TIMEOUT_SEC (${idleTimeout} s): an idle worker's release falls outside the window`,
+      ]
+    : []),
+  ...(Math.max(hostStart.load5, hostEnd.load5) >= 36
+    ? ["load5 reached 36 or more on this host: attach times may be inflated"]
+    : []),
+];
+const share = Math.max(1, Math.floor((scenario.slots * input.sharePct) / 100));
+const result = {
+  scenario: scenario.id,
+  description: scenario.description,
+  source: "real",
+  git_sha: await sh(["git", "rev-parse", "HEAD"]),
+  generated_at: new Date().toISOString(),
+  duration_sec: scenario.duration_sec,
+  effective_duration_sec: until,
+  host: {
+    load5_start: hostStart.load5,
+    load5_end: hostEnd.load5,
+    containers_start: hostStart.containers,
+    containers_end: hostEnd.containers,
+  },
+  stack: {
+    project,
+    slots: scenario.slots,
+    share,
+    worker_idle_timeout_sec: idleTimeout,
+    fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
+  },
+  policies: {
+    "real-FIFO": {
+      slots: scenario.slots,
+      share,
+      hold_sec: null,
+      samples: run.samples,
+      waits: run.waits,
+      never_served: run.neverServed,
+    },
+  },
+  summary: {
+    ...run.summary,
+    sessions_opened: ids.length,
+    api_errors: apiErrors,
+    notes,
+  },
+  checks: checksOf(run, input),
+};
+await writeFile(outPath, `${JSON.stringify(result, null, 1)}\n`);
+log("summary", JSON.stringify(result.summary));
+
+// ---- clean up for the next scene: close every session, wait for the slots
+await pool(ids, 8, async (id) => {
+  await call(
+    { key: sessions[id]?.key ?? "" },
+    "POST",
+    `/v1/sessions/${id}/close`,
+    {},
+    202,
+  ).catch(() => {});
+});
+for (let i = 0; i < 180; i += 1) {
+  const now = await call<{ usage: { execution_slots_used: number } }>(
+    owner,
+    "GET",
+    "/v1/limits",
+  );
+  if (now.usage.execution_slots_used === 0) break;
+  if (i === 179)
+    log(`${now.usage.execution_slots_used} slots still held after 15 min`);
+  await Bun.sleep(5000);
+}

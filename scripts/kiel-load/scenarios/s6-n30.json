@@ -1,0 +1,41 @@
+{
+  "share_pct": 10,
+  "id": "s6-n30",
+  "description": "S6 자리 30, 넘침 1.5, 사람 비율 50%: 에이전트 22개가 연달아 돎, 사람 23명이 1분에 2번꼴로 옴",
+  "slots": 30,
+  "duration_sec": 1800,
+  "seed": 107,
+  "owners": [
+    {
+      "id": "g",
+      "kind": "agent",
+      "count": 22,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      }
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 23,
+      "arrivals": {
+        "type": "poisson",
+        "from": 0,
+        "to": 1800,
+        "rate_per_min": 2
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "next_message": {
+        "prob": 0.196,
+        "delay_p50_sec": 30
+      }
+    }
+  ]
+}

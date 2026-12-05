@@ -1,0 +1,21 @@
+{
+  "share_pct": 10,
+  "id": "s3-n10",
+  "description": "S3 짧은 턴만(p50 8초, p90 50초), 자리 10, 넘침 3: 에이전트 30개가 연달아 돎",
+  "slots": 10,
+  "duration_sec": 1800,
+  "seed": 106,
+  "owners": [
+    {
+      "id": "g",
+      "kind": "agent",
+      "count": 30,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      }
+    }
+  ]
+}

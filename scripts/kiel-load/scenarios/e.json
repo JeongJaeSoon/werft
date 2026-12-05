@@ -1,0 +1,34 @@
+{
+  "share_pct": 10,
+  "id": "e",
+  "description": "자리 10·몫 1. 주인 20명이 끝나지 않는 세션 하나씩(모형은 10개 붙음, 10개 t=0부터 대기)",
+  "slots": 10,
+  "duration_sec": 3600,
+  "seed": 112,
+  "owners": [
+    {
+      "id": "g",
+      "kind": "agent",
+      "count": 10,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "start_attached": true
+    },
+    {
+      "id": "h",
+      "kind": "agent",
+      "count": 10,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "start_attached": false
+    }
+  ]
+}

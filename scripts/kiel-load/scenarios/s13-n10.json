@@ -1,0 +1,52 @@
+{
+  "share_pct": 10,
+  "id": "s13-n10",
+  "description": "S13 자리 10: 한 에이전트의 배치 세션 12개가 연달아 돎, 같은 에이전트의 대화가 1분에 한 번 옴, 다른 에이전트 2개",
+  "slots": 10,
+  "duration_sec": 1800,
+  "seed": 110,
+  "owners": [
+    {
+      "id": "batch",
+      "kind": "agent",
+      "sessions": 12,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      }
+    },
+    {
+      "id": "batch-chat",
+      "kind": "agent",
+      "same_owner_as": "batch",
+      "arrivals": {
+        "type": "poisson",
+        "from": 30,
+        "to": 1800,
+        "rate_per_min": 1
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "next_message": {
+        "prob": 0.196,
+        "delay_p50_sec": 30
+      }
+    },
+    {
+      "id": "g",
+      "kind": "agent",
+      "count": 2,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "share_pct": 10,
+  "id": "s2-n10-x3",
+  "description": "S2 자리 10, 넘침 3: 에이전트 30개가 세션 하나씩 연달아 돎",
+  "slots": 10,
+  "duration_sec": 1800,
+  "seed": 103,
+  "owners": [
+    {
+      "id": "g",
+      "kind": "agent",
+      "count": 30,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      }
+    }
+  ]
+}

@@ -77,8 +77,11 @@ export type FakeAnthropicOptions = {
   failWith?:
     | FakeFailure
     | ((request: RecordedRequest, index: number) => FakeFailure | undefined);
-  /** Delay before every response, applied before `failWith` and the reply. */
-  latencyMs?: number;
+  /**
+   * Delay before every response, applied before `failWith` and the reply;
+   * a function is asked once per request.
+   */
+  latencyMs?: number | (() => number);
   /**
    * Serve HTTPS with this certificate, so a client that tunnels TLS through
    * a proxy (`CONNECT`) exercises that path instead of absolute-form HTTP.
@@ -187,9 +190,11 @@ export function startFakeAnthropicServer(
       const index = received++;
       requests.push(recorded);
       trim(requests);
-      if (options.latencyMs !== undefined && options.latencyMs > 0) {
-        await Bun.sleep(options.latencyMs);
-      }
+      const latencyMs =
+        typeof options.latencyMs === "function"
+          ? options.latencyMs()
+          : options.latencyMs;
+      if (latencyMs !== undefined && latencyMs > 0) await Bun.sleep(latencyMs);
       const failure =
         typeof options.failWith === "function"
           ? options.failWith(recorded, index)
