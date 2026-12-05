@@ -33295,19 +33295,19 @@
                 "type": "string",
                 "format": "date",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-                "description": "The first day of this month in UTC, which the month runs from."
+                "description": "This month's first day, UTC."
               },
               "agent_stop_percent": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "description": "The share of a limit, in percent, at which the work its agents do on their own stops."
+                "description": "Where the agents' own work stops, in percent of a limit."
               },
               "estimated_call_count": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991,
-                "description": "Calls in `spent` charged from an estimate, since their answer did not say what they used."
+                "description": "Calls in `spent` charged from an estimate."
               },
               "cost_usd": {
                 "type": "object",
@@ -33315,15 +33315,15 @@
                   "spent": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Charged this month, calls settled from an estimate included."
+                    "description": "Charged this month, estimates included."
                   },
                   "reserved": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Held by calls still running, not yet charged."
+                    "description": "Held by running calls."
                   },
                   "agent_stopped": {
-                    "description": "Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit.",
+                    "description": "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit.",
                     "type": [
                       "boolean",
                       "null"
@@ -33344,16 +33344,16 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991,
-                    "description": "Charged this month, calls settled from an estimate included."
+                    "description": "Charged this month, estimates included."
                   },
                   "reserved": {
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991,
-                    "description": "Held by calls still running, not yet charged."
+                    "description": "Held by running calls."
                   },
                   "agent_stopped": {
-                    "description": "Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit.",
+                    "description": "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit.",
                     "type": [
                       "boolean",
                       "null"

@@ -116,31 +116,27 @@ const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
   z
     .object({
       spent: amount.meta({
-        description:
-          "Charged this month, calls settled from an estimate included.",
+        description: "Charged this month, estimates included.",
       }),
       reserved: amount.meta({
-        description: "Held by calls still running, not yet charged.",
+        description: "Held by running calls.",
       }),
       agent_stopped: z.boolean().nullable().meta({
         description:
-          "Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit.",
+          "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit.",
       }),
     })
     .strict();
 export const teamBudgetUsageSchema = z
   .object({
     period_start: z.iso.date().meta({
-      description:
-        "The first day of this month in UTC, which the month runs from.",
+      description: "This month's first day, UTC.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
-      description:
-        "The share of a limit, in percent, at which the work its agents do on their own stops.",
+      description: "Where the agents' own work stops, in percent of a limit.",
     }),
     estimated_call_count: z.number().int().nonnegative().meta({
-      description:
-        "Calls in `spent` charged from an estimate, since their answer did not say what they used.",
+      description: "Calls in `spent` charged from an estimate.",
     }),
     cost_usd: teamBudgetPartUsageSchema(z.number().nonnegative()),
     tokens: teamBudgetPartUsageSchema(z.number().int().nonnegative()),

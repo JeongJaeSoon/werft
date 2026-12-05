@@ -12606,27 +12606,27 @@ export interface components {
             usage: {
                 /**
                  * Format: date
-                 * @description The first day of this month in UTC, which the month runs from.
+                 * @description This month's first day, UTC.
                  */
                 period_start: string;
-                /** @description The share of a limit, in percent, at which the work its agents do on their own stops. */
+                /** @description Where the agents' own work stops, in percent of a limit. */
                 agent_stop_percent: number;
-                /** @description Calls in `spent` charged from an estimate, since their answer did not say what they used. */
+                /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
-                    /** @description Charged this month, calls settled from an estimate included. */
+                    /** @description Charged this month, estimates included. */
                     spent: number;
-                    /** @description Held by calls still running, not yet charged. */
+                    /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit. */
+                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
                     agent_stopped: boolean | null;
                 };
                 tokens: {
-                    /** @description Charged this month, calls settled from an estimate included. */
+                    /** @description Charged this month, estimates included. */
                     spent: number;
-                    /** @description Held by calls still running, not yet charged. */
+                    /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Whether the work its agents do on their own is refused now: spent and reserved together reached `agent_stop_percent` of this part's limit. Null when this part has no limit. */
+                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
                     agent_stopped: boolean | null;
                 };
             };
