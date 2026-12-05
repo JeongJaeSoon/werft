@@ -311,7 +311,10 @@ function ChecksSection({
             {refused.map((finding) => (
               <RowListItem key={finding.rule}>
                 <RowLines>
-                  <Badge variant="red" className="self-start">
+                  <Badge
+                    variant="red"
+                    className="h-auto min-h-5 max-w-full self-start whitespace-normal py-0.5 text-start wrap-anywhere"
+                  >
                     {gateRuleText(t, finding.rule)}
                   </Badge>
                   <Text as="span" variant="meta" className="wrap-anywhere">

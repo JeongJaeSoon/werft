@@ -115,6 +115,7 @@ import {
   isNull,
   lt,
   max,
+  min,
   ne,
   notInArray,
   or,
@@ -5141,9 +5142,10 @@ export function createPostgresWorkerUnitOfWork(
         }
 
         // Re-signal only when nothing is left unresolved: an unknown turn
-        // must not be re-run by the next claim.
+        // must not be re-run by the next claim. In line from its oldest input,
+        // so a worker asked to give its slot up costs its session no place.
         const [queuedRow] = await tx
-          .select({ queued: count() })
+          .select({ queued: count(), earliest: min(turns.createdAt) })
           .from(turns)
           .where(
             and(eq(turns.sessionId, session.id), eq(turns.status, "queued")),
@@ -5161,7 +5163,7 @@ export function createPostgresWorkerUnitOfWork(
             .insert(unassignedSessions)
             .values({
               sessionId: session.id,
-              signaledAt: now,
+              signaledAt: queuedRow?.earliest ?? now,
               partition: session.partition,
             })
             .onConflictDoNothing({ target: unassignedSessions.sessionId });

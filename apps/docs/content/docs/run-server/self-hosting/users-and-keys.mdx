@@ -207,6 +207,14 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
 - **인수.** 나간 멤버의 세션이 인수하는 사람에게 보이지 않는 범위면 `POST /v1/sessions/{id}/takeover`에 `{"justification": "…"}`를 준다. 없으면 `403`(`reason_code: justification_required`)이다.
 - **비공개 채널 세션의 인수.** `private_channel` 세션은 그 채널의 지금 멤버이고 세션에 쓸 수 있는 사람이 같은 경로로 인수하고, 사유는 받지 않는다. admin도 채널 멤버가 아니면 `404`다.
 
+### 8. 다른 기기의 로그인 끊기
+
+사람은 자기 로그인 세션으로 자기 로그인만 보고 끊는다. API key로는 할 수 없다(`403`).
+
+- `GET /v1/auth/me/login-sessions`는 살아 있는 자기 로그인을 보여 준다. 요청한 로그인은 `current: true`다.
+- `DELETE /v1/auth/me/login-sessions/{id}`는 그 로그인 하나를, `POST /v1/auth/me/login-sessions/revoke-others`는 요청한 로그인을 뺀 나머지를 끊는다. 요청한 로그인을 끊으면 그 브라우저의 cookie도 지운다.
+- 끊긴 로그인은 다음 요청부터 `401`이다. 이 판부터 그 로그인으로 열려 있던 세션 화면(이벤트 스트림)은 끊는 즉시 닫히고, 끊은 뒤의 새 이벤트를 받지 않는다. 로그아웃, 비밀번호 재설정, admin 복구로 끊긴 로그인도 같다.
+
 ## 확인
 
 각 사용자의 key로 `/v1/sessions`를 읽으면 허용 범위의 응답이 와야 하고, key 없이 요청하면 401이어야 한다. 폐기한 key는 인증되지 않아야 한다. grants 출력의 receipt와 execution 상태를 확인하여 수락과 실제 종료를 구분한다.

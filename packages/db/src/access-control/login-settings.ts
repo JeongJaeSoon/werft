@@ -31,6 +31,7 @@ import {
 } from "../schema.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const olderMembership = alias(memberships, "older_membership");
 
@@ -219,6 +220,10 @@ export async function revokePasswordSessions(
       ),
     )
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    tx,
+    revoked.map((row) => row.id),
+  );
   return revoked.length;
 }
 

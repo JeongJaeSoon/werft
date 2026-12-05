@@ -28,6 +28,7 @@ export const teamBudgetKo = {
   "teamBudget.saved":
     "팀 월 예산 한도를 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
   "teamBudget.unchanged": "한도가 이미 같은 값이라 바꾸지 않았습니다.",
+  "teamBudget.conflict": "다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.",
 } as const;
 
 export const teamBudgetEn: Record<keyof typeof teamBudgetKo, string> = {
@@ -60,6 +61,8 @@ export const teamBudgetEn: Record<keyof typeof teamBudgetKo, string> = {
     "Saved the team's monthly budget limit. The change is on record in a receipt.",
   "teamBudget.unchanged":
     "The limit already had these values; nothing changed.",
+  "teamBudget.conflict":
+    "This was changed elsewhere. The new values are loaded.",
 };
 
 export const teamBudgetJa: Record<keyof typeof teamBudgetKo, string> = {
@@ -91,4 +94,5 @@ export const teamBudgetJa: Record<keyof typeof teamBudgetKo, string> = {
   "teamBudget.saved":
     "チームの月間予算上限を保存しました。変更は記録(レシート)に残りました。",
   "teamBudget.unchanged": "上限はすでに同じ値のため、変更していません。",
+  "teamBudget.conflict": "別の場所で変更されました。新しい値を読み込みました。",
 };

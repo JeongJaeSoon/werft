@@ -34,7 +34,7 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
-  budgetLimitOf,
+  budgetLimitRowOf,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/budget-accounts.ts";
@@ -619,12 +619,11 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           ),
         );
       if (!team) return null;
-      return (
-        (await budgetLimitOf(db, workspaceId, {
-          kind: "team",
-          teamId: team.id,
-        })) ?? NO_BUDGET_LIMIT
-      );
+      const row = await budgetLimitRowOf(db, workspaceId, {
+        kind: "team",
+        teamId: team.id,
+      });
+      return row ?? { limit: NO_BUDGET_LIMIT, revision: null };
     },
 
     async setBudgetLimit(input) {
@@ -636,9 +635,15 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
         if (!team) return { outcome: "not_found" as const };
         const target = { kind: "team" as const, teamId: team.id };
-        const before =
-          (await budgetLimitOf(tx, actor.workspaceId, target)) ??
-          NO_BUDGET_LIMIT;
+        // The team row's lock above serializes this read with other writes.
+        const row = await budgetLimitRowOf(tx, actor.workspaceId, target);
+        if (
+          input.expectedRevision !== undefined &&
+          input.expectedRevision !== (row?.revision ?? null)
+        ) {
+          return { outcome: "revision_conflict" as const };
+        }
+        const before = row?.limit ?? NO_BUDGET_LIMIT;
         const { costUsd, tokens } = input.limit;
         const limit: BudgetLimit = {
           costUsd: costUsd === null ? null : toStoredCost(costUsd),
@@ -648,7 +653,11 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           before.costUsd === limit.costUsd &&
           before.tokens === limit.tokens
         ) {
-          return { outcome: "unchanged" as const, limit };
+          return {
+            outcome: "unchanged" as const,
+            limit,
+            revision: row?.revision ?? null,
+          };
         }
         const unset = limit.costUsd === null && limit.tokens === null;
         await saveBudgetLimit(
@@ -667,7 +676,12 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             to: { cost_usd: limit.costUsd, tokens: limit.tokens },
           },
         });
-        return { outcome: "set" as const, limit };
+        const after = await budgetLimitRowOf(tx, actor.workspaceId, target);
+        return {
+          outcome: "set" as const,
+          limit,
+          revision: after?.revision ?? null,
+        };
       });
     },
 
