@@ -295,6 +295,7 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
         getTeamBudgetLimit: async (_caller, teamId) => ({
           team_id: teamId,
           limit: LIMIT,
+          revision: "1764892800123456",
         }),
       }),
       "GET",
@@ -304,6 +305,7 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
     expect(teamBudgetLimitResponseSchema.parse(await read.json())).toEqual({
       team_id: TEAM,
       limit: LIMIT,
+      revision: "1764892800123456",
     });
     for (const [fail, status] of [
       [forbidden, 403],
@@ -317,20 +319,32 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
   });
 
   test("sets both parts, refuses a bad amount and fails closed", async () => {
+    const changed = async () => {
+      throw new SessionServiceError("REVISION_CONFLICT", "changed");
+    };
     let asked: unknown;
     const saved = await call(
       app({
         putTeamBudgetLimit: async (_caller, teamId, body) => {
           asked = body;
-          return { team_id: teamId, limit: body, receipt_id: RECEIPT };
+          return {
+            team_id: teamId,
+            limit: { cost_usd: body.cost_usd, tokens: body.tokens },
+            revision: "2",
+            receipt_id: RECEIPT,
+          };
         },
       }),
       "PUT",
       path,
-      { cost_usd: 12.5, tokens: 1000 },
+      { cost_usd: 12.5, tokens: 1000, expected_revision: "1" },
     );
     expect(saved.status).toBe(200);
-    expect(asked).toEqual({ cost_usd: 12.5, tokens: 1000 });
+    expect(asked).toEqual({
+      cost_usd: 12.5,
+      tokens: 1000,
+      expected_revision: "1",
+    });
     expect(
       putTeamBudgetLimitResponseSchema.parse(await saved.json()).receipt_id,
     ).toBe(RECEIPT);
@@ -342,6 +356,8 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
       { cost_usd: "50", tokens: null },
       { cost_usd: 50 },
       { ...LIMIT, team_id: TEAM },
+      { ...LIMIT, expected_revision: 1 },
+      { ...LIMIT, expected_revision: "" },
     ]) {
       expect((await call(app({}), "PUT", path, body)).status).toBe(400);
     }
@@ -351,6 +367,7 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
     for (const [fail, status] of [
       [forbidden, 403],
       [notFound, 404],
+      [changed, 409],
       [outage, 503],
     ] as const) {
       expect(
