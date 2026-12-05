@@ -16,6 +16,7 @@ import {
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
+  agentReleases,
   attempts,
   deletedSources,
   sessions,
@@ -285,6 +286,47 @@ const markDeleted = (workspaceId: string) =>
     deletedAt: new Date(),
     reason: "slack_deleted" as never,
   });
+
+describe("the place in line of a [Continue]", () => {
+  test("a continue of a cut-off turn is whoever pressed it", async () => {
+    const worker = await runningTurn();
+    await cutOff(worker);
+    // The cut-off turn stood in another owner's line.
+    await db
+      .update(turns)
+      .set({
+        queueOwner: `user:${crypto.randomUUID()}`,
+        queueSource: "routine:r-1",
+      } as Partial<typeof turns.$inferInsert>)
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    const continued = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...OWNER, requestId: crypto.randomUUID() },
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "continue:1",
+      message: "",
+      continueTurn: 1,
+      limits: LIMITS,
+    });
+    expect(continued.outcome).toBe("accepted");
+    const [session] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(sessions)
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .where(eq(sessions.id, worker.sessionId));
+    const [turn] = await db
+      .select({ owner: turns.queueOwner, source: turns.queueSource })
+      .from(turns)
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 2)));
+    // A call with no login is the session's agent's.
+    expect(turn).toEqual({
+      owner: `agent:${session?.agentId}`,
+      source: "chat",
+    } as never);
+  });
+});
 
 describe("a cut-off input that cannot be given again", () => {
   test("deleted after the first delivery: a redelivery leaves it out, the record stays", async () => {

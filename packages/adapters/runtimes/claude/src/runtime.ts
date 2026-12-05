@@ -617,6 +617,9 @@ export function buildSdkOptions(
           // turn at its first request instead, which is what nothing left means.
           maxBudgetUsd: Math.max(config.maxBudgetUsd, MIN_BUDGET_USD),
         }),
+    // A long answer streams for minutes before its first whole block: the
+    // pieces are how the host sees the model is still at work.
+    includePartialMessages: true,
     ...(config.maxTurns === undefined ? {} : { maxTurns: config.maxTurns }),
     ...(config.mcpServers === undefined
       ? {}

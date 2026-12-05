@@ -28,9 +28,10 @@ import type {
   LinkedAccountStore,
   PendingRequestService,
   RequesterCloseReason,
-  SurfaceBindingStore,
+  SurfaceBindingLookup,
   SurfaceConversationScope,
-  SurfaceOutboxStore,
+  SurfaceOutboxCards,
+  SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
   TaskClose,
@@ -54,6 +55,8 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import {
+  admitSecretLookup,
+  type SlackEventsGate,
   type SlackSignedRequest,
   type SlackSigningSecrets,
   verifySlackRequest,
@@ -83,18 +86,21 @@ type SettleCard = () => Promise<void>;
 
 export type SlackInteractionOutcome =
   | { kind: "unauthorized" }
+  | { kind: "rate_limited"; retryAfter: number }
   | { kind: "bad_request" }
   | { kind: "ok"; body: SlackInteractionResponse; result: string };
 
 export type SlackInteractionDeps = {
-  signingSecrets: Pick<SlackSigningSecrets, "forAgent">;
+  signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
+  /** The same gate as events: a press counts once its signature holds. */
+  gate: SlackEventsGate;
   /** refuse keeps a press refused as surface_mismatch in the decision log. */
   authorization: AuthorizationPolicy &
     Required<Pick<AuthorizationPolicy, "refuse">>;
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: Pick<
-    SurfaceBindingStore,
+    SurfaceBindingLookup,
     "resolveSlackChannel" | "findPendingApproval" | "findLiveSlackChannel"
   >;
   pending: Pick<
@@ -108,15 +114,7 @@ export type SlackInteractionDeps = {
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  outbox: Pick<
-    SurfaceOutboxStore,
-    | "readerLocale"
-    | "promptCard"
-    | "postedCard"
-    | "progressLink"
-    | "cards"
-    | "aiLabelFor"
-  >;
+  outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
   logger: SlackInboxLogger;
@@ -249,7 +247,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     try {
       const cards = deps.outbox.cards;
       if (cards !== undefined) {
-        const only = { channelId: pressed.channelId, slackTs: ts };
+        const only = { channelId: pressed.channelId, messageTs: ts };
         if (!(await cards.markDueAt(only))) return;
         await settleSlackCards({
           store: cards,
@@ -266,7 +264,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         sessionId: value.s,
         requestId: value.r,
         channelId: pressed.channelId,
-        slackTs: ts,
+        messageTs: ts,
       });
       if (posted === null) {
         deps.logger.warn("Slack card to update not found", {
@@ -345,7 +343,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         (await deps.outbox.readerLocale({
           workspaceId: app.workspaceId,
           teamId: input.teamId,
-          slackUserId: input.userId,
+          surfaceUserId: input.userId,
         })) ?? DEFAULT_USER_LOCALE
       );
     } catch (error) {
@@ -458,7 +456,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             sessionId: session.data,
             agentId: pressed.agentId,
             channelId: pressed.channelId,
-            slackTs: ts,
+            messageTs: ts,
             card,
           })
         : null;
@@ -732,7 +730,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         sessionId: value.s,
         requestId: value.r,
         channelId: pressed.channelId,
-        slackTs: payload.message.ts,
+        messageTs: payload.message.ts,
       });
       const view = slackQuestionView(
         questions,
@@ -1124,9 +1122,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     async receive(
       request: SlackSignedRequest,
     ): Promise<SlackInteractionOutcome> {
+      const lookup = admitSecretLookup(deps, request.agentId);
+      if (!lookup.ok) {
+        return { kind: "rate_limited", retryAfter: lookup.retryAfter };
+      }
       const verified = await verifySlackRequest(deps, request, now);
       if (verified === null) return { kind: "unauthorized" };
       const { agentId, app } = verified;
+      // Only a signed press is counted, so a forged one takes no one's room.
+      const admitted = await deps.gate.admit({ agentId, bot: false });
+      if (!admitted.ok) {
+        return { kind: "rate_limited", retryAfter: admitted.retryAfter };
+      }
 
       let body: unknown;
       try {

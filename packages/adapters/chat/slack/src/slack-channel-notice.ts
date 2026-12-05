@@ -1,5 +1,5 @@
 import type { SlackNoticeVersion } from "@werft-ai/contracts";
-import type { SurfaceOutboxStore } from "@werft-ai/platform";
+import type { SurfaceOutboxDue, SurfaceOutboxWriter } from "@werft-ai/platform";
 
 /**
  * The line a channel hears when the agent starts reading every message of
@@ -39,7 +39,8 @@ export function slackChannelNoticeDedupeKey(target: {
  * the one post the agent makes in `shadow`. Returns the channels found.
  */
 export async function enqueueSlackChannelNotices(deps: {
-  outbox: Pick<SurfaceOutboxStore, "unnoticedChannels" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "unnoticedChannels"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   limit: number;
 }): Promise<number> {
   const unnoticedChannels = deps.outbox.unnoticedChannels;
@@ -49,12 +50,12 @@ export async function enqueueSlackChannelNotices(deps: {
     await deps.outbox.enqueue({
       workspaceId: target.workspaceId,
       agentId: target.agentId.toLowerCase(),
-      slackAppId: target.slackAppId,
+      appId: target.slackAppId,
       installationId: target.installationId,
       kind: "channel_notice",
       channelId: target.channelId,
       threadTs: "",
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
       body: { text: slackChannelNoticeText() },

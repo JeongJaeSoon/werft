@@ -64,7 +64,6 @@ import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import type { ProviderAdmin } from "./provider-admin.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { routeErrorTests } from "./route-error-coverage.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
@@ -178,11 +177,9 @@ function apiApp() {
       });
       registerSlackInteractionRoutes(router, {
         interactions: {} as SlackInteractionService,
-        limiter: createSlackEventsLimiter(),
       });
       registerGitHubWebhookRoutes(router, {
         deliveries: {} as GitHubWebhookDeliveries,
-        limiter: createSlackEventsLimiter(),
       });
     },
     registerRoutes: (router) => {

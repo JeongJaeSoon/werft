@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, renameSync } from "node:fs";
+import {
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,14 +17,36 @@ const migrationsFolder = join(import.meta.dir, "..", "..", "db", "migrations");
 
 let migrated: Promise<Blob> | undefined;
 
-const read = (url: string) => readFileSync(fileURLToPath(url));
+/** The files outside the migrations that decide what a migrated database holds. */
+export interface KeySources {
+  readonly migrate: string;
+  readonly drizzleMigrator: string;
+  readonly drizzlePackage: string;
+  readonly pglitePackage: string;
+}
+
+export function keySources(): KeySources {
+  const path = (specifier: string) =>
+    fileURLToPath(import.meta.resolve(specifier));
+  const drizzleMigrator = path("drizzle-orm/migrator");
+  return {
+    migrate: path("@werft-ai/db/migrate"),
+    drizzleMigrator,
+    drizzlePackage: join(dirname(drizzleMigrator), "package.json"),
+    pglitePackage: join(
+      dirname(path("@electric-sql/pglite")),
+      "..",
+      "package.json",
+    ),
+  };
+}
 
 /**
  * Names the migrated data directory by what produced it: every migration,
- * the migrator and the PGlite build. Nothing else decides whether a file left
- * by an earlier process is still the right one.
+ * the migrator and the Drizzle and PGlite builds under it. Nothing else
+ * decides whether a file left by an earlier process is still the right one.
  */
-function cacheKey(): string {
+export function cacheKey(sources: KeySources = keySources()): string {
   const hash = createHash("sha256");
   for (const name of readdirSync(migrationsFolder).sort()) {
     if (name.endsWith(".sql")) {
@@ -26,24 +54,69 @@ function cacheKey(): string {
     }
   }
   hash.update(readFileSync(join(migrationsFolder, "meta", "_journal.json")));
-  hash.update(read(import.meta.resolve("@werft-ai/db/migrate")));
-  const pglite = fileURLToPath(import.meta.resolve("@electric-sql/pglite"));
-  hash.update(readFileSync(join(dirname(pglite), "..", "package.json")));
+  for (const file of Object.values(sources)) hash.update(readFileSync(file));
   return hash.digest("hex").slice(0, 16);
 }
 
-async function migratedDataDir(): Promise<Blob> {
-  const path = join(tmpdir(), `werft-pglite-${cacheKey()}.tar`);
-  const cached = Bun.file(path);
-  if (await cached.exists()) return cached;
+const sum = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/**
+ * The cached data directory, or nothing when there is none worth trusting.
+ * The record beside it holds the length and hash of the finished file and is
+ * written last, so a file that was cut short, half written or replaced by
+ * another process's does not match it. The bytes are read in full, so the
+ * file being removed later cannot fail a caller that already holds them.
+ */
+async function readCached(path: string): Promise<Blob | undefined> {
+  try {
+    const [recorded, bytes] = await Promise.all([
+      Bun.file(`${path}.done`).text(),
+      Bun.file(path).bytes(),
+    ]);
+    const [length, hash] = recorded.trim().split(" ");
+    if (bytes.length === Number(length) && sum(bytes) === hash) {
+      return new Blob([bytes]);
+    }
+  } catch {
+    // Missing, unreadable or gone mid-read: migrate instead.
+  }
+  return undefined;
+}
+
+/** Keeps `dump` for later processes; a cache that cannot be written is skipped. */
+async function writeCached(path: string, dump: Blob): Promise<void> {
+  const parts = [`${path}.${process.pid}`, `${path}.done.${process.pid}`];
+  try {
+    const bytes = await dump.bytes();
+    // Renamed into place so a process reading the file never sees half of it.
+    await Bun.write(parts[0] as string, bytes);
+    renameSync(parts[0] as string, path);
+    writeFileSync(parts[1] as string, `${bytes.length} ${sum(bytes)}`);
+    renameSync(parts[1] as string, `${path}.done`);
+  } catch {
+    for (const part of parts) {
+      try {
+        rmSync(part, { force: true });
+      } catch {
+        // A directory that cannot be written cannot be cleaned either.
+      }
+    }
+  }
+}
+
+export async function migratedDataDir(
+  dir: string = tmpdir(),
+  key: string = cacheKey(),
+): Promise<Blob> {
+  const path = join(dir, `werft-pglite-${key}.tar`);
+  const cached = await readCached(path);
+  if (cached) return cached;
   const base = new PGlite();
   try {
     await migrate(drizzle(base), { migrationsFolder });
     const dump = await base.dumpDataDir("none");
-    // Renamed into place so a process reading the file never sees half of it.
-    const part = `${path}.${process.pid}`;
-    await Bun.write(part, dump);
-    renameSync(part, path);
+    await writeCached(path, dump);
     return dump;
   } finally {
     await base.close();

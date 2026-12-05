@@ -113,3 +113,44 @@ test("a task's share scope is its DM's person's, a private channel's members', a
   }
   expect(scopes).toEqual(["private", "private_channel", null]);
 });
+
+test("a task's line goes out as the agent's app on the turn's install", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const slackApp = "00000000-0000-4000-8000-0000000007a5";
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status)
+     VALUES ($1, $2, 'A0TASKS', $3, 'pending')`,
+    [INSTALLATION, WORKSPACE, TEAM],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, agent_id, app_id, client_id, kind,
+       state, redirect_url)
+     VALUES ($1, $2, $3, 'A0TASKS', '1.2', 'agent', 'created',
+       'https://console.example/r')`,
+    [slackApp, WORKSPACE, AGENT],
+  );
+  const turnId = await mentionTurn({
+    dm: false,
+    channelId: "C1",
+    kind: "public_channel",
+  });
+  const task = await tasks.pending(turnId);
+  if (task === null) throw new Error("no task");
+  expect(
+    await tasks.settle(task, { effect: "refused" }, { message: "taskNoRight" }),
+  ).toBe(true);
+  const { rows } = await client.query(
+    "SELECT kind, slack_app_id, installation_id, channel_id FROM slack_outbox",
+  );
+  expect(rows).toEqual([
+    {
+      kind: "conversation_reply",
+      slack_app_id: "00000000-0000-4000-8000-0000000007a5",
+      installation_id: "00000000-0000-4000-8000-0000000007a2",
+      channel_id: "C1",
+    },
+  ]);
+});

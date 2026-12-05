@@ -73,6 +73,20 @@ Revisions kept outside the folder can be read too. Those kept apart because thei
 - Console: the **Held outside the folder** table on the **Memory** tab. Time, why, path and the turn that wrote the revision, newest first; the turn opens its session. **View body** reads that one revision's body and shows it. Characters that reorder or hide text are named, as in `⟨U+202E⟩`.
 - API: `GET /v1/agents/{id}/memory/held` lists them, and `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` gives one revision's body. `cause` is `held_apart` (could not be lined up) or `instructions` (text that looks like instructions or hidden characters).
 
-They can only be read: nothing here lets a revision into the folder or deletes it. Who may see them is the same as for what was not taken in.
+Nothing here lets a revision into the folder. Who may see them is the same as for what was not taken in.
+
+### Erasing an earlier revision's text
+
+The agent's admins (members of its managing team) and workspace admins can erase the text of any revision that is not the current one. Other members, admins of another team and API keys are refused (403).
+
+- Console: **Erase text** in the **Held outside the folder** table. It says what stays before it erases, and the row then shows who erased it and when.
+- API: `POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase`. A file's current revision is not erased (409 `MEMORY_REVISION_CURRENT`). Erasing an erased revision again answers who erased it first and when.
+
+Erasing overwrites the body and the text that could not be lined up with empty values in the database. The revision keeps its place (number and time) and who erased it and when, and one receipt is written. A harvest request sent again is answered without that text. The text still stays in these places:
+
+- The records of sessions that read the revision keep it. Session deletion or the retention period removes it.
+- A copy already laid out in a running attempt's `.memory` folder stays.
+- Backups, the WAL and old rows not yet cleaned up keep it.
+- The body's SHA-256 hash stays, so a short body can be confirmed by hashing a guess.
 
 `GET /v1/agents/{id}/memory/index` gives how many bytes (`bytes`, UTF-8), lines (`lines`) and characters (`length`, UTF-16 code units of the trimmed file) the folder's `MEMORY.md` has, and whether it is past what a session loads (200 lines or 24,000 characters) as `over`. It never gives the body. When it is over, a notice with its size shows above the **Memory** tab's lists. Who may see it is the same as for what was not taken in.

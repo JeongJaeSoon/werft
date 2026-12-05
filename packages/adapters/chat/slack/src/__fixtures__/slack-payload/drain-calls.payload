@@ -416,6 +416,7 @@
       "enqueue",
       {
         "agentId": "agent-1",
+        "appId": "app-1",
         "body": {
           "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
           "locale": "en",
@@ -427,10 +428,9 @@
         "kind": "failure_notice",
         "sessionId": "019a0000-0000-7000-8000-0000000000a5",
         "sessionLinkId": null,
-        "slackAppId": "app-1",
-        "slackUserId": null,
         "sources": null,
         "sourcesTurn": null,
+        "surfaceUserId": null,
         "threadTs": "100.000100",
         "workspaceId": "workspace-1"
       }

@@ -52,41 +52,6 @@ class WindowRateLimiter {
 
 type Admission = { ok: true } | { ok: false; retryAfter: number };
 
-// Slack sends at most ~30,000 events an hour per app (500 a minute), so
-// neither limit is near what a real workspace sends.
-const SLACK_EVENTS_GLOBAL_LIMIT_PER_MINUTE = 1000;
-const SLACK_EVENTS_AGENT_LIMIT_PER_MINUTE = 600;
-
-/** Counts before the signature is checked: the interaction and GitHub routes. */
-export function createSlackEventsLimiter(options?: {
-  globalPerMinute?: number;
-  agentPerMinute?: number;
-}) {
-  const globalLimit =
-    options?.globalPerMinute ?? SLACK_EVENTS_GLOBAL_LIMIT_PER_MINUTE;
-  const agentLimit =
-    options?.agentPerMinute ?? SLACK_EVENTS_AGENT_LIMIT_PER_MINUTE;
-  const global = new WindowRateLimiter({ windowMs: 60_000, maxKeys: 1 });
-  const perAgent = new WindowRateLimiter({ windowMs: 60_000, maxKeys: 4096 });
-  return {
-    admit(agentId: string, now = Date.now()): Admission {
-      if (!global.take("global", globalLimit, now)) {
-        return {
-          ok: false,
-          retryAfter: global.retryAfterSeconds("global", now),
-        };
-      }
-      const key = agentId.toLowerCase();
-      if (!perAgent.take(key, agentLimit, now)) {
-        return { ok: false, retryAfter: perAgent.retryAfterSeconds(key, now) };
-      }
-      return { ok: true };
-    },
-  };
-}
-
-export type SlackEventsLimiter = ReturnType<typeof createSlackEventsLimiter>;
-
 /**
  * Signing secret reads for agents this process has not found, per process:
  * an unknown agent id is read from the database each time, and a forged
@@ -99,6 +64,19 @@ export type SlackEventsLimits = {
   globalPerMinute: number;
   agentPerMinute: number;
   botPerMinute: number;
+};
+
+/**
+ * The GitHub webhook route's fixed limits, counted through the same gate as
+ * Slack events (a gate of its own). GitHub sends no bot posts, so the bot
+ * bucket is never used.
+ */
+export const GITHUB_WEBHOOK_LIMITS = {
+  slackEventsLimits: async (): Promise<SlackEventsLimits> => ({
+    globalPerMinute: 1000,
+    agentPerMinute: 600,
+    botPerMinute: 120,
+  }),
 };
 
 /**
@@ -143,5 +121,14 @@ export function slackEventsGateOf(
       global.add("global", at);
       return { ok: true };
     },
+  };
+}
+
+/** The GitHub webhook route's gate: counters of its own, an App id counted as an agent id. */
+export function githubWebhookGateOf(now: () => number = Date.now) {
+  const gate = slackEventsGateOf(GITHUB_WEBHOOK_LIMITS, now);
+  return {
+    lookup: () => gate.lookup(),
+    admit: (appId: string) => gate.admit({ agentId: appId, bot: false }),
   };
 }

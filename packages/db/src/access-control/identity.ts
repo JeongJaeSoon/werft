@@ -301,10 +301,7 @@ export async function bootstrapAdmin(
           ),
         )
         .returning({ id: webSessions.id });
-      await wakeRevokedWebSessions(
-        tx,
-        revoked.map((row) => row.id),
-      );
+      await wakeRevokedWebSessions(tx, revoked);
       await receiptWrites.insertSystemReceipt(tx, {
         id: input.receiptId,
         ownerId: workspace.id,
@@ -782,10 +779,7 @@ async function revokeUserWebSessions(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(
-    db,
-    rows.map((row) => row.id),
-  );
+  await wakeRevokedWebSessions(db, rows);
   return rows.length;
 }
 
@@ -946,7 +940,7 @@ async function insertWebSession(
     )
     .orderBy(desc(webSessions.createdAt), desc(webSessions.id))
     .limit(Math.max(0, input.maxLive - 1));
-  await tx
+  const evicted = await tx
     .delete(webSessions)
     .where(
       and(
@@ -954,7 +948,9 @@ async function insertWebSession(
         ne(webSessions.id, input.id),
         notInArray(webSessions.id, keep),
       ),
-    );
+    )
+    .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(tx, evicted);
   return row;
 }
 

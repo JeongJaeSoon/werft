@@ -6,7 +6,7 @@ import {
   type SecretAudit,
 } from "@werft-ai/platform";
 import type { Database } from "./queries.ts";
-import { receipts } from "./schema.ts";
+import { insertRequestReceipt } from "./sessions/index.ts";
 
 /**
  * A receipt for an act a rule refused after it was allowed: nothing else was
@@ -24,7 +24,7 @@ export async function writeFailedReceipt(
     error: { code: string; message: string };
   },
 ): Promise<void> {
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id: input.id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),
@@ -77,7 +77,7 @@ export async function writeSucceededReceipt(
   },
 ): Promise<string> {
   const id = input.id ?? randomUUID();
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),

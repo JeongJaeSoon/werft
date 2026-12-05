@@ -107,6 +107,8 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
+  eraseMemoryRevisionParamsSchema,
+  eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
   GITHUB_APP_MANIFEST_STATE_TTL_SECONDS,
   GITHUB_INSTALLATION_STATE_TTL_SECONDS,
@@ -866,6 +868,7 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
+  EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
   PutSlackBindingResponse: putSlackBindingResponseSchema,
   ResolveSlackBindingResponse: resolveSlackBindingResponseSchema,
@@ -7594,6 +7597,33 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
+    operationId: "eraseMemoryRevision",
+    tag: "Agents",
+    summary: "Erase the text of an earlier revision of an agent's memory file",
+    description:
+      "Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    success: {
+      status: 200,
+      schema: "EraseMemoryRevisionResponse",
+      description: "The revision, with when and by whom its text was erased.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 4,
+        erased_at: "2026-12-05T00:00:09.000Z",
+        erased_by: {
+          id: "019a0000-0000-7000-8000-0000000000a1",
+          name: "Dana Kim",
+        },
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["MEMORY_REVISION_CURRENT"] },
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/slack/instructions-head",
     operationId: "getSlackInstructionsHead",
@@ -8833,16 +8863,23 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.",
     auth: "session",
     success: {
       status: 200,
       schema: "TeamBudgetLimitResponse",
-      description: "The team's limit.",
+      description: "The team's limit and its account this month.",
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
         revision: "1764892800123456",
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+          tokens: { spent: 1250000, reserved: 8000, agent_stopped: null },
+        },
       },
     },
     errors: [401, 403, 404, 503],
@@ -10519,6 +10556,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The repository's id in the workspace's repository catalog.",
   "held/{document_id}":
     "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
+  "revisions/{document_id}":
+    "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
   "identities/{identity_id}": "The agent identity's id.",
   "interactions/{agent_id}":
     "The agent whose Slack app sends the interactions.",
@@ -10553,7 +10592,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
-  "{document_id}/{revision}": "The held revision's number.",
+  "{document_id}/{revision}": "The revision's number.",
   "{kind}/{subject_id}": "The member's user id or the team's id, by `kind`.",
 };
 
@@ -10653,6 +10692,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentIdentityParamsSchema;
   if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")
     return memoryHeldRevisionParamsSchema;
+  if (
+    path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
+  )
+    return eraseMemoryRevisionParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))

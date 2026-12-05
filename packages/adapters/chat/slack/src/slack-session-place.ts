@@ -3,7 +3,7 @@ import type {
   ChannelSharingReadable,
   SessionPlaceObserver,
   SessionPlaceOf,
-  SurfaceBindingStore,
+  SurfaceExternalShares,
 } from "@werft-ai/platform";
 import { SLACK_AUDIENCE_CACHE_TTL_MS } from "./slack-audience.ts";
 
@@ -28,7 +28,7 @@ export type SlackPlaceChannel = {
 export function createSlackSessionPlaceObserver(deps: {
   channels(of: SessionPlaceOf): Promise<SlackPlaceChannel[]>;
   sharing: ChannelSharingReadable;
-  bindings: Pick<SurfaceBindingStore, "unconfirmExternalShared">;
+  bindings: Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   now?: () => number;
 }): SessionPlaceObserver {
   const now = deps.now ?? Date.now;

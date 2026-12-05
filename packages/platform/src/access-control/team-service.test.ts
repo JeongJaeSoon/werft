@@ -17,7 +17,7 @@ import type {
   AgentAdminSubject,
 } from "./ports/agent-admin-store.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
-import type { Team, TeamStore } from "./ports/team-store.ts";
+import type { Team, TeamBudgetUsage, TeamStore } from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
 import { createTeamService } from "./team-service.ts";
 
@@ -92,6 +92,14 @@ function keyCaller(): Caller {
   );
 }
 
+const USAGE: TeamBudgetUsage = {
+  periodStart: "2026-12-01",
+  agentStopPercent: 80,
+  estimatedCallCount: 2,
+  costUsd: { spent: 41.6, reserved: 0.5, agentStopped: true },
+  tokens: { spent: 1200, reserved: 30, agentStopped: null },
+};
+
 const TEAM_ROW: Team = {
   id: TEAM,
   workspaceId: WORKSPACE,
@@ -138,7 +146,11 @@ function recordingStore() {
     },
     async getBudgetLimit(_workspaceId, teamId) {
       calls.push(`budget:${teamId}`);
-      return { limit: { costUsd: 50, tokens: null }, revision: "1" };
+      return {
+        limit: { costUsd: 50, tokens: null },
+        revision: "1",
+        usage: USAGE,
+      };
     },
     async setBudgetLimit(input) {
       calls.push(`set_budget:${input.actor.userId}`);
@@ -309,6 +321,26 @@ describe("team.manage by role (design 4.1, D23)", () => {
     expect(
       await teams.renameTeam(owner, TEAM, { name: "research" }),
     ).toMatchObject({ receipt_id: null });
+  });
+});
+
+test("a team's budget reads its limit and its account this month in the API's words", async () => {
+  const { store } = recordingStore();
+  const teams = createTeamService({
+    authorization: createAuthorizationPolicy({ agents }),
+    store,
+  });
+  expect(await teams.getTeamBudgetLimit(caller("admin"), TEAM)).toEqual({
+    team_id: TEAM,
+    limit: { cost_usd: 50, tokens: null },
+    revision: "1",
+    usage: {
+      period_start: "2026-12-01",
+      agent_stop_percent: 80,
+      estimated_call_count: 2,
+      cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+      tokens: { spent: 1200, reserved: 30, agent_stopped: null },
+    },
   });
 });
 

@@ -27,6 +27,7 @@ import {
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
+import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a2";
@@ -264,7 +265,9 @@ function deps(): SlackInteractionDeps {
     },
   });
   return {
+    gate: openSlackEventsGate,
     signingSecrets: {
+      known: () => true,
       async forAgent(agentId) {
         return agentId === AGENT
           ? {
@@ -429,7 +432,7 @@ function deps(): SlackInteractionDeps {
           (row) =>
             row.sessionId === input.sessionId &&
             row.channelId === input.channelId &&
-            row.slackTs === input.slackTs &&
+            row.slackTs === input.messageTs &&
             (row.card === undefined || Bun.deepEquals(row.card, input.card)) &&
             // The store keeps "earlier" to the pressing agent's rows.
             (row.link !== "earlier" || input.agentId === AGENT),
@@ -583,7 +586,7 @@ describe("Slack interactions", () => {
       sessionId: SESSION,
       requestId: "toolu_1",
       channelId: CHANNEL,
-      slackTs: CARD_TS,
+      messageTs: CARD_TS,
     });
     const update = called("update")[0]?.args[1] as {
       ts: string;
@@ -1070,7 +1073,7 @@ describe("Slack interactions", () => {
     expect(update.ts).toBe(CARD_TS);
     expect(called("card")[0]?.args[0]).toMatchObject({
       requestId: "q_1",
-      slackTs: CARD_TS,
+      messageTs: CARD_TS,
     });
     // The typed answer was the presser's to see; the thread sees that one was given.
     expect(JSON.stringify(update)).not.toContain("MySQL");

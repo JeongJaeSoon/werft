@@ -133,6 +133,10 @@ export function AchievementsScreen() {
     );
   const usdOrDash = (amount: string | null) =>
     amount === null ? "—" : format.usd(amount);
+  // With no counted session the figure is all preview spend over preview
+  // achievements: nothing the session count beside it could stand for.
+  const perAchievement = (sessions: number, amount: string | null) =>
+    usdOrDash(sessions === 0 ? null : amount);
   // The usage screen's cost card warns the same way: a partial sum must not
   // pass for the whole spend.
   const costNote = (note: ReactNode) =>
@@ -256,9 +260,11 @@ export function AchievementsScreen() {
             />
             <StatCard
               label={t("achievements.perAchievement")}
-              value={value((d) => usdOrDash(d.cost_per_achievement_usd))}
+              value={value((d) =>
+                perAchievement(d.session_count, d.cost_per_achievement_usd),
+              )}
               description={
-                data && data.achievement_count > 0
+                data && data.session_count > 0 && data.achievement_count > 0
                   ? costNote(
                       t("achievements.perAchievementNote", {
                         usd: format.usd(
@@ -373,7 +379,10 @@ export function AchievementsScreen() {
                                 {format.usd(agent.cost_usd)}
                               </TableCell>
                               <TableCell variant="numeric">
-                                {usdOrDash(agent.cost_per_achievement_usd)}
+                                {perAchievement(
+                                  agent.session_count,
+                                  agent.cost_per_achievement_usd,
+                                )}
                               </TableCell>
                             </TableRow>
                           ))}
