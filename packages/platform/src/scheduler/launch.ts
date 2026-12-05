@@ -124,12 +124,7 @@ export async function reensure(
     }
     if (error instanceof ExecutionRoomError) {
       // Already waiting when the last pass left it pending with nothing built.
-      await waitForRoom(
-        ctx,
-        execution,
-        error,
-        execution.observedState !== "pending",
-      );
+      waitForRoom(ctx, execution, error, execution.observedState !== "pending");
       return;
     }
     summary.failedLaunches.push(ref);
@@ -749,12 +744,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         continue;
       }
       if (error instanceof ExecutionRoomError) {
-        await waitForRoom(
-          ctx,
-          { ...ref, backend: backend.kind, sessionId },
-          error,
-          true,
-        );
+        waitForRoom(ctx, { ...ref, sessionId }, error, true);
         // Reserved as it would be with room: the slot is held while it
         // waits, as for a resource waiting on a node.
         continue;

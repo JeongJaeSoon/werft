@@ -6116,7 +6116,7 @@ describe("a launch without room on the host", () => {
     expect(first?.waitingForRoom).toHaveLength(5 - ROOM);
     expect(store.executions.size).toBe(5);
     for (const summary of later) {
-      expect(summary.waitingForRoom).toEqual(first?.waitingForRoom);
+      expect(summary.waitingForRoom).toEqual(first?.waitingForRoom ?? []);
       expect(summary.failedLaunches).toEqual([]);
       expect(summary.launchesBackingOff).toEqual([]);
     }
@@ -6156,7 +6156,7 @@ describe("a launch without room on the host", () => {
     expect(store.launchFailures).toEqual([]);
   });
 
-  test("asks the worker idle longest to stop, as a launch waiting on a node does", async () => {
+  test("asks no idle worker to stop; it waits for one to end", async () => {
     const h = harness();
     h.backend.roomLimit = 1;
     const idle = h.store.seedActive({
@@ -6177,9 +6177,8 @@ describe("a launch without room on the host", () => {
     const summary = await h.run();
 
     expect(summary.waitingForRoom).toHaveLength(1);
-    expect(summary.idleWorkersStopped).toEqual([
-      { executionId: "exec-idle", generation: 1 },
-    ]);
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.drainRequestedAt).toBeUndefined();
     expect(h.backend.terminateCalls).toEqual([]);
   });
 });

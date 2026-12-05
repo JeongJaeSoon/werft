@@ -84,19 +84,17 @@ export async function capacityFound(
 
 /**
  * The provider had no room to build the launch and built nothing. Counted on
- * every pass it lasts, said once when it begins (`began`), and room is asked
- * for as for a resource waiting on a node. The slot stays held, so the
- * launch keeps its place ahead of sessions that have none yet.
+ * every pass it lasts and said once when it begins (`began`). Nothing is
+ * asked to make room: it waits for a worker to end on its own. The slot
+ * stays held, so the launch keeps its place ahead of sessions that have none
+ * yet.
  */
-export async function waitForRoom(
+export function waitForRoom(
   ctx: PassContext,
-  execution: Pick<
-    ActiveExecution,
-    "backend" | "executionId" | "generation" | "sessionId"
-  >,
+  execution: Pick<ActiveExecution, "executionId" | "generation" | "sessionId">,
   error: ExecutionRoomError,
   began: boolean,
-): Promise<void> {
+): void {
   const ref = refOf(execution);
   ctx.summary.waitingForRoom.push(ref);
   if (began) {
@@ -106,7 +104,6 @@ export async function waitForRoom(
       session_id: execution.sessionId,
     });
   }
-  await makeRoom(ctx, execution);
 }
 
 /**
@@ -118,7 +115,7 @@ export async function waitForRoom(
  */
 async function makeRoom(
   ctx: PassContext,
-  execution: Pick<ActiveExecution, "backend" | "executionId" | "sessionId">,
+  execution: ActiveExecution,
 ): Promise<void> {
   const { lock, logger, store, summary } = ctx;
   lock.throwIfAborted();
