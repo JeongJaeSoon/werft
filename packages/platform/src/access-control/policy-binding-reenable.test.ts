@@ -21,7 +21,8 @@ import {
 } from "./policy.ts";
 
 // Turning an emergency-stopped private channel on again (binding.reenable):
-// a member of that channel now, as Slack says when asked, and no one else.
+// a member of that channel now, as its member list from Slack says, and no
+// one else.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
@@ -109,7 +110,7 @@ function world(identity: IdentityReader = plain) {
         : "not_member";
     },
     cachedMembership: async () => {
-      throw new Error("a turn-on never reads a cached list");
+      throw new Error("a turn-on waits for the list rather than take none");
     },
     answerMembership: async () => {
       throw new Error("not asked");
@@ -181,7 +182,7 @@ async function reasonFor(
 }
 
 describe("binding.reenable: turning a stopped private channel on as its member", () => {
-  test("a member of the channel now may, as Slack answers when asked", async () => {
+  test("a member of the channel now may, as the channel's member list says", async () => {
     const { reason, asked } = await reasonFor(
       person("member"),
       BINDINGS.private,

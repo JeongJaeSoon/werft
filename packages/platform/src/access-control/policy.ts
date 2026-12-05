@@ -925,8 +925,10 @@ export function createAuthorizationPolicy(
     return { seen, pending, waiting };
   }
 
-  // A member of the stopped private channel now turns it on: Slack is asked
-  // now, never a cached list, and what it cannot confirm refuses. No role or
+  // A member of the stopped private channel now turns it on, by the member
+  // list Slack gave (read again on a member event, and at most its TTL old;
+  // none kept is read while the caller waits), and what it cannot confirm
+  // refuses. No role or
   // use of the agent is asked: being in the channel is what counts, as a stop
   // of it asks no more than its manager's right.
   async function reenableReason(
