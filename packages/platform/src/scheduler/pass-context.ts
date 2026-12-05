@@ -152,13 +152,11 @@ export function failedEnsureObservation(
  * another spec was found, not a launch that failed: the next pass replaces
  * it as a spec mismatch. A provider that did not answer may have created or
  * started the resource: the credential is kept and the next pass's inspect
- * adopts what landed or creates what did not. A provider without room built
- * nothing and refused nothing about this launch.
+ * adopts what landed or creates what did not.
  */
 export function countsAsLaunchFailure(error: unknown): boolean {
   return !(
     error instanceof LaunchSpecMismatchError ||
-    error instanceof LaunchOutcomeUnknownError ||
-    error instanceof ExecutionRoomError
+    error instanceof LaunchOutcomeUnknownError
   );
 }
