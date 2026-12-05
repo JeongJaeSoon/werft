@@ -39,7 +39,7 @@ function post(body: string, ts: string) {
     body,
     receivedAt: new Date("2026-11-25T00:00:00Z"),
     editMark: null,
-    sources: [{ inputId, slack: { teamId: "T1", channelId: "C1", ts } }],
+    sources: [{ inputId, place: { teamId: "T1", channelId: "C1", ts } }],
   };
 }
 
@@ -231,11 +231,11 @@ describe("the summary line in the answer (a1/J8)", () => {
       sources: [
         {
           inputId: conversationInputIdSchema.parse(randomUUID()),
-          slack: slack("1.0"),
+          place: slack("1.0"),
         },
         {
           inputId: conversationInputIdSchema.parse(randomUUID()),
-          slack: slack("1.1"),
+          place: slack("1.1"),
         },
       ],
       sourceAt: [read, first],
@@ -248,7 +248,7 @@ describe("the summary line in the answer (a1/J8)", () => {
     const buffered: ContextFragment = {
       kind: "buffered_message",
       scope: line.scope,
-      sources: [{ inputId: bufferedId, slack: slack("1.2") }],
+      sources: [{ inputId: bufferedId, place: slack("1.2") }],
       inputId: bufferedId,
       body: "an earlier post, edited",
       editedAt: later,
@@ -272,7 +272,7 @@ describe("the summary line in the answer (a1/J8)", () => {
     const judged = await judge.judge(subjectOf(p));
     const byTs = new Map(
       (judged.summary?.sources ?? []).map((source) => [
-        source.slack?.ts,
+        source.place?.ts,
         source.editedAt,
       ]),
     );
@@ -304,7 +304,7 @@ describe("the summary line in the answer (a1/J8)", () => {
       sources: [
         {
           inputId: conversationInputIdSchema.parse(randomUUID()),
-          slack: { teamId: "T1", channelId: "C1", ts: "1.1" },
+          place: { teamId: "T1", channelId: "C1", ts: "1.1" },
         },
       ],
       // Made from the post's edited text.
@@ -332,7 +332,7 @@ describe("the summary line in the answer (a1/J8)", () => {
     expect(judged.left.map((p) => p.ts)).toEqual(["1.1"]);
     const byTs = new Map(
       (judged.summary?.sources ?? []).map((source) => [
-        source.slack?.ts,
+        source.place?.ts,
         source.editedAt,
       ]),
     );

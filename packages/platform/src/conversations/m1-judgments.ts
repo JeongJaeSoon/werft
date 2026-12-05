@@ -166,7 +166,7 @@ const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
       sources: [
         {
           inputId: input.inputId,
-          slack: {
+          place: {
             teamId: batch.teamId,
             channelId: batch.channelId,
             ts: input.ts,

@@ -27,8 +27,8 @@ describe("mergeSources", () => {
   });
 
   test("one input by place or by row; a known part fills the gap", () => {
-    const withRow: SourceKey = { inputId: input(1), slack: null };
-    const both: SourceKey = { inputId: input(1), slack: place("1.1") };
+    const withRow: SourceKey = { inputId: input(1), place: null };
+    const both: SourceKey = { inputId: input(1), place: place("1.1") };
     expect(mergeSources([[a], [both]]).keys).toEqual([both]);
     expect(mergeSources([[withRow], [a], [both]]).keys).toEqual([both]);
     // Different rows at different places stay two.
@@ -114,7 +114,7 @@ describe("withDirectSources", () => {
 describe("stored shape", () => {
   test("round-trips, holds places and ids only, and stores no empty set", () => {
     const set = {
-      direct: [{ inputId: input(7), slack: place("1.1") }],
+      direct: [{ inputId: input(7), place: place("1.1") }],
       inherited: [b],
       overflow: false,
     };
@@ -134,6 +134,21 @@ describe("stored shape", () => {
       inherited: [{ team_id: "T1", channel_id: "C1", ts: "1.1" }],
       overflow: true,
     });
+  });
+
+  test("the stored bytes keep their snake_case keys, whatever a key's fields are named", () => {
+    const STORED =
+      '{"direct":[{"input_id":"00000000-0000-4000-8000-000000000007","team_id":"T1","channel_id":"C1","ts":"1.1"},{"team_id":"T1","channel_id":"C1","ts":"2.2"}],"inherited":[{"input_id":"00000000-0000-4000-8000-000000000008"}],"overflow":true}';
+    expect(
+      JSON.stringify(storedSourceSet(sourceSetOf(JSON.parse(STORED)))),
+    ).toBe(STORED);
+    expect(
+      JSON.stringify(
+        storedSourceSet({ direct: [a], inherited: [], overflow: false }),
+      ),
+    ).toBe(
+      '{"direct":[{"team_id":"T1","channel_id":"C1","ts":"1.1"}],"inherited":[]}',
+    );
   });
 
   test("null and shapes it cannot read are the empty set", () => {
