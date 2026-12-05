@@ -98,7 +98,7 @@ describe("보일 이름이 없는 경로 알림", () => {
       if (part === undefined || !("key" in part)) throw new Error("no message");
       return sessionsEn[part.key as keyof typeof sessionsEn].replace(
         /\{(\w+)\}/g,
-        (whole, name: string) => part.params?.[name] ?? whole,
+        (whole, name: string) => String(part.params?.[name] ?? whole),
       );
     };
     expect(render(1)).toBe(
