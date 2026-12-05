@@ -223,8 +223,6 @@ export const agentCapabilitiesSchema = z
      * Null for none, so a card written before it keeps its content hash.
      */
     mcp: z.array(cardMcpServerSchema).min(1).max(1).nullable(),
-    /** MCP tools the release must not allow. */
-    forbidden: z.array(mcpToolNameSchema).default([]),
     /**
      * Optional, with no default, so a card written before it existed keeps
      * its content hash. Changing it makes a new version, hence a new release.
@@ -294,30 +292,46 @@ const isMcpTool = (name: unknown) =>
 
 /**
  * Capabilities as an older client or an older stored card wrote them, without
- * what no longer exists: `tools`, built-in names in `forbidden` and in
- * `tool_policy.per_tool`, and `tool_policy.default`. The runtime decides
- * built-in tools, and these were already ignored when a release is made, so
- * they are dropped rather than refused. MCP entries pass through.
+ * what no longer exists: `tools`, `forbidden`, built-in names in
+ * `tool_policy.per_tool`, and `tool_policy.default`. None of them was read
+ * when a release is made, so they are dropped rather than refused. MCP
+ * `per_tool` entries pass through.
  */
 function withoutRetiredToolFields(capabilities: unknown): unknown {
   if (!isRecord(capabilities)) return capabilities;
   const {
     tools: _tools,
-    forbidden,
+    forbidden: _forbidden,
     tool_policy: policy,
     ...rest
   } = capabilities;
   return {
     ...rest,
-    ...(forbidden === undefined
-      ? {}
-      : {
-          forbidden: Array.isArray(forbidden)
-            ? forbidden.filter(isMcpTool)
-            : forbidden,
-        }),
     ...(policy === undefined ? {} : withoutRetiredPolicy(policy)),
   };
+}
+
+export const CARD_FORBIDDEN_REMOVED_MESSAGE =
+  "capabilities.forbidden was removed and blocked nothing; block MCP tools in the MCP server's tool permissions";
+
+/**
+ * `forbidden` as an older client sends it. Empty or built-in names only is
+ * what the console always sent, so it is dropped; an MCP tool name asks for a
+ * block the card cannot give, and saying nothing would leave the caller
+ * believing the tool is blocked.
+ */
+function asksForbiddenTools(card: unknown): boolean {
+  const forbidden =
+    isRecord(card) && isRecord(card.capabilities)
+      ? card.capabilities.forbidden
+      : undefined;
+  return (
+    forbidden !== undefined &&
+    !(
+      Array.isArray(forbidden) &&
+      forbidden.every((name) => typeof name === "string" && !isMcpTool(name))
+    )
+  );
 }
 
 /**
@@ -356,10 +370,16 @@ function withoutRetiredCardFields(card: unknown): unknown {
  * its built-in tool fields is still accepted; see `withoutRetiredToolFields`.
  * Its documented shape is `agentCardSchema`.
  */
-export const agentCardRequestSchema = z.preprocess(
-  withoutRetiredCardFields,
-  agentCardSchema,
-);
+export const agentCardRequestSchema = z.preprocess((card, ctx) => {
+  if (asksForbiddenTools(card)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["capabilities", "forbidden"],
+      message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+    });
+  }
+  return withoutRetiredCardFields(card);
+}, agentCardSchema);
 
 /** `capabilities` of a stored card, read by the agent list's summaries. */
 export const storedAgentCapabilitiesSchema = z.preprocess(

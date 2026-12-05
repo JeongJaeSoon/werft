@@ -191,11 +191,8 @@ describe("a step form", () => {
       instructions: "Answer.",
       language: "ko",
       model: "claude-sonnet-5",
-      capabilities: {
-        mcp: null,
-        forbidden: [`mcp__${"x".repeat(125)}`],
-      },
-      rules: [],
+      capabilities: { mcp: null },
+      rules: [{ id: "x".repeat(65), text: "Answer.", source: "user" }],
     };
     const send = mock();
     const draft: AgentCardDraft = {
@@ -215,7 +212,7 @@ describe("a step form", () => {
     await fill(view, {});
     await waitFor(() =>
       expect(alerts(view)).toEqual([
-        ko["form.error.tooLong"].replace("{max}", "128"),
+        ko["form.error.tooLong"].replace("{max}", "64"),
       ]),
     );
     expect(send).not.toHaveBeenCalled();

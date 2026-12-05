@@ -6603,8 +6603,6 @@ export interface components {
                     mcp: {
                         server: string;
                     }[] | null;
-                    /** @default [] */
-                    forbidden: string[];
                     tool_policy?: {
                         per_tool: {
                             [key: string]: "allow" | "ask" | "deny";
@@ -6646,8 +6644,6 @@ export interface components {
                     mcp: {
                         server: string;
                     }[] | null;
-                    /** @default [] */
-                    forbidden: string[];
                     tool_policy?: {
                         per_tool: {
                             [key: string]: "allow" | "ask" | "deny";
@@ -11753,8 +11749,6 @@ export interface components {
                         mcp: {
                             server: string;
                         }[] | null;
-                        /** @default [] */
-                        forbidden: string[];
                         tool_policy?: {
                             per_tool: {
                                 [key: string]: "allow" | "ask" | "deny";
@@ -12022,8 +12016,6 @@ export interface components {
                         mcp: {
                             server: string;
                         }[] | null;
-                        /** @default [] */
-                        forbidden: string[];
                         tool_policy?: {
                             per_tool: {
                                 [key: string]: "allow" | "ask" | "deny";

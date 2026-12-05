@@ -62,7 +62,7 @@ export type AgentCardDraft = z.input<typeof agentCardDraftSchema>;
 export function draftCapabilities(
   base?: AgentCard["capabilities"],
 ): AgentCard["capabilities"] {
-  return { mcp: null, forbidden: [], ...base };
+  return { mcp: null, ...base };
 }
 
 /**

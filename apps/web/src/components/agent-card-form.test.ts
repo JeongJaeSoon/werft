@@ -26,7 +26,7 @@ const CARD: AgentCard = {
   instructions: "결제 문의에 답한다.",
   language: "ko",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
   rules: [],
 };
 
@@ -39,18 +39,17 @@ describe("카드 폼 변환", () => {
     expect<unknown>(cardFromDraft(draftFromCard(CARD), CARD)).toEqual(CARD);
   });
 
-  test("카드에는 도구 칸이 없다: 새 카드의 capabilities는 mcp와 forbidden뿐이다", () => {
+  test("카드에는 도구 칸이 없다: 새 카드의 capabilities는 mcp뿐이다", () => {
     const card = cardFromDraft({ ...EMPTY_DRAFT, model: " m " });
-    expect<unknown>(card.capabilities).toEqual({ mcp: null, forbidden: [] });
+    expect<unknown>(card.capabilities).toEqual({ mcp: null });
     expect(card.model).toBe("m");
   });
 
-  test("편집기가 없는 MCP 금지·정책은 원래 카드의 것을 그대로 싣는다", () => {
+  test("편집기가 없는 MCP 정책은 원래 카드의 것을 그대로 싣는다", () => {
     const base: AgentCard = {
       ...CARD,
       capabilities: {
         mcp: [{ server: "fake" }],
-        forbidden: ["mcp__fake__delete"],
         tool_policy: { per_tool: { mcp__fake__search: "allow" } },
       },
     };
@@ -141,7 +140,6 @@ describe("카드 폼 변환", () => {
       ...CARD,
       capabilities: {
         mcp: null,
-        forbidden: ["mcp__fake__delete"],
         tool_policy,
         credential_refs: ["github/app"],
       },
@@ -162,7 +160,6 @@ describe("카드 폼 변환", () => {
       model: "claude-haiku-5",
       capabilities: {
         mcp: null,
-        forbidden: ["mcp__fake__delete"],
         tool_policy,
         credential_refs: ["github/app"],
       },
@@ -196,7 +193,7 @@ describe("카드 폼 변환", () => {
     expect<unknown>(cardFromDraft({ ...EMPTY_DRAFT, model: "m" })).toEqual({
       language: "follow-user",
       model: "m",
-      capabilities: { mcp: null, forbidden: [] },
+      capabilities: { mcp: null },
       rules: [],
     });
   });

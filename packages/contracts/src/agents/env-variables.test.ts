@@ -32,7 +32,7 @@ const card = {
   role: "재무 분석가",
   instructions: "분기 보고서를 읽고 이상치를 요약한다.",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 } satisfies Record<string, unknown>;
 
 function cardHash(value: AgentCard): string {
@@ -145,8 +145,13 @@ describe("a card's env declaration", () => {
     // `language` is spelled out: its default is not the one this hash was taken with.
     const parsed = agentCardSchema.parse({ ...card, language: "ko" });
     expect("env" in parsed.capabilities).toBe(false);
-    // This card's hash on origin/main 7868c9e78, before `env` existed.
-    expect(cardHash(parsed)).toBe(
+    // This card's hash on origin/main 7868c9e78, before `env` existed. Cards
+    // then still carried `forbidden: []`, removed since.
+    const thenShaped = {
+      ...parsed,
+      capabilities: { ...parsed.capabilities, forbidden: [] },
+    } as AgentCard;
+    expect(cardHash(thenShaped)).toBe(
       "ba95aea2832381eb7f18abe16cf770fde71619377cd28bbbc0051f2c38da190a",
     );
   });
