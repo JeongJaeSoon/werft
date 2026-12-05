@@ -2,28 +2,28 @@ export const memoryAccessKo = {
   "memoryAccess.value.off": "끄기",
   "memoryAccess.value.read_only": "읽기 전용",
   "memoryAccess.value.read_write": "읽고 쓰기",
-  "memoryAccess.help.off": "세션에 메모리 폴더를 펴지 않습니다.",
+  "memoryAccess.help.off": "세션에 기억 폴더를 펴지 않습니다.",
   "memoryAccess.help.read_only":
-    "메모리 폴더를 펴지만, 턴이 끝나면 바뀐 것을 버립니다.",
+    "기억 폴더를 펴지만, 턴이 끝나면 바뀐 것을 버립니다.",
   "memoryAccess.help.read_write":
-    "메모리 폴더를 펴고, 턴이 끝나면 바뀐 파일을 거둡니다.",
+    "기억 폴더를 펴고, 턴이 끝나면 바뀐 파일을 거둡니다.",
   "memoryAccess.save": "저장",
-  "memoryAccess.loading": "메모리 설정을 불러오는 중",
-  "memoryAccess.ceiling.title": "에이전트 메모리 상한",
+  "memoryAccess.loading": "기억 설정을 불러오는 중",
+  "memoryAccess.ceiling.title": "에이전트 기억 상한",
   "memoryAccess.ceiling.hint":
-    "어느 에이전트의 메모리 설정도 이 상한보다 높게 동작하지 않습니다. 오너나 어드민이 바꿀 수 있습니다.",
+    "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 오너나 어드민이 바꿀 수 있습니다.",
   "memoryAccess.ceiling.keep":
     "상한을 낮춰도 에이전트마다 저장한 설정은 지우지 않습니다. 다시 높이면 저장한 설정대로 돌아갑니다.",
   "memoryAccess.ceiling.lower.off":
-    "저장하면 다음 턴부터 어느 에이전트도 메모리 폴더를 펴지 않습니다.",
+    "저장하면 다음 턴부터 어느 에이전트도 기억 폴더를 펴지 않습니다.",
   "memoryAccess.ceiling.lower.read_only":
-    "저장하면 다음 턴부터 어느 에이전트도 메모리에 쓰지 못하고 읽기만 합니다.",
+    "저장하면 다음 턴부터 어느 에이전트도 기억에 쓰지 못하고 읽기만 합니다.",
   "memoryAccess.ceiling.value": "지금 상한은 {value}입니다.",
-  "memoryAccess.agent.title": "메모리 설정",
+  "memoryAccess.agent.title": "기억 설정",
   "memoryAccess.agent.hint":
     "턴은 이 설정, 워크스페이스 상한, 그 턴을 보낸 곳의 판정 가운데 가장 낮은 것으로 동작합니다.",
   "memoryAccess.agent.offIsNotErase":
-    "끄기는 지우기가 아닙니다. 끄면 세션에 메모리 폴더를 펴지 않을 뿐, 쌓인 메모리는 그대로 남습니다.",
+    "끄기는 지우기가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
   "memoryAccess.agent.aboveCeiling":
     "워크스페이스 상한({ceiling})보다 높아 고를 수 없습니다.",
   "memoryAccess.agent.capped.off":

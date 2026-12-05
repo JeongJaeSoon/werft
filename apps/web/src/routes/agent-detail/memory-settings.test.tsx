@@ -9,7 +9,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const ACCESS = `/v1/agents/${AGENT_ID}/memory-access`;
 
-const group = () => screen.findByRole("radiogroup", { name: "메모리 설정" });
+const group = () => screen.findByRole("radiogroup", { name: "기억 설정" });
 const radio = (name: string) =>
   screen.getByRole("radio", { name }) as HTMLButtonElement;
 const checked = () =>
@@ -18,12 +18,12 @@ const checked = () =>
     .filter((one) => one.getAttribute("aria-checked") === "true")
     .map((one) => one.getAttribute("value"));
 const save = async () =>
-  within(await screen.findByRole("region", { name: "메모리 설정" })).getByRole(
+  within(await screen.findByRole("region", { name: "기억 설정" })).getByRole(
     "button",
     { name: "저장" },
   );
 
-describe("에이전트 메모리 탭의 메모리 설정", () => {
+describe("에이전트 기억 탭의 기억 설정", () => {
   test("a setting above the ceiling is withheld with its reason; saving shows the value read back and no notice", async () => {
     let stored = "off";
     const { api } = renderAt(TAB, {
@@ -52,7 +52,7 @@ describe("에이전트 메모리 탭의 메모리 설정", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "끄기는 지우기가 아닙니다. 끄면 세션에 메모리 폴더를 펴지 않을 뿐, 쌓인 메모리는 그대로 남습니다.",
+        "끄기는 지우기가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
       ),
     ).toBeTruthy();
 
@@ -121,8 +121,6 @@ describe("에이전트 메모리 탭의 메모리 설정", () => {
       "GET /v1/auth/me": () => json(200, me()),
     });
     await screen.findByText("아직 이 기록을 볼 수 없습니다");
-    expect(
-      screen.queryByRole("radiogroup", { name: "메모리 설정" }),
-    ).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "기억 설정" })).toBeNull();
   });
 });

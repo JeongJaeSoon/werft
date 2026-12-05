@@ -13,7 +13,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace";
 const CEILING = `/v1/workspaces/${WORKSPACE_ID}/memory-ceiling`;
-const TITLE = "에이전트 메모리 상한";
+const TITLE = "에이전트 기억 상한";
 const KEEP =
   "상한을 낮춰도 에이전트마다 저장한 설정은 지우지 않습니다. 다시 높이면 저장한 설정대로 돌아갑니다.";
 
@@ -26,7 +26,7 @@ const checked = () =>
     .map((one) => one.getAttribute("value"));
 const section = () => screen.findByRole("region", { name: TITLE });
 
-describe("워크스페이스 설정의 에이전트 메모리 상한", () => {
+describe("워크스페이스 설정의 에이전트 기억 상한", () => {
   test("an admin lowers the ceiling: what saving does is said first, and the screen then shows the value read back with no notice", async () => {
     let ceiling = "read_write";
     const { api } = renderAt(PAGE, {
@@ -47,11 +47,11 @@ describe("워크스페이스 설정의 에이전트 메모리 상한", () => {
     const user = await setupUser();
     await user.click(radio("읽기 전용"));
     expect(status.textContent).toBe(
-      `저장하면 다음 턴부터 어느 에이전트도 메모리에 쓰지 못하고 읽기만 합니다. ${KEEP}`,
+      `저장하면 다음 턴부터 어느 에이전트도 기억에 쓰지 못하고 읽기만 합니다. ${KEEP}`,
     );
     await user.click(radio("끄기"));
     expect(status.textContent).toBe(
-      `저장하면 다음 턴부터 어느 에이전트도 메모리 폴더를 펴지 않습니다. ${KEEP}`,
+      `저장하면 다음 턴부터 어느 에이전트도 기억 폴더를 펴지 않습니다. ${KEEP}`,
     );
     await user.click(within(box).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(status.textContent).toBe(KEEP));
