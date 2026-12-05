@@ -8,6 +8,7 @@ import {
   type SlackInteractionDeps,
   type SlackInteractionOutcome,
 } from "@werft-ai/chat-slack";
+import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_INTERACTION_ACTIONS } from "@werft-ai/contracts";
 import {
   openSecret,
@@ -18,7 +19,6 @@ import {
 } from "@werft-ai/platform";
 import type { SlackInteractionTarget } from "../wiring/slack-interaction-sign.ts";
 import { createApiApp } from "./app.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import {
   parseSlackInteractionPress,
@@ -56,7 +56,9 @@ const ARGV = [
 function api(receiverSecret: string) {
   const outcomes: SlackInteractionOutcome[] = [];
   const receiver = createSlackInteractionService({
+    gate: openSlackEventsGate,
     signingSecrets: {
+      known: () => true,
       forAgent: async (agentId: string) =>
         agentId === AGENT
           ? {
@@ -84,7 +86,6 @@ function api(receiverSecret: string) {
             return outcome;
           },
         },
-        limiter: createSlackEventsLimiter(),
       }),
   });
   return { app, outcomes };
