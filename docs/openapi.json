@@ -2600,6 +2600,21 @@
             "minimum": 268435456,
             "maximum": 1099511627776
           },
+          "slack_events_global_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "slack_events_agent_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "slack_events_bot_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
           "turn_stall_after_sec": {
             "type": "integer",
             "minimum": 60,
@@ -19576,6 +19591,90 @@
             ],
             "additionalProperties": false
           },
+          "slack_events_global_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_events_agent_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_events_bot_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "turn_stall_after_sec": {
             "type": "object",
             "properties": {
@@ -19650,6 +19749,9 @@
           "parked_request_ttl_sec",
           "timed_park_enabled",
           "checkpoint_workspace_limit_bytes",
+          "slack_events_global_per_minute",
+          "slack_events_agent_per_minute",
+          "slack_events_bot_per_minute",
           "turn_stall_after_sec",
           "session_archive"
         ],
@@ -20148,6 +20250,90 @@
             ],
             "additionalProperties": false
           },
+          "slack_events_global_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_events_agent_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_events_bot_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "turn_stall_after_sec": {
             "type": "object",
             "properties": {
@@ -20227,6 +20413,9 @@
           "parked_request_ttl_sec",
           "timed_park_enabled",
           "checkpoint_workspace_limit_bytes",
+          "slack_events_global_per_minute",
+          "slack_events_agent_per_minute",
+          "slack_events_bot_per_minute",
           "turn_stall_after_sec",
           "session_archive"
         ],
@@ -68304,6 +68493,24 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "slack_events_global_per_minute": {
+                    "value": 1000,
+                    "default": 1000,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_events_agent_per_minute": {
+                    "value": 600,
+                    "default": 600,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_events_bot_per_minute": {
+                    "value": 120,
+                    "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "turn_stall_after_sec": {
                     "value": 1800,
                     "default": 1800,
@@ -68584,6 +68791,24 @@
                   "timed_park_enabled": {
                     "value": false,
                     "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_events_global_per_minute": {
+                    "value": 1000,
+                    "default": 1000,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_events_agent_per_minute": {
+                    "value": 600,
+                    "default": 600,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_events_bot_per_minute": {
+                    "value": 120,
+                    "default": 120,
                     "saved": false,
                     "blocked": false
                   },
@@ -117807,7 +118032,7 @@
           "Slack callbacks"
         ],
         "summary": "Slack's Events API request URL for one agent's app",
-        "description": "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Rate limited per agent and overall before any database read (429).\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
+        "description": "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Counted only once the signature holds, so a request that fails it takes no room: per agent (installation config `slack_events_agent_per_minute`), other bots' posts to an agent apart from people's (`slack_events_bot_per_minute`), and overall (`slack_events_global_per_minute`), each per api process and minute; past one, 429 with `Retry-After`. Reads of the signing secret of an agent this process has not found before, as for an unknown agent id, are bounded at 1,000 a minute per process (429); a known agent's secret is read again past its cache time without counting. While the installation config cannot be read, 503.\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
         "security": [],
         "parameters": [
           {

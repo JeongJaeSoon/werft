@@ -294,6 +294,16 @@ export function createInstallationConfigSource(options: {
       };
     },
 
+    /** What Slack events are counted by, all from one read. */
+    async slackEventsLimits() {
+      const read = readOf(await saved());
+      return {
+        globalPerMinute: read.get("slack_events_global_per_minute"),
+        agentPerMinute: read.get("slack_events_agent_per_minute"),
+        botPerMinute: read.get("slack_events_bot_per_minute"),
+      };
+    },
+
     /**
      * Every key as the console shows it, read fresh: a read already under
      * way may have begun before a save, so it is waited out first. A failed
