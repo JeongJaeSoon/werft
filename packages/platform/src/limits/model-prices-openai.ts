@@ -7,10 +7,7 @@
  * Not priced: the cyber, Rosalind, Law and search models (a model missing
  * here is priced from the LiteLLM snapshot, or has no amount when that does
  * not name it either) and the data-residency uplift (the connection's
- * default endpoint is not a regional one). `gpt-5.6-sol` is listed at its
- * promotional rate until 2026-11-30; the page does not say which of its
- * figures that is, so the table keeps what the page shows and the entry needs
- * a second look then.
+ * default endpoint is not a regional one).
  *
  * Cached input is priced by the call's `cache_read_input_tokens`. A prompt
  * past 272K input tokens, cached ones included, pays the second rate card on
@@ -92,8 +89,9 @@ function card(
   short: OpenAiRates,
   long: OpenAiRates | undefined,
   speeds: Speeds,
+  checked: string = CHECKED,
 ): Card {
-  const entry = { source: SOURCE, checked: CHECKED, short, speeds };
+  const entry = { source: SOURCE, checked, short, speeds };
   return long === undefined ? entry : { ...entry, long };
 }
 
@@ -104,7 +102,7 @@ const CARDS: Readonly<Record<string, Card>> = cardsSchema.parse({
   "gpt-6-luna": card(rates(0.1, 0.01, 0.5), rates(0.2, 0.02, 0.75), FAST),
   "gpt-6-sol": card(rates(2, 0.2, 10), rates(4, 0.4, 15), FAST),
   "gpt-6-astra": card(rates(10, 1, 50), rates(20, 2, 75), ULTRAFAST),
-  "gpt-5.6-sol": card(rates(4, 0.4, 20), rates(8, 0.8, 30), FAST),
+  "gpt-5.6-sol": card(rates(5, 0.5, 30), rates(10, 1, 45), FAST, "2026-12-05"),
   "gpt-5.6-terra": card(rates(2, 0.2, 12), rates(4, 0.4, 18), FAST),
   "gpt-5.6-luna": card(rates(0.2, 0.02, 1.2), rates(0.4, 0.04, 1.8), FAST),
   "gpt-5.5": card(rates(5, 0.5, 30), rates(10, 1, 45), { fast: 2.5 }),
