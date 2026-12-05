@@ -178,10 +178,11 @@ describe("planLaunches", () => {
 
   test("a pick past its owner's share is marked borrowed; every pick counts as one more run", () => {
     const l = line();
-    // Ten slots: a share of one.
+    const slotsForShareOfOne = 100 / SEAT_RULES.ownerSharePercent;
+    expect(ownerShare(slotsForShareOfOne)).toBe(1);
     const planned = planLaunches({
       seats: 10,
-      slotLimit: 10,
+      slotLimit: slotsForShareOfOne,
       owners: [facts("agent:a", 0), facts("agent:b", 1)],
       waiting: [
         l.waiting("a1", "agent:a", 0),
