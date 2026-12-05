@@ -969,16 +969,16 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
 
     test("a stopped turn that names its cause is shown, and never sent again without the safety check", async () => {
       const stopped = "turn_stopped: the turn this call is for was stopped";
-      expect(
-        await refusedRun({ error_code: "turn_stopped" }, stopped),
-      ).toEqual({
-        judged: [true],
-        result: {
-          isError: true,
-          text: `Failed to authenticate. API Error: 403 ${stopped}`,
+      expect(await refusedRun({ error_code: "turn_stopped" }, stopped)).toEqual(
+        {
+          judged: [true],
+          result: {
+            isError: true,
+            text: `Failed to authenticate. API Error: 403 ${stopped}`,
+          },
+          thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${stopped}`,
         },
-        thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${stopped}`,
-      });
+      );
     }, 60_000);
 
     test("a refusal that names none is sent again without the safety check, and is lost", async () => {

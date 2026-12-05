@@ -8,7 +8,7 @@ import {
 import {
   endedAttemptExchanges,
   lockProviderExchange,
-} from "../limits/provider-exchanges.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { recordProviderUsageIn } from "./worker-unit-of-work.ts";
 

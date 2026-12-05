@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { BudgetChoice, HeldSpend, ProviderUsage } from "@werft-ai/platform";
+import type {
+  BudgetChoice,
+  HeldSpend,
+  ProviderUsage,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresUsageReader,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import { createProviderExchangeLedger } from "../limits/provider-exchanges.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -162,6 +169,14 @@ describe("settling the calls of ended attempts", () => {
     ]);
     expect(await sessionCost(who.sessionId)).toBe(0.022);
     expect(await ledgerRows()).toEqual([]);
+    expect(
+      (
+        await createPostgresUsageReader(db).sessionUsage(
+          "owner-ended-attempt",
+          who.sessionId,
+        )
+      )?.estimatedCallCount,
+    ).toBe(1);
     expect(await settle()).toEqual([]);
     expect(await sessionCost(who.sessionId)).toBe(0.022);
   });
@@ -185,10 +200,14 @@ describe("settling the calls of ended attempts", () => {
         return true;
       },
     });
-    await next.open({ exchangeId: crypto.randomUUID(), ...who, reserve: RESERVE });
-    expect(judged.map((held) => [held.costUsd, held.reserves.length])).toEqual(
-      [[0.022, 1]],
-    );
+    await next.open({
+      exchangeId: crypto.randomUUID(),
+      ...who,
+      reserve: RESERVE,
+    });
+    expect(judged.map((held) => [held.costUsd, held.reserves.length])).toEqual([
+      [0.022, 1],
+    ]);
   });
 
   test("a call of an attempt that has not ended is left, however long past its lease", async () => {
@@ -196,7 +215,10 @@ describe("settling the calls of ended attempts", () => {
       const who = await owner(state);
       const exchangeId = await opened(who);
       expect(await settle()).toEqual([]);
-      expect(await ledgerRows()).toContainEqual({ exchangeId, releasedAt: null });
+      expect(await ledgerRows()).toContainEqual({
+        exchangeId,
+        releasedAt: null,
+      });
       expect(await sessionCost(who.sessionId)).toBe(0);
     }
   });
@@ -225,7 +247,12 @@ describe("settling the calls of ended attempts", () => {
     ).recordProviderUsageAtomic({
       exchangeId,
       ...who,
-      usage: { ...RESERVE, inputTokens: 9_000, outputTokens: 80, estimated: false },
+      usage: {
+        ...RESERVE,
+        inputTokens: 9_000,
+        outputTokens: 80,
+        estimated: false,
+      },
       priceFor: () => ({ costUsd: 0.5, pricedBy: "table" }),
     });
     expect(late).toEqual({ outcome: "conflict" });
@@ -287,7 +314,10 @@ describe("settling the calls of ended attempts", () => {
     ).toEqual([first]);
     expect(await sessionCost(who.sessionId)).toBe(0.022);
     expect(
-      (await ledgerRows()).map((row) => [row.exchangeId, row.releasedAt !== null]),
+      (await ledgerRows()).map((row) => [
+        row.exchangeId,
+        row.releasedAt !== null,
+      ]),
     ).toEqual([[second, true]]);
   });
 

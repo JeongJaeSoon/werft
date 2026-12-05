@@ -970,6 +970,9 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
   // and those are named beside it: with nothing else, no figure is shown that
   // could read as free. An API from before the field answers without it.
   const unknownCalls = usage.unknown_price?.call_count ?? 0;
+  // Counted from an estimate, not from what the answer said; an API from
+  // before the field answers without it.
+  const estimatedCalls = cost.estimated_call_count ?? 0;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (
     <span className="flex min-w-0 flex-col">
@@ -988,6 +991,14 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
       {unknownCalls > 0 ? (
         <span className="text-caption text-muted-foreground">
           {t("session.usage.unknownPriceNote")}
+        </span>
+      ) : null}
+      {estimatedCalls > 0 && cost.kind !== "unmetered" ? (
+        <span
+          data-slot="session-usage-estimated"
+          className="text-caption text-muted-foreground"
+        >
+          {t("session.usage.estimatedCalls", { count: estimatedCalls })}
         </span>
       ) : null}
       {cost.complete ? null : (

@@ -955,6 +955,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           ),
           openTurnCount: counted(inArray(turns.status, IN_FLIGHT_STATUSES)),
           queuedInputCount: counted(eq(turns.status, "queued")),
+          estimatedCallCount: sql<number>`(
+            SELECT count(*) FROM ${providerUsage}
+            WHERE ${providerUsage.sessionId} = ${sessions.id}
+              AND ${providerUsage.estimated})`.mapWith(Number),
         })
         .from(sessions)
         .leftJoin(turns, eq(turns.sessionId, sessions.id))

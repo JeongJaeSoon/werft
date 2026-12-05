@@ -5223,10 +5223,7 @@ export async function recordProviderUsageIn(
     .from(sessions)
     .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
     .where(
-      and(
-        eq(sessions.id, input.sessionId),
-        eq(attempts.id, input.attemptId),
-      ),
+      and(eq(sessions.id, input.sessionId), eq(attempts.id, input.attemptId)),
     )
     .limit(1)
     .for("update");
@@ -5285,8 +5282,7 @@ export async function recordProviderUsageIn(
         inputTokens: providerUsage.inputTokens,
         outputTokens: providerUsage.outputTokens,
         cacheCreationInputTokens: providerUsage.cacheCreationInputTokens,
-        cacheCreation1hInputTokens:
-          providerUsage.cacheCreation1hInputTokens,
+        cacheCreation1hInputTokens: providerUsage.cacheCreation1hInputTokens,
         cacheReadInputTokens: providerUsage.cacheReadInputTokens,
         speed: providerUsage.speed,
         inferenceGeo: providerUsage.inferenceGeo,
