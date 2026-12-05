@@ -516,6 +516,27 @@ describe("presentTurnEvent", () => {
         },
       ],
     });
+    // One name is still a list, with the count of all beside it.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_paths_not_restored",
+          restored_revision: 2,
+          paths: ["dist/"],
+          count: 1,
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [
+        {
+          key: "session.event.workspacePathsNotRestored",
+          params: { paths: "dist/", count: "1" },
+        },
+      ],
+    });
     // No name may be shown: one line with only the count, not the raw key.
     expect(
       presentTurnEvent({

@@ -148,7 +148,7 @@ export const CLAUDE_CARDS: Readonly<Record<string, Card>> =
     "claude-mythos-5": card(FABLE_5),
     "claude-opus-5-5": card(OPUS_5_5, FAST),
     "claude-opus-5": card(OPUS_5, FAST),
-    "claude-opus-4-8": card(OPUS_5, FAST),
+    "claude-opus-4-8": card(OPUS_5, { checked: "2026-12-05" }),
     "claude-opus-4-7": card(OPUS_5),
     "claude-opus-4-6": card(OPUS_5),
     "claude-opus-4-5": card(OPUS_5, BEFORE_4_6),

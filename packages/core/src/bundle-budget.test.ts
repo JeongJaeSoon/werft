@@ -88,9 +88,6 @@ const BUDGET_BYTES: Record<string, number> = {
   // 1,135 bytes, 1,009 of them the turn's context and timing, so it moves
   // to 166, about 2 KiB over main, to leave room for the next session
   // screens and skill runs rather than raise it a few bytes at a time.
-  // The merged pull requests' file changes on the outcomes figures put
-  // ./forms 22 bytes over 163 (35 over main's 166,899), so it moves to
-  // 163 KiB and 128 bytes.
   // The worker's ready field for the paths a restore left out, with its
   // path pattern and cap, put ./forms 83 bytes over main's 165,811 and 6
   // bytes over 162, so it takes 128 bytes more. The worker's memory folder
@@ -98,9 +95,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // main's 165,934 and 1 byte over that, so it moves to 163. Refusing an
   // MCP tool in the removed card forbidden list, with the message naming
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
-  // over 163, so it takes 128 bytes more.
+  // over 163, so it takes 128 bytes more. A person's own sign-in list and
+  // its end-one and end-others answers put ./forms 113 bytes over main's
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
   "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 128,
+  "./forms": 163 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

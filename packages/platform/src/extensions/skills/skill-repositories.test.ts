@@ -1816,7 +1816,7 @@ describe("what a check of a skill switched on keeps when it wrote no version", (
           {
             path: "a.md",
             code: "secret",
-            message: "The repository's automatic check refused this file.",
+            message: "The automatic check refused this file.",
           },
         ],
       },

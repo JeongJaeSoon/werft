@@ -18,7 +18,6 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   executions,
-  idempotencyKeys,
   pendingRequests,
   receipts,
   sessions,
@@ -34,6 +33,12 @@ import {
   restoreBaseRevision,
 } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import {
+  insertAcceptance,
+  insertReceipt,
+  requestReceipt,
+  systemReceipt,
+} from "./receipt-writes.ts";
 import { recordStatus } from "./session-events.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -228,28 +233,30 @@ export function pauseAtomic(
       receipt_id: receiptId,
       receipt_status: bound ? "accepted" : "succeeded",
     };
-    await tx.insert(receipts).values({
-      id: receiptId,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      requestId: scope.requestId,
-      operation: PAUSE,
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: response.receipt_status,
-      result: bound ? null : await pauseReceiptResult(tx, session),
-      // The drain deadline counts from durable acceptance, on the database
-      // clock the attention check reads it with.
-      createdAt: sql`clock_timestamp()`,
-      updatedAt: sql`clock_timestamp()`,
-    });
-    await tx.insert(idempotencyKeys).values({
-      principal: scope.principal,
-      operation: scope.operation,
-      resource: scope.resource,
-      key: scope.key,
-      payloadHash: input.payloadHash,
-      receiptId,
-    });
+    await insertAcceptance(
+      tx,
+      requestReceipt({
+        id: receiptId,
+        ownerId: scope.principal,
+        actor: scope.actor,
+        requestId: scope.requestId,
+        operation: PAUSE,
+        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+        status: response.receipt_status,
+        result: bound ? null : await pauseReceiptResult(tx, session),
+        // The drain deadline counts from durable acceptance, on the database
+        // clock the attention check reads it with.
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
+      }),
+      {
+        principal: scope.principal,
+        operation: scope.operation,
+        resource: scope.resource,
+        key: scope.key,
+        payloadHash: input.payloadHash,
+      },
+    );
     // Pause moves admission only, so the status it reports is the one the
     // session reads as now — after the epoch above moved, which ends any
     // wait for input that the fenced attempt had open.
@@ -316,26 +323,28 @@ async function takeOverPark(
     receipt_id: receiptId,
     receipt_status: pausing ? "accepted" : "succeeded",
   };
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: scope.principal,
-    actor: scope.actor,
-    requestId: scope.requestId,
-    operation: PAUSE,
-    targetRef: { session_id: session.id, turn_id: null, request_id: null },
-    status: response.receipt_status,
-    result: pausing ? null : await pauseReceiptResult(tx, session),
-    createdAt: sql`clock_timestamp()`,
-    updatedAt: sql`clock_timestamp()`,
-  });
-  await tx.insert(idempotencyKeys).values({
-    principal: scope.principal,
-    operation: scope.operation,
-    resource: scope.resource,
-    key: input.idempotencyKey,
-    payloadHash: input.payloadHash,
-    receiptId,
-  });
+  await insertAcceptance(
+    tx,
+    requestReceipt({
+      id: receiptId,
+      ownerId: scope.principal,
+      actor: scope.actor,
+      requestId: scope.requestId,
+      operation: PAUSE,
+      targetRef: { session_id: session.id, turn_id: null, request_id: null },
+      status: response.receipt_status,
+      result: pausing ? null : await pauseReceiptResult(tx, session),
+      createdAt: sql`clock_timestamp()`,
+      updatedAt: sql`clock_timestamp()`,
+    }),
+    {
+      principal: scope.principal,
+      operation: scope.operation,
+      resource: scope.resource,
+      key: input.idempotencyKey,
+      payloadHash: input.payloadHash,
+    },
+  );
   const at = await dbNow(tx);
   await recordStatus(tx, {
     sessionId: session.id,
@@ -377,18 +386,21 @@ export async function openSystemPark(
     })
     .where(eq(sessions.id, session.id));
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: session.ownerId,
-    actor: null,
-    requestId: null,
-    operation: PAUSE,
-    targetRef: { session_id: session.id, turn_id: null, request_id: null },
-    status: "accepted",
-    result: null,
-    createdAt: sql`clock_timestamp()`,
-    updatedAt: sql`clock_timestamp()`,
-  });
+  await insertReceipt(
+    tx,
+    systemReceipt({
+      id: receiptId,
+      ownerId: session.ownerId,
+      actor: null,
+      requestId: null,
+      operation: PAUSE,
+      targetRef: { session_id: session.id, turn_id: null, request_id: null },
+      status: "accepted",
+      result: null,
+      createdAt: sql`clock_timestamp()`,
+      updatedAt: sql`clock_timestamp()`,
+    }),
+  );
   await recordStatus(tx, {
     sessionId: session.id,
     phase: publicStatus(

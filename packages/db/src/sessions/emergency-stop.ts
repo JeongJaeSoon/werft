@@ -23,6 +23,7 @@ import { pauseReceiptResult } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
+import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { settleTurnInterrupts } from "./turn-interrupts.ts";
 
@@ -219,18 +220,21 @@ async function stopSession(
   // The platform's pause, as a deleted source opens it: no person asked, so
   // the receipt has no actor; it settles once the execution is seen gone.
   if (pauses) {
-    await tx.insert(receipts).values({
-      id: randomUUID(),
-      ownerId: session.ownerId,
-      actor: null,
-      requestId: null,
-      operation: PAUSE,
-      targetRef: { session_id: session.id, turn_id: null, request_id: null },
-      status: pendingKill ? "accepted" : "succeeded",
-      result: pendingKill ? null : await pauseReceiptResult(tx, session),
-      createdAt: sql`clock_timestamp()`,
-      updatedAt: sql`clock_timestamp()`,
-    });
+    await insertReceipt(
+      tx,
+      systemReceipt({
+        id: randomUUID(),
+        ownerId: session.ownerId,
+        actor: null,
+        requestId: null,
+        operation: PAUSE,
+        targetRef: { session_id: session.id, turn_id: null, request_id: null },
+        status: pendingKill ? "accepted" : "succeeded",
+        result: pendingKill ? null : await pauseReceiptResult(tx, session),
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
+      }),
+    );
   }
   await recordStatus(tx, {
     sessionId: session.id,
