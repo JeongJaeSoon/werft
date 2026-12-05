@@ -2901,15 +2901,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             updatedAt: input.now,
           })
-          .where(
-            and(
-              eq(sessions.id, candidate.sessionId),
-              // The candidate query saw it launchable, but a terminate can
-              // commit between that read and this row lock; the write is the
-              // check.
-              launchable("bind"),
-            ),
-          )
+          .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
           .returning();
         if (!session) return { outcome: "no_session" };
 

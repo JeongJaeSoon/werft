@@ -181,7 +181,7 @@ export const baseline: Baseline = {
     "packages/db/src/scheduler/scheduler-store.ts": 1570,
     "packages/db/src/schema.ts": 9539,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2725,
-    "packages/db/src/sessions/worker-unit-of-work.ts": 5325,
+    "packages/db/src/sessions/worker-unit-of-work.ts": 5317,
     "packages/db/src/surface/slack-outbox.ts": 3143,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/agents/agent-service.ts": 1610,
