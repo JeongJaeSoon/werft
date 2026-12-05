@@ -171,7 +171,7 @@ describe("topic turn fragments", () => {
     ).toEqual(["first answer", "second answer"]);
     expect(fragments[0]).toMatchObject({
       turnId: first,
-      sources: [{ inputId: null, slack: place(read) }],
+      sources: [{ inputId: null, place: place(read) }],
     });
     // Without a topic, a conversation's read has no turn answers.
     expect(

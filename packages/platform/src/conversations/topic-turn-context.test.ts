@@ -47,7 +47,7 @@ const place = (ts: string) => ({ teamId: "T1", channelId: "C1", ts });
 const line: ContextFragment = {
   kind: "channel_summary_line",
   scope: own,
-  sources: [{ inputId: null, slack: place("1.1") }],
+  sources: [{ inputId: null, place: place("1.1") }],
   sourceAt: [at(1)],
   lineId: channelSummaryLineIdSchema.parse(
     "00000000-0000-4000-8000-000000000011",
@@ -59,7 +59,7 @@ const line: ContextFragment = {
 const answer = (n: number, minute: number): ContextFragment => ({
   kind: "conversation_turn",
   scope: own,
-  sources: [{ inputId: null, slack: place(`2.${n}`) }],
+  sources: [{ inputId: null, place: place(`2.${n}`) }],
   turnId: `00000000-0000-4000-8000-00000000002${n}` as ConversationTurnId,
   answer: `answer ${n}`,
   endedAt: at(minute),
@@ -111,7 +111,7 @@ describe("a topic's earlier answers in the context", () => {
     // What they came from is what the call came from.
     expect(result.sources.keys).toContainEqual({
       inputId: null,
-      slack: place("2.1"),
+      place: place("2.1"),
     });
   });
 
@@ -180,8 +180,8 @@ describe("topicTurnContexts", () => {
       ].join("\n"),
       sources: {
         keys: [
-          { inputId: null, slack: place("1.1") },
-          { inputId: null, slack: place("2.1") },
+          { inputId: null, place: place("1.1") },
+          { inputId: null, place: place("2.1") },
         ],
         overflow: false,
       },
@@ -241,7 +241,7 @@ describe("topicTurnContexts", () => {
     const contexts = topicTurnContexts(s.source);
     expect(await contexts.anyDeleted(W, [])).toBe(false);
     expect(s.deleted).toEqual([]);
-    const sources = [{ inputId: null, slack: place("1.1") }];
+    const sources = [{ inputId: null, place: place("1.1") }];
     expect(await contexts.anyDeleted(W, sources)).toBe(true);
     expect(s.deleted).toEqual([{ workspaceId: W, sources }]);
   });

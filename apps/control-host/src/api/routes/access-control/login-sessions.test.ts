@@ -13,15 +13,17 @@ import type {
   LoginSession,
   ResolvedWebSession,
 } from "@werft-ai/platform";
-import { generateApiKey, hashApiKey } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import { recordRouteErrors } from "./route-error-coverage.ts";
-import { registerAuthRoutes } from "./routes/access-control/auth.ts";
+import { generateApiKey, hashApiKey } from "../../keys.ts";
+import { PasswordChecks } from "../../password-checks.ts";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { registerAuthRoutes } from "./auth.ts";
 
 // The routes over a store that answers what each test says. What the
-// database does with them is in login-sessions.integration.test.ts.
+// database does with them is in api/login-sessions.integration.test.ts.
 
-const createApiApp = recordRouteErrors("login-sessions.test.ts");
+const createApiApp = recordRouteErrors(
+  "routes/access-control/login-sessions.test.ts",
+);
 const API_KEY = generateApiKey();
 const BROWSER = { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE };
 const COOKIE = `${WEB_SESSION_COOKIE_NAME}=${randomUUID()}`;

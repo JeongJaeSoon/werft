@@ -228,9 +228,7 @@ domains:
       - tests/pages-target.
       - tests/pages-workflow.
       - tests/prepare-xfs.
-      - tests/preview-reap.
       - tests/property-daily.
-      - tests/preview-sync.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/release-auto.

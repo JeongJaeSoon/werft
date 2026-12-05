@@ -65,6 +65,7 @@ const record: SessionUsageRecord = {
   unreportedTurnCount: 0,
   openTurnCount: 0,
   queuedInputCount: 0,
+  estimatedCallCount: 0,
   openingTurn: null,
 };
 
@@ -423,6 +424,16 @@ describe("usage service", () => {
         complete,
       );
     }
+  });
+
+  test("the calls counted from an estimate are named in the cost", async () => {
+    const usage = await service({
+      ...record,
+      estimatedCallCount: 3,
+    }).getSessionUsage(testCaller("owner-a"), record.sessionId);
+    expect(
+      sessionUsageResponseSchema.parse(usage).cost.estimated_call_count,
+    ).toBe(3);
   });
 
   test("the turn that opened the session reads as its cost and whether it is final, null when none did", async () => {

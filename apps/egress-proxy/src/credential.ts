@@ -181,6 +181,7 @@ const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
 const REFUSAL_EXCERPT_CHARS = 512;
 const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.
 const TURN_STOPPED = "turn_stopped";
 // The authorizer's reason_code for a public registry the agent has off.
@@ -1721,26 +1722,39 @@ export function startCredentialProxy(
     );
   }
 
-  // In the called API's error shape, so the engine shows why it was
-  // refused. The turn's reason comes from the session's spend at finalize,
-  // not from this text.
-  function budgetExceededReply(): Response {
-    const message = `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`;
+  // A refusal in the called API's error shape, so the engine shows why. Its
+  // cause is named in `details.error_code`: the engine reads a 403 that names
+  // none as a gateway refusing its safety-check beta, sends the call again
+  // without it, and that engine process stops asking the server to judge
+  // auto mode's actions.
+  function messagesRefusal(message: string, errorCode: string): Response {
     return Response.json(
-      { type: "error", error: { type: "permission_error", message } },
+      {
+        type: "error",
+        error: {
+          type: "permission_error",
+          message,
+          details: { error_code: errorCode },
+        },
+      },
       { status: 403 },
     );
   }
 
-  // Said as the called API would say it, so the engine shows why; the
-  // worker reads nothing from it.
+  // The turn's reason comes from the session's spend at finalize, not from
+  // this text.
+  function budgetExceededReply(): Response {
+    return messagesRefusal(
+      `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`,
+      BUDGET_EXCEEDED_ERROR_CODE,
+    );
+  }
+
+  // The worker reads nothing from it.
   function turnStoppedReply(purpose: EgressPurpose): Response {
     const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
     if (purpose !== "provider") return reply(403, message, purpose);
-    return Response.json(
-      { type: "error", error: { type: "permission_error", message } },
-      { status: 403 },
-    );
+    return messagesRefusal(message, TURN_STOPPED);
   }
 
   async function authorize(
