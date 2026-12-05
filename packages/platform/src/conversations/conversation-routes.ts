@@ -34,7 +34,7 @@ export type PendingConversationRoute = {
   thread: {
     installationId: string;
     /** The agent's Slack app; null when it is gone. */
-    slackAppId: string | null;
+    appId: string | null;
     teamId: string;
     channelId: string;
     threadTs: string;
@@ -237,7 +237,7 @@ export async function routeConversationTurn(
     return told("voided", null, "source_deleted");
   }
   const { thread, subject } = route;
-  if (subject === null || thread.slackAppId === null) {
+  if (subject === null || thread.appId === null) {
     return told("failed", "routeFailed", "turn_unbound");
   }
   // One kept in no shape a stored set's readers read names nothing sure,

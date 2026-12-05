@@ -243,8 +243,7 @@ function periodBounds(period: { since: Date; until?: Date }) {
 }
 
 // On a 90-day installation read JIT spent longer compiling than the
-// aggregate took to run (packages/db/bench/usage-reads.ts), so it is off for
-// that one transaction.
+// aggregate took to run, so it is off for that one transaction.
 async function executeWithoutJit<Row>(db: Database, query: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);

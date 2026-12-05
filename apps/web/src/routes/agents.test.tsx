@@ -1367,7 +1367,7 @@ describe("새 에이전트", () => {
         ...CARD,
         // A new card follows the person's language until a language is chosen.
         language: "follow-user",
-        capabilities: { mcp: null, forbidden: [] },
+        capabilities: { mcp: null },
       },
       connection_id: CONNECTION,
       activate: false,

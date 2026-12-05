@@ -62,7 +62,7 @@ export async function pushAgent(
       instructions: "Answer as scripted.",
       language: "en",
       model: engine.cardModel,
-      capabilities: { tools: ["Read", "Bash"], mcp: null, forbidden: [] },
+      capabilities: { tools: ["Read", "Bash"], mcp: null },
       rules: [],
     },
   });
