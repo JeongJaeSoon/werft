@@ -1,6 +1,9 @@
 import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
 import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
-import type { ExecutionObservation } from "./ports/execution-backend.ts";
+import type {
+  ExecutionObservation,
+  ExecutionRoomError,
+} from "./ports/execution-backend.ts";
 import type { ActiveExecution } from "./ports/scheduler-store.ts";
 
 /**
@@ -80,6 +83,33 @@ export async function capacityFound(
 }
 
 /**
+ * The provider had no room to build the launch and built nothing. Counted on
+ * every pass it lasts, said once when it begins (`began`), and room is asked
+ * for as for a resource waiting on a node. The slot stays held, so the
+ * launch keeps its place ahead of sessions that have none yet.
+ */
+export async function waitForRoom(
+  ctx: PassContext,
+  execution: Pick<
+    ActiveExecution,
+    "backend" | "executionId" | "generation" | "sessionId"
+  >,
+  error: ExecutionRoomError,
+  began: boolean,
+): Promise<void> {
+  const ref = refOf(execution);
+  ctx.summary.waitingForRoom.push(ref);
+  if (began) {
+    ctx.logger.warn("Execution waiting for room; nothing was built", {
+      ...fieldsOf(ref),
+      reason: error.reason,
+      session_id: execution.sessionId,
+    });
+  }
+  await makeRoom(ctx, execution);
+}
+
+/**
  * Makes room for a launch that waits for it, called on every pass while it
  * waits: the worker idle longest is asked to go. One at a time — while
  * one is on its way out nothing more is asked, and a launch still without
@@ -88,7 +118,7 @@ export async function capacityFound(
  */
 async function makeRoom(
   ctx: PassContext,
-  execution: ActiveExecution,
+  execution: Pick<ActiveExecution, "backend" | "executionId" | "sessionId">,
 ): Promise<void> {
   const { lock, logger, store, summary } = ctx;
   lock.throwIfAborted();

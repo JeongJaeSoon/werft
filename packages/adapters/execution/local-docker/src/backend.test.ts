@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   type ExecutionResources,
   hashWorkerToken,
+  ExecutionRoomError,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -2747,6 +2748,87 @@ describe("LocalDockerBackend worker networks", () => {
     // whatever joined it does not get the allowlist.
     expect(networkOf(intent)).toBeDefined();
     expect(networkOf(intent)?.attached.has(PROXY)).toBe(false);
+  });
+});
+
+describe("LocalDockerBackend worker network limit", () => {
+  const second = () =>
+    intentFor({
+      executionId: "exec-second",
+      operationId: "op-2",
+      sessionId: "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee",
+    });
+  const workerNetworks = () =>
+    [...docker.networks.values()].filter(
+      (n) => n.labels[LABELS.workerNetwork] === "true",
+    ).length;
+  const limited = (networkLimit: number) =>
+    new LocalDockerBackend({ ...configFor(docker.host), networkLimit });
+
+  test("counts every installation's worker networks on the daemon, and builds nothing past the limit", async () => {
+    docker.addNetwork("werft-net-test-b-exec-other-g1", {
+      labels: {
+        [LABELS.installation]: "test-b",
+        [LABELS.workerNetwork]: "true",
+      },
+    });
+    const backend = limited(2);
+    await backend.ensureExecution(intentFor());
+    expect(workerNetworks()).toBe(2);
+
+    const refused = backend.ensureExecution(second());
+
+    await expect(refused).rejects.toBeInstanceOf(ExecutionRoomError);
+    await expect(refused).rejects.toThrow(
+      "the Docker daemon holds 2 worker networks, at EXECUTION_NETWORK_LIMIT 2",
+    );
+    expect(workerNetworks()).toBe(2);
+    expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
+      false,
+    );
+    // Refused before the workspace: a launch that waits leaves nothing.
+    expect(
+      workspaceNameOf(docker, second().sessionId, "test-a"),
+    ).toBeUndefined();
+  });
+
+  test("a launch refused for room is built once one before it is terminated", async () => {
+    const backend = limited(1);
+    const first = intentFor();
+    await backend.ensureExecution(first);
+    await expect(backend.ensureExecution(second())).rejects.toBeInstanceOf(
+      ExecutionRoomError,
+    );
+
+    await backend.terminate(first);
+    expect(workerNetworks()).toBe(0);
+    const ensured = await backend.ensureExecution(second());
+
+    expect(ensured.created).toBe(true);
+    expect(workerNetworks()).toBe(1);
+  });
+
+  test("a launch whose network is already there needs no more room", async () => {
+    const backend = limited(1);
+    const first = intentFor();
+    await backend.ensureExecution(first);
+
+    const again = await backend.ensureExecution(first);
+
+    expect(again.created).toBe(false);
+    expect(workerNetworks()).toBe(1);
+  });
+
+  test("no limit set counts nothing", async () => {
+    await backend.ensureExecution(intentFor());
+    await backend.ensureExecution(second());
+
+    expect(workerNetworks()).toBe(2);
+    expect(
+      docker.requests.filter(
+        (r) => r.method === "GET" && r.path === "/networks",
+      ),
+    ).toEqual([]);
   });
 });
 

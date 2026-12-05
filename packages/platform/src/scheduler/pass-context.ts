@@ -13,6 +13,7 @@ import type {
   WorkerLimits,
 } from "./ports/execution-backend.ts";
 import {
+  ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
   launchSpecFingerprint,
@@ -131,16 +132,17 @@ export function unknownObservation(observedAt: Date): ExecutionObservation {
 }
 
 /**
- * A resource refused for another launch spec was found, so no create went
- * out. Recorded as `unknown`, it would read as a create the provider never
- * answered, and the next pass would count a failure once the foreign
- * resource is gone.
+ * A resource refused for another launch spec was found, or the provider had
+ * no room to build one, so no create went out. Recorded as `unknown`, it
+ * would read as a create the provider never answered, and the next pass
+ * would count a failure once it found nothing.
  */
 export function failedEnsureObservation(
   error: unknown,
   observedAt: Date,
 ): ExecutionObservation {
-  return error instanceof LaunchSpecMismatchError
+  return error instanceof LaunchSpecMismatchError ||
+    error instanceof ExecutionRoomError
     ? { found: true, observedAt, providerRef: null, state: "pending" }
     : unknownObservation(observedAt);
 }
@@ -150,11 +152,13 @@ export function failedEnsureObservation(
  * another spec was found, not a launch that failed: the next pass replaces
  * it as a spec mismatch. A provider that did not answer may have created or
  * started the resource: the credential is kept and the next pass's inspect
- * adopts what landed or creates what did not.
+ * adopts what landed or creates what did not. A provider without room built
+ * nothing and refused nothing about this launch.
  */
 export function countsAsLaunchFailure(error: unknown): boolean {
   return !(
     error instanceof LaunchSpecMismatchError ||
-    error instanceof LaunchOutcomeUnknownError
+    error instanceof LaunchOutcomeUnknownError ||
+    error instanceof ExecutionRoomError
   );
 }

@@ -1,4 +1,5 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
+import { waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import { launchRetryDelayMs, type SchedulerOptions } from "./options.ts";
 import {
@@ -13,10 +14,11 @@ import {
   seenIncarnation,
   storedIntentOf,
 } from "./pass-context.ts";
-import type {
-  EnsureExecutionResult,
-  ExecutionObservation,
-  ExecutionRef,
+import {
+  type EnsureExecutionResult,
+  type ExecutionObservation,
+  type ExecutionRef,
+  ExecutionRoomError,
 } from "./ports/execution-backend.ts";
 import type {
   ActiveExecution,
@@ -118,6 +120,16 @@ export async function reensure(
       // Asked to go while it was being built, which is also why the build
       // was refused its credential: carried out, not counted.
       await kill(ctx, execution);
+      return;
+    }
+    if (error instanceof ExecutionRoomError) {
+      // Already waiting when the last pass left it pending with nothing built.
+      await waitForRoom(
+        ctx,
+        execution,
+        error,
+        execution.observedState !== "pending",
+      );
       return;
     }
     summary.failedLaunches.push(ref);
@@ -734,6 +746,17 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       await store.recordObservation(ref, failedEnsureObservation(error, now()));
       if ((await store.desiredStateOf(ref)) === "terminated") {
         await kill(ctx, { ...ref, sessionId });
+        continue;
+      }
+      if (error instanceof ExecutionRoomError) {
+        await waitForRoom(
+          ctx,
+          { ...ref, backend: backend.kind, sessionId },
+          error,
+          true,
+        );
+        // Reserved as it would be with room: the slot is held while it
+        // waits, as for a resource waiting on a node.
         continue;
       }
       // The intent stays committed; step 1 of a later pass retries it once

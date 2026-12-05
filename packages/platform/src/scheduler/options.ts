@@ -245,6 +245,12 @@ export type SchedulerRunSummary = {
    */
   idleWorkersStopped: ExecutionRef[];
   /**
+   * Launches the provider had no room to build this pass
+   * (`ExecutionRoomError`): nothing was built, nothing counted, the slot is
+   * held, and the next pass tries again.
+   */
+  waitingForRoom: ExecutionRef[];
+  /**
    * Unclaimed launches whose resource was to be built again on a retracted
    * image: given back instead, so their sessions choose an image afresh.
    */
