@@ -15,7 +15,6 @@ const card = (over: Partial<AgentCard> = {}): AgentCard => ({
   model: "claude-sonnet-5",
   capabilities: {
     mcp: null,
-    forbidden: [],
     credential_refs: ["github-token"],
   },
   rules: [],
@@ -97,7 +96,6 @@ const cards = new Map([
       model: "claude-opus-5",
       capabilities: {
         mcp: null,
-        forbidden: [],
         credential_refs: ["github-token", "slack-bot"],
       },
     }),
@@ -166,7 +164,6 @@ describe("releaseChanges", () => {
       card: card({
         capabilities: {
           mcp: [{ server }],
-          forbidden: [],
           credential_refs: refs,
         },
       }),

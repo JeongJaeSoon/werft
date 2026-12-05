@@ -221,20 +221,6 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- end -}}
 
 {{/*
-Fails when a values-named variable is PREVIEW_NAMESPACE: it declares a
-throwaway install to demo-accounts.ts, so no chart value may set it.
-*/}}
-{{- define "ap.previewEnvReserved" -}}
-{{- $names := keys .Values.config.limits -}}
-{{- range $key := list "api" "scheduler" "reconciler" "slack" "egressProxy" -}}
-{{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
-{{- end -}}
-{{- if has "PREVIEW_NAMESPACE" $names -}}
-{{- fail "PREVIEW_NAMESPACE must not be set through extraEnv or config.limits" -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Fails when a values-named variable is one of the worker image variables:
 the upgrade check reads them from images.* and would otherwise judge other
 images than the scheduler launches.

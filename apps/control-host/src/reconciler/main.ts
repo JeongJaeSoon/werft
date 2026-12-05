@@ -53,10 +53,11 @@ import {
   runReconciler,
 } from "./reconcile.ts";
 
-// From packages/db/bench/tool-calls.ts on 18M events: a batch of results
-// alone took 4s at 20,000 and up to 99s while backfill writes piled up. The
-// pass (RECONCILER_PASS_TIMEOUT_SEC, 60) must also fit this budget plus the
-// last batch's statements, each cut at the job pool's 10s.
+// Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
+// 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
+// 20,000 and up to 99s while backfill writes piled up. The pass (RECONCILER_PASS_TIMEOUT_SEC,
+// 60) must also fit this budget plus the last batch's statements, each cut at
+// the job pool's 10s.
 const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.

@@ -479,7 +479,7 @@ const card = (c: Card) => ({
   instructions: c.instructions,
   language: c.language ?? "ko",
   model: MODEL,
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
   rules: c.rules ?? [],
 });
 

@@ -416,6 +416,35 @@ describe("chatItems for paths a restore left out", () => {
   });
 });
 
+describe("chatItems for paths a restore left out when none may be shown", () => {
+  test("is one notice line with the count, not the raw key", () => {
+    expect(
+      chatItems(
+        [
+          frame("6", "1", "1", {
+            event: "system",
+            data: {
+              type: "system",
+              subtype: "workspace_paths_not_restored",
+              restored_revision: 2,
+              paths: ["a b.txt"],
+              count: 2,
+            },
+          }),
+        ],
+        [],
+        (part) => `${part.key}(${part.params?.count ?? ""})`,
+      ),
+    ).toMatchObject([
+      {
+        kind: "notice",
+        id: "6",
+        text: "session.event.workspacePathsNotRestoredUnnamed(2)",
+      },
+    ]);
+  });
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {
