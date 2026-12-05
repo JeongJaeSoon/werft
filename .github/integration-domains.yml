@@ -86,8 +86,9 @@ domains:
       - packages/react/
       - apps/web/
   # Object storage: checkpoint objects, the S3 transport and its bounds.
+  # PostgreSQL for test-ops' re-pin, which reads and writes checkpoint rows.
   - domain: storage
-    postgres: false
+    postgres: true
     localstack: true
     docker: false
     paths:

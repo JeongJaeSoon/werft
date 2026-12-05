@@ -389,7 +389,7 @@ describe("integration-jobs.ts", () => {
     expect(planned.lines).toHaveLength(1);
     expect(JSON.parse(planned.lines[0]!)).toEqual([
       entry("sessions", true, false, false),
-      entry("storage", false, true, false),
+      entry("storage", true, true, false),
     ]);
     const db = await run(["matrix", '["db"]']);
     expect(

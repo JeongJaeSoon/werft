@@ -771,7 +771,14 @@ export type RepinnedCheckpoint = {
   readonly manifestBytes: Uint8Array;
   readonly manifestSha256: string;
   readonly row: CheckpointRow;
+  /**
+   * Set when a run that stopped short already wrote these very bytes at the
+   * key: the version it got, which applyRepin holds instead of writing again.
+   */
+  readonly writtenVersion?: string;
 };
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
  * Restore side, read-only: for every row, the backup's manifest (it must
@@ -781,15 +788,21 @@ export type RepinnedCheckpoint = {
  *
  * The manifest keys themselves must be absent from the bucket — the restore
  * leaves them out of the sync so each can be created once, re-pinned, at the
- * key `manifestRefFor` gives it.
+ * key `manifestRefFor` gives it — or hold exactly the manifest this plan
+ * makes, written by a run of the same re-pin that stopped short.
+ *
+ * `recorded` is the directory `recordRepinned` keeps an earlier run's
+ * manifests in: a row that run committed names one of those rather than the
+ * backup's, and is planned again from it.
  */
 export async function planRepin(input: {
   codecs: Codecs;
   objects: CheckpointObjectStore;
   objectsDir: string;
+  recorded?: string;
   rows: readonly CheckpointRow[];
 }): Promise<RepinnedCheckpoint[]> {
-  const { codecs, objects, objectsDir, rows } = input;
+  const { codecs, objects, objectsDir, recorded, rows } = input;
   const problems: string[] = [];
   const inventory = new Inventory(problems);
   const manifests = new Map<string, string>();
@@ -830,12 +843,27 @@ export async function planRepin(input: {
     return version;
   }
 
+  async function sourceManifest(
+    row: CheckpointRow,
+  ): Promise<Uint8Array | undefined> {
+    const backed = await readIfPresent(backupPath(objectsDir, row.manifestRef));
+    if (
+      recorded === undefined ||
+      !SHA256_HEX.test(row.manifestSha256) ||
+      (backed !== undefined && sha256Hex(backed) === row.manifestSha256)
+    ) {
+      return backed;
+    }
+    const kept = await readIfPresent(join(recorded, row.manifestSha256));
+    return kept !== undefined && sha256Hex(kept) === row.manifestSha256
+      ? kept
+      : backed;
+  }
+
   for (const row of rows) {
     const owner = label(row);
     try {
-      const bytes = await readIfPresent(
-        backupPath(objectsDir, row.manifestRef),
-      );
+      const bytes = await sourceManifest(row);
       if (bytes === undefined) {
         problems.push(`${owner}: backup has no manifest ${row.manifestRef}`);
         continue;
@@ -848,12 +876,7 @@ export async function planRepin(input: {
       }
       const manifest = decode(codecs, row, bytes);
       manifests.set(row.manifestRef, owner);
-      if (await objects.head(row.manifestRef)) {
-        problems.push(
-          `${owner}: ${row.manifestRef} already exists in the restored bucket; the re-pinned manifest must be its first write`,
-        );
-        continue;
-      }
+      const existing = await objects.head(row.manifestRef);
       let complete = true;
       const pin = async <T extends ObjectRef>(ref: T): Promise<T> => {
         pinnedRefs.push([owner, ref.key]);
@@ -919,11 +942,26 @@ export async function planRepin(input: {
       // The codec must read its own output back as the same checkpoint, or
       // the restored API would refuse what this wrote.
       decode(codecs, row, sealed.bytes);
+      if (existing !== undefined) {
+        const written =
+          existing.version === undefined
+            ? undefined
+            : await objects.get(row.manifestRef, existing.version);
+        if (written === undefined || sha256Hex(written) !== sealed.sha256) {
+          problems.push(
+            `${owner}: ${row.manifestRef} already exists in the restored bucket; the re-pinned manifest must be its first write`,
+          );
+          continue;
+        }
+      }
       planned.push({
         manifest: repinned,
         manifestBytes: sealed.bytes,
         manifestSha256: sealed.sha256,
         row,
+        ...(existing?.version === undefined
+          ? {}
+          : { writtenVersion: existing.version }),
       });
     } catch (error) {
       recordCheckpointPinProblem(problems, owner, error);
@@ -979,22 +1017,26 @@ export async function applyRepin(input: {
   const rows: RepinnedRow[] = [];
   for (const checkpoint of planned) {
     const { row } = checkpoint;
-    const put = await objects.putImmutable(
-      row.manifestRef,
-      checkpoint.manifestBytes,
-    );
-    if (put.outcome !== "created" || put.version === undefined) {
-      throw new Error(
-        `${label(row)}: writing ${row.manifestRef} answered ${put.outcome}${put.outcome === "conflict" ? "" : put.version === undefined ? " without a version" : ""}`,
+    let version = checkpoint.writtenVersion;
+    if (version === undefined) {
+      const put = await objects.putImmutable(
+        row.manifestRef,
+        checkpoint.manifestBytes,
       );
+      if (put.outcome !== "created" || put.version === undefined) {
+        throw new Error(
+          `${label(row)}: writing ${row.manifestRef} answered ${put.outcome}${put.outcome === "conflict" ? "" : put.version === undefined ? " without a version" : ""}`,
+        );
+      }
+      version = put.version;
     }
-    const readBack = await objects.get(row.manifestRef, put.version);
+    const readBack = await objects.get(row.manifestRef, version);
     if (
       readBack === undefined ||
       sha256Hex(readBack) !== checkpoint.manifestSha256
     ) {
       throw new Error(
-        `${label(row)}: ${row.manifestRef} (version ${put.version}) does not read back as written`,
+        `${label(row)}: ${row.manifestRef} (version ${version}) does not read back as written`,
       );
     }
     for (const ref of refsOf(checkpoint.manifest)) {
@@ -1003,16 +1045,30 @@ export async function applyRepin(input: {
       }
       await holdOnce(ref.key, ref.version);
     }
-    await holdOnce(row.manifestRef, put.version);
+    await holdOnce(row.manifestRef, version);
     rows.push({
       manifestSha256: checkpoint.manifestSha256,
-      manifestVersion: put.version,
+      manifestVersion: version,
       previousSha256: row.manifestSha256,
       revision: row.revision,
       sessionId: row.sessionId,
     });
   }
   return rows;
+}
+
+/**
+ * Keeps each planned manifest in `dir` under its sha256 before any row names
+ * it, for `planRepin`'s `recorded`: a run stopped once the rows were
+ * committed finds there the manifests they name.
+ */
+export async function recordRepinned(
+  dir: string,
+  planned: readonly RepinnedCheckpoint[],
+): Promise<void> {
+  for (const { manifestBytes, manifestSha256 } of planned) {
+    await writeAtomically(join(dir, manifestSha256), manifestBytes);
+  }
 }
 
 /**
