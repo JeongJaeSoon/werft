@@ -12,6 +12,35 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - 이 파일은 사람이 쓴다. 태그가 있다고 전제하고 쓰지 않는다.
 - `v0.1.1`·`v0.1.0` 절은 이 형식 이전에 쓴 것이라 다른 절(GitHub 작업, 게시 패키지 등)이 남아 있다.
 
+## v0.6.8
+
+### 운영자가 할 일
+
+- **`@werft-ai/react`의 `StatusLabel`과 `ReceiptLink`가 `label`을 받지 않으면 provider의 언어(ko·en·ja)로 상태를 보입니다**(JeongJaeSoon/werft#2764). 숨긴 축 이름과 갱신 지연 표시도 같습니다. ko의 admission 라벨 두 개는 세션 목록과 같은 `열림`, `복구 필요`로 바뀝니다. `describeStatus()` 결과의 `label`과 `STATUS_AXIS_LABEL`은 없어지고, `statusLabel`·`statusAxisLabel`이 그 자리를 합니다. web 콘솔 화면과 할 일은 바뀌지 않습니다.
+- **`@werft-ai/react`의 `ReceiptLink`와 `ReceiptSummary`가 provider의 언어(ko·en·ja)로 나옵니다**(JeongJaeSoon/werft#2764 후속, JeongJaeSoon/werft#2773). `접수 내역`, 접수 번호 안내, 필드 이름, operation 이름이 en·ja 화면에서 한국어로 남던 것을 고쳤습니다. 지원하지 않는 `locale`을 주면 빈 글자 대신 한국어로 나옵니다.
+- **client가 code 없는 오류 본문의 `retryable`을 sdk처럼 false로 읽습니다**(JeongJaeSoon/werft#2771). 우리 API는 늘 code를 보내므로 web 화면 변화는 없습니다.
+- **`@werft-ai/react`의 `WerftProvider`가 `en-US`, `ja-JP`처럼 지역이 붙은 `locale`을 앞 언어(en, ja)로 읽습니다**(대소문자는 가립니다)(JeongJaeSoon/werft#2781). `navigator.language`를 그대로 넘기는 호스트에서 영어 사용자에게 한국어가 나오던 것을 고칩니다. 지원하지 않는 언어(`fr-FR`, `zh`)는 전과 같이 한국어로 나옵니다.
+- **대화 런타임이 control host의 영구 오류(400·401·403 등, 틀린 토큰의 실제 답은 403 FORBIDDEN이며 운영자가 가장 흔히 만나는 경우)에 2초마다 다시 묻지 않고, 30초 기다린 뒤 오류로 끝납니다**(JeongJaeSoon/werft#2758). 그동안은 살아 있는 채 다시 묻다가 200초 뒤 healthcheck만 unhealthy가 됐고, compose는 재시작하지 않았습니다. 이제 compose의 `restart: unless-stopped`와 Pod 재시작이 다시 띄웁니다. `CONVERSATION_RUNTIME_TOKEN`을 잘못 두면 `compose ps`에서 재시작이 되풀이되고, 로그 `conversation_runtime.poll_refused`에 상태와 오류 코드가 남습니다. 429·5xx와 소켓 끊김은 지금처럼 다시 묻습니다.
+- **Slack 멘션·DM·작업 스레드의 답글을 다섯 번째 시도에서도 처리하지 못하면 쓴 사람에게 `지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요`를 한 번 보냅니다**(JeongJaeSoon/werft#2762). 전에는 그 글이 말없이 `failed`로 끝났습니다. 승인을 기다리는 비공개 채널에서 에이전트 봇 id로 시작하는 다른 사용자의 멘션을 에이전트 멘션으로 읽던 것도 고쳤습니다. 올릴 때 할 일은 없습니다.
+- **slack 역할이 권한 판정 중 DB를 읽지 못하면 거절하지 않고 그 Slack 이벤트를 다시 시도합니다**(JeongJaeSoon/werft#2761). 멈춤 말처럼 바로 거절되던 입력도 DB가 돌아오면 그때 다시 판정합니다. 재시도는 지금처럼 5번(30·60·120·240초 간격)이고, 다 쓰면 `failed`로 끝납니다. 로그는 `Authorization could not decide; refusing` 대신 `Authorization undecided: storage unavailable`이 남습니다. 할 일과 설정 변경은 없습니다.
+- **LocalStack 시험 설치를 올릴 때 `upgrade`가 LocalStack을 다시 만들어도 열린 세션의 맥락을 잃지 않습니다**(JeongJaeSoon/werft#2748, JeongJaeSoon/werft#2790). 릴리스 번들로 설치한 뒤 checkout으로 처음 올리거나, 다른 디렉터리의 checkout에서 올리거나, LocalStack 정의가 바뀐 릴리스로 올리면 compose가 LocalStack 컨테이너를 다시 만듭니다. 전에는 API가 빈 bucket으로 떠서 checkpoint를 말없이 포기했고 그 세션은 `recovery_required`가 됐습니다. 이제 `upgrade`는 수거하지 않은 checkpoint가 있으면 writer를 멈추고 bucket을 상태 디렉터리의 `upgrade-objects`에 내려받은 뒤, LocalStack을 다시 만들어 되돌려 넣고 나서 writer를 띄웁니다. 이 고침은 대상 release의 checkout에 있으므로 이 판으로 올릴 때부터 적용됩니다. AWS S3 설치는 해당하지 않습니다. 되돌리기는 전과 같이 앞선 release 파일로 `upgrade`를 다시 부릅니다.
+  - 상태 디렉터리에 bucket 크기만큼의 빈 공간이 있어야 합니다. 모자라거나 내려받지 못하면 아무것도 다시 만들지 않고 배포된 release로 다시 연 뒤 멈춥니다. 다시 연 release는 `backup --stop`으로 멈춘 writer도 띄우므로, 공간을 비우고 `backup --stop`을 다시 받은 뒤 다시 부릅니다.
+  - 되돌려 넣는 중이나 그 뒤 사본을 지우기 전에 멈추면(중단, 호스트 재시작, 개수 확인 실패) 설치는 멈춘 채 사본이 남습니다. 같은 release 파일로 `upgrade`를 다시 부르면 맥락을 지킨 채 끝납니다. LocalStack이 이미 사본만큼 차 있으면 다시 만들지 않고 re-pin만 다시 하고, 아니면 다시 만들어 사본으로 채웁니다. 사본에는 세션의 맥락이 들어 있고 소유자만 읽습니다.
+  - checkpoint가 남아 있는데 bucket이 이미 비어 있으면 `upgrade`는 writer를 띄우지 않고 종료 코드 1로 멈춥니다. 배포된 release의 checkout에서 `backup --stop`으로 받아 둔 백업을 `reseed`로 되돌린 뒤 다시 부릅니다. 백업이 없으면 그 checkout에서 `start`로 올려 checkpoint를 포기한 뒤 올립니다.
+- **worker 이미지를 바꾸는 `upgrade`의 복원 검사가, 포기된 checkpoint 때문에 다른 세션을 영향 세션에 올리지 않습니다**(JeongJaeSoon/werft#2748). 빈 bucket으로 뜬 API가 포기한 checkpoint는 object가 없는데도 검사가 계속 읽어 실패했고, `upgrade`는 미수거 checkpoint가 있는 세션 전부를 영향 세션으로 올려 거절했습니다(종료 코드 3). 이제 `scripts/verify-restore.sh`는 수거로 표시된 checkpoint를 가리키는 세션을 읽지 않습니다. 같은 스크립트를 쓰는 복원 뒤 확인과 `restore-drill`에도 적용됩니다. 올릴 때 할 일은 없습니다.
+- **API가 시작할 때와 10분마다 저장된 Codex 기록을 지우던 정리가 없어졌다. `v0.6.4`보다 앞선 release에서는 먼저 `v0.6.4`부터 `v0.6.7`까지의 release로 올리고, 남은 Codex 연결·release·세션 수가 모두 0인지 본 뒤 이 판으로 올린다**(JeongJaeSoon/werft#2747). 확인 SQL은 [Codex 정리를 지운 릴리스](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose#codex-정리를-지운-릴리스)에 있다. migration은 없다.
+  - 0이 아닌 채로 올리면 남은 Codex 기록은 다시 지워지지 않는다. 그 기록으로 실행되는 것은 없지만 연결의 키와 세션 기록이 DB에 남는다. 마지막 `Stored Codex rows deleted` 줄의 `failed`가 0이 아니면 남은 것이 있으니 그 줄의 `failures`를 본다.
+- **`v0.6.4`부터 `v0.6.7`까지를 거치지 않고 올린 DB에서 Codex release로 세션을 만들거나 활성화하면, 409 `RELEASE_SPEC_UNAVAILABLE` 메시지가 Codex 엔진이 지워졌다고 말한다**(JeongJaeSoon/werft#2760). 그 release는 다른 연결로 다시 게시해야 쓸 수 있다.
+- **워크스페이스 MCP 도구마다 허용과 차단을 둡니다**(JeongJaeSoon/werft#2740). 이 릴리스 뒤에 등록한 서버는 쓰기 도구(서버가 `readOnlyHint: true`로 알리지 않은 도구)를 기본으로 막고, 올리기 전에 있던 서버는 지금처럼 모든 도구를 씁니다. 관리자는 `PUT /v1/workspace/mcp-servers/{id}/tools`로 서버의 기본값과 도구마다의 값을 바꾸고, 에이전트 관리자는 `PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools`로 차단만 더합니다(허용은 400).
+  - 올리는 순서와 무관합니다. trigger `sessions_workspace_mcp_tool_rules`가 앞선 control-host가 쓰는 세션 시작에서도 막힌 도구를 빼고, 앞선 control-host의 egress는 그 목록 밖의 도구를 거절합니다. 앞선 control-host의 세션은 도중에 바뀐 규칙을 다음 세션부터 따릅니다. 앞선 control-host로 등록하거나 도구 목록을 다시 읽은 서버는, 기본이 읽기만 허용이면 새 판에서 도구 목록을 다시 읽을 때까지 모든 도구가 막힙니다.
+  - 이 trigger는 두 릴리스 뒤에 지웁니다.
+- **`0447` migration이 `sessions` 쓰기를 기다리는 동안 `workspace_mcp_servers` 읽기도 함께 기다립니다**(JeongJaeSoon/werft#2756). 이 migration에는 `lock_timeout`이 없으므로, `sessions`에 오래 도는 쓰기 transaction이 없을 때 올립니다.
+- **도구 하나의 hint가 true나 false가 아니어서 세션이 도구 목록을 읽지 못하는 MCP 서버를 도구 권한 화면이 알립니다**(JeongJaeSoon/werft#2769). 올린 뒤 그런 서버는 **도구 다시 읽기**를 한 번 눌러야 표시됩니다. api replica를 rolling으로 바꿀 때는 api를 모두 올린 뒤 콘솔을 열거나 새로 고칩니다.
+- **`0449` migration이 `workspace_mcp_servers`에 칸 `tools_unlistable`을 더합니다**(JeongJaeSoon/werft#2785). 도구 권한 화면이 알리는 "세션이 도구 목록을 읽지 못함" 표시를 이 칸에 둡니다. 칸을 더하는 한 문장뿐이지만 `workspace_mcp_servers`에 열린 transaction이 있으면 그것이 끝날 때까지 기다리므로 오래 도는 쓰기가 없을 때 올립니다. 올린 뒤 그 표시는 다음 **도구 다시 읽기**가 칸을 채울 때까지 보이지 않습니다(옛 위치의 표시는 옮기지 않으며, 데이터 손실은 없습니다).
+- **도구의 `annotations`가 객체가 아닌 MCP 서버도 세션이 도구 목록을 읽지 못하는 서버로 알립니다**(JeongJaeSoon/werft#2785). 콘솔을 올리기 전에 열어 둔 탭에서는 그런 서버가 있으면 서버 목록 화면이 통째로 오류가 되므로 새로 고칩니다.
+- **새 콘솔이 옛 api 앞에 있는 중간 판에서는 에이전트 상세 기억 탭의 받지 않은 기록이 "아직 이 기록을 볼 수 없습니다" 안내로 보입니다.**(JeongJaeSoon/werft#2733) 이 목록을 주는 route는 api가 올라가야 생기므로, api를 올리면 목록이 보입니다. 올리는 순서는 그대로이고 바꿀 설정은 없습니다.
+- **콘솔이 옛 api 앞에 있는 중간 판에서는 기억 탭의 색인 파일 크기 안내가 예전처럼 바이트로 나옵니다.**(JeongJaeSoon/werft#2791) api를 올리면 엔진처럼 센 글자 수(24,000자 기준)로 나옵니다. worker가 api보다 먼저 올라간 중간 판에서는 시간 한도로 끝난 턴이 저장하지 못한 기억 파일을 다음 attempt에 알리지 못하고(전과 같음), 그 release는 한 번 더 보내집니다. 올리는 순서는 그대로이고 바꿀 설정은 없습니다.
+
 ## v0.6.7
 
 - **깨지는 업그레이드 안내: control-host를 먼저 올리고 worker를 나중에 올린다**(JeongJaeSoon/werft#2720, JeongJaeSoon/werft#2731, JeongJaeSoon/werft#2742). 올리는 순서(egress proxy → control-host → worker)는 그대로다. 앞선 control-host에 새 worker가 붙은 동안에는 두 세션이 같이 고친 기억 파일(토픽 파일 포함)을 줄 단위로 합치지 않고 나중에 넘긴 것으로 덮어쓴다. 다시 보낸 거두기에 처음 답을 주는 것과, 다른 세션이 고친 파일을 지움이 지우지 않게 하는 것도 control-host가 한다. 에이전트 기억은 control-host와 worker가 모두 이 판일 때만 세션에 실리고 남는다.
