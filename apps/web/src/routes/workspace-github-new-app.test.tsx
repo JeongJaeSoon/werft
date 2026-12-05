@@ -353,7 +353,7 @@ describe("GitHub에서 돌아온 화면", () => {
       [`POST ${INSTALL_START}`]: installStarted,
     });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("owner에게");
+    expect(alert.textContent).toContain("어드민에게");
     expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
       true,
     );
