@@ -225,7 +225,7 @@ domains:
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
-      - tests/kiel-load.
+      - tests/seat-load.
       - tests/kind-smoke.
       - tests/local-sh.
       - tests/pages-target.

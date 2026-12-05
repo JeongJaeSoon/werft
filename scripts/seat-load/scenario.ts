@@ -344,7 +344,7 @@ export function scriptedTurn(seconds: number, question: boolean): string {
     });
   }
   const spec = {
-    id: `kiel-${crypto.randomUUID()}`,
+    id: `seat-${crypto.randomUUID()}`,
     steps,
     final: "load turn done",
     finalDelayMs: delayMs,

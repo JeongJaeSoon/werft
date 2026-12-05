@@ -2,7 +2,7 @@
  * A load run of one scene against a stack tests/e2e/run.sh left up
  * (E2E_UP_ONLY=1, E2E_EXECUTION_SLOT_LIMIT=<slots>), with its vars.sh sourced:
  *
- *   bun run scripts/kiel-load/main.ts --scenario scripts/kiel-load/scenarios/d.json \
+ *   bun run scripts/seat-load/main.ts --scenario scripts/seat-load/scenarios/d.json \
  *     --out /path/result.json [--duration-sec 1200] [--step-sec 5]
  *
  * Every owner is a real principal, so a later policy that tells owners
@@ -57,7 +57,7 @@ const stepSec = Number(args.get("--step-sec") ?? 5);
 const POLL_MS = 2000;
 const random = rngOf(scenario.seed + 1);
 const log = (...parts: unknown[]) =>
-  console.error(`[kiel-load ${scenario.id}]`, ...parts);
+  console.error(`[seat-load ${scenario.id}]`, ...parts);
 
 type Auth = { cookie: string } | { key: string };
 async function call<T>(
@@ -180,7 +180,7 @@ const { team } = await call<{ team: { id: string } }>(
   owner,
   "POST",
   "/v1/teams",
-  { name: `kiel-${tag}` },
+  { name: `seat-${tag}` },
   201,
 );
 await call(owner, "POST", `/v1/teams/${team.id}/members`, {
@@ -239,7 +239,7 @@ const owners = [
   ...new Map(openings.map((o) => [o.owner, o.ownerKind])).entries(),
 ];
 const people = owners.some(([, kind]) => kind === "person")
-  ? await makeAgent(`kiel-${tag}-people`)
+  ? await makeAgent(`seat-${tag}-people`)
   : null;
 const anon = {
   "content-type": "application/json",
@@ -248,7 +248,7 @@ const anon = {
 await pool(owners, 6, async ([name, kind]) => {
   if (kind === "agent") {
     const agent = await makeAgent(
-      `kiel-${tag}-${name}`.toLowerCase().slice(0, 60),
+      `seat-${tag}-${name}`.toLowerCase().slice(0, 60),
     );
     const made = await call<{ secret: string }>(
       owner,
@@ -256,7 +256,7 @@ await pool(owners, 6, async ([name, kind]) => {
       "/v1/api-keys",
       {
         kind: "agent",
-        name: `kiel-${tag}-${name}`.slice(0, 60),
+        name: `seat-${tag}-${name}`.slice(0, 60),
         agent_id: agent.agentId,
         scopes: SCOPES,
       },
@@ -270,7 +270,7 @@ await pool(owners, 6, async ([name, kind]) => {
     });
     return;
   }
-  const email = `kiel-${tag}-${name}@example.test`.toLowerCase();
+  const email = `seat-${tag}-${name}@example.test`.toLowerCase();
   const password = crypto.randomUUID();
   const invite = await call<{ invite_token: string }>(
     owner,

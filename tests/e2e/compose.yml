@@ -53,7 +53,7 @@ services:
     ports:
       - "127.0.0.1::4011"
     environment:
-      # Empty: no added delay. A load run sets it (scripts/kiel-load).
+      # Empty: no added delay. A load run sets it (scripts/seat-load).
       FAKE_MESSAGES_LATENCY: ${FAKE_MESSAGES_LATENCY:-}
   # Its control port: tool calls that reached it, bearer hashes, and the
   # browser's step of a workspace server's OAuth sign-in.

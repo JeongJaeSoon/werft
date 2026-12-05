@@ -5,7 +5,7 @@ import {
   buildRun,
   checksOf,
   type RunInput,
-} from "../scripts/kiel-load/report.ts";
+} from "../scripts/seat-load/report.ts";
 import {
   arrivalTimes,
   openingsOf,
@@ -13,16 +13,16 @@ import {
   rngOf,
   scriptedTurn,
   turnSeconds,
-} from "../scripts/kiel-load/scenario.ts";
+} from "../scripts/seat-load/scenario.ts";
 
 const root = join(import.meta.dir, "..");
-const sceneDir = join(root, "scripts/kiel-load/scenarios");
+const sceneDir = join(root, "scripts/seat-load/scenarios");
 const scene = async (name: string) =>
   parseScenario(
     JSON.parse(await readFile(join(sceneDir, `${name}.json`), "utf8")),
   );
 
-describe("kiel-load scenes", () => {
+describe("seat-load scenes", () => {
   test("every scene file parses and is named after its id", async () => {
     const files = (await readdir(sceneDir))
       .filter((f) => f.endsWith(".json"))
@@ -160,7 +160,7 @@ describe("kiel-load scenes", () => {
   });
 });
 
-describe("kiel-load result", () => {
+describe("seat-load result", () => {
   // Two slots, 100 s. A and B are agents' loop sessions, P a person's.
   const input: RunInput = {
     slots: 2,
