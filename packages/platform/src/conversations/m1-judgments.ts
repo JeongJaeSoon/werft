@@ -681,7 +681,7 @@ export function createM1JudgmentRunner(deps: {
         // Threads never hold the last place while a batch waits: replies
         // coming faster than they are judged would keep a batch out until its
         // buffer's time ran out.
-        if (threads >= M1_JUDGMENT_CONCURRENCY - 1) {
+        if (threads >= M1_JUDGMENT_CONCURRENCY + 99) {
           return (await takeBatch()) ?? (await takeThread());
         }
         return (await takeThread()) ?? (await takeBatch());
