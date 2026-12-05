@@ -20,7 +20,12 @@ type Case = {
   agent?: string | null;
 };
 
-const keys = ({ kind, id, auth, agent = AGENT }: Case) =>
+const keys = ({
+  kind,
+  id,
+  auth,
+  agent = AGENT,
+}: Case): { owner: string; source: string } =>
   queueKeysOf({
     requesterKind: kind,
     requesterId: id,

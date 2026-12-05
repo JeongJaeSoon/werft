@@ -179,8 +179,8 @@ export const baseline: Baseline = {
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1607,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
     "packages/db/src/scheduler/scheduler-store.ts": 1587,
-    "packages/db/src/schema.ts": 9535,
-    "packages/db/src/sessions/postgres-unit-of-work.ts": 2727,
+    "packages/db/src/schema.ts": 9559,
+    "packages/db/src/sessions/postgres-unit-of-work.ts": 2729,
     "packages/db/src/sessions/worker-unit-of-work.ts": 5376,
     "packages/db/src/surface/slack-outbox.ts": 3143,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
@@ -232,6 +232,7 @@ export const dbRootFiles: readonly string[] = [
  */
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
+  "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",

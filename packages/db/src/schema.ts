@@ -140,8 +140,6 @@ import {
   PUSH_REQUEST_FLOW_VALUES,
   PUSH_REQUEST_ORIGIN_VALUES,
   PUSH_REQUEST_STATE_VALUES,
-  type QueueOwnerKey,
-  type QueueSourceKey,
   RECEIPT_STATUS_VALUES,
   REPORT_MODE_CHOICES,
   type ReportModeChoice,
@@ -197,6 +195,10 @@ import {
   WAITING_PUSH_INTENT_STATUSES,
   WORKSPACE_ROLE_VALUES,
 } from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
 import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,

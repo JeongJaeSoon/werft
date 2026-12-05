@@ -2,7 +2,7 @@ import {
   type QueueOwnerKey,
   type QueueSourceKey,
   queueKeysOf,
-} from "@werft-ai/contracts";
+} from "@werft-ai/contracts/queue-keys";
 import { eq, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";

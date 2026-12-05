@@ -55,8 +55,8 @@ async function queued(sessionId: string) {
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
   return rows.map(({ owner, source, since, createdAt }) => ({
-    owner,
-    source,
+    owner: owner as string | null,
+    source: source as string | null,
     // Both are the clock as the insert ran.
     sinceNow:
       since !== null && Math.abs(since.getTime() - createdAt.getTime()) < 1_000,
