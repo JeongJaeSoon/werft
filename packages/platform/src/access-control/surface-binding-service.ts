@@ -24,8 +24,9 @@ import type {
   ChannelSharingReadable,
 } from "../surface/ports/channel-kind-readable.ts";
 import type {
+  SurfaceBindingAdmin,
+  SurfaceBindingLookup,
   SurfaceBindingRecord,
-  SurfaceBindingStore,
 } from "../surface/ports/surface-binding-store.ts";
 import {
   type AuthorizationPolicy,
@@ -97,7 +98,8 @@ export function surfaceBindingView(
 
 export function createSurfaceBindingService(deps: {
   authorization: AuthorizationPolicy;
-  store: SurfaceBindingStore;
+  store: SurfaceBindingAdmin &
+    Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
   channels: ChannelKindReadable & ChannelSharingReadable;
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;

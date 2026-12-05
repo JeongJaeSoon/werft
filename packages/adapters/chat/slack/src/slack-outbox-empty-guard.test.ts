@@ -90,12 +90,12 @@ const row = (
   attempts: 1,
   workspaceId: "ws-1",
   agentId: "agent-1",
-  slackAppId: "slack-app-1",
+  appId: "slack-app-1",
   installationId: "installation-1",
   kind,
   channelId: "C0ROOM1",
   threadTs: "1700000000.000100",
-  slackUserId: null,
+  surfaceUserId: null,
   sessionId: "session-1",
   sessionLinkId: "link-1",
   body,
@@ -174,13 +174,15 @@ describe("a row the guard empties by its cap", () => {
     ],
     [
       "a notice's ephemeral",
-      () => row("notice", { text: DEEP, locale: "en" }, { slackUserId: "U0A" }),
+      () =>
+        row("notice", { text: DEEP, locale: "en" }, { surfaceUserId: "U0A" }),
       undefined,
       ["chat.postEphemeral", DONE],
     ],
     [
       "a notice's ephemeral under the AI line, in blocks",
-      () => row("notice", { text: DEEP, locale: "en" }, { slackUserId: "U0A" }),
+      () =>
+        row("notice", { text: DEEP, locale: "en" }, { surfaceUserId: "U0A" }),
       LABELLED,
       ["chat.postEphemeral", `${DONE}\n\n${AI_LINE}`],
     ],

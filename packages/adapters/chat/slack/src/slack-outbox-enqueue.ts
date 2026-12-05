@@ -11,7 +11,8 @@ import {
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
-  SurfaceOutboxStore,
+  SurfaceOutboxDue,
+  SurfaceOutboxWriter,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
@@ -34,7 +35,8 @@ import { slackProgressMessage } from "./slack-session-status.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
-  outbox: Pick<SurfaceOutboxStore, "unpostedInstructions" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "unpostedInstructions"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   limit: number;
 }): Promise<number> {
   const turns = await deps.outbox.unpostedInstructions(deps.limit);
@@ -47,12 +49,12 @@ export async function enqueueSlackInstructions(deps: {
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
-      slackAppId: turn.slackAppId,
+      appId: turn.slackAppId,
       installationId: turn.installationId,
       kind: "instruction",
       channelId: turn.channelId,
       threadTs: turn.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
@@ -75,7 +77,8 @@ export async function enqueueSlackInstructions(deps: {
  * from the web is, its sources the input itself.
  */
 export async function enqueueSlackInputMirrors(deps: {
-  outbox: Pick<SurfaceOutboxStore, "unmirroredInputs" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "unmirroredInputs"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   limit: number;
 }): Promise<number> {
   const inputs = await deps.outbox.unmirroredInputs(deps.limit);
@@ -88,12 +91,12 @@ export async function enqueueSlackInputMirrors(deps: {
     await deps.outbox.enqueue({
       workspaceId: input.workspaceId,
       agentId: input.agentId,
-      slackAppId: input.slackAppId,
+      appId: input.slackAppId,
       installationId: input.installationId,
       kind: "input_mirror",
       channelId: input.channelId,
       threadTs: input.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
       body: {
@@ -157,7 +160,7 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
  * one the agent's card fixes, as the thread's lines are.
  */
 export function createOutboxSlackNoticeSink(
-  outbox: Pick<SurfaceOutboxStore, "enqueue" | "readerLocale">,
+  outbox: SurfaceOutboxWriter,
 ): SlackNoticeSink {
   return {
     async record(notice) {
@@ -166,7 +169,7 @@ export function createOutboxSlackNoticeSink(
         (await outbox.readerLocale({
           workspaceId: notice.workspaceId,
           teamId: notice.teamId,
-          slackUserId: notice.slackUserId,
+          surfaceUserId: notice.slackUserId,
           agentId: notice.agentId,
         })) ??
         DEFAULT_USER_LOCALE;
@@ -174,12 +177,12 @@ export function createOutboxSlackNoticeSink(
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
-        slackAppId: notice.slackAppId,
+        appId: notice.slackAppId,
         installationId: notice.installationId,
         kind: "notice",
         channelId: notice.channelId,
         threadTs: notice.threadTs,
-        slackUserId: notice.slackUserId,
+        surfaceUserId: notice.slackUserId,
         sessionId: null,
         sessionLinkId: null,
         body: {
@@ -203,19 +206,19 @@ export function createOutboxSlackNoticeSink(
           : await outbox.readerLocale({
               workspaceId: notice.workspaceId,
               teamId: notice.teamId,
-              slackUserId: notice.readerSlackUserId,
+              surfaceUserId: notice.readerSlackUserId,
             })) ??
         DEFAULT_USER_LOCALE;
       const { message: _message, count: _count, ...link } = notice.notice;
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
-        slackAppId: notice.slackAppId,
+        appId: notice.slackAppId,
         installationId: notice.installationId,
         kind: "failure_notice",
         channelId: notice.channelId,
         threadTs: notice.threadTs,
-        slackUserId: null,
+        surfaceUserId: null,
         sessionId: notice.sessionId,
         sessionLinkId: notice.sessionLinkId,
         body: {
@@ -259,7 +262,8 @@ export function slackProgressDedupeKey(
  * no one. A worker's wait for room shows there instead of its own notice.
  */
 export async function enqueueSlackProgress(deps: {
-  outbox: Pick<SurfaceOutboxStore, "progressDue" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "progressDue"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -290,7 +294,7 @@ export const SLACK_PROGRESS_ROUNDS = 10;
 
 function enqueueProgress(
   deps: {
-    outbox: Pick<SurfaceOutboxStore, "enqueue">;
+    outbox: Pick<SurfaceOutboxWriter, "enqueue">;
     consoleOrigin: string | null;
   },
   row: SurfaceProgressDue,
@@ -314,12 +318,12 @@ function enqueueProgress(
   return deps.outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,
-    slackAppId: row.slackAppId,
+    appId: row.slackAppId,
     installationId: row.installationId,
     kind: "progress",
     channelId: row.channelId,
     threadTs: row.threadTs,
-    slackUserId: null,
+    surfaceUserId: null,
     sessionId: row.sessionId,
     sessionLinkId: row.sessionLinkId,
     body: {
@@ -361,7 +365,8 @@ const WORK_REPORT_MESSAGES = {
  * where no card asks, calling whoever started the work.
  */
 export async function enqueueSlackWorkReports(deps: {
-  outbox: Pick<SurfaceOutboxStore, "workReportsDue" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "workReportsDue"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -375,13 +380,13 @@ export async function enqueueSlackWorkReports(deps: {
     await deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
-      slackAppId: row.slackAppId,
+      appId: row.slackAppId,
       installationId: row.installationId,
       // A thread notice for everyone there, like a wait for room.
       kind: "failure_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
       body: {
@@ -416,7 +421,8 @@ export function slackCapacityWaitDedupeKey(
  * says when room is found; if none is, the failed turns' notice says so.
  */
 export async function enqueueSlackCapacityWaits(deps: {
-  outbox: Pick<SurfaceOutboxStore, "capacityWaits" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "capacityWaits"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -433,13 +439,13 @@ export async function enqueueSlackCapacityWaits(deps: {
     await deps.outbox.enqueue({
       workspaceId: wait.workspaceId,
       agentId: wait.agentId,
-      slackAppId: wait.slackAppId,
+      appId: wait.slackAppId,
       installationId: wait.installationId,
       // A thread notice for everyone there, like a failed turn's.
       kind: "failure_notice",
       channelId: wait.channelId,
       threadTs: wait.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: wait.sessionId,
       sessionLinkId: wait.sessionLinkId,
       body: {
@@ -459,7 +465,8 @@ export async function enqueueSlackCapacityWaits(deps: {
 
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
-  outbox: Pick<SurfaceOutboxStore, "unansweredTurns" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -553,7 +560,7 @@ export async function enqueueSlackTurnAnswers(deps: {
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
-      slackAppId: turn.slackAppId,
+      appId: turn.slackAppId,
       installationId: turn.installationId,
       kind:
         turn.state === "completed"
@@ -563,7 +570,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             : "notice",
       channelId: turn.channelId,
       threadTs: turn.threadTs,
-      slackUserId: alone,
+      surfaceUserId: alone,
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
@@ -609,7 +616,8 @@ export const SLACK_AFTER_TURN_MENTIONS_REQUESTER = true;
  * reader. An answer with no text to show posts nothing.
  */
 export async function enqueueSlackAfterTurnReplies(deps: {
-  outbox: Pick<SurfaceOutboxStore, "afterTurnReplies" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "afterTurnReplies"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -649,12 +657,12 @@ async function enqueueAfterTurnReply(
   const result = await deps.outbox.enqueue({
     workspaceId: reply.workspaceId,
     agentId: reply.agentId,
-    slackAppId: reply.slackAppId,
+    appId: reply.slackAppId,
     installationId: reply.installationId,
     kind: "reply",
     channelId: reply.channelId,
     threadTs: reply.threadTs,
-    slackUserId: null,
+    surfaceUserId: null,
     sessionId: reply.sessionId,
     sessionLinkId: reply.sessionLinkId,
     body: {
@@ -675,7 +683,8 @@ async function enqueueAfterTurnReply(
 }
 
 export async function enqueueSlackPrompts(deps: {
-  outbox: Pick<SurfaceOutboxStore, "unpromptedRequests" | "enqueue">;
+  outbox: Pick<SurfaceOutboxDue, "unpromptedRequests"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
@@ -702,12 +711,12 @@ export async function enqueueSlackPrompts(deps: {
     await deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
-      slackAppId: row.slackAppId,
+      appId: row.slackAppId,
       installationId: row.installationId,
       kind: "input_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
       body: {

@@ -130,7 +130,7 @@ export async function settleSlackCards(deps: {
   logger: SlackInboxLogger;
   batchSize: number;
   deadline: number;
-  only?: { channelId: string; slackTs: string };
+  only?: { channelId: string; messageTs: string };
   now?: () => number;
 }): Promise<SlackCardSettlePass> {
   const now = deps.now ?? Date.now;
@@ -208,7 +208,7 @@ export async function settleSlackCards(deps: {
           continue;
         }
         const botToken = await deps
-          .botToken(claim.workspaceId, claim.slackAppId)
+          .botToken(claim.workspaceId, claim.appId)
           .catch(() => null);
         if (botToken === null) {
           await failed(claim, "no_bot_token");
@@ -223,7 +223,7 @@ export async function settleSlackCards(deps: {
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,
-            ts: claim.slackTs,
+            ts: claim.messageTs,
             text: drawn.text + slackAiLabelSuffix(locale, claim.aiLabel),
             blocks: withSlackAiLabel(blocks, locale, claim.aiLabel),
           });
