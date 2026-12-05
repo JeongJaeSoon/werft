@@ -194,6 +194,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The person who asked for the session was offboarded; it takes no input until an admin takes it over.",
   SOURCE_DELETED:
     "A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
+  MEMORY_REVISION_CURRENT:
+    "The revision is the memory file's current one; only an earlier revision's text can be erased.",
   ALREADY_EXISTS:
     "A resource with the same identity already exists; the operation names which field must be unique.",
   INVITE_USED: "The invite was already accepted and cannot be used again.",

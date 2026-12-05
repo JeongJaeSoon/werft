@@ -40,7 +40,7 @@ export const agentMemoryKo = {
     "MEMORY.md가 {lines}줄, {bytes}바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
   "agent.memory.held.title": "따로 둔 기록",
   "agent.memory.held.hint":
-    "기억 폴더에 넣지 않고 따로 둔 파일 버전을 최근 것부터 봅니다. 본문은 하나씩 열어 읽기만 할 수 있고, 여기서 폴더에 넣을 수는 없습니다.",
+    "기억 폴더에 넣지 않고 따로 둔 파일 버전을 최근 것부터 봅니다. 본문은 하나씩 열어 읽거나 내용을 지울 수 있고, 여기서 폴더에 넣을 수는 없습니다.",
   "agent.memory.held.loading": "따로 둔 기록을 불러오는 중",
   "agent.memory.held.empty": "따로 둔 기록이 없습니다.",
   "agent.memory.held.column.session": "턴",
@@ -57,6 +57,12 @@ export const agentMemoryKo = {
     "버전 {revision}의 본문입니다. 읽기만 할 수 있고, 여기서 폴더에 넣을 수는 없습니다. 화면에 그려지지 않는 문자는 이름으로 바꿔 보여 줍니다.",
   "agent.memory.held.bodyLoading": "본문을 불러오는 중",
   "agent.memory.held.close": "닫기",
+  "agent.memory.held.erase": "내용 지우기",
+  "agent.memory.held.eraseOf": "{path} 버전 {revision}의 내용 지우기",
+  "agent.memory.held.eraseTitle": "{path}의 이 버전 내용을 지우시겠습니까?",
+  "agent.memory.held.eraseConsequence":
+    "버전 {revision}의 본문과 합치지 못한 줄을 데이터베이스에서 덮어써 지웁니다. 되돌릴 수 없습니다. 버전의 자리와 누가 언제 지웠는지는 남습니다. 이 버전을 읽은 세션의 기록에는 남아 있으니, 그 세션을 삭제하거나 보존 기한이 지나야 지워집니다.",
+  "agent.memory.held.erasedBy": "{name} 님이 내용을 지웠습니다",
   "agent.memory.reason.folderUnread": "폴더 전체를 읽지 못함",
   "agent.memory.unavailable.title": "아직 이 기록을 볼 수 없습니다",
   "agent.memory.unavailable.body":
@@ -107,7 +113,7 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
     "MEMORY.md is {lines} lines and {bytes} bytes. A session loads it only up to 200 lines or 24,576 bytes, whichever comes first. The agent is told to shorten it when its turns start.",
   "agent.memory.held.title": "Held outside the folder",
   "agent.memory.held.hint":
-    "Versions of memory files kept outside the folder, newest first. Open one at a time to read its body; nothing here puts one into the folder.",
+    "Versions of memory files kept outside the folder, newest first. Open one at a time to read its body, or erase its text; nothing here puts one into the folder.",
   "agent.memory.held.loading": "Loading what is held outside the folder",
   "agent.memory.held.empty": "Nothing is held outside the folder.",
   "agent.memory.held.column.session": "Turn",
@@ -125,6 +131,12 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
     "The body of revision {revision}. It can only be read; nothing here puts it into the folder. Characters that are not drawn are shown by name.",
   "agent.memory.held.bodyLoading": "Loading the body",
   "agent.memory.held.close": "Close",
+  "agent.memory.held.erase": "Erase text",
+  "agent.memory.held.eraseOf": "Erase the text of {path}, revision {revision}",
+  "agent.memory.held.eraseTitle": "Erase the text of this revision of {path}?",
+  "agent.memory.held.eraseConsequence":
+    "Revision {revision}'s body and the lines it could not merge are overwritten in the database. This can't be undone. The revision keeps its place, with who erased it and when. Sessions that read this revision still hold it in their records until those sessions are deleted or their retention period ends.",
+  "agent.memory.held.erasedBy": "Text erased by {name}",
   "agent.memory.reason.folderUnread": "The whole folder could not be read",
   "agent.memory.unavailable.title": "This list is not available yet",
   "agent.memory.unavailable.body":
@@ -173,7 +185,7 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
     "MEMORY.md は {lines} 行、{bytes} バイトです。セッションが読み込むのは先頭から 200 行または 24,576 バイトのうち先に達するところまでです。エージェントにはターンの始めに短くするよう伝えます。",
   "agent.memory.held.title": "別に保管した記録",
   "agent.memory.held.hint":
-    "メモリフォルダに入れず別に保管したファイルの版を新しい順に表示します。本文は 1 件ずつ開いて読むだけで、ここからフォルダに入れることはできません。",
+    "メモリフォルダに入れず別に保管したファイルの版を新しい順に表示します。本文は 1 件ずつ開いて読むか、内容を消去できます。ここからフォルダに入れることはできません。",
   "agent.memory.held.loading": "別に保管した記録を読み込み中",
   "agent.memory.held.empty": "別に保管した記録はありません。",
   "agent.memory.held.column.session": "ターン",
@@ -190,6 +202,12 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
     "版 {revision} の本文です。ここでは読むだけで、フォルダに入れることはできません。表示されない文字は名前に置き換えて表示します。",
   "agent.memory.held.bodyLoading": "本文を読み込み中",
   "agent.memory.held.close": "閉じる",
+  "agent.memory.held.erase": "内容を消去",
+  "agent.memory.held.eraseOf": "{path} の版 {revision} の内容を消去",
+  "agent.memory.held.eraseTitle": "{path} のこの版の内容を消去しますか?",
+  "agent.memory.held.eraseConsequence":
+    "版 {revision} の本文と合わせられなかった行を、データベース上で上書きして消去します。元に戻せません。版の位置と、誰がいつ消去したかは残ります。この版を読んだセッションの記録には残るため、そのセッションを削除するか保存期間が過ぎるまで消えません。",
+  "agent.memory.held.erasedBy": "{name} さんが内容を消去しました",
   "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
   "agent.memory.unavailable.title": "この記録はまだ表示できません",
   "agent.memory.unavailable.body":

@@ -35,6 +35,8 @@ export const errorsKo = {
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "error.REVISION_CONFLICT":
     "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
+  "error.MEMORY_REVISION_CURRENT":
+    "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   "error.ALREADY_EXISTS": "같은 식별자(slug)가 이미 있습니다.",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
@@ -90,6 +92,8 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "error.REVISION_CONFLICT":
     "Someone changed this first — reload and try again.",
+  "error.MEMORY_REVISION_CURRENT":
+    "The current revision can't be erased — only an earlier revision's text can.",
   "error.ALREADY_EXISTS": "That identifier (slug) is already taken.",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack account linking isn't available yet — ask a workspace admin to set up Slack in Integrations.",
@@ -149,6 +153,8 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "error.REVISION_CONFLICT":
     "ほかの人が先に変更しました。再読み込みしてから、もう一度お試しください。",
+  "error.MEMORY_REVISION_CURRENT":
+    "現在の版は消去できません。現在の版ではない古い版の内容だけを消去できます。",
   "error.ALREADY_EXISTS": "この識別子（slug）はすでに使われています。",
   "error.SLACK_LINK_NOT_CONFIGURED":
     "Slack アカウント連携はまだ使えません。ワークスペースのアドミンに 連携 > Slack の設定を依頼してください。",

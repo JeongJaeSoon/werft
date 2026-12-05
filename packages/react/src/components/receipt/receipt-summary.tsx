@@ -189,6 +189,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   revert_memory_file: "에이전트 기억 파일 되돌리기",
   purge_memory_file: "에이전트 기억 파일 영구 삭제",
   release_memory_file: "에이전트 기억 파일 격리 풀기",
+  erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",
   delete_slack_secret: "Slack 비밀값 삭제",

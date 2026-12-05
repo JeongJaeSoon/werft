@@ -9,6 +9,7 @@ import {
   type MemoryHarvestRefusalReason,
   type MemoryHarvestTurnRefusal,
   memoryShownPath,
+  type UserId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -25,6 +26,8 @@ import {
   type MemoryFileState,
   type MemoryHarvestFileResult,
   type MemoryHarvestResult,
+  type MemoryRefusalListStore,
+  type MemoryRevisionErasure,
   type MemoryStore,
   type MemoryTurnRef,
   type MemoryUnreadFile,
@@ -39,7 +42,7 @@ import {
   storedSourceSet,
   turnMemoryAccess,
 } from "@werft-ai/platform";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
 import { agentMemoryAccessOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
@@ -52,6 +55,7 @@ import {
   memoryMounts,
   memoryRevisions,
   memoryWorkspaceSettings,
+  users,
 } from "../schema.ts";
 import {
   markMemoryMounted,
@@ -136,13 +140,13 @@ function folderSize(rows: readonly FolderRow[]) {
   };
 }
 
-async function revisionBody(
+async function revisionText(
   tx: Database,
   documentId: string,
   revision: number,
-): Promise<string | null> {
+): Promise<{ body: string; erased: boolean } | null> {
   const [row] = await tx
-    .select({ body: memoryRevisions.body })
+    .select({ body: memoryRevisions.body, erasedAt: memoryRevisions.erasedAt })
     .from(memoryRevisions)
     .where(
       and(
@@ -150,7 +154,19 @@ async function revisionBody(
         eq(memoryRevisions.revision, revision),
       ),
     );
-  return row?.body ?? null;
+  return row === undefined
+    ? null
+    : { body: row.body, erased: row.erasedAt !== null };
+}
+
+/** A revision's text; null for none, and for one a person erased. */
+async function revisionBody(
+  tx: Database,
+  documentId: string,
+  revision: number,
+): Promise<string | null> {
+  const text = await revisionText(tx, documentId, revision);
+  return text === null || text.erased ? null : text.body;
 }
 
 /** A file's answer as its request's row keeps it. */
@@ -188,7 +204,7 @@ function storedAnswer(
 /**
  * A file's first answer, for its request sent again. What it hands back of
  * the file is read from the revisions as they are: of a file a person
- * purged since, nothing is.
+ * purged since, or a revision whose text a person erased, nothing is.
  */
 async function answeredAgain(
   tx: Database,
@@ -201,6 +217,7 @@ async function answeredAgain(
       .select({
         body: memoryRevisions.body,
         unmerged: memoryRevisions.unmerged,
+        erasedAt: memoryRevisions.erasedAt,
       })
       .from(memoryRevisions)
       .where(
@@ -209,6 +226,13 @@ async function answeredAgain(
           eq(memoryRevisions.revision, kept.revision),
         ),
       );
+    if (written?.erasedAt != null) {
+      // Erased since: answered as a purged file is, with none of its text.
+      // An empty body would be laid out as the session's file.
+      return file.body === null
+        ? { path, outcome: "unchanged" }
+        : { path, outcome: "accepted", revision: kept.revision, body: null };
+    }
     if (file.body === null) {
       // A deletion that was not carried out: purged since, the file is gone
       // as the session left it.
@@ -518,11 +542,15 @@ async function harvestIn(
       // neither one's lines are dropped for the other's.
       const current =
         (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
-      const base =
+      const read =
         file.baseRevision === null
-          ? ""
-          : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
-      const both = merge({ current, base, mine: body });
+          ? null
+          : await revisionText(db, doc.id, file.baseRevision);
+      // A base whose text a person erased is nothing to line up against:
+      // the file is held apart as one changed too much to be lined up.
+      const both = read?.erased
+        ? null
+        : merge({ current, base: read?.body ?? "", mine: body });
       if (both === null) {
         // A deleted file leaves the folder nothing to keep in its place:
         // this session's is written as it left it.
@@ -756,6 +784,84 @@ async function lockedDocument(tx: Database, input: MemoryFileAction) {
   };
 }
 
+async function eraserOf(tx: Database, userId: string) {
+  const [user] = await tx
+    .select({ id: users.id, name: users.displayName })
+    .from(users)
+    .where(eq(users.id, userId));
+  return { id: userId as UserId, name: user?.name ?? "" };
+}
+
+/**
+ * A person erasing an earlier revision's text: the row's body is emptied and
+ * its unmerged lines dropped, so no read, answer sent again or revert finds
+ * them, and the revision keeps its number, time and author. Under the
+ * folder's lock, so the revision cannot become current meanwhile.
+ */
+export function eraseMemoryRevision(
+  db: Database,
+  input: Parameters<MemoryRefusalListStore["erase"]>[0],
+): Promise<MemoryRevisionErasure> {
+  return db.transaction(async (tx) => {
+    await lockFolder(tx, input.agentId);
+    const [row] = await tx
+      .select({
+        currentRevision: memoryDocuments.currentRevision,
+        erasedAt: memoryRevisions.erasedAt,
+        erasedBy: memoryRevisions.erasedBy,
+      })
+      .from(memoryRevisions)
+      .innerJoin(
+        memoryDocuments,
+        eq(memoryDocuments.id, memoryRevisions.documentId),
+      )
+      .where(
+        and(
+          eq(memoryDocuments.workspaceId, input.workspaceId),
+          eq(memoryDocuments.agentId, input.agentId),
+          eq(memoryDocuments.scope, "agent"),
+          eq(memoryDocuments.id, input.documentId),
+          eq(memoryRevisions.revision, input.revision),
+        ),
+      );
+    if (row === undefined) return { outcome: "not_found" };
+    if (row.erasedAt !== null && row.erasedBy !== null) {
+      return {
+        outcome: "erased",
+        erasedAt: row.erasedAt,
+        erasedBy: await eraserOf(tx, row.erasedBy),
+      };
+    }
+    if (row.currentRevision === input.revision) return { outcome: "current" };
+    const [done] = await tx
+      .update(memoryRevisions)
+      .set({
+        body: "",
+        unmerged: null,
+        erasedAt: sql`now()`,
+        erasedBy: input.erasedBy,
+      })
+      .where(
+        and(
+          eq(memoryRevisions.documentId, input.documentId),
+          eq(memoryRevisions.revision, input.revision),
+        ),
+      )
+      .returning({ erasedAt: memoryRevisions.erasedAt });
+    await writeSucceededReceipt(tx, input.principal, {
+      operation: "erase_memory_revision",
+      resource: { kind: "agent", id: input.agentId },
+      workspaceId: input.workspaceId,
+      result: { document_id: input.documentId, revision: input.revision },
+    });
+    return {
+      outcome: "erased",
+      erasedAt: done?.erasedAt ?? new Date(),
+      erasedBy: await eraserOf(tx, input.erasedBy),
+    };
+  });
+}
+
 /** Whether making `doc` current with a body of `bytes` keeps the folder in its limits. */
 function overLimit(
   rows: readonly FolderRow[],
@@ -925,6 +1031,8 @@ export function createPostgresMemoryStore(
             eq(memoryDocuments.agentId, agentId),
             eq(memoryDocuments.id, documentId),
             eq(memoryRevisions.revision, revision),
+            // An erased revision has no text to bring back.
+            isNull(memoryRevisions.erasedAt),
           ),
         );
       return row === undefined ? null : { ...row, path: row.path as string };
@@ -937,7 +1045,9 @@ export function createPostgresMemoryStore(
         const { rows, doc } = await lockedDocument(tx, input);
         if (doc === null) return { outcome: "not_found" };
         const target = await revisionRow(tx, doc.id, input.revision);
-        if (target === null) return { outcome: "not_found" };
+        if (target === null || target.erasedAt !== null) {
+          return { outcome: "not_found" };
+        }
         if (target.scanStatus !== "clean") {
           return { outcome: "refused", reason: "not_clean" };
         }
@@ -985,7 +1095,9 @@ export function createPostgresMemoryStore(
         const { rows, doc } = await lockedDocument(tx, input);
         if (doc === null) return { outcome: "not_found" };
         const held = await revisionRow(tx, doc.id, input.revision);
-        if (held === null) return { outcome: "not_found" };
+        if (held === null || held.erasedAt !== null) {
+          return { outcome: "not_found" };
+        }
         if (held.scanStatus !== "quarantined") {
           return { outcome: "refused", reason: "not_quarantined" };
         }

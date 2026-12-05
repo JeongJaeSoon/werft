@@ -15,6 +15,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {
   path: string;
@@ -34,6 +35,9 @@ type HeldRow = {
   author_session_id: string | null;
   author_turn_id: number | string | null;
   created_at: Date | string;
+  erased_at: Date | string | null;
+  erased_by: string | null;
+  erased_by_name: string | null;
   cursor_at: string;
 };
 
@@ -55,9 +59,11 @@ const heldRows = (
         AND r.body_sha256 = v.body_sha256 AND r.reason = 'size'
     ) THEN 'held_apart' ELSE 'instructions' END AS cause,
     v.author_session_id, v.author_turn_id, v.created_at,
+    v.erased_at, v.erased_by, u.display_name AS erased_by_name,
     v.created_at::text AS cursor_at${extra}
   FROM memory_revisions v
   JOIN memory_documents d ON d.id = v.document_id
+  LEFT JOIN users u ON u.id = v.erased_by
   WHERE d.workspace_id = ${workspaceId}::uuid
     AND d.scope = 'agent'
     AND d.agent_id = ${agentId}::uuid
@@ -72,6 +78,11 @@ const heldItem = (row: HeldRow): MemoryHeldRevisionItem => ({
   session_id: row.author_session_id,
   turn_id: row.author_turn_id === null ? null : Number(row.author_turn_id),
   created_at: iso(row.created_at),
+  erased_at: row.erased_at === null ? null : iso(row.erased_at),
+  erased_by:
+    row.erased_by === null
+      ? null
+      : { id: row.erased_by, name: row.erased_by_name ?? "" },
 });
 
 export function createPostgresMemoryRefusalListStore(
@@ -183,5 +194,7 @@ export function createPostgresMemoryRefusalListStore(
       );
       return row === undefined ? null : memoryIndexSize(row.body);
     },
+
+    erase: (input) => eraseMemoryRevision(db, input),
   };
 }

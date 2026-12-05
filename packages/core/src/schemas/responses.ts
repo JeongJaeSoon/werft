@@ -53,6 +53,7 @@ import {
   dispatchWorkflowResponseSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
+  eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
   getGitHubAppResponseSchema,
   getGitHubRepositoryAppPinsResponseSchema,
@@ -517,6 +518,8 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/held/{document_id}/{revision}":
     memoryHeldRevisionResponseSchema,
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
+  "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":
+    eraseMemoryRevisionResponseSchema,
   "GET /v1/agents/{id}/slack/instructions-head":
     getSlackInstructionsHeadResponseSchema,
   "PUT /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,
