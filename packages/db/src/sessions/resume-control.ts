@@ -28,6 +28,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
@@ -454,8 +455,8 @@ async function liveDrainer(tx: Database, session: SessionRow) {
   if (
     !row ||
     row.desiredState === "terminated" ||
-    row.leaseEpoch !== session.leaseEpoch ||
-    row.leaseExpiresAt.getTime() <= (await dbNow(tx)).getTime()
+    !attemptHolds("pauseDrainer", session, row) ||
+    !leaseHeld(row, await dbNow(tx))
   ) {
     return undefined;
   }
