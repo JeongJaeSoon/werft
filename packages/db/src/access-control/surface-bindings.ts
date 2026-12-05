@@ -48,11 +48,11 @@ import type { Database } from "../queries.ts";
 import {
   agentIdentities,
   agents,
-  receipts,
   slackChannelLifecycle,
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cancelChannelPosts,
@@ -197,7 +197,7 @@ async function writeReceipt(
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id,
     ownerId: binding.workspaceId,
     actor:

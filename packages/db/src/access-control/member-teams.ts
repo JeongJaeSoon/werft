@@ -48,9 +48,9 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
-  receipts,
   users,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
@@ -264,7 +264,7 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id: input.id,
     ownerId: actor.principal.ownerId,
     actor: receiptActorOf(actor.principal),
