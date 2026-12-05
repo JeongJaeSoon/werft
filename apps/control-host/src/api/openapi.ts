@@ -108,6 +108,8 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
+  eraseMemoryRevisionParamsSchema,
+  eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
   GITHUB_APP_MANIFEST_STATE_TTL_SECONDS,
   GITHUB_INSTALLATION_STATE_TTL_SECONDS,
@@ -178,6 +180,7 @@ import {
   listInvitesResponseSchema,
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
+  listLoginSessionsResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
@@ -211,6 +214,7 @@ import {
   loginProviderResponseSchema,
   loginRequestSchema,
   loginResponseSchema,
+  loginSessionParamsSchema,
   loginSettingsResponseSchema,
   lookupSlackChannelsQuerySchema,
   lookupSlackChannelsResponseSchema,
@@ -323,6 +327,7 @@ import {
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
   revokeCredentialBindingResponseSchema,
+  revokeOtherLoginSessionsResponseSchema,
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
@@ -674,6 +679,8 @@ const responseComponents = {
   UpdateLoginSettingsResponse: updateLoginSettingsResponseSchema,
   ListMyLoginMethodsResponse: listMyLoginMethodsResponseSchema,
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
+  ListLoginSessionsResponse: listLoginSessionsResponseSchema,
+  RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
@@ -867,6 +874,7 @@ const responseComponents = {
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
   MemoryCeiling: memoryCeilingSchema,
+  EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
   PutSlackBindingResponse: putSlackBindingResponseSchema,
   ResolveSlackBindingResponse: resolveSlackBindingResponseSchema,
@@ -4196,6 +4204,84 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/auth/me/login-sessions",
+    operationId: "listLoginSessions",
+    tag: "Auth",
+    summary: "The signed-in user's own live sign-ins",
+    description:
+      "Every session of the signed-in user that is neither ended nor expired, the one that sent the request marked `current`: the browser's user agent as sent at sign-in, how it signed in (`login_method`, null for a session made before sessions recorded it), when it began, when it was last used and when it expires. `last_seen_at` moves at most once an hour and is null until it first does. Ordered by `last_seen_at`, most recent first and null last, then by `created_at`, newest first. No address or place is stored, so none is returned. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListLoginSessionsResponse",
+      description: "The user's live sign-ins.",
+      example: {
+        sessions: [
+          {
+            id: "3f2a6c1e-8b4d-4e7a-9c10-5d6e7f8a9b0c",
+            current: true,
+            user_agent:
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            login_method: {
+              kind: "oidc",
+              provider_display_name: "Example IdP",
+            },
+            created_at: "2026-10-11T09:00:00Z",
+            last_seen_at: "2026-10-12T08:30:00Z",
+            expires_at: "2026-10-26T08:30:00Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/auth/me/login-sessions/{id}",
+    operationId: "revokeLoginSession",
+    tag: "Auth",
+    summary: "End one of the signed-in user's sign-ins",
+    description:
+      "Ends the session at once: its cookie answers 401 from the next request. Ending the session that sent the request also clears its cookie. No recent sign-in is asked for, so a session left open elsewhere can be ended from any of the user's sessions. Writes no receipt, as logout writes none.",
+    auth: "session",
+    success: {
+      status: 204,
+      description: "The session is ended.",
+    },
+    errors: [401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND:
+        "The user has no live session with this id: another user's session answers the same.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/auth/me/login-sessions/revoke-others",
+    operationId: "revokeOtherLoginSessions",
+    tag: "Auth",
+    summary: "End every sign-in of the user but this one",
+    description:
+      "Ends every live session of the signed-in user except the one that sent the request, and answers how many it ended: none when there were no others. No recent sign-in is asked for. Writes no receipt, as logout writes none.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RevokeOtherLoginSessionsResponse",
+      description: "How many sessions ended.",
+      example: { sessions_revoked: 2 },
+    },
+    errors: [401, 403, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/sessions",
     operationId: "createSession",
@@ -7517,6 +7603,33 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
+    operationId: "eraseMemoryRevision",
+    tag: "Agents",
+    summary: "Erase the text of an earlier revision of an agent's memory file",
+    description:
+      "Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    success: {
+      status: 200,
+      schema: "EraseMemoryRevisionResponse",
+      description: "The revision, with when and by whom its text was erased.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 4,
+        erased_at: "2026-12-05T00:00:09.000Z",
+        erased_by: {
+          id: "019a0000-0000-7000-8000-0000000000a1",
+          name: "Dana Kim",
+        },
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["MEMORY_REVISION_CURRENT"] },
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/memory-access",
     operationId: "getAgentMemoryAccess",
@@ -8477,7 +8590,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Slack callbacks",
     summary: "Slack's Events API request URL for one agent's app",
     description:
-      "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Rate limited per agent and overall before any database read (429).",
+      "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Counted only once the signature holds, so a request that fails it takes no room: per agent (installation config `slack_events_agent_per_minute`), other bots' posts to an agent apart from people's (`slack_events_bot_per_minute`), and overall (`slack_events_global_per_minute`), each per api process and minute; past one, 429 with `Retry-After`. Reads of the signing secret of an agent this process has not found before, as for an unknown agent id, are bounded at 1,000 a minute per process (429); a known agent's secret is read again past its cache time without counting. While the installation config cannot be read, 503.",
     auth: "public",
     body: "SlackEventEnvelope",
     requestExample: {
@@ -8831,7 +8944,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit.",
     auth: "session",
     success: {
       status: 200,
@@ -8840,6 +8953,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800123456",
       },
     },
     errors: [401, 403, 404, 503],
@@ -8851,10 +8965,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Set a team's monthly budget limit",
     description:
-      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).",
+      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
     auth: "session",
     body: "PutTeamBudgetLimitRequest",
-    requestExample: { cost_usd: 50, tokens: null },
+    requestExample: {
+      cost_usd: 50,
+      tokens: null,
+      expected_revision: "1764892800123456",
+    },
     success: {
       status: 200,
       schema: "PutTeamBudgetLimitResponse",
@@ -8862,10 +8980,12 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800234567",
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
   },
   {
     method: "get",
@@ -9904,7 +10024,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "What the sessions created in a period cost and the pull requests they made",
     description:
-      "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.\n\n`pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.\n\n`group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.",
+      "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.\n\n`pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. `merged_pr_file_changes` counts the files of the merged pull requests by what each merge did to them, read once when the refresher first saw the merge: `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`; an `unchanged` file counts in none. `recorded_pr_count` is how many of `merged_pr_count` have them; one merged before they were recorded, or whose files GitHub could not list whole (over 3,000 files, or a failed read), has none. It is absent from a server older than the field. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.\n\n`group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.",
     scope: "read",
     query: "UsageOutcomesQuery",
     success: {
@@ -9927,6 +10047,12 @@ export const API_ROUTE_DECLARATIONS = [
         pr_count: 4,
         merged_pr_count: 2,
         closed_pr_count: 1,
+        merged_pr_file_changes: {
+          added: 3,
+          modified: 11,
+          removed: 2,
+          recorded_pr_count: 2,
+        },
         cost_of_merged_sessions_usd: "1.380000",
         cost_per_merged_pr_usd: "2.110000",
         conversation_cost_usd: "0.100000",
@@ -10504,6 +10630,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The repository's id in the workspace's repository catalog.",
   "held/{document_id}":
     "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
+  "revisions/{document_id}":
+    "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
   "identities/{identity_id}": "The agent identity's id.",
   "interactions/{agent_id}":
     "The agent whose Slack app sends the interactions.",
@@ -10511,6 +10639,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "linked-accounts/{id}": "The linked account's id.",
   "login-methods/{id}":
     "The id of one of the caller's own ways to sign in, from GET /v1/auth/me/login-methods.",
+  "login-sessions/{id}":
+    "The id of one of the caller's own live sign-ins, from GET /v1/auth/me/login-sessions.",
   "login-methods/{provider_id}":
     "The id of a sign-in provider that is on, from `linkable` of GET /v1/auth/me/login-methods.",
   "mcp-servers/{id}": "The MCP server's id.",
@@ -10536,7 +10666,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
-  "{document_id}/{revision}": "The held revision's number.",
+  "{document_id}/{revision}": "The revision's number.",
   "{kind}/{subject_id}": "The member's user id or the team's id, by `kind`.",
 };
 
@@ -10636,6 +10766,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentIdentityParamsSchema;
   if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")
     return memoryHeldRevisionParamsSchema;
+  if (
+    path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
+  )
+    return eraseMemoryRevisionParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))
@@ -10717,6 +10851,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-methods/{id}") {
     return myLoginMethodParamsSchema;
+  }
+  if (path === "/v1/auth/me/login-sessions/{id}") {
+    return loginSessionParamsSchema;
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;

@@ -32,16 +32,17 @@ import {
   agentReleases,
   apiKeys,
   memberships,
-  receipts,
   sessions,
   users,
   webSessions,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";
 
@@ -68,6 +69,10 @@ async function cutOff(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    tx,
+    sessionsRevoked.map((row) => row.id),
+  );
   const keysRevoked = await tx
     .update(apiKeys)
     .set({ revokedAt: DB_NOW })
@@ -330,7 +335,7 @@ async function setAccess(
         ),
       );
     if (!member) throw new Error("membership vanished under its lock");
-    await tx.insert(receipts).values({
+    await insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),
@@ -349,7 +354,10 @@ async function setAccess(
               (agent) => agent.id,
             ),
           }
-        : { reason: input.reason, sessions_released: effects.sessionsReleased },
+        : {
+            reason: input.reason,
+            sessions_released: effects.sessionsReleased,
+          },
     });
     return {
       outcome: "changed",
@@ -452,13 +460,17 @@ export function createPostgresMemberStore(db: Database): MemberStore {
           })
           .where(eq(sessions.id, sessionId));
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id: receiptId,
           ownerId: input.principal.ownerId,
           actor: receiptActorOf(input.principal),
           requestId: input.principal.requestId ?? null,
           operation: TAKEOVER,
-          targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+          targetRef: {
+            session_id: sessionId,
+            turn_id: null,
+            request_id: null,
+          },
           status: "succeeded",
           result: input.justification
             ? { justification: input.justification }

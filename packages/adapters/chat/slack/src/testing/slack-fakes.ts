@@ -1,3 +1,4 @@
+import type { SlackEventsGate } from "../slack-events-service.ts";
 import type {
   SlackNoticeRecord,
   SlackNoticeSink,
@@ -5,6 +6,12 @@ import type {
 } from "../slack-notice-sink.ts";
 
 export * from "./slack-store-fakes.ts";
+
+/** Admits every request: for tests of what happens past the limits. */
+export const openSlackEventsGate: SlackEventsGate = {
+  lookup: () => ({ ok: true }),
+  admit: async () => ({ ok: true }),
+};
 
 /**
  * Keeps one notice per `onceKey`, as the outbox delivery does: a person who

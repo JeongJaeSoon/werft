@@ -49,6 +49,7 @@ const FEATURES = [
   "integrations",
   "api-keys",
   "members",
+  "usage-and-limits",
   "achievements",
   "observability",
 ];

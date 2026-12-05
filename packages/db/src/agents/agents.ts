@@ -72,9 +72,9 @@ import {
   apiKeys,
   extensionAttachments,
   memberTeams,
-  receipts,
   surfaceBindings,
 } from "../schema.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/slack-apps.ts";
 import { agentSummaries } from "./agent-summaries.ts";
@@ -371,7 +371,7 @@ async function writeReceipt(
   },
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),

@@ -6,6 +6,7 @@ import {
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
   slackNoticeText,
+  TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
 } from "@werft-ai/contracts";
 import type {
@@ -535,7 +536,9 @@ export async function enqueueSlackTurnAnswers(deps: {
                   ]
                 : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
                   ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                  : SLACK_NOTICE_MESSAGES[locale].failed;
+                  : turn.terminalReason === TURN_STALLED_REASON
+                    ? SLACK_NOTICE_MESSAGES[locale].turnStalled
+                    : SLACK_NOTICE_MESSAGES[locale].failed;
     // Said once, under the turn's own answer in the thread.
     const skipped =
       turn.workspaceToolsSkipped == null || card !== null || alone !== null

@@ -24,6 +24,7 @@ import {
   passwordOpenTo,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
  * Links the external account to the user of the session the link was started
@@ -269,6 +270,10 @@ async function unlinkLoginMethod(
         ),
       )
       .returning({ id: webSessions.id });
+    await wakeRevokedWebSessions(
+      tx,
+      revoked.map((row) => row.id),
+    );
     if (target.kind === "password") {
       await tx
         .update(users)

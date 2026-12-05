@@ -412,6 +412,24 @@ export class LaunchSpecMismatchError extends Error {
 }
 
 /**
+ * The provider has no room for the launch's resource right now, because a
+ * ceiling it was configured with is reached, and it built nothing. Not a
+ * failure: the launch keeps its slot, nothing is counted or backed off, and
+ * a later pass tries again once something on the host has given room back.
+ */
+export class ExecutionRoomError extends Error {
+  constructor(
+    ref: ExecutionRef,
+    readonly reason: string,
+  ) {
+    super(
+      `No room for execution ${ref.executionId} generation ${ref.generation}: ${reason}; left for a later pass`,
+    );
+    this.name = "ExecutionRoomError";
+  }
+}
+
+/**
  * The provider did not answer a call that may have created or started the
  * resource, so whether it did is unknown. A timeout is not a refusal: the
  * scheduler counts no launch failure and keeps the credential, and the next

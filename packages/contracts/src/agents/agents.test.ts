@@ -282,35 +282,55 @@ describe("AgentCard", () => {
       }
     });
 
-    test("an MCP tool name is refused on create and update, naming where to block it", () => {
+    const refusedAs = (forbidden: unknown) =>
+      [
+        createAgentRequestSchema.safeParse({
+          slug: "finance",
+          name: "Finance",
+          managing_team_id: TEAM,
+          card: sending(forbidden),
+        }),
+        updateAgentRequestSchema.safeParse({ card: sending(forbidden) }),
+      ].map((result) =>
+        result.error?.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+          code: issue.code === "custom" ? issue.params?.code : undefined,
+        })),
+      );
+
+    test("an MCP tool name is refused on create and update with the MCP issue code", () => {
       for (const forbidden of [
         ["mcp__docs__delete"],
         ["Bash", "mcp__docs__delete"],
-        "mcp__docs__delete",
-        [5],
-      ]) {
-        for (const result of [
-          createAgentRequestSchema.safeParse({
-            slug: "finance",
-            name: "Finance",
-            managing_team_id: TEAM,
-            card: sending(forbidden),
-          }),
-          updateAgentRequestSchema.safeParse({ card: sending(forbidden) }),
-        ]) {
-          expect(
-            result.error?.issues.map((issue) => ({
-              path: issue.path.join("."),
-              message: issue.message,
-            })),
-          ).toEqual([
+        [5, "mcp__docs__delete"],
+      ])
+        for (const issues of refusedAs(forbidden))
+          expect(issues).toEqual([
             {
               path: "card.capabilities.forbidden",
               message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+              code: "card_forbidden_mcp",
             },
           ]);
-        }
-      }
+    });
+
+    test("a shape that is not a list of names is a plain format error, not the MCP guidance", () => {
+      for (const forbidden of [[1], {}, "mcp__docs__delete", "Bash", [["x"]]])
+        for (const issues of refusedAs(forbidden))
+          expect(issues).toEqual([
+            {
+              path: "card.capabilities.forbidden",
+              message: "capabilities.forbidden must be a list of tool names",
+              code: "card_forbidden_shape",
+            },
+          ]);
+    });
+
+    test("null, an empty list and built-in names are accepted", () => {
+      for (const forbidden of [null, undefined, [], ["Bash"], ["Read", "Edit"]])
+        for (const issues of refusedAs(forbidden))
+          expect(issues).toBeUndefined();
     });
   });
 

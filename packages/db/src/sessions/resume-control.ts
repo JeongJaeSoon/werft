@@ -22,17 +22,23 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   executions,
-  idempotencyKeys,
   receipts,
   sessions,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import {
+  insertAcceptance,
+  insertReceipt,
+  requestReceipt,
+  unlinkedReceipt,
+} from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
@@ -234,27 +240,29 @@ async function writeResumeReceipt(
       ? {}
       : { after_epoch: input.afterEpoch }),
   };
-  await tx.insert(receipts).values({
-    id: receiptId,
-    ownerId: input.scope.principal,
-    actor: input.scope.actor,
-    requestId: input.scope.requestId,
-    operation: RESUME,
-    targetRef,
-    status: input.status,
-    result: input.result,
-    error: input.error,
-    createdAt: input.now,
-    updatedAt: input.now,
-  });
-  await tx.insert(idempotencyKeys).values({
-    principal: input.scope.principal,
-    operation: input.scope.operation,
-    resource: input.scope.resource,
-    key: input.scope.key,
-    payloadHash: input.payloadHash,
-    receiptId,
-  });
+  await insertAcceptance(
+    tx,
+    requestReceipt({
+      id: receiptId,
+      ownerId: input.scope.principal,
+      actor: input.scope.actor,
+      requestId: input.scope.requestId,
+      operation: RESUME,
+      targetRef,
+      status: input.status,
+      result: input.result,
+      error: input.error,
+      createdAt: input.now,
+      updatedAt: input.now,
+    }),
+    {
+      principal: input.scope.principal,
+      operation: input.scope.operation,
+      resource: input.scope.resource,
+      key: input.scope.key,
+      payloadHash: input.payloadHash,
+    },
+  );
   return { receipt_id: receiptId, receipt_status: input.status };
 }
 
@@ -402,19 +410,22 @@ export async function moveToResuming(
     request_id: null,
     after_epoch: session.leaseEpoch + 1,
   };
-  await tx.insert(receipts).values({
-    id: randomUUID(),
-    ownerId: session.ownerId,
-    actor: input.answeredBy,
-    requestId: null,
-    operation: RESUME,
-    targetRef,
-    status: "accepted",
-    result: null,
-    error: null,
-    createdAt: now,
-    updatedAt: now,
-  });
+  await insertReceipt(
+    tx,
+    unlinkedReceipt({
+      id: randomUUID(),
+      ownerId: session.ownerId,
+      actor: input.answeredBy,
+      requestId: null,
+      operation: RESUME,
+      targetRef,
+      status: "accepted",
+      result: null,
+      error: null,
+      createdAt: now,
+      updatedAt: now,
+    }),
+  );
 }
 
 /**
@@ -444,8 +455,8 @@ async function liveDrainer(tx: Database, session: SessionRow) {
   if (
     !row ||
     row.desiredState === "terminated" ||
-    row.leaseEpoch !== session.leaseEpoch ||
-    row.leaseExpiresAt.getTime() <= (await dbNow(tx)).getTime()
+    !attemptHolds("pauseDrainer", session, row) ||
+    !leaseHeld(row, await dbNow(tx))
   ) {
     return undefined;
   }

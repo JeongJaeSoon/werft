@@ -3,15 +3,20 @@ import type {
   ConversationInputId,
   ConversationJudgmentId,
   ConversationTopicId,
+  JudgmentGrade,
   JudgmentVoidedReason,
   M1SummaryOutcome,
 } from "@werft-ai/contracts";
 import { startPolling } from "../polling.ts";
 import {
+  batchChannelOf,
+  type ClosedJudgmentBatch,
   type JudgmentBatch,
+  type JudgmentBatchChannel,
   type JudgmentBatchJudge,
+  type JudgmentBatchRun,
   type JudgmentBatchStore,
-  runJudgmentBatches,
+  judgeClosedBatch,
 } from "./judgment-batches.ts";
 import {
   copiesMessage,
@@ -120,9 +125,15 @@ export interface M1JudgmentStore {
   ): Promise<M1BatchWrite>;
   /**
    * Gives up the replies that waited past the buffer's time or whose judge
-   * died, then takes the oldest waiting one; null when none waits.
+   * died, then takes the oldest waiting one with the other replies waiting
+   * in its thread, oldest first: one judge takes a thread's replies, and
+   * none of a thread whose earlier reply another judge holds. Empty when
+   * none waits. `skip`: channels not to take from.
    */
-  claimReply(options?: { now?: Date }): Promise<ClaimedReplyJudgment | null>;
+  claimReplies(options?: {
+    now?: Date;
+    skip?: readonly JudgmentBatchChannel[];
+  }): Promise<ClaimedReplyJudgment[]>;
   /**
    * Whether the work of a reply held for its judgment (`m1_to_task`) is closed
    * now: its speak is then the unasked turn a closed work's reply gets. False
@@ -185,6 +196,8 @@ const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
  */
 export type M1Spoken = {
   judgmentId: ConversationJudgmentId;
+  /** What it judged: a batch of channel posts, or one reply. */
+  grade: JudgmentGrade;
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
@@ -306,6 +319,7 @@ export function createM1BatchJudge(deps: {
     const refs = new Set(record.refs);
     await speakSafely(deps.speaker, deps.logger, {
       judgmentId,
+      grade: "buffer_m1",
       workspaceId: batch.workspaceId,
       agentId: batch.agentId,
       conversationId: batch.conversationId,
@@ -443,9 +457,8 @@ export type ReplyJudgmentRun = {
   voided: number;
 };
 
-/** Judges waiting replies one at a time until none waits or `deadline` passes. */
-export async function runReplyJudgments(deps: {
-  store: Pick<M1JudgmentStore, "claimReply" | "finishReply" | "heldWorkClosed">;
+type ReplyJudgmentDeps = {
+  store: Pick<M1JudgmentStore, "finishReply" | "heldWorkClosed">;
   judge: M1Judge;
   /**
    * Makes a turn of a reply that spoke and no session took: one in a thread the
@@ -459,11 +472,15 @@ export async function runReplyJudgments(deps: {
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
-  deadline: number;
-  clock?: () => number;
-}): Promise<ReplyJudgmentRun> {
-  const clock = deps.clock ?? Date.now;
-  const run: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
+};
+
+/** Judges one claimed reply and writes its record, counted in `run`. */
+async function judgeReply(
+  deps: ReplyJudgmentDeps,
+  first: ClaimedReplyJudgment,
+  run: ReplyJudgmentRun,
+): Promise<void> {
+  let claimed = first;
   const judge = async (claimed: ClaimedReplyJudgment, rejudge: boolean) => {
     try {
       return (await deps.judge.judge(claimed.subject, { rejudge })).record;
@@ -475,9 +492,7 @@ export async function runReplyJudgments(deps: {
       return null;
     }
   };
-  while (clock() < deps.deadline) {
-    let claimed = await deps.store.claimReply();
-    if (claimed === null) break;
+  {
     let record = claimed.rateLimited
       ? m1NotCalled(claimed.subject, "rate_limited", null)
       : await judge(claimed, false);
@@ -527,6 +542,7 @@ export async function runReplyJudgments(deps: {
       ) {
         await speakSafely(deps.speaker, deps.logger, {
           judgmentId: claimed.id,
+          grade: subject.grade,
           workspaceId: subject.workspaceId,
           agentId: subject.agentId,
           conversationId: subject.conversationId,
@@ -544,6 +560,35 @@ export async function runReplyJudgments(deps: {
     } else if (written === "dropped") run.dropped += 1;
     else run.voided += 1;
   }
+}
+
+/**
+ * Judges a thread's claimed replies in order. All of them, past any
+ * deadline: a claimed reply left unjudged would wait for its claim to lapse.
+ */
+async function judgeThread(
+  deps: ReplyJudgmentDeps,
+  thread: readonly ClaimedReplyJudgment[],
+  run: ReplyJudgmentRun,
+): Promise<void> {
+  for (const claimed of thread) await judgeReply(deps, claimed, run);
+}
+
+/** Judges waiting replies, a thread at a time, until none waits or `deadline` passes. */
+export async function runReplyJudgments(
+  deps: ReplyJudgmentDeps & {
+    store: Pick<M1JudgmentStore, "claimReplies">;
+    deadline: number;
+    clock?: () => number;
+  },
+): Promise<ReplyJudgmentRun> {
+  const clock = deps.clock ?? Date.now;
+  const run: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
+  while (clock() < deps.deadline) {
+    const thread = await deps.store.claimReplies();
+    if (thread.length === 0) break;
+    await judgeThread(deps, thread, run);
+  }
   return run;
 }
 
@@ -551,10 +596,22 @@ export async function runReplyJudgments(deps: {
 export const M1_POLL_INTERVAL_MS = 5_000;
 /** How long one look may go on judging. */
 export const M1_RUN_BUDGET_MS = 30_000;
+/**
+ * How many judgments one process makes at once. A constant until the
+ * installation's own place count replaces it.
+ */
+export const M1_JUDGMENT_CONCURRENCY = 4;
+/** How long a place with nothing to take waits to look again. */
+export const M1_RECHECK_MS = 1_000;
 
 /**
- * Judges what is due on every replica: batches first, then replies. Each
- * batch and each reply is taken by one replica alone.
+ * Judges what is due on every replica, M1_JUDGMENT_CONCURRENCY at once. Each
+ * time a place frees, a thread's waiting replies go before the buffer's
+ * batches, so batches that fill the pass do not starve a reply. A channel
+ * being judged is not taken again until its judgment ends: its M1 call has
+ * one place. A place with nothing to take looks again while another still
+ * judges, so a reply that comes meanwhile does not wait for the next pass.
+ * Each batch and each reply is taken by one replica alone.
  */
 export function createM1JudgmentRunner(deps: {
   batches: JudgmentBatchStore;
@@ -568,28 +625,84 @@ export function createM1JudgmentRunner(deps: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
   clock?: () => number;
+  recheckMs?: number;
 }) {
   const clock = deps.clock ?? Date.now;
+  const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
   const batchJudge = createM1BatchJudge(deps);
+  const replyDeps: ReplyJudgmentDeps = {
+    store: deps.store,
+    judge: deps.judge,
+    ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
+    logger: deps.logger,
+  };
+  const batchDeps = {
+    store: deps.batches,
+    judge: batchJudge,
+    logger: deps.logger,
+  };
   async function runOnce(stopped: () => boolean = () => false) {
     const deadline = clock() + M1_RUN_BUDGET_MS;
-    // A stop ends the pass after the judgment in hand.
-    const until = () => (stopped() ? Number.POSITIVE_INFINITY : clock());
-    const batches = await runJudgmentBatches({
-      store: deps.batches,
-      judge: batchJudge,
-      logger: deps.logger,
-      deadline,
-      clock: until,
-    });
-    const replies = await runReplyJudgments({
-      store: deps.store,
-      judge: deps.judge,
-      ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
-      logger: deps.logger,
-      deadline,
-      clock: until,
-    });
+    // A stop ends the pass after the judgments in hand.
+    const going = () => !stopped() && clock() < deadline;
+    const batches: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
+    const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
+    const deferred: JudgmentBatchChannel[] = [];
+    const busy: JudgmentBatchChannel[] = [];
+    // One pick at a time, so two places never take one channel.
+    let picking: Promise<unknown> = Promise.resolve();
+    const pick = () => {
+      const next = picking.then(
+        async (): Promise<
+          | { thread: ClaimedReplyJudgment[]; channel: JudgmentBatchChannel }
+          | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel }
+          | null
+        > => {
+          if (!going()) return null;
+          const thread = await deps.store.claimReplies({ skip: [...busy] });
+          const [head] = thread;
+          if (head !== undefined) {
+            const channel = batchChannelOf(head.subject);
+            busy.push(channel);
+            return { thread, channel };
+          }
+          const closed = await deps.batches.closeNext({
+            skip: [...busy, ...deferred],
+          });
+          if (closed === null) return null;
+          const channel = batchChannelOf(closed.batch);
+          busy.push(channel);
+          return { closed, channel };
+        },
+      );
+      picking = next.catch(() => {});
+      return next;
+    };
+    const place = async () => {
+      for (;;) {
+        const work = await pick();
+        if (work === null) {
+          if (busy.length === 0 || !going()) return;
+          await new Promise((resolve) => setTimeout(resolve, recheckMs));
+          continue;
+        }
+        try {
+          if ("thread" in work) {
+            await judgeThread(replyDeps, work.thread, replies);
+          } else {
+            await judgeClosedBatch(batchDeps, work.closed, batches, deferred);
+          }
+        } finally {
+          busy.splice(busy.indexOf(work.channel), 1);
+        }
+      }
+    };
+    const ended = await Promise.allSettled(
+      Array.from({ length: M1_JUDGMENT_CONCURRENCY }, place),
+    );
+    for (const each of ended) {
+      if (each.status === "rejected") throw each.reason;
+    }
     if (
       batches.judged +
         batches.rateLimited +

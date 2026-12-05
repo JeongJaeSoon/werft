@@ -1510,6 +1510,61 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
     expect(log).not.toContain("worker.idle.stop_blocked");
     expect(gateway.releases).toHaveLength(1);
   });
+
+  test("a SIGTERM that comes while a drain the scheduler asked is stopping the work hands on to the signal's drain, which stops what is left, announces it once and captures", async () => {
+    const signals: string[] = [];
+    let alive = [4243];
+    // SIGTERM is ignored; only SIGKILL ends it.
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async () => ["node"],
+      signal: (_pids, signal) => {
+        signals.push(signal);
+        if (signal === "SIGKILL") alive = [];
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const { captures, gateway, host } = harness(oneTurn, {
+      engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        stopSignalWaitMs: 300,
+      },
+      timeouts: { drainTimeoutMs: 5_000, idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.requestDrain();
+    await eventually(() => signals.length === 1);
+
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(signals[0]).toBe("SIGTERM");
+    expect(signals).toContain("SIGKILL");
+    expect(
+      gateway.events.filter(
+        (event) =>
+          event.event === "system" &&
+          (event.data as { subtype?: string }).subtype ===
+            "background_tasks_stopped",
+      ),
+    ).toHaveLength(1);
+    expect(captures.at(-1)).toEqual({
+      status: "ready",
+      kind: "before_idle_exit",
+    });
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
+      "drain",
+    ]);
+  });
 });
 
 describe("WorkerHost holding a publish one stage of which fails", () => {

@@ -148,6 +148,9 @@ function harness(
     findPullRequestsForBranch: unused,
     isAncestor: unused,
     createPullRequest: unused,
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: async (number) => {
       calls.push(`read ${repository}#${number}`);
       const recorded = pullRequests.find(

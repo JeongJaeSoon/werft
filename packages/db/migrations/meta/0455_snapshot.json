@@ -1,6 +1,6 @@
 {
-  "id": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
-  "prevId": "2cfc989f-4a00-494c-ae01-990ee34ca212",
+  "id": "062d0dc8-676a-4463-aed2-4bf13107e9e6",
+  "prevId": "b8de3ee3-d872-488b-b823-67b9e188596f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7523,6 +7523,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "priority_class": {
+          "name": "priority_class",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requester_kind": {
+          "name": "requester_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requester_id": {
+          "name": "requester_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "turn_nonce": {
           "name": "turn_nonce",
           "type": "bytea",
@@ -7674,6 +7692,10 @@
         "conversation_turn_queue_state_check": {
           "name": "conversation_turn_queue_state_check",
           "value": "\"conversation_turn_queue\".\"attempt\" >= 1 AND \"conversation_turn_queue\".\"take_ms\" >= 0 AND CASE \"conversation_turn_queue\".\"state\"\n        WHEN 'queued' THEN \"conversation_turn_queue\".\"turn_nonce\" IS NOT NULL AND \"conversation_turn_queue\".\"turn_ciphertext\" IS NOT NULL AND \"conversation_turn_queue\".\"lease_id\" IS NULL AND \"conversation_turn_queue\".\"runtime_id\" IS NULL AND \"conversation_turn_queue\".\"lease_expires_at\" IS NULL AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NULL\n        WHEN 'leased' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND \"conversation_turn_queue\".\"lease_id\" IS NOT NULL AND \"conversation_turn_queue\".\"runtime_id\" IS NOT NULL AND \"conversation_turn_queue\".\"lease_expires_at\" IS NOT NULL AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NULL\n        WHEN 'ended' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"runtime_id\" IS NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"lease_expires_at\" IS NULL) AND \"conversation_turn_queue\".\"outcome\" IS NOT NULL AND \"conversation_turn_queue\".\"ended_at\" IS NOT NULL\n        WHEN 'forgotten' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"runtime_id\" IS NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"lease_expires_at\" IS NULL) AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NOT NULL\n        ELSE false\n      END"
+        },
+        "conversation_turn_queue_priority_check": {
+          "name": "conversation_turn_queue_priority_check",
+          "value": "(\"conversation_turn_queue\".\"priority_class\" IS NULL) = (\"conversation_turn_queue\".\"requester_kind\" IS NULL) AND (\"conversation_turn_queue\".\"requester_kind\" IS NULL) = (\"conversation_turn_queue\".\"requester_id\" IS NULL) AND (\"conversation_turn_queue\".\"priority_class\" IS NULL OR \"conversation_turn_queue\".\"priority_class\" IN ('called','engaged','overheard'))"
         }
       },
       "isRLSEnabled": false
@@ -13548,6 +13570,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "erased_at": {
+          "name": "erased_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "erased_by": {
+          "name": "erased_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "adopted_at": {
           "name": "adopted_at",
           "type": "timestamp with time zone",
@@ -13600,6 +13634,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "memory_revisions_erased_by_users_id_fk": {
+          "name": "memory_revisions_erased_by_users_id_fk",
+          "tableFrom": "memory_revisions",
+          "tableTo": "users",
+          "columnsFrom": ["erased_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "memory_revisions_reverted_to_fk": {
           "name": "memory_revisions_reverted_to_fk",
           "tableFrom": "memory_revisions",
@@ -13629,7 +13672,11 @@
         },
         "memory_revisions_body_check": {
           "name": "memory_revisions_body_check",
-          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768"
+          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768 OR (\"memory_revisions\".\"erased_at\" IS NOT NULL AND \"memory_revisions\".\"body\" = '')"
+        },
+        "memory_revisions_erased_check": {
+          "name": "memory_revisions_erased_check",
+          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
@@ -17535,6 +17582,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "files_added": {
+          "name": "files_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_modified": {
+          "name": "files_modified",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_removed": {
+          "name": "files_removed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "receipt_id": {
           "name": "receipt_id",
@@ -23475,6 +23540,12 @@
         "prepend_skip_reason": {
           "name": "prepend_skip_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

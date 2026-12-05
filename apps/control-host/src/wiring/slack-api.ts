@@ -253,6 +253,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
   bindings: SurfaceBindingStore;
@@ -315,6 +316,7 @@ export function wireSlackServices(
   });
   const events = createSlackEventsService({
     signingSecrets,
+    gate: deps.eventsGate,
     inbox: deps.inbox,
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
@@ -361,6 +363,7 @@ export function wireSlackServices(
 export interface SlackInteractionsStageDeps {
   secrets: SlackBotStageDeps["secrets"];
   signingSecrets: SlackServicesStage["signingSecrets"];
+  gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
@@ -378,6 +381,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
+    gate: deps.gate,
     authorization: deps.authorization,
     agents: deps.agents,
     links: deps.links,

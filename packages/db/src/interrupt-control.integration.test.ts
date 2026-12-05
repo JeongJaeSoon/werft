@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type {
   CheckpointRef,
   FinalizeRequest,
@@ -343,6 +350,19 @@ integration("turn interrupts on PostgreSQL", () => {
       status: "succeeded",
       result: { turn_id: "1", terminal: "interrupted", no_op: true },
     });
+  });
+
+  test("the interrupt receipt is stamped by the database clock, not this process's", async () => {
+    const { owner, sessionId } = await runningSession();
+    // Only this process's clock moves: the database runs elsewhere.
+    setSystemTime(new Date(Date.now() - 3_600_000));
+    const accepted = await interrupt(owner, sessionId, "1").finally(() =>
+      setSystemTime(),
+    );
+    const stamped = (await receiptOf(accepted.receipt_id))?.createdAt;
+    expect(Math.abs((stamped?.getTime() ?? 0) - Date.now())).toBeLessThan(
+      60_000,
+    );
   });
 
   test("an interrupt without a checkpoint ends outcome_unknown, the receipt unknown, the session awaiting recovery", async () => {

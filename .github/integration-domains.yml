@@ -23,6 +23,7 @@ domains:
     paths:
       - packages/db/
       - packages/testkit/src/postgres.
+      - packages/testkit/src/pglite.
   # The session queue on PostgreSQL: sessions and their turns, the
   # scheduler's claims, worker leases and fencing, parked and pending
   # requests. Split from `db`, whose suite alone outran every other
@@ -187,6 +188,7 @@ domains:
       - tests/a2-fragments.
       - tests/module-load.
       - tests/module-map.
+      - tests/receipt-writes.
       - tests/server-file-read.
       - tests/server-auth-wiring.
       - tests/shell-early-close.
