@@ -4,7 +4,7 @@ export const agentMemoryKo = {
   "agent.memory.hint":
     "턴이 끝날 때 기억 폴더에서 거두지 않은 파일과 통째로 거절한 턴을 최근 것부터 봅니다. 파일 본문은 보이지 않습니다.",
   "agent.memory.forbidden":
-    "받지 않은 기록은 워크스페이스 owner·admin과 이 에이전트의 관리자만 봅니다.",
+    "받지 않은 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "agent.memory.loading": "받지 않은 기록을 불러오는 중",
   "agent.memory.empty": "받지 않은 기록이 없습니다",
   "agent.memory.emptyHint":
@@ -69,7 +69,7 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.hint":
     "Files a turn left in the memory folder that were not taken in, and turns refused whole, newest first. File contents are never shown.",
   "agent.memory.forbidden":
-    "Only workspace owners and admins and this agent's admins see what was not taken into memory.",
+    "Only workspace admins and this agent's admins see what was not taken into memory.",
   "agent.memory.loading": "Loading what was not taken into memory",
   "agent.memory.empty": "Nothing was refused",
   "agent.memory.emptyHint":
@@ -137,7 +137,7 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.hint":
     "ターンの終わりにメモリフォルダから取り込まなかったファイルと、まとめて拒否したターンを新しい順に表示します。ファイルの本文は表示しません。",
   "agent.memory.forbidden":
-    "取り込まなかった記録は、ワークスペースの owner・admin とこのエージェントの管理者だけが閲覧できます。",
+    "取り込まなかった記録は、ワークスペースの admin とこのエージェントの管理者だけが閲覧できます。",
   "agent.memory.loading": "取り込まなかった記録を読み込み中",
   "agent.memory.empty": "取り込まなかった記録はありません",
   "agent.memory.emptyHint":
