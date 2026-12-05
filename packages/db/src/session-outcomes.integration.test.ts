@@ -189,6 +189,8 @@ integration("postgres session outcomes and the outcome refresher", () => {
     repositories: string[];
     unitOf: (repositoryId: string) => Promise<string>;
     read: Read;
+    /** The files list of a pull request; one modified file when unset. */
+    files?: (number: number, pages: number) => Promise<string[]>;
     grant?: () => Promise<GitHubGrant | null>;
     claimMax?: number;
     leaseMs?: number;
@@ -204,6 +206,13 @@ integration("postgres session outcomes and the outcome refresher", () => {
         calls.push(number);
         return input.read(number);
       },
+      listPullRequestFileStatuses: async (number: number, pages: number) => ({
+        statuses: await (input.files ?? (async () => ["modified"]))(
+          number,
+          pages,
+        ),
+        rateLimit: NO_LIMIT,
+      }),
     };
     // Only this replica's repositories: the other tests' rows stay out of it.
     const own = [...input.repositories, ...(input.unconnected ?? [])];
@@ -930,7 +939,18 @@ integration("postgres session outcomes and the outcome refresher", () => {
     expect(merged?.stateChangedAt.getTime()).toBeGreaterThan(
       merging.stateChangedAt.getTime(),
     );
+    // The merge's one file, read once at the merge; a row not merged has none.
+    expect(merged).toMatchObject({
+      filesAdded: 0,
+      filesModified: 1,
+      filesRemoved: 0,
+    });
     expect(closed).toMatchObject({ state: "closed", mergedAt: null });
+    expect(closed).toMatchObject({
+      filesAdded: null,
+      filesModified: null,
+      filesRemoved: null,
+    });
     expect(closed?.closedAt).not.toBeNull();
 
     // Closed is read again after a day; merged never again.
@@ -957,6 +977,75 @@ integration("postgres session outcomes and the outcome refresher", () => {
     missing = false;
     const [, back] = await pass();
     expect(back).toMatchObject({ state: "open", checkError: null });
+  });
+
+  test("spend takes the unit's hourly budget as claims do, and nothing when too little is left or the unit is paused", async () => {
+    const unit = `app:test:${randomUUID()}`;
+    // A limit of 50 is a budget of 10 an hour.
+    await store.noteRateLimit(unit, { limit: 50, pausedUntil: null });
+    expect(await store.spend(unit, 4)).toBe(true);
+    expect(await store.spend(unit, 7)).toBe(false);
+    expect((await quotaOf(unit))?.used).toBe(4);
+    expect(await store.spend(unit, 6)).toBe(true);
+    expect((await quotaOf(unit))?.used).toBe(10);
+
+    await db
+      .update(outcomeRefreshQuotas)
+      .set({ windowStart: sql`now() - interval '2 hours'` })
+      .where(eq(outcomeRefreshQuotas.quotaKey, unit));
+    expect(await store.spend(unit, 3)).toBe(true);
+    expect((await quotaOf(unit))?.used).toBe(3);
+
+    await store.noteRateLimit(unit, {
+      limit: null,
+      pausedUntil: new Date(Date.now() + 60_000),
+    });
+    expect(await store.spend(unit, 1)).toBe(false);
+    expect((await quotaOf(unit))?.used).toBe(3);
+  });
+
+  test("a merge's file pages spend from the claim's unit; without them left the merge is read next pass", async () => {
+    const repo = repository();
+    const unit = `app:test:${randomUUID()}`;
+    const row = await outcome(repo);
+    // A budget of 2: the claim takes 1, the one-page list the other.
+    await store.noteRateLimit(unit, { limit: 10, pausedUntil: null });
+    let lists = 0;
+    const { refresher } = replica({
+      repositories: [repo],
+      unitOf: async () => unit,
+      read: states(new Map([[Number(row.externalId), "merged"]])),
+      files: async () => {
+        lists += 1;
+        return ["removed"];
+      },
+    });
+    await db
+      .update(outcomeRefreshQuotas)
+      .set({ used: 1 })
+      .where(eq(outcomeRefreshQuotas.quotaKey, unit));
+    await refresher.runOnce();
+    // The claim spent the last of the budget: the list waits.
+    expect(lists).toBe(0);
+    expect(await rowOf(row.id)).toMatchObject({
+      state: "open",
+      leaseToken: null,
+      filesRemoved: null,
+    });
+
+    await db
+      .update(outcomeRefreshQuotas)
+      .set({ used: 0 })
+      .where(eq(outcomeRefreshQuotas.quotaKey, unit));
+    await refresher.runOnce();
+    expect(lists).toBe(1);
+    expect((await quotaOf(unit))?.used).toBe(2);
+    expect(await rowOf(row.id)).toMatchObject({
+      state: "merged",
+      filesAdded: 0,
+      filesModified: 0,
+      filesRemoved: 1,
+    });
   });
 
   test("a review outcome is never read from GitHub", async () => {

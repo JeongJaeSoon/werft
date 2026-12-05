@@ -135,6 +135,16 @@ export type UsageOutcomeFiguresRecord = {
   closedPrCount: number;
   costOfMergedSessionsUsd: string;
   /**
+   * The files of the merged pull requests whose files were read at the merge,
+   * `recordedPrCount` of them, by what the merge did to each.
+   */
+  mergedPrFileChanges: {
+    added: number;
+    modified: number;
+    removed: number;
+    recordedPrCount: number;
+  };
+  /**
    * Every session's cost and its opening turns' over the merged count, to
    * six places; null with none.
    */
