@@ -11,6 +11,10 @@ const MARKUP_NAMES = [
   "<http://evil.com|x>",
   "*b*.txt",
   "~s~.txt",
+  // One bracket alone: a pattern that lets either through still refuses the
+  // pairs above by the other, so each needs a name of its own.
+  "<a",
+  "a>",
 ];
 
 describe("UNRESTORED_PATH_PATTERN", () => {
@@ -34,8 +38,8 @@ describe("unrestoredPathsOf", () => {
         type: "system",
         subtype: "workspace_paths_not_restored",
         paths: ["dist/", ...MARKUP_NAMES],
-        count: 8,
+        count: MARKUP_NAMES.length + 1,
       }),
-    ).toEqual({ paths: ["dist/"], count: 8 });
+    ).toEqual({ paths: ["dist/"], count: MARKUP_NAMES.length + 1 });
   });
 });
