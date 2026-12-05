@@ -2200,6 +2200,10 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // When the control plane stored the turn's first answer text, on its own
+    // clock (first-reply.ts); written once. Null when no answer came, and on
+    // turns from before the column.
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -2291,6 +2295,11 @@ export const sessionOutcomes = pgTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // A merged pull request's files by what it did to each, read once at the
+    // merge; null when unread: merged before they were kept, or not listed whole.
+    filesAdded: integer("files_added"),
+    filesModified: integer("files_modified"),
+    filesRemoved: integer("files_removed"),
     receiptId: uuid("receipt_id").references((): AnyPgColumn => receipts.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
