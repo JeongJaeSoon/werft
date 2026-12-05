@@ -10,6 +10,7 @@ import {
   EXTENSION_BUNDLE_SOURCES,
   plainTextHostExtractor,
 } from "@werft-ai/platform";
+import { inProcessSkillGate } from "@werft-ai/platform/testing/skill-gate";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   createTempDatabase,
@@ -95,6 +96,7 @@ integration("extension bundles on PostgreSQL", () => {
         store,
         objects,
         hosts: plainTextHostExtractor,
+        gate: inProcessSkillGate(),
       }),
     };
   }
