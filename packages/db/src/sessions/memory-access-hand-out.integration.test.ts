@@ -346,13 +346,11 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
       passwordHash: "x",
       displayName: "admin",
     });
-    await db
-      .insert(schema.memberships)
-      .values({
-        workspaceId: worker.workspaceId,
-        userId: adminId,
-        role: "admin",
-      });
+    await db.insert(schema.memberships).values({
+      workspaceId: worker.workspaceId,
+      userId: adminId,
+      role: "admin",
+    });
     const setCeiling = (access: MemoryAccess) =>
       createPostgresMemoryAccessStore(db).setCeiling({
         workspaceId: worker.workspaceId,
