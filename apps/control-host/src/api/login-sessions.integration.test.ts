@@ -103,8 +103,9 @@ for (const engine of ENGINES) {
       return { id, send };
     }
 
-    const me = async (browser: { send: typeof app.request }) =>
-      (await browser.send("GET", "/v1/auth/me")).status;
+    const me = async (browser: {
+      send: (method: string, path: string) => Response | Promise<Response>;
+    }) => (await browser.send("GET", "/v1/auth/me")).status;
 
     test("the list shows only the caller's sessions, marks the one asking, and holds no address or place", async () => {
       const ada = await person("ada");

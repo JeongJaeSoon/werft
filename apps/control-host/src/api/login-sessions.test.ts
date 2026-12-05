@@ -121,7 +121,9 @@ describe("a person's own sign-ins", () => {
     expect(listed.headers.get("Cache-Control")).toBe("no-store");
     const body = listLoginSessionsResponseSchema.parse(await listed.json());
     expect(h.calls).toEqual([["list", h.session.userId]]);
-    expect(body.sessions.map(({ id, current }) => [id, current])).toEqual([
+    expect(
+      body.sessions.map(({ id, current }) => [String(id), current]),
+    ).toEqual([
       [h.session.sessionId, true],
       [other, false],
     ]);
