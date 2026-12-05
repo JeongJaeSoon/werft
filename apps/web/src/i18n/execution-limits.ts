@@ -50,7 +50,7 @@ export const executionLimitsKo = {
   "limits.turn.saved": "턴 시간 상한을 저장했습니다.",
   "limits.stall.title": "멈춘 턴",
   "limits.stall.hint":
-    "턴 하나가 모델 요청도 도구 출력도 없이 지날 수 있는 시간입니다. 사람의 답을 기다리는 동안은 세지 않습니다.",
+    "턴 하나가 모델 요청도 도구 출력도 없이 지날 수 있는 시간입니다. 사람의 답을 기다리는 동안은 세지 않습니다. 출력 없는 도구도 이 시간을 넘으면 끝납니다. 긴 빌드나 MCP 도구를 쓰면 더 길게 잡으세요.",
   "limits.stall.detail":
     "넘으면 그 턴만 실패로 끝내고, 세션은 다음 입력을 받습니다.",
   "limits.stall.label": "멈춘 턴 기준 (초)",
@@ -255,7 +255,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.turn.saved": "Saved the turn time limit.",
     "limits.stall.title": "Stalled turn",
     "limits.stall.hint":
-      "How long one turn may go with no model request and no tool output. Time spent waiting on a person's answer does not count.",
+      "How long one turn may go with no model request and no tool output. Time spent waiting on a person's answer does not count. A tool with no output also ends once it runs past this time. If you use long builds or MCP tools, set it longer.",
     "limits.stall.detail":
       "Past it, that turn alone ends failed, and the session takes the next input.",
     "limits.stall.label": "Stalled turn time (seconds)",
@@ -462,7 +462,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.turn.saved": "ターンの時間上限を保存しました。",
     "limits.stall.title": "止まったターン",
     "limits.stall.hint":
-      "1 つのターンがモデル呼び出しもツール出力もないまま過ごせる時間です。人の回答を待つ間は数えません。",
+      "1 つのターンがモデル呼び出しもツール出力もないまま過ごせる時間です。人の回答を待つ間は数えません。出力のないツールもこの時間を超えると終わります。長いビルドや MCP ツールを使うなら長めにしてください。",
     "limits.stall.detail":
       "超えるとそのターンだけを失敗で終え、セッションは次の入力を受けます。",
     "limits.stall.label": "止まったターンの基準 (秒)",

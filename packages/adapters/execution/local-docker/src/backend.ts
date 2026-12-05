@@ -45,6 +45,7 @@ import {
   type NetworkInspect,
   type VolumeInspect,
 } from "./docker-client.ts";
+import { assertNetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -656,6 +657,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     // resolves need not be the same one. Creating from the id that was
     // actually inspected closes that window.
     const image = await this.inspectedImage(intent.image);
+    // Before the volume, so a launch that has to wait leaves nothing behind.
+    await assertNetworkRoom(this.client, intent, {
+      name: networkNameFor(intent, this.config.installationId),
+      label: LABELS.workerNetwork,
+      limit: this.config.networkLimit,
+    });
     const volume = await this.ensureWorkspaceVolume(intent.sessionId);
     const network = await this.ensureWorkerNetwork(
       intent,

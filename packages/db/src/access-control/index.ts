@@ -57,3 +57,4 @@ export {
   turnPlace,
   turnRowPlace,
 } from "./session-shares.ts";
+export { userDisplayName } from "./user-names.ts";

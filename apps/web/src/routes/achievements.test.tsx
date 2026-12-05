@@ -455,6 +455,86 @@ describe("성과", () => {
       "판정 비용 포함해도",
     );
   });
+
+  // A preview session counts toward spend and achievements but not toward the
+  // session count, so with no session the per-achievement figure has nothing
+  // to stand for.
+  const previewOnly = (sessions: number) => ({
+    ...FIGURES,
+    session_count: sessions,
+    sessions_with_achievement_count: 0,
+    cost_usd: "12.000000",
+    judge_cost_usd: "0.000000",
+    achievement_count: 1,
+    cost_per_achievement_usd: "12.000000",
+    by_agent: [
+      {
+        id: null,
+        name: null,
+        session_count: sessions,
+        cost_usd: "12.000000",
+        achievement_count: 1,
+        cost_per_achievement_usd: "12.000000",
+      },
+    ],
+  });
+
+  async function expectDash(
+    locale: "ko" | "en" | "ja",
+    label: string,
+    note: string,
+    byAgent: string,
+  ) {
+    setSystemTime(NOW);
+    renderAt(
+      "/achievements",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...routes,
+        "GET /v1/usage/achievements": () => json(200, previewOnly(0)),
+      },
+      locale,
+    );
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(`${label}—`),
+    );
+    expect(document.body.textContent).not.toContain(note);
+    expect(rowsOf(byAgent).map((row) => row.at(-1))).toEqual(["—"]);
+  }
+
+  test("ko: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
+    expectDash("ko", "성과당 비용", "판정 비용 포함해도", "에이전트별"));
+
+  test("en: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
+    expectDash(
+      "en",
+      "Cost per achievement",
+      "with judging cost included",
+      "By agent",
+    ));
+
+  test("ja: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
+    expectDash(
+      "ja",
+      "成果あたりの費用",
+      "判定費用を含めても",
+      "エージェント別",
+    ));
+
+  test("세션이 1개 있으면 성과당 비용은 금액이다", async () => {
+    setSystemTime(NOW);
+    renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/usage/achievements": () => json(200, previewOnly(1)),
+    });
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "성과당 비용$12.00판정 비용 포함해도 $12.00",
+      ),
+    );
+    expect(rowsOf("에이전트별").map((row) => row.at(-1))).toEqual(["$12.00"]);
+  });
 });
 
 test("이번 달은 UTC 1일부터, 지난 N일은 다음 UTC 자정까지 N일이다", () => {

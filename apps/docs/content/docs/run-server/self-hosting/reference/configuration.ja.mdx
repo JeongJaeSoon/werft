@@ -85,7 +85,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 |---|---|---|---|
 | 人の応答（`PENDING_REQUEST_TTL_SEC`） | 1800 | 整数 1–604800 秒。承認・質問要求を受け付ける期間です。登録済み要求は worker がこの時間待ち、すでに登録された要求は変えた値に従いません。gateway が登録するまでは worker が 30 分待ちます。turn の時間に待ち時間も含むため、待機はその上限を超えません | 答えのない要求を閉じます |
 | ターンの時間（`MAX_TURN_SECONDS`） | 3600 | 整数 1–604800 秒。一つの turn の実時間上限で、承認待ちも含みます。worker env の `WORKER_MAX_TURN_SEC` に渡します | turn は `failed(turn_timeout)`。エンジンが応答しなければ `outcome_unknown(turn_timeout)` |
-| 止まったターン（`turn_stall_after_sec`、以前の env なし） | 1800 | 整数 60–604800 秒。一つの turn がモデルの応答もツールの出力もないまま過ごせる時間です。人の回答を待つ間は数えません。worker は turn ごとに next-input の応答で値を受けるので、変えると次の turn から届き、worker を起動し直しません。ツール呼び出し一つがこれより長くかかるなら延ばします（ツールの出力はその呼び出しが終わるときに届きます） | その turn だけが `failed(turn_stalled)` で終わり、セッションは次の入力を受けます。Slack スレッドに止まったという一行が残ります。エンジンが停止の要求に応えなければ `outcome_unknown(turn_stalled_interrupt_unanswered)`。値を読めない間は worker に新しい turn を渡しません（再試行できる 503） |
+| 止まったターン（`turn_stall_after_sec`、以前の env なし） | 1800 | 整数 60–604800 秒。一つの turn がモデルの応答もツールの出力もないまま過ごせる時間です。人の回答を待つ間は数えません。worker は turn ごとに next-input の応答で値を受けるので、変えると次の turn から届き、worker を起動し直しません。ツールの出力はその呼び出しが終わるときに届き、まだストリーミング中のモデルの応答は断片が届くたびに活動として数えます。出力のないツールもこの時間を超えると終わります。長いビルドや MCP ツールを使うなら長めにしてください | その turn だけが `failed(turn_stalled)` で終わり、セッションは次の入力を受けます。Slack スレッドに止まったという一行が残ります。エンジンが停止の要求に応えなければ `outcome_unknown(turn_stalled_interrupt_unanswered)`。値を読めない間は worker に新しい turn を渡しません（再試行できる 503） |
 | モデル呼び出しの再試行（`PROVIDER_MAX_RETRIES`） | 2 | 整数 0–10。失敗した provider 要求の再送回数。worker env の `WORKER_PROVIDER_MAX_RETRIES` を経由して SDK の `CLAUDE_CODE_MAX_RETRIES` に渡します。0 なら最初の失敗で turn が終わります | turn は `failed(api_error)`。turn 詳細の `result` に `api_error_status`・`provider_error`・`last_retry_status` が残ります |
 | セッションの費用（`SESSION_COST_LIMIT_USD`） | 25 | 0 より大きく 1000000 以下の USD。セッション累積費用（egress proxy が計測した provider 呼び出し別 usage をプラットフォーム価格表で換算した合計、推定値） | 新 turn を dispatch しません。セッション詳細に `attention.code=BUDGET_EXCEEDED` が出て worker は slot を返します。入力は引き続き `queued` で受け付けます |
 | セッションのトークン（`SESSION_TOKEN_LIMIT`） | 0（上限なし） | 整数 0–9007199254740991。セッション累積 provider token 数。費用上限と同じ呼び出しを単価によらず数えます | セッションの費用と同じです。両上限は同じ判定（`budgetExceeded`）を通り、どちらが先に達しても `BUDGET_EXCEEDED` です。`attention.reason` は達した上限だけを記します |
@@ -163,6 +163,7 @@ worker は claim 時に、実際に自分のイメージに含む組み合わせ
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | HOME と `/tmp` の各 tmpfs サイズ（MiB） |
 | `EXECUTION_DOCKER_STOP_TIMEOUT_SEC` | 120 | SIGTERM から SIGKILL までの猶予。30 未満なら起動拒否。worker へ `WORKER_STOP_GRACE_SEC` で渡し、worker はその範囲内で drain します |
 | `EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC` | 30 | Docker Engine API の一要求の期限 |
+| `EXECUTION_NETWORK_LIMIT` | なし | 一つの Docker daemon に同時に置ける worker ネットワークの数。この設置だけでなく daemon 上のすべての設置の worker ネットワークを数えます。上限に達すると新しい worker は作らず、次の pass で再び試します。その間も場所は確保したままで launch 失敗には数えません。休んでいる worker は止めないため、先の worker が終わると空きができます。compose は渡しません |
 | `EXECUTION_DOCKER_COMMAND` | なし | イメージ entrypoint の代わりに実行するコマンド（空白で分割）。試験用です |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon アドレス |
 | `DOCKER_API_VERSION` | `v1.44` | 要求に使う Engine API バージョン |

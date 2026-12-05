@@ -38,6 +38,7 @@ import {
 import { enqueueWithin } from "./enqueue.ts";
 import { timedParksOn } from "./installation-config.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -401,6 +402,8 @@ async function continueParkedTurn(
       channel: turns.channel,
       callerChannel: turns.callerChannel,
       slackMessage: turns.slackMessage,
+      queueOwner: turns.queueOwner,
+      queueSource: turns.queueSource,
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
@@ -474,6 +477,11 @@ async function continueParkedTurn(
               reason: "continuation",
             }),
       sources: await sources.continuedSources(tx, session.id),
+      ...(await carriedTurnQueue(
+        tx,
+        session.id,
+        parkedTurn ?? { queueOwner: null, queueSource: null },
+      )),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the continuing turn");
