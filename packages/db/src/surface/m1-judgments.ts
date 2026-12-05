@@ -459,7 +459,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    async claimReply(options = {}) {
+    async claimReplies(options = {}) {
       const at =
         options.now === undefined
           ? sql`now()`
@@ -483,46 +483,92 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           dropReply(tx, row, { outcome: "failed", reason: "timed_out" }),
         );
       }
+      const skip = options.skip ?? [];
+      const skipped =
+        skip.length === 0
+          ? sql``
+          : sql`AND (j.agent_id, j.slack_team_id, j.slack_channel_id) NOT IN (${sql.join(
+              skip.map(
+                (channel) =>
+                  sql`(${channel.agentId}::uuid, ${channel.teamId}, ${channel.channelId})`,
+              ),
+              sql`, `,
+            )})`;
+      const waiting = sql`j.outcome IS NULL AND j.claimed_at IS NULL
+        AND j.created_at > ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)}`;
       for (;;) {
-        // Taken and, for `m1_engaged`, held to the cap in one transaction:
-        // claims of one channel count each other one at a time.
+        // A thread's waiting replies taken together, each `m1_engaged` one
+        // held to the cap, in one transaction: claims of one channel count
+        // each other one at a time.
         const taken = await db.transaction(async (tx) => {
-          const [row] = rowsOf<WaitingRow>(
+          // The first waiting reply of its thread: one with an earlier reply
+          // still open, taken or not, is that one's judge's to take.
+          const [head] = rowsOf<WaitingRow>(
             await tx.execute(sql`
-              SELECT id, workspace_id, agent_id, conversation_id, grade,
-                slack_team_id, slack_channel_id, input_id, refs, ${heldInput}
+              SELECT j.id, j.workspace_id, j.agent_id, j.conversation_id,
+                j.grade, j.slack_team_id, j.slack_channel_id, j.input_id,
+                j.refs, ${heldInput}
               FROM conversation_judgments j
-              WHERE outcome IS NULL AND claimed_at IS NULL
-                AND created_at > ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)}
-              ORDER BY created_at
+              WHERE ${waiting} ${skipped}
+                AND NOT EXISTS (
+                  SELECT 1 FROM conversation_judgments o
+                  JOIN conversation_inputs oi ON oi.id = o.input_id
+                  JOIN conversation_inputs ji ON ji.id = j.input_id
+                  WHERE o.outcome IS NULL AND o.agent_id = j.agent_id
+                    AND oi.topic_id = ji.topic_id
+                    AND (o.created_at, o.id) < (j.created_at, j.id))
+              ORDER BY j.created_at, j.id
               LIMIT 1
               FOR UPDATE OF j SKIP LOCKED`),
           );
-          if (row === undefined) return null;
-          let rateLimited = false;
-          if (row.grade === "m1_engaged") {
-            await lockChannelWindow(tx, row);
-            rateLimited = await atCap(tx, row, at);
+          if (head === undefined) return null;
+          const rest =
+            head.input_id === null
+              ? []
+              : rowsOf<WaitingRow>(
+                  await tx.execute(sql`
+                    SELECT j.id, j.workspace_id, j.agent_id,
+                      j.conversation_id, j.grade, j.slack_team_id,
+                      j.slack_channel_id, j.input_id, j.refs, ${heldInput}
+                    FROM conversation_judgments j
+                    JOIN conversation_inputs ji ON ji.id = j.input_id
+                    WHERE ${waiting} AND j.id <> ${head.id}::uuid
+                      AND j.agent_id = ${head.agent_id}::uuid
+                      AND ji.topic_id = (
+                        SELECT topic_id FROM conversation_inputs
+                        WHERE id = ${head.input_id}::uuid)
+                    ORDER BY j.created_at, j.id
+                    FOR UPDATE OF j SKIP LOCKED`),
+                );
+          const thread: { row: WaitingRow; rateLimited: boolean }[] = [];
+          for (const row of [head, ...rest]) {
+            let rateLimited = false;
+            if (row.grade === "m1_engaged") {
+              await lockChannelWindow(tx, row);
+              rateLimited = await atCap(tx, row, at);
+            }
+            await tx.execute(sql`
+              UPDATE conversation_judgments SET claimed_at = ${at}
+              WHERE id = ${row.id}::uuid`);
+            thread.push({ row, rateLimited });
           }
-          await tx.execute(sql`
-            UPDATE conversation_judgments SET claimed_at = ${at}
-            WHERE id = ${row.id}::uuid`);
-          return { row, rateLimited };
+          return thread;
         });
-        if (taken === null) return null;
-        const { row, rateLimited } = taken;
-        const inputId = row.input_id;
-        const ts = row.refs[0];
-        const [post] =
-          inputId === null
-            ? []
-            : rowsOf<{
-                topic_id: ConversationTopicId;
-                received_at: Date | string;
-                body: string | null;
-                edit_mark: string | null;
-              }>(
-                await db.execute(sql`
+        if (taken === null) return [];
+        const claims: ClaimedReplyJudgment[] = [];
+        for (const { row, rateLimited } of taken) {
+          const inputId = row.input_id;
+          const ts = row.refs[0];
+          const [post] =
+            inputId === null
+              ? []
+              : rowsOf<{
+                  topic_id: ConversationTopicId;
+                  received_at: Date | string;
+                  body: string | null;
+                  edit_mark: string | null;
+                }>(
+                  await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
                     -- In one snapshot with the text, for the write's check.
@@ -534,60 +580,65 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   FROM conversation_inputs i
                   ${joinTurn("LEFT JOIN", "t", "i.turn_id")}
                   WHERE i.id = ${inputId}::uuid`),
-              );
-        if (
-          inputId === null ||
-          ts === undefined ||
-          post === undefined ||
-          post.body === null
-        ) {
-          // Its input went (a delete, an admin's): nothing left to judge.
-          await db.transaction((tx) =>
-            dropReply(tx, row, { outcome: "failed", reason: "provider_error" }),
-          );
-          continue;
-        }
-        const claimed: ClaimedReplyJudgment = {
-          id: row.id,
-          rateLimited,
-          held: row.held,
-          // Before the judgment reads its context.
-          readAt: await channelMarksSettledAt(db, {
-            workspaceId: row.workspace_id,
-            teamId: row.slack_team_id,
-            channelId: row.slack_channel_id,
-          }),
-          subject: {
-            grade: row.grade,
-            workspaceId: row.workspace_id,
-            agentId: row.agent_id,
-            conversationId: row.conversation_id,
-            teamId: row.slack_team_id,
-            channelId: row.slack_channel_id,
-            topicId: post.topic_id,
-            key: inputId,
-            posts: [
-              {
-                inputId,
-                ts,
-                body: post.body,
-                receivedAt: new Date(post.received_at),
-                editMark: post.edit_mark,
-                sources: [
-                  {
-                    inputId,
-                    place: {
-                      teamId: row.slack_team_id,
-                      channelId: row.slack_channel_id,
-                      ts,
+                );
+          if (
+            inputId === null ||
+            ts === undefined ||
+            post === undefined ||
+            post.body === null
+          ) {
+            // Its input went (a delete, an admin's): nothing left to judge.
+            await db.transaction((tx) =>
+              dropReply(tx, row, {
+                outcome: "failed",
+                reason: "provider_error",
+              }),
+            );
+            continue;
+          }
+          const claimed: ClaimedReplyJudgment = {
+            id: row.id,
+            rateLimited,
+            held: row.held,
+            // Before the judgment reads its context.
+            readAt: await channelMarksSettledAt(db, {
+              workspaceId: row.workspace_id,
+              teamId: row.slack_team_id,
+              channelId: row.slack_channel_id,
+            }),
+            subject: {
+              grade: row.grade,
+              workspaceId: row.workspace_id,
+              agentId: row.agent_id,
+              conversationId: row.conversation_id,
+              teamId: row.slack_team_id,
+              channelId: row.slack_channel_id,
+              topicId: post.topic_id,
+              key: inputId,
+              posts: [
+                {
+                  inputId,
+                  ts,
+                  body: post.body,
+                  receivedAt: new Date(post.received_at),
+                  editMark: post.edit_mark,
+                  sources: [
+                    {
+                      inputId,
+                      place: {
+                        teamId: row.slack_team_id,
+                        channelId: row.slack_channel_id,
+                        ts,
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-          },
-        };
-        return claimed;
+                  ],
+                },
+              ],
+            },
+          };
+          claims.push(claimed);
+        }
+        if (claims.length > 0) return claims;
       }
     },
 
