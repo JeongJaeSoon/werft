@@ -226,6 +226,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
+import { recordFirstReply } from "./first-reply.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
@@ -3826,24 +3827,26 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
-          await tx.insert(events).values(
-            fresh.map((event) => {
-              floor = notBefore(new Date(event.occurred_at), floor);
-              return {
-                sessionId: fence.sessionId,
-                type: event.event,
-                payload: event.data,
-                neutral:
-                  afterTurn === null
-                    ? (input.neutral?.(event) ?? null)
-                    : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
-                turnId: turnRowId,
-                attemptId: fence.attemptId,
-                sourceSequence: event.source_sequence,
-                occurredAt: floor,
-              };
-            }),
-          );
+          const rows = fresh.map((event) => {
+            floor = notBefore(new Date(event.occurred_at), floor);
+            return {
+              sessionId: fence.sessionId,
+              type: event.event,
+              payload: event.data,
+              neutral:
+                afterTurn === null
+                  ? (input.neutral?.(event) ?? null)
+                  : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+              turnId: turnRowId,
+              attemptId: fence.attemptId,
+              sourceSequence: event.source_sequence,
+              occurredAt: floor,
+            };
+          });
+          await tx.insert(events).values(rows);
+          if (afterTurn === null && turnRowId !== null) {
+            await recordFirstReply(tx, turnRowId, rows, input.now);
+          }
         }
         // Written here, not after the commit: a failure of this insert rolls
         // the events back too and the worker resends the same batch.

@@ -1,6 +1,6 @@
 {
-  "id": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
-  "prevId": "2cfc989f-4a00-494c-ae01-990ee34ca212",
+  "id": "e33a47e5-f359-42cd-9983-07a940a8f6c7",
+  "prevId": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23475,6 +23475,12 @@
         "prepend_skip_reason": {
           "name": "prepend_skip_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
