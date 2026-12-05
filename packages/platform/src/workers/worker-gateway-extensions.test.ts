@@ -23,6 +23,7 @@ import type {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { inProcessSkillGate } from "../testing/skill-gate.ts";
 import {
   createWorkerGateway,
   type WorkerGatewayError,
@@ -462,6 +463,7 @@ describe("a pinned skill whose upload had a block scalar description", () => {
     const service = createExtensionBundleService({
       store,
       objects: createMemoryCheckpointObjectStore(),
+      gate: inProcessSkillGate(),
     });
     const result = await service.register({
       principal: { ownerId: OWNER },

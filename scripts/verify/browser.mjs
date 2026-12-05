@@ -286,8 +286,14 @@ const field = (selector) => {
 };
 // Types into a field without the value passing through a command line.
 async function fill(selector, text) {
-  const found = await evaluate(`(() => { const el = ${field(selector)};
-    if (!el) return false; el.focus(); el.select && el.select(); return true; })()`);
+  // The form mounts after the page reports complete; look for it for a few
+  // seconds before saying it is missing.
+  let found = false;
+  for (let i = 0; i < 25 && !found; i++) {
+    found = await evaluate(`(() => { const el = ${field(selector)};
+      if (!el) return false; el.focus(); el.select && el.select(); return true; })()`);
+    if (!found) await sleep(200);
+  }
   if (!found) throw new Error(`no field ${selector} on ${await here()}`);
   await send("Input.insertText", { text });
 }
