@@ -24,7 +24,11 @@ export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
 
 /** Per api process and minute, for each Slack events limit. */
 export const SLACK_EVENTS_PER_MINUTE_MAX = 100_000;
-const slackEventsPerMinute = z.number().int().min(1).max(SLACK_EVENTS_PER_MINUTE_MAX);
+const slackEventsPerMinute = z
+  .number()
+  .int()
+  .min(1)
+  .max(SLACK_EVENTS_PER_MINUTE_MAX);
 
 /** Ten years: past any session a person comes back to. */
 export const WORKSPACE_TTL_SEC_MAX = 3650 * 24 * 60 * 60;
