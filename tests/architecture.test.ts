@@ -2461,7 +2461,27 @@ const allowedSlackFields = new Set([
   "slackUserId",
   // A web input's Slack copy: the field means Slack, as its contracts enum does.
   "slackMirror",
+  // The channel door's question about a Slack account, asked of Slack.
+  "slackMembership",
+  // The caller principal's field, filled from a turn's subject: not a
+  // conversation type's own.
+  "slackUserKind",
 ]);
+
+/**
+ * A member's name as written: bare, quoted, or a computed string or template
+ * without substitutions. A key built at run time, or one a mapped type makes
+ * from a union, has no name here and is not read.
+ */
+function memberName(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  if (
+    ts.isComputedPropertyName(name) &&
+    ts.isStringLiteralLike(name.expression)
+  )
+    return name.expression.text;
+  return undefined;
+}
 
 export async function conversationPortSlackFields(
   repo: string,
@@ -2472,13 +2492,20 @@ export async function conversationPortSlackFields(
   )) {
     const source = await parse(file);
     walk(source, (node) => {
-      if (!ts.isPropertySignature(node)) return;
-      const key = node.name;
-      if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
-      if (!/^slack(?![a-z])/.test(key.text) || allowedSlackFields.has(key.text))
+      if (
+        !ts.isPropertySignature(node) &&
+        !ts.isPropertyDeclaration(node) &&
+        !ts.isMethodSignature(node) &&
+        !ts.isMethodDeclaration(node) &&
+        !ts.isPropertyAssignment(node) &&
+        !ts.isShorthandPropertyAssignment(node)
+      )
         return;
+      const name = memberName(node.name);
+      if (name === undefined) return;
+      if (!/^slack(?![a-z])/.test(name) || allowedSlackFields.has(name)) return;
       const { line } = source.getLineAndCharacterOfPosition(node.getStart());
-      found.push(`${slashed(relative(repo, file))}:${line + 1} -> ${key.text}`);
+      found.push(`${slashed(relative(repo, file))}:${line + 1} -> ${name}`);
     });
   }
   return found.sort();
@@ -5366,7 +5393,7 @@ describe("architecture", () => {
     expect(await conversationPortSlackFields(root)).toEqual([]);
   });
 
-  test("R36 catches a Slack-named field of a conversation type, bare or quoted", async () => {
+  test("R36 catches a Slack-named member of a conversation file: bare, quoted, computed, a class's, a method or an object key", async () => {
     const port = "packages/platform/src/conversations/ports/turn-store.ts";
     expect(
       await inFixture(
@@ -5377,6 +5404,13 @@ describe("architecture", () => {
             "  slack: Place | null; slackUserId: string;",
             "  slackening: number; installationId: string };",
             "const slackSubject = 1;",
+            'type K = { ["slackTeamId"]: string; [`slackTs`]: string };',
+            "class Row { slackChannel = 1; slackOpen(): void {} }",
+            "const row = { slackAppId: id, slackTeam };",
+            "type Door = { slackPost(): void };",
+            // Not read: a mapped type's keys and a key built at run time.
+            'type M = { [K in "slackHidden"]: string };',
+            'const dynamic = { ["slack" + kind]: 1 };',
           ].join("\n"),
           "packages/platform/src/conversations/ports/turn-store.test.ts":
             "type T = { slackSubject: string };",
@@ -5389,6 +5423,13 @@ describe("architecture", () => {
       `${port}:1 -> slackInstallationId`,
       `${port}:2 -> slackAppId`,
       `${port}:3 -> slack`,
+      `${port}:6 -> slackTeamId`,
+      `${port}:6 -> slackTs`,
+      `${port}:7 -> slackChannel`,
+      `${port}:7 -> slackOpen`,
+      `${port}:8 -> slackAppId`,
+      `${port}:8 -> slackTeam`,
+      `${port}:9 -> slackPost`,
     ]);
   });
 
