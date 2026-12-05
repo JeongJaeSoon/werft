@@ -65,7 +65,7 @@ import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import type { ProviderAdmin } from "./provider-admin.ts";
 import { createSlackEventsLimiter } from "./rate-limit.ts";
-import { ROUTE_ERROR_TESTS } from "./route-error-coverage.ts";
+import { routeErrorTests } from "./route-error-coverage.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
@@ -347,12 +347,13 @@ test("the production OpenAPIHono registry contains every declared route", () => 
 // The statuses themselves are compared where the handlers answer them: each
 // route test file records its responses (route-error-coverage.ts).
 test("every Hono handler has one test file that checks its error statuses", async () => {
-  const owned = Object.values(ROUTE_ERROR_TESTS).flat();
+  const owners = routeErrorTests();
+  const owned = Object.values(owners).flat();
   expect(owned.length, "a route is owned by two files").toBe(
     new Set(owned).size,
   );
   expect(owned.sort()).toEqual([...honoRoutes()].sort());
-  for (const file of Object.keys(ROUTE_ERROR_TESTS)) {
+  for (const file of Object.keys(owners)) {
     const source = await Bun.file(`${import.meta.dir}/${file}`).text();
     const oneLine = source.replace(/\s+/g, "").replace(/,\)/g, ")");
     expect(oneLine, `${file} does not record its route errors`).toContain(
