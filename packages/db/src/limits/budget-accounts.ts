@@ -76,6 +76,31 @@ export async function saveBudgetLimit(
     });
 }
 
+/**
+ * One limit row and its revision, null when there is none. The revision is
+ * updated_at in epoch microseconds: a Date would cut it to milliseconds.
+ */
+export async function budgetLimitRowOf(
+  db: Database,
+  workspaceId: string,
+  target: BudgetLimitTarget,
+): Promise<{ limit: BudgetLimit; revision: string } | null> {
+  const [row] = await db
+    .select({
+      costUsd: budgetLimits.costUsd,
+      tokens: budgetLimits.tokens,
+      revision: sql<string>`(extract(epoch from ${budgetLimits.updatedAt}) * 1000000)::bigint::text`,
+    })
+    .from(budgetLimits)
+    .where(subjectIs(workspaceId, target));
+  return row
+    ? {
+        limit: { costUsd: row.costUsd, tokens: row.tokens },
+        revision: row.revision,
+      }
+    : null;
+}
+
 /** The limit an owner's account is held to; null is none. */
 export async function budgetLimitOf(
   db: Database,

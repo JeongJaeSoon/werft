@@ -1,5 +1,4 @@
 import {
-  ENDED_ATTEMPT_STATES,
   OPEN_PUSH_REQUEST_STATES,
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
@@ -41,6 +40,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import {
+  attemptHolds,
   hasRestorePoint,
   openDrainReceipt,
   RESTORE_FAILURES_CLEARED,
@@ -382,11 +382,7 @@ export function createPostgresCheckpointStore(
             .from(attempts)
             .where(eq(attempts.sessionId, sessionId));
           const fenced = rows.filter(
-            (attempt) =>
-              ENDED_ATTEMPT_STATES.includes(attempt.state) ||
-              attempt.leaseEpoch !== session.leaseEpoch ||
-              attempt.executionGeneration !== session.executionGeneration ||
-              attempt.authRevision !== session.authRevision,
+            (attempt) => !attemptHolds("collection", session, attempt),
           );
           return {
             executionGeneration: session.executionGeneration,

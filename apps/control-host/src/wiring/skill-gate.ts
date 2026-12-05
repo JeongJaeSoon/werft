@@ -9,8 +9,13 @@ import type {
 } from "@werft-ai/platform";
 import { runBounded } from "./bounded-process.ts";
 
-/** Above the 5.4 s the largest version (seven 1 MiB scripts) was measured at. */
-export const SKILL_GATE_TIMEOUT_MS = 30_000;
+/**
+ * Twice the 5.4 s the largest version (seven 1 MiB scripts) was measured at.
+ * With the secret scan's, which runs after it, the two stay well inside the
+ * API's request deadline, so a slow check ends as a gate that gave no answer
+ * rather than as the deadline's general 503.
+ */
+export const SKILL_GATE_TIMEOUT_MS = 11_000;
 export const SKILL_GATE_MAX_CONCURRENT = 2;
 /** The result as JSON: eleven rules of at most 20 paths and 20 samples. */
 export const SKILL_GATE_REPORT_LIMIT_BYTES = 1024 * 1024;

@@ -2599,6 +2599,11 @@
             "type": "integer",
             "minimum": 268435456,
             "maximum": 1099511627776
+          },
+          "turn_stall_after_sec": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 604800
           }
         },
         "additionalProperties": false
@@ -4185,6 +4190,18 @@
               }
             ],
             "description": "Tokens a month; null leaves tokens unlimited."
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -19556,6 +19573,34 @@
             ],
             "additionalProperties": false
           },
+          "turn_stall_after_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19602,6 +19647,7 @@
           "parked_request_ttl_sec",
           "timed_park_enabled",
           "checkpoint_workspace_limit_bytes",
+          "turn_stall_after_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -20099,6 +20145,34 @@
             ],
             "additionalProperties": false
           },
+          "turn_stall_after_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20150,6 +20224,7 @@
           "parked_request_ttl_sec",
           "timed_park_enabled",
           "checkpoint_workspace_limit_bytes",
+          "turn_stall_after_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -33354,11 +33429,24 @@
               "tokens"
             ],
             "additionalProperties": false
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "team_id",
-          "limit"
+          "limit",
+          "revision"
         ],
         "additionalProperties": false
       },
@@ -33406,6 +33494,18 @@
             ],
             "additionalProperties": false
           },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receipt_id": {
             "anyOf": [
               {
@@ -33422,6 +33522,7 @@
         "required": [
           "team_id",
           "limit",
+          "revision",
           "receipt_id"
         ],
         "additionalProperties": false
@@ -68081,6 +68182,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "turn_stall_after_sec": {
+                    "value": 1800,
+                    "default": 1800,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -68355,6 +68462,12 @@
                   "timed_park_enabled": {
                     "value": false,
                     "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "turn_stall_after_sec": {
+                    "value": 1800,
+                    "default": 1800,
                     "saved": false,
                     "blocked": false
                   },
@@ -121382,7 +121495,7 @@
           "Teams"
         ],
         "summary": "A team's monthly budget limit",
-        "description": "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -121416,7 +121529,8 @@
                   "limit": {
                     "cost_usd": 50,
                     "tokens": null
-                  }
+                  },
+                  "revision": "1764892800123456"
                 },
                 "schema": {
                   "$ref": "#/components/schemas/TeamBudgetLimitResponse"
@@ -121578,7 +121692,7 @@
           "Teams"
         ],
         "summary": "Set a team's monthly budget limit",
-        "description": "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
+        "description": "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
         "security": [
           {
             "cookieSession": []
@@ -121626,7 +121740,8 @@
             "application/json": {
               "example": {
                 "cost_usd": 50,
-                "tokens": null
+                "tokens": null,
+                "expected_revision": "1764892800123456"
               },
               "schema": {
                 "$ref": "#/components/schemas/PutTeamBudgetLimitRequest"
@@ -121650,6 +121765,7 @@
                     "cost_usd": 50,
                     "tokens": null
                   },
+                  "revision": "1764892800234567",
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
                 "schema": {
@@ -121822,6 +121938,41 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }

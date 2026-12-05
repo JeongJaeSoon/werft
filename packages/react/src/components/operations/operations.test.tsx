@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  setupDom,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { type ReactNode, useState } from "react";
 
 const { render, waitFor } = await setupDom();
@@ -1554,7 +1558,7 @@ describe("UsageCostTable", () => {
     ]);
     expect(
       view.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
       ),
     ).toBeTruthy();
     view.unmount();
@@ -1564,7 +1568,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       partial.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     partial.unmount();
@@ -1576,7 +1580,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       talking.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     talking.unmount();
@@ -1594,7 +1598,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       older.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 —입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 —입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     expect(older.queryByText(/NaN/)).toBeNull();
@@ -1707,7 +1711,72 @@ describe("UsageCostTable", () => {
     expect(cells).toEqual(["병합된 PR", "3", "$2.50"]);
     older.unmount();
   });
-
+  test("성과당 비용: 세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
+    const previewOnly = {
+      scope: "installation" as const,
+      period: {
+        since: "2026-09-25T00:00:00.000Z",
+        until: "2026-10-25T00:00:00.000Z",
+      },
+      refreshed_at: "2026-10-24T12:40:00.000Z",
+      session_count: 0,
+      cost_usd: "12.000000",
+      cost_complete: true,
+      token_count: 1000,
+      sessions_with_pr: 0,
+      sessions_with_merged_pr: 0,
+      pr_count: 1,
+      merged_pr_count: 1,
+      closed_pr_count: 0,
+      cost_of_merged_sessions_usd: "12.000000",
+      cost_per_merged_pr_usd: "12.000000",
+      conversation_cost_usd: "0.000000",
+      conversation_cost_complete: true,
+    };
+    const cells = (view: ReturnType<typeof withPlatform>) =>
+      [
+        ...(view.getAllByRole("row")[1]?.querySelectorAll("[role=cell]") ?? []),
+      ].map((c) => c.textContent);
+    setViewport({ width: 360, height: 800 });
+    const ko = withPlatform(<UsageOutcomes data={previewOnly} />);
+    expect(cells(ko)).toEqual(["병합된 PR", "1", "—"]);
+    expect(
+      ko.getByText(
+        "나눈 비용은 작업 세션 0개 $12.00, 그 세션을 연 대화 $0.00입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
+      ),
+    ).toBeTruthy();
+    const markup = (view: ReturnType<typeof withPlatform>) =>
+      view.container.innerHTML.replace(/_r_[0-9a-z]+_/g, "_r_");
+    const narrow = markup(ko);
+    ko.unmount();
+    const en = withPlatform(<UsageOutcomes data={previewOnly} />, "en");
+    expect(cells(en)).toEqual(["Merged PRs", "1", "—"]);
+    expect(
+      en.getByText(
+        "The divided cost is $12.00 from 0 task sessions and $0.00 from the conversations that opened them. The merged PR count and the cost each include preview sessions; the session count does not.",
+      ),
+    ).toBeTruthy();
+    en.unmount();
+    const ja = withPlatform(<UsageOutcomes data={previewOnly} />, "ja");
+    expect(cells(ja)).toEqual(["マージされたPR", "1", "—"]);
+    expect(
+      ja.getByText(
+        "割ったコストは作業セッション0件の$12.00と、それを開いた会話の$0.00です。マージされたPRの数と1件あたりのコストにはプレビューのセッションも含まれ、セッション数には含まれません。",
+      ),
+    ).toBeTruthy();
+    ja.unmount();
+    // Breakpoints belong to CSS: the 360px markup is the wide one.
+    setViewport({ width: 1280, height: 800 });
+    const wide = withPlatform(<UsageOutcomes data={previewOnly} />);
+    expect(markup(wide)).toBe(narrow);
+    wide.unmount();
+    // One counted session is enough for the API's figure to show again.
+    const counted = withPlatform(
+      <UsageOutcomes data={{ ...previewOnly, session_count: 1 }} />,
+    );
+    expect(cells(counted)).toEqual(["병합된 PR", "1", "$12.00"]);
+    counted.unmount();
+  });
   test("빈 rows는 빈 상태, undefined는 자리 행을 placeholderRows만큼 둔다", () => {
     const empty = withPlatform(
       <UsageCostTable
