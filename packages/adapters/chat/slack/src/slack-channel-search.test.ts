@@ -543,6 +543,9 @@ describe("searching an agent's Slack channels", () => {
         emergencyStopSlackBinding: async () => {
           throw new Error("not asked");
         },
+        reenableSlackBinding: async () => {
+          throw new Error("not asked");
+        },
         listSlackBindings: async () => ({ items: [] }),
       } as SurfaceBindingService,
       service,

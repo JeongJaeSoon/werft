@@ -5,6 +5,8 @@ import {
   type ListSlackBindingsResponse,
   type PutSlackBindingRequest,
   type PutSlackBindingResponse,
+  type ReenableSlackBindingRequest,
+  type ReenableSlackBindingResponse,
   type ResolveSlackBindingRequest,
   type ResolveSlackBindingResponse,
   SLACK_BINDING_LIST_LIMIT,
@@ -12,6 +14,7 @@ import {
   SLACK_BINDING_REASON_CODES,
   SLACK_EMERGENCY_STOP_TEXT,
   type SurfaceBinding,
+  WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
@@ -319,6 +322,49 @@ export function createSurfaceBindingService(deps: {
             undefined,
             { reason_code: "role" },
           );
+        default:
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "This principal is no longer a member of the workspace",
+          );
+      }
+    },
+
+    /**
+     * A member of the stopped private channel now turns it on again, as its
+     * manager's save would; the policy asks Slack. A channel already on
+     * answers with no receipt and nothing written.
+     */
+    async reenableSlackBinding(
+      caller: Caller,
+      agentId: string,
+      bindingId: string,
+      request: ReenableSlackBindingRequest,
+    ): Promise<ReenableSlackBindingResponse> {
+      await requirePermitted(authorization, caller, "binding.reenable", {
+        kind: "surface_binding",
+        id: bindingId,
+      });
+      const result = await store.endEmergencyStop({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId,
+        bindingId,
+        reason: request.reason,
+        // Any role: the right was the channel's, decided above.
+        managerRoles: WORKSPACE_ROLE_VALUES,
+      });
+      switch (result.outcome) {
+        case "ended":
+        case "not_stopped":
+          return {
+            surface_binding_id: result.bindingId,
+            receipt_id: result.outcome === "ended" ? result.receiptId : null,
+          };
+        case "not_found":
+          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        case "conflict":
+          throw bindingError("REVISION_CONFLICT", "conflict");
         default:
           throw new SessionServiceError(
             "FORBIDDEN",
