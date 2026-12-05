@@ -394,8 +394,6 @@ const NOT_SETTINGS: Record<string, string> = {
     "kept out of public docs; an existing install sets it to keep its volumes",
   WORKER_WORKSPACE_PVC_CAPACITY_BYTES:
     "derived by the Kubernetes scheduler from the PVC's reported capacity",
-  PREVIEW_NAMESPACE:
-    "declares a throwaway install to the demo accounts CLI; the chart refuses it",
 };
 
 function withoutComments(source: string): string {
