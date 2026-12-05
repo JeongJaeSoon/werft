@@ -5607,7 +5607,7 @@ export interface paths {
          * What the sessions created in a period cost and the pull requests they made
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `cost_usd` is the summary's. `session_count`, `sessions_with_pr` and `sessions_with_merged_pr` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
-         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
+         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. `merged_pr_file_changes` counts the files of the merged pull requests by what each merge did to them, read once when the refresher first saw the merge: `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`; an `unchanged` file counts in none. `recorded_pr_count` is how many of `merged_pr_count` have them; one merged before they were recorded, or whose files GitHub could not list whole (over 3,000 files, or a failed read), has none. It is absent from a server older than the field. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
@@ -6410,6 +6410,7 @@ export interface components {
             slack_events_global_per_minute?: number;
             slack_events_agent_per_minute?: number;
             slack_events_bot_per_minute?: number;
+            turn_stall_after_sec?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10023,6 +10024,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            turn_stall_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10146,6 +10153,12 @@ export interface components {
                 blocked: boolean;
             };
             slack_events_bot_per_minute: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            turn_stall_after_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11118,6 +11131,12 @@ export interface components {
             pr_count: number;
             merged_pr_count: number;
             closed_pr_count: number;
+            merged_pr_file_changes?: {
+                added: number;
+                modified: number;
+                removed: number;
+                recorded_pr_count: number;
+            };
             cost_of_merged_sessions_usd: string;
             cost_per_merged_pr_usd: string | null;
             conversation_cost_usd: string;
@@ -11142,6 +11161,12 @@ export interface components {
                 pr_count: number;
                 merged_pr_count: number;
                 closed_pr_count: number;
+                merged_pr_file_changes?: {
+                    added: number;
+                    modified: number;
+                    removed: number;
+                    recorded_pr_count: number;
+                };
                 cost_of_merged_sessions_usd: string;
                 cost_per_merged_pr_usd: string | null;
                 conversation_cost_usd: string;
@@ -12485,6 +12510,7 @@ export interface components {
             issues: {
                 path: string;
                 message: string;
+                code?: string;
             }[];
         };
         ActivationCredentialUnboundDetails: {
@@ -25283,6 +25309,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25489,6 +25521,12 @@ export interface operations {
                      *       "slack_events_bot_per_minute": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "turn_stall_after_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -56714,6 +56752,12 @@ export interface operations {
                      *       "pr_count": 4,
                      *       "merged_pr_count": 2,
                      *       "closed_pr_count": 1,
+                     *       "merged_pr_file_changes": {
+                     *         "added": 3,
+                     *         "modified": 11,
+                     *         "removed": 2,
+                     *         "recorded_pr_count": 2
+                     *       },
                      *       "cost_of_merged_sessions_usd": "1.380000",
                      *       "cost_per_merged_pr_usd": "2.110000",
                      *       "conversation_cost_usd": "0.100000",

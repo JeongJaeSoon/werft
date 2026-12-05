@@ -15,6 +15,12 @@ export type ClaimedOutcome = {
   leaseToken: string;
 };
 
+export type OutcomeFileChanges = {
+  added: number;
+  modified: number;
+  removed: number;
+};
+
 /** What one read of a claimed outcome found. */
 export type OutcomeCheck =
   | {
@@ -30,6 +36,8 @@ export type OutcomeCheck =
         changed_files: number | null;
         commits: number | null;
       };
+      /** A merge's files by what it did to each; null on any other read. */
+      fileChanges: OutcomeFileChanges | null;
     }
   | { kind: "error"; checkError: SessionOutcomeCheckError }
   // No answer worth keeping (a rate limit): the lease goes, nothing else moves.
@@ -55,6 +63,12 @@ export interface SessionOutcomeStore {
     max: number;
     leaseMs: number;
   }): Promise<ClaimedOutcome[]>;
+  /**
+   * Spends `requests` more of the unit's budget, as claim does, for reads a
+   * claimed row needs beyond its first. False, spending nothing, when the
+   * unit is paused or has less left.
+   */
+  spend(quotaKey: string, requests: number): Promise<boolean>;
   /**
    * Writes the check under the lease, clearing it. False when the lease was
    * taken over meanwhile: a late answer never overwrites a newer one.

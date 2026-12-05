@@ -54,6 +54,7 @@ const DEFAULTS: InstallationConfig = {
   slack_events_global_per_minute: entry(1000),
   slack_events_agent_per_minute: entry(600),
   slack_events_bot_per_minute: entry(120),
+  turn_stall_after_sec: entry(1800),
   session_archive: { available: true, reason: null },
 };
 

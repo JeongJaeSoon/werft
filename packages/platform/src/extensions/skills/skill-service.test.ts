@@ -80,6 +80,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
   const calls: Parameters<ExtensionBundleStore["recordAttachment"]>[0][] = [];
   const archives: Parameters<ExtensionBundleStore["archive"]>[0][] = [];
   const registers: Parameters<ExtensionBundleStore["register"]>[0][] = [];
+  const refusals: Parameters<ExtensionBundleStore["recordRefusal"]>[0][] = [];
   const outcomes: {
     review?: ReviewExtensionBundleResult;
     archive?: ArchiveExtensionBundleResult;
@@ -97,6 +98,9 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
       rows.find((r) => r.digest === digest) ?? null,
     list: async () => [...rows],
     mayManage: async () => "ok",
+    async recordRefusal(input) {
+      refusals.push(input);
+    },
     async register(input) {
       registers.push(input);
       const existing = rows.find((r) => r.digest === input.digest);
@@ -170,6 +174,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     store,
     objects,
     registers,
+    refusals,
     rows,
     attachments,
     unavailable,
@@ -802,6 +807,50 @@ describe("an upload passes the checks a repository's version passes", () => {
     expect(objects.keys()).toEqual([]);
   });
 
+  test("a refused upload and a refused approval each leave one refusal record: the rules and files, no value", async () => {
+    const { service, gate, refusals } = setup();
+    gate.secrets = [
+      { rule: "generic-api-key", path: "skills/notes/SKILL.md", line: 5 },
+    ];
+    await caught(service.register(web, upload("notes")));
+    expect(
+      refusals.map(
+        ({ receiptId: _id, principal: _principal, ...rest }) => rest,
+      ),
+    ).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        operation: "register_extension",
+        name: "notes",
+        bundleId: null,
+        blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
+      },
+    ]);
+    gate.secrets = [];
+    const first = await service.register(web, upload("other"));
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    expect(refusals).toHaveLength(1);
+    gate.secrets = [
+      { rule: "generic-api-key", path: "skills/other/SKILL.md", line: 5 },
+    ];
+    await caught(
+      service.review(web, first.version.id, { decision: "approved" }),
+    );
+    expect(refusals).toHaveLength(2);
+    expect(refusals[1]).toMatchObject({
+      operation: "approve_extension",
+      name: "other",
+      bundleId: first.version.id,
+      blocks: [{ rule: "secret", paths: ["skills/other/SKILL.md"] }],
+    });
+    // A gate with no answer is no verdict: nothing is recorded.
+    gate.answers = false;
+    await refusal(
+      service.review(web, first.version.id, { decision: "approved" }),
+    );
+    expect(refusals).toHaveLength(2);
+  });
+
   test("a clean upload is judged once and waits for approval as before", async () => {
     const { service, gate, rows } = setup();
     const answer = await service.register(web, upload("notes"));
@@ -818,6 +867,60 @@ describe("an upload passes the checks a repository's version passes", () => {
     );
     expect(registers).toEqual([]);
     expect(objects.keys()).toEqual([]);
+  });
+
+  test("a gate with no answer is a 503 worth asking again: retry after 5 seconds, for the upload and the approval", async () => {
+    const { service, gate } = setup();
+    const first = await service.register(web, upload("notes"));
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    gate.answers = false;
+    const retryOf = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (error) {
+        const failure = error as {
+          code: string;
+          retry?: { afterSeconds: number };
+          details?: { reason_code?: string };
+        };
+        return [failure.code, failure.details?.reason_code, failure.retry];
+      }
+      throw new Error("not refused");
+    };
+    const expected = [
+      "BACKEND_UNAVAILABLE",
+      "gate_unavailable",
+      { afterSeconds: 5 },
+    ];
+    expect(await retryOf(service.register(web, upload("other")))).toEqual(
+      expected,
+    );
+    expect(
+      await retryOf(
+        service.review(web, first.version.id, { decision: "approved" }),
+      ),
+    ).toEqual(expected);
+  });
+
+  test("a path collision names the clashing file without the stored skills/<name>/ prefix", async () => {
+    const { service } = setup();
+    const answer = await caught(
+      service.register(web, {
+        name: "notes",
+        files: [
+          { path: "SKILL.md", content_base64: b64(skillMd("notes")) },
+          { path: "docs/Foo.md", content_base64: b64("a\n") },
+          { path: "docs/foo.md", content_base64: b64("b\n") },
+        ],
+      }),
+    );
+    expect(answer.issues).toEqual([
+      {
+        path: "docs/foo.md",
+        code: "path_collision",
+        message: "Collides with docs/Foo.md on a case-insensitive file system.",
+      },
+    ]);
   });
 
   test("a waiting upload is judged again as it is approved: one the gate refuses now stays waiting; a rejection is not judged", async () => {

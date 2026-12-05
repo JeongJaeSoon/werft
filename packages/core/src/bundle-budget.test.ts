@@ -97,12 +97,14 @@ const BUDGET_BYTES: Record<string, number> = {
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
   // over 163, so it takes 128 bytes more. A person's own sign-in list and
   // its end-one and end-others answers put ./forms 113 bytes over main's
-  // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
-  // The three Slack events limits in the installation config put ./forms
-  // 111 bytes over main's 167,111 and 54 bytes over that, so it takes 128
-  // bytes more.
-  "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 384,
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again. The
+  // merged pull requests' file changes on the outcomes figures put ./forms
+  // 20 bytes over that, so it takes 128 bytes more once more. The three
+  // Slack events limits in the installation config put ./schemas 71 bytes
+  // over main's 169,944 (31 over 166) and ./forms 74 bytes over main's
+  // 167,280 (58 over that), so each takes 128 bytes more.
+  "./schemas": 166 * 1024 + 128,
+  "./forms": 163 * 1024 + 512,
 };
 
 test("every entry has a budget", () => {

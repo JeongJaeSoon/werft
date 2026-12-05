@@ -1,0 +1,54 @@
+---
+title: "Setup checklist"
+description: "A table an admin follows to set up each console screen in a new workspace and check the expected result"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+In a workspace where you have finished [From first install to a Slack reply](/run-server/self-hosting/first-install), the admin sets up the console from the start, one screen at a time, and checks that each screen gives the expected result. The install order is on the first-install page; this page is the checklist for the settings you turn on after the install.
+
+A workspace is created together with the first admin ([Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)), and the console has no screen for creating another workspace. Give the teams, agents and connections you create for this check names with a date (for example `setup-test-1205`) so they do not mix with existing data.
+
+## Checklist [#확인-표]
+
+Screens are written as paths after the console address. `<team id>` and `<agent id>` are the ids of the team and agent you opened from the list.
+
+| # | Setup | Screen | Expected result | See |
+| --- | --- | --- | --- | --- |
+| 1 | Sign in | `/login` | Home `/` opens with the sidebar and the **Getting started** list | [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 2 | Add a model connection and save models | `/settings/workspace/model-connections` | The connection and models are saved, and you can pick the connection when creating an agent | [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
+| 3 | Create a team | `/members/teams` | After **Create team** the team shows in the list. It can be an agent's responsible team | [Agent admins](/agents/permissions#agent-administrators) |
+| 4 | Invite a member, roles (admin, member), team roles (team admin, member) | `/members`, `/members/teams/<team id>` | **Invite member** gives an invite link, and once accepted the person shows in the member table. The **Team role** column of the team screen separates team admins from members | [Invite members](/members#creating-an-invite-link), [Agent admins](/agents/permissions#agent-administrators) |
+| 5 | Create an agent (responsible team, what it does, preview, publish) | `/agents/new` | **Publish** turns the release on and opens the **Connect channels** step | [Create an agent](/agents/create) |
+| 6 | The agent's **Settings** tab | `/agents/<agent id>?tab=card` | Saving changed card fields adds a new version. How the agent works goes in the repository's `AGENTS.md`, not in the card | [Card fields](/agents/instructions-and-roles#card-fields), [How it works goes in a repository file](/agents/instructions-and-roles#write-how-to-work-in-the-repository-file) |
+| 7 | Slack app creation token | `/settings/workspace/integrations/slack` | **Token verified** shows | [First install, step 5](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰) |
+| 8 | Install the agent's Slack app and pick the home channel | `/agents/<agent id>?tab=slack` | The **Slack** card's badge is **Connected** and the **Events Request URL** is verified | [Connect Slack in the console](/integrations/slack-console), [First install, step 7](/run-server/self-hosting/first-install#7-slack-앱-설치와-홈-채널) |
+| 9 | Link my Slack account | `/settings/linked-accounts/slack` | The Slack row in **Linked accounts** shows **Linked** | [Link a Slack account](/integrations/slack#link-a-slack-account) |
+| 10 | Connect the GitHub App and the agent's repositories | `/settings/workspace/integrations/github`, `/agents/<agent id>?tab=github` | After the App is installed you can attach repositories to the agent | [GitHub](/integrations/github#what-the-user-does) |
+| 11 | Link my GitHub account | `/settings/linked-accounts/github` | The GitHub row shows linked | [Link your GitHub account](/integrations/github#내-github-계정-연결) |
+| 12 | Register an MCP server and allow or block each tool | `/settings/workspace/mcp-servers` | A newly registered server allows its read tools and blocks its write tools by default. The marks change after **Save tool access** | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers) |
+| 13 | Turn an MCP server off for one agent, block more tools | `/agents/<agent id>?tab=access` | An agent can only block more; it cannot allow a tool the workspace blocked | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers) |
+| 14 | Add a skill repository, turn skills on, approve versions | `/settings/workspace/skills` | A skill you turn on passes the automatic check and goes to **Awaiting approval**; once approved, that version becomes the current version | [Skill repositories](/integrations/github#스킬-저장소) |
+| 15 | Assign skills to an agent (required, forbidden) | `/agents/<agent id>?tab=access` | **Required** goes into every new session of the agent; **Forbidden** keeps it out | [Skill repositories](/integrations/github#스킬-저장소) |
+| 16 | Team monthly budget limit | `/members/teams/<team id>` | **Monthly budget limit** shows and changes the limit. With no limit it warns "With no limit, the work this team's agents do on their own does not run."; saving shows "Saved the team's monthly budget limit." | "Team monthly budget limit" below this table |
+| 17 | Execution limits | `/settings/workspace/limits` | Only the changed values are saved together, and saving shows "Saved N limits." | — |
+| 18 | Slack guest switch | `/settings/workspace/integrations/slack` | Turning it on shows "Slack guests can now use agents." | [Guest access](/integrations/slack#enable-guest-use) |
+| 19 | Approval card (auto mode) | The Slack thread where the agent's session started | A call the auto mode classifier blocked or could not judge arrives as a card with only **Allow** and **Deny**. Allowing it reruns the same call once in this turn | [Approvals and answers](/integrations/slack#approvals-and-answers), [Permission modes](/agents/permissions#permission-mode) |
+| 20 | Emergency stop for a channel, and turning it back on | **Connected channels** in `/agents/<agent id>?tab=slack` | The work in that channel stops at once and the channel is turned off. After you turn the channel back on, restart the session from the web | [Turn on and off](/integrations/slack-use#turn-it-on-and-off) |
+| 21 | Memory tab | `/agents/<agent id>?tab=memory` | The **Not taken into memory** and **Held outside the folder** lists show, empty for a new agent. There is no screen to turn memory on yet | [Memory](/agents/memory) |
+| 22 | Usage and audit log | `/operations/usage`, `/settings/workspace/audit-log` | **Usage & limits** in the sidebar shows usage by period, and **Audit log** shows the audit list | [Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
+
+## Team monthly budget limit [#팀-월-예산-한도]
+
+The limit in row 16 is a monthly limit for the work an agent does on its own, which no person or API key asked for. Months are cut in UTC, and such work stops at 80% of the limit. With no limit, such work does not run. Only people who can manage teams see the screen.
+
+A session a person starts on the web, and a mention from a person who linked a Slack account, use that person's monthly budget account instead of this team limit. Work asked through a personal key uses the account of the person who made the key. A mention from another bot and a request from a key that is not personal use the team's account and run up to 100% of the limit. So lowering the team limit does not stop work a person asked for before that person's own account refuses.
+
+## Not in the table [#표에-넣지-않은-것]
+
+- Turning memory on: the memory screen exists, but there is no screen or API yet to change an agent's memory access, so row 21 only checks the screen ([Access levels and limits](/agents/memory#access-levels-and-the-ceiling)).
+- Budget refusals: when a budget account refuses a model call, Slack gets one budget notice and the call is not retried (the retry rules in [Slack](/integrations/slack#approvals-and-answers)).
+
+## Next steps [#다음에-읽을-곳]
+
+[From first install to a Slack reply](/run-server/self-hosting/first-install), [Members](/members), [Slack](/integrations/slack), [GitHub](/integrations/github), [Agent permissions](/agents/permissions).

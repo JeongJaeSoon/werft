@@ -2,12 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  type PermissionClassifier,
-  pendingQuestionSchema,
-  permissionClassifierSchema,
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
-  rememberRuleSchema,
   type SessionEventPayload,
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_NOTICE_VERSIONS,
@@ -61,10 +57,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { approvalWaitRecipientHolds } from "../access-control/index.ts";
-import {
-  createPostgresPushRequests,
-  toolSummaryContext,
-} from "../action/push-requests.ts";
+import { createPostgresPushRequests } from "../action/push-requests.ts";
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -135,6 +128,7 @@ import {
   sessionPaused,
   sessionsJoined,
   startFreshOffered,
+  surfacePromptOf,
   taskCloseReason,
   titleSources,
   turnCompleted,
@@ -590,60 +584,6 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   ELSE true END
 )`;
 };
-
-/** A question request's card, or none when its stored questions are bad. */
-// A stored offer that does not parse is no offer: the card then has no
-// session button rather than one the answer path would refuse.
-function rememberOfferOf(
-  stored: unknown,
-): { rememberOffer: { toolName: string; ruleContent?: string }[] } | object {
-  const parsed = rememberRuleSchema.array().min(1).safeParse(stored);
-  if (!parsed.success) return {};
-  return {
-    rememberOffer: parsed.data.map((rule) => ({
-      toolName: rule.tool_name,
-      ...(rule.rule_content === undefined
-        ? {}
-        : { ruleContent: rule.rule_content }),
-    })),
-  };
-}
-
-function classifierOf(
-  stored: unknown,
-): { classifier: PermissionClassifier } | object {
-  const parsed = permissionClassifierSchema.safeParse(stored);
-  return parsed.success ? { classifier: parsed.data } : {};
-}
-
-function questionPrompt({
-  requestId,
-  stored,
-  expiresAt,
-  ...row
-}: Omit<SurfacePendingPrompt, "prompt"> & {
-  requestId: string;
-  stored: { kind?: string; questions?: unknown };
-  expiresAt: Date;
-}): SurfacePendingPrompt[] {
-  const questions = pendingQuestionSchema
-    .array()
-    .min(1)
-    .safeParse(stored.questions);
-  return stored.kind === "question" && questions.success
-    ? [
-        {
-          ...row,
-          prompt: {
-            kind: "question",
-            requestId,
-            questions: questions.data,
-            expiresAt: expiresAt.toISOString(),
-          },
-        },
-      ]
-    : [];
-}
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -2264,46 +2204,18 @@ export function createPostgresSlackOutboxStore(
         )
         .orderBy(asc(joinedRequests.createdAt), asc(joinedRequests.requestId))
         .limit(limit);
-      const prompts: SurfacePendingPrompt[][] = [];
+      const prompts: SurfacePendingPrompt[] = [];
       // One at a time: most tools read nothing, a GitHub tool a row or two.
       for (const { requestId, payload, expiresAt, ...row } of asked) {
-        const stored = payload as {
-          kind?: string;
-          tool?: string;
-          input?: unknown;
-          questions?: unknown;
-          remember_offer?: unknown;
-          classifier?: unknown;
-        };
-        if (stored.kind !== "permission" || typeof stored.tool !== "string") {
-          prompts.push(
-            questionPrompt({ requestId, stored, expiresAt, ...row }),
-          );
-          continue;
-        }
-        const input = stored.input ?? null;
-        prompts.push([
-          {
-            ...row,
-            prompt: {
-              kind: "permission",
-              requestId,
-              tool: stored.tool,
-              input,
-              context: await toolSummaryContext(
-                db,
-                row.sessionId,
-                stored.tool,
-                input,
-              ),
-              ...rememberOfferOf(stored.remember_offer),
-              ...classifierOf(stored.classifier),
-              expiresAt: expiresAt.toISOString(),
-            },
-          },
-        ]);
+        const prompt = await surfacePromptOf(db, {
+          sessionId: row.sessionId,
+          requestId,
+          payload,
+          expiresAt,
+        });
+        if (prompt !== null) prompts.push({ ...row, prompt });
       }
-      return prompts.flat();
+      return prompts;
     },
 
     async promptCard(input) {

@@ -1,6 +1,6 @@
 {
-  "id": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
-  "prevId": "2cfc989f-4a00-494c-ae01-990ee34ca212",
+  "id": "a52d3247-3a39-4c58-8768-b0ba615f450b",
+  "prevId": "e33a47e5-f359-42cd-9983-07a940a8f6c7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -17536,6 +17536,24 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "files_added": {
+          "name": "files_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_modified": {
+          "name": "files_modified",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_removed": {
+          "name": "files_removed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "receipt_id": {
           "name": "receipt_id",
           "type": "uuid",
@@ -23475,6 +23493,12 @@
         "prepend_skip_reason": {
           "name": "prepend_skip_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
