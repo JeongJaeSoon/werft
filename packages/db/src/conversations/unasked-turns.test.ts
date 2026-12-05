@@ -24,7 +24,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
-import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
@@ -39,6 +38,7 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
+import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import { holdBufferedInput } from "./judgment-buffer.ts";
 import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
