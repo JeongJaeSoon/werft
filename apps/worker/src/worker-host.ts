@@ -1898,8 +1898,14 @@ export class WorkerHost {
       if (next.input === null) {
         // Nothing will come however long this waits: give the slot back now
         // rather than at the idle timeout.
-        if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
+        if (next.reason === "BUDGET_EXCEEDED") {
           await this.captureOwedWhenQuiet(run, "before_idle_exit");
+          if (this.stopping !== undefined) return;
+        } else if (next.draining === true) {
+          // Asked to go, most often for the slot: as with a signalled drain,
+          // background work is stopped at once and its writes captured
+          // rather than lost with the container.
+          await this.captureOwedAtOnce(run, "gateway");
           if (this.stopping !== undefined) return;
         }
         if (next.reason === "BUDGET_EXCEEDED") {
@@ -4868,28 +4874,42 @@ export class WorkerHost {
     if (this.ownerLost || this.abandonedNow) return;
     if (this.turn !== undefined && !this.turn.closed) return;
     if (this.mirrorError !== undefined) return;
+    this.drainCapturing = true;
+    try {
+      await this.captureOwedAtOnce(run, "signal");
+    } finally {
+      this.drainCapturing = false;
+    }
+  }
+
+  /**
+   * Takes what the last finalized turn is owed with no grace for background
+   * work: it is stopped at once, the run left to go quiet, and the capture
+   * tried once (again after an answer of the engine's cut into it). Nothing
+   * is held on a failure: the caller goes either way.
+   */
+  private async captureOwedAtOnce(
+    run: AgentRun,
+    askedBy: "gateway" | "signal",
+  ): Promise<void> {
     this.oweForOutput();
     const owed = this.owed;
     if (owed === undefined) return;
-    this.drainCapturing = true;
-    try {
-      const below = await this.descendantsNow();
-      if (below === undefined) return;
-      this.logger.info("worker.drain.capture_owed", {
-        turn_id: owed.turnId,
-        processes: below.length,
-      });
-      if (below.length > 0) await this.stopBackground(run, below);
-      else await this.untilQuiet(run);
-      if (this.halted) return;
-      this.captureCutInto = false;
-      await this.captureOwed(run, "before_idle_exit");
-      if (this.captureCutInto && !this.halted) {
-        await this.untilQuiet(run);
-        if (!this.halted) await this.captureOwed(run, "before_idle_exit");
-      }
-    } finally {
-      this.drainCapturing = false;
+    const below = await this.descendantsNow();
+    if (below === undefined) return;
+    this.logger.info("worker.drain.capture_owed", {
+      turn_id: owed.turnId,
+      processes: below.length,
+      asked_by: askedBy,
+    });
+    if (below.length > 0) await this.stopBackground(run, below);
+    else await this.untilQuiet(run);
+    if (this.halted) return;
+    this.captureCutInto = false;
+    await this.captureOwed(run, "before_idle_exit");
+    if (this.captureCutInto && !this.halted) {
+      await this.untilQuiet(run);
+      if (!this.halted) await this.captureOwed(run, "before_idle_exit");
     }
   }
 
@@ -4926,7 +4946,7 @@ export class WorkerHost {
     }
     // No checkpoint is taken here: a turn given up on the way out is not
     // finalized. What the last finalized turn was owed is captured before an
-    // idle exit (readyToIdleOut) or a requested drain (captureBeforeDrainExit),
+    // idle exit (readyToIdleOut) or a drain (captureOwedAtOnce),
     // while the lease is still plainly held.
     const closing = run?.close().catch((error) => {
       this.logger.warn("worker.close.failed", { reason: describe(error) });
