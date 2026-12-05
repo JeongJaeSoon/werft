@@ -1,0 +1,38 @@
+---
+title: "Skills"
+description: Bring skills into the skill library and attach them to agents as required or forbidden
+---
+
+A skill is a bundle of working instructions you give an agent. One folder with a `SKILL.md` is one skill. Skills are collected in the workspace's **Skill library**, and each agent decides which ones it uses.
+
+## Bring a skill in
+
+An admin brings skills in under **Settings > Agent connections > Skill library**. The library table shows each skill's name, latest version, pending approvals and workspace attachment.
+
+- **GitHub repository**: on the **Repositories** tab choose **Add repository** and enter the repository. How a repository is read, the answers when you add one, and updates are in [Skill repositories](/integrations/github#skill-repositories) of the GitHub page.
+- **Upload from the web**: use **Upload** on the library screen. The upload goes through the same automatic checks as a repository before it is saved, and an upload waiting for approval is checked again when it is approved.
+
+## Approval
+
+A new version of a skill becomes the current version only after an admin chooses **Review and approve**. Until then the previous version stays current. A version that is not approved cannot be attached to an agent.
+
+## Attach it to an agent
+
+On the agent's **Access** tab, under **Skills**, choose **Attach a skill** and pick the skill, a version and a mode. Whoever can manage the agent does this.
+
+| Mode | Meaning |
+| --- | --- |
+| **Required** | Goes into each new session of that agent |
+| **Forbidden** | Keeps the skill out of that agent's sessions |
+
+- A skill is only on or off for each agent. A session started from the web, Slack or the API gets the same skills.
+- A repository's skill is turned on and attached for each agent that uses it. An uploaded skill that is attached to the workspace as required goes to every agent.
+- An attachment stays on the version you picked. Attach again to use a new version.
+
+## Use it in a session
+
+A session fixes the skill versions it will get when it starts. The list is in `extensions` of the session API response. If a skill changes or is turned off later, that session keeps the versions it fixed. Turning a skill off only affects new sessions, which start without it.
+
+## Where to read next
+
+[Skill repositories](/integrations/github#skill-repositories) of the GitHub page, [Permissions](/agents/permissions).
