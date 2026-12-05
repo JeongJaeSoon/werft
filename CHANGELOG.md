@@ -51,7 +51,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **`0447` migration이 `sessions` 쓰기를 기다리는 동안 `workspace_mcp_servers` 읽기도 함께 기다립니다**(JeongJaeSoon/werft#2756). 이 migration에는 `lock_timeout`이 없으므로, `sessions`에 오래 도는 쓰기 transaction이 없을 때 올립니다.
 - **도구 하나의 hint가 true나 false가 아니어서 세션이 도구 목록을 읽지 못하는 MCP 서버를 도구 권한 화면이 알립니다**(JeongJaeSoon/werft#2769). 올린 뒤 그런 서버는 **도구 다시 읽기**를 한 번 눌러야 표시됩니다. api replica를 rolling으로 바꿀 때는 api를 모두 올린 뒤 콘솔을 열거나 새로 고칩니다.
 - **`0449` migration이 `workspace_mcp_servers`에 칸 `tools_unlistable`을 더합니다**(JeongJaeSoon/werft#2785). 도구 권한 화면이 알리는 "세션이 도구 목록을 읽지 못함" 표시를 이 칸에 둡니다. 칸을 더하는 한 문장뿐이지만 `workspace_mcp_servers`에 열린 transaction이 있으면 그것이 끝날 때까지 기다리므로 오래 도는 쓰기가 없을 때 올립니다. 올린 뒤 그 표시는 다음 **도구 다시 읽기**가 칸을 채울 때까지 보이지 않습니다(옛 위치의 표시는 옮기지 않으며, 데이터 손실은 없습니다).
-- **도구의 `annotations`가 객체가 아닌 MCP 서버도 세션이 도구 목록을 읽지 못하는 서버로 알립니다**(JeongJaeSoon/werft#2785). 콘솔을 올리기 전에 열어 둔 탭에서는 그런 서버가 있으면 서버 목록 화면이 통째로 오류가 되므로 새로 고칩니다.
+- **도구의 `annotations`가 객체가 아닌 MCP 서버도 세션이 도구 목록을 읽지 못하는 서버로 알립니다**(JeongJaeSoon/werft#2785). 올리기 전에 열어 둔 `v0.6.7` 콘솔 탭은 이 표시를 모르고 보이지 않으며, 새로 고치면 보입니다. 게시 이미지의 콘솔은 응답 계약을 경고로만 검사하므로 서버 목록 화면이 오류가 되지 않습니다. 화면 전체가 오류(`CLIENT_CONTRACT_MISMATCH`)가 되는 것은 main을 따르던 개발 빌드(`strict` 검사)뿐입니다.
 - **새 콘솔이 옛 api 앞에 있는 중간 판에서는 에이전트 상세 기억 탭의 받지 않은 기록이 "아직 이 기록을 볼 수 없습니다" 안내로 보입니다.**(JeongJaeSoon/werft#2733) 이 목록을 주는 route는 api가 올라가야 생기므로, api를 올리면 목록이 보입니다. 올리는 순서는 그대로이고 바꿀 설정은 없습니다.
 - **콘솔이 옛 api 앞에 있는 중간 판에서는 기억 탭의 색인 파일 크기 안내가 예전처럼 바이트로 나옵니다.**(JeongJaeSoon/werft#2791) api를 올리면 엔진처럼 센 글자 수(24,000자 기준)로 나옵니다. worker가 api보다 먼저 올라간 중간 판에서는 시간 한도로 끝난 턴이 저장하지 못한 기억 파일을 다음 attempt에 알리지 못하고(전과 같음), 그 release는 한 번 더 보내집니다. 올리는 순서는 그대로이고 바꿀 설정은 없습니다.
 
