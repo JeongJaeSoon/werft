@@ -657,24 +657,30 @@ integration("members, identity and takeover on PostgreSQL", () => {
       expect(row?.revokedAt).not.toBeNull();
     });
 
-    for (const scope of ["membership", "account"] as const) {
-      test(`disabling the ${scope} wakes the open streams of the sessions it ends and no others`, async () => {
-        const ws = await workspace();
-        const owner = await member(ws, "admin");
-        const leaver = await member(ws, "member");
-        const cookie = await webSession(leaver);
-        await webSession(owner);
-        const wakes = await listenForWakes(database.url);
-        try {
-          expect(await setAccess(ws, owner, leaver, { scope })).toMatchObject({
-            outcome: "changed",
-          });
-          expect(await wakes.woken()).toEqual([cookie]);
-        } finally {
-          await wakes.stop();
-        }
-      });
+    async function disablingWakesOnlyTheirStreams(
+      scope: "membership" | "account",
+    ) {
+      const ws = await workspace();
+      const owner = await member(ws, "admin");
+      const leaver = await member(ws, "member");
+      const cookie = await webSession(leaver);
+      await webSession(owner);
+      const wakes = await listenForWakes(database.url);
+      try {
+        expect(await setAccess(ws, owner, leaver, { scope })).toMatchObject({
+          outcome: "changed",
+        });
+        expect(await wakes.woken()).toEqual([cookie]);
+      } finally {
+        await wakes.stop();
+      }
     }
+
+    test("disabling the membership wakes the open streams of the sessions it ends and no others", () =>
+      disablingWakesOnlyTheirStreams("membership"));
+
+    test("disabling the account wakes the open streams of the sessions it ends and no others", () =>
+      disablingWakesOnlyTheirStreams("account"));
 
     test("restoring the membership does not bring a personal key back", async () => {
       const ws = await workspace();
