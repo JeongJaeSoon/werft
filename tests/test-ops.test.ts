@@ -1056,6 +1056,10 @@ case "$*" in
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
   *" ps -aq postgres") echo pg1 ;;
+  *" exec -T postgres sh -c "*)
+    for n in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD; do
+      case "$*" in *"$n"*) sed -n "s/^$n=//p" "${world}/inspect-env" | tr -d '\\n' ;; esac
+    done ;;
   *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
   "inspect --format"*) cat "${world}/hash-running" ;;
   "inspect -f"*) cat "${world}/inspect-env" ;;
