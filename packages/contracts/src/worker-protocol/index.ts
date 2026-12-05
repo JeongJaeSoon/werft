@@ -16,6 +16,7 @@ import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
 } from "../api/event.ts";
+import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
   MAX_UNRESTORED_PATHS,
   UNRESTORED_PATH_PATTERN,
@@ -912,6 +913,16 @@ export const nextInputResponseSchema = z.object({
       // an older API handed out, whose place nobody judged. Absent from a
       // control host that predates it; the worker then keeps the folder closed.
       memory_access: memoryAccessSchema.optional(),
+      // How long this turn may go with no model request and no tool output
+      // before the worker ends it `turn_stalled`, read again every turn so a
+      // saved change needs no new launch. Absent from a control host that
+      // predates it; the worker then watches nothing, as before.
+      stall_after_sec: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_TURN_SECONDS_MAX)
+        .optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1698,6 +1709,13 @@ export const TURN_WORKSPACE_QUOTA_EXCEEDED_REASON = "workspace_quota_exceeded";
  * next input as after any failed turn.
  */
 export const TURN_TOOL_CALL_LIMIT_REASON = "tool_call_limit";
+
+/**
+ * The terminal reason of a turn its worker cut after `stall_after_sec` with
+ * no model request and no tool output. Only the turn ends: the session takes
+ * its next input as after any failed turn.
+ */
+export const TURN_STALLED_REASON = "turn_stalled";
 
 /**
  * The terminal reason of a turn failed because its worker lost the lease
