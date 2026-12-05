@@ -153,6 +153,11 @@ export function createSlackSigningSecrets(deps: {
       cached.set(key, { app, until: now() + ttlMs });
       return app;
     },
+    /** Whether a fresh secret is held, so `forAgent` would not read the store. */
+    cached(agentId: string): boolean {
+      const hit = cached.get(agentId.toLowerCase());
+      return hit !== undefined && hit.until > now();
+    },
     invalidate(agentId: string): void {
       cached.delete(agentId.toLowerCase());
     },
@@ -201,8 +206,25 @@ export type SlackEventsStep =
 /** Stops an envelope at its next step once `signal` aborts. */
 export type SlackEventsRun = { signal: AbortSignal; step: SlackEventsStep };
 
+export type SlackEventsAdmission =
+  | { ok: true }
+  | { ok: false; retryAfter: number };
+
+/**
+ * Bounds what a request may cost: `lookup` before a signing secret is read
+ * from the store, `admit` once the signature holds.
+ */
+export type SlackEventsGate = {
+  lookup(): SlackEventsAdmission;
+  admit(input: {
+    agentId: string;
+    bot: boolean;
+  }): Promise<SlackEventsAdmission>;
+};
+
 export type SlackEventsOutcome =
   | { kind: "unauthorized" }
+  | { kind: "rate_limited"; retryAfter: number }
   | { kind: "bad_request" }
   /** Not recorded within the deadline; Slack's retry is told apart by event_id. */
   | {
@@ -415,8 +437,25 @@ function idsOf(body: unknown): { eventId?: string; teamId?: string } {
 
 export type SlackEventsService = ReturnType<typeof createSlackEventsService>;
 
+/**
+ * Another bot's post, which the gate counts apart from people's. This app's
+ * own posts come back too, and stay with people's as before.
+ */
+function fromAnotherBot(body: unknown, appId: string): boolean {
+  const event = (body as { type?: unknown; event?: unknown } | undefined)
+    ?.event as SlackEventCallback["event"] | undefined;
+  return (
+    (body as { type?: unknown } | undefined)?.type === "event_callback" &&
+    typeof event === "object" &&
+    event !== null &&
+    typeof event.bot_id === "string" &&
+    postingAppId(event) !== appId
+  );
+}
+
 export function createSlackEventsService(deps: {
-  signingSecrets: Pick<SlackSigningSecrets, "forAgent">;
+  signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "cached">;
+  gate: SlackEventsGate;
   inbox: SurfaceInboundEventStore;
   apps: Pick<SurfaceAppStore, "setEventsUnlessVerified" | "markEventsReceived">;
   identities: Pick<AgentIdentityStore, "resolveSlackEvent">;
@@ -808,14 +847,28 @@ export function createSlackEventsService(deps: {
   return {
     receiveEnvelope,
     async receive(request: SlackSignedRequest): Promise<SlackEventsOutcome> {
+      if (
+        UUID.test(request.agentId) &&
+        !deps.signingSecrets.cached(request.agentId)
+      ) {
+        const lookup = deps.gate.lookup();
+        if (!lookup.ok) {
+          return { kind: "rate_limited", retryAfter: lookup.retryAfter };
+        }
+      }
       const verified = await verifySlackRequest(deps, request, now);
       if (verified === null) return { kind: "unauthorized" };
       const { signingSecret: _, ...app } = verified.app;
-      return withinAckDeadline({
+      const body = jsonOf(request.rawBody);
+      // Only a signed request is counted, so a forged one takes no one's room.
+      const admitted = await deps.gate.admit({
         agentId: verified.agentId,
-        app,
-        body: jsonOf(request.rawBody),
+        bot: fromAnotherBot(body, app.appId),
       });
+      if (!admitted.ok) {
+        return { kind: "rate_limited", retryAfter: admitted.retryAfter };
+      }
+      return withinAckDeadline({ agentId: verified.agentId, app, body });
     },
   };
 }

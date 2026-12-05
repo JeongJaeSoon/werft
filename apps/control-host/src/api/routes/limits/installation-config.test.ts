@@ -53,6 +53,9 @@ const CONFIG: InstallationConfig = {
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
   timed_park_enabled: unsaved(false),
+  slack_events_global_per_minute: unsaved(1000),
+  slack_events_agent_per_minute: unsaved(600),
+  slack_events_bot_per_minute: unsaved(120),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -135,6 +138,18 @@ describe("installation config routes", () => {
     [{ session_archive_after_days: 29 }, "session_archive_after_days"],
     [{ session_archive_after_days: 3651 }, "session_archive_after_days"],
     [{ session_archive_dry_run: "false" }, "session_archive_dry_run"],
+    [{ slack_events_global_per_minute: 0 }, "slack_events_global_per_minute"],
+    [
+      { slack_events_global_per_minute: 100_001 },
+      "slack_events_global_per_minute",
+    ],
+    [{ slack_events_agent_per_minute: 1.5 }, "slack_events_agent_per_minute"],
+    [
+      { slack_events_agent_per_minute: 100_001 },
+      "slack_events_agent_per_minute",
+    ],
+    [{ slack_events_bot_per_minute: 0 }, "slack_events_bot_per_minute"],
+    [{ slack_events_bot_per_minute: "120" }, "slack_events_bot_per_minute"],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

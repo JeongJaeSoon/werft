@@ -95,6 +95,11 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 | 시간 park (`timed_park_enabled`, 화면 없음) | 꺼짐 (`false`) | `true`·`false`. 켜면 승인 대기 checkpoint가 있는 승인·질문 요청이 park 대기 동안 답을 받지 못했을 때 그 turn을 park하고 worker를 내려놓는다. 꺼져 있으면 요청은 사람 응답 기간까지 기다린다 | park한 세션은 `paused`(답을 기다림)가 되고, 묶음의 마지막 답이 turn을 잇는다. 묶음의 요청이 답 없이 모두 만료되면 거절로 turn을 잇는다. 작업은 열린 채로 두고, 요청자에게 세션 스레드의 줄이나 Slack DM으로 알린다. 사람이 넘겨받은 pause와 꺼진 동안 만료된 묶음은 사람의 resume을 기다린다 |
 | park 대기 (`pending_request_park_after_sec`, 화면 없음) | 300 | 정수 1–604800초. 요청을 등록한 때부터 park까지의 시간이다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 바로 park한다. 세션의 `permission_wait`는 줄이기만 한다 | 시간 park와 같다 |
 | park 뒤 수명 (`parked_request_ttl_sec`, 화면 없음) | 604800 (7일) | 정수 1–604800초. park된 요청이 등록한 때부터 답을 받는 기간이다. 세션의 `permission_wait`는 줄이기만 한다 | 답이 없는 요청은 만료되어 거절로 닫히고, 시간 park가 켜져 있으면 그 거절로 turn을 잇는다 |
+| Slack 이벤트 전체 (`slack_events_global_per_minute`, 화면 없음) | 1000 | 정수 1–100000. api 프로세스 하나가 1분에 받는 서명이 맞는 Slack 이벤트 수(모든 에이전트 합). 서명이 틀린 요청은 세지 않는다 | `429 RATE_LIMITED`와 `Retry-After`. Slack이 다시 보낸다 |
+| Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, 화면 없음) | 600 | 정수 1–100000. 에이전트 하나에 온 사람의 글과 그 에이전트 앱 자신의 글을 1분에 센 수 | Slack 이벤트 전체와 같다 |
+| Slack 이벤트 봇 (`slack_events_bot_per_minute`, 화면 없음) | 120 | 정수 1–100000. 에이전트 하나에 온 다른 봇의 글을 1분에 센 수. 사람의 글과 따로 세므로 봇 글이 몰려도 사람의 멘션은 429를 받지 않는다 | Slack 이벤트 전체와 같다 |
+
+Slack 이벤트 세 키도 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. 세 수는 api 프로세스(replica)마다 따로 센다. 이벤트는 서명을 확인한 뒤에만 세고, 자기 통(에이전트 또는 봇)과 전체 통이 모두 받을 때만 센다. 이와 따로, 프로세스 캐시에 없는 서명 비밀을 DB에서 읽는 일(모르는 에이전트 ID로 온 요청 등)은 api 프로세스마다 1분에 1,000번까지이고, 넘으면 429다. 이 수는 설정이 아니다.
 
 시간 park 세 키는 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. park 대기가 사람 응답 기간보다 짧고 사람 응답 기간이 park 뒤 수명보다 길지 않을 때만 요청이 park 시각을 받는다. 그렇지 않으면 켜 두어도 요청은 지금처럼 기다리다 만료된다. 켜면 drain park도 park 뒤 수명을 받는다. 켜 둔 동안 등록되어 park 시각을 받은 요청은 worker가 내려가며(drain) park한 turn에서도 park 뒤 수명까지 답을 받는다. park 시각을 받지 않은 요청(꺼져 있을 때 등록된 요청 포함)은 drain park 뒤에도 사람 응답 기간에 끝난다.
 
@@ -109,6 +114,7 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 - 사람 응답: 새 권한 요청·질문의 등록이 `503 BACKEND_UNAVAILABLE`(`retryable:true`)로 거절된다. worker가 다시 보낸다.
 - 세션 비용·토큰·대기 메시지·입력 보관: 세션 생성과 메시지 접수가 `503 BACKEND_UNAVAILABLE`로 거절된다. 이미 받은 요청을 같은 `Idempotency-Key`로 다시 보내면 저장된 응답을 그대로 받는다. 이 네 값과 턴 시간·재시도를 보여 주는 `GET /v1/limits`와 `GET /v1/sessions/{id}/usage`도 그중 하나가 막히면 `503`이다. 세션 비용·토큰은 그 밖에도 막는다. scheduler는 launch만 건너뛰고(로그 `Launches skipped: the session limits cannot be read`) 종료·workspace 회수는 계속한다. worker의 claim·다음 입력·provider 호출 열기·finalize는 `503`(재시도)을 받는다. 이미 연 provider 호출을 다시 여는 것과 이미 끝난 finalize의 답은 그대로 받는다. metrics는 launch 대기열 gauge(`werft_launch_queue_*`)를 비운다.
 - 작업 공간 용량·체크포인트 저장본: worker의 claim이 `503`을 받아 세션이 시작되지 않는다.
+- Slack 이벤트 한도: 서명이 맞는 Slack 이벤트가 `503`을 받고 Slack이 다시 보낸다.
 - 턴 시간·모델 요청 재시도: scheduler가 새 launch를 예약하지 않는다(로그 `Launches skipped: the worker limits cannot be read`). 값이 고정되기 전에 예약된 launch는 다시 만들지 않고 지금 자원을 둔다(로그 `Launch held: the worker limits it would start with cannot be read`). 값이 고정된 launch와 떠 있는 worker는 그 값으로 계속 돌고, 종료·workspace 회수도 계속한다.
 - 멈춘·일시 정지한 세션의 작업 공간: 둘 중 하나라도 막히면 scheduler는 `stopped`·`paused` 세션의 workspace를 새로 회수하지 않는다(로그 `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`). 끝난 세션의 workspace와 앞선 회수가 마치지 못한 것은 계속 회수하고, launch도 그대로 한다.
 

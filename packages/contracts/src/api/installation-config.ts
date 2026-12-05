@@ -22,6 +22,10 @@ export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
  */
 export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
 
+/** Per api process and minute, for each Slack events limit. */
+export const SLACK_EVENTS_PER_MINUTE_MAX = 100_000;
+const slackEventsPerMinute = z.number().int().min(1).max(SLACK_EVENTS_PER_MINUTE_MAX);
+
 /** Ten years: past any session a person comes back to. */
 export const WORKSPACE_TTL_SEC_MAX = 3650 * 24 * 60 * 60;
 
@@ -185,6 +189,25 @@ export const INSTALLATION_CONFIG = {
     schema: z.boolean(),
     default: false,
   },
+  /**
+   * Signed Slack events one api process takes a minute, for every agent
+   * together; past it Slack is answered 429 and retries. Counted only once
+   * the signature holds.
+   */
+  slack_events_global_per_minute: {
+    schema: slackEventsPerMinute,
+    default: 1000,
+  },
+  /** The same for one agent: people's posts and this app's own. */
+  slack_events_agent_per_minute: {
+    schema: slackEventsPerMinute,
+    default: 600,
+  },
+  /** The same for other bots' posts to one agent, counted apart from people's. */
+  slack_events_bot_per_minute: {
+    schema: slackEventsPerMinute,
+    default: 120,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -266,6 +289,15 @@ export const installationConfigEntriesSchema = z
     checkpoint_workspace_limit_bytes: entrySchema(
       rule("checkpoint_workspace_limit_bytes"),
     ),
+    slack_events_global_per_minute: entrySchema(
+      rule("slack_events_global_per_minute"),
+    ),
+    slack_events_agent_per_minute: entrySchema(
+      rule("slack_events_agent_per_minute"),
+    ),
+    slack_events_bot_per_minute: entrySchema(
+      rule("slack_events_bot_per_minute"),
+    ),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -301,6 +333,13 @@ export const updateInstallationConfigRequestSchema = z
     checkpoint_workspace_limit_bytes: rule(
       "checkpoint_workspace_limit_bytes",
     ).optional(),
+    slack_events_global_per_minute: rule(
+      "slack_events_global_per_minute",
+    ).optional(),
+    slack_events_agent_per_minute: rule(
+      "slack_events_agent_per_minute",
+    ).optional(),
+    slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

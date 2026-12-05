@@ -175,7 +175,6 @@ function apiApp() {
       });
       registerSlackEventRoutes(router, {
         events: {} as SlackEventsService,
-        limiter: createSlackEventsLimiter(),
       });
       registerSlackInteractionRoutes(router, {
         interactions: {} as SlackInteractionService,

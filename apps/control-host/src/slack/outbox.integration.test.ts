@@ -27,6 +27,7 @@ import {
   slackReactionDedupeKey,
   writeSlackThreadStatuses,
 } from "@werft-ai/chat-slack";
+import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
   type AGENT_CARD_LANGUAGE_VALUES,
   agentCardRequestSchema,
@@ -1639,7 +1640,9 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     /** An event through the events gate, as Slack would send it. */
     async function viaGate(fixture: Fixture, event: Record<string, unknown>) {
       const gate = createSlackEventsService({
+        gate: openSlackEventsGate,
         signingSecrets: {
+          cached: () => false,
           forAgent: async () => ({
             workspaceId: fixture.workspaceId,
             slackAppId: fixture.slackAppId,
@@ -9037,7 +9040,9 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
   /** An event through the events gate, as Slack would send it. */
   async function viaGate(fixture: Fixture, event: Record<string, unknown>) {
     const gate = createSlackEventsService({
+      gate: openSlackEventsGate,
       signingSecrets: {
+        cached: () => false,
         forAgent: async () => ({
           workspaceId: fixture.workspaceId,
           slackAppId: fixture.slackAppId,

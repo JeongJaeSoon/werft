@@ -99,6 +99,11 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | 時間 park（`timed_park_enabled`、画面にない） | オフ（`false`） | `true`・`false`。オンにすると、承認待ち checkpoint のある承認・質問リクエストが park までの待ち時間内に応答を受けないとき、その turn を park して worker を解放します。オフのとき、リクエストは人の応答の期間まで待ちます | park したセッションは `paused`（応答待ち）になり、グループの最後の応答が turn を続けます。グループのリクエストがすべて応答なしで期限切れになると、拒否として turn を続けます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause と、オフの間に期限切れになったグループは、人の resume を待ちます |
 | park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。リクエストを登録してから park するまでの時間です。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | 時間 park と同じ |
 | park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、拒否として閉じます。時間 park がオンなら、その拒否で turn を続けます |
+| Slack イベント全体（`slack_events_global_per_minute`、画面にない） | 1000 | 整数 1–100000。api プロセス一つが 1 分に受ける署名の正しい Slack イベントの数（すべてのエージェントの合計）。署名の誤ったリクエストは数えません | `429 RATE_LIMITED` と `Retry-After`。Slack が送り直します |
+| Slack イベントのエージェント（`slack_events_agent_per_minute`、画面にない） | 600 | 整数 1–100000。エージェント一つに来た人の投稿と、そのエージェントのアプリ自身の投稿を 1 分ごとに数えた数 | Slack イベント全体と同じです |
+| Slack イベントのボット（`slack_events_bot_per_minute`、画面にない） | 120 | 整数 1–100000。エージェント一つに来たほかのボットの投稿を 1 分ごとに数えた数。人の投稿とは別に数えるので、ボットの投稿が集中しても人のメンションは 429 を受けません | Slack イベント全体と同じです |
+
+Slack イベントの三つのキーもまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。三つの数は api プロセス（replica）ごとに別々に数えます。イベントは署名を確かめたあとにだけ数え、自分のバケット（エージェントまたはボット）と全体のバケットの両方が受けるときだけ数えます。これとは別に、プロセスのキャッシュにない署名シークレットを DB から読むこと（知らないエージェント ID へのリクエストなど）は api プロセスごとに 1 分 1,000 回までで、超えると 429 です。この数は設定ではありません。
 
 時間 park の三つのキーはまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。park までの待ち時間が人の応答の期間より短く、人の応答の期間が park 後の有効期間より長くないときだけ、リクエストは park 時刻を受けます。そうでなければ、オンにしてもリクエストはこれまでどおり待って期限切れになります。オンにすると drain park も park 後の有効期間を受けます。オンの間に登録され park 時刻を受けたリクエストは、worker が終了するとき（drain）に park した turn でも park 後の有効期間まで応答を受け付けます。park 時刻を受けていないリクエスト（オフのときに登録したものを含む）は、drain park のあとも人の応答の期間で終わります。
 
@@ -113,6 +118,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 - 人の応答: 新しい権限リクエスト・質問の登録が `503 BACKEND_UNAVAILABLE`（`retryable:true`）で拒否されます。worker が再送します。
 - セッションの費用・トークン・待機メッセージ・入力の保管: セッション作成とメッセージの受付が `503 BACKEND_UNAVAILABLE` で拒否されます。すでに受け付けた要求を同じ `Idempotency-Key` で送り直すと、保存した応答をそのまま受けます。この四つの値とターンの時間・再試行を見せる `GET /v1/limits` と `GET /v1/sessions/{id}/usage` も、どれか一つが止まると `503` です。セッションの費用・トークンはほかにも止めます。scheduler は launch だけを飛ばし（ログ `Launches skipped: the session limits cannot be read`）、終了と workspace の回収は続けます。worker の claim・次の入力・provider 呼び出しの開始・finalize は `503`（再試行）を受けます。すでに開いた provider 呼び出しを開き直すことと、すでに確定した finalize の応答はそのまま通ります。metrics は launch 待ち行列の gauge（`werft_launch_queue_*`）を空にします。
 - 作業領域の容量・チェックポイントの保存量: worker の claim が `503` を受け、セッションが始まりません。
+- Slack イベントの上限: 署名の正しい Slack イベントが `503` を受け、Slack が送り直します。
 - ターンの時間・モデル呼び出しの再試行: scheduler は新しい launch を予約しません（ログ `Launches skipped: the worker limits cannot be read`）。値が固定される前に予約された launch は作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。値が固定された launch と起動中の worker はその値で動き続け、終了と workspace の回収も続けます。
 - 停止・一時停止したセッションの作業領域: どちらか一つでも止まると、scheduler は `stopped`・`paused` セッションの workspace を新たに回収しません（ログ `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`）。終了したセッションの workspace と、前の回収が終えられなかったものは回収を続け、launch もそのまま行います。
 
