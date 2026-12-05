@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { startFakeAnthropicServer } from "./fake-anthropic.ts";
+import { startFakeAnthropicServer, textReply } from "./fake-anthropic.ts";
 import { latencyFrom } from "./fake-latency.ts";
 
 // mulberry32: a fixed series, so the percentiles below are the same each run.
@@ -55,15 +55,12 @@ describe("latencyFrom", () => {
 
   test("the fake server asks the function once per request", async () => {
     let asked = 0;
-    const server = startFakeAnthropicServer(
-      { text: "ok" },
-      {
-        latencyMs: () => {
-          asked += 1;
-          return 60;
-        },
+    const server = startFakeAnthropicServer(textReply("ok"), {
+      latencyMs: () => {
+        asked += 1;
+        return 60;
       },
-    );
+    });
     try {
       for (let i = 0; i < 2; i += 1) {
         const started = performance.now();

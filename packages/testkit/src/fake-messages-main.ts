@@ -20,7 +20,7 @@ const server = startFakeAnthropicServer(
     listen: { hostname: "0.0.0.0", port },
     keepRequests: 0,
     // Off unless a load run's stack sets it (tests/e2e/compose.yml).
-    latencyMs: latencyFrom(process.env.FAKE_MESSAGES_LATENCY),
+    latencyMs: latencyFrom(process.env.FAKE_MESSAGES_LATENCY) ?? 0,
   },
 );
 
