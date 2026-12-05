@@ -1,4 +1,10 @@
 {
   "title": "エージェント",
-  "pages": ["create", "instructions-and-roles", "permissions", "memory"]
+  "pages": [
+    "create",
+    "instructions-and-roles",
+    "permissions",
+    "skills",
+    "memory"
+  ]
 }

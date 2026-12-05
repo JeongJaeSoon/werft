@@ -1,4 +1,10 @@
 {
   "title": "에이전트",
-  "pages": ["create", "instructions-and-roles", "permissions", "memory"]
+  "pages": [
+    "create",
+    "instructions-and-roles",
+    "permissions",
+    "skills",
+    "memory"
+  ]
 }
