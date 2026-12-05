@@ -110,9 +110,9 @@ test("the interrupt receipt and its intent carry the same database time", async 
     .select({ issuedAt: controlIntents.issuedAt })
     .from(controlIntents)
     .where(eq(controlIntents.receiptId, receiptId));
-  expect(intent).toBeDefined();
+  if (!intent) throw new Error("no control intent");
   expect(receipt).toEqual({
-    createdAt: intent?.issuedAt,
-    updatedAt: intent?.issuedAt,
+    createdAt: intent.issuedAt,
+    updatedAt: intent.issuedAt,
   });
 });
