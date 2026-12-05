@@ -31,7 +31,7 @@ export type ConversationToolTurn = {
   topicId: ConversationTopicId;
   /** The turn's requester, the server's value (turn-requester kinds). */
   requester: { kind: string; id: string };
-  slackInstallationId: string | null;
+  installationId: string | null;
   place: ConversationToolPlace;
   /** The topic's Slack thread; null for a web topic Slack has not placed. */
   thread: SourcePlace | null;

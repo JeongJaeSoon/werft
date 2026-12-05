@@ -27,8 +27,8 @@ describe("mergeSources", () => {
   });
 
   test("one input by place or by row; a known part fills the gap", () => {
-    const withRow: SourceKey = { inputId: input(1), slack: null };
-    const both: SourceKey = { inputId: input(1), slack: place("1.1") };
+    const withRow: SourceKey = { inputId: input(1), place: null };
+    const both: SourceKey = { inputId: input(1), place: place("1.1") };
     expect(mergeSources([[a], [both]]).keys).toEqual([both]);
     expect(mergeSources([[withRow], [a], [both]]).keys).toEqual([both]);
     // Different rows at different places stay two.
@@ -114,7 +114,7 @@ describe("withDirectSources", () => {
 describe("stored shape", () => {
   test("round-trips, holds places and ids only, and stores no empty set", () => {
     const set = {
-      direct: [{ inputId: input(7), slack: place("1.1") }],
+      direct: [{ inputId: input(7), place: place("1.1") }],
       inherited: [b],
       overflow: false,
     };
