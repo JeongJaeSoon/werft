@@ -161,6 +161,9 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     findPullRequestsForBranch: unused,
     isAncestor: unused,
     createPullRequest: unused,
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: async (number) => ({
       pullRequest: {
         number,

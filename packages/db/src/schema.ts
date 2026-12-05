@@ -2207,7 +2207,7 @@ export const turns = pgTable(
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
     // Whose share of the slots the turn counts against and which of its
     // lines it waits in (`queueKeysOf`), and when it joined the line. Null
-    // before 0452 and from a release that does not write them; read as the
+    // before 0454 and from a release that does not write them; read as the
     // session's own, chat, and created_at.
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),
@@ -2307,6 +2307,11 @@ export const sessionOutcomes = pgTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    // A merged pull request's files by what it did to each, read once at the
+    // merge; null when unread: merged before they were kept, or not listed whole.
+    filesAdded: integer("files_added"),
+    filesModified: integer("files_modified"),
+    filesRemoved: integer("files_removed"),
     receiptId: uuid("receipt_id").references((): AnyPgColumn => receipts.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

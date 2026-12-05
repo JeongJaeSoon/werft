@@ -88,6 +88,9 @@ function harness(
     createPullRequest: async () => {
       throw new Error("not used");
     },
+    listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: async (number) => {
       calls.push(`pull ${number}`);
       if (options.failRead) throw options.failRead;

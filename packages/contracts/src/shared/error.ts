@@ -221,7 +221,14 @@ export const apiErrorResponseSchema = z
 export const requestBodyInvalidDetailsSchema = z
   .object({
     issues: z.array(
-      z.object({ path: z.string(), message: z.string().min(1) }).strict(),
+      z
+        .object({
+          path: z.string(),
+          message: z.string().min(1),
+          // Set when a schema names its refusal, so a client can word it.
+          code: z.string().optional(),
+        })
+        .strict(),
     ),
   })
   .strict();

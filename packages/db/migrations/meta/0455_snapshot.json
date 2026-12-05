@@ -1,6 +1,6 @@
 {
-  "id": "e0974ef4-34e2-47a9-b6b9-b69d963eff3f",
-  "prevId": "e33a47e5-f359-42cd-9983-07a940a8f6c7",
+  "id": "550e090d-6652-4c70-a818-76195f51498a",
+  "prevId": "a52d3247-3a39-4c58-8768-b0ba615f450b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -17535,6 +17535,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "files_added": {
+          "name": "files_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_modified": {
+          "name": "files_modified",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "files_removed": {
+          "name": "files_removed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "receipt_id": {
           "name": "receipt_id",
