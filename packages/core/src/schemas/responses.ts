@@ -14,6 +14,7 @@ import {
   agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
+  agentMemoryAccessResponseSchema,
   agentPullRequestResponseSchema,
   agentSkillListSchema,
   agentUsageSchema,
@@ -128,6 +129,7 @@ import {
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
   memberViewSchema,
+  memoryCeilingSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
   openPullRequestResponseSchema,
@@ -523,6 +525,10 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/held/{document_id}/{revision}":
     memoryHeldRevisionResponseSchema,
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
+  "GET /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "PUT /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
+  "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":
     eraseMemoryRevisionResponseSchema,
   "GET /v1/agents/{id}/slack/instructions-head":
