@@ -203,7 +203,9 @@ describe("the lock-free question of a waiting nextInput", () => {
     [
       "the scheduler asked the idle worker to stop",
       async (idle) =>
-        expect(await schedulerStore().requestIdleStop(idle.ref)).toBe(true),
+        expect(await schedulerStore().requestIdleStop(idle.ref)).toBe(
+          "requested",
+        ),
     ],
     [
       "the attempt is draining",
@@ -330,7 +332,7 @@ describe("a nextInput waiting on an idle session", () => {
   test("is told to stop as soon as the scheduler asks the idle worker to", async () => {
     const idle = await idleSession();
     const { polling } = await waitingPoll(idle);
-    expect(await schedulerStore().requestIdleStop(idle.ref)).toBe(true);
+    expect(await schedulerStore().requestIdleStop(idle.ref)).toBe("requested");
     const answer = await polling;
     expect(answer.input).toBeNull();
     expect(answer.draining).toBe(true);

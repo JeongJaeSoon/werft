@@ -17,6 +17,7 @@ import {
   type SlackInteractionDeps,
   slackAppGrants,
 } from "@werft-ai/chat-slack";
+import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
   BOT_SCOPES,
   SLACK_AGENT_BOT_EVENTS,
@@ -664,6 +665,7 @@ integration(
     test("an event signed with the installed app's secret lands in slack_inbound_events once", async () => {
       const { agentId, appId, workspaceId } = await installed(PUBLIC);
       const events = createSlackEventsService({
+        gate: openSlackEventsGate,
         signingSecrets: createSlackSigningSecrets({
           apps: createPostgresSlackAppStore(db, key),
           secrets: createPostgresSecretStore(db, key),
@@ -796,6 +798,7 @@ integration(
       });
 
       const events = createSlackEventsService({
+        gate: openSlackEventsGate,
         signingSecrets: createSlackSigningSecrets({
           apps: createPostgresSlackAppStore(db, key),
           secrets: createPostgresSecretStore(db, key),
@@ -847,7 +850,8 @@ integration(
         // One a replica still verified with the secret it had read: 200,
         // and still nothing changes.
         const late = createSlackEventsService({
-          signingSecrets: { forAgent: async () => before },
+          gate: openSlackEventsGate,
+          signingSecrets: { known: () => false, forAgent: async () => before },
           inbox: createPostgresSlackInboundEventStore(db),
           apps: createPostgresSlackAppStore(db, key),
           identities: createPostgresAgentIdentityStore(db),
