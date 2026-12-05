@@ -30,12 +30,11 @@ const NAMES_NO_LIMIT = [
   "sessionLimitUnknownPrice",
 ] as const;
 
-// The Slack notice's own word for whoever changes Execution limits; the web
-// console no longer has a role by this name.
+// The Slack notice's word for whoever changes Execution limits.
 const OWNER: Record<UserLocale, string> = {
-  ko: "오너",
-  en: "owner",
-  ja: "オーナー",
+  ko: "어드민",
+  en: "admin",
+  ja: "アドミン",
 };
 
 for (const locale of ["ko", "en", "ja"] as const) {

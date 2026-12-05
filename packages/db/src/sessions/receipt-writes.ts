@@ -27,31 +27,45 @@ type Without<T, K extends PropertyKey> = {
   [P in keyof T as P extends K ? never : P]: T[P];
 };
 
+type RequestValues = ReceiptValues & {
+  requestId: ReceiptValues["requestId"];
+};
+type UnlinkedValues = Without<ReceiptValues, "requestId"> & {
+  requestId?: null;
+};
+type SystemValues = Without<ReceiptValues, "requestId" | "actor"> & {
+  actor?: null;
+  requestId?: null;
+};
+
 // The kind lives in the type only: the values go to the insert as given.
-export function requestReceipt(
-  values: ReceiptValues & { requestId: ReceiptValues["requestId"] },
-): RequestReceipt {
+export function requestReceipt(values: RequestValues): RequestReceipt {
   return values as RequestReceipt;
 }
 
-export function unlinkedReceipt(
-  values: Without<ReceiptValues, "requestId"> & { requestId?: null },
-): UnlinkedReceipt {
+export function unlinkedReceipt(values: UnlinkedValues): UnlinkedReceipt {
   return values as UnlinkedReceipt;
 }
 
-export function systemReceipt(
-  values: Without<ReceiptValues, "requestId" | "actor"> & {
-    actor?: null;
-    requestId?: null;
-  },
-): SystemReceipt {
+export function systemReceipt(values: SystemValues): SystemReceipt {
   return values as SystemReceipt;
 }
 
 /** The insert of one receipt row, left open for onConflictDoNothing or returning. */
 export function insertReceipt(tx: Database, receipt: AnyReceipt) {
   return tx.insert(receipts).values(receipt);
+}
+
+export function insertRequestReceipt(tx: Database, values: RequestValues) {
+  return insertReceipt(tx, requestReceipt(values));
+}
+
+export function insertUnlinkedReceipt(tx: Database, values: UnlinkedValues) {
+  return insertReceipt(tx, unlinkedReceipt(values));
+}
+
+export function insertSystemReceipt(tx: Database, values: SystemValues) {
+  return insertReceipt(tx, systemReceipt(values));
 }
 
 /** The insert of one idempotency key row. */

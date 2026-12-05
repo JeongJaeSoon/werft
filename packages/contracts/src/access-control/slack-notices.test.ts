@@ -280,3 +280,44 @@ describe("approvalWaitText", () => {
     );
   }
 });
+
+describe("cost notices send people to a workspace admin", () => {
+  const KEYS = [
+    "unknownPriceTokens",
+    "budgetAccountTeamAndUnknownPrice",
+    "sessionLimitUnknownPrice",
+    "sessionLimitSpend",
+  ] as const;
+
+  test("the session-limit notice says an admin raises the limits, in every locale", () => {
+    expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
+      "워크스페이스 어드민이 실행 한도에서 닿은 한도를",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
+      "It lifts when a workspace admin raises every limit reached",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
+      "ワークスペースのアドミンが「実行の上限」で",
+    );
+  });
+
+  test("the unknown-price notices say to ask a workspace admin, in every locale", () => {
+    for (const key of KEYS.filter((k) => k !== "sessionLimitSpend")) {
+      expect(SLACK_NOTICE_MESSAGES.ko[key]).toContain(
+        "워크스페이스 어드민에게 문의해 주세요",
+      );
+      expect(SLACK_NOTICE_MESSAGES.en[key]).toContain("ask a workspace admin");
+      expect(SLACK_NOTICE_MESSAGES.ja[key]).toContain(
+        "ワークスペースのアドミンに問い合わせてください",
+      );
+    }
+  });
+
+  test("none of them still names an owner", () => {
+    for (const key of KEYS) {
+      expect(SLACK_NOTICE_MESSAGES.ko[key]).not.toContain("오너");
+      expect(SLACK_NOTICE_MESSAGES.en[key]).not.toMatch(/owner/i);
+      expect(SLACK_NOTICE_MESSAGES.ja[key]).not.toContain("オーナー");
+    }
+  });
+});

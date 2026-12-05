@@ -14,6 +14,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { dbNow } from "./db-clock.ts";
 import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
@@ -268,6 +269,26 @@ describe("the pass over due requests", () => {
       pauseReason: "awaiting_input",
     });
     expect((await controlOf(turn))?.kind).toBe("park");
+  });
+
+  test("the park's receipt is stamped by the database clock while the pass runs", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    const before = await dbNow(db);
+    await parkDueRequests(db, PASS);
+    const after = await dbNow(db);
+    const [park] = await db
+      .select({ createdAt: receipts.createdAt })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "pause"),
+          sql`${receipts.targetRef}->>'session_id' = ${turn.sessionId}`,
+        ),
+      );
+    expect(park?.createdAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(park?.createdAt.getTime()).toBeLessThanOrEqual(after.getTime());
   });
 
   test("before its park time nothing parks", async () => {
