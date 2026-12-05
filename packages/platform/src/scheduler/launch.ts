@@ -1,7 +1,11 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
-import { waitForRoom } from "./capacity.ts";
+import { makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
-import { launchRetryDelayMs, type SchedulerOptions } from "./options.ts";
+import {
+  DEFAULT_IDLE_STOPS_PER_PASS,
+  launchRetryDelayMs,
+  type SchedulerOptions,
+} from "./options.ts";
 import {
   countsAsLaunchFailure,
   failedEnsureObservation,
@@ -22,6 +26,7 @@ import {
 } from "./ports/execution-backend.ts";
 import type {
   ActiveExecution,
+  IdleWorkers,
   LaunchFailureOutcome,
   ReplaceReason,
   StoredLaunchIntent,
@@ -593,9 +598,12 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     return { pinned, refused, retracted };
   };
   // The image this session launches on; null when it waits this pass.
+  // Without `hold` it is only judged, for a session no slot is free for:
+  // nothing is written or reported of it.
   const imageFor = async (
     sessionId: string,
     available: PinnedImages,
+    hold: boolean,
   ): Promise<PinnedImage | null> => {
     const [current] = available.pinned;
     if (current?.runtime === undefined && available.retracted.length === 0) {
@@ -640,12 +648,12 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     // Not held: it waits for an image of its engine, uses no slot, and the
     // API says why (its runtime is not shipped) on each read.
     if (selection.reason === "engine_unavailable") {
-      summary.waitingForEngine.push(sessionId);
+      if (hold) summary.waitingForEngine.push(sessionId);
       return null;
     }
     // A session with no checkpoint is not held: it waits, and the API says
     // why (every image retracted) on each read.
-    if (pointer.kind === "none") return null;
+    if (pointer.kind === "none" || !hold) return null;
     lock.throwIfAborted();
     const held = await store.holdIncompatibleBeforeLaunch({
       sessionId,
@@ -676,6 +684,19 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       summary.orphansUnresolved.length -
       summary.orphansStopping.length,
   );
+  // Once every slot is taken the line is read on only to count the sessions
+  // that would launch in a slot an idle worker gave back, as many as could
+  // be asked for.
+  const perPassCap = options.idleStopsPerPass ?? DEFAULT_IDLE_STOPS_PER_PASS;
+  let workers: IdleWorkers | undefined;
+  let blocked = 0;
+  const stillToCount = async (): Promise<number> => {
+    if (options.slotLimit === 0) return 0;
+    lock.throwIfAborted();
+    workers ??= await store.idleWorkers(backend.kind);
+    if (workers.idle.length === 0) return 0;
+    return perPassCap + workers.stopping.length - blocked;
+  };
   // A session passed over (its image refused, held before launch, raced)
   // leaves its slot to the next in line, so a full page reads on past it.
   const eligible = async function* () {
@@ -687,20 +708,25 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         seen.push(sessionId);
         yield sessionId;
       }
-      if (free <= 0 || page.length < limit) return;
-      limit = free;
+      if (page.length < limit) return;
+      limit = free > 0 ? free : await stillToCount();
+      if (limit <= 0) return;
       lock.throwIfAborted();
       page = (await store.inspectDemand({ limit, excluding: seen }))
         .eligibleSessionIds;
     }
   };
   for await (const sessionId of eligible()) {
-    if (free <= 0) break;
+    if (free <= 0 && (await stillToCount()) <= 0) break;
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
-    const chosen = await imageFor(sessionId, images);
+    const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
+    if (free <= 0) {
+      blocked += 1;
+      continue;
+    }
     const retractedImages =
       images.retracted.length === 0
         ? undefined
@@ -799,5 +825,13 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       // nothing else would kill it before the receipt's deadline.
       await kill(ctx, { ...ref, sessionId });
     }
+  }
+  if (workers !== undefined) {
+    await makeSlotRoom(ctx, workers, {
+      slotLimit: options.slotLimit,
+      free,
+      launchableBlocked: blocked,
+      perPassCap,
+    });
   }
 }

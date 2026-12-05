@@ -42,6 +42,7 @@ import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
+import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";
 
@@ -68,6 +69,10 @@ async function cutOff(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(
+    tx,
+    sessionsRevoked.map((row) => row.id),
+  );
   const keysRevoked = await tx
     .update(apiKeys)
     .set({ revokedAt: DB_NOW })

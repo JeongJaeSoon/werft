@@ -3,13 +3,23 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSchedulerStore } from "./index.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
-import { executions, sessions, turns, workerLaunches } from "./schema.ts";
+import {
+  executions,
+  sessions,
+  turns,
+  unassignedSessions,
+  workerLaunches,
+} from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { launchSession } from "./testing/launches.ts";
 import { claimedSession as claimedTestSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -84,6 +94,14 @@ async function append(sessionId: string, message: string) {
     limits: LIMITS,
   });
   expect(appended.outcome).toBe("accepted");
+}
+
+async function signalledAt(sessionId: string) {
+  const [row] = await db
+    .select({ at: unassignedSessions.signaledAt })
+    .from(unassignedSessions)
+    .where(eq(unassignedSessions.sessionId, sessionId));
+  return row?.at ?? null;
 }
 
 async function drainRequestedAt(executionId: string) {
@@ -227,10 +245,10 @@ describe("idle stop", () => {
     expect(listed.idle.map((w) => w.executionId)).toEqual([ref.executionId]);
     expect(listed.idle[0]?.sessionId).toBe(sessionId);
 
-    expect(await store.requestIdleStop(ref)).toBe(true);
+    expect(await store.requestIdleStop(ref)).toBe("requested");
     expect(await drainRequestedAt(ref.executionId)).not.toBeNull();
     // Asked once: a second ask finds it already on its way out.
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("moved_on");
     expect((await store.idleWorkers("local_docker")).stopping).toEqual([
       { ...ref, image: expect.anything(), sessionId },
     ]);
@@ -241,20 +259,87 @@ describe("idle stop", () => {
     expect(next.draining).toBe(true);
   });
 
+  test("input sent after the stop request is signalled from when it came once the worker is gone, and the next worker runs it", async () => {
+    const { sessionId, ref } = await idleSession();
+    const store = schedulerStore();
+    expect(await store.requestIdleStop(ref)).toBe("requested");
+    await append(sessionId, "after the stop");
+    // Its worker still holds the session: nothing signals it yet.
+    expect(await signalledAt(sessionId)).toBeNull();
+    const cameAt = new Date(Date.now() - 10 * 60_000);
+    await db
+      .update(turns)
+      .set({ createdAt: cameAt })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")));
+
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: ref.executionId,
+      now: new Date(),
+    });
+
+    expect(await signalledAt(sessionId)).toEqual(cameAt);
+    const next = await launchSession(db, { sessionId });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: next.executionId,
+        execution_generation: next.generation,
+        credential: { kind: "launch_nonce", nonce: next.nonce },
+      },
+    );
+    const delivered = await gateway.nextInput(
+      {
+        kind: "session",
+        attemptId: claimed.attempt_id,
+        sessionId: claimed.session_id,
+        leaseEpoch: claimed.lease_epoch,
+        executionGeneration: claimed.execution_generation,
+        authRevision: claimed.auth_revision,
+      },
+      {
+        session_id: claimed.session_id,
+        turn_id: null,
+        attempt_id: claimed.attempt_id,
+        lease_epoch: claimed.lease_epoch,
+        execution_generation: claimed.execution_generation,
+        auth_revision: claimed.auth_revision,
+      },
+    );
+    expect(delivered.input?.turn_id).toBe("2");
+    expect(delivered.input?.message).toBe("after the stop");
+    const [session] = await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(session?.admission).toBe("active");
+  });
+
+  test("a worker asked to stop and gone with no input waiting leaves its session unsignalled", async () => {
+    const { sessionId, ref } = await idleSession();
+    expect(await schedulerStore().requestIdleStop(ref)).toBe("requested");
+
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: ref.executionId,
+      now: new Date(),
+    });
+
+    expect(await signalledAt(sessionId)).toBeNull();
+  });
+
   test("a worker with a turn open is not idle, nor one awaiting a person's answer", async () => {
     const { sessionId, ref, principal, scope } = await claimedSession();
     const first = await gateway.nextInput(principal, scope);
     if (!first.input) throw new Error("no input delivered");
     const store = schedulerStore();
     expect((await store.idleWorkers("local_docker")).idle).toEqual([]);
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("not_idle");
 
     await db
       .update(turns)
       .set({ status: "needs_input" })
       .where(eq(turns.sessionId, sessionId));
     expect((await store.idleWorkers("local_docker")).idle).toEqual([]);
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("not_idle");
     expect(await drainRequestedAt(ref.executionId)).toBeNull();
   });
 
@@ -263,14 +348,14 @@ describe("idle stop", () => {
     const store = schedulerStore();
     // Claimed, first input queued, no poll yet.
     expect((await store.idleWorkers("local_docker")).idle).toEqual([]);
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("not_idle");
 
     const idle = await idleSession();
     await append(idle.sessionId, "queued for it");
     expect(
       (await store.idleWorkers("local_docker")).idle.map((w) => w.executionId),
     ).not.toContain(idle.ref.executionId);
-    expect(await store.requestIdleStop(idle.ref)).toBe(false);
+    expect(await store.requestIdleStop(idle.ref)).toBe("not_idle");
   });
 
   test("a worker drained with a turn open is not counted as on its way out", async () => {
@@ -287,7 +372,7 @@ describe("idle stop", () => {
   test("a worker whose last turn no checkpoint covers is not asked to stop", async () => {
     const { ref } = await idleSession(false);
     const store = schedulerStore();
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("uncovered");
     expect(await drainRequestedAt(ref.executionId)).toBeNull();
   });
 
@@ -299,7 +384,7 @@ describe("idle stop", () => {
       .where(eq(sessions.id, sessionId));
     const store = schedulerStore();
     expect((await store.idleWorkers("local_docker")).idle).toEqual([]);
-    expect(await store.requestIdleStop(ref)).toBe(false);
+    expect(await store.requestIdleStop(ref)).toBe("not_idle");
   });
 
   test("idle workers come longest idle first", async () => {

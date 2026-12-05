@@ -4,7 +4,7 @@ import type {
   ExecutionObservation,
   ExecutionRoomError,
 } from "./ports/execution-backend.ts";
-import type { ActiveExecution } from "./ports/scheduler-store.ts";
+import type { ActiveExecution, IdleWorkers } from "./ports/scheduler-store.ts";
 
 /**
  * The provider's reason an unclaimed launch's resource has no room, or
@@ -82,6 +82,90 @@ export async function capacityFound(
   });
 }
 
+/** What one pass reads of a full slot limit. */
+export type SlotPressure = {
+  slotLimit: number;
+  /** Slots still free once this pass has launched what it could. */
+  free: number;
+  /** Waiting sessions that would have launched had a slot been free. */
+  launchableBlocked: number;
+  /** Workers already on their way out: room that is coming. */
+  stopping: number;
+  perPassCap: number;
+};
+
+export type IdleStopVerdict =
+  | { kind: "request"; count: number }
+  | {
+      kind: "none";
+      why: "no_slots" | "room_free" | "no_demand" | "room_on_its_way";
+    };
+
+/**
+ * How many idle workers a full slot limit asks to go: one for each session
+ * that would launch in the room, less the workers already going, at most
+ * `perPassCap`. Which ones is the store's call, under its lock.
+ */
+export function idleStopsWanted(pressure: SlotPressure): IdleStopVerdict {
+  const { free, launchableBlocked, perPassCap, slotLimit, stopping } = pressure;
+  if (slotLimit === 0) return { kind: "none", why: "no_slots" };
+  if (free > 0) return { kind: "none", why: "room_free" };
+  if (launchableBlocked === 0) return { kind: "none", why: "no_demand" };
+  if (stopping >= launchableBlocked) {
+    return { kind: "none", why: "room_on_its_way" };
+  }
+  return {
+    kind: "request",
+    count: Math.min(launchableBlocked - stopping, perPassCap),
+  };
+}
+
+/**
+ * Makes room for sessions that wait because every slot is taken: the
+ * workers idle longest are asked to go, as many as `idleStopsWanted` says.
+ * One that took input or owes a checkpoint since it was listed is refused
+ * by the store and the next is asked instead.
+ */
+export async function makeSlotRoom(
+  ctx: PassContext,
+  workers: IdleWorkers,
+  pressure: Omit<SlotPressure, "stopping">,
+): Promise<void> {
+  const { lock, logger, store, summary } = ctx;
+  const verdict = idleStopsWanted({
+    ...pressure,
+    stopping: workers.stopping.length,
+  });
+  if (verdict.kind === "none") return;
+  let asked = 0;
+  for (const worker of workers.idle) {
+    if (asked >= verdict.count) return;
+    const ref = refOf(worker);
+    lock.throwIfAborted();
+    const outcome = await store.requestIdleStop(ref);
+    const fields = {
+      ...fieldsOf(ref),
+      session_id: worker.sessionId,
+      idle_since: worker.idleSince.toISOString(),
+    };
+    if (outcome !== "requested") {
+      logger.info("Idle worker not asked to stop; the next one is", {
+        ...fields,
+        refused: outcome,
+      });
+      continue;
+    }
+    asked += 1;
+    summary.idleWorkersStopped.push(ref);
+    logger.info("Idle worker asked to stop; a session waits for its slot", {
+      ...fields,
+      reason: "slot_pressure",
+      launchable_waiting: pressure.launchableBlocked,
+      stopping: workers.stopping.length,
+    });
+  }
+}
+
 /**
  * The provider had no room to build the launch and built nothing. Counted on
  * every pass it lasts and said once when it begins (`began`). Nothing is
@@ -124,10 +208,11 @@ async function makeRoom(
   for (const worker of workers.idle) {
     const ref = refOf(worker);
     lock.throwIfAborted();
-    if (!(await store.requestIdleStop(ref))) continue;
+    if ((await store.requestIdleStop(ref)) !== "requested") continue;
     summary.idleWorkersStopped.push(ref);
     logger.info("Idle worker asked to stop; a launch waits for its room", {
       ...fieldsOf(ref),
+      reason: "node_capacity",
       session_id: worker.sessionId,
       idle_since: worker.idleSince.toISOString(),
       for_execution_id: execution.executionId,
