@@ -8,7 +8,7 @@ import { testDatabaseUrl } from "@werft-ai/testkit/postgres";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { withinBudget } from "./control-shared.ts";
+import { withinBudget } from "./launch-gate.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
