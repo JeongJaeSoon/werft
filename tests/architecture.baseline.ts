@@ -45,6 +45,15 @@ export type Baseline = {
    * written from the repository root.
    */
   undeclaredImports: readonly string[];
+  /**
+   * Product files over 1,500 lines, with the line count each may not pass. A
+   * file not listed here may not pass 1,500 lines. A file that shrinks has
+   * its count lowered here (or its entry deleted at 1,500 or fewer). Product
+   * files are the `src` of every workspace package except tests, `*.gen.ts`,
+   * `testing/` helpers, the testkit package, and `openapi.ts`, which grows
+   * with every route it documents.
+   */
+  lineCap: Readonly<Record<string, number>>;
 };
 
 export const baseline: Baseline = {
@@ -149,6 +158,38 @@ export const baseline: Baseline = {
     // The `bun test` preload, a test-only file whose path is fixed (below).
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
+  lineCap: {
+    "apps/control-host/src/api/server.ts": 2690,
+    "apps/egress-proxy/src/credential.ts": 4321,
+    "apps/web/src/i18n/agents.ts": 1629,
+    "apps/web/src/i18n/skills.ts": 1659,
+    "apps/web/src/routes/achievement-rules.tsx": 1792,
+    "apps/web/src/routes/settings-skill-repository.tsx": 2557,
+    "apps/worker/src/session-checkpoints.ts": 2119,
+    "apps/worker/src/worker-host.ts": 5414,
+    "apps/worker/src/workspace.ts": 1528,
+    "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
+    "packages/adapters/chat/slack/src/slack-session-handler.ts": 3344,
+    "packages/adapters/execution/local-docker/src/backend.ts": 2128,
+    "packages/adapters/forge/github/src/forge-github.ts": 2068,
+    "packages/contracts/src/agents/agents.ts": 1773,
+    "packages/contracts/src/worker-protocol/index.ts": 2130,
+    "packages/db/src/access-control/identity.ts": 1649,
+    "packages/db/src/access-control/surface-bindings.ts": 1742,
+    "packages/db/src/extensions/bundles/extension-bundles.ts": 1607,
+    "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
+    "packages/db/src/scheduler/scheduler-store.ts": 1587,
+    "packages/db/src/schema.ts": 9535,
+    "packages/db/src/sessions/postgres-unit-of-work.ts": 2727,
+    "packages/db/src/sessions/worker-unit-of-work.ts": 5376,
+    "packages/db/src/surface/slack-outbox.ts": 3143,
+    "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
+    "packages/platform/src/agents/agent-service.ts": 1610,
+    "packages/platform/src/checkpoints/checkpoint-service.ts": 2701,
+    "packages/platform/src/extensions/skills/skill-repositories.ts": 1701,
+    "packages/platform/src/sessions/session-service.ts": 2011,
+    "packages/platform/src/workers/worker-gateway.ts": 4137,
+  },
 };
 
 /**
