@@ -180,13 +180,13 @@ export type SurfaceOutboxBody = {
 export type SurfaceOutboxEntry = {
   workspaceId: string;
   agentId: string;
-  slackAppId: string;
+  appId: string;
   installationId: string;
   kind: SurfaceOutboxKind;
   channelId: string;
   threadTs: string;
   /** The ephemeral's reader; set exactly for `notice`. */
-  slackUserId: string | null;
+  surfaceUserId: string | null;
   /**
    * The link whose thread the row reports to, fixed when it is enqueued;
    * null for a row outside a linked thread.
@@ -701,10 +701,10 @@ export type SurfaceCardFence = { id: string; claimToken: string };
 
 export type SurfaceCardClaim = SurfaceCardFence & {
   workspaceId: string;
-  slackAppId: string;
+  appId: string;
   sessionId: string | null;
   channelId: string;
-  slackTs: string;
+  messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;
   rendered: SurfaceCardRendered | null;
@@ -741,7 +741,7 @@ export interface SurfaceCardSettleStore {
    */
   markDue(): Promise<number>;
   /** Marks one card `due` (its press), unless abandoned. */
-  markDueAt(card: { channelId: string; slackTs: string }): Promise<boolean>;
+  markDueAt(card: { channelId: string; messageTs: string }): Promise<boolean>;
   /**
    * Marks `due` the push, tool permission and question cards still showing
    * a choice in one channel of an install, whose requester may have joined
@@ -763,7 +763,7 @@ export interface SurfaceCardSettleStore {
     limit: number;
     leaseMs: number;
     graceMs: number;
-    only?: { channelId: string; slackTs: string };
+    only?: { channelId: string; messageTs: string };
   }): Promise<SurfaceCardClaim[]>;
   /** The card's request as stored now; null when it is gone. */
   card(claim: SurfaceCardClaim): Promise<SurfacePromptCard | null>;
@@ -828,7 +828,7 @@ export interface SurfaceOutboxStore {
   readerLocale(reader: {
     workspaceId: string;
     teamId: string;
-    slackUserId: string;
+    surfaceUserId: string;
     agentId?: string;
   }): Promise<UserLocale | null>;
   /**
@@ -936,7 +936,7 @@ export interface SurfaceOutboxStore {
     sessionId: string;
     requestId: string;
     channelId: string;
-    slackTs: string;
+    messageTs: string;
   }): Promise<SurfacePromptCard | null>;
   /**
    * The link whose thread keeps the session's progress message (a primary
@@ -956,7 +956,7 @@ export interface SurfaceOutboxStore {
     /** The pressing app's agent: an "earlier" row is only ever its own. */
     agentId: string;
     channelId: string;
-    slackTs: string;
+    messageTs: string;
     card: SurfacePostedCardKey;
   }): Promise<SurfaceProgressLink | "earlier" | null>;
   /** Requests of live linked sessions without their `input_notice` row. */
@@ -1006,3 +1006,50 @@ export interface SurfaceOutboxStore {
     outcome: SurfaceOutboxSettle,
   ): Promise<boolean | "topic_alias_taken">;
 }
+
+// The outbox as each of its users sees it. A user depends on the narrow port
+// it needs; only the store's implementation and the wiring name the whole.
+
+/** Puts a message in the outbox, written in its reader's language. */
+export type SurfaceOutboxWriter = Pick<
+  SurfaceOutboxStore,
+  "enqueue" | "readerLocale"
+>;
+
+/** What a pass finds still to say: turns, requests, progress, notices. */
+export type SurfaceOutboxDue = Pick<
+  SurfaceOutboxStore,
+  | "unansweredTurns"
+  | "afterTurnReplies"
+  | "capacityWaits"
+  | "progressDue"
+  | "workReportsDue"
+  | "unnoticedChannels"
+  | "unpostedInstructions"
+  | "unmirroredInputs"
+  | "unpromptedRequests"
+>;
+
+/** A message's send from claim to settle, and the passes that close the rest. */
+export type SurfaceOutboxDelivery = Pick<
+  SurfaceOutboxStore,
+  | "claim"
+  | "beginSend"
+  | "settle"
+  | "expireSending"
+  | "closeUnaddressed"
+  | "untoldUncertain"
+  | "advanceAnswered"
+  | "closeFinishedLinks"
+  | "closeOverdueHeld"
+  | "threadStatus"
+>;
+
+/** The cards a person answers on, and the label an agent's post carries. */
+export type SurfaceOutboxCards = Pick<
+  SurfaceOutboxStore,
+  "cards" | "promptCard" | "progressLink" | "postedCard" | "aiLabelFor"
+>;
+
+/** A mirrored input's own post, seen coming back as an event. */
+export type SurfaceMirrorEchoes = Pick<SurfaceOutboxStore, "matchMirrorEcho">;

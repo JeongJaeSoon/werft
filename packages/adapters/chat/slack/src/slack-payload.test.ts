@@ -606,7 +606,8 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         rows.push(entry);
         return "enqueued";
       },
-      readerLocale: async ({ slackUserId }) => locales.get(slackUserId) ?? null,
+      readerLocale: async ({ surfaceUserId: slackUserId }) =>
+        locales.get(slackUserId) ?? null,
     });
     for (const [slackUserId, message] of [
       ["U0KO", "connect"],
@@ -662,12 +663,12 @@ describe("Slack payload fixtures: what the drain sends", () => {
     claimToken: "claim-token-1",
     workspaceId: "workspace-1",
     agentId: "agent-1",
-    slackAppId: "app-1",
+    appId: "app-1",
     installationId: "installation-1",
     kind: "reply",
     channelId: "C0OPS",
     threadTs: "100.000100",
-    slackUserId: null,
+    surfaceUserId: null,
     sessionId: SESSION,
     sessionLinkId: null,
     body: { text: "hi" },
@@ -861,7 +862,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
       "notice-ephemeral": await sent(
         claim({
           kind: "notice",
-          slackUserId: "U0READER",
+          surfaceUserId: "U0READER",
           sessionId: null,
           body: { text: SLACK_NOTICE_MESSAGES.en.connect, locale: "en" },
         }),
@@ -941,10 +942,10 @@ describe("Slack payload fixtures: card edits and status writes", () => {
   const cardClaim = (over: Partial<SurfaceCardClaim>): SurfaceCardClaim => ({
     ...fence,
     workspaceId: "workspace-1",
-    slackAppId: "app-1",
+    appId: "app-1",
     sessionId: SESSION,
     channelId: "C0OPS",
-    slackTs: "200.000200",
+    messageTs: "200.000200",
     dedupeKey: `prompt:link-1:toolu_1`,
     body: { text: "open card", blocks: [{ type: "divider" }], locale: "en" },
     rendered: "open",

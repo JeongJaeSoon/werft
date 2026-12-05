@@ -5,10 +5,10 @@ import {
 import type {
   AgentStore,
   ChannelJoinable,
-  SurfaceAppStore,
-  SurfaceBindingStore,
+  SurfaceAppLookup,
+  SurfaceBindingAdmin,
   SurfaceOutboxEntry,
-  SurfaceOutboxStore,
+  SurfaceOutboxWriter,
   WelcomeOutcome,
 } from "@werft-ai/platform";
 import { messageOf } from "@werft-ai/platform";
@@ -45,12 +45,12 @@ export function deploymentWelcome(input: {
   return {
     workspaceId: input.workspaceId,
     agentId: input.agentId.toLowerCase(),
-    slackAppId: input.slackAppId,
+    appId: input.slackAppId,
     installationId: input.installationId,
     kind: "welcome",
     channelId: input.channelId,
     threadTs: "",
-    slackUserId: null,
+    surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
     body: { text: slackWelcomeText(input.agentName) },
@@ -74,9 +74,9 @@ const WAITING_ON_SLACK = new Set<SlackWelcomeOutcome["status"]>([
  */
 export function createSlackWelcome(deps: {
   agents: Pick<AgentStore, "get" | "releaseSuperseded">;
-  bindings: Pick<SurfaceBindingStore, "list">;
-  apps: Pick<SurfaceAppStore, "findForAgent">;
-  outbox: Pick<SurfaceOutboxStore, "enqueue">;
+  bindings: Pick<SurfaceBindingAdmin, "list">;
+  apps: Pick<SurfaceAppLookup, "findForAgent">;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   /** Null without a bot token source: membership is only what was stored. */
   join: ChannelJoinable | null;
   logger: SlackInboxLogger;

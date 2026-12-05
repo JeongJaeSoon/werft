@@ -34,8 +34,10 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
   StoppedWork,
-  SurfaceAppStore,
-  SurfaceBindingStore,
+  SurfaceAppLookup,
+  SurfaceBindingLookup,
+  SurfaceChannelLifecycle,
+  SurfaceExternalShares,
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
   SurfaceInboundFollower,
@@ -435,17 +437,11 @@ export type SlackSessionHandlerDeps = {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
-  bindings: Pick<
-    SurfaceBindingStore,
-    | "resolveSlackChannel"
-    | "ensureDmBinding"
-    | "findPendingApproval"
-    | "findLiveSlackChannel"
-    | "requireApproval"
-    | "unconfirmExternalShared"
-  >;
+  bindings: SurfaceBindingLookup &
+    Pick<SurfaceChannelLifecycle, "requireApproval"> &
+    Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
-  settings: Pick<SurfaceAppStore, "getSettings">;
+  settings: Pick<SurfaceAppLookup, "getSettings">;
   /** Bot-started turns in a row per thread, across the workspace's agents. */
   botTurns: BotTurnStore;
   /** A turn's record and the thread's closed work, as Slack names them. */
@@ -772,7 +768,7 @@ export function createSlackSessionHandler(
       follower: SurfaceInboundFollower,
       place: Awaited<ReturnType<JudgmentBufferStore["place"]>>,
       live: NonNullable<
-        Awaited<ReturnType<SurfaceBindingStore["findLiveSlackChannel"]>>
+        Awaited<ReturnType<SurfaceBindingLookup["findLiveSlackChannel"]>>
       >,
     ) => {
       if (follower.conversationKey === null) return null;

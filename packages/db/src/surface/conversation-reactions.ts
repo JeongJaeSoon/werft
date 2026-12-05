@@ -4,7 +4,7 @@ import {
   type ConversationReactionEffect,
   type ConversationReactionStore,
   type StoredSourceSet,
-  type SurfaceOutboxStore,
+  type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -25,7 +25,7 @@ export const conversationReactionDedupeKey = (target: {
  */
 export function createPostgresConversationReactions(
   db: Database,
-  outbox: Pick<SurfaceOutboxStore, "enqueue">,
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
   /** The bot scope `reactions.add` needs. */
   scope: string,
 ): ConversationReactionStore {
@@ -87,12 +87,12 @@ export function createPostgresConversationReactions(
       const enqueued = await outbox.enqueue({
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
-        slackAppId: turn.slack_app_id,
+        appId: turn.slack_app_id,
         installationId: turn.installation_id,
         kind: "reaction",
         channelId: turn.channel_id,
         threadTs: turn.ts,
-        slackUserId: null,
+        surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
         body: { text: "" },

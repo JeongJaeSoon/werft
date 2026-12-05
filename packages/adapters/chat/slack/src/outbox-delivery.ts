@@ -450,7 +450,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     let botToken: string | null;
     try {
-      botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
+      botToken = await deps.botToken(claim.workspaceId, claim.appId);
     } catch {
       botToken = null;
     }
@@ -501,11 +501,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
-      if (claim.kind === "notice" && claim.slackUserId !== null) {
+      if (claim.kind === "notice" && claim.surfaceUserId !== null) {
         const alone = await postEphemeral(
           botToken,
           going,
-          claim.slackUserId,
+          claim.surfaceUserId,
           text,
           guard,
           label,
