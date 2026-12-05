@@ -230,15 +230,14 @@ function sourceCheckOf(
   switch (result) {
     case "rejected":
       return { trigger, result, issues };
-    case "blocked":
+    case "blocked": {
+      const root = name === null ? "" : `skills/${skillDirectoryOf(name)}/`;
       return {
         trigger,
         result: "rejected",
-        issues: gateBlockIssues(
-          name === null ? "" : `skills/${skillDirectoryOf(name)}/`,
-          blocks,
-        ),
+        issues: gateBlockIssues(root, blocks),
       };
+    }
     case "source_missing":
     case "github_unavailable":
       return { trigger, result, issues: [] };
