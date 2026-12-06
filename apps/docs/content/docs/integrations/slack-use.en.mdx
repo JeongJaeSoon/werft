@@ -41,7 +41,7 @@ When each report is posted, and the exceptions, are in [Task reports](/integrati
 - **Stage names**: design notes and verification records call these modes by stage name. **Listen quietly** (conversation rollout `shadow`) is a1 and **Answer when called** (`on`) is v1-b. **Off** (`off`) means the conversation layer is off, so it has no stage name.
 - **Turn down**: switch to **Listen quietly** or **Off**. Conversation turns that have not started are cancelled, and each of their threads gets one line, once: `This agent is turned off right now, so your request could not be handled.`
 - **Turn off one channel**: switch off its **In use** toggle in **Connected channels**, or set **Listening** to **Not listening**. Listening settings apply once the conversation switch is on.
-- **Stop a channel right away**: **Emergency stop** in **Connected channels** immediately stops what the agent was doing in that channel and turns the channel off. Running work is cut off and posts not yet sent are cancelled. The channel is told that an admin stopped the agent.
+- **Stop a channel right away**: **Emergency stop** in **Connected channels** immediately stops what the agent was doing in that channel and turns the channel off. Running work is cut off and posts not yet sent are cancelled. The channel is told that an admin stopped the agent. In a private channel, a person who is in the channel now can also lift the stop, giving a reason. Only that connection's stop is lifted, and a connection an admin had turned off stays off when the stop is lifted. Another install's connection in the same Slack team keeps its own stop, which still holds the channel, until it is lifted too.
 - **Turn off DMs**: switch off **Receive DMs** under **Basic**.
 
 ## Stop a task

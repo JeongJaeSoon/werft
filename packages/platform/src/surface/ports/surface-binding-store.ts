@@ -170,16 +170,12 @@ export type SetSurfaceBindingResult =
   | { outcome: "pending_home" }
   // Turning an emergency-stopped channel on again names no reason.
   | { outcome: "reason_required" }
-  // A save with `endedBy` of a channel no emergency stop holds: nothing written.
-  | { outcome: "not_stopped" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
 export type EndEmergencyStopResult =
   | { outcome: "ended"; bindingId: string; receiptId: string }
   | { outcome: "not_stopped"; bindingId: string }
-  // A concurrent write took the channel first.
-  | { outcome: "conflict"; bindingId: string }
   | { outcome: "not_found" }
   | { outcome: "actor_inactive" };
 
@@ -233,20 +229,17 @@ export interface SurfaceBindingStore {
      * the receipt with the stop it ends. Ignored on any other save.
      */
     reason?: string;
-    /**
-     * Who turns the channel on when it is not its manager; the save then
-     * only ends a stop (`not_stopped` without one), and the receipt says so.
-     */
-    endedBy?: "channel_member";
   }): Promise<SetSurfaceBindingResult>;
   /**
-   * Turns on the channel of the binding (live, or revoked with a stop it
-   * still marks) as `set` does with `mode: on` and a reason: the stop ends
-   * on every binding it covers, what it held back stays unsent, sessions it
-   * paused stay paused, and the `set_surface_binding` receipt keeps the
+   * Ends the stop on this one live binding and nothing else: it goes back
+   * on only when the stop found it on, its settings and the channel's
+   * bindings in other installs (whose stop still holds the channel) stay,
+   * and no binding is made. What the stop held back stays unsent, sessions
+   * it paused stay paused, and the `set_surface_binding` receipt keeps the
    * reason, the stop it ended and `ended_by`. Who may is decided before;
-   * `managerRoles` only re-reads that the caller still holds one. A channel
-   * no stop holds is left as it is (`not_stopped`).
+   * `managerRoles` only re-reads that the caller still holds one. A binding
+   * no stop holds is left as it is (`not_stopped`); a revoked one is
+   * `not_found`.
    */
   endEmergencyStop(input: {
     principal: Principal;
@@ -521,22 +514,20 @@ export interface SurfaceBindingStore {
 
 /**
  * A person's or an admin's settings for bindings: set, stop, turn on again,
- * list, decide, and the binding a decision reads.
+ * list and decide.
  */
 export type SurfaceBindingAdmin = Pick<
   SurfaceBindingStore,
-  | "set"
-  | "emergencyStop"
-  | "endEmergencyStop"
-  | "findBinding"
-  | "list"
-  | "approve"
-  | "reject"
+  "set" | "emergencyStop" | "endEmergencyStop" | "list" | "approve" | "reject"
 >;
 
-/** The binding a place resolves to, as a message or an event finds it. */
+/**
+ * The binding a place resolves to, as a message or an event finds it, and
+ * the one an authorization decision reads by id.
+ */
 export type SurfaceBindingLookup = Pick<
   SurfaceBindingStore,
+  | "findBinding"
   | "resolveSlackChannel"
   | "findLiveSlackChannel"
   | "findPendingApproval"

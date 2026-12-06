@@ -549,7 +549,6 @@ describe("POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable", () => {
         403,
       ]),
       [new SessionServiceError("NOT_FOUND", "Resource not found"), 404],
-      [new SessionServiceError("REVISION_CONFLICT", "raced"), 409],
     ];
     for (const [error, status] of cases) {
       const response = await turnOn(
