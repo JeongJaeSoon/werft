@@ -2257,6 +2257,8 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
+    // personTurn: waits in line as short work however long its session ran.
+    sentByPerson: boolean("sent_by_person").notNull().default(false),
   },
   (table) => [
     check(
@@ -3852,8 +3854,7 @@ export const providerUsage = pgTable(
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost
-    // nothing.
+    // session's connection declared `billing: none`, so the call cost nothing.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
@@ -4227,8 +4228,7 @@ export const conversationCalls = pgTable(
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
     // What the call is for. All empty on a row an image from before these
-    // columns issued; a call with a key has the rest but its topic and
-    // release.
+    // columns issued; a call with a key has the rest but its topic and release.
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     // Emptied when the buffer drops the topic; the call stays.
     topicId: uuid("topic_id").$type<ConversationTopicId>(),

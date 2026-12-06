@@ -638,6 +638,23 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(s.backend.launched).toContain(waiting);
   }, 60_000);
 
+  test("a long session whose next turn a person sent keeps its slot at its turn's end when only long work the long share holds back waits", async () => {
+    const s = await staged();
+    await longInLine(s);
+    const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
+    await s.ranLong(a1.sessionId);
+    await s.db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(and(eq(turns.sessionId, a1.sessionId), eq(turns.sequence, 2)));
+    const open = await s.attached("agent:c", { ended: false });
+    await s.openLong(open.sessionId);
+
+    const answer = await s.turnEnd(a1, 2, LONG_HALF);
+    expect(answer.input?.message).toBe("second input");
+    expect(answer.draining).toBeUndefined();
+  }, 60_000);
+
   test("a short session keeps its slot when only long work the long share holds back waits", async () => {
     const s = await staged();
     await longInLine(s);
