@@ -86,6 +86,7 @@ export async function main(
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
         longWork: installationConfig.longWork,
+        turnYield: installationConfig.turnYield,
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
