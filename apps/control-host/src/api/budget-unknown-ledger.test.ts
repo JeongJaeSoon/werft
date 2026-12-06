@@ -482,14 +482,14 @@ describe("the operator's resolve of reservations of unknown end", () => {
   });
 
   test("after a resolve the account and the agent take new calls again", async () => {
-    // A person's four places held by calls of unknown end.
+    // The agent's eight places held by one person's calls of unknown end.
     const agent = await newAgent();
     const userId = crypto.randomUUID();
-    for (let i = 0; i < 4; i++) await unknownCall(agent, userId);
+    for (let i = 0; i < 8; i++) await unknownCall(agent, userId);
     expect(await issue(agent, userId)).toMatchObject({
       outcome: "concurrency_limited",
-      limit: "requester",
-      unknown: 4,
+      limit: "agent",
+      unknown: 8,
     });
     const account = await accountOf(userId);
     const done = await command(
@@ -499,7 +499,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "--by",
       ADMIN,
     );
-    expect(done.line).toMatchObject({ outcome: "resolved", resolved: 4 });
+    expect(done.line).toMatchObject({ outcome: "resolved", resolved: 8 });
     expect((await issue(agent, userId)).outcome).toBe("issued");
 
     // A person's account full of one hold of unknown end.

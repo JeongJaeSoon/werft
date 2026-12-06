@@ -380,8 +380,22 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(fourth.turn_id);
     });
 
-    test("a Werft user has at most four turns out: their fifth topic waits for one to end while another person's turn goes ahead", async () => {
+    test("one person mentions in five threads at once: with slots free all five are handed out, the fifth too", async () => {
       const h = harness(subject);
+      const one = { kind: "user", id: "U0FIVE" } as const;
+      const topics = [];
+      for (let i = 0; i < 5; i += 1) {
+        topics.push(await h.enqueue({ requester: one }));
+      }
+
+      const taken = [];
+      for (let i = 0; i < 5; i += 1) taken.push((await h.take()).turn_id);
+
+      expect(taken).toEqual(topics.map((turn) => turn.turn_id));
+    });
+
+    test("with too few slots one person's next turn waits behind another person's who has run fewer, and goes once a turn ends", async () => {
+      const h = harness(subject, 4);
       const one = { kind: "user", id: "U0FIVE" } as const;
       const topics = [];
       for (let i = 0; i < 5; i += 1) {
@@ -392,8 +406,8 @@ export function conversationTurnQueueContract(
       });
 
       const taken = [];
-      for (let i = 0; i < 5; i += 1) taken.push(await h.take());
-      const fifthWhileFour = await h.turns.nextTurn({
+      for (let i = 0; i < 4; i += 1) taken.push(await h.take());
+      const whileFull = await h.turns.nextTurn({
         runtimeId: runtimeA,
         waitMs: 0,
       });
@@ -405,34 +419,12 @@ export function conversationTurnQueueContract(
           other.turn_id,
           topics[1]?.turn_id,
           topics[2]?.turn_id,
-          topics[3]?.turn_id,
         ],
       );
-      expect(fifthWhileFour).toBeNull();
+      expect(whileFull).toBeNull();
       expect<string | undefined>((await h.take()).turn_id).toBe(
-        topics[4]?.turn_id,
+        topics[3]?.turn_id,
       );
-    });
-
-    test("an agent's, an operator's and a Slack member's turns are not held to four out", async () => {
-      for (const requester of [
-        { kind: "agent", id: "agent-many" },
-        { kind: "operator", id: "operator-many" },
-        { kind: "slack_user", id: "U0SLACKONLY" },
-      ] as const) {
-        subject = await subjectOf();
-        const fresh = harness(subject);
-        const queued = [];
-        for (let i = 0; i < 5; i += 1) {
-          queued.push(await fresh.enqueue({ requester }));
-        }
-        const taken = [];
-        for (let i = 0; i < 5; i += 1) taken.push((await fresh.take()).turn_id);
-        expect([requester.kind, taken]).toEqual([
-          requester.kind,
-          queued.map((turn) => turn.turn_id),
-        ]);
-      }
     });
 
     test("over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends", async () => {

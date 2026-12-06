@@ -23,6 +23,7 @@ import {
   type SecretKey,
   sameResult,
   sealWithKey,
+  slotFree,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -215,10 +216,10 @@ export async function releaseKeptTurnRequest(
  * topic's lock alone, so a turn is leased to one runtime once and a topic has
  * one turn out at a time across processes, while calls on other topics go
  * on beside it. Every call holds the whole queue's lock shared, which an
- * emergency stop takes alone. A lease counts the installation's slots and
- * each requester's turns out again under the slots' lock, which judgments
- * take too, once its turn's row is locked and just before it writes the
- * lease. Times are the caller's `now`, as in the memory queue.
+ * emergency stop takes alone. A lease counts the installation's slots again
+ * under the slots' lock, which judgments take too, once its turn's row is
+ * locked and just before it writes the lease. Times are the caller's `now`,
+ * as in the memory queue.
  */
 export function createPostgresConversationTurnQueue(
   db: Database,
@@ -378,9 +379,6 @@ export function createPostgresConversationTurnQueue(
         takeMs: queue.takeMs,
         usableUntil: queue.usableUntil,
         priorityClass: queue.priorityClass,
-        requesterKind: queue.requesterKind,
-        requesterId: queue.requesterId,
-        seq: queue.seq,
       })
       .from(queue)
       .where(and(eq(queue.topicId, topicId), inArray(queue.state, [...OPEN])))
@@ -582,12 +580,9 @@ export function createPostgresConversationTurnQueue(
     async lease({ runtimeId, now, leaseMs, slots }) {
       await sweep(now);
       const at = sql`${now.toISOString()}::timestamptz`;
-      // The slots taken and each requester's turns out. Read under the slots'
-      // lock (`lock`), two leases at once never both count a place free.
-      async function counted(tx: Database, lock: boolean) {
-        if (lock) await lockSlots(tx);
-        const inUse = await slotsInUse(tx, at);
-        const out = new Map(
+      // Each requester's turns out, which the order reads.
+      const turnsOut = async (tx: Database) =>
+        new Map(
           rowsOf<{ requester_kind: string; requester_id: string; n: number }>(
             await tx.execute(sql`
               SELECT q.requester_kind, q.requester_id, count(*)::int AS n
@@ -603,14 +598,6 @@ export function createPostgresConversationTurnQueue(
               ] as const,
           ),
         );
-        return {
-          out,
-          inUse,
-          // Whether a turn may go now, whatever else waits.
-          allowed: (candidate: LeaseCandidate) =>
-            leaseChoices([candidate], out, inUse, slots).length === 1,
-        };
-      }
       // Leases on one topic by `onTopic`, under the topic's lock. First, in
       // one transaction, the topics in `leaseChoices`' order as counted
       // without the slots' lock, each only when no other call holds its lock.
@@ -637,7 +624,8 @@ export function createPostgresConversationTurnQueue(
       ): Promise<Leased> {
         const held: ConversationTopicId[] = [];
         const first = await inQueue(async (tx) => {
-          const { out, inUse } = await counted(tx, false);
+          const inUse = await slotsInUse(tx, at);
+          const out = await turnsOut(tx);
           // Each topic with none out, by its first waiting turn a whole lease
           // still fits. Which of a topic's turns goes is read under its lock:
           // a list read before it may name a turn that another queued before
@@ -697,7 +685,7 @@ export function createPostgresConversationTurnQueue(
         const open = await settleTopic(tx, topicId, now);
         if (open.some((row) => row.state === "leased")) return null;
         // In the order queued: the first a whole lease still fits goes,
-        // when its class has a slot and its requester room; else none.
+        // when its class has a slot; else none.
         for (const row of open) {
           if (
             row.state !== "queued" ||
@@ -732,11 +720,15 @@ export function createPostgresConversationTurnQueue(
             await keepInputAlone(tx, row.turnId);
             continue;
           }
-          // Counted last, under the slots' lock: its class has a slot and its
-          // requester room, or the order is read again.
-          if (!(await counted(tx, true)).allowed(candidateOf(row))) {
-            return "denied";
-          }
+          // Counted last, under the slots' lock, so two leases at once never
+          // both count a slot free: its class has one, or the order is read
+          // again.
+          await lockSlots(tx);
+          const work = {
+            kind: "turn",
+            priorityClass: row.priorityClass,
+          } as const;
+          if (!slotFree(work, await slotsInUse(tx, at), slots)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
           // The turn's input alone stays sealed while it runs, for a task

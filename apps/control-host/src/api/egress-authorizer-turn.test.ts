@@ -587,7 +587,7 @@ describe("a conversation turn's provider calls", () => {
     expect(await callsOf(turn.turnId)).toHaveLength(1);
   });
 
-  test("the call limits hold at the proxy's ask: one call at a time on a topic, four at a time for a person", async () => {
+  test("the call limits hold at the proxy's ask: one call at a time on a topic, and a person's fifth call at once goes too", async () => {
     const topic = await newTopic();
     const first = await operatorTurn(topic);
     const beside = await operatorTurn(topic);
@@ -609,21 +609,13 @@ describe("a conversation turn's provider calls", () => {
     for (let n = 0; n < 5; n++) {
       turns.push(await rootedTurn({ kind: "user", userId }));
     }
-    for (const turn of turns.slice(0, 4)) await granted(turn.token);
-    const fifth = await providerAsk(turns[4]?.token ?? "", crypto.randomUUID());
-    expect(fifth.status).toBe(403);
-    expect(await fifth.json()).toMatchObject({
-      details: { reason_code: "conversation_call_limit_requester" },
-    });
+    for (const turn of turns) await granted(turn.token);
     expect(
       refusals().map((record) => [
         record.fields?.turn_id,
         record.fields?.limit,
       ]),
-    ).toEqual([
-      [beside.turnId, "topic"],
-      [turns[4]?.turnId, "requester"],
-    ]);
+    ).toEqual([[beside.turnId, "topic"]]);
     const open = await db
       .select({ id: schema.conversationCalls.id })
       .from(schema.conversationCalls)
@@ -633,7 +625,7 @@ describe("a conversation turn's provider calls", () => {
           eq(schema.conversationCalls.state, "in_flight"),
         ),
       );
-    expect(open).toHaveLength(4);
+    expect(open).toHaveLength(5);
   });
 });
 

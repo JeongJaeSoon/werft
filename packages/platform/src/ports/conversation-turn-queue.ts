@@ -92,8 +92,8 @@ export interface ConversationTurnQueue {
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
    * the first by `leaseChoices` goes: none past the installation's `slots`,
-   * as `slotFree` shares them, and none past a requester's own limit. A
-   * runtime may hold turns of several topics at once.
+   * as `slotFree` shares them. A runtime may hold turns of several topics at
+   * once.
    */
   lease(input: {
     runtimeId: ConversationRuntimeId;

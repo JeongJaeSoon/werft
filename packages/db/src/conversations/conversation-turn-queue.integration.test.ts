@@ -122,12 +122,8 @@ integration("the conversation turn queue across API processes (0355)", () => {
     const turns = await Promise.all(
       Array.from({ length: 8 }, () => fixture.turn()),
     );
-    // A person each: one person's turns out stop at four.
     for (const [index, turn] of turns.entries()) {
-      await queues[index % 2]?.enqueue(turn, {
-        ...entry(),
-        requester: { kind: "user", id: `U0PROCESS${index}` },
-      });
+      await queues[index % 2]?.enqueue(turn, entry());
     }
 
     const taken = await Promise.all(
@@ -690,7 +686,7 @@ integration(
 );
 
 integration("the installation's slots across API processes", () => {
-  test("two processes leasing at once hand out no more than the slots, the shared three quarters, or four turns of one person", async () => {
+  test("two processes leasing at once hand turns no person called no more than the shared three quarters, and keep the last slot for a called one", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -699,19 +695,15 @@ integration("the installation's slots across API processes", () => {
       createPostgresConversationTurnQueue(a.db, key),
       createPostgresConversationTurnQueue(b.db, key),
     ];
-    const queued: [string, Parameters<(typeof queues)[0]["enqueue"]>[1]][] = [];
-    for (let i = 0; i < 6; i += 1) {
-      queued.push(["one", entry()]);
-      queued.push([
-        "agent",
-        {
-          ...entry(),
-          priorityClass: "engaged",
-          requester: { kind: "agent", id: "agent-slots" },
-        },
-      ]);
+    const queued: Parameters<(typeof queues)[0]["enqueue"]>[1][] = [entry()];
+    for (let i = 0; i < 10; i += 1) {
+      queued.push({
+        ...entry(),
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-slots" },
+      });
     }
-    for (const [index, [, options]] of queued.entries()) {
+    for (const [index, options] of queued.entries()) {
       await queues[index % 2]?.enqueue(await fixture.turn(), options);
     }
 
@@ -721,19 +713,13 @@ integration("the installation's slots across API processes", () => {
         queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
       ),
     );
-    const { rows } = await a.pool.query<{
-      total: number;
-      uncalled: number;
-      one: number;
-    }>(
+    const { rows } = await a.pool.query<{ total: number; uncalled: number }>(
       `SELECT count(*)::int AS total,
-         (count(*) FILTER (WHERE priority_class <> 'called'))::int AS uncalled,
-         (count(*) FILTER (WHERE requester_kind = 'user'
-           AND requester_id = 'U0QUEUE'))::int AS one
+         (count(*) FILTER (WHERE priority_class <> 'called'))::int AS uncalled
        FROM conversation_turn_queue WHERE state = 'leased'`,
     );
 
-    expect(rows).toEqual([{ total: 8, uncalled: 4, one: 4 }]);
+    expect(rows).toEqual([{ total: 7, uncalled: 6 }]);
   }, 60_000);
 
   test("two processes leasing at once into the last slot hand it out once", async () => {

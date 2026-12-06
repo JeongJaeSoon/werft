@@ -5,8 +5,6 @@ import {
   leaseChoices,
   leaseOrder,
   leaseRequester,
-  REQUESTER_TURNS_OUT,
-  requesterFull,
   type SlotWork,
   slotFree,
   uncalledSlots,
@@ -303,47 +301,35 @@ describe("the installation's slots", () => {
     expect(slotFree(engaged, inUse, 8)).toBe(false);
   });
 
-  test("a Werft user with four turns out has no more handed out; other requesters are not counted so", () => {
-    const four = new Map([
-      [leaseRequester("user", "U1"), REQUESTER_TURNS_OUT],
-      [leaseRequester("agent", "a1"), REQUESTER_TURNS_OUT],
-      [leaseRequester("operator", "o1"), REQUESTER_TURNS_OUT],
-      [leaseRequester("slack_user", "U1"), REQUESTER_TURNS_OUT],
-      [leaseRequester("user", "U2"), REQUESTER_TURNS_OUT - 1],
+  test("however many turns a requester has out, with a slot free their next turn goes", () => {
+    const many = new Map([
+      [leaseRequester("user", "U1"), 40],
+      [leaseRequester("agent", "a1"), 40],
     ]);
+    const turns = [
+      candidate("person", "called", leaseRequester("user", "U1"), 1),
+      candidate("agent", "engaged", leaseRequester("agent", "a1"), 2),
+    ];
 
-    expect(REQUESTER_TURNS_OUT).toBe(4);
     expect(
-      [
-        leaseRequester("user", "U1"),
-        leaseRequester("agent", "a1"),
-        leaseRequester("operator", "o1"),
-        leaseRequester("slack_user", "U1"),
-        leaseRequester("user", "U2"),
-        null,
-      ].map((requester) => requesterFull(requester, four)),
-    ).toEqual([true, false, false, false, false, false]);
+      ids(leaseChoices(turns, many, { total: 0, uncalled: 0 }, 8)),
+    ).toEqual(["person", "agent"]);
   });
 
-  // One person with five called topics, an agent with three engaged ones:
-  // taken one lease at a time until no turn may go.
-  const leaseUntilNone = (slots: number) => {
-    const u = leaseRequester("user", "U");
-    const v = leaseRequester("agent", "V");
-    const waiting: (LeaseCandidate & { id: string })[] = [
-      ...[1, 2, 3, 4, 5].map((seq) => ({
-        id: `U${seq}`,
-        priorityClass: "called" as const,
-        requester: u,
-        seq,
-      })),
-      ...[6, 7, 8].map((seq) => ({
-        id: `V${seq - 5}`,
-        priorityClass: "engaged" as const,
-        requester: v,
-        seq,
-      })),
-    ];
+  // Each requester's topics, queued in the order given: taken one lease at a
+  // time until no turn may go.
+  const leaseUntilNone = (
+    slots: number,
+    topics: [id: string, Class, requester: string][],
+  ) => {
+    const waiting: (LeaseCandidate & { id: string })[] = topics.map(
+      ([id, priorityClass, requester], index) => ({
+        id,
+        priorityClass,
+        requester,
+        seq: index + 1,
+      }),
+    );
     const out = new Map<string, number>();
     const inUse = { total: 0, uncalled: 0 };
     const taken: string[] = [];
@@ -357,20 +343,53 @@ describe("the installation's slots", () => {
       if (next.priorityClass !== "called") inUse.uncalled += 1;
     }
   };
+  const u = leaseRequester("user", "U");
+  const fiveTopicsAndAnAgent: [string, Class, string][] = [
+    ["U1", "called", u],
+    ["U2", "called", u],
+    ["U3", "called", u],
+    ["U4", "called", u],
+    ["U5", "called", u],
+    ["V1", "engaged", leaseRequester("agent", "V")],
+    ["V2", "engaged", leaseRequester("agent", "V")],
+    ["V3", "engaged", leaseRequester("agent", "V")],
+  ];
 
-  test("four slots: the person's called turns take every slot, the agent's wait", () => {
-    expect(leaseUntilNone(4)).toEqual(["U1", "U2", "U3", "U4"]);
-  });
-
-  test("eight slots: the person stops at four out, the agent's three go, and a slot stays free for the next called turn", () => {
-    expect(leaseUntilNone(8)).toEqual([
+  test("one person mentions in five threads at once: with slots free all five go, the fifth too", () => {
+    expect(leaseUntilNone(8, fiveTopicsAndAnAgent)).toEqual([
       "U1",
       "U2",
       "U3",
       "U4",
+      "U5",
       "V1",
       "V2",
       "V3",
     ]);
+  });
+
+  test("four slots: the person's called turns take every slot, the fifth and the agent's wait", () => {
+    expect(leaseUntilNone(4, fiveTopicsAndAnAgent)).toEqual([
+      "U1",
+      "U2",
+      "U3",
+      "U4",
+    ]);
+  });
+
+  test("with too few slots, a person who has run fewer goes before the next of one with more, though queued later", () => {
+    const a = leaseRequester("user", "A");
+    const b = leaseRequester("user", "B");
+
+    expect(
+      leaseUntilNone(4, [
+        ["A1", "called", a],
+        ["A2", "called", a],
+        ["A3", "called", a],
+        ["A4", "called", a],
+        ["A5", "called", a],
+        ["B1", "called", b],
+      ]),
+    ).toEqual(["A1", "B1", "A2", "A3"]);
   });
 });

@@ -1,7 +1,6 @@
 import { CONVERSATION_TURN_LEASE_MS } from "@werft-ai/contracts";
 import {
   JUDGMENT_BATCH_DEADLINE_MS,
-  REQUESTER_TURNS_OUT,
   type SlotsInUse,
   slotFree,
 } from "@werft-ai/platform";
@@ -57,16 +56,14 @@ export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
 /**
  * The called turns a lease could hand out at `at`: each free topic's first
  * waiting turn, as a lease reads it, of class `called` (or none, as an older
- * API image queued it), whose requester is under their limit and whose wait
- * is not over.
+ * API image queued it), whose wait is not over.
  */
 async function calledWaiting(tx: Database, at: SQL): Promise<number> {
   const [row] = rowsOf<{ waiting: number }>(
     await tx.execute(sql`
       SELECT count(*)::int AS waiting FROM (
         SELECT DISTINCT ON (q.topic_id)
-          q.topic_id, q.priority_class, q.requester_kind, q.requester_id,
-          q.take_by, q.take_ms
+          q.topic_id, q.priority_class, q.take_by, q.take_ms
         FROM conversation_turn_queue q
         WHERE q.state = 'queued'
           AND (q.usable_until IS NULL OR q.usable_until >=
@@ -76,12 +73,6 @@ async function calledWaiting(tx: Database, at: SQL): Promise<number> {
             WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
         ORDER BY q.topic_id, q.seq) head
       WHERE (head.priority_class IS NULL OR head.priority_class = 'called')
-        AND NOT (head.requester_kind = 'user' AND (
-          SELECT count(*) FROM conversation_turn_queue theirs
-          WHERE theirs.state = 'leased' AND theirs.lease_expires_at > ${at}
-            AND theirs.requester_kind = 'user'
-            AND theirs.requester_id = head.requester_id
-        ) >= ${REQUESTER_TURNS_OUT})
         AND ${at} < greatest(
           head.take_by,
           (SELECT max(ended.ended_at) FROM conversation_turn_queue ended

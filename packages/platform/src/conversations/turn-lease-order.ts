@@ -1,5 +1,4 @@
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
-import { CONVERSATION_CALL_LIMITS } from "./conversation-call-limits.ts";
 
 /**
  * A waiting turn a lease may hand out now: the first one a whole lease still
@@ -94,27 +93,9 @@ export function slotFree(
 }
 
 /**
- * The most turns a Werft user has out at once: as many as their conversation
- * calls may be in progress, so a turn handed out never finds its first call
- * refused for their place. Other requesters' calls are not counted per
- * requester, and neither are their turns.
- */
-export const REQUESTER_TURNS_OUT = CONVERSATION_CALL_LIMITS.requester;
-
-const USER = leaseRequester("user", "");
-
-/** Whether the candidate's requester has as many turns out as they may. */
-export const requesterFull = (
-  requester: string | null,
-  out: ReadonlyMap<string, number>,
-) =>
-  requester !== null &&
-  requester.startsWith(USER) &&
-  (out.get(requester) ?? 0) >= REQUESTER_TURNS_OUT;
-
-/**
  * The candidates a lease may hand out now, in `leaseOrder`: those with a slot
- * free for their class and a requester under their limit.
+ * free for their class. However many turns a requester has out, with slots
+ * free all their turns go, and with too few the order decides who waits.
  */
 export function leaseChoices<C extends LeaseCandidate>(
   candidates: readonly C[],
@@ -123,14 +104,12 @@ export function leaseChoices<C extends LeaseCandidate>(
   slots: number,
 ): C[] {
   return leaseOrder(
-    candidates.filter(
-      (candidate) =>
-        !requesterFull(candidate.requester, out) &&
-        slotFree(
-          { kind: "turn", priorityClass: candidate.priorityClass },
-          inUse,
-          slots,
-        ),
+    candidates.filter((candidate) =>
+      slotFree(
+        { kind: "turn", priorityClass: candidate.priorityClass },
+        inUse,
+        slots,
+      ),
     ),
     out,
   );
