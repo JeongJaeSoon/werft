@@ -15,6 +15,7 @@ import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { homeJa } from "./home.ts";
+import { homeTimelineJa } from "./home-timeline.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
@@ -418,6 +419,7 @@ export const ja: Record<MessageKey, string> = {
   ...shellJa,
   ...authJa,
   ...homeJa,
+  ...homeTimelineJa,
   ...membersJa,
   ...teamsJa,
   ...teamBudgetJa,
