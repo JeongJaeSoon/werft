@@ -1,6 +1,6 @@
 {
-  "id": "5b08e839-7f7e-4847-81c8-7eb3726af632",
-  "prevId": "e683f503-daef-4e06-8ef8-df785d5d81ed",
+  "id": "962172cf-c744-4123-bf3f-6761f71ea7ec",
+  "prevId": "5b08e839-7f7e-4847-81c8-7eb3726af632",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6087,28 +6087,6 @@
           ],
           "isUnique": false,
           "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_calls_requester_open_idx": {
-          "name": "conversation_calls_requester_open_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight') AND \"conversation_calls\".\"requester_user_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
