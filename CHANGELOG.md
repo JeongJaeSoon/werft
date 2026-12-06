@@ -24,6 +24,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **운영자가 할 일: api를 web보다 먼저 올린다. 올리기 전에 열어 둔 콘솔 탭은 새로 고친다**(JeongJaeSoon/werft#2801, JeongJaeSoon/werft#2816, JeongJaeSoon/werft#2817, JeongJaeSoon/werft#2850, JeongJaeSoon/werft#2857, JeongJaeSoon/werft#2879). 콘솔은 api가 내므로 Compose는 api를 올리면 콘솔도 함께 바뀐다. Kubernetes에서 api Pod를 하나씩 바꿀 때는 모두 바꾼 뒤 콘솔을 열거나 새로 고친다.
   - 새 콘솔이 옛(`v0.6.8`) api 앞에 있으면: 에이전트 MCP 토글이 400('입력을 확인하고 다시 보내세요.')으로 저장되지 않고, 기억 옛 판 지우기 버튼이 404로 끝나고, 실행 한도 화면이 새 설정(멈춘 턴, 자리 지키는 시간, 실행 몫)을 읽지 못하고, 팀 월 예산 칸에 쓴 양·한도 대비 %·멈춤 표시가 보이지 않는다.
   - 옛 콘솔 탭이 새 api 앞에 있으면 예전 화면대로 돈다. 다만 그 탭의 팀 월 예산 한도 저장은 revision을 보내지 않아, 다른 곳의 변경을 409로 막지 못한다.
+  - 옛 api가 남은 동안 그 api가 넣은 대화 턴 큐 행에는 등급과 요청자가 없어, 새 판은 그 행을 부른 글로 읽는다. 그동안은 옛 api가 넣은 엿들은 글의 턴이 부른 글 앞에 설 수 있다(JeongJaeSoon/werft#2839, JeongJaeSoon/werft#2878).
 - **운영자가 할 일: migration `0451`, `0453`부터 `0459`까지가 돈다(`0452`는 없다). `turns`·`sessions`에 오래 열린 transaction이 없을 때 올린다**(JeongJaeSoon/werft#2826, JeongJaeSoon/werft#2825, JeongJaeSoon/werft#2839, JeongJaeSoon/werft#2816, JeongJaeSoon/werft#2820, JeongJaeSoon/werft#2856, JeongJaeSoon/werft#2873). 모두 nullable 칸이나 검사·index를 더하고 표를 다시 쓰지 않는다.
   - `0451_turn_first_reply_at`(`turns`)과 `0456_turn_queue_keys`(`turns`, `worker_launches`)는 `lock_timeout` 없이 칸을 더한다. `turns`에 열린 transaction이 있으면 그것이 끝날 때까지 기다리고, 그동안 뒤에 오는 `turns` 쓰기도 함께 기다린다(8초 열린 읽기 transaction 뒤에서 쓰기가 최대 약 5.6초 기다렸다).
   - `0457_turn_queue_keys_idx`는 index 셋을 `CONCURRENTLY`로 만들어 읽기와 쓰기를 막지 않는다. 도중에 끊기면 무효 index가 남고, migrate를 다시 돌리면 지우고 다시 만든다.
