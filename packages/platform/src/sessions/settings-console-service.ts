@@ -31,12 +31,12 @@ import {
   MIN_CREDENTIAL_BYTES,
   resolveCredential,
 } from "../catalog/index.ts";
-import { rsaPrivateKey } from "../github/index.ts";
 import {
   type InstallationHostsCause,
   installationHostsRetry,
   installationHostsUnknown,
-} from "../ports/installation-hosts.ts";
+} from "../extensions/ports/installation-hosts.ts";
+import { rsaPrivateKey } from "../github/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {

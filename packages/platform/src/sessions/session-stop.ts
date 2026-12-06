@@ -1,6 +1,7 @@
 import {
   type AuthorizationPolicy,
   type Caller,
+  NOT_FOUND,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -64,7 +65,7 @@ export function createSessionStop(deps: {
         idempotencyKey: input.idempotencyKey,
       });
       if (queued.outcome === "not_found") {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       if (queued.outcome === "closed") return { outcome: "closed" };
       let interrupted = false;
