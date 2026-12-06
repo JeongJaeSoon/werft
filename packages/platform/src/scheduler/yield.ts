@@ -15,8 +15,6 @@ export type RunningTurn = {
   /** The turn's own owner and source. */
   owner: QueueOwnerKey;
   source: QueueSourceKey;
-  /** Its slot is held as long work. */
-  long: boolean;
   /** How long the turn has run. */
   ranMs: number;
   /** Asked to yield already, and neither stopped nor declined since. */
@@ -31,7 +29,7 @@ export type YieldFacts = {
   slotLimit: number;
   ownerSharePercent: number;
   longSharePercent: number;
-  /** Held slots that are long work. */
+  /** Long work the line counts: held slots, and yielded turns not yet back. */
   longRunning: number;
   /** Slots nobody holds. */
   free: number;
@@ -69,7 +67,11 @@ export type YieldVerdict = {
  * slot of is not asked: that is a turn's end's to settle. Turns asked before
  * are judged first, so an ask stands while it is still wanted; then the
  * owner running most gives its longest-running turn. Never more turns than
- * sessions left waiting, nor more new ones than `perPassCap`.
+ * sessions left waiting, nor more new ones than `perPassCap`. A turn that
+ * yields keeps its place in the long share until it is back, so a yield
+ * frees no long slot: long work the share holds back takes no slot a turn
+ * gave up, and no turn is asked for it. Long work trades the share at a
+ * turn's end only.
  */
 export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   const { slotLimit, ownerSharePercent, longSharePercent, now } = facts;
@@ -145,7 +147,7 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
         sessionId: next.sessionId,
         owner: next.owner,
         source: next.source,
-        long: next.long,
+        long: false,
         at: now,
         holdMs: facts.holdMs,
       },
@@ -162,7 +164,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     const gives = ownerOf(next.owner);
     gives.running = Math.max(0, gives.running - 1);
     gives.releasedAt = now;
-    if (next.long) longRunning = Math.max(0, longRunning - 1);
     takes(picked);
     takers.push(picked.sessionId);
     left = left.filter((waits) => waits.sessionId !== picked.sessionId);

@@ -6869,7 +6869,6 @@ describe("turns asked to yield", () => {
       turnRowId: h.store.slotTurns.length + 1,
       owner: queueOwnerKeySchema.parse(`session:${row.sessionId}`),
       source: queueSourceKeySchema.parse("chat"),
-      long: false,
       ranMs: ranS * 1_000,
       asked: false,
     };

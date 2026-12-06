@@ -93,11 +93,20 @@ export function sessionRanLong(
 
 /**
  * Whether the session waits to carry on a turn that gave its slot up: one
- * of its queued turns was carried from a turn that ended `slot_yielded`.
- * In line it is not held to the long share, as work that was let in before
- * it stopped; holding a slot again it counts as the long work it is.
+ * of its queued turns was carried from a turn that ended `slot_yielded`. A
+ * person who stops that turn ends it. With `asLongWork`, only when the turn
+ * was long work as it stopped: it ran `turnSec`, or the session ran long.
  */
-function carriesYieldedTurn(sessionId: AnyPgColumn): SQL<boolean> {
+function carriesYieldedTurn(
+  sessionId: AnyPgColumn,
+  asLongWork?: LongWorkTimes,
+): SQL<boolean> {
+  const wasLong =
+    asLongWork === undefined
+      ? sql``
+      : sql`AND (yielded_turn.ended_at - yielded_turn.started_at
+            >= ${asLongWork.turnSec}::double precision * interval '1 second'
+          OR ${sessionRanLong(sessionId, asLongWork)})`;
   return sql<boolean>`EXISTS (
     SELECT 1 FROM ${turns} carried_turn
     JOIN ${turns} yielded_turn
@@ -107,19 +116,25 @@ function carriesYieldedTurn(sessionId: AnyPgColumn): SQL<boolean> {
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
       AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+      ${wasLong}
   )`;
 }
 
 /**
- * Held slots that are long work: a turn of the session open `turnSec`, or
- * the session ran long. A scheduler pass reads it and a reservation counts
- * it again under its lock.
+ * Long work the long share counts. Held slots that are long work: a turn of
+ * the session open `turnSec`, or the session ran long. And the sessions in
+ * line (`waiting`, the condition on `unassigned_sessions` ⋈ `sessions`)
+ * that carry on a long turn that yielded: a turn that yields keeps its
+ * place in the share until it is back, so a yield neither empties the share
+ * nor widens it. A scheduler pass reads it and a reservation counts it
+ * again under its lock.
  */
-export async function longWorkHeld(
+export async function longWorkCounted(
   db: Database,
   times: LongWorkTimes,
+  waiting: SQL,
 ): Promise<number> {
-  const [row] = await db
+  const [held] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(workerLaunches)
     .where(
@@ -134,7 +149,12 @@ export async function longWorkHeld(
         ) OR ${sessionRanLong(workerLaunches.sessionId, times)})`,
       ),
     );
-  return row?.count ?? 0;
+  const [away] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(unassignedSessions)
+    .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
+    .where(and(waiting, carriesYieldedTurn(sessions.id, times)));
+  return (held?.count ?? 0) + (away?.count ?? 0);
 }
 
 /**
@@ -173,11 +193,12 @@ export async function readLineFacts(
     line_since: Date | string;
     released_at: Date | string | null;
     long_work: boolean;
+    carries_yield: boolean;
     line_rank: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
-        long_work, line_rank
+        long_work, carries_yield, line_rank
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
@@ -191,8 +212,8 @@ export async function readLineFacts(
             COALESCE(head.line_since, ${unassignedSessions.signaledAt})
               AS line_since,
             gave_back.released_at,
-            (${sessionRanLong(sessions.id, longWork)}
-              AND NOT ${carriesYieldedTurn(sessions.id)}) AS long_work
+            ${sessionRanLong(sessions.id, longWork)} AS long_work,
+            ${carriesYieldedTurn(sessions.id)} AS carries_yield
           FROM ${unassignedSessions}
           JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
           LEFT JOIN LATERAL (
@@ -234,6 +255,7 @@ export async function readLineFacts(
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
       long: row.long_work === true,
+      ...(row.carries_yield === true ? { carriesYield: true } : {}),
     }));
   // Who runs what: a held slot is the owner's whose turn comes first on its
   // session. A worker with no turn left counts for no one.
@@ -300,6 +322,6 @@ export async function readLineFacts(
       lastSource: row.last_source,
     })),
     truncated: waitingRows.length > waiting.length,
-    longRunning: await longWorkHeld(db, longWork),
+    longRunning: await longWorkCounted(db, longWork, input.eligible),
   };
 }

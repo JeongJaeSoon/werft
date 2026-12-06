@@ -64,7 +64,6 @@ const turn = (
   sessionId: parseSessionId(crypto.randomUUID()),
   owner: owner(who),
   source: CHAT,
-  long: false,
   ranMs: ranS * 1_000,
   asked: false,
   ...over,
@@ -138,52 +137,71 @@ describe("yieldsWanted", () => {
     expect(verdict.ask).toEqual([a1.sessionId, b1.sessionId]);
   });
 
-  test("a long turn is asked to yield for long work the long share holds back", () => {
-    const mine = turn("agent:me", AFTER_S, { long: true });
+  test("work the long share holds back asks no turn to yield, however long the turn ran", () => {
     const facts = pass({
       longRunning: longShare(SLOTS),
       owners: [runs("agent:me", 7), runs("agent:new", 0)],
       waiting: [waits("agent:new", 60, true)],
-      turns: [mine],
+      turns: [turn("agent:me", AFTER_S), turn("agent:me", AFTER_S * 4)],
     });
     // The line itself gives that session no slot while long work is full.
     expect(
       planLaunches({ ...facts, seats: 1 }).heldBack.map(String),
     ).toHaveLength(1);
-    expect(yieldsWanted(facts).ask).toEqual([mine.sessionId]);
+    expect(yieldsWanted(facts)).toEqual(NOTHING);
   });
 
-  test("waiting work the long share holds back asks no short turn to yield", () => {
+  test("a turn that yields keeps its place in the long share: its slot goes to the short session, not to long work that waited longer", () => {
+    const mine = turn("agent:me", AFTER_S);
+    const held = waits("agent:long", 3_600, true);
+    const person = waits("agent:new", 60);
+    const verdict = verdictOf(
+      pass({
+        longRunning: longShare(SLOTS),
+        owners: [
+          runs("agent:me", 7),
+          runs("agent:long", 0),
+          runs("agent:new", 0),
+        ],
+        waiting: [held, person],
+        turns: [mine],
+      }),
+    );
+    expect(verdict.ask).toEqual([mine.sessionId]);
+    expect(verdict.takers).toEqual([person.sessionId]);
+  });
+
+  test("long work the share has room for asks a turn like any other, and fills the share as it takes the slot", () => {
+    const first = waits("agent:first", 120, true);
+    const verdict = verdictOf(
+      pass({
+        // One long slot left: the first taker fills it.
+        longRunning: longShare(SLOTS) - 1,
+        owners: [runs("agent:me", 7)],
+        waiting: [first, waits("agent:second", 60, true)],
+        turns: [turn("agent:me", AFTER_S + 5), turn("agent:me", AFTER_S)],
+      }),
+    );
+    expect(verdict.ask).toHaveLength(1);
+    expect(verdict.takers).toEqual([first.sessionId]);
+  });
+
+  test("long work a free slot goes to fills the long share: the long work behind it asks no turn to yield", () => {
     expect(
       yieldsWanted(
         pass({
-          longRunning: longShare(SLOTS),
-          owners: [runs("agent:me", 7), runs("agent:new", 0)],
-          waiting: [waits("agent:new", 60, true)],
+          // One long slot left, and the free slot's taker fills it.
+          longRunning: longShare(SLOTS) - 1,
+          free: 1,
+          owners: [runs("agent:me", 2)],
+          waiting: [
+            waits("agent:first", 120, true),
+            waits("agent:second", 60, true),
+          ],
           turns: [turn("agent:me", AFTER_S)],
         }),
       ),
     ).toEqual(NOTHING);
-  });
-
-  test("long work a free slot goes to fills the long share: the long work behind it asks no short turn to yield, and asks a long one", () => {
-    const short = turn("agent:me", AFTER_S);
-    const long = turn("agent:me", AFTER_S, { long: true });
-    const facts = (turns: RunningTurn[]) =>
-      pass({
-        // One long slot left, and the free slot's taker fills it.
-        longRunning: longShare(SLOTS) - 1,
-        free: 1,
-        owners: [runs("agent:me", 2)],
-        waiting: [
-          waits("agent:first", 120, true),
-          waits("agent:second", 60, true),
-        ],
-        turns,
-      });
-
-    expect(yieldsWanted(facts([short]))).toEqual(NOTHING);
-    expect(yieldsWanted(facts([short, long])).ask).toEqual([long.sessionId]);
   });
 
   test("slots free or on their way back for everyone ahead: no turn is asked to yield", () => {
@@ -385,59 +403,60 @@ describe("yieldsWanted", () => {
     ).toEqual(NOTHING);
   });
 
-  test("yieldsWanted answers every cell of the table and asks in four", () => {
+  test("yieldsWanted answers every cell of the table and asks in two", () => {
     // waiting owner (another running fewer, another running as many, the
     // turn's own) × ran (past, under) × room (none, a slot coming) ×
-    // switched (on, off) × the turn (short, long) × the wait (short, long
-    // work held back).
+    // switched (on, off) × the wait (short work, long work the full share
+    // holds back, long work carrying a yielded turn on).
     let cells = 0;
     let asks = 0;
     for (const who of ["fewer", "same", "own"] as const) {
       for (const ran of [AFTER_S, AFTER_S - 1]) {
         for (const returning of [0, 1]) {
           for (const enabled of [true, false]) {
-            for (const longTurn of [false, true]) {
-              for (const longWait of [false, true]) {
-                cells += 1;
-                const waiter =
-                  who === "own"
-                    ? waits("agent:me", 3_600, longWait)
-                    : waits("agent:other", 3_600, longWait);
-                const verdict = yieldsWanted(
-                  pass({
-                    enabled,
-                    returning,
-                    longRunning: longShare(SLOTS),
-                    owners: [
-                      runs("agent:me", 2),
-                      runs("agent:other", who === "same" ? 2 : 0),
-                    ],
-                    waiting: [waiter],
-                    turns: [turn("agent:me", ran, { long: longTurn })],
-                  }),
-                );
-                // Held-back long work is no one a free slot goes to, so a
-                // slot coming does not serve it.
-                const servedByRoom = returning === 1 && !longWait;
-                const expected =
-                  who === "fewer" &&
-                  ran >= AFTER_S &&
-                  enabled &&
-                  !servedByRoom &&
-                  (!longWait || longTurn);
-                expect(verdict.ask.length === 1).toBe(expected);
-                expect(verdict.withdraw).toEqual([]);
-                if (expected) asks += 1;
-              }
+            for (const wait of ["short", "held back", "coming back"] as const) {
+              cells += 1;
+              const waiter: WaitingSession = {
+                ...waits(
+                  who === "own" ? "agent:me" : "agent:other",
+                  3_600,
+                  wait !== "short",
+                ),
+                ...(wait === "coming back" ? { carriesYield: true } : {}),
+              };
+              const verdict = yieldsWanted(
+                pass({
+                  enabled,
+                  returning,
+                  longRunning: longShare(SLOTS),
+                  owners: [
+                    runs("agent:me", 2),
+                    runs("agent:other", who === "same" ? 2 : 0),
+                  ],
+                  waiting: [waiter],
+                  turns: [turn("agent:me", ran)],
+                }),
+              );
+              // Long work the share holds back takes no slot: not a free
+              // one, and not one a turn would give up.
+              const expected =
+                who === "fewer" &&
+                ran >= AFTER_S &&
+                enabled &&
+                returning === 0 &&
+                wait !== "held back";
+              expect(verdict.ask.length === 1).toBe(expected);
+              expect(verdict.withdraw).toEqual([]);
+              if (expected) asks += 1;
             }
           }
         }
       }
     }
-    expect(cells).toBe(96);
-    // Another owner running fewer waits, the turn ran long enough and the
-    // rule is on: a short wait with no slot coming (a short turn, a long
-    // one), and long work held back, for a long turn, slot coming or not.
-    expect(asks).toBe(4);
+    expect(cells).toBe(72);
+    // Another owner running fewer waits with no slot coming, the turn ran
+    // long enough and the rule is on: for short work, and for a turn that
+    // yielded coming back.
+    expect(asks).toBe(2);
   });
 });

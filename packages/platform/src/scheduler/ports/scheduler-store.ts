@@ -41,7 +41,10 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
-  /** Held slots that are long work. */
+  /**
+   * Long work counted against the long share: held slots that are long
+   * work, and sessions in line that carry on a long turn that yielded.
+   */
   longRunning: number;
 };
 
@@ -566,8 +569,6 @@ export interface SchedulerStore {
   runningTurns(input: {
     backend: ExecutionBackendKind;
     afterSec: number;
-    /** Left out, `SEAT_RULES`'s. */
-    longWork?: LongWorkTimes;
   }): Promise<SlotTurn[]>;
   /**
    * Asks the turn to stop before its next tool and go on in a turn of its

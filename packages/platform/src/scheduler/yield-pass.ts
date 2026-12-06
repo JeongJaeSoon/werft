@@ -49,15 +49,10 @@ export async function requestYields(
     });
     return;
   }
-  const longWork = {
-    turnSec: line.long.longTurnSec,
-    sessionSec: line.long.longSessionSec,
-  };
   lock.throwIfAborted();
   const turns = await store.runningTurns({
     backend: backend.kind,
     afterSec: Math.max(settings.afterSec, settings.holdSec),
-    longWork,
   });
   // No turn ran that long and none was asked: the usual pass ends here.
   if (turns.length === 0) return;
@@ -73,7 +68,10 @@ export async function requestYields(
     // As many of each owner's source as could be given a slot at all.
     const demand = await store.inspectDemand({
       limit: line.free + returning + turns.length,
-      longWork,
+      longWork: {
+        turnSec: line.long.longTurnSec,
+        sessionSec: line.long.longSessionSec,
+      },
     });
     ({ waiting, owners, longRunning } = demand);
   }

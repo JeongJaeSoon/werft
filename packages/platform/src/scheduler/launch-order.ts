@@ -75,6 +75,13 @@ export type WaitingSession = {
   releasedAt: Date | null;
   /** Its turns ran past the long-session time in the window. */
   long: boolean;
+  /**
+   * It waits to carry on a turn that gave its slot up. Such a turn keeps
+   * its place in the long share until it is back: the line counts it as
+   * long work while it waits, so it is not held to the share and a pick of
+   * it counts no new long work.
+   */
+  carriesYield?: boolean;
 };
 
 /** What the line knows of one owner that waits or runs. */
@@ -141,7 +148,7 @@ export function planLaunches(input: {
   ownerSharePercent?: number;
   /** As `ownerSharePercent`, for long work. */
   longSharePercent?: number;
-  /** Held slots that are long work; left out, none. */
+  /** Long work held slots and yielded turns not yet back; left out, none. */
   longRunning?: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
@@ -161,8 +168,10 @@ export function planLaunches(input: {
     }
     return found;
   };
+  // What the long share judges is new long work: not a turn coming back.
   let waiting = input.waiting.map((session) => ({
     ...session,
+    long: session.long && session.carriesYield !== true,
     line: later(session.since, session.releasedAt),
   }));
   const { vacate } = input;

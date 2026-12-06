@@ -7,12 +7,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import {
-  type LongWorkTimes,
-  type SchedulerStore,
-  SEAT_RULES,
-  type SlotTurn,
-} from "@werft-ai/platform";
+import type { SchedulerStore, SlotTurn } from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -33,7 +28,6 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
-import { sessionRanLong } from "./line-facts.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 /**
@@ -72,12 +66,7 @@ export function turnYieldStore(
     async runningTurns(input: {
       backend: ExecutionBackendKind;
       afterSec: number;
-      longWork?: LongWorkTimes;
     }): Promise<SlotTurn[]> {
-      const times = input.longWork ?? {
-        turnSec: SEAT_RULES.longTurnSec,
-        sessionSec: SEAT_RULES.longSessionSec,
-      };
       // By the database's clock against the turn's own start, as long work
       // is told.
       const ranSec = sql<number>`extract(epoch FROM ${DB_NOW} - ${turns.startedAt})`;
@@ -91,9 +80,6 @@ export function turnYieldStore(
           source: sql<QueueSourceKey>`${turnQueueRead.source}`,
           ranSec,
           asked: sql<boolean>`${turns.boundaryStopReason} = 'yield'`,
-          long: sql<boolean>`(${turns.startedAt}
-            <= ${DB_NOW} - ${times.turnSec}::double precision * interval '1 second'
-            OR ${sessionRanLong(workerLaunches.sessionId, times)})`,
         })
         .from(workerLaunches)
         .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
@@ -135,7 +121,6 @@ export function turnYieldStore(
           source: row.source,
           ranMs: Math.round(Number(row.ranSec) * 1_000),
           asked: row.asked === true,
-          long: row.long === true,
         }));
     },
 

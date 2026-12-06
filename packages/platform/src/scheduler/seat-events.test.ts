@@ -392,7 +392,6 @@ function search(scenario: Scenario) {
           sessionId: idOf(slot.name),
           owner: ownerOf(slot.name),
           source: CHAT,
-          long: false,
           ranMs: (tick - slot.turnStart) * 1_000,
           asked: slot.asked,
         })),

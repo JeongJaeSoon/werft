@@ -21,7 +21,11 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export { awaitingLaunch, longWorkHeld, readLineFacts } from "./line-facts.ts";
+export {
+  awaitingLaunch,
+  longWorkCounted,
+  readLineFacts,
+} from "./line-facts.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
