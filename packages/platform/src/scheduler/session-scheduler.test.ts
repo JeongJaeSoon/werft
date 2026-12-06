@@ -12,7 +12,7 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { ownerShare } from "./launch-order.ts";
+import { longShare, ownerShare } from "./launch-order.ts";
 import { CAPACITY_WAIT_LIMIT_MS, type ProxyRefusal } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -165,6 +165,9 @@ class MemoryStore implements SchedulerStore {
     this.lockLost.abort(new Error("Scheduler pass lock connection ended"));
   }
 
+  /** Sessions whose turns ran past the long-session time. */
+  readonly longSessions = new Set<string>();
+
   addUnassigned(count: number): string[] {
     const ids: string[] = [];
     for (let i = 0; i < count; i += 1) {
@@ -230,6 +233,7 @@ class MemoryStore implements SchedulerStore {
         source: queueSourceKeySchema.parse("chat"),
         since: new Date(place),
         releasedAt: null,
+        long: this.longSessions.has(id),
       }))
       .filter(
         ({ sessionId }) =>
@@ -240,6 +244,8 @@ class MemoryStore implements SchedulerStore {
       waiting: limit > 0 ? waiting : [],
       owners: [],
       truncated: false,
+      longRunning: this.live().filter((e) => this.longSessions.has(e.sessionId))
+        .length,
     };
   }
 
@@ -1142,6 +1148,7 @@ function harness(
     idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     olderImages?: { image: string; runtime: ImageRuntime }[];
+    ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
     resources?: ExecutionResources;
     retractedImages?: { image: string; runtime: ImageRuntime }[];
@@ -1193,6 +1200,9 @@ function harness(
       ...(options.proxyRefusalNotice === undefined
         ? {}
         : { proxyRefusalNotice: options.proxyRefusalNotice }),
+      ...(options.ownerSharePercent === undefined
+        ? {}
+        : { ownerSharePercent: options.ownerSharePercent }),
       store,
     });
   const reclaim = () =>
@@ -6445,6 +6455,91 @@ describe("a full slot limit", () => {
     // Under its owner's share the same session does ask for the slot.
     h.store.inspectDemand = inspect;
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+  });
+
+  test("the installation's own share decides whose demand asks an idle worker to stop", async () => {
+    const pass = async (ownerSharePercent?: number) => {
+      const h = harness(
+        10,
+        ownerSharePercent === undefined ? {} : { ownerSharePercent },
+      );
+      for (let i = 0; i < 10; i += 1) idleWorker(h, `idle-${i}`, 1_000 + i);
+      h.store.addUnassigned(1);
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          owners: demand.waiting.map((session) => ({
+            owner: session.owner,
+            running: 1,
+            releasedAt: null,
+            lastSource: null,
+          })),
+        };
+      };
+      return (await h.run()).idleWorkersStopped.length;
+    };
+    // One slot is the default share of ten and two is 20%'s: the owner
+    // running one borrows only at the default.
+    expect(ownerShare(10)).toBe(1);
+    expect(ownerShare(10, 20)).toBe(2);
+    expect(await pass()).toBe(0);
+    expect(await pass(20)).toBe(1);
+  });
+
+  test("long work the share holds back asks no idle worker to stop", async () => {
+    const h = harness(1);
+    const idle = idleWorker(h, "idle-a", 1_000);
+    const [waiting] = h.store.addUnassigned(1);
+    // The idle worker's session is long work, and long work's share is one.
+    expect(longShare(1)).toBe(1);
+    h.store.longSessions.add(idle.row.sessionId);
+    h.store.longSessions.add(waiting as string);
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    // Short work in its place does ask for the slot.
+    h.store.longSessions.delete(waiting as string);
+    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+  });
+
+  test("a pass that holds long work back reads the line once, launches what is behind it, and has the long launches counted again", async () => {
+    const h = harness(4);
+    const [long1, long2, long3, short1] = h.store.addUnassigned(4) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    for (const id of [long1, long2, long3]) h.store.longSessions.add(id);
+    const reads: number[] = [];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      if (input.limit > 0) reads.push(input.limit);
+      if (reads.length > 5) throw new Error("the line is read again and again");
+      return inspect(input);
+    };
+    const reserved: Array<[string, number | undefined]> = [];
+    const reserve = h.store.reserveLaunch.bind(h.store);
+    h.store.reserveLaunch = async (input) => {
+      reserved.push([input.sessionId, input.long?.slots]);
+      return reserve(input);
+    };
+
+    const summary = await h.run();
+
+    // Two slots of four are long work's: the third long session waits.
+    expect(longShare(4)).toBe(2);
+    expect(summary.launched).toHaveLength(3);
+    expect(reads).toHaveLength(1);
+    expect(reserved).toEqual([
+      [long1, longShare(4)],
+      [long2, longShare(4)],
+      [short1, undefined],
+    ]);
   });
 
   test("asks ten at most in one pass, and the rest on the next", async () => {

@@ -461,18 +461,31 @@ describe("WorkerGateway", () => {
         };
       },
     };
-    const seats = { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 45 };
+    const long = { longSharePercent: 50, longTurnSec: 60, longSessionSec: 600 };
+    const seats = {
+      slotLimit: 8,
+      ownerSharePercent: 25,
+      slotHoldSec: 45,
+      ...long,
+    };
     const wired = gateway(handing, undefined, {
       seats: async () => ({ ...seats }),
     });
     await wired.instance.nextInput(principal, scope);
     // A save reaches the next turn's end.
     seats.slotHoldSec = 0;
+    seats.longSessionSec = 900;
     await wired.instance.nextInput(principal, scope);
     await gateway(handing).instance.nextInput(principal, scope);
     expect(seen).toEqual([
-      { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 45 },
-      { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 0 },
+      { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 45, ...long },
+      {
+        slotLimit: 8,
+        ownerSharePercent: 25,
+        slotHoldSec: 0,
+        ...long,
+        longSessionSec: 900,
+      },
       undefined,
     ]);
   });

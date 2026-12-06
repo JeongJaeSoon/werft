@@ -199,9 +199,10 @@ function scenario(
     const backend = new RecordingBackend();
     const pass = async (slotLimit: number) => {
       const facts = await store.inspectDemand({ limit: slotLimit });
-      const planned = planLaunches({
+      const { launches: planned } = planLaunches({
         seats: slotLimit - facts.activeExecutionCount,
         slotLimit,
+        longRunning: facts.longRunning,
         owners: facts.owners,
         waiting: facts.waiting,
       });

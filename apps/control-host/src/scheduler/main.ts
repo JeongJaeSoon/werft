@@ -85,6 +85,7 @@ export async function main(
         slotLimit: config.slotLimit,
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
+        longWork: installationConfig.longWork,
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,

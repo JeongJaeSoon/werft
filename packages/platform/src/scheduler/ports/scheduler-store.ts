@@ -40,7 +40,15 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
+  /** Held slots that are long work. */
+  longRunning: number;
 };
+
+/**
+ * What makes work long: a held slot whose first open turn has been open
+ * `turnSec`, or a session whose turns ran `sessionSec` in the last day.
+ */
+export type LongWorkTimes = { turnSec: number; sessionSec: number };
 
 export type ReserveLaunchInput = {
   backend: ExecutionBackendKind;
@@ -68,6 +76,11 @@ export type ReserveLaunchInput = {
    * transaction so concurrent scheduler passes cannot both take the last slot.
    */
   slotLimit: number;
+  /**
+   * Only for a long session: long work is counted again under the same
+   * lock, and the launch refused while it holds `slots`.
+   */
+  long?: LongWorkTimes & { slots: number };
 };
 
 /**
@@ -340,6 +353,8 @@ export interface SchedulerStore {
   inspectDemand(input: {
     limit: number;
     excluding?: readonly string[];
+    /** Left out, `SEAT_RULES`'s. */
+    longWork?: LongWorkTimes;
   }): Promise<SchedulerDemand>;
   /**
    * Commits the launch intent for a session that is still eligible and a slot

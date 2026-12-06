@@ -5,6 +5,7 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  longShare,
   type OwnerFacts,
   ownerShare,
   SEAT_RULES,
@@ -41,23 +42,26 @@ const runs = (
 });
 
 /** A session waiting since `sinceS` seconds before now. */
-const waits = (who: string, waitedS: number): WaitingSession => ({
+const waits = (who: string, waitedS: number, long = false): WaitingSession => ({
   sessionId: parseSessionId(crypto.randomUUID()),
   owner: owner(who),
   source: CHAT,
   since: at(NOW_S - waitedS),
   releasedAt: null,
+  long,
 });
 
 /** Every slot taken, the slot held the hold time, a checkpoint covers it. */
 const asked = (over: Partial<TurnEndFacts>): TurnEndFacts => ({
   slotLimit: SLOTS,
   ownerSharePercent: SEAT_RULES.ownerSharePercent,
+  longSharePercent: SEAT_RULES.longSharePercent,
+  longRunning: 0,
   free: 0,
   returning: 0,
   owners: [],
   waiting: [],
-  session: { sessionId: MINE, owner: ME, source: CHAT },
+  session: { sessionId: MINE, owner: ME, source: CHAT, long: false },
   heldMs: HOLD_MS,
   holdMs: HOLD_MS,
   now: at(NOW_S),
@@ -225,6 +229,82 @@ describe("returnsSlotAtTurnEnd", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  test("past its share and under the hold time, a slot goes only to another owner under its share", () => {
+    // Four slots at the default share: one slot is an owner's share.
+    expect(ownerShare(4)).toBe(1);
+    const handsBack = (otherRuns: number) =>
+      returnsSlotAtTurnEnd(
+        asked({
+          slotLimit: 4,
+          owners: [runs("agent:me", 3), runs("agent:other", otherRuns)],
+          waiting: [waits("agent:other", 1)],
+          heldMs: HOLD_MS - 1,
+        }),
+      );
+    // The other owner runs its share: it would only borrow the slot.
+    expect(handsBack(1)).toBe(false);
+    expect(handsBack(0)).toBe(true);
+  });
+
+  test("the installation's own share is the one a turn's end judges by", () => {
+    const handsBack = (ownerSharePercent: number) =>
+      returnsSlotAtTurnEnd(
+        asked({
+          ownerSharePercent,
+          owners: [runs("agent:me", 2), runs("agent:new", 0)],
+          waiting: [waits("agent:new", 1)],
+          heldMs: 0,
+        }),
+      );
+    // At the default share two slots are past it; at 20% they are inside.
+    expect(handsBack(SEAT_RULES.ownerSharePercent)).toBe(true);
+    expect(ownerShare(SLOTS, 20)).toBe(2);
+    expect(handsBack(20)).toBe(false);
+  });
+
+  describe("while long work holds the long share and long work waits", () => {
+    const FULL = longShare(SLOTS);
+    const held = (over: Partial<TurnEndFacts>, sessionLong: boolean) =>
+      returnsSlotAtTurnEnd(
+        asked({
+          longRunning: FULL,
+          owners: [runs("agent:me", 1), runs("agent:new", 0)],
+          waiting: [waits("agent:new", 1, true)],
+          session: {
+            sessionId: MINE,
+            owner: ME,
+            source: CHAT,
+            long: sessionLong,
+          },
+          ...over,
+        }),
+      );
+
+    test("a long session that held its slot the hold time hands it back to the long work waiting", () => {
+      expect(held({}, true)).toBe(true);
+    });
+
+    test("a short session keeps its slot: the long work could not take it", () => {
+      expect(held({}, false)).toBe(false);
+    });
+
+    test("a long session inside its share keeps its slot under the hold time", () => {
+      expect(held({ heldMs: HOLD_MS - 1 }, true)).toBe(false);
+    });
+
+    test("a long session keeps its slot when the long work's owner runs as many or more", () => {
+      expect(
+        held(
+          {
+            owners: [runs("agent:me", 1), runs("agent:more", 2)],
+            waiting: [waits("agent:more", 1, true)],
+          },
+          true,
+        ),
+      ).toBe(false);
+    });
   });
 
   test("returnsSlotAtTurnEnd answers every cell of the table and hands back in five", () => {

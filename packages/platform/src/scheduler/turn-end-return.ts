@@ -26,6 +26,9 @@ export function holdSecondsFor(
 export type TurnEndFacts = {
   slotLimit: number;
   ownerSharePercent: number;
+  longSharePercent: number;
+  /** Held slots that are long work, this one included when it is. */
+  longRunning: number;
   /** Slots nobody holds. */
   free: number;
   /** Held slots already on their way back: workers going with no turn open. */
@@ -37,6 +40,7 @@ export type TurnEndFacts = {
     sessionId: SessionId;
     owner: QueueOwnerKey;
     source: QueueSourceKey;
+    long: boolean;
   };
   /** How long the session has held its slot. */
   heldMs: number;
@@ -70,17 +74,20 @@ export function slotMayGoBack(
  * line first, and then, as if this slot were free too, whoever the order
  * picks takes it. Picked itself, or no one, the session keeps the slot.
  * Another owner under its share takes it at once from an owner past its
- * own; anyone else only once the slot was held the hold time.
+ * own; anyone else only once the slot was held the hold time. Long work
+ * the long share holds back is a candidate only for a long session's slot.
  */
 export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
-  const { session, slotLimit, ownerSharePercent } = facts;
+  const { session, slotLimit, ownerSharePercent, longSharePercent } = facts;
   const running =
     facts.owners.find((o) => o.owner === session.owner)?.running ?? 0;
   if (!facts.covered || !slotMayGoBack({ ...facts, running })) return false;
-  const ahead = planLaunches({
+  const { launches: ahead } = planLaunches({
     seats: facts.free + facts.returning,
     slotLimit,
     ownerSharePercent,
+    longSharePercent,
+    longRunning: facts.longRunning,
     owners: facts.owners,
     waiting: facts.waiting,
   });
@@ -97,10 +104,15 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     owner.lastSource = launch.source;
     owners.set(launch.owner, owner);
   }
-  const [picked] = planLaunches({
+  const {
+    launches: [picked],
+  } = planLaunches({
     seats: 1,
     slotLimit,
     ownerSharePercent,
+    longSharePercent,
+    longRunning:
+      facts.longRunning + ahead.filter((launch) => launch.long).length,
     owners: [...owners.values()],
     waiting: facts.waiting.filter((waits) => !served.has(waits.sessionId)),
     vacate: { ...session, at: facts.now, holdMs: facts.holdMs },
