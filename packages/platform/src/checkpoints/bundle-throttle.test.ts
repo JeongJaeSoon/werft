@@ -18,6 +18,15 @@ function deferred() {
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+/** `promise`, or a failure when it has not settled in a second. */
+function within<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("still waiting")), 1_000);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 describe("createGate", () => {
   test("rejects a limit that is not a positive integer", () => {
     for (const limit of [0, -1, 1.5, Number.NaN]) {
@@ -123,6 +132,85 @@ describe("createGate", () => {
 
     await expect(failed).rejects.toThrow("boom");
     expect(await next).toBe("next");
+  });
+
+  test("runs a waiter behind others after every waiter with a smaller number, each line in arrival order", async () => {
+    const run = createGate(1);
+    const started: string[] = [];
+    const held = deferred();
+    const track = (name: string, behind?: number) =>
+      run(
+        async () => {
+          started.push(name);
+        },
+        behind === undefined ? {} : { behind },
+      );
+    const first = run(() => held.promise);
+    const all = [
+      track("daily-1", 2),
+      track("push-1", 1),
+      track("upload-1"),
+      track("daily-2", 2),
+      track("push-2", 1),
+      track("upload-2", 0),
+    ];
+    held.resolve();
+    await Promise.all([first, ...all]);
+
+    expect(started).toEqual([
+      "upload-1",
+      "upload-2",
+      "push-1",
+      "push-2",
+      "daily-1",
+      "daily-2",
+    ]);
+  });
+
+  test("a waiter that is behind a number no line can hold is refused, not left in the line", async () => {
+    const run = createGate(1);
+    const held = deferred();
+    const first = run(() => held.promise);
+    for (const behind of [-1, 1.5, Number.NaN]) {
+      await expect(run(async () => "x", { behind })).rejects.toThrow(
+        `A turn's behind must be a non-negative integer: ${behind}`,
+      );
+    }
+    held.resolve();
+    await first;
+  });
+
+  test("a waiter whose signal aborts leaves the line, and the line goes on without it", async () => {
+    const run = createGate(1);
+    const held = deferred();
+    const started: string[] = [];
+    const first = run(() => held.promise);
+    const gone = new AbortController();
+    const leaving = run(
+      async () => {
+        started.push("left");
+      },
+      { signal: gone.signal },
+    );
+    const staying = run(async () => {
+      started.push("stayed");
+    });
+    gone.abort(new Error("deadline"));
+
+    // A gate that ignores the abort leaves it waiting for good.
+    await expect(within(leaving)).rejects.toThrow("deadline");
+    held.resolve();
+    await Promise.all([first, staying]);
+    expect(started).toEqual(["stayed"]);
+    // The slot went back: a newcomer runs at once.
+    expect(await run(async () => "next")).toBe("next");
+  });
+
+  test("an aborted signal does not stop a task that found a slot free", async () => {
+    const run = createGate(1);
+    const gone = new AbortController();
+    gone.abort(new Error("deadline"));
+    expect(await run(async () => "ran", { signal: gone.signal })).toBe("ran");
   });
 
   test("lets up to the limit run at once", async () => {

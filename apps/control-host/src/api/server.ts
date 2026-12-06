@@ -830,7 +830,6 @@ const agents = createAgentService({
   }),
   extensions: extensionDeps,
 });
-const archivedEvents = archivedEventSource(checkpointStorage);
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
@@ -842,7 +841,8 @@ const sessions = createSessionService({
   reader: createPostgresSessionReader(db, {
     logger,
     neutralize,
-    ...(archivedEvents === undefined ? {} : { archivedEvents }),
+    archivedEvents: archivedEventSource(checkpointStorage),
+    line: installationConfig.lineRules(limits.executionSlotLimit),
   }),
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
@@ -1799,8 +1799,7 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
-// M1 judges unmentioned Slack posts for the record, through the same
-// listener; without it no judgment is made and the buffer's posts expire.
+// M1 judges unmentioned Slack posts for the record; without it they expire.
 const m1Judgments =
   judgeEgressUrl === null
     ? undefined
@@ -1810,6 +1809,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
+        slots: () => installationConfig.get("conversation_slots"),
         // A judgment that spoke, under the rollout on: the agent's own turn.
         speaker: createUnsolicitedTurnSpeaker({
           start: createUnsolicitedConversationTurns({
@@ -1995,14 +1995,14 @@ const conversationTurns = createConversationRuntimeTurns({
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
-  // A turn's calls end with its runtime's lease, the turn's time limit as
-  // the server holds it: at the lease's own end, however late this runs.
+  // A turn's calls end at its runtime's lease's end, however late this runs.
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
+  slots: () => installationConfig.get("conversation_slots"),
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({

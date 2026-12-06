@@ -197,13 +197,13 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       logger: { info: () => {}, warn: () => {} },
     });
 
-  test("with no batch waiting, replies are judged four at once", async () => {
-    for (let n = 0; n < 8; n += 1) await reply();
+  test("with no batch waiting and no turn out, replies are judged eight at once: every one of the default eight slots", async () => {
+    for (let n = 0; n < 10; n += 1) await reply();
     const { judge, most, calls } = slowJudge(300);
     const { replies } = await runnerOf(judge).runOnce();
-    expect(replies.judged).toBe(8);
+    expect(replies.judged).toBe(10);
     expect(calls.every((call) => call.grade === "m1_engaged")).toBe(true);
-    expect(most.reply).toBe(4);
+    expect(most.reply).toBe(8);
   }, 60_000);
 
   test("replies coming past the buffer's time faster than they are judged: a due batch is judged within that time", async () => {
@@ -214,7 +214,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
       "UPDATE conversation_inputs SET received_at = now() - interval '20 seconds' WHERE slack_channel_id = $1",
       [batchPlace.channelId],
     );
-    // A backlog four places alone take past the buffer's time, and more coming.
+    // A backlog eight places alone take past the buffer's time, and more coming.
     for (let n = 0; n < 60; n += 1) await reply();
     const expiresInMs = 6_000;
     await pool.query(
@@ -257,7 +257,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
     expect(batchCall?.atMs ?? Number.POSITIVE_INFINITY).toBeLessThan(
       expiresInMs,
     );
-    expect(most.all).toBeLessThanOrEqual(4);
+    expect(most.all).toBeLessThanOrEqual(8);
     const { rows } = await pool.query<{ outcome: string }>(
       "SELECT outcome FROM conversation_judgments WHERE slack_channel_id = $1 AND grade = 'buffer_m1'",
       [batchPlace.channelId],

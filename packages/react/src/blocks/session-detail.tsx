@@ -44,7 +44,9 @@ import {
   SessionStatusLabel,
   StatusLabel,
   sessionRepositoriesOf,
+  sessionWaitMessage,
   shortSessionId,
+  withWaitPlace,
 } from "../components/index.ts";
 import { useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
@@ -442,8 +444,18 @@ export function SessionDetail({
                       ? t("session.status.ownershipLost")
                       : t(`sessions.status.${detail.status}`)
                 }
-                capacityWait={detail}
-                capacityWaitLabel={t("sessions.capacityWait")}
+                wait={detail}
+                waitLabel={(reason) => {
+                  const key = sessionWaitMessage(reason);
+                  return (
+                    key &&
+                    withWaitPlace(t(key), detail.wait_position, {
+                      at: (place) => t("sessions.waitPlace", { place }),
+                      past: (counted) =>
+                        t("sessions.waitPlacePast", { counted }),
+                    })
+                  );
+                }}
                 axisLabel={t("sessions.column.status")}
                 className="shrink-0 whitespace-nowrap"
               />

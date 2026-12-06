@@ -230,7 +230,7 @@ export const skillsKo = {
   "skills.repos.result.github_unavailable":
     "GitHub를 읽지 못했습니다. 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.gate_unavailable":
-    "자동 검사가 답하지 못했습니다(바쁨, 시간 초과, 실패). 통과로 치지 않으며 다음 확인 때 다시 검사합니다.",
+    "자동 검사가 답하지 못했습니다(시간 초과, 실패). 통과로 치지 않으며 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.withheld":
     "관리자가 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
   "skills.repos.result.baseline_changed":
@@ -781,7 +781,7 @@ export const skillsEn = {
   "skills.repos.result.github_unavailable":
     "GitHub could not be read. The next check tries again.",
   "skills.repos.result.gate_unavailable":
-    "The automatic check gave no answer (busy, out of time or failed). That is not a pass; the next check runs it again.",
+    "The automatic check gave no answer (out of time or failed). That is not a pass; the next check runs it again.",
   "skills.repos.result.withheld":
     "The content is a version a manager rejected or archived, so it stays out.",
   "skills.repos.result.baseline_changed":
@@ -1337,7 +1337,7 @@ export const skillsJa = {
   "skills.repos.result.github_unavailable":
     "GitHub を読めませんでした。次の確認でもう一度検査します。",
   "skills.repos.result.gate_unavailable":
-    "自動検査が結果を返せませんでした（混雑、時間切れ、失敗）。通過とは扱わず、次の確認でもう一度検査します。",
+    "自動検査が結果を返せませんでした（時間切れ、失敗）。通過とは扱わず、次の確認でもう一度検査します。",
   "skills.repos.result.withheld":
     "管理者が却下またはアーカイブしたバージョンと同じ内容のため、取り込みません。",
   "skills.repos.result.baseline_changed":

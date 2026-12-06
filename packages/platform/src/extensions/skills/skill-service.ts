@@ -122,7 +122,7 @@ const GATE_BLOCKED = (name: string, blocks: SkillGateFindingRecord[]) =>
 
 /**
  * The gate gave no answer, which is not a pass: nothing was written. Asking
- * again is worth it (a busy or slow check clears), hence `retry`.
+ * again is worth it (a slow check or a failing tool can clear), hence `retry`.
  */
 const GATE_RETRY_AFTER_SECONDS = 5;
 const GATE_UNAVAILABLE = () =>

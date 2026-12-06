@@ -47,3 +47,48 @@ export function leaseOrder<C extends LeaseCandidate>(
     (a, b) => rank(a) - rank(b) || turnsOut(a) - turnsOut(b) || a.seq - b.seq,
   );
 }
+
+/** The slots taken now: running turns, judging batches and judged threads. */
+export type SlotsInUse = { total: number };
+
+/** What asks for a slot: a turn, or a judgment. */
+export type SlotWork =
+  | { kind: "turn" }
+  | {
+      kind: "judgment";
+      /** Called turns that could be handed out now, still waiting. */
+      calledWaiting: number;
+    };
+
+/**
+ * Whether `work` may take a slot now. A turn of any class takes any free
+ * slot: none is kept back, and who goes first when slots run short is
+ * `leaseOrder`'s. A judgment, taken apart from the turns' lease, leaves the
+ * free slots to the called turns waiting for them, as a lease would hand
+ * those out first.
+ */
+export function slotFree(
+  work: SlotWork,
+  inUse: SlotsInUse,
+  slots: number,
+): boolean {
+  const left = work.kind === "judgment" ? work.calledWaiting : 0;
+  return inUse.total + left < slots;
+}
+
+/**
+ * The candidates a lease may hand out now, in `leaseOrder`: all of them while
+ * a slot is free, none while every slot is taken. However many turns a
+ * requester has out, with slots free all their turns go, and with too few the
+ * order decides who waits: a called turn takes the next free slot first.
+ */
+export function leaseChoices<C extends LeaseCandidate>(
+  candidates: readonly C[],
+  out: ReadonlyMap<string, number>,
+  inUse: SlotsInUse,
+  slots: number,
+): C[] {
+  return slotFree({ kind: "turn" }, inUse, slots)
+    ? leaseOrder(candidates, out)
+    : [];
+}

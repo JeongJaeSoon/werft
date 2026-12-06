@@ -15,6 +15,7 @@ import {
   SessionRowOpener,
   SessionStatusLabel,
   StatusLabel,
+  sessionWaitMessage,
   shortSessionId,
 } from "@werft-ai/react/components";
 import {
@@ -477,8 +478,11 @@ function AgentSessionRow({
               ? t("session.status.ownershipLost")
               : t(`sessions.status.${session.status}`)
           }
-          capacityWait={session}
-          capacityWaitLabel={t("sessions.capacityWait")}
+          wait={session}
+          waitLabel={(reason) => {
+            const key = sessionWaitMessage(reason);
+            return key && t(key);
+          }}
           axisLabel={t("sessions.column.status")}
         />
       </GridTableCell>

@@ -1,3 +1,4 @@
+import type { ScheduledCheck } from "../bundles/secret-scan.ts";
 import type { SkillGateInput, SkillGateResult } from "./skill-gate.ts";
 
 /**
@@ -5,9 +6,10 @@ import type { SkillGateInput, SkillGateResult } from "./skill-gate.ts";
  * judged, and the next check runs the gate again.
  */
 export type SkillGateFailure =
-  /** As many runs as the runner allows are already going. */
-  | "busy"
-  /** The run went past its time limit and was stopped. */
+  /**
+   * The run went past its time limit and was stopped, or the caller's
+   * deadline passed while the run waited its turn.
+   */
   | "timeout"
   /** The run could not start, or ended without an answer. */
   | "tool_failed";
@@ -27,5 +29,9 @@ export type SkillGateRun =
  * (apps/control-host/src/wiring/skill-gate.ts), because it starts a process.
  */
 export interface SkillGateRunner {
-  run(input: SkillGateInput): Promise<SkillGateRun>;
+  /**
+   * A run past the runner's concurrency waits its turn; a `scheduled` one
+   * (nobody waiting on it) after every other.
+   */
+  run(input: SkillGateInput, scheduled?: ScheduledCheck): Promise<SkillGateRun>;
 }

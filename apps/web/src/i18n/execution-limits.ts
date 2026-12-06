@@ -170,6 +170,20 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.longSession.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.longSession.saved": "긴 세션 시간을 저장했습니다.",
+  "limits.conversationSlots.title": "대화 칸",
+  "limits.conversationSlots.hint":
+    "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
+  "limits.conversationSlots.detail":
+    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 8보다 크게 올리면 한 에이전트의 동시 턴이 에이전트 상한 8에 걸려 거절될 수 있습니다.",
+  "limits.conversationSlots.label": "대화 칸 (개)",
+  "limits.conversationSlots.unit": "칸",
+  "limits.conversationSlots.value": "{value}칸",
+  "limits.conversationSlots.refused":
+    "대화 턴을 내주지 않고 새 판단을 하지 않습니다.",
+  "limits.conversationSlots.applies":
+    "저장하면 10초 안에 다음에 칸을 내줄 때부터 적용됩니다. 도는 턴과 판단은 끊지 않습니다.",
+  "limits.conversationSlots.invalid": "2부터 {max}까지의 정수를 적으세요.",
+  "limits.conversationSlots.saved": "대화 칸을 저장했습니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
   "limits.storage.detail": "넘으면 새 메시지를 받지 않습니다.",
@@ -435,6 +449,20 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.invalid":
       "Enter a whole number of seconds from 1 to {max}.",
     "limits.longSession.saved": "Saved the long session time.",
+    "limits.conversationSlots.title": "Conversation slots",
+    "limits.conversationSlots.hint":
+      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
+    "limits.conversationSlots.detail":
+      "While every slot is taken, new turns and judgments wait for one. Raised above 8, one agent's turns at once may be refused at the agent's limit of 8.",
+    "limits.conversationSlots.label": "Conversation slots",
+    "limits.conversationSlots.unit": "slots",
+    "limits.conversationSlots.value": "{value} slots",
+    "limits.conversationSlots.refused":
+      "no conversation turn is handed out and no new judgment is made.",
+    "limits.conversationSlots.applies":
+      "A save applies within 10 seconds, from the next time a slot is given out. A running turn or judgment is not cut.",
+    "limits.conversationSlots.invalid": "Enter a whole number from 2 to {max}.",
+    "limits.conversationSlots.saved": "Saved the conversation slots.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
     "limits.storage.detail": "Past that, no new message is taken.",
@@ -702,6 +730,21 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.invalid":
       "1 から {max} までの整数 (秒) を入力してください。",
     "limits.longSession.saved": "長いセッションの時間を保存しました。",
+    "limits.conversationSlots.title": "会話の枠",
+    "limits.conversationSlots.hint":
+      "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
+    "limits.conversationSlots.detail":
+      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。8 より大きくすると、1 つのエージェントの同時ターンがエージェント上限 8 で拒否されることがあります。",
+    "limits.conversationSlots.label": "会話の枠",
+    "limits.conversationSlots.unit": "枠",
+    "limits.conversationSlots.value": "{value} 枠",
+    "limits.conversationSlots.refused":
+      "会話のターンを渡さず、新しい判断をしません。",
+    "limits.conversationSlots.applies":
+      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンと判断は止めません。",
+    "limits.conversationSlots.invalid":
+      "2 から {max} までの整数を入力してください。",
+    "limits.conversationSlots.saved": "会話の枠を保存しました。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
       "このインストール全体で保管する入力メッセージの合計です。",

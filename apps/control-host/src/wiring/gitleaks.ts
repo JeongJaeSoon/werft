@@ -8,7 +8,11 @@ import type {
   SecretScanner,
   SecretScanResult,
 } from "@werft-ai/platform";
-import { runBounded, STDERR_KEPT_BYTES } from "./bounded-process.ts";
+import {
+  boundedTurns,
+  runBounded,
+  STDERR_KEPT_BYTES,
+} from "./bounded-process.ts";
 
 /** Where apps/control-host/Dockerfile installs it. */
 export const GITLEAKS_EXECUTABLE = "/usr/local/bin/gitleaks";
@@ -79,21 +83,20 @@ export function gitleaksScanner(
     reportLimitBytes: options.reportLimitBytes ?? GITLEAKS_REPORT_LIMIT_BYTES,
     scratchRoot: options.scratchRoot ?? tmpdir(),
   };
-  const maxConcurrent = options.maxConcurrent ?? GITLEAKS_MAX_CONCURRENT;
-  let running = 0;
+  const inTurn = boundedTurns(options.maxConcurrent ?? GITLEAKS_MAX_CONCURRENT);
   return {
-    async scan(files) {
-      // Refused rather than queued: a caller that gets no answer checks again
-      // later, and a queue would only move the pile-up into this process.
-      if (running >= maxConcurrent) return failed("busy");
-      running++;
-      try {
-        return await scanOnce(files, settings);
-      } catch (error) {
-        return failed("tool_failed", firstLine(String(error)));
-      } finally {
-        running--;
-      }
+    scan(files, scheduled) {
+      return inTurn(
+        scheduled,
+        () => failed("timeout", "the deadline passed while the scan waited"),
+        async (limitMs) => {
+          try {
+            return await scanOnce(files, settings, limitMs);
+          } catch (error) {
+            return failed("tool_failed", firstLine(String(error)));
+          }
+        },
+      );
     },
   };
 }
@@ -107,13 +110,14 @@ function copyName(index: number, path: string): string {
 async function scanOnce(
   files: readonly SecretScanFile[],
   settings: Settings,
+  limitMs: number,
 ): Promise<SecretScanResult> {
   const rejected = rejectedPath(files);
   if (rejected !== null) return failed("input_rejected", rejected);
   const made = await mkdtemp(join(settings.scratchRoot, "werft-gitleaks-"));
   let result: SecretScanResult;
   try {
-    result = await scanIn(made, files, settings);
+    result = await scanIn(made, files, settings, limitMs);
   } catch (error) {
     result = failed("tool_failed", firstLine(String(error)));
   }
@@ -130,6 +134,7 @@ async function scanIn(
   made: string,
   files: readonly SecretScanFile[],
   settings: Settings,
+  limitMs: number,
 ): Promise<SecretScanResult> {
   // Resolved, so the paths in the report start with the tree as passed.
   const scratch = await realpath(made);
@@ -182,7 +187,7 @@ async function scanIn(
     scratch,
     {
       name: "gitleaks",
-      timeoutMs: settings.timeoutMs,
+      timeoutMs: Math.min(settings.timeoutMs, limitMs),
       reportLimitBytes: settings.reportLimitBytes,
     },
   );

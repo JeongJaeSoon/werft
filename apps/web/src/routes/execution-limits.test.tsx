@@ -60,6 +60,7 @@ const DEFAULTS: InstallationConfig = {
   queue_long_share_percent: entry(60),
   queue_long_turn_sec: entry(240),
   queue_long_session_sec: entry(1200),
+  conversation_slots: entry(16),
   session_archive: { available: true, reason: null },
 };
 

@@ -159,6 +159,22 @@ const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
   longSessionSec: read.get("queue_long_session_sec"),
 });
 
+const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
+  costUsd: read.get("session_cost_limit_usd"),
+  tokens: tokenLimitOf(read.get("session_token_limit")),
+});
+
+/** How the slots are shared is one read; how many there are is env's. */
+const seatsOf = (
+  read: InstallationConfigRead,
+  slotLimit: number,
+): SeatSettings => ({
+  slotLimit,
+  ownerSharePercent: read.get("queue_owner_share_percent"),
+  slotHoldSec: read.get("queue_slot_hold_sec"),
+  ...longWorkOf(read),
+});
+
 function readOf(all: Record<string, unknown>): InstallationConfigRead {
   return {
     get(key) {
@@ -285,10 +301,20 @@ export function createInstallationConfigSource(options: {
 
     /** Only the spend limits: an exchange or a launch needs no other key. */
     async sessionBudget(): Promise<SessionBudget> {
-      const read = readOf(await saved());
-      return {
-        costUsd: read.get("session_cost_limit_usd"),
-        tokens: tokenLimitOf(read.get("session_token_limit")),
+      return budgetOf(readOf(await saved()));
+    },
+
+    /**
+     * What the session reader tells the scheduler's line by, from one read.
+     * Without the slot count a session's place in line is not counted.
+     */
+    lineRules(slotLimit?: number) {
+      return async () => {
+        const read = readOf(await saved());
+        return {
+          budget: budgetOf(read),
+          seats: slotLimit === undefined ? undefined : seatsOf(read, slotLimit),
+        };
       };
     },
 
@@ -323,15 +349,8 @@ export function createInstallationConfigSource(options: {
       return {
         turnStallAfterSec: async () =>
           readOf(await saved()).get("turn_stall_after_sec"),
-        seats: async (): Promise<SeatSettings> => {
-          const read = readOf(await saved());
-          return {
-            slotLimit,
-            ownerSharePercent: read.get("queue_owner_share_percent"),
-            slotHoldSec: read.get("queue_slot_hold_sec"),
-            ...longWorkOf(read),
-          };
-        },
+        seats: async (): Promise<SeatSettings> =>
+          seatsOf(readOf(await saved()), slotLimit),
       };
     },
 

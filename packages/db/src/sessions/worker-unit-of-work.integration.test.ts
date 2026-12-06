@@ -2920,6 +2920,7 @@ integration("worker gateway on PostgreSQL", () => {
         answer: answered,
         boundTo: session.podId,
         refusal: await launchRefusal("claimLocked", session, {
+          budget: { costUsd: 1_000, tokens: null },
           now: () => dbNow(db),
         }),
       };
@@ -2976,6 +2977,17 @@ integration("worker gateway on PostgreSQL", () => {
       answer: "NOT_FOUND",
       boundTo: null,
       refusal: "restore_due",
+    });
+  }, 30_000);
+
+  // A usage report is written for an attempt that lost its session too, so
+  // a session nothing is bound to can spend its budget between the two reads.
+  test("a claim refuses a session that spent its budget after the claim picked it and before it locked the row", async () => {
+    expect(await claimAcrossSessionChange("cost_usd = 1000")).toEqual({
+      waited: true,
+      answer: "NOT_FOUND",
+      boundTo: null,
+      refusal: "within_budget",
     });
   }, 30_000);
 

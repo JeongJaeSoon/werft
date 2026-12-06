@@ -59,7 +59,7 @@ is_k8s_path() {
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
       packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
       packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
-      packages/testkit/src/request-log.ts | \
+      packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
       infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | scripts/bun-install.sh | \
       .github/workflows/ci.yml | .github/scripts/ci-plan.sh | \
       .github/scripts/assert-no-docker-hub-images.sh | .github/actions/*) return 0 ;;
@@ -209,6 +209,9 @@ if [ -n "$base" ]; then
     diff_base=$base
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
+    # The same list without prose: what selects the integration domains.
+    code_paths="${RUNNER_TEMP}/ci-code-paths"
+    : >"$code_paths"
     docs_only=true
     guide=false
     site=false
@@ -233,6 +236,7 @@ if [ -n "$base" ]; then
         docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
       esac
       if ! is_doc_path "$path"; then
+        printf '%s\0' "$path" >>"$code_paths"
         case "$path" in
           apps/web/*) ;;
           *) shared=true ;;
@@ -293,6 +297,21 @@ if [ -n "$base" ]; then
         helm=$helm_path
         demo=$demo_path
         ui_pack=$ui_pack_path
+      fi
+      # A pull request runs the integration domains its changed paths reach,
+      # and e2e and the guides only where a path can change what they run;
+      # contracts, migrations, CI files, dependencies and anything unsorted run
+      # everything (integration-jobs.ts select). ci.yml alone sets PLAN_DOMAINS:
+      # images.yml plans without bun and reads neither.
+      if [ "$event" = pull_request ] && [ "${PLAN_DOMAINS:-}" = true ]; then
+        selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths")
+        domains=$(sed -n 's/^domains=//p' <<<"$selection")
+        product=$(sed -n 's/^product=//p' <<<"$selection")
+        case "$product" in
+          true) ;;
+          false) quickstart=$guide ;;
+          *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
+        esac
       fi
     fi
   else

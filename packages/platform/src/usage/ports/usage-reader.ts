@@ -1,3 +1,4 @@
+import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
 /** Installation-wide figures, summed across every owner. */
@@ -5,6 +6,10 @@ export type InstallationUsage = {
   /** When the database read them; each figure comes from the same statement. */
   readAt: Date;
   executionSlotsUsed: number;
+  /** Sessions waiting in the scheduler's line for a slot. */
+  sessionsInLine: number;
+  /** Of those, the ones that gave a slot back with work still queued. */
+  sessionsAfterSlotReturn: number;
   queuedInputCount: number;
   storageUsedBytes: number;
   /** null until the storage counter row exists. */
@@ -384,7 +389,8 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
 };
 
 export interface UsageReader {
-  installationUsage(): Promise<InstallationUsage>;
+  /** `budget` judges which sessions the scheduler's line holds. */
+  installationUsage(budget: SessionBudget): Promise<InstallationUsage>;
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
   /** null when the session is not visible to the owner. */
