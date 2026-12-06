@@ -846,11 +846,9 @@ const sharedPlatformDirs = new Set(["ports", "testing"]);
 // the surface outbox store also names an action port; owned there, each
 // would be a Kiel to Wache (L1) or surface to action (R4) import.
 const SHARED_PLATFORM_PORTS = [
-  "catalog-repository-store.ts",
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
   "identity-store.ts",
-  "installation-hosts.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
   "worker-unit-of-work.ts",

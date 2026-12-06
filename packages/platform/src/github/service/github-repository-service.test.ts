@@ -13,7 +13,7 @@ import {
 import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
-} from "../../ports/catalog-repository-store.ts";
+} from "../../catalog/ports/catalog-repository-store.ts";
 import {
   GitHubAppCheckError,
   type GitHubAppDirectory,
