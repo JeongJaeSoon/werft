@@ -19,6 +19,7 @@ import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { membersKo } from "./members.ts";
+import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
@@ -363,7 +364,7 @@ export const slackKo = {
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.title": "{channel}에서 긴급 정지",
   "slack.emergencyStop.description":
-    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 관리자가 에이전트를 멈췄다고 알립니다.",
+    "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 관리자가 에이전트를 멈췄다고 알립니다. 관리자가 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
   "slack.emergencyStop.reasonHint": "감사 기록에 남습니다.",
   "slack.emergencyStop.reasonRequired": "이유를 입력하세요.",
@@ -442,6 +443,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentMemoryKo,
+  ...memoryAccessKo,
   ...usageKo,
   ...achievementsKo,
   ...achievementRulesKo,

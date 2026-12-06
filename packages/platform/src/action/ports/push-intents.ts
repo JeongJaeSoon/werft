@@ -118,6 +118,9 @@ export interface PushIntentStore {
    */
   transition(
     job: PushIntentJob,
-    input: Omit<CreatePushRequestInput, "origin" | "idempotencyKey">,
+    input: Omit<
+      CreatePushRequestInput,
+      "origin" | "idempotencyKey" | "requestId"
+    >,
   ): Promise<PushIntentTransition>;
 }

@@ -220,6 +220,7 @@ integration("the readers of an agent's GitHub settings", () => {
       ownerId: input.workspaceId,
       sessionId: input.sessionId,
       actor: ACTOR,
+      requestId: null,
       idempotencyKey: `k-${randomUUID()}`,
       payloadHash: "h",
       repositoryId: input.repositoryId ?? "sample-app",

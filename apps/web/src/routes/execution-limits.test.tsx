@@ -55,6 +55,11 @@ const DEFAULTS: InstallationConfig = {
   slack_events_agent_per_minute: entry(600),
   slack_events_bot_per_minute: entry(120),
   turn_stall_after_sec: entry(1800),
+  queue_owner_share_percent: entry(25),
+  queue_slot_hold_sec: entry(90),
+  queue_long_share_percent: entry(60),
+  queue_long_turn_sec: entry(240),
+  queue_long_session_sec: entry(1200),
   session_archive: { available: true, reason: null },
 };
 

@@ -356,6 +356,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         revision: 1,
         updatedBy: userId,
         actor: ownerActor(userId),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "stored", settings: { ceiling: on, revision: 2 } });
     expect((await store.get(workspaceId)).ceiling.merge).toBe(true);
@@ -378,14 +379,19 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       ceiling: GITHUB_CEILING_DEFAULT,
       revision: 0,
     });
-    const put = (revision: number, next: GitHubCeiling) =>
-      store.putCeiling({
+    const requestIds: string[] = [];
+    const put = (revision: number, next: GitHubCeiling) => {
+      const requestId = randomUUID();
+      requestIds.push(requestId);
+      return store.putCeiling({
         workspaceId,
         ceiling: next,
         revision,
         updatedBy: userId,
         actor: ownerActor(userId),
+        requestId,
       });
+    };
     expect(await put(0, ceiling)).toEqual({
       outcome: "stored",
       settings: { ceiling, revision: 1 },
@@ -402,12 +408,17 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       revision: 2,
     });
     const { rows } = await pool.query(
-      "SELECT result FROM receipts WHERE operation = 'set_github_ceiling' AND owner_id = $1 ORDER BY created_at",
+      "SELECT result, request_id FROM receipts WHERE operation = 'set_github_ceiling' AND owner_id = $1 ORDER BY created_at",
       [workspaceId],
     );
     expect(rows.map((row) => row.result)).toEqual([
       { before: null, after: ceiling, revision: 1 },
       { before: ceiling, after: GITHUB_CEILING_NONE, revision: 2 },
+    ]);
+    // Each stored put names the request it came in on; the conflict wrote none.
+    expect(rows.map((row) => row.request_id)).toEqual([
+      requestIds[0],
+      requestIds[2],
     ]);
     // The switched-off agent and the one without settings do not count; the
     // pin's old actions counts as workflow edits and CI, not direct runs.
@@ -444,6 +455,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         revision: 0,
         updatedBy: userId,
         actor: ownerActor(userId),
+        requestId: randomUUID(),
       });
     await pool.query(
       "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
@@ -497,6 +509,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       ownerId: workspaceId,
       sessionId,
       actor: ownerActor(userId),
+      requestId: null,
       idempotencyKey: `k-${randomUUID()}`,
       payloadHash: "h",
       repositoryId: "sample-app",
@@ -591,6 +604,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         ownerId: workspaceId,
         sessionId,
         actor: ownerActor(userId),
+        requestId: null,
         idempotencyKey: `k-${randomUUID()}`,
         payloadHash: "h",
         repositoryId: "sample-app",
@@ -692,6 +706,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         ownerId: workspaceId,
         sessionId,
         actor: ownerActor(userId),
+        requestId: null,
         idempotencyKey: `k-${randomUUID()}`,
         payloadHash: "h",
         repositoryId: "sample-app",

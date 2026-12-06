@@ -27,7 +27,7 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { receiptFromRow } from "../sessions/postgres-unit-of-work.ts";
 import {
   createPostgresCatalogRepositoryStore,
@@ -263,7 +263,7 @@ async function writeAgentReceipt(
   result: Record<string, unknown>,
 ): Promise<string> {
   const receiptId = randomUUID();
-  await insertUnlinkedReceipt(tx, {
+  await insertPrincipalReceipt(tx, input.principal, {
     id: receiptId,
     ownerId: input.principal.ownerId,
     actor: receiptActorOf(input.principal),
@@ -457,7 +457,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
                 workspaceId: input.workspaceId,
                 userId: input.userId,
                 actor,
-                requestId: null,
+                requestId: input.principal.requestId ?? null,
                 agentId,
                 managerRoles: input.managerRoles,
                 ...pick.resolve,
@@ -558,6 +558,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
                 audit: {
                   ownerId: input.workspaceId,
                   actor: pinActor,
+                  requestId: input.principal.requestId ?? null,
                   receiptId: pick.pin.receiptId,
                 },
               },

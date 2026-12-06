@@ -108,6 +108,7 @@ integration("login provider admin store", () => {
     userId: ownerId,
     workspaceId,
     receiptId: randomUUID(),
+    requestId: randomUUID(),
   });
 
   const endpointsOf = (
@@ -204,6 +205,7 @@ integration("login provider admin store", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash: createHash("sha256").update(randomUUID()).digest(),

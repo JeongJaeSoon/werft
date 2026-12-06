@@ -57,6 +57,11 @@ const CONFIG: InstallationConfig = {
   slack_events_agent_per_minute: unsaved(600),
   slack_events_bot_per_minute: unsaved(120),
   turn_stall_after_sec: unsaved(1800),
+  queue_owner_share_percent: unsaved(25),
+  queue_slot_hold_sec: unsaved(90),
+  queue_long_share_percent: unsaved(60),
+  queue_long_turn_sec: unsaved(240),
+  queue_long_session_sec: unsaved(1200),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -151,6 +156,12 @@ describe("installation config routes", () => {
     ],
     [{ slack_events_bot_per_minute: 0 }, "slack_events_bot_per_minute"],
     [{ slack_events_bot_per_minute: "120" }, "slack_events_bot_per_minute"],
+    [{ queue_long_share_percent: 0 }, "queue_long_share_percent"],
+    [{ queue_long_share_percent: 101 }, "queue_long_share_percent"],
+    [{ queue_long_turn_sec: 0 }, "queue_long_turn_sec"],
+    [{ queue_long_turn_sec: 1.5 }, "queue_long_turn_sec"],
+    [{ queue_long_session_sec: 86_401 }, "queue_long_session_sec"],
+    [{ queue_long_session_sec: "1800" }, "queue_long_session_sec"],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

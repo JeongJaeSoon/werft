@@ -82,6 +82,7 @@ integration("postgres pull requests", () => {
         ownerId: OWNER,
         sessionId,
         actor: HUMAN,
+        requestId: null,
         idempotencyKey: `k-${crypto.randomUUID()}`,
         payloadHash: "h",
         repositoryId: "app",

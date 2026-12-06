@@ -63,6 +63,12 @@ export const CONVERSATION_TOPIC_SESSION_IDLE_MS = 10 * 60_000;
  */
 export const CONVERSATION_TOPIC_SESSION_LIMIT = 8;
 /**
+ * How many turns one runtime runs at once, each of another topic. A running
+ * turn holds its topic's session, which is not dropped under it, so this
+ * never exceeds the sessions a runtime keeps.
+ */
+export const CONVERSATION_RUNTIME_TURN_CONCURRENCY = 8;
+/**
  * How much a topic session may have been sent and said, in UTF-8 bytes, before
  * its next turn starts anew: four times the context assembler's cap.
  */

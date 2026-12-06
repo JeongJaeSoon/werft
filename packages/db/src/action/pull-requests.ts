@@ -28,7 +28,7 @@ import {
   sessions,
 } from "../schema.ts";
 import {
-  insertRequestReceipt,
+  insertPrincipalReceipt,
   queueAchievementJudgment,
 } from "../sessions/index.ts";
 
@@ -69,7 +69,7 @@ async function insertReceipt(
 ): Promise<string> {
   const id = randomUUID();
   const { refusal } = input.result;
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, input, {
     id,
     ownerId: input.ownerId,
     operation: input.operation,
@@ -82,7 +82,6 @@ async function insertReceipt(
     result: input.result,
     error: refusal === null ? null : PULL_REQUEST_REFUSAL_ERRORS[refusal],
     actor: input.actor,
-    requestId: input.requestId ?? null,
   });
   return id;
 }

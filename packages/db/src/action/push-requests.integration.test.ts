@@ -87,11 +87,17 @@ integration("postgres push requests", () => {
     return id;
   }
 
-  const create = (sessionId: string, key = "k-create", revision = 2) =>
+  const create = (
+    sessionId: string,
+    key = "k-create",
+    revision = 2,
+    requestId: string | null = null,
+  ) =>
     store.create({
       ownerId: OWNER,
       sessionId,
       actor: REQUESTER,
+      requestId,
       idempotencyKey: key,
       payloadHash: "h-create",
       repositoryId: "sample-app",
@@ -125,7 +131,8 @@ integration("postgres push requests", () => {
 
   test("create pins the commit and the platform's branch, with a receipt", async () => {
     const sessionId = await session();
-    const request = written(await create(sessionId));
+    const asking = crypto.randomUUID();
+    const request = written(await create(sessionId, "k-create", 2, asking));
     expect(request).toMatchObject({
       session_id: sessionId,
       repository_id: "sample-app",
@@ -141,6 +148,7 @@ integration("postgres push requests", () => {
       operation: "resolve_push",
       status: "succeeded",
       actor: null,
+      requestId: null,
       result: {
         action: "approve",
         verdict: "allow",
@@ -153,6 +161,7 @@ integration("postgres push requests", () => {
       operation: "request_push",
       status: "succeeded",
       actor: REQUESTER,
+      requestId: asking,
       targetRef: {
         session_id: sessionId,
         turn_id: null,
@@ -168,7 +177,8 @@ integration("postgres push requests", () => {
       },
     });
     expect(written(await create(sessionId)).id).toBe(request.id);
-    const second = await create(sessionId, "k-other");
+    const refusedRequest = crypto.randomUUID();
+    const second = await create(sessionId, "k-other", 2, refusedRequest);
     expect(second).toMatchObject({
       outcome: "refused",
       refusal: "request_open",
@@ -176,6 +186,7 @@ integration("postgres push requests", () => {
     if (second.outcome !== "refused") throw new Error("unreachable");
     expect(await receipt(second.receiptId)).toMatchObject({
       operation: "request_push",
+      requestId: refusedRequest,
       status: "failed",
       error: { code: "PUSH_REQUEST_OPEN" },
       result: { verdict: "refuse", push_request_id: request.id },
@@ -452,6 +463,7 @@ integration("postgres push requests", () => {
       operation: "resolve_push",
       status: "failed",
       actor: null,
+      requestId: null,
       result: {
         verdict: "refuse",
         refusal: "push_approval_removed",

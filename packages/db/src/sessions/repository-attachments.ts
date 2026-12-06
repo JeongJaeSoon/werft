@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   newSessionGitHubPolicy,
+  parseRequestId,
   type RepositoryAttachFailure,
   repositoryRestoreFailedEventDataSchema,
 } from "@werft-ai/contracts";
@@ -27,7 +28,7 @@ import {
   sessions,
 } from "../schema.ts";
 import { acquireFence } from "./fence.ts";
-import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
+import { insertReceipt, requestReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
 const sessionRelease = alias(agentReleases, "session_release");
@@ -152,9 +153,10 @@ export function createPostgresRepositoryAttachments(
         const receiptId = randomUUID();
         await insertReceipt(
           tx,
-          unlinkedReceipt({
+          requestReceipt({
             id: receiptId,
             ownerId: input.ownerId,
+            requestId: parseRequestId(input.requestId),
             operation: "attach_repository",
             targetRef: sessionTarget(input.sessionId),
             status: "accepted",
@@ -218,9 +220,10 @@ export function createPostgresRepositoryAttachments(
       const id = randomUUID();
       await insertReceipt(
         db,
-        unlinkedReceipt({
+        requestReceipt({
           id,
           ownerId: input.ownerId,
+          requestId: parseRequestId(input.requestId),
           operation: "attach_repository",
           targetRef: sessionTarget(input.sessionId),
           status: "failed",

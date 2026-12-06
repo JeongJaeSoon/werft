@@ -21,7 +21,7 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export { readLineFacts } from "./line-facts.ts";
+export { awaitingLaunch, longWorkHeld, readLineFacts } from "./line-facts.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -60,10 +60,14 @@ export { usageEstimated } from "./provider-usage.ts";
 export { newTurnQueue } from "./queue-keys.ts";
 export {
   insertAcceptance,
+  insertPrincipalReceipt,
+  insertReceipt,
   insertRequestReceipt,
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  principalReceipt,
+  requestIdOf,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
@@ -71,6 +75,7 @@ export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
+export { recordRoomWait, waitedSinceCapacityWait } from "./room-wait.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -141,6 +146,7 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,

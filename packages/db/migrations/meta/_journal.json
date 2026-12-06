@@ -2549,6 +2549,20 @@
       "when": 1796506289870,
       "tag": "0458_session_dormant_since",
       "breakpoints": true
+    },
+    {
+      "idx": 459,
+      "version": "7",
+      "when": 1796516507903,
+      "tag": "0459_emergency_stop_prior_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 460,
+      "version": "7",
+      "when": 1796532010919,
+      "tag": "0460_turn_boundary_stop",
+      "breakpoints": true
     }
   ]
 }

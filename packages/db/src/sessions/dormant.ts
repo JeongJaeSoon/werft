@@ -1,7 +1,12 @@
 import type { AdmissionState } from "@werft-ai/contracts";
+import {
+  storedPendingReasonBlocks,
+  storedPendingReasonHoldsWork,
+} from "@werft-ai/platform";
 import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 
 /** The admission states a task's time rules set it aside from. */
@@ -64,9 +69,10 @@ export function timeRuleVerdict(facts: TimeRuleFacts): TimeRuleVerdict {
 }
 
 /**
- * A turn queued for a session brings it back from being set aside: it
- * counts as open work again and keeps its workspace. In the transaction that
- * queues the turn, so a set-aside session never has one queued or running.
+ * A turn queued for a session, or its resume, brings it back from being set
+ * aside: it counts as open work again and keeps its workspace. In the
+ * transaction that queues the turn or resumes it, so a set-aside session
+ * never has one queued or running.
  */
 export async function wakeDormant(
   tx: Database,
@@ -78,22 +84,59 @@ export async function wakeDormant(
     .where(and(eq(sessions.id, sessionId), isNotNull(sessions.dormantSince)));
 }
 /**
- * Whether the workspace volume of a task set aside may go: its next turn
- * restores its checkpoint on a new volume, so with none to restore, the
- * volume is all there is of its work. Unbound: set aside only with no
- * execution, and a launch since then holds a slot.
+ * Whether nothing is lost if an active session's workspace goes: no capture
+ * failure holds work, and its checkpoint covers the last turn that ran (as
+ * closeAtomic refuses an active session with no drainer).
  */
-export function setAsideReclaimable(
-  session: Parameters<typeof hasRestorePoint>[0] & {
-    admissionState: AdmissionState;
-    dormantSince: Date | null;
-    podId: string | null;
-    executionId: string | null;
-  },
-): boolean {
+export async function activeRestorable(
+  tx: Database,
+  session: Parameters<typeof pauseBlocker>[1],
+): Promise<boolean> {
   return (
-    session.admissionState === "active" &&
-    session.dormantSince !== null &&
+    !(
+      storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
+      !storedPendingReasonBlocks(session.checkpointPendingReason)
+    ) && (await pauseBlocker(tx, session, { closing: true })) === null
+  );
+}
+
+/**
+ * Whether the workspace volume of a task set aside may go, judged under the
+ * session's lock the caller holds: its next turn restores its checkpoint on
+ * a new volume, so with none to restore, the volume is all there is of its
+ * work. Unbound: set aside only with no execution, and a launch since then
+ * holds a slot. The mark is judged again, as when it was set: a release
+ * before the mark queues turns without clearing it, so one whose checkpoint
+ * no longer covers its work is woken here, as that turn would have done.
+ */
+export async function setAsideReclaimable(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [session] = await tx
+    .select({
+      id: sessions.id,
+      admissionState: sessions.admissionState,
+      checkpointFallbackRevision: sessions.checkpointFallbackRevision,
+      checkpointPendingReason: sessions.checkpointPendingReason,
+      checkpointRevision: sessions.checkpointRevision,
+      contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
+      dormantSince: sessions.dormantSince,
+      executionId: sessions.executionId,
+      pauseReason: sessions.pauseReason,
+      podId: sessions.podId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session?.admissionState !== "active" || session.dormantSince === null) {
+    return false;
+  }
+  if (!(await activeRestorable(tx, session))) {
+    await wakeDormant(tx, session.id);
+    return false;
+  }
+  return (
     hasRestorePoint(session) &&
     session.podId === null &&
     session.executionId === null

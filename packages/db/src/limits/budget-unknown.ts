@@ -441,6 +441,8 @@ async function closeUnknownIn(
   await insertUnlinkedReceipt(tx, {
     id: receiptId,
     ownerId: row.workspaceId,
+    // The operator's command or the dead-reservation sweep: no request.
+    requestId: null,
     operation: "resolve_unknown_budget",
     targetRef: targetOf(row.workspaceId, account),
     status: "succeeded",

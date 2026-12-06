@@ -74,7 +74,7 @@ import {
   memberTeams,
   surfaceBindings,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/slack-apps.ts";
 import { agentSummaries } from "./agent-summaries.ts";
@@ -371,7 +371,7 @@ async function writeReceipt(
   },
 ): Promise<string> {
   const id = randomUUID();
-  await insertUnlinkedReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),

@@ -23,7 +23,9 @@ Memory reaches a turn at one of three levels.
 
 The lowest of three values decides: the agent's setting (default `off`), the workspace ceiling (default `read_write`), and each turn's judgment. A turn is judged `read_write` only when a member sent it directly in a session the whole workspace sees. A turn from Slack also needs its sender to be a member and its channel to be shared with no outside organization. Any other turn, and every conversation turn, is `read_only`. Within a session it only goes down. The setting and the ceiling are read again at the harvest, so lowering them to `read_only` after a turn was handed out refuses that turn's harvest too.
 
-There is no console screen or API yet that changes the agent's setting or the workspace ceiling.
+Change an agent's setting on the **Memory** tab of its page, and the workspace ceiling under **Agent memory ceiling** in **Settings > Workspace > General**. Workspace owners and admins and the agent's admins change the agent's setting; owners and admins change the ceiling. Neither is read or changed with an API key. A setting above the ceiling cannot be picked on the screen, and the API refuses it with `400 MEMORY_ACCESS_ABOVE_CEILING`. Lowering the ceiling erases no agent's own setting: from the next turn the agent works by the ceiling, and raising the ceiling again gives it back its saved setting. Turning memory off does not erase it: sessions get no folder, and what is stored stays. A change leaves one receipt (`set_agent_memory_access`, `set_memory_ceiling`, with the values before and after); saving the same value again leaves none.
+
+- API: `GET`·`PUT /v1/agents/{id}/memory-access` (with `workspace_ceiling`), `GET`·`PUT /v1/workspaces/{id}/memory-ceiling`.
 
 What the folder holds has limits.
 

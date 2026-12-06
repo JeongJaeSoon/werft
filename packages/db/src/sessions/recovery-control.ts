@@ -58,7 +58,7 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
-import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
+import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,
@@ -194,11 +194,10 @@ async function writeReceipt(
   const receiptId = randomUUID();
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(input.scope, {
       id: receiptId,
       ownerId: input.scope.principal,
       actor: input.scope.actor,
-      requestId: input.scope.requestId,
       operation: input.scope.operation,
       targetRef: {
         session_id: input.scope.resource,

@@ -233,6 +233,7 @@ function wired() {
       sessionId: SESSION,
       attemptId: "att_1",
       actor,
+      requestId: crypto.randomUUID(),
       repositoryId,
     });
   return {

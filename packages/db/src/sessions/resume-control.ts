@@ -28,6 +28,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { wakeDormant } from "./dormant.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
@@ -36,8 +37,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import {
   insertAcceptance,
   insertReceipt,
-  requestReceipt,
-  unlinkedReceipt,
+  principalReceipt,
 } from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
@@ -242,11 +242,10 @@ async function writeResumeReceipt(
   };
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(input.scope, {
       id: receiptId,
       ownerId: input.scope.principal,
       actor: input.scope.actor,
-      requestId: input.scope.requestId,
       operation: RESUME,
       targetRef,
       status: input.status,
@@ -356,7 +355,12 @@ export async function moveToResuming(
   session: SessionRow,
   input:
     | { now: Date; statusActor: { owner_id: string } }
-    | { now: Date; answeredBy: ReceiptActor | null },
+    | {
+        now: Date;
+        answeredBy: ReceiptActor | null;
+        /** The request the answer came in on; null when none brought it. */
+        requestId: string | null;
+      },
 ) {
   const { now } = input;
   // Every caller refuses or waits while GC holds a claim; a launch now would
@@ -376,6 +380,7 @@ export async function moveToResuming(
       workspaceReclaimedAt: null,
     })
     .where(eq(sessions.id, session.id));
+  await wakeDormant(tx, session.id);
   // Signalled whether or not input is queued: the receipt waits on a worker
   // proving the checkpoint restores, and nothing else would launch one.
   await tx
@@ -412,11 +417,10 @@ export async function moveToResuming(
   };
   await insertReceipt(
     tx,
-    unlinkedReceipt({
+    principalReceipt(input, {
       id: randomUUID(),
       ownerId: session.ownerId,
       actor: input.answeredBy,
-      requestId: null,
       operation: RESUME,
       targetRef,
       status: "accepted",

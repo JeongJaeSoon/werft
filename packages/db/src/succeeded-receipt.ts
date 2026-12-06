@@ -6,7 +6,7 @@ import {
   type SecretAudit,
 } from "@werft-ai/platform";
 import type { Database } from "./queries.ts";
-import { insertRequestReceipt } from "./sessions/index.ts";
+import { insertPrincipalReceipt, principalReceipt } from "./sessions/index.ts";
 
 /**
  * A receipt for an act a rule refused after it was allowed: nothing else was
@@ -24,11 +24,10 @@ export async function writeFailedReceipt(
     error: { code: string; message: string };
   },
 ): Promise<void> {
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id: input.id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),
-    requestId: principal.requestId ?? null,
     operation: input.operation,
     targetRef: { resource: input.resource, workspace_id: input.workspaceId },
     status: "failed",
@@ -47,7 +46,7 @@ export function workspaceReceiptRow(
   operation: ReceiptOperation,
   result: Record<string, unknown>,
 ) {
-  return {
+  return principalReceipt(audit.principal, {
     id: audit.receiptId,
     ownerId: workspaceId,
     actor: receiptActorOf(audit.principal),
@@ -58,7 +57,7 @@ export function workspaceReceiptRow(
     },
     status: "succeeded" as const,
     result,
-  };
+  });
 }
 
 /**
@@ -77,11 +76,10 @@ export async function writeSucceededReceipt(
   },
 ): Promise<string> {
   const id = input.id ?? randomUUID();
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),
-    requestId: principal.requestId ?? null,
     operation: input.operation,
     targetRef: { resource: input.resource, workspace_id: input.workspaceId },
     status: "succeeded",

@@ -51,7 +51,7 @@ import {
   memberTeams,
   users,
 } from "../schema.ts";
-import { insertRequestReceipt, usageEstimated } from "../sessions/index.ts";
+import { insertPrincipalReceipt, usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
@@ -265,7 +265,7 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, actor.principal, {
     id: input.id,
     ownerId: actor.principal.ownerId,
     actor: receiptActorOf(actor.principal),
@@ -273,7 +273,6 @@ async function writeReceipt(
     targetRef: input.targetRef,
     result: input.result,
     status: "succeeded",
-    requestId: actor.principal.requestId ?? null,
   });
 }
 

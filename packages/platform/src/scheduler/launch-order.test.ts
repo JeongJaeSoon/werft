@@ -6,6 +6,8 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  type LaunchPlan,
+  longShare,
   type OwnerFacts,
   ownerShare,
   planLaunches,
@@ -40,16 +42,24 @@ function line() {
       name: string,
       who: string,
       sinceS: number,
-      extra: { source?: QueueSourceKey; releasedS?: number } = {},
+      extra: {
+        source?: QueueSourceKey;
+        releasedS?: number;
+        long?: boolean;
+      } = {},
     ): WaitingSession => ({
       sessionId: id(name),
       owner: owner(who),
       source: extra.source ?? CHAT,
       since: at(sinceS),
       releasedAt: extra.releasedS === undefined ? null : at(extra.releasedS),
+      long: extra.long ?? false,
     }),
-    names: (planned: { sessionId: string }[]) =>
-      planned.map((p) => names.get(p.sessionId) ?? p.sessionId),
+    name: (sessionId: string) => names.get(sessionId) ?? sessionId,
+    names: (plan: LaunchPlan) =>
+      plan.launches.map((p) => names.get(p.sessionId) ?? p.sessionId),
+    heldBack: (plan: LaunchPlan) =>
+      plan.heldBack.map((sessionId) => names.get(sessionId) ?? sessionId),
   };
 }
 
@@ -65,14 +75,26 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one, a slot is held 120 s, long work is a turn open 300 s or a session that ran 1800 s in a day and is newly given 70% of the slots", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
+      slotHoldSec: 120,
+      longSharePercent: 70,
+      longTurnSec: 300,
+      longSessionSec: 1_800,
+      longSessionWindowSec: 86_400,
     });
-    expect([0, 1, 10, 19, 20, 2_000].map(ownerShare)).toEqual([
-      1, 1, 1, 1, 2, 200,
+    expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
+      [1, 1, 1, 1, 2, 200],
+    );
+    // The installation's own share, when it saved one.
+    expect(ownerShare(20, 50)).toBe(10);
+    expect(ownerShare(3, 1)).toBe(1);
+    expect([0, 1, 3, 10, 2_000].map((slots) => longShare(slots))).toEqual([
+      1, 1, 2, 7, 1_400,
     ]);
+    expect(longShare(3, 34)).toBe(1);
   });
 
   test("the owner running fewest goes first, whoever waited longer", () => {
@@ -190,7 +212,9 @@ describe("planLaunches", () => {
         l.waiting("b1", "agent:b", 2),
       ],
     });
-    expect(planned.map((p) => [l.names([p])[0], p.borrowed])).toEqual([
+    expect(
+      planned.launches.map((p) => [l.name(p.sessionId), p.borrowed]),
+    ).toEqual([
       ["a1", false],
       ["a2", true],
       ["b1", true],
@@ -243,15 +267,114 @@ describe("planLaunches", () => {
     expect(l.names(planned)).toEqual(["a1", "b1"]);
   });
 
+  describe("long work is newly given the long share of the slots", () => {
+    const SLOTS = 10;
+    const FULL = longShare(SLOTS);
+
+    test("a short job is launched while the long share is full", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("long1", "agent:a", 0, { long: true }),
+          l.waiting("short1", "agent:b", 5),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["short1"]);
+      expect(l.heldBack(plan)).toEqual(["long1"]);
+    });
+
+    test("a long session's next turn is launched while the long share has room", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: FULL - 1,
+        owners: [],
+        waiting: [
+          l.waiting("long1", "agent:a", 0, { long: true }),
+          l.waiting("long2", "agent:b", 5, { long: true }),
+        ],
+      });
+      // The first long pick fills the share; the next is held back.
+      expect(l.names(plan)).toEqual(["long1"]);
+      expect(plan.launches[0]?.long).toBe(true);
+      expect(l.heldBack(plan)).toEqual(["long2"]);
+    });
+
+    test("a session past its day's run time waits while the long share is full", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [l.waiting("long1", "agent:a", 0, { long: true })],
+      });
+      expect(l.names(plan)).toEqual([]);
+      expect(l.heldBack(plan)).toEqual(["long1"]);
+    });
+
+    test("long turns already past the share keep running; only new long work waits", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: FULL + 2,
+        owners: [],
+        waiting: [
+          l.waiting("long1", "agent:a", 0, { long: true }),
+          l.waiting("short1", "agent:a", 5),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["short1"]);
+      expect(l.heldBack(plan)).toEqual(["long1"]);
+    });
+
+    test("a long job the share holds back does not hold up the work behind it", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("aLong", "agent:a", 0, { long: true }),
+          l.waiting("aShort", "agent:a", 5),
+          l.waiting("bShort", "agent:b", 10),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["aShort", "bShort"]);
+      expect(l.heldBack(plan)).toEqual(["aLong"]);
+    });
+
+    test("the installation's own long share is the one judged", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longSharePercent: 100,
+        longRunning: FULL,
+        owners: [],
+        waiting: [l.waiting("long1", "agent:a", 0, { long: true })],
+      });
+      expect(l.names(plan)).toEqual(["long1"]);
+    });
+  });
+
   describe("as if a session gave its slot back", () => {
     const HOLD_S = 120;
     const NOW_S = 1_000;
-    const vacate = (l: ReturnType<typeof line>): Vacate => ({
+    const vacate = (l: ReturnType<typeof line>, long = false): Vacate => ({
       sessionId: l.id("mine"),
       owner: owner("agent:a"),
       source: CHAT,
       at: at(NOW_S),
       holdMs: HOLD_S * 1_000,
+      long,
     });
 
     test("the slot goes to an owner that then runs the same, not back to the owner that gave it", () => {
@@ -316,6 +439,33 @@ describe("planLaunches", () => {
         vacate: vacate(l),
       });
       expect(l.names(planned)).toEqual(["waitedLong", "mine"]);
+    });
+
+    test("a long session's slot makes long work the long share held back a candidate", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        longRunning: longShare(10),
+        owners: [facts("agent:a", 2), facts("agent:b", 0)],
+        waiting: [l.waiting("bLong", "agent:b", 0, { long: true })],
+        vacate: vacate(l, true),
+      });
+      expect(l.names(plan)).toEqual(["bLong"]);
+    });
+
+    test("a short session's slot leaves long work the long share holds back where it is", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        longRunning: longShare(10),
+        owners: [facts("agent:a", 2), facts("agent:b", 0)],
+        waiting: [l.waiting("bLong", "agent:b", 0, { long: true })],
+        vacate: vacate(l, false),
+      });
+      expect(l.names(plan)).toEqual(["mine"]);
+      expect(l.heldBack(plan)).toEqual(["bLong"]);
     });
   });
 });

@@ -259,8 +259,9 @@ export class TurnLedger {
     const executing = [...this.toolsInFlight].filter(
       (id) => !this.asking.includes(id),
     );
-    if (executing.length > 0 || this.backgroundTasks.length > 0) {
-      return { ok: false, reason: "tool_executing" };
+    if (executing.length > 0) return { ok: false, reason: "tool_executing" };
+    if (this.backgroundTasks.length > 0) {
+      return { ok: false, reason: "tool_executing", background: true };
     }
     if (this.sessionId === undefined) {
       return {

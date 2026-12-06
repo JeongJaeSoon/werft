@@ -24,6 +24,8 @@ import {
   type AuthorizationAction,
   BINDING_LISTEN_VALUES,
   BINDING_MODE_VALUES,
+  BOUNDARY_STOP_REASON_VALUES,
+  type BoundaryStopReason,
   BUDGET_LIMIT_SUBJECT_VALUES,
   BUDGET_OWNER_KIND_VALUES,
   BUDGET_RESERVATION_STATE_VALUES,
@@ -2219,8 +2221,24 @@ export const turns = pgTable(
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),
     queueSince: timestamp("queue_since", { withTimezone: true }),
+    // The platform's ask that the running turn stop before its next tool
+    // (boundary-stop.ts), and when its worker said it will not. A declined
+    // ask keeps its time and reason; a turn that ends first just ends.
+    boundaryStopRequestedAt: timestamp("boundary_stop_requested_at", {
+      withTimezone: true,
+    }),
+    boundaryStopReason: text(
+      "boundary_stop_reason",
+    ).$type<BoundaryStopReason>(),
+    boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
+    check(
+      "turns_boundary_stop_check",
+      sql`(${table.boundaryStopRequestedAt} IS NULL) = (${table.boundaryStopReason} IS NULL) AND (${table.boundaryStopReason} IS NULL OR ${table.boundaryStopReason} IN (${sqlLiterals(BOUNDARY_STOP_REASON_VALUES)})) AND (${table.boundaryStopDeclinedAt} IS NULL OR ${table.boundaryStopRequestedAt} IS NOT NULL)`,
+    ),
     // Queued turns per owner.
     index("turns_queued_owner_idx")
       .on(table.queueOwner)
@@ -5776,15 +5794,14 @@ export const surfaceBindings = pgTable(
      */
     externalShared: boolean("external_shared").notNull().default(false),
     externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
-    /**
-     * An emergency stop the channel is under: when, by whom and why. Set with
-     * `mode` off by the stop; cleared when the channel is turned on again.
-     */
+    /** A stop over the channel, `mode` off: when, by whom, why; until on. */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
     }),
     emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
     emergencyStopReason: text("emergency_stop_reason"),
+    /** `mode` as the stop found it; a member's turn-on goes back only to on. */
+    emergencyStopPriorMode: text("emergency_stop_prior_mode"),
     revision: integer().notNull().default(1),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -5817,10 +5834,11 @@ export const surfaceBindings = pgTable(
       .on(table.agentId)
       .where(sql`${table.home} AND ${table.revokedAt} IS NULL`),
     index("surface_bindings_agent_idx").on(table.agentId),
-    // A stopped channel is off, and its stop says when and why.
+    // A stopped channel is off, its stop says when and why, and the mode it
+    // found is one a channel has (null on a row stopped before it was kept).
     check(
       "surface_bindings_emergency_stop_check",
-      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off')`,
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off') AND (${table.emergencyStopPriorMode} IS NULL OR ${table.emergencyStopPriorMode} IN ('off', 'on'))`,
     ),
     check(
       "surface_bindings_surface_check",

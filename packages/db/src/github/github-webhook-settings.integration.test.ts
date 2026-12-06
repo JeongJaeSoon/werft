@@ -132,7 +132,12 @@ integration("the installation's GitHub webhook settings", () => {
   test("no row until something is saved; a save leaves one receipt naming the one before, the same address none", async () => {
     const ws = await workspace();
     const { userId } = await owner(ws);
-    const audit = () => ({ userId, workspaceId: ws, receiptId: randomUUID() });
+    const audit = () => ({
+      userId,
+      workspaceId: ws,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
     expect(await store.read()).toBe(null);
     expect(await store.setPublicUrl({ value: BASE, audit: audit() })).toEqual({
       changed: true,
@@ -175,7 +180,12 @@ integration("the installation's GitHub webhook settings", () => {
   test("two saves at once each name the address they replaced", async () => {
     const ws = await workspace();
     const { userId } = await owner(ws);
-    const audit = () => ({ userId, workspaceId: ws, receiptId: randomUUID() });
+    const audit = () => ({
+      userId,
+      workspaceId: ws,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
     await Promise.all([
       store.setPublicUrl({ value: "https://a.example.test", audit: audit() }),
       store.setPublicUrl({ value: "https://b.example.test", audit: audit() }),

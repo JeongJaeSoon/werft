@@ -345,6 +345,7 @@ export function registerPublicAuthRoutes(
           workspaceName: body.workspace_name,
           setupTokenHash: tokenHash,
           receiptId: randomUUID(),
+          requestId: context.get("requestId"),
           loginMethodId: randomUUID(),
         }),
       );
@@ -392,6 +393,7 @@ export function registerPublicAuthRoutes(
           tokenHash: hashWebSessionToken(body.token),
           passwordHash,
           receiptId,
+          requestId: context.get("requestId"),
         }),
       );
     });
@@ -643,6 +645,7 @@ export function registerPublicAuthRoutes(
                 workspaceId: tester.workspaceId,
               },
               receiptId: randomUUID(),
+              requestId: context.get("requestId"),
             }),
           );
           deps.logger?.info("Provider test sign-in", {
@@ -747,6 +750,7 @@ export function registerPublicAuthRoutes(
         newUserId: randomUUID(),
         newLoginMethodId,
         receiptId: randomUUID(),
+        requestId: context.get("requestId"),
         session: webSessionInput(context, token),
       }),
     );
@@ -806,6 +810,7 @@ export function registerPublicAuthRoutes(
         workspaceId: session.workspaceId,
         newLoginMethodId: randomUUID(),
         receiptId: randomUUID(),
+        requestId: context.get("requestId"),
       }),
     );
     switch (result.outcome) {
@@ -853,6 +858,7 @@ export function registerPublicAuthRoutes(
         newUserId: randomUUID(),
         newLoginMethodId,
         receiptId: randomUUID(),
+        requestId: context.get("requestId"),
         session: webSessionInput(context, token),
       }),
     );
@@ -1121,6 +1127,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         loginMethodId: id,
         workspaceId: session.workspaceId,
         receiptId,
+        requestId: context.get("requestId"),
       }),
     );
     if (result.outcome === "session_gone") {
@@ -1217,6 +1224,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         tokenHash: hashWebSessionToken(token),
         ttlMs: PASSWORD_RESET_TTL_MS,
         receiptId: randomUUID(),
+        requestId: context.get("requestId"),
       }),
     );
     switch (issued.outcome) {

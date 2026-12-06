@@ -20,11 +20,8 @@ import {
   type SessionExtension,
   sha256HexSchema,
   specSourceSchema,
-  type TerminalTurnStatus,
-  TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-  TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
@@ -199,6 +196,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
@@ -229,6 +227,11 @@ import {
   ownedAttempt,
   type SessionRow,
 } from "./fence.ts";
+import {
+  inputReceiptError,
+  RECEIPT_STATUS_BY_TERMINAL,
+  SESSION_STATUS_BY_TERMINAL,
+} from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
@@ -271,9 +274,11 @@ import { movedSessionPin } from "./session-spec-pin.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
+import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
+  turnStopAccepted,
 } from "./turn-interrupts.ts";
 import {
   type SessionPlaceParticipation,
@@ -294,29 +299,6 @@ export const ATTEMPT_PHASE_ORDER: Record<string, number> = {
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
 const workerTerminalSchema = terminalTurnStatusSchema.exclude(["cancelled"]);
-
-// Success, failure and user interrupt each get their own
-// session state, and an unknown outcome never takes the idle path.
-const SESSION_STATUS_BY_TERMINAL: Record<
-  TerminalTurnStatus,
-  "idle" | "failed" | "stopped"
-> = {
-  completed: "idle",
-  failed: "failed",
-  interrupted: "stopped",
-  cancelled: "stopped",
-  outcome_unknown: "failed",
-};
-const RECEIPT_STATUS_BY_TERMINAL: Record<
-  TerminalTurnStatus,
-  "succeeded" | "failed" | "unknown"
-> = {
-  completed: "succeeded",
-  failed: "failed",
-  interrupted: "failed",
-  cancelled: "failed",
-  outcome_unknown: "unknown",
-};
 
 export { acquireFence, leaseHeld };
 
@@ -3191,32 +3173,16 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // Pausing (or any state but active) admits nothing new; the turn
-        // this attempt already holds is still its to finish.
-        if (fenced.session.admissionState !== "active" && !redelivery) {
-          return none;
-        }
-        // A turn this attempt already holds is finished whatever it costs;
-        // only a new one is refused.
-        if (overBudget && !redelivery) return none;
-        if (fenced.session.takeoverRequiredAt !== null && !redelivery) {
-          return none;
-        }
-        // Nor one of a session a deleted source stopped: the turn this
-        // attempt holds finishes, and the session drains to paused.
-        if (fenced.session.sourceDeletedAt !== null && !redelivery) {
-          return none;
-        }
-        // Nor a turn queued before the session stopped taking new ones (a
-        // transcript past the limits, or a mirror failure that outranked
-        // it): it would run on a session no checkpoint can carry.
-        if (
-          checkpointReasonHoldsWork(
-            storedPendingReason(fenced.session.checkpointPendingReason),
-          ) &&
-          !redelivery
-        ) {
-          return none;
+        // A session that takes no new turn (`newTurnHeld`) still finishes
+        // the one this attempt already holds.
+        if (newTurnHeld(fenced.session, overBudget) && !redelivery) return none;
+        // Every slot taken and someone ahead of this session in line: the
+        // worker goes, its slot with it, and the turn waits its place.
+        const { attempt, session } = fenced;
+        const { budget, seats } = input;
+        const seat = { fence, session, attempt, turn, budget, seats };
+        if (!redelivery && (await handsSlotBack(tx, seat))) {
+          return { ...none, draining: true as const };
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.
@@ -3718,10 +3684,13 @@ export function createPostgresWorkerUnitOfWork(
         // An interrupt before the input reached the engine is the exception:
         // nothing ran for a checkpoint to be consistent with, and the turn
         // counts as never run (context-gap).
+        // So is a turn stopped at a boundary whose capture failed: its
+        // worker keeps the engine and carries it on in the turn queued below.
         if (
           input.terminal.status === "interrupted" &&
           !input.checkpoint &&
-          input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON
+          input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON &&
+          !endedAtBoundary(input.terminal.reason)
         ) {
           return {
             outcome: "checkpoint_rejected",
@@ -3869,10 +3838,27 @@ export function createPostgresWorkerUnitOfWork(
                 now,
               })
             : [];
-        // A park waits for a person and is no failure; the turn that carries
-        // on is a turn of its own.
+        // A turn stopped at a boundary goes on in a turn queued here.
+        // Not one a person also stopped: their stop stands.
+        const carriedOn =
+          terminal !== undefined &&
+          input.terminal.status === "interrupted" &&
+          endedAtBoundary(ended.reason) &&
+          !(await turnStopAccepted(tx, turn.id));
+        if (carriedOn) {
+          await carryStoppedTurnOn(tx, {
+            fence,
+            session: fenced.session,
+            turnRowId: turn.id,
+            checkpointed: checkpointRevision !== null,
+            sources,
+            at: await dbNow(tx),
+          });
+        }
+        // A park waits for a person and a boundary stop for a slot: neither
+        // is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
-          parked.length > 0
+          parked.length > 0 || carriedOn
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
@@ -3882,20 +3868,7 @@ export function createPostgresWorkerUnitOfWork(
           .update(receipts)
           .set({
             status: receiptStatus,
-            error: succeeded
-              ? null
-              : {
-                  code: unknownOutcome
-                    ? "RECOVERY_REQUIRED"
-                    : input.terminal.status === "failed" &&
-                        ended.reason === TURN_BUDGET_EXCEEDED_REASON
-                      ? "BUDGET_EXCEEDED"
-                      : input.terminal.status === "failed" &&
-                          ended.reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON
-                        ? "WORKSPACE_QUOTA_EXCEEDED"
-                        : "INTERNAL_ERROR",
-                  message: ended.reason ?? ended.status,
-                },
+            error: succeeded ? null : inputReceiptError(ended),
             updatedAt: now,
           })
           .where(
@@ -3928,7 +3901,9 @@ export function createPostgresWorkerUnitOfWork(
         const settled =
           parked.length > 0
             ? "idle"
-            : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
+            : carriedOn
+              ? "queued"
+              : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(
           await tx
             .update(sessions)

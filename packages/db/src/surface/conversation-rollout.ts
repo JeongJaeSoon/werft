@@ -18,7 +18,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, users } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -171,7 +171,7 @@ export async function setConversationRollout(
         ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
         : 0;
     const person = typeof input.by === "string" ? null : input.by.userId;
-    await insertRequestReceipt(tx, {
+    await insertPrincipalReceipt(tx, input, {
       id: randomUUID(),
       ownerId: input.workspaceId,
       operation: "set_conversation_rollout",
@@ -192,7 +192,6 @@ export async function setConversationRollout(
         untold_threads: untoldThreads,
       },
       ...(person === null ? {} : { actor: actorOf(person) }),
-      requestId: input.requestId ?? null,
     });
     return {
       outcome: "changed",

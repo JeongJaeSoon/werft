@@ -1,7 +1,9 @@
 import { writeFile } from "node:fs/promises";
-import type {
-  ConversationRuntimeTurn,
-  ConversationTurnResult,
+import {
+  CONVERSATION_RUNTIME_TURN_CONCURRENCY,
+  type ConversationRuntimeTurn,
+  type ConversationTopicId,
+  type ConversationTurnResult,
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
@@ -33,21 +35,30 @@ export type ConversationHostDeps = {
   retryMs?: number;
   /** The wait before ending on a poll refused for good. */
   exitDelayMs?: number;
+  /** How many turns run at once. */
+  concurrency?: number;
   now?: () => number;
 };
 
 /**
  * The conversation runtime's loop: take a turn, run it in its topic's
- * session, report it. One turn at a time; between polls, sessions whose
- * topic has been idle for its lifetime are dropped, and at stop all are.
+ * session, report it. Turns of different topics run at once, up to the
+ * runtime's concurrency, and a topic's turns one after another; while as
+ * many run as may, no turn is asked for. Between polls, sessions whose topic
+ * has been idle for its lifetime are dropped, and at stop all are.
  */
 export class ConversationHost {
   private readonly stopping = new AbortController();
+  // Each topic's turn running here, until it ends. The queue hands a topic
+  // one turn at a time; this holds whatever the queue does, so two turns
+  // never share a topic's engine.
+  private readonly topicRuns = new Map<ConversationTopicId, Promise<void>>();
+  private running = 0;
 
   constructor(private readonly deps: ConversationHostDeps) {}
 
   /**
-   * Stops taking turns and cuts the one running; `run` returns once it is
+   * Stops taking turns and cuts those running; `run` returns once they are
    * reported. A poll the control host refuses for good ends `run` with that
    * error after the exit delay, unless a stop comes first.
    */
@@ -60,12 +71,21 @@ export class ConversationHost {
   async run(): Promise<void> {
     const { source, logger, sessions } = this.deps;
     const retryMs = this.deps.retryMs ?? 2_000;
+    const concurrency =
+      this.deps.concurrency ?? CONVERSATION_RUNTIME_TURN_CONCURRENCY;
     let refused: WorkerGatewayRequestError | undefined;
+    // The turns taken and not yet reported.
+    const serving = new Set<Promise<void>>();
     // What a process before this one left is no topic of this one's.
     await sessions.reset();
     logger.info("conversation_runtime.started");
     while (!this.stopping.signal.aborted) {
       let turn: ConversationRuntimeTurn | null;
+      if (serving.size >= concurrency) {
+        // No turn is taken that could not start: one of these ends first.
+        await Promise.race(serving);
+        continue;
+      }
       await this.sweep();
       try {
         turn = await source.next(this.stopping.signal);
@@ -93,8 +113,21 @@ export class ConversationHost {
         continue;
       }
       if (turn === null) continue;
-      await this.serve(turn);
+      const turnId = turn.turn_id;
+      const served = this.serve(turn)
+        .catch((error) =>
+          logger.error("conversation_turn.serve_failed", {
+            turn_id: turnId,
+            error: messageOf(error),
+          }),
+        )
+        .finally(() => serving.delete(served));
+      serving.add(served);
     }
+    // A run that ends on a refused poll cuts its turns as a stop does: every
+    // turn taken is reported, or given up, before the sessions go.
+    this.stopping.abort();
+    await Promise.all(serving);
     await sessions.dropAll().catch((error) =>
       logger.error("conversation_runtime.sessions_not_dropped", {
         error: messageOf(error),
@@ -123,27 +156,58 @@ export class ConversationHost {
       topic_id: turn.scope.topic_id,
       model: turn.model,
     };
-    logger.info("conversation_turn.started", fields);
-    const startedAt = now();
-    let result: ConversationTurnResult;
-    try {
-      result = await runner.run(turn, this.stopping.signal);
-    } catch (error) {
-      logger.error("conversation_turn.runner_failed", {
+    const result = await this.inTopic(turn.scope.topic_id, async () => {
+      this.running += 1;
+      // How many turns run now, this one counted.
+      logger.info("conversation_turn.started", {
         ...fields,
-        error: messageOf(error),
+        in_flight: this.running,
       });
-      result = { outcome: "failed", reason: "runtime_failed" };
-    }
-    logger.info("conversation_turn.ended", {
-      ...fields,
-      outcome: result.outcome,
-      ...(result.outcome === "failed"
-        ? { reason: result.reason, detail: result.detail }
-        : {}),
-      duration_ms: Math.round(now() - startedAt),
+      const startedAt = now();
+      let ran: ConversationTurnResult;
+      try {
+        ran = await runner.run(turn, this.stopping.signal);
+      } catch (error) {
+        logger.error("conversation_turn.runner_failed", {
+          ...fields,
+          error: messageOf(error),
+        });
+        ran = { outcome: "failed", reason: "runtime_failed" };
+      } finally {
+        this.running -= 1;
+      }
+      logger.info("conversation_turn.ended", {
+        ...fields,
+        outcome: ran.outcome,
+        ...(ran.outcome === "failed"
+          ? { reason: ran.reason, detail: ran.detail }
+          : {}),
+        duration_ms: Math.round(now() - startedAt),
+      });
+      return ran;
     });
+    // Outside its topic's order: the topic's next turn does not wait for a
+    // report that is tried again.
     await this.report(turn, result, fields);
+  }
+
+  /** Runs `work` once the topic's turn running here, if any, has ended. */
+  private async inTopic<T>(
+    topicId: ConversationTopicId,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const before = this.topicRuns.get(topicId);
+    const mine = before === undefined ? work() : before.then(work);
+    const ended = mine.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.topicRuns.set(topicId, ended);
+    try {
+      return await mine;
+    } finally {
+      if (this.topicRuns.get(topicId) === ended) this.topicRuns.delete(topicId);
+    }
   }
 
   /**

@@ -75,6 +75,7 @@ function service(
       sessionId: SESSION,
       attemptId,
       actor,
+      requestId: crypto.randomUUID(),
       repositoryId,
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     });
@@ -780,6 +781,7 @@ describe("attach", () => {
       sessionId: SESSION,
       attemptId: "att_1",
       actor,
+      requestId: crypto.randomUUID(),
       repositoryId: "docs",
       waitMs: 100,
     });

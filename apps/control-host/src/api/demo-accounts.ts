@@ -195,6 +195,8 @@ export async function seedDemoAccounts(
           workspaceName: "Demo",
           setupTokenHash,
           receiptId: randomUUID(),
+          // Made at startup, not in a request.
+          requestId: null,
           loginMethodId: randomUUID(),
         });
         return true;
@@ -263,6 +265,7 @@ export async function seedDemoAccounts(
         maxLive: WEB_SESSIONS_PER_USER,
       },
       receiptId: randomUUID(),
+      requestId: null,
     });
     if (accepted.outcome !== "accepted") {
       throw new Error(`accepting ${account.email}: ${accepted.outcome}`);

@@ -38,6 +38,17 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT = 10 * 1024 ** 3;
 export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MIN = 256 * 1024 * 1024;
 export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 
+/** One owner's share of the execution slots, in percent. */
+export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
+/** Seconds a session keeps its slot before it competes for it again. */
+export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
+/** The part of the slots long work is newly given, in percent. */
+export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
+/** Seconds a turn is open before it is long work. */
+export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
+/** Seconds of turns in a day past which a session is long work. */
+export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -222,6 +233,43 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
     default: 1800,
   },
+  /**
+   * The share of the execution slots one owner runs before what it takes is
+   * borrowed, never under one slot. A borrowed slot goes back at its turn's
+   * end as soon as an owner under its share waits for one.
+   */
+  queue_owner_share_percent: {
+    schema: z.number().int().min(1).max(100),
+    default: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
+  },
+  /**
+   * The longest a session keeps its slot, from when the slot was reserved,
+   * before a turn's end may give it to whoever is ahead in line; 0 asks at
+   * every turn's end. Only while every slot is taken.
+   */
+  queue_slot_hold_sec: {
+    schema: z.number().int().min(0).max(86_400),
+    default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  },
+  /**
+   * The share of the execution slots long work is newly given, never under
+   * one slot. Long work already running is not cut; past the share only
+   * short work starts.
+   */
+  queue_long_share_percent: {
+    schema: z.number().int().min(1).max(100),
+    default: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
+  },
+  /** How long a turn is open before its slot counts as long work. */
+  queue_long_turn_sec: {
+    schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
+    default: QUEUE_LONG_TURN_SEC_DEFAULT,
+  },
+  /** How long a session's turns ran in the last day before it is long work. */
+  queue_long_session_sec: {
+    schema: z.number().int().min(1).max(86_400),
+    default: QUEUE_LONG_SESSION_SEC_DEFAULT,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -313,6 +361,11 @@ export const installationConfigEntriesSchema = z
       rule("slack_events_bot_per_minute"),
     ),
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
+    queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
+    queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
+    queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
+    queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
+    queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -356,6 +409,11 @@ export const updateInstallationConfigRequestSchema = z
     ).optional(),
     slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
+    queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
+    queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),
+    queue_long_share_percent: rule("queue_long_share_percent").optional(),
+    queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
+    queue_long_session_sec: rule("queue_long_session_sec").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

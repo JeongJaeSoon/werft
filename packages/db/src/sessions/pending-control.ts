@@ -43,6 +43,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { declineBoundaryStop, openBoundaryStopFor } from "./boundary-stop.ts";
 import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
@@ -624,6 +625,7 @@ export function createPostgresWorkerPendingStore(
                 .where(openDrainReceipt(fence.sessionId))
                 .limit(1)
             : [];
+        const stop = await openBoundaryStopFor(tx, fence);
         // Judged after every read that can wait on a lock and before the
         // first write: returning lease_expired does not roll back, and an
         // answer handed over after the lease ended would let the engine act
@@ -684,6 +686,15 @@ export function createPostgresWorkerPendingStore(
           });
         }
         await settleParkedDeliveries(tx, { rows: parked, delivered, at });
+        // A worker that cannot read the ask, or says it will not stop the
+        // turn there, has declined it: the turn runs on, never asked again.
+        const stopDeclined =
+          stop !== null &&
+          (input.boundaryStop === undefined ||
+            input.boundaryStop.declined === String(stop.turnSequence));
+        if (stop !== null && stopDeclined) {
+          await declineBoundaryStop(tx, stop.turnRowId);
+        }
         const rows = due.filter((row) => !settledNow.has(row.requestId));
         if (rows.length > 0) {
           // Handed over from here: past this commit an engine may act on
@@ -712,7 +723,15 @@ export function createPostgresWorkerPendingStore(
                   issuedAt: control.issuedAt,
                 }
               : pause === undefined
-                ? null
+                ? stop === null || stopDeclined
+                  ? null
+                  : {
+                      controlId: `boundary_stop:${stop.turnSequence}`,
+                      kind: "boundary_stop",
+                      turnId: String(stop.turnSequence),
+                      issuedAt: stop.requestedAt,
+                      reason: stop.reason,
+                    }
                 : {
                     controlId: pause.id,
                     // pause_reason holds only while pausing or paused, so
@@ -905,6 +924,7 @@ export function createPostgresWorkerPendingStore(
       ) {
         return true;
       }
+      if ((await openBoundaryStopFor(db, fence)) !== null) return true;
       const [draining] = await db
         .select({ one: sql<number>`1` })
         .from(sessions)

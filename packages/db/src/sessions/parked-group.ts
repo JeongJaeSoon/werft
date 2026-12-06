@@ -236,13 +236,21 @@ export async function closeParkedGroup(
     // Who the resume is recorded for: the answer's actor, or else whoever
     // answered last.
     actor?: ReceiptActor | null;
+    // The request that brought `actor`; a resume recorded for whoever
+    // answered last names none.
+    requestId?: string | null;
   },
   sources: ContinuationSources,
 ): Promise<ParkedGroupResult>;
 export async function closeParkedGroup(
   tx: Database,
   target: SessionRow | Pick<SessionRow, "id">,
-  input: { by: ParkedGroupCaller; at: Date; actor?: ReceiptActor | null },
+  input: {
+    by: ParkedGroupCaller;
+    at: Date;
+    actor?: ReceiptActor | null;
+    requestId?: string | null;
+  },
   sources?: ContinuationSources,
 ): Promise<ParkedGroupResult> {
   if (input.by === "close") {
@@ -348,10 +356,14 @@ export async function closeParkedGroup(
   }
   await moveToResuming(tx, session, {
     now: input.at,
-    answeredBy:
-      input.actor ??
-      (lastAnswered?.answeredBy as ReceiptActor | null | undefined) ??
-      null,
+    ...(input.actor == null
+      ? {
+          answeredBy:
+            (lastAnswered?.answeredBy as ReceiptActor | null | undefined) ??
+            null,
+          requestId: null,
+        }
+      : { answeredBy: input.actor, requestId: input.requestId ?? null }),
   });
   return {
     outcome: "ok",
@@ -519,7 +531,7 @@ async function continueParkedTurn(
  * turn runs first, that checkpoint would hold work the push never asked
  * for, so they end as superseded, visible in the intent list.
  */
-async function carryPushIntents(
+export async function carryPushIntents(
   tx: Database,
   input: {
     parkedTurnRowId: number;
@@ -567,7 +579,7 @@ type StoredPayload =
  * not know is kept too, with `carried_from` written anew. A parked turn with
  * none leaves only `carried_from`, which reads as no record.
  */
-function carriedAuth(stored: unknown, from: CarriedFrom): object {
+export function carriedAuth(stored: unknown, from: CarriedFrom): object {
   const base =
     stored !== null && typeof stored === "object" && !Array.isArray(stored)
       ? stored

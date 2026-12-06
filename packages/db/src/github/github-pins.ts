@@ -8,8 +8,8 @@ import {
   type receipts,
 } from "../schema.ts";
 import {
+  insertPrincipalReceipt,
   insertSystemReceipt,
-  insertUnlinkedReceipt,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { lockGitHubApps } from "./github-apps.ts";
@@ -75,6 +75,7 @@ function claimPinReceipt(input: {
     id: input.receiptId,
     ownerId: input.workspaceId,
     actor: null,
+    requestId: null,
     operation: "set_repository_github_app",
     targetRef: {
       resource: { kind: "workspace", id: input.workspaceId },
@@ -187,8 +188,9 @@ export function createPostgresGitHubPinStore(
             input.audit !== undefined &&
             input.pinnedBy === "selection"
           ) {
-            await insertUnlinkedReceipt(
+            await insertPrincipalReceipt(
               tx,
+              input.audit,
               pinReceipt({
                 id: input.audit.receiptId,
                 ownerId: input.audit.ownerId,
@@ -265,8 +267,9 @@ export function createPostgresGitHubPinStore(
               updatedAt: DB_NOW,
             },
           });
-        await insertUnlinkedReceipt(
+        await insertPrincipalReceipt(
           tx,
+          input,
           pinReceipt({
             id: input.receiptId,
             ownerId: workspaceId,

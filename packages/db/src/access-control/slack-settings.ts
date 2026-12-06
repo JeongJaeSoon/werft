@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { parseRequestId } from "@werft-ai/contracts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackSettings } from "../schema.ts";
 import {
+  insertRequestReceipt,
   insertSystemReceipt,
-  insertUnlinkedReceipt,
 } from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
@@ -13,6 +14,7 @@ export type SlackSettingsAudit = {
   userId: string;
   workspaceId: string;
   receiptId: string;
+  requestId: string;
 };
 
 /**
@@ -62,9 +64,10 @@ export function createPostgresSlackSettingsStore(
         await tx
           .update(slackSettings)
           .set({ eventsPublicUrl: value, updatedAt: DB_NOW });
-        await insertUnlinkedReceipt(tx, {
+        await insertRequestReceipt(tx, {
           id: audit.receiptId,
           ownerId: audit.workspaceId,
+          requestId: parseRequestId(audit.requestId),
           operation: "update_slack_settings",
           targetRef: {
             resource: { kind: "workspace", id: audit.workspaceId },
@@ -97,6 +100,7 @@ export function createPostgresSlackSettingsStore(
           await insertSystemReceipt(tx, {
             id: randomUUID(),
             ownerId: workspaceId,
+            requestId: null,
             operation: "update_slack_settings",
             targetRef: {
               resource: { kind: "workspace", id: workspaceId },

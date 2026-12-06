@@ -10,6 +10,7 @@ import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  checkpoints,
   events,
   executions,
   queueMessages,
@@ -249,6 +250,7 @@ describe("PostgresSchedulerStore", () => {
       source: "chat",
       since: signaled,
       releasedAt: null,
+      long: false,
     });
     expect(demand.truncated).toBe(false);
 
@@ -266,6 +268,7 @@ describe("PostgresSchedulerStore", () => {
       waiting: [],
       owners: [],
       truncated: false,
+      longRunning: 0,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.
@@ -1496,6 +1499,104 @@ describe("PostgresSchedulerStore", () => {
         failed_turn_count: 1,
       });
     });
+
+    /** Reserved, and refused for room before anything was built. */
+    async function roomlessLaunch() {
+      const sessionId = await insertUnassigned({ status: "queued" });
+      const intent = await store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+      if (!intent) throw new Error("no intent");
+      return { intent, sessionId };
+    }
+
+    const NO_NETWORK =
+      "the Docker daemon holds 4 worker networks, at EXECUTION_NETWORK_LIMIT 4";
+
+    test("for a launch built nothing, is kept on the same wait without a credential to hold open", async () => {
+      const { intent } = await roomlessLaunch();
+      // `recordCapacityWait` keeps its guard: no credential, no wait.
+      expect(await store.recordCapacityWait(intent, NO_NETWORK)).toBeNull();
+
+      const first = await store.recordRoomWait(intent, NO_NETWORK);
+      expect(first).toMatchObject({ began: true, previousMessage: null });
+      const second = await store.recordRoomWait(intent, NO_NETWORK);
+      expect(second).toMatchObject({
+        began: false,
+        previousMessage: NO_NETWORK,
+      });
+      expect(second?.since).toEqual(first?.since as Date);
+
+      const launch = await launchOf(intent.executionId);
+      expect(launch?.capacityWaitMessage).toBe(NO_NETWORK);
+      expect(launch?.nonceHash).toBeNull();
+      expect(launch?.nonceExpiresAt).toBeNull();
+      const [active] = await store.listActiveExecutions("local_docker");
+      expect(active?.capacityWaitSince).toEqual(first?.since as Date);
+    });
+
+    test("for a launch built nothing, is not kept once it is asked to go, claimed or another generation", async () => {
+      const asked = await roomlessLaunch();
+      await db
+        .update(executions)
+        .set({ desiredState: "terminated" })
+        .where(eq(executions.id, asked.intent.executionId));
+      expect(await store.recordRoomWait(asked.intent, NO_NETWORK)).toBeNull();
+
+      const claimed = await roomlessLaunch();
+      await db.insert(attempts).values({
+        authRevision: 1,
+        executionGeneration: claimed.intent.generation,
+        executionId: claimed.intent.executionId,
+        id: "att-room",
+        leaseEpoch: 1,
+        leaseExpiresAt: NOW,
+        sessionId: claimed.sessionId,
+        state: "running",
+      });
+      await db
+        .update(workerLaunches)
+        .set({ claimedAttemptId: "att-room" })
+        .where(eq(workerLaunches.executionId, claimed.intent.executionId));
+      expect(await store.recordRoomWait(claimed.intent, NO_NETWORK)).toBeNull();
+
+      const moved = await roomlessLaunch();
+      await db
+        .update(executions)
+        .set({ generation: moved.intent.generation + 1 })
+        .where(eq(executions.id, moved.intent.executionId));
+      expect(await store.recordRoomWait(moved.intent, NO_NETWORK)).toBeNull();
+
+      for (const { intent } of [asked, claimed, moved]) {
+        expect(
+          (await launchOf(intent.executionId))?.capacityWaitSince,
+        ).toBeNull();
+      }
+    });
+
+    test("for a launch built nothing, past the limit fails the queued input with NO_CAPACITY", async () => {
+      const { intent, sessionId } = await roomlessLaunch();
+      await queueInput(sessionId, 1);
+      await store.recordRoomWait(intent, NO_NETWORK);
+      await db
+        .update(workerLaunches)
+        .set({ capacityWaitSince: new Date(Date.now() - LIMIT_MS - 1_000) })
+        .where(eq(workerLaunches.executionId, intent.executionId));
+
+      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(true);
+
+      expect((await launchOf(intent.executionId))?.launchFailureCount).toBe(0);
+      expect(
+        await db
+          .select({ status: turns.status, reason: turns.terminalReason })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId)),
+      ).toEqual([{ status: "failed", reason: "no_capacity" }]);
+    });
   });
 
   test("a resume that found no room in time goes back to paused with its checkpoint", async () => {
@@ -2082,6 +2183,52 @@ describe("PostgresSchedulerStore", () => {
       .where(eq(sessions.id, dormant));
     expect(row?.workspaceReclaimedAt).not.toBeNull();
     expect(row?.admissionState).toBe("active");
+  });
+
+  test("a task set aside whose checkpoint covers turn 1 only, turn 2 run since with its checkpoint refused, keeps its workspace and is woken", async () => {
+    const sessionId = await insertUnassigned({
+      dormantSince: new Date(),
+      checkpointRevision: 1,
+      checkpointPendingReason: "workspace_too_large",
+    });
+    const ran = (sequence: number) => ({
+      sessionId,
+      sequence,
+      message: `turn ${sequence}`,
+      status: "completed",
+      startedAt: new Date(),
+      deliveryStartedAt: new Date(),
+      endedAt: new Date(),
+    });
+    const [first] = await db
+      .insert(turns)
+      .values(ran(1))
+      .returning({ id: turns.id });
+    if (!first) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId,
+      revision: 1,
+      manifestRef: `manifests/${sessionId}/1`,
+      manifestSha256: createHash("sha256").update(sessionId).digest("hex"),
+      turnId: first.id,
+    });
+    // Queued and run by a release that does not clear the mark.
+    await db.insert(turns).values(ran(2));
+
+    const claim = await store.claimWorkspaceReclaim({
+      ...DAY,
+      sessionId,
+      workspaceId: `ap-ws-${sessionId}`,
+    });
+    expect(claim).toEqual({ kind: "retained" });
+    const [row] = await db
+      .select({
+        dormantSince: sessions.dormantSince,
+        claim: sessions.workspaceReclaimId,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(row).toEqual({ dormantSince: null, claim: null });
   });
 
   test("a task set aside whose launch holds its slot keeps its workspace, and a launch waits while its workspace's claim is pending", async () => {

@@ -65,9 +65,9 @@ import {
 } from "../schema.ts";
 import {
   insertAcceptance,
+  insertPrincipalReceipt,
   insertSystemReceipt,
-  insertUnlinkedReceipt,
-  unlinkedReceipt,
+  principalReceipt,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -345,6 +345,7 @@ async function closeUnpushed(
     ownerId: row.ownerId,
     sessionId: row.sessionId,
     actor: null,
+    requestId: null,
     operation: "resolve_push",
     refusal,
     result: {
@@ -391,7 +392,7 @@ async function insertRefusal(
   input: PushRefusalRecord,
 ): Promise<string> {
   const id = randomUUID();
-  await insertUnlinkedReceipt(tx, {
+  await insertPrincipalReceipt(tx, input, {
     id,
     ownerId: input.ownerId,
     operation: input.operation,
@@ -545,6 +546,7 @@ export function createPostgresPushRequests(
           ownerId: input.ownerId,
           sessionId,
           actor: input.actor,
+          requestId: input.requestId,
           operation: "request_push",
           refusal,
           result: resultOf(row, {
@@ -619,7 +621,7 @@ export function createPostgresPushRequests(
         const receiptId = randomUUID();
         await insertAcceptance(
           tx,
-          unlinkedReceipt({
+          principalReceipt(input, {
             id: receiptId,
             ownerId: input.ownerId,
             operation: "request_push",
@@ -659,6 +661,7 @@ export function createPostgresPushRequests(
         await insertSystemReceipt(tx, {
           id: policy.receiptId,
           ownerId: input.ownerId,
+          requestId: null,
           operation: "resolve_push",
           targetRef: { session_id: sessionId, turn_id: null, request_id: id },
           status: "succeeded",
@@ -988,6 +991,7 @@ export function createPostgresPushRequests(
         await insertSystemReceipt(tx, {
           id: receiptId,
           ownerId: row.ownerId,
+          requestId: null,
           operation: "push",
           targetRef: {
             session_id: row.sessionId,

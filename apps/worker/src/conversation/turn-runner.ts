@@ -156,7 +156,7 @@ export function createConversationTurnRunner(deps: {
   const toolCallLimit = deps.toolCallLimit ?? CONVERSATION_TURN_TOOL_CALL_LIMIT;
   const { sessions } = deps;
 
-  return {
+  const held: ConversationTurnRunner = {
     async run(turn, stop) {
       const topicId = turn.scope.topic_id;
       const live = await sessions.get(topicId);
@@ -358,6 +358,19 @@ export function createConversationTurnRunner(deps: {
         await sessions.drop(topicId).catch(() => undefined);
       }
       return result;
+    },
+  };
+
+  return {
+    // The topic's session is this turn's from its first look to its end:
+    // turns of other topics run beside it, and none of them drops it.
+    async run(turn, stop) {
+      sessions.hold(turn.scope.topic_id);
+      try {
+        return await held.run(turn, stop);
+      } finally {
+        sessions.release(turn.scope.topic_id);
+      }
     },
   };
 }
