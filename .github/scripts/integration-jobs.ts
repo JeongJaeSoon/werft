@@ -18,6 +18,10 @@
 //   integration-jobs.ts matrix <domains>                 the matrix entries of those domains (a
 //                                                        JSON array of names), one per shard, as
 //                                                        one line of JSON
+//   integration-jobs.ts select <paths>                   for a pull request's changed paths (a
+//                                                        NUL-separated file, prose left out):
+//                                                        `domains=<JSON array>` and
+//                                                        `product=true|false` (selectDomains)
 //   integration-jobs.ts files <domain> <shard>           the files that shard runs, one ./path per line
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
@@ -25,7 +29,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { suiteFiles } from "./test-files.ts";
+import { suiteFiles, TEST_FILE } from "./test-files.ts";
 
 export type DeclaredSkip = { file: string; test: string };
 
@@ -180,6 +184,133 @@ export function matrix(declaration: string, planned: string): MatrixEntry[] {
         docker,
       })),
     );
+}
+
+// The top-level directories the domain lists sort; a path anywhere else is
+// one nobody has sorted.
+const SORTED_ROOTS = [
+  "apps/",
+  "packages/",
+  "tests/",
+  "docs/",
+  "deploy/",
+  "scripts/",
+  "infra/",
+  "examples/",
+];
+
+/**
+ * Why a changed path runs every domain and e2e whatever the domain lists say,
+ * or undefined: what every job is built from (CI files, dependencies, root
+ * files), what every domain's code meets (contracts, migrations), or a path
+ * nobody has sorted.
+ */
+export function runAllReason(path: string): string | undefined {
+  if (path.startsWith(".github/")) return "CI workflows, scripts and actions";
+  if (
+    path === "bun.lock" ||
+    path === "scripts/bun-install.sh" ||
+    /(^|\/)package\.json$/.test(path)
+  ) {
+    return "dependencies";
+  }
+  if (!path.includes("/")) return "a root file";
+  if (path.startsWith("packages/contracts/")) return "contracts";
+  if (path.startsWith("packages/db/migrations/")) return "migrations";
+  if (!SORTED_ROOTS.some((root) => path.startsWith(root))) {
+    return "a directory no list sorts";
+  }
+  return undefined;
+}
+
+/**
+ * Whether a change can reach what e2e and the executable guides run: the
+ * images copy apps/ and packages/ whole, and the stacks read infra/, scripts/
+ * and tests/e2e, tests/conformance and tests/fixtures. Not another suite's
+ * test file, examples/ or the docs site.
+ */
+export function isProductInput(path: string): boolean {
+  if (/^tests\/(e2e|conformance|fixtures)\//.test(path)) return true;
+  if (TEST_FILE.test(path) || path.startsWith("tests/")) return false;
+  return !/^(examples|apps\/docs)\//.test(path);
+}
+
+export type Selection = {
+  domains: string[];
+  product: boolean;
+  reason: string;
+};
+
+/**
+ * What a pull request's changed paths (prose left out) run. A domain runs for
+ * a path under its own `paths` or its `inputs`, and every domain for a path
+ * under `shared`; tests/ci-plan.test.ts follows each domain's test files and
+ * fails on a path they reach that does not select it. A path runAllReason
+ * names, or one no domain lists, runs everything.
+ */
+export function selectDomains(declaration: string, paths: string[]): Selection {
+  if (paths.length === 0) throw new Error("no changed paths to select by");
+  const parsed = Bun.YAML.parse(declaration) as {
+    shared?: unknown;
+    domains?: Record<string, unknown>[];
+  } | null;
+  const prefixes = (value: unknown, what: string) => {
+    if (
+      !Array.isArray(value) ||
+      !value.every((path) => typeof path === "string" && path !== "")
+    ) {
+      throw new Error(`${what} must be a list of path prefixes`);
+    }
+    return value as string[];
+  };
+  const shared = prefixes(parsed?.shared, "shared");
+  if (shared.length === 0) throw new Error("shared must not be empty");
+  const reaches = new Map(
+    readEntries(declaration).map((entry, index) => [
+      entry.domain,
+      [
+        ...entry.paths,
+        ...prefixes(
+          parsed?.domains?.[index]?.inputs ?? [],
+          `${entry.domain}: inputs`,
+        ),
+      ],
+    ]),
+  );
+  const all = [...reaches.keys()];
+  const product = paths.some(isProductInput);
+  for (const path of paths) {
+    const reason = runAllReason(path);
+    if (reason) {
+      return { domains: all, product: true, reason: `${path}: ${reason}` };
+    }
+  }
+  const chosen = new Set<string>();
+  for (const path of paths) {
+    if (shared.some((prefix) => path.startsWith(prefix))) {
+      return {
+        domains: all,
+        product,
+        reason: `${path}: every domain reaches it`,
+      };
+    }
+    const hit = all.filter((domain) =>
+      reaches.get(domain)!.some((prefix) => path.startsWith(prefix)),
+    );
+    if (hit.length === 0) {
+      return {
+        domains: all,
+        product: true,
+        reason: `${path}: no domain lists it`,
+      };
+    }
+    for (const domain of hit) chosen.add(domain);
+  }
+  return {
+    domains: all.filter((domain) => chosen.has(domain)),
+    product,
+    reason: "the domains the changed paths reach",
+  };
 }
 
 /**
@@ -421,18 +552,31 @@ function main(argv: string[]): void {
   if (
     !(
       (command === "matrix" && argv.length === 2) ||
+      (command === "select" && argv.length === 2) ||
       (command === "files" && argv.length === 3) ||
       (command === "verify" && argv.length === 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
     );
     process.exit(2);
   }
 
   const cwd = join(import.meta.dir, "..", "..");
   const declaration = readFileSync(join(cwd, DECLARATION), "utf8");
+  if (command === "select") {
+    try {
+      const paths = readFileSync(domain!, "utf8").split("\0").filter(Boolean);
+      const { domains, product, reason } = selectDomains(declaration, paths);
+      console.error(`domains: ${reason}`);
+      console.log(`domains=${JSON.stringify(domains)}\nproduct=${product}`);
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   if (command === "matrix") {
     try {
       console.log(JSON.stringify(matrix(declaration, domain!)));
