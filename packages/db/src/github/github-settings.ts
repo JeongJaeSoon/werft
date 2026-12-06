@@ -11,6 +11,7 @@ import {
   type GitHubPolicyStart,
   githubCeilingSchema,
   newSessionGitHubPolicy,
+  parseRequestId,
   type RepositoryCeiling,
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
@@ -39,7 +40,7 @@ import {
 } from "../schema.ts";
 import {
   insertPrincipalReceipt,
-  insertUnlinkedReceipt,
+  insertRequestReceipt,
   queueAchievementJudgment,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -731,11 +732,11 @@ export function createPostgresGitHubSettingsStore(
             })
             .where(eq(githubWorkspaceSettings.workspaceId, input.workspaceId));
         }
-        await insertUnlinkedReceipt(tx, {
+        await insertRequestReceipt(tx, {
           id: randomUUID(),
           ownerId: input.workspaceId,
           actor: input.actor,
-          requestId: null,
+          requestId: parseRequestId(input.requestId),
           operation: "set_github_ceiling",
           targetRef: {
             resource: { kind: "workspace", id: input.workspaceId },

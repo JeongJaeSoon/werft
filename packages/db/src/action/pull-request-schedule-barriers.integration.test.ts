@@ -89,6 +89,7 @@ integration("scheduling and the push finishing, in each order", () => {
         ownerId: OWNER,
         sessionId,
         actor: ACTOR,
+        requestId: null,
         idempotencyKey: `k-${crypto.randomUUID()}`,
         payloadHash: "h",
         repositoryId: "app",

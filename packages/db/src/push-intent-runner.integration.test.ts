@@ -198,6 +198,12 @@ integration("push intent runner on PostgreSQL", () => {
       pushRequestId: request?.id,
       claimToken: null,
     });
+    // The runner, not a request, made it: its receipt names no request.
+    const { rows } = await pool.query(
+      "SELECT request_id FROM receipts WHERE id = $1",
+      [request?.requestReceiptId],
+    );
+    expect(rows).toEqual([{ request_id: null }]);
   });
 
   test("the whole path: intent, approved request, push, due stage, drain claim with the turn's content", async () => {
@@ -402,6 +408,7 @@ integration("push intent runner on PostgreSQL", () => {
       ownerId: OWNER,
       sessionId: intent.sessionId,
       actor: ACTOR,
+      requestId: null,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "h",
       repositoryId: "sample-app",
@@ -440,6 +447,7 @@ integration("push intent runner on PostgreSQL", () => {
       ownerId: OWNER,
       sessionId: intent.sessionId,
       actor: ACTOR,
+      requestId: null,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "h",
       repositoryId: "sample-app",
@@ -469,6 +477,7 @@ integration("push intent runner on PostgreSQL", () => {
       ownerId: OWNER,
       sessionId: intent.sessionId,
       actor: ACTOR,
+      requestId: null,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "h",
       repositoryId: "sample-app",
@@ -500,6 +509,7 @@ integration("push intent runner on PostgreSQL", () => {
         ownerId: OWNER,
         sessionId: intent.sessionId,
         actor: ACTOR,
+        requestId: null,
         idempotencyKey: crypto.randomUUID(),
         payloadHash: "h",
         repositoryId: "sample-app",

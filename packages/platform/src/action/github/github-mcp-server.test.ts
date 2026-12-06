@@ -1746,6 +1746,8 @@ describe("attach_repository", () => {
       },
     ]);
     expect(h.attachmentStore.rows.size).toBe(0);
+    // The tool call's request id, which no decision row shares.
+    expect(h.attachmentStore.requests).toEqual(["req-1"]);
   });
 
   test("one on the list is recorded for the grant's attempt as its creator", async () => {
@@ -1769,6 +1771,7 @@ describe("attach_repository", () => {
       },
     });
     expect(h.attachmentStore.rows.get("docs")?.attemptId).toBe("att_1");
+    expect(h.attachmentStore.requests).toEqual(["req-1"]);
   });
 
   test("a repository already attached answers final at once", async () => {

@@ -228,10 +228,9 @@ export async function bootstrapAdmin(
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
       // Recovery writes recover_admin under the same id below instead.
       if (!recovered) {
-        await receiptWrites.insertSystemReceipt(tx, {
+        await receiptWrites.insertPrincipalReceipt(tx, input, {
           id: input.receiptId,
           ownerId: workspace.id,
-          requestId: null,
           operation: "bootstrap_admin",
           targetRef: {
             resource: { kind: "workspace", id: workspace.id },
@@ -304,10 +303,9 @@ export async function bootstrapAdmin(
         )
         .returning({ id: webSessions.id });
       await wakeRevokedWebSessions(tx, revoked);
-      await receiptWrites.insertSystemReceipt(tx, {
+      await receiptWrites.insertPrincipalReceipt(tx, input, {
         id: input.receiptId,
         ownerId: workspace.id,
-        requestId: null,
         operation: "recover_admin",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
@@ -729,10 +727,10 @@ export async function consumePasswordReset(
         });
       }
     }
-    await receiptWrites.insertSystemReceipt(tx, {
+    await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,
-      requestId: null,
+      requestId: parseRequestId(input.requestId),
       operation: "reset_password",
       targetRef: { user_id: reset.userId, workspace_id: reset.workspaceId },
       status: "succeeded",

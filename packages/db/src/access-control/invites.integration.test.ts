@@ -1085,6 +1085,8 @@ integration("invites across admin recovery on PostgreSQL", () => {
     });
     expect((await store.peekInvite(hashOf(token))).outcome).toBe("pending");
 
+    const recovery = randomUUID();
+    const recovering = randomUUID();
     await bootstrapAdmin(db, {
       userId: randomUUID(),
       email: "lost@example.invalid",
@@ -1094,8 +1096,18 @@ integration("invites across admin recovery on PostgreSQL", () => {
       workspaceSlug: "unused",
       workspaceName: "unused",
       setupTokenHash: await liveSetupLinkHash(db),
-      receiptId: randomUUID(),
+      receiptId: recovery,
+      requestId: recovering,
       loginMethodId: randomUUID(),
+    });
+    // Recovery is the same bootstrap request, and names it.
+    const [recovered] = await db
+      .select({ operation: receipts.operation, requestId: receipts.requestId })
+      .from(receipts)
+      .where(eq(receipts.id, recovery));
+    expect(recovered).toEqual({
+      operation: "recover_admin",
+      requestId: recovering,
     });
 
     expect(await store.peekInvite(hashOf(token))).toEqual({
@@ -1177,6 +1189,7 @@ integration("admin recovery racing an admin invite on PostgreSQL", () => {
         workspaceName: "unused",
         setupTokenHash: await liveSetupLinkHash(db),
         receiptId: randomUUID(),
+        requestId: null,
         loginMethodId: randomUUID(),
       });
       await Bun.sleep(300);

@@ -420,6 +420,7 @@ integration("login-recovery on PostgreSQL", () => {
         tokenHash: hashWebSessionToken(line.token),
         passwordHash: "argon2id$operator",
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "reset", userId: owner.id, workspaceId });
     expect(await settingsRow()).toMatchObject({

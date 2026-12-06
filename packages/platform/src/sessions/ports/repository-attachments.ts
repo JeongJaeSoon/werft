@@ -28,6 +28,8 @@ export type RepositoryAttachmentRequest = {
   repositoryId: string;
   branch: string;
   actor: ReceiptActor;
+  /** The agent's tool call that asked; no decision row shares it. */
+  requestId: string;
   /** The receipt's `result` as accepted; the worker's report fills the rest. */
   result: Record<string, unknown>;
 };
@@ -48,6 +50,8 @@ export type RepositoryAttachmentRefusal = {
   ownerId: string;
   sessionId: string;
   actor: ReceiptActor;
+  /** The agent's tool call that asked; no decision row shares it. */
+  requestId: string;
   result: Record<string, unknown>;
   error: { code: ApiErrorCode; message: string };
 };

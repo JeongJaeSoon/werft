@@ -1053,6 +1053,7 @@ integration("close on PostgreSQL", () => {
         ownerId: session.ownerId,
         sessionId: session.sessionId,
         actor: requester,
+        requestId: null,
         idempotencyKey: crypto.randomUUID(),
         payloadHash: "h-create",
         repositoryId: "sample-app",

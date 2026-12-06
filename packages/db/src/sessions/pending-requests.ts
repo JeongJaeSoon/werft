@@ -1166,7 +1166,12 @@ export function createPostgresPendingRequests(
             : await closeParkedGroup(
                 tx,
                 session,
-                { by: "answer", at, actor: scope.actor },
+                {
+                  by: "answer",
+                  at,
+                  actor: scope.actor,
+                  requestId: scope.requestId,
+                },
                 sources,
               );
         return {

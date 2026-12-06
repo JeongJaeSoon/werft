@@ -97,6 +97,7 @@ class MemoryIdentityStore implements IdentityStore {
     operation: string;
     targetRef: unknown;
     result?: unknown;
+    requestId?: string | null;
   }> = [];
   now = () => Date.now();
 
@@ -182,6 +183,7 @@ class MemoryIdentityStore implements IdentityStore {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,
         },
+        requestId: input.requestId,
       });
     }
     return { user, workspace, recovered };
@@ -281,6 +283,7 @@ class MemoryIdentityStore implements IdentityStore {
       id: input.receiptId,
       operation: "reset_password",
       targetRef: { user_id: user.id, workspace_id: reset.workspaceId },
+      requestId: input.requestId,
     });
     return {
       outcome: "reset",
@@ -852,6 +855,8 @@ describe("account recovery", () => {
       id: body.receipt_id,
       operation: "reset_password",
       targetRef: { user_id: member.id, workspace_id: expect.any(String) },
+      // Spent before any sign-in, yet in a request, which it names.
+      requestId: redeemed.headers.get("X-Request-Id"),
     });
     expect(JSON.stringify(h.sink.records)).not.toContain(token);
 
@@ -1106,6 +1111,9 @@ describe("account recovery", () => {
     expect(ownerMembership.disabledAt).toBeNull();
     expect(h.identity.sessions.every((s) => s.revokedAt !== null)).toBe(true);
     expect(h.identity.receipts[0]?.operation).toBe("recover_admin");
+    expect(h.identity.receipts[0]?.requestId).toBe(
+      restored.headers.get("X-Request-Id"),
+    );
     expect(
       h.identity.memberships.find((m) => m.userId === member.id)?.role,
     ).toBe("member");
