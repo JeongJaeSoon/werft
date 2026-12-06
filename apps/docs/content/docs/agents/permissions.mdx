@@ -227,6 +227,8 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 | 다른 조직과 함께 쓰는 Slack 채널, 또는 Slack 게스트가 요청한 턴 | `mcp_place_external` |
 | 채널이 다른 조직과 공유되었는지, 또는 턴을 누가 요청했는지 Slack이 아직 알려 주지 않은 자리 | `mcp_place_unconfirmed` |
 
+워크스페이스 MCP 서버와 따로, 모든 세션에는 플랫폼에 들어 있는 `werft` 서버가 붙는다. Claude 엔진 세션은 이 서버의 resource(설치된 판의 문서 페이지, `werft://docs/…`)를 엔진의 resource 도구 `ListMcpResourcesTool`·`ReadMcpResourceTool`로 목록으로 보고 읽는다. plan 모드가 아니면 사람에게 묻지 않는다. 다른 MCP 서버의 resource는 세션에 넘기지 않으므로 읽지 못한다.
+
 ## 도구를 급히 막으려면
 
 도구를 급히 막는 길은 둘이다. 호출자 제한으로 그 도구를 막거나, 세션을 **세션 종료**로 닫는다.
