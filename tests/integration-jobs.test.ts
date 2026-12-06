@@ -384,17 +384,21 @@ describe("integration-jobs.ts", () => {
   });
 
   test("prints the planned domains' matrix as one line of JSON, and fails on an unknown one", async () => {
-    const planned = await run(["matrix", '["storage","sessions"]']);
+    const planned = await run(["matrix", '["storage","docker"]']);
     expect(planned.exitCode).toBe(0);
     expect(planned.lines).toHaveLength(1);
     expect(JSON.parse(planned.lines[0]!)).toEqual([
-      entry("sessions", true, false, false),
       entry("storage", true, true, false),
+      entry("docker", true, false, true),
     ]);
     const db = await run(["matrix", '["db"]']);
     expect(
       (JSON.parse(db.lines[0]!) as { name: string }[]).map((e) => e.name),
     ).toEqual(["db 1/3", "db 2/3", "db 3/3"]);
+    const sessions = await run(["matrix", '["sessions"]']);
+    expect(
+      (JSON.parse(sessions.lines[0]!) as { name: string }[]).map((e) => e.name),
+    ).toEqual(["sessions 1/2", "sessions 2/2"]);
     const unknown = await run(["matrix", '["nope"]']);
     expect(unknown.exitCode).toBe(1);
     expect(unknown.lines).toEqual([]);
