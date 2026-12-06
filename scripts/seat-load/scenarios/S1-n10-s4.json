@@ -1,0 +1,70 @@
+{
+  "id": "S1-n10-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 자리 10, 넘침 0.8: 연달아 도는 에이전트 7명이 붙어 있고 사람 1명이 30분에 걸쳐 온다. 자리가 늘 남는다",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 1800,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": 0.8,
+  "people_demand_pct": 10,
+  "checks": ["G1", "G3", "G5", "G6", "G8"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 3,
+      "start_attached": true
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 1,
+      "sessions": 1,
+      "arrivals": {
+        "type": "uniform",
+        "from": 0,
+        "to": 1800
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "turns": 1,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 5,
+        "delay_max_sec": 300
+      }
+    }
+  ],
+  "source_scenario": "S1-n10"
+}

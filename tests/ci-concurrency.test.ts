@@ -407,23 +407,21 @@ describe("ci.yml main push group", () => {
     expect(() => evaluate("'a' === 'a'", {})).toThrow();
   });
 
-  test("main pushes share one group, and a running one is never cancelled", () => {
-    // One main push runs and only the last queued waits, so a burst of merges
-    // still finishes runs.
-    expect(ci?.concurrency?.["cancel-in-progress"]).toBe(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: workflow text
-      "${{ github.event_name != 'push' }}",
-    );
+  const cancels = (github: Record<string, unknown>) =>
+    interpolate(String(ci?.concurrency?.["cancel-in-progress"]), { github });
+
+  test("a newer main push cancels the run still going in the main group", () => {
     for (const message of [
       "[확인] fix(web): 새 세션 대화상자를 고친다 (94S-1) (#1)",
       "[CI] ci: D2를 하루 한 번 돌린다 (#2471)",
       "docs: 설치 안내를 고친다\n\nRefs 94S-2",
     ]) {
       expect(group(push(message))).toBe("CI-push-main");
+      expect(cancels(push(message))).toBe("true");
     }
   });
 
-  test("a push that may carry a release commit keeps a group of its own", () => {
+  test("a push that may carry a release commit keeps a group of its own and is never cancelled", () => {
     // release-auto.sh ci waits for the ci.yml push run of the release commit
     // itself. A push of several commits may carry one before its head.
     for (const messages of [
@@ -434,6 +432,7 @@ describe("ci.yml main push group", () => {
       ["fix: a", "chore(release): v0.7.0"],
     ]) {
       expect(group(push(...messages))).toBe(`CI-push-${sha}`);
+      expect(cancels(push(...messages))).toBe("false");
     }
     // A push that lists no commit (main moved to one already pushed) is read
     // by its head commit, not by commits[0].
@@ -442,7 +441,9 @@ describe("ci.yml main push group", () => {
       return { ...github, event: { ...github.event, commits: [] } };
     };
     expect(group(moved("chore(release): v0.7.0 (#4)"))).toBe(`CI-push-${sha}`);
+    expect(cancels(moved("chore(release): v0.7.0 (#4)"))).toBe("false");
     expect(group(moved("fix: a"))).toBe("CI-push-main");
+    expect(cancels(moved("fix: a"))).toBe("true");
     const release = readFileSync(
       join(dir, "..", "scripts", "release-auto.sh"),
       "utf8",
@@ -454,14 +455,16 @@ describe("ci.yml main push group", () => {
   });
 
   test("pull request and manual runs keep their groups", () => {
-    expect(
-      group({
-        workflow: "CI",
-        event_name: "pull_request",
-        sha,
-        event: { pull_request: { number: 12 } },
-      }),
-    ).toBe("CI-pull_request-12");
+    // A main push cancels only within its own group, so it never reaches a
+    // pull request's run; a newer push to the same pull request still does.
+    const pr = {
+      workflow: "CI",
+      event_name: "pull_request",
+      sha,
+      event: { pull_request: { number: 12 } },
+    };
+    expect(group(pr)).toBe("CI-pull_request-12");
+    expect(cancels(pr)).toBe("true");
     const manual = (allow_parallel: string) => ({
       workflow: "CI",
       event_name: "workflow_dispatch",

@@ -5135,7 +5135,7 @@ export interface paths {
         };
         /**
          * The enabled provider connections an agent release names
-         * @description Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.
+         * @description Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each. `model_successors` is always empty: a session whose model the connection dropped moves to no other model. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -5541,7 +5541,7 @@ export interface paths {
         put?: never;
         /**
          * Set the models agents may name on a connection
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated) and, when sent, its `model_families` (which models are versions of one series, newest highest; `null` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_models` receipt.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names `model_families` is 400: a model's series is no longer stored. A release made afterwards checks its card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_models` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -6804,7 +6804,6 @@ export interface components {
         UpdateAgentRequest: {
             name?: string;
             description?: string | null;
-            auto_model_migration?: boolean;
             packages_enabled?: boolean;
             card?: {
                 role?: string;
@@ -11699,7 +11698,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -11977,12 +11977,7 @@ export interface components {
                 /** @enum {string} */
                 auth_kind: "api_key" | "bearer";
                 models: string[];
-                model_families: {
-                    [key: string]: {
-                        family: string;
-                        rank: number;
-                    };
-                } | null;
+                model_families: null;
                 credential: {
                     /** @constant */
                     source: "stored";
@@ -12013,12 +12008,6 @@ export interface components {
         };
         SetConnectionModelsRequest: {
             models: string[];
-            model_families?: {
-                [key: string]: {
-                    family: string;
-                    rank: number;
-                };
-            } | null;
         };
         SetSettingsCredentialRequest: {
             value: string;
@@ -12060,7 +12049,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -12327,7 +12317,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -12982,7 +12973,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -13015,7 +13007,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -13048,7 +13041,8 @@ export interface components {
                     status: "active" | "paused" | "archived";
                     active_release_id: string | null;
                     activation_revision: number;
-                    auto_model_migration: boolean;
+                    /** @constant */
+                    auto_model_migration: false;
                     packages_enabled: boolean;
                     model_migration_failure: {
                         reason: string;
@@ -13084,7 +13078,8 @@ export interface components {
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
                 activation_revision: number;
-                auto_model_migration: boolean;
+                /** @constant */
+                auto_model_migration: false;
                 packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -13111,9 +13106,7 @@ export interface components {
                 /** @enum {string} */
                 billing: "metered" | "none";
                 models: string[];
-                model_successors: {
-                    [key: string]: string;
-                };
+                model_successors: Record<string, never>;
             }[];
         };
         ListUsableAgentsResponse: {
@@ -36062,7 +36055,7 @@ export interface operations {
                      *           "status": "active",
                      *           "active_release_id": null,
                      *           "activation_revision": -1,
-                     *           "auto_model_migration": true,
+                     *           "auto_model_migration": false,
                      *           "packages_enabled": false,
                      *           "model_migration_failure": null,
                      *           "ownerless": false,
@@ -52688,7 +52681,7 @@ export interface operations {
                      *         "status": "active",
                      *         "active_release_id": null,
                      *         "activation_revision": -1,
-                     *         "auto_model_migration": true,
+                     *         "auto_model_migration": false,
                      *         "packages_enabled": false,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
@@ -53540,7 +53533,7 @@ export interface operations {
                      *             "status": "active",
                      *             "active_release_id": null,
                      *             "activation_revision": -1,
-                     *             "auto_model_migration": true,
+                     *             "auto_model_migration": false,
                      *             "packages_enabled": false,
                      *             "model_migration_failure": null,
                      *             "ownerless": true,
@@ -53650,7 +53643,7 @@ export interface operations {
                      *         "status": "active",
                      *         "active_release_id": null,
                      *         "activation_revision": -1,
-                     *         "auto_model_migration": true,
+                     *         "auto_model_migration": false,
                      *         "packages_enabled": false,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
@@ -56907,8 +56900,7 @@ export interface operations {
                  *       "models": [
                  *         "claude-sonnet-5",
                  *         "claude-haiku-5"
-                 *       ],
-                 *       "model_families": null
+                 *       ]
                  *     }
                  */
                 "application/json": components["schemas"]["SetConnectionModelsRequest"];

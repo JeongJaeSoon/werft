@@ -50,7 +50,7 @@ function agent(id: string, name: string): Agent {
     status: "active",
     active_release_id: null,
     activation_revision: -1,
-    auto_model_migration: true,
+    auto_model_migration: false,
     packages_enabled: false,
     model_migration_failure: null,
     ownerless: false,

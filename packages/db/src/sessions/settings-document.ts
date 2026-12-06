@@ -14,7 +14,6 @@ import {
   type ExistingSettings,
   type ExistingSettingsEntry,
   MANAGEMENT_ROLES,
-  modelFamiliesSchema,
   planSettingsImport,
   receiptActorOf,
   repositoryAuthKindOf,
@@ -155,12 +154,7 @@ async function insertRow(
         origin,
         createdBy,
         network,
-        ...(add.models === undefined
-          ? {}
-          : {
-              models: [...add.models.models],
-              modelFamilies: add.models.model_families ?? null,
-            }),
+        ...(add.models === undefined ? {} : { models: [...add.models.models] }),
       });
       return;
     case "repository": {
@@ -279,13 +273,9 @@ export function createPostgresSettingsDocumentStore(
             if (row.disabledAt !== null) continue;
             entries.connections[row.id] =
               row.definition as SettingsEntries["connections"][string];
-            const families = modelFamiliesSchema.safeParse(row.modelFamilies);
-            if (row.models.length > 0 || families.success) {
+            if (row.models.length > 0) {
               entries.connection_models ??= {};
-              entries.connection_models[row.id] = {
-                models: [...row.models],
-                ...(families.success ? { model_families: families.data } : {}),
-              };
+              entries.connection_models[row.id] = { models: [...row.models] };
             }
           }
           for (const row of await tx.select().from(catalogRepositories)) {
@@ -789,29 +779,18 @@ function consoleWrites(
           return { outcome: "conflict" as const, reason: "disabled" };
         }
         const [stored] = await tx
-          .select({
-            models: providerConnections.models,
-            modelFamilies: providerConnections.modelFamilies,
-          })
+          .select({ models: providerConnections.models })
           .from(providerConnections)
           .where(eq(providerConnections.id, id));
-        // The lists it already holds: no row write, so its trigger leaves
+        // The list it already holds: no row write, so its trigger leaves
         // the generation and no other replica reads the settings again.
         const same =
           canonicalJsonOfJson(stored?.models ?? null) ===
-            canonicalJsonOfJson(models.models) &&
-          (models.model_families === undefined ||
-            canonicalJsonOfJson(stored?.modelFamilies ?? null) ===
-              canonicalJsonOfJson(models.model_families));
+          canonicalJsonOfJson(models.models);
         if (!same) {
           await tx
             .update(providerConnections)
-            .set({
-              models: [...models.models],
-              ...(models.model_families === undefined
-                ? {}
-                : { modelFamilies: models.model_families }),
-            })
+            .set({ models: [...models.models] })
             .where(eq(providerConnections.id, id));
         }
         const receiptId = await consoleReceipt(
@@ -990,12 +969,6 @@ function listRowsIn(
                 disabledAt: row.disabledAt,
                 network: row.network,
                 models: row.models,
-                modelFamilies: (() => {
-                  const parsed = modelFamiliesSchema.safeParse(
-                    row.modelFamilies,
-                  );
-                  return parsed.success ? parsed.data : null;
-                })(),
               }));
             case "repository":
               return (

@@ -31,7 +31,6 @@ import type {
   MemoryFilesResponse,
   MemoryHarvestRequest,
   MemoryHarvestResponse,
-  ModelCutCause,
   NextInputRequest,
   NextInputResponse,
   ParkDeclinedRequest,
@@ -1391,7 +1390,6 @@ export function createWorkerGateway(deps: {
     input: Pick<
       ClaimInputOf,
       | "runnable"
-      | "modelMoves"
       | "settingsGeneration"
       | "unsettledRepositoryIds"
       | "unsettledConnectionIds"
@@ -2913,30 +2911,20 @@ export function createWorkerGateway(deps: {
           result.connectionId === null
             ? undefined
             : connectionOf(catalog, result.connectionId);
-        // A model taken off the list cuts the attempt still running it here,
-        // at the proxy's next regrant.
-        if (
-          connection === undefined ||
-          result.model === null ||
-          !connectionModels(connection).includes(result.model)
-        ) {
-          // Told to the session: a model left off the list, or its
-          // connection gone, so the model it ran is no longer reachable.
-          const cause: ModelCutCause | null =
-            connection === undefined
-              ? "connection_removed"
-              : result.model !== null
-                ? "model_removed"
-                : null;
-          if (cause !== null && result.model !== null) {
-            // The cut happens either way; a failed note must not turn it
-            // into a 500 the proxy would read as an outage.
+        // A connection gone cuts the attempt still running on it here, at
+        // the proxy's next regrant. A model taken off the list does not: the
+        // attempt finishes the turn it holds, and is handed no other.
+        if (connection === undefined || result.model === null) {
+          if (result.model !== null) {
+            // Told to the session. The cut happens either way; a failed
+            // note must not turn it into a 500 the proxy would read as an
+            // outage.
             await work
               .recordModelCutAtomic({
                 sessionId: result.sessionId,
                 attemptId: result.attemptId,
                 model: result.model,
-                cause,
+                cause: "connection_removed",
               })
               .catch((error: unknown) =>
                 deps.onModelCutError?.(error, {
@@ -3244,6 +3232,7 @@ export function createWorkerGateway(deps: {
               budget,
               ...(seats === undefined ? {} : { seats }),
               ...(deps.engines === undefined ? {} : { engines: deps.engines }),
+              runnable: claimCatalog().runnable,
             });
             if (result.outcome !== "ok") rejected(result);
             // A draining attempt is never handed new input, and neither is a

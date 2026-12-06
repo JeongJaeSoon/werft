@@ -1,0 +1,70 @@
+{
+  "id": "e-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 자리 10·몫 1. 주인 20명이 끝나지 않는 세션 하나씩(10개 붙음, 10개 t=0부터 대기) (seat_sim.py e)",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3600,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9,
+    "sigma": 0.31
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96,
+    "sigma": 0.55
+  },
+  "timed_park": false,
+  "window": [0, 3600],
+  "overflow": 2,
+  "people_demand_pct": 0,
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "checks": ["G1", "G3", "G5", "G6"],
+  "owners": [
+    {
+      "id": "G",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 139.6,
+        "max_sec": 3600,
+        "sigma": 1.2
+      },
+      "count": 4,
+      "start_attached": true
+    },
+    {
+      "id": "G",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 139.6,
+        "max_sec": 3600,
+        "sigma": 1.2
+      },
+      "count": 4,
+      "arrivals": {
+        "type": "fixed",
+        "at": 0
+      },
+      "first_index": 10
+    }
+  ],
+  "source_scenario": "e"
+}

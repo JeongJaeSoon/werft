@@ -73,32 +73,6 @@ export async function newSessionPin(
 }
 
 /**
- * The pin a session holds after its model moves. A session with no pin, or one
- * that no longer verifies, stays as it is.
- */
-export async function movedSessionPin(
-  tx: Database,
-  sessionId: string,
-  model: string,
-): Promise<SessionSpecPin | null> {
-  const [row] = rowsOf<{
-    release_id: string | null;
-    spec_source: unknown;
-    runtime_spec: unknown;
-    spec_source_digest: unknown;
-    spec_digest: unknown;
-  }>(
-    await tx.execute(sql`
-      SELECT agent_release_id AS release_id, spec_source, runtime_spec,
-             spec_source_digest, spec_digest
-      FROM sessions WHERE id = ${sessionId}`),
-  );
-  if (row === undefined || row.release_id === null) return null;
-  if (row.spec_source === null) return null;
-  return sessionPinFromRelease(row, model);
-}
-
-/**
  * True when the session, brought back to a live status, would break the rule
  * `sessions_pin_required` enforces: a release, a pin, and a pin on the
  * session's own model. A caller that reactivates a stopped session asks

@@ -36,6 +36,8 @@ concurrency:
 
 permissions:
   actions: read
+  # check-agent-sdk-compat-job.sh tells a job timeout by its annotation.
+  checks: read
   contents: read
   issues: write
 

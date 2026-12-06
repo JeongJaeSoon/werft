@@ -543,7 +543,7 @@ describe("agent, version and release", () => {
       status: "active",
       active_release_id: null,
       activation_revision: -1,
-      auto_model_migration: true,
+      auto_model_migration: false,
       packages_enabled: false,
       model_migration_failure: null,
       ownerless: false,
@@ -940,6 +940,21 @@ describe("agent, version and release", () => {
     expect(updateAgentRequestSchema.safeParse({ card }).success).toBe(true);
   });
 
+  // Saving without it would answer as if the switch were stored.
+  test("an update that names the removed automatic model move switch is refused, whatever else it changes", () => {
+    for (const value of [true, false]) {
+      expect(
+        updateAgentRequestSchema.safeParse({
+          name: "재무",
+          auto_model_migration: value,
+        }).success,
+      ).toBe(false);
+    }
+    expect(updateAgentRequestSchema.safeParse({ name: "재무" }).success).toBe(
+      true,
+    );
+  });
+
   test("a description is the row's: up to 2000 characters, null clears it on update", () => {
     const create = (description: unknown) =>
       createAgentRequestSchema.safeParse({
@@ -1028,7 +1043,7 @@ describe("agent list summary", () => {
     status: "active",
     active_release_id: null,
     activation_revision: -1,
-    auto_model_migration: true,
+    auto_model_migration: false,
     packages_enabled: false,
     model_migration_failure: null,
     ownerless: false,

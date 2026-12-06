@@ -15,6 +15,7 @@ import {
   type ConversationTurnQueue,
   derivedSecretKey,
   ENDED_TURN_KEPT_MS,
+  JUDGMENT_BATCH_DEADLINE_MS,
   type LeaseCandidate,
   leaseChoices,
   leaseRequester,
@@ -26,6 +27,7 @@ import {
   slotFree,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
+import { topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   conversationTurns,
@@ -33,6 +35,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { repliesJudgedOnTopic } from "../surface/index.ts";
 import { lockSlots, slotsInUse } from "./conversation-slots.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
@@ -40,9 +43,12 @@ const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_expires_at: true,
 });
 
-// A lease taken now would outlast the turn's permit.
-const tooLate = (usableUntil: Date | null, now: Date, leaseMs: number) =>
-  usableUntil !== null && now.getTime() + leaseMs > usableUntil.getTime();
+// `usable_until` holds a turn's `leaseBy` and a lease's length after it, the
+// way an older image wrote its permit's end there: a lease taken now would
+// come after `leaseBy`.
+const tooLate = (usableUntil: Date | null, now: Date) =>
+  usableUntil !== null &&
+  now.getTime() + CONVERSATION_TURN_LEASE_MS > usableUntil.getTime();
 
 // A row's place in a lease's order.
 const candidateOf = (row: {
@@ -97,6 +103,39 @@ export async function tellSlotFreed(tx: Database): Promise<void> {
 }
 
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
+const stale = { outcome: "failed", reason: "stale" } as const;
+
+const topicLockOf = (topicId: string) =>
+  sql`hashtext('conversation_turn_queue'), hashtext(${topicId}::text)`;
+
+/**
+ * The lock a topic's turns change under, held to the end of `tx`. Whoever
+ * else takes the topic's one call place (M1's judgment of its replies) takes
+ * it too, so that and a lease of the topic's turn never both go ahead.
+ */
+export async function lockTurnTopic(
+  tx: Database,
+  topicId: string,
+): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${topicLockOf(topicId)})`);
+}
+
+/**
+ * Whether nothing is due on the queue's row `q` at `at`, in SQL: its turn
+ * waits with take time left and is not too late to hand out, or is out with
+ * its lease running. Such a turn needs no look until that changes.
+ */
+export const nothingDueOn = (q: SQL, at: SQL) => sql`(
+  (${q}.state = 'queued' AND ${q}.take_by > ${at}
+    AND (${q}.usable_until IS NULL OR ${q}.usable_until >=
+      ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond'))
+  OR (${q}.state = 'leased' AND ${q}.lease_expires_at > ${at}))`;
+
+/** Whether a turn of the topic is out to a runtime at `at`, in SQL. */
+export const turnOutOnTopic = (topicId: SQL, at: SQL) => sql`EXISTS (
+  SELECT 1 FROM conversation_turn_queue out_turn
+  WHERE out_turn.topic_id = ${topicId} AND out_turn.state = 'leased'
+    AND out_turn.lease_expires_at > ${at})`;
 
 /**
  * How long a turn that ended on spawn_task, or on route_to_task, keeps its
@@ -151,6 +190,7 @@ function outcomeOf(stored: unknown): ConversationTurnOutcome {
     "reason" in stored &&
     stored.outcome === "failed" &&
     (stored.reason === "not_taken" ||
+      stored.reason === "stale" ||
       stored.reason === "lease_expired" ||
       stored.reason === "emergency_stopped" ||
       stored.reason === "rollout_lowered") &&
@@ -235,9 +275,6 @@ export function createPostgresConversationTurnQueue(
       return work(tx);
     });
 
-  const topicLock = (topicId: string) =>
-    sql`hashtext('conversation_turn_queue'), hashtext(${topicId}::text)`;
-
   // The topic's lock, waited for; or, with `wait` false, taken only when no
   // other call holds it.
   async function lockTopic(
@@ -246,14 +283,12 @@ export function createPostgresConversationTurnQueue(
     wait = true,
   ): Promise<boolean> {
     if (wait) {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(${topicLock(topicId)})`,
-      );
+      await lockTurnTopic(tx, topicId);
       return true;
     }
     const [taken] = rowsOf<{ taken: boolean }>(
       await tx.execute(
-        sql`SELECT pg_try_advisory_xact_lock(${topicLock(topicId)}) AS taken`,
+        sql`SELECT pg_try_advisory_xact_lock(${topicLockOf(topicId)}) AS taken`,
       ),
     );
     return taken?.taken === true;
@@ -346,9 +381,9 @@ export function createPostgresConversationTurnQueue(
       .where(eq(queue.turnId, turnId));
   }
 
-  // A turn nobody took, or whose holder went quiet, ends here: never
-  // requeued, since its permit may already be spent. Answers the topic's
-  // turns still open, oldest first.
+  // A turn no runtime was there to take, one too late to hand out, or one
+  // whose holder went quiet, ends here: never requeued, since its permit may
+  // already be spent. Answers the topic's turns still open, oldest first.
   async function settleTopic(
     tx: Database,
     topicId: ConversationTopicId,
@@ -400,17 +435,39 @@ export function createPostgresConversationTurnQueue(
     const freed = last?.at?.getTime() ?? 0;
     const ended = new Set<ConversationTurnId>();
     for (const row of waiting) {
+      const late = tooLate(row.usableUntil, now);
       if (
-        tooLate(row.usableUntil, now, CONVERSATION_TURN_LEASE_MS) ||
+        late ||
         (!busy &&
           now.getTime() >= Math.max(row.takeBy.getTime(), freed + row.takeMs))
       ) {
-        await end(tx, row.turnId, notTaken, now);
+        await end(tx, row.turnId, late ? stale : notTaken, now);
         await keepInputAlone(tx, row.turnId);
         ended.add(row.turnId);
       }
     }
     return open.filter((row) => !ended.has(row.turnId));
+  }
+
+  // A runtime that asks for a turn (`asked`) is there, and so is one that
+  // holds a turn (one with no room asks for none; one that reports still
+  // holds its turn): a waiting turn with less than half its take time left
+  // waits a take time from now. A row another call holds is left to that
+  // call, so this waits on none.
+  async function restartWaits(now: Date, asked: boolean) {
+    const at = sql`${now.toISOString()}::timestamptz`;
+    const out = sql`EXISTS (SELECT 1 FROM ${queue} leased
+      WHERE leased.state = 'leased' AND leased.lease_expires_at > ${at})`;
+    await inQueue((tx) =>
+      tx.execute(sql`
+        UPDATE ${queue} SET take_by = ${at} + take_ms * interval '1 millisecond'
+        WHERE turn_id IN (
+          SELECT waiting.turn_id FROM ${queue} waiting
+          WHERE waiting.state = 'queued'
+            AND waiting.take_by < ${at} + waiting.take_ms * interval '1 millisecond' / 2
+            AND ${asked ? sql`true` : out}
+          FOR UPDATE SKIP LOCKED)`),
+    );
   }
 
   // One call at a time does what time alone changes on ended turns; another
@@ -426,14 +483,17 @@ export function createPostgresConversationTurnQueue(
     });
   }
 
-  // What every lease, report and outcome does first: a turn ended long
-  // enough ago is forgotten, as the memory queue forgets it, but its row
-  // stays; each topic where a lease ran out or a waiting turn's time is up
-  // is settled under its own lock, found by settleTopic's rules as times
-  // (those of nextTimedChange) rather than by reading every open turn; and a
-  // kept request its task's effect never took is let go at its deadline.
-  async function sweep(now: Date) {
+  // What every lease, report and outcome does first: the waiting turns'
+  // take time starts again while a runtime is there (`asked`: this call is
+  // one's lease); a turn ended long enough ago is forgotten, as the memory
+  // queue forgets it, but its row stays; each topic where a lease ran out
+  // or a waiting turn's time is up is settled under its own lock, found by
+  // settleTopic's rules as times (those of nextTimedChange) rather than by
+  // reading every open turn; and a kept request its task's effect never took
+  // is let go at its deadline.
+  async function sweep(now: Date, asked: boolean) {
     const at = sql`${now.toISOString()}::timestamptz`;
+    await restartWaits(now, asked);
     await housekeep((tx) =>
       tx
         .update(queue)
@@ -491,7 +551,7 @@ export function createPostgresConversationTurnQueue(
       row: typeof queue.$inferSelect | undefined,
     ) => Promise<T>,
   ): Promise<T> {
-    await sweep(now);
+    await sweep(now, false);
     const [found] = await db
       .select({ topicId: queue.topicId })
       .from(queue)
@@ -520,7 +580,7 @@ export function createPostgresConversationTurnQueue(
         requester,
         takeBy,
         now = new Date(),
-        usableUntil,
+        leaseBy,
       },
     ) {
       assertAttempt(attempt);
@@ -562,7 +622,10 @@ export function createPostgresConversationTurnQueue(
             state: "queued",
             takeBy,
             takeMs: Math.max(0, takeBy.getTime() - now.getTime()),
-            usableUntil: usableUntil ?? null,
+            usableUntil:
+              leaseBy === undefined
+                ? null
+                : new Date(leaseBy.getTime() + CONVERSATION_TURN_LEASE_MS),
             priorityClass,
             requesterKind: requester.kind,
             requesterId: requester.id,
@@ -578,7 +641,7 @@ export function createPostgresConversationTurnQueue(
     },
 
     async lease({ runtimeId, now, leaseMs, slots }) {
-      await sweep(now);
+      await sweep(now, true);
       const at = sql`${now.toISOString()}::timestamptz`;
       // Each requester's turns out, which the order reads.
       const turnsOut = async (tx: Database) =>
@@ -626,10 +689,10 @@ export function createPostgresConversationTurnQueue(
         const first = await inQueue(async (tx) => {
           const inUse = await slotsInUse(tx, at);
           const out = await turnsOut(tx);
-          // Each topic with none out, by its first waiting turn a whole lease
-          // still fits. Which of a topic's turns goes is read under its lock:
-          // a list read before it may name a turn that another queued before
-          // it still waits in front of.
+          // Each topic with none out, by its first waiting turn not too late
+          // to hand out. Which of a topic's turns goes is read under its
+          // lock: a list read before it may name a turn that another queued
+          // before it still waits in front of.
           const heads = rowsOf<{
             topic_id: ConversationTopicId;
             priority_class: ConversationTurnPriorityClass | null;
@@ -647,7 +710,7 @@ export function createPostgresConversationTurnQueue(
               FROM ${queue} q
               WHERE q.state = 'queued'
                 AND (q.usable_until IS NULL OR q.usable_until >=
-                  ${at} + ${leaseMs}::int * interval '1 millisecond')
+                  ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond')
                 AND NOT EXISTS (
                   SELECT 1 FROM ${queue} leased
                   WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
@@ -684,13 +747,23 @@ export function createPostgresConversationTurnQueue(
       return pickTopic(async (tx, topicId) => {
         const open = await settleTopic(tx, topicId, now);
         if (open.some((row) => row.state === "leased")) return null;
-        // In the order queued: the first a whole lease still fits goes,
+        // A topic takes one call at a time. While another holds that place
+        // (a call still in progress, M1 judging the thread's replies) its
+        // turn waits here: handed out, its own call would be refused. Read
+        // under the topic's lock, which that judgment's claim takes too.
+        const [place] = rowsOf<{ taken: boolean }>(
+          await tx.execute(sql`
+            SELECT (${topicCallInProgress(sql`${topicId}::uuid`)}
+              OR ${repliesJudgedOnTopic(
+                sql`${topicId}::uuid`,
+                sql`${at} - ${JUDGMENT_BATCH_DEADLINE_MS}::int * interval '1 millisecond'`,
+              )}) AS taken`),
+        );
+        if (place?.taken === true) return null;
+        // In the order queued: the first not too late to hand out goes,
         // when its class has a slot; else none.
         for (const row of open) {
-          if (
-            row.state !== "queued" ||
-            tooLate(row.usableUntil, now, leaseMs)
-          ) {
+          if (row.state !== "queued" || tooLate(row.usableUntil, now)) {
             continue;
           }
           // Only the turn about to be handed out is read sealed, its row
@@ -728,6 +801,13 @@ export function createPostgresConversationTurnQueue(
           if (!slotFree({ kind: "turn" }, inUse, slots)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
+          // However long it waited, its permit lasts to the lease's end:
+          // written for a short wait, it may have run out in the queue,
+          // where its token was sealed and granted nothing.
+          await tx.execute(sql`
+            UPDATE conversation_turn_permits
+            SET expires_at = greatest(expires_at, ${expiresAt.toISOString()}::timestamptz)
+            WHERE turn_id = ${row.turnId}::uuid`);
           // The turn's input alone stays sealed while it runs, for a task
           // its decision may ask for; its permit never outlives the lease.
           const input = sealWithKey(
@@ -785,9 +865,9 @@ export function createPostgresConversationTurnQueue(
         return row.state === "ended" ? outcomeOf(row.outcome) : "pending";
       }),
 
-    // settleTopic()'s rules as times: when a lease runs out, when a whole lease
-    // no longer fits a waiting turn's permit, and when a waiting turn of a
-    // free topic has waited its take time.
+    // settleTopic()'s rules as times: when a lease runs out, when a waiting
+    // turn is too late to hand out, and when a waiting turn of a free topic
+    // has waited its take time.
     async nextTimedChange() {
       const [row] = rowsOf<{ at: Date | string | null }>(
         await db.execute(sql`

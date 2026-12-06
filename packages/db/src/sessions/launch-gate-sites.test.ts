@@ -9,7 +9,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
-import { events, sessions, turns, unassignedSessions } from "../schema.ts";
+import { sessions, turns, unassignedSessions } from "../schema.ts";
 import {
   launchSession,
   type TestLaunch,
@@ -18,12 +18,9 @@ import {
 import {
   makeFixtureRelease,
   sessionPinColumns,
-  TEST_CONNECTION_ID,
-  TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
 import { holdIncompatibleBeforeLaunch } from "./restore-failures.ts";
-import { moveSessionsToSuccessors } from "./worker-unit-of-work.ts";
 
 /**
  * Which gate each place asks, on the real store: launch-gate.test.ts holds
@@ -39,7 +36,6 @@ const REPOSITORY = {
   branch: "main",
 };
 const BUDGET = { costUsd: 1_000, tokens: null };
-const SUCCESSOR = "claude-sonnet-5-1";
 const HOUR_MS = 3_600_000;
 
 type SessionColumns = Partial<typeof sessions.$inferInsert>;
@@ -221,53 +217,6 @@ describe("a checkpoint held as incompatible before launch", () => {
     });
     expect(await hold(sessionId)).toBe("stale");
   });
-});
-
-describe("the sessions a claim moves to their model's successor", () => {
-  const move = (sessionId: string) =>
-    moveSessionsToSuccessors(
-      db,
-      { partition: "default", sessionId },
-      {
-        modelMoves: [
-          { connectionId: TEST_CONNECTION_ID, from: TEST_MODEL, to: SUCCESSOR },
-        ],
-        now: new Date(),
-      },
-    );
-
-  const migrations = async (sessionId: string) =>
-    (
-      await db
-        .select({ payload: events.payload })
-        .from(events)
-        .where(eq(events.sessionId, sessionId))
-    ).filter(
-      (event) =>
-        (event.payload as { subtype?: string } | null)?.subtype ===
-        "model_migrated",
-    );
-
-  test("a waiting session moves and says so", async () => {
-    const sessionId = await waiting();
-    expect(await move(sessionId)).toBe(1);
-    expect((await rowOf(sessionId)).model).toBe(SUCCESSOR);
-    expect(await migrations(sessionId)).toHaveLength(1);
-  });
-
-  test.each([
-    "awaiting takeover",
-    "a deleted source",
-    "a revoked execution",
-  ] as const)(
-    "a session with %s keeps its model and says nothing",
-    async (state) => {
-      const sessionId = await waiting(SET_BY_HAND[state]());
-      expect(await move(sessionId)).toBe(0);
-      expect((await rowOf(sessionId)).model).toBe(TEST_MODEL);
-      expect(await migrations(sessionId)).toEqual([]);
-    },
-  );
 });
 
 describe("the launch queue", () => {

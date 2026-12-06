@@ -1581,7 +1581,6 @@ describe("session titles (94S-804)", () => {
     branch: "main",
     repository_mode: "repository",
     github_policy_source: "release",
-    auto_model_migration: true,
     holds_execution: false,
     budget_account_refused: null,
     session_limit_refused: null,
