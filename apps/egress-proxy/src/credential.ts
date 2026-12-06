@@ -142,6 +142,15 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
 const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
+/**
+ * How long an exchange past the counts above waits for one to end before
+ * it is answered 503: as long as a provider call is held for an undecided
+ * authorizer, so the proxy holds a call for one span whatever the reason.
+ * A conversation runtime call has no retry of its own, and an engine's two
+ * come within a couple of seconds, so a burst is ridden out here or not at
+ * all. Exchanges waiting are held to the same counts again.
+ */
+const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 /** An error body bigger than this is not relayed at all. */
 /**
  * The built-in MCP server's restart window: connection-stage failures are
@@ -1418,6 +1427,8 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
+  /** How long an exchange past the counts waits before its 503. */
+  admissionWaitMs?: number;
   maxBodyBytesInFlight?: number;
   policy: EgressPolicy;
   /**
@@ -1547,6 +1558,9 @@ function isUndecided(body: unknown): boolean {
 
 type PackagesOff = { agentId: string | null; cause: string | null };
 
+/** An exchange waiting for a slot; `admit` hands it the slot's release. */
+type Waiter = { client: string; admit: (release: () => void) => void };
+
 /** The agent and cause a packages_off refusal names, each null when absent. */
 function packagesOffOf(body: unknown): PackagesOff {
   const { agent_id, cause } = ((body as { details?: unknown }).details ??
@@ -1597,6 +1611,7 @@ export function startCredentialProxy(
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
   const maxPerClient =
     options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT;
+  const admissionWaitMs = options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
   const holdBackoffMs =
     options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
@@ -1630,6 +1645,12 @@ export function startCredentialProxy(
   let open = 0;
   let bodyBytes = 0;
   const perClient = new Map<string, number>();
+  /**
+   * Exchanges waiting for a slot, by client, each list in arrival order; a
+   * client served moves to the back, so freed slots go round in turn.
+   */
+  const waiting = new Map<string, Waiter[]>();
+  let waitingCount = 0;
 
   function reply(
     status: number,
@@ -3485,11 +3506,15 @@ export function startCredentialProxy(
     return new Response(body, { status: response.status, headers });
   }
 
-  function admit(client: string): (() => void) | null {
-    const mine = perClient.get(client) ?? 0;
-    if (open >= maxExchanges || mine >= maxPerClient) return null;
+  function hasSlot(client: string): boolean {
+    return (
+      open < maxExchanges && (perClient.get(client) ?? 0) < maxPerClient
+    );
+  }
+
+  function take(client: string): () => void {
     open += 1;
-    perClient.set(client, mine + 1);
+    perClient.set(client, (perClient.get(client) ?? 0) + 1);
     let released = false;
     return () => {
       if (released) return;
@@ -3498,7 +3523,88 @@ export function startCredentialProxy(
       const left = (perClient.get(client) ?? 1) - 1;
       if (left <= 0) perClient.delete(client);
       else perClient.set(client, left);
+      admitWaiting();
     };
+  }
+
+  /**
+   * A slot now, or once one frees within the wait; null past it, or when
+   * as many already wait as the counts allow, or when the worker hangs up.
+   * Nothing is asked of the authorizer and nothing is sent upstream before
+   * this settles.
+   */
+  function admit(
+    client: string,
+    gone: AbortSignal,
+  ): Promise<(() => void) | null> {
+    if (hasSlot(client)) return Promise.resolve(take(client));
+    const queue = waiting.get(client) ?? [];
+    if (
+      gone.aborted ||
+      queue.length >= maxPerClient ||
+      waitingCount >= maxExchanges
+    ) {
+      return Promise.resolve(null);
+    }
+    return new Promise((settle) => {
+      const waiter: Waiter = {
+        client,
+        admit: (release) => {
+          stop();
+          settle(release);
+        },
+      };
+      const timer = setTimeout(() => {
+        stop();
+        settle(null);
+      }, admissionWaitMs);
+      const hungUp = () => {
+        stop();
+        settle(null);
+      };
+      const stop = () => {
+        clearTimeout(timer);
+        gone.removeEventListener("abort", hungUp);
+        leaveQueue(waiter);
+      };
+      gone.addEventListener("abort", hungUp, { once: true });
+      queue.push(waiter);
+      waiting.set(client, queue);
+      waitingCount += 1;
+    });
+  }
+
+  function leaveQueue(waiter: Waiter): void {
+    const queue = waiting.get(waiter.client);
+    const at = queue?.indexOf(waiter) ?? -1;
+    if (queue === undefined || at < 0) return;
+    queue.splice(at, 1);
+    waitingCount -= 1;
+    if (queue.length === 0) waiting.delete(waiter.client);
+  }
+
+  /**
+   * Hands freed slots out: each client in turn, skipping one still at its
+   * own count, so a backlog held back by its own client blocks nobody else.
+   */
+  function admitWaiting(): void {
+    while (open < maxExchanges) {
+      let next: Waiter | undefined;
+      for (const [client, queue] of waiting) {
+        if ((perClient.get(client) ?? 0) >= maxPerClient) continue;
+        next = queue[0];
+        break;
+      }
+      if (next === undefined) return;
+      leaveQueue(next);
+      // Served, so to the back of the turn.
+      const rest = waiting.get(next.client);
+      if (rest !== undefined) {
+        waiting.delete(next.client);
+        waiting.set(next.client, rest);
+      }
+      next.admit(take(next.client));
+    }
   }
 
   function reserveBody(bytes: number): (() => void) | null {
@@ -3567,19 +3673,25 @@ export function startCredentialProxy(
         );
       }
       const client = server.requestIP(request)?.address ?? "unknown";
-      const admitted = admit(client);
-      if (admitted === null) {
-        logger.warn("Refusing a credential exchange over the cap", { client });
-        return reply(503, "too many exchanges from this client", route.purpose);
-      }
+      // Reserved before any wait: Bun takes the body off the socket while
+      // the request waits for a slot, so a waiting body is held too.
       const bodyHeld = reserveBody(reservation.bytes);
       if (bodyHeld === null) {
-        admitted();
         logger.warn("Refusing a credential exchange over the body budget", {
           client,
           bytes: reservation.bytes,
         });
         return reply(503, "too many request bytes in flight", route.purpose);
+      }
+      const waitStarted = performance.now();
+      const admitted = await admit(client, request.signal);
+      if (admitted === null) {
+        bodyHeld();
+        logger.warn("Refusing a credential exchange over the cap", {
+          client,
+          waited_ms: Math.round(performance.now() - waitStarted),
+        });
+        return reply(503, "too many exchanges from this client", route.purpose);
       }
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the request's body has
@@ -3624,8 +3736,8 @@ export function startCredentialProxy(
       // Read from admission on, so what Bun takes off the socket moves into
       // the reservation rather than piling up beside it while the
       // authorizer is asked, and so the body's silence is timed from the
-      // request's arrival: whole for the routes that send it whole, into a
-      // stream for the object store.
+      // request's admission, not counting its wait for a slot: whole for the
+      // routes that send it whole, into a stream for the object store.
       const arriving = AbortSignal.any([ends, reading.signal]);
       let whole =
         route.purpose === "object_store"
