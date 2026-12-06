@@ -146,6 +146,14 @@ export type LocalDockerBackendConfig = {
    * (`ExecutionRoomError`). Absent, there is no ceiling.
    */
   networkLimit?: number;
+  /**
+   * Test stacks only, for load runs: every worker of this installation
+   * joins one internal network that is never removed per execution, so a
+   * run of many workers does not make and remove a bridge per launch. The
+   * workers can then reach each other: there is no network isolation
+   * between sessions.
+   */
+  sharedNetwork?: boolean;
 };
 
 export type WorkerObjectStoreAccess = {
@@ -166,6 +174,8 @@ export type LocalDockerBackendEnvironment = {
   EXECUTION_INSTALLATION_ID?: string | undefined;
   /** Unset or empty: no ceiling on the daemon's worker networks. */
   EXECUTION_NETWORK_LIMIT?: string | undefined;
+  /** `1` on a test stack for measurement; unset or empty keeps a network per execution. */
+  EXECUTION_TEST_SHARED_NETWORK?: string | undefined;
   EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC?: string | undefined;
   EXECUTION_DOCKER_STOP_TIMEOUT_SEC?: string | undefined;
   EXECUTION_DOCKER_TMPFS_SIZE_MB?: string | undefined;
@@ -219,6 +229,12 @@ export function localDockerConfigFromEnv(
       );
     }
   }
+  const shared = (environment.EXECUTION_TEST_SHARED_NETWORK ?? "").trim();
+  if (shared !== "" && shared !== "1") {
+    throw new Error(
+      `EXECUTION_TEST_SHARED_NETWORK must be 1 or empty, not ${JSON.stringify(shared)}`,
+    );
+  }
   const command = (environment.EXECUTION_DOCKER_COMMAND ?? "")
     .split(/\s+/)
     .filter((part) => part.length > 0);
@@ -251,6 +267,7 @@ export function localDockerConfigFromEnv(
             min: 1,
           }),
         }),
+    ...(shared === "1" ? { sharedNetwork: true } : {}),
     stopTimeoutSeconds: stopGrace(
       integerSetting(environment, "EXECUTION_DOCKER_STOP_TIMEOUT_SEC", {
         min: 1,
