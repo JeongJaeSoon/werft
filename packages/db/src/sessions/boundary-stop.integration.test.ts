@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
 import type { SessionCatalog } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -13,7 +14,7 @@ import { turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { requestBoundaryStop } from "./boundary-stop.ts";
+import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 
 /**
@@ -76,6 +77,7 @@ integration("a boundary stop on PostgreSQL", () => {
       return {
         ...worker,
         scope,
+        turnRowId: turn.id,
         ask: () =>
           requestBoundaryStop(db, { ref, turnRowId: turn.id, reason: "yield" }),
       };
@@ -207,6 +209,57 @@ integration("a boundary stop on PostgreSQL", () => {
           answers_after: 0,
         });
         expect(polled.control).toBeNull();
+      }
+    } finally {
+      await s.close();
+    }
+  });
+
+  test("an ask taken back as its turn stops is taken back or left on the ended turn, and the turn is carried on once either way", async () => {
+    const s = await open();
+    try {
+      // Either may win the turn's row; several rounds see both orders.
+      for (let round = 0; round < 4; round += 1) {
+        const worker = await s.runningTurn();
+        expect(await worker.ask()).toBe("requested");
+
+        // The finalize holds its session and waits for the turn's row; the
+        // withdrawal is one statement on that row and takes no other lock.
+        const holder = await s.holdRow(
+          "SELECT 1 FROM turns WHERE id = $1 FOR UPDATE",
+          String(worker.turnRowId),
+        );
+        const both = Promise.all([
+          withdrawBoundaryStop(s.db, worker.turnRowId, "yield"),
+          s.gateway.finalize(worker.principal, {
+            ...worker.scope,
+            finalize_key: `${worker.scope.attempt_id}:${worker.scope.turn_id}`,
+            final_source_sequence: 0,
+            terminal: {
+              status: "interrupted",
+              reason: TURN_SLOT_YIELDED_REASON,
+              result: null,
+              usage: null,
+            },
+            checkpoint: null,
+          }),
+        ]);
+        await s.bothWaiting("the withdrawal and the finalize waiting");
+        await holder.release();
+
+        const [withdrawn] = await both;
+        const rows = await s.db
+          .select({ status: turns.status, reason: turns.boundaryStopReason })
+          .from(turns)
+          .where(eq(turns.sessionId, worker.sessionId))
+          .orderBy(turns.sequence);
+        // The worker had cut already: its turn is carried on whoever won.
+        expect(rows.map((row) => row.status)).toEqual([
+          "interrupted",
+          "queued",
+        ]);
+        // Taken back only from a turn still running; an ended turn keeps it.
+        expect(rows[0]?.reason).toBe(withdrawn ? null : "yield");
       }
     } finally {
       await s.close();

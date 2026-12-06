@@ -301,41 +301,28 @@ integration("installation limits on PostgreSQL", () => {
   }
 
   describe("queued input per session", () => {
-    test("refuses the input past the limit, and still replays one it already took", async () => {
+    test("queues the twenty-first input behind twenty, whatever the saved setting, and still replays one it took", async () => {
       const session = await queuedSession();
-      const limits = { ...roomy, queuedInputLimitPerSession: 2 };
+      // The saved setting is taken and ignored.
+      const limits = { ...roomy, queuedInputLimitPerSession: 1 };
       const key = crypto.randomUUID();
-      const second = await append(session, "second", limits, key);
-      expect(second.outcome).toBe("accepted");
-
-      expect(await append(session, "third", limits)).toEqual({
-        outcome: "queue_full",
-      });
-      // Nothing was written for the refused input.
+      expect((await append(session, "second", limits, key)).outcome).toBe(
+        "accepted",
+      );
+      for (let n = 3; n <= 21; n++) {
+        expect((await append(session, `input ${n}`, limits)).outcome).toBe(
+          "accepted",
+        );
+      }
       const rows = await db
-        .select({ id: turns.id })
+        .select({ status: turns.status })
         .from(turns)
         .where(eq(turns.sessionId, session.session_id));
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(21);
+      expect(rows.every((row) => row.status === "queued")).toBe(true);
 
       const replay = await append(session, "second", limits, key);
       expect(replay.outcome).toBe("replayed");
-    });
-
-    test("counts only queued turns: a delivered one frees its place", async () => {
-      const { session, claimed } = await bound();
-      const limits = { ...roomy, queuedInputLimitPerSession: 1 };
-      expect((await append(session, "blocked", limits)).outcome).toBe(
-        "queue_full",
-      );
-      const next = await gateway.nextInput(
-        principalOf(claimed),
-        scopeOf(claimed),
-      );
-      expect(next.input?.turn_id).toBe("1");
-      expect((await append(session, "now fits", limits)).outcome).toBe(
-        "accepted",
-      );
     });
   });
 

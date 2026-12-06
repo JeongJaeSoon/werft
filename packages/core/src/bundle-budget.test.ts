@@ -127,11 +127,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // over that), so it takes 128 bytes more; ./schemas takes its 2 bytes
   // under that. The session's wait in the scheduler's line (its two reasons
   // and its place) and the run queue's line counts put ./schemas 209 bytes
-  // over main's 170,929 (130 over that) and ./forms 193 bytes over main's
-  // 168,218 (91 over that), so each takes 256 bytes more. The home
-  // timeline's query and items (their kinds and outcomes) put ./schemas 128
-  // bytes and ./forms 15 bytes over that, so ./schemas takes 256 bytes more
-  // and ./forms 128.
+  // over main's 170,929 (130 over that), so it takes 256 bytes more, and
+  // ./forms 193 bytes over main's 168,218 (91 over that), so it takes 128
+  // bytes more. The turn yield settings and the two session events of a
+  // yield put ./forms 55 bytes over main's 168,411 (18 over that), so it
+  // takes 128 bytes more. On top of the conversation slots setting they put
+  // ./schemas at 171,269, 5 bytes over that, so it takes 128 bytes more;
+  // ./forms, at 168,512, fits. The home timeline's query and items (their
+  // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over
+  // its budget) and ./forms 102 bytes over that 168,512 (38 over its
+  // budget), so each takes 128 bytes more.
   "./schemas": 167 * 1024 + 512,
   "./forms": 164 * 1024 + 768,
 };

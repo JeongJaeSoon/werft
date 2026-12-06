@@ -758,6 +758,47 @@ describe("Claude SDK adapter options", () => {
         grant.lease?.release();
       });
 
+      test("brings the engine's resource tools, allowed unasked on the werft server only", async () => {
+        const RESOURCE_RULES = [
+          "ListMcpResourcesTool(server:werft)",
+          "ReadMcpResourceTool(server:werft)",
+        ];
+        const optionsOf = (cfg: ClaudeRuntimeConfig) => {
+          const options = buildSdkOptions(cfg, {
+            onPermission: async () => ({ behavior: "allow" as const }),
+          });
+          const settings = options.settings as {
+            permissions?: { allow: string[] };
+          };
+          return {
+            tools: options.tools,
+            resourceRules: (settings.permissions?.allow ?? []).filter((rule) =>
+              rule.includes("McpResource"),
+            ),
+          };
+        };
+        expect(optionsOf(served)).toEqual({
+          tools: ["Read", "ListMcpResourcesTool", "ReadMcpResourceTool"],
+          resourceRules: RESOURCE_RULES,
+        });
+        expect(
+          optionsOf({ ...served, permissionMode: "plan" }).resourceRules,
+        ).toEqual([]);
+        expect(await hookOf(served)("ReadMcpResourceTool", "toolu_1")).toEqual(
+          {},
+        );
+        // Without the werft server the run neither offers nor allows them.
+        expect(optionsOf(untrusted)).toEqual({
+          tools: ["Read"],
+          resourceRules: [],
+        });
+        expect(
+          await hookOf(untrusted)("ReadMcpResourceTool", "toolu_2"),
+        ).toMatchObject({
+          hookSpecificOutput: { permissionDecision: "deny" },
+        });
+      });
+
       test("does not make the run one with trusted tools: auto keeps the full rules", () => {
         const settings = buildSdkOptions(
           { ...served, permissionMode: "auto" },

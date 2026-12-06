@@ -24,7 +24,6 @@ import {
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
   remindParkedGroups,
-  settleDeadUnknownBudget,
   settleEndedAttemptExchanges,
   syncHandOffClosing,
   timedParksOn,
@@ -43,6 +42,7 @@ import { withJobDatabase } from "../job-database.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
+  settleDeadUnknownIn,
 } from "./budget-unknown.ts";
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
@@ -128,7 +128,7 @@ export async function main(
             : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
         },
         logger,
-        settle: (options) => settleDeadUnknownBudget(db, options),
+        settle: settleDeadUnknownIn(db),
       });
       await runUnknownBudgetReport({
         environment: {

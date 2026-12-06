@@ -1,6 +1,6 @@
 {
-  "id": "7ae5d410-51a3-4d74-9e21-d336aa6e065c",
-  "prevId": "25ae5ba8-e9e8-45b7-9584-45b5b8966fb6",
+  "id": "022b4717-bc1b-424d-94b5-0d63360692d0",
+  "prevId": "70145845-7a60-42cb-8fb6-6144fe4b2c15",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11341,6 +11341,13 @@
         },
         "stale_count": {
           "name": "stale_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "crowded_count": {
+          "name": "crowded_count",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,

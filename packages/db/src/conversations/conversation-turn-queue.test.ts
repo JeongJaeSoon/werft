@@ -11,9 +11,11 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_CALL_UNKNOWN_WARN_AT,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
   derivedSecretKey,
+  ENGAGED_REPLY_FRESH_MS,
   hashConversationCallToken,
   JUDGMENT_BATCH_DEADLINE_MS,
   openWithKey,
@@ -24,6 +26,7 @@ import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conver
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresCallLedger } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
@@ -34,6 +37,7 @@ import {
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
+import { judgmentSlotFree } from "./conversation-slots.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
@@ -555,6 +559,45 @@ describe("a turn that waits for a place another holds", () => {
     );
   }, 60_000);
 
+  test("a called turn whose topic's place is taken, by a call in progress or by M1 judging its replies, keeps no slot from a judgment; one on a free topic does", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const judgmentFree = (slots: number) =>
+      db.transaction((tx) =>
+        judgmentSlotFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+      );
+    // A thread M1 judges, one slot, with its called turn waiting.
+    const judged = await fixture.turn();
+    await heldReply(db, judged);
+    expect(
+      await createPostgresM1JudgmentStore(db).claimReplies({ now }),
+    ).toHaveLength(1);
+    await queue.enqueue(judged, entry());
+    // A topic with an earlier turn's call in progress, its called turn waiting.
+    const base = await fixture.turn();
+    const earlier = await permitted(db, base, 180_000);
+    const granted = await createPostgresConversationCalls(
+      db,
+    ).authorizeTurnCallAtomic({
+      tokenHash: hashConversationCallToken(earlier.plain),
+      exchangeId: crypto.randomUUID(),
+      callId: conversationCallIdSchema.parse(crypto.randomUUID()),
+      reserveFor: () => ({
+        reserve: conversationCallReserve(LIMITS),
+        unmetered: false,
+        pricedBy: "table",
+      }),
+    });
+    expect(granted.outcome).toBe("ok");
+    await queue.enqueue(await fixture.turn(base), entry());
+
+    // Neither turn could run: the slot left goes to a judgment.
+    expect(await judgmentFree(2)).toBe(true);
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await judgmentFree(2)).toBe(false);
+  }, 60_000);
+
   test("while a thread's turn is out, M1 does not claim the thread's replies, and claims another thread's behind them; it claims them once the turn has ended", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
@@ -640,5 +683,179 @@ describe("a turn that waits for a place another holds", () => {
       outcome: "failed",
       reason: "not_taken",
     });
+  }, 60_000);
+});
+
+describe("calls of unknown end take the installation's slots", () => {
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const now = new Date("2026-11-24T00:00:00.000Z");
+  const entry = () => ({
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "called" as const,
+    requester: { kind: "user" as const, id: "U0QUEUE" },
+    takeBy: new Date(now.getTime() + 30_000),
+    now,
+  });
+  const leaseOf = (slots: number) => ({
+    runtimeId,
+    now,
+    leaseMs: CONVERSATION_TURN_LEASE_MS,
+    slots,
+  });
+
+  // In flight past the exchange lease with no report, as markUnknown leaves
+  // it: of `turn`, or of no turn.
+  async function unknownCall(
+    db: Database,
+    of: QueuedConversationTurn,
+    turn: "of_turn" | "no_turn",
+  ) {
+    const { scope } = of;
+    const turnCall =
+      turn === "of_turn"
+        ? sql`${scope.conversation_id}::uuid, 'm2', ${`${crypto.randomUUID()}:m2`}, 1, ${of.turn_id}::uuid`
+        : sql`NULL, NULL, NULL, NULL, NULL`;
+    await db.execute(sql`
+      INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+        root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+        state, exchange_id, expires_at, started_at, unknown_at,
+        conversation_id, call_class, call_key, attempt, conversation_turn_id)
+      VALUES (${crypto.randomUUID()}::uuid, ${scope.workspace_id}::uuid,
+        ${scope.agent_id}::uuid, decode(md5(random()::text), 'hex'), 'none',
+        'conn', '/v1/messages', 'claude-haiku-5', 1, 1, 'in_flight',
+        ${crypto.randomUUID()}, now(), now() - interval '1 day', now(),
+        ${turnCall})`);
+  }
+  const judgmentFree = (db: Database, slots: number) =>
+    db.transaction((tx) =>
+      judgmentSlotFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+    );
+
+  test("with every slot held by calls of unknown end, a turn and a judgment wait; a slot frees when one is settled", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const holder = await fixture.turn();
+    await unknownCall(db, holder, "no_turn");
+    await unknownCall(db, holder, "no_turn");
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await queue.lease(leaseOf(2))).toBeNull();
+    expect(await judgmentFree(db, 2)).toBe(false);
+    const resolveOne = () =>
+      db.execute(sql`
+        UPDATE conversation_calls SET state = 'resolved', ended_at = now()
+        WHERE id = (SELECT id FROM conversation_calls
+          WHERE state = 'in_flight' LIMIT 1)`);
+    await resolveOne();
+    // The called turn waiting takes the slot freed before a judgment does.
+    expect(await judgmentFree(db, 2)).toBe(false);
+    expect(await queue.lease(leaseOf(2))).not.toBeNull();
+    await resolveOne();
+    expect(await judgmentFree(db, 2)).toBe(true);
+  }, 60_000);
+
+  test("a turn's calls of unknown end are counted once, as its lease while it is leased and as one slot after it ends", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const first = await fixture.turn();
+    await queue.enqueue(first, entry());
+    const taken = await queue.lease(leaseOf(2));
+    if (taken === null) throw new Error("not taken");
+    await unknownCall(db, first, "of_turn");
+    await unknownCall(db, first, "of_turn");
+    // Leased, the turn is one slot, its calls in it.
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await queue.lease(leaseOf(2))).not.toBeNull();
+    await queue.report({
+      turnId: first.turn_id,
+      leaseId: taken.lease_id,
+      runtimeId,
+      result: { outcome: "completed", text: "answer" },
+      now,
+    });
+    // Ended, its two calls of unknown end hold one slot beside the other
+    // turn's lease: every one of the two.
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await queue.lease(leaseOf(2))).toBeNull();
+    expect(await queue.lease(leaseOf(3))).not.toBeNull();
+  }, 60_000);
+
+  test("calls of unknown end one to an agent fill every default slot, and the reconciler's count by agent warns of none", async () => {
+    const { db } = await database();
+    const queue = createPostgresConversationTurnQueue(db, key());
+    for (let n = 0; n < CONVERSATION_SLOTS_DEFAULT; n++) {
+      const fixture = await conversationTurnQueueFixture(db);
+      await unknownCall(db, await fixture.turn(), "no_turn");
+    }
+    const fixture = await conversationTurnQueueFixture(db);
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await queue.lease(leaseOf(CONVERSATION_SLOTS_DEFAULT))).toBeNull();
+    expect(await judgmentFree(db, CONVERSATION_SLOTS_DEFAULT)).toBe(false);
+    expect(
+      await createPostgresCallLedger(db).unknownByAgent({
+        atLeast: CONVERSATION_CALL_UNKNOWN_WARN_AT,
+        limit: 1_000,
+      }),
+    ).toEqual([]);
+  }, 60_000);
+});
+
+describe("how long a reply waits for its judgment", () => {
+  const now = new Date("2026-11-24T00:00:00.000Z");
+
+  test("a reply waits 2 minutes", () => {
+    expect(ENGAGED_REPLY_FRESH_MS).toBe(2 * 60_000);
+  });
+
+  /** A reply of the grade held `ageMs` before `now`; what a claim at `now` took. */
+  const claimAged = async (
+    grade: "m1" | "m1_engaged" | "m1_to_task",
+    ageMs: number,
+  ) => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const reply = await heldReply(db, await fixture.turn());
+    await client.query(
+      `UPDATE conversation_judgments SET grade = $1, created_at = $2,
+         rule_decision = CASE WHEN $1 = 'm1_engaged' THEN 'none' ELSE rule_decision END,
+         rule_reason = CASE WHEN $1 = 'm1_engaged' THEN 'stray_reply' ELSE rule_reason END
+       WHERE input_id = $3`,
+      [grade, new Date(now.getTime() - ageMs).toISOString(), reply],
+    );
+    const claimed = await createPostgresM1JudgmentStore(db).claimReplies({
+      now,
+    });
+    const left = await client.query(
+      "SELECT 1 FROM conversation_judgments WHERE input_id = $1",
+      [reply],
+    );
+    return { claimed: claimed.length, left: left.rows.length };
+  };
+
+  const judgedInsideDroppedPast = async (grade: "m1" | "m1_engaged") => {
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS - 1_000)).toEqual({
+      claimed: 1,
+      left: 1,
+    });
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS + 1_000)).toEqual({
+      claimed: 0,
+      left: 0,
+    });
+  };
+
+  test("a reply in a thread of work done (m1) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1");
+  }, 60_000);
+
+  test("a reply in a thread the agent took part in (m1_engaged) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1_engaged");
+  }, 60_000);
+
+  test("a reply of work going on (m1_to_task) is still judged past 2 minutes", async () => {
+    expect(
+      await claimAged("m1_to_task", ENGAGED_REPLY_FRESH_MS + 1_000),
+    ).toEqual({ claimed: 1, left: 1 });
   }, 60_000);
 });

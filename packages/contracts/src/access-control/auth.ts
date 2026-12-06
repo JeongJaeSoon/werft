@@ -246,7 +246,8 @@ export const VIEW_MARK_VALUES = ["home"] as const;
 export const viewMarkSchema = z.enum(VIEW_MARK_VALUES);
 export const viewMarkParamsSchema = z.object({ view: viewMarkSchema }).strict();
 export const markViewSeenRequestSchema = z
-  .object({ seen_at: timestampSchema })
+  // PostgreSQL has no year 0.
+  .object({ seen_at: timestampSchema.refine((value) => value >= "0001") })
   .strict();
 export const viewMarkResponseSchema = z
   .object({

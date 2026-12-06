@@ -169,10 +169,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
-  taskLimitConversation:
-    "이 대화에 열린 작업이 3개 이상이라 새 작업을 시작하지 않았어요. 열린 작업을 닫아 3개보다 적어지면 새로 시작할 수 있어요",
-  taskLimitAgent:
-    "이 에이전트에 열린 작업이 10개라 새 작업을 시작하지 않았어요. 열린 작업이 끝나면 다시 요청해 주세요",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -360,10 +356,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
-    taskLimitConversation:
-      "この会話には進行中の作業が3件以上あるため、新しい作業は始めませんでした。進行中の作業を閉じて3件未満になると、新しく始められます",
-    taskLimitAgent:
-      "このエージェントには進行中の作業が10件あるため、新しい作業は始めませんでした。進行中の作業が終わってから、もう一度依頼してください",
     taskRepository:
       "選ばれたリポジトリはこのエージェントでは使えないため、作業を始めませんでした",
     routeConnect:
@@ -522,10 +514,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
-    taskLimitConversation:
-      "This conversation already has 3 or more open tasks, so a new one wasn't started. Close open tasks until fewer than 3 remain to start a new one",
-    taskLimitAgent:
-      "This agent already has 10 open tasks, so a new one wasn't started. Ask again once one of them finishes",
     taskRepository:
       "The chosen repository isn't one this agent can use, so the task wasn't started",
     routeConnect:

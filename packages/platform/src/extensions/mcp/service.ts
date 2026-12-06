@@ -31,11 +31,11 @@ import {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "../../catalog/index.ts";
+import { hashToken } from "../../token-hash.ts";
 import {
   installationHostsRetry,
   installationHostsUnknown,
-} from "../../ports/installation-hosts.ts";
-import { hashToken } from "../../token-hash.ts";
+} from "../ports/installation-hosts.ts";
 import type {
   ManagerCheck,
   WorkspaceMcpCredential,

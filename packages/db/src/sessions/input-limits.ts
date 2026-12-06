@@ -3,10 +3,10 @@ import {
   type InputLimitsSource,
   inputLimitsOf,
 } from "@werft-ai/platform";
-import { and, count, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { storageUsage, turns } from "../schema.ts";
+import { storageUsage } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** The one storage_usage row every acceptance charges today. */
@@ -36,29 +36,17 @@ export const STORAGE_LIMIT_SQLSTATE = "WF001";
  * or one idempotency key's still queue), and two racing for the last bytes
  * still cannot both fit.
  *
- * `sessionId` is null for a session this transaction is creating: it has no
- * queued turns yet, and the limit is at least one.
+ * However many turns the session already has queued, the input queues
+ * behind them: retained bytes are the one thing that refuses it.
  */
 export async function admitInput(
   tx: Database,
   input: {
-    sessionId: string | null;
     message: string;
     limits: InputLimitsSource;
   },
 ): Promise<InputLimitRefusal | null> {
   const limits = inputLimitsOf(input.limits);
-  if (input.sessionId !== null) {
-    const [queued] = await tx
-      .select({ count: count() })
-      .from(turns)
-      .where(
-        and(eq(turns.sessionId, input.sessionId), eq(turns.status, "queued")),
-      );
-    if ((queued?.count ?? 0) >= limits.queuedInputLimitPerSession) {
-      return { outcome: "queue_full" };
-    }
-  }
   // One statement, and a row even when storage_usage has none: the setting
   // must not depend on the usage row being there.
   const result = await tx.execute(sql`

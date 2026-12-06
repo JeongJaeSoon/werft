@@ -380,20 +380,4 @@ describe("a write Slack's side of the acceptance refuses, in the words the API g
       "This session holds a deleted message",
     ]);
   });
-
-  test.each(["conversation", "agent"] as const)(
-    "a task past the open tasks of its %s is refused FORBIDDEN with that reason",
-    async (scope) => {
-      const error = await failure(
-        setup({
-          accept: { outcome: "task_limit", scope },
-        }).service.createSession(actor, start as never),
-      );
-      expect(error.code).toBe("FORBIDDEN");
-      expect(error.message).toBe(
-        `The ${scope} already has its most open tasks`,
-      );
-      expect(error.details).toEqual({ reason_code: `task_limit_${scope}` });
-    },
-  );
 });

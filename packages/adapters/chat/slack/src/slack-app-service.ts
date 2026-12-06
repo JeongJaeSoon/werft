@@ -27,6 +27,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type CreatedSurfaceApp,
+  delay,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -244,9 +245,7 @@ export function createSlackAppService(deps: {
   };
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => crypto.randomUUID());
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
   const eventsUrlOf = async (agentId: string): Promise<string | null> => {
     const base = (await deps.eventsPublicUrl?.()) ?? null;
     return base === null ? null : slackEventsUrl(base, agentId);

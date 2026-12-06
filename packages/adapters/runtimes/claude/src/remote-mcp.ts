@@ -20,7 +20,11 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { messageOf, withinHandshakeWait } from "@werft-ai/runtime-core";
+import {
+  builtinWerft,
+  messageOf,
+  withinHandshakeWait,
+} from "@werft-ai/runtime-core";
 
 const CALL_TIMEOUT_MS = 30 * 60_000;
 const MAX_LIST_PAGES = 50;
@@ -57,7 +61,8 @@ export type RemoteMcpServer = {
   tools: readonly string[];
   /**
    * The platform's own server: the engine also gets what the server says of
-   * itself (its instructions) and its resources and prompts. A remote server
+   * itself (its instructions) and its prompts, and the built-in `werft`
+   * server's resources. A remote server
    * an administrator named gives the engine its pinned tools and nothing else.
    */
   platform?: boolean;
@@ -100,13 +105,16 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     return upstream;
   };
   const platform = server.platform === true;
+  // The run lets the engine's resource tools run unasked; they reach only
+  // the built-in `werft` server's resources because no other relay has any.
+  const resources = builtinWerft(server);
   const relay = new McpServer(
     { name: server.name, version: "1" },
     {
       // What a handler may be registered for; the handshake below tells the
       // engine only what the server itself has.
       capabilities: platform
-        ? { tools: {}, resources: {}, prompts: {} }
+        ? { tools: {}, ...(resources ? { resources: {} } : {}), prompts: {} }
         : { tools: {} },
     },
   );
@@ -181,7 +189,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
             : LATEST_PROTOCOL_VERSION,
           capabilities: {
             tools: {},
-            ...(served?.resources === undefined ? {} : { resources: {} }),
+            ...(resources && served?.resources !== undefined
+              ? { resources: {} }
+              : {}),
             ...(served?.prompts === undefined ? {} : { prompts: {} }),
           },
           serverInfo: { name: server.name, version: "1" },
@@ -192,27 +202,29 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       },
     );
     // Read-only and the platform's own: passed through as the server answers.
-    relay.server.setRequestHandler(
-      ListResourcesRequestSchema,
-      async (request, extra) =>
-        (await connected()).listResources(request.params, {
-          signal: extra.signal,
-        }),
-    );
-    relay.server.setRequestHandler(
-      ListResourceTemplatesRequestSchema,
-      async (request, extra) =>
-        (await connected()).listResourceTemplates(request.params, {
-          signal: extra.signal,
-        }),
-    );
-    relay.server.setRequestHandler(
-      ReadResourceRequestSchema,
-      async (request, extra) =>
-        (await connected()).readResource(request.params, {
-          signal: extra.signal,
-        }),
-    );
+    if (resources) {
+      relay.server.setRequestHandler(
+        ListResourcesRequestSchema,
+        async (request, extra) =>
+          (await connected()).listResources(request.params, {
+            signal: extra.signal,
+          }),
+      );
+      relay.server.setRequestHandler(
+        ListResourceTemplatesRequestSchema,
+        async (request, extra) =>
+          (await connected()).listResourceTemplates(request.params, {
+            signal: extra.signal,
+          }),
+      );
+      relay.server.setRequestHandler(
+        ReadResourceRequestSchema,
+        async (request, extra) =>
+          (await connected()).readResource(request.params, {
+            signal: extra.signal,
+          }),
+      );
+    }
     relay.server.setRequestHandler(
       ListPromptsRequestSchema,
       async (request, extra) =>

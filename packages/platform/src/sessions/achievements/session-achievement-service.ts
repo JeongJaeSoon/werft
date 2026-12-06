@@ -54,7 +54,7 @@ export function createSessionAchievementService(deps: {
       });
       const listed = await deps.store.list(caller.ownerId, sessionId);
       if (listed === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return listed;
     },

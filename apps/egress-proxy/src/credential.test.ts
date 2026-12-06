@@ -3973,9 +3973,15 @@ describe("startCredentialProxy", () => {
       };
       return { up, models, letGo };
     }
-    const call = (port: number, model: string, host = "127.0.0.1") =>
+    const call = (
+      port: number,
+      model: string,
+      host = "127.0.0.1",
+      signal: AbortSignal | null = null,
+    ) =>
       fetch(`http://${host}:${port}/provider/v1/messages?beta=true`, {
         method: "POST",
+        signal,
         headers: { "x-api-key": WORKER_TOKEN },
         body: JSON.stringify({ model }),
       });
@@ -4042,6 +4048,36 @@ describe("startCredentialProxy", () => {
       while (up.seen.length < 2) await Bun.sleep(5);
       await letGo("waiting", waiting);
       expect((await waiting).status).toBe(200);
+    });
+
+    test("an exchange whose client hangs up while waiting gives its place to the next", async () => {
+      const { up, letGo } = gatedUpstream();
+      const auth = granted(up.port);
+      // One slot, so one may wait: the quitter's place must come free for
+      // the next to wait rather than be refused at once.
+      const server = proxy(auth.url, up.port, { maxExchanges: 1 });
+      const held = call(server.port, "held");
+      while (up.seen.length === 0) await Bun.sleep(5);
+      const hangUp = new AbortController();
+      const quitter = call(
+        server.port,
+        "quitter",
+        "127.0.0.1",
+        hangUp.signal,
+      ).catch(() => null);
+      await Bun.sleep(50);
+      hangUp.abort();
+      await quitter;
+      await Bun.sleep(50);
+      const next = call(server.port, "next");
+      await Bun.sleep(100);
+      setTimeout(() => void letGo("held", held), 0);
+      while (up.seen.length < 2) await Bun.sleep(5);
+      expect(await letGo("next", next)).toBe(200);
+      expect(up.seen.map((one) => JSON.parse(one.body).model)).toEqual([
+        "held",
+        "next",
+      ]);
     });
 
     test("one client's waiting does not hold back another client", async () => {

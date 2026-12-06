@@ -101,18 +101,6 @@ export const executionLimitsKo = {
   "limits.tokens.invalid":
     "0부터 {max}까지의 정수를 적으세요. 0이면 토큰 한도가 없습니다.",
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
-  "limits.queue.title": "대기 메시지",
-  "limits.queue.hint":
-    "세션 하나에 차례를 기다리며 쌓일 수 있는 메시지 수입니다.",
-  "limits.queue.detail": "넘으면 그 세션의 다음 메시지를 받지 않습니다.",
-  "limits.queue.label": "세션당 대기 메시지 수",
-  "limits.queue.unit": "개",
-  "limits.queue.value": "{value}개",
-  "limits.queue.refused": "새 세션과 메시지를 받지 않습니다.",
-  "limits.queue.applies":
-    "저장하면 10초 안에 다음 메시지부터 적용됩니다. 이미 쌓인 메시지는 그대로 둡니다.",
-  "limits.queue.invalid": "1부터 {max}까지의 정수를 적으세요.",
-  "limits.queue.saved": "대기 메시지 수를 저장했습니다.",
   "limits.share.title": "실행 몫",
   "limits.share.hint":
     "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 남으면 몫을 넘겨서도 쓰고, 몫은 아무리 작아도 한 자리입니다.",
@@ -182,11 +170,35 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.longSession.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.longSession.saved": "긴 세션 시간을 저장했습니다.",
+  "limits.yield.title": "턴 양보",
+  "limits.yield.hint":
+    "실행 자리가 모두 찼을 때, 오래 돈 턴이 기다리는 다른 주인의 세션에 자리를 내주게 합니다. 자리가 남으면 어느 턴에도 요청하지 않습니다.",
+  "limits.yield.detail":
+    "요청받은 턴은 도중에 끊기지 않습니다. 보내던 모델 요청을 마치고 다음 도구를 부르기 전에 멈춘 뒤, 자리가 나면 사람 없이 새 턴으로 저장한 곳에서 이어 갑니다. 이어 가는 턴은 새 턴이라 턴 시간 상한을 처음부터 다시 셉니다. 도구를 부르지 않는 턴, 백그라운드 작업이 있는 턴, 체크포인트를 남길 수 없는 턴은 멈추지 않습니다.",
+  "limits.yield.label": "오래 돈 턴에 양보 요청",
+  "limits.yield.on": "켜짐",
+  "limits.yield.off": "꺼짐",
+  "limits.yield.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
+  "limits.yield.applies":
+    "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
+  "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
+  "limits.yieldAfter.title": "양보 기준 시간",
+  "limits.yieldAfter.hint":
+    "턴이 이만큼 돈 뒤에야 양보를 요청합니다. 자리 지키는 시간보다 짧게 적어도 자리 지키는 시간이 지난 뒤에 요청합니다.",
+  "limits.yieldAfter.detail": "턴 양보가 꺼져 있으면 쓰지 않습니다.",
+  "limits.yieldAfter.label": "양보 기준 시간 (초)",
+  "limits.yieldAfter.unit": "초",
+  "limits.yieldAfter.value": "{value}초",
+  "limits.yieldAfter.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
+  "limits.yieldAfter.applies":
+    "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
+  "limits.yieldAfter.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.yieldAfter.saved": "양보 기준 시간을 저장했습니다.",
   "limits.conversationSlots.title": "대화 칸",
   "limits.conversationSlots.hint":
     "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
   "limits.conversationSlots.detail":
-    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 8보다 크게 올리면 한 에이전트의 동시 턴이 에이전트 상한 8에 걸려 거절될 수 있습니다.",
+    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 끝을 모르는 호출도 정산되거나 풀릴 때까지 칸 하나를 차지합니다.",
   "limits.conversationSlots.label": "대화 칸 (개)",
   "limits.conversationSlots.unit": "칸",
   "limits.conversationSlots.value": "{value}칸",
@@ -390,19 +402,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "Enter a whole number from 0 to {max}. With 0 there is no token limit.",
     "limits.tokens.saved": "Saved the session token limit.",
-    "limits.queue.title": "Waiting messages",
-    "limits.queue.hint":
-      "How many messages may wait their turn in one session.",
-    "limits.queue.detail":
-      "Past that, the session's next message is not taken.",
-    "limits.queue.label": "Waiting messages per session",
-    "limits.queue.unit": "messages",
-    "limits.queue.value": "{value} messages",
-    "limits.queue.refused": "no session or message is taken.",
-    "limits.queue.applies":
-      "A save applies within 10 seconds, from the next message on. Messages already waiting stay.",
-    "limits.queue.invalid": "Enter a whole number from 1 to {max}.",
-    "limits.queue.saved": "Saved the waiting messages limit.",
     "limits.share.title": "Execution share",
     "limits.share.hint":
       "The part of the execution slots one person or one agent uses without giving way. With slots to spare it may use more, and a share is never under one slot.",
@@ -474,11 +473,36 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.invalid":
       "Enter a whole number of seconds from 1 to {max}.",
     "limits.longSession.saved": "Saved the long session time.",
+    "limits.yield.title": "Turn yield",
+    "limits.yield.hint":
+      "While every execution slot is taken, a turn that has run long gives its slot to a waiting session of another owner. With slots to spare, no turn is asked.",
+    "limits.yield.detail":
+      "A turn that is asked is not cut mid-request. It finishes the model request in flight, stops before its next tool call, and once a slot is free goes on from its checkpoint in a new turn, without a person. The turn that goes on is a new turn, so the turn time limit counts from the start again. A turn with no tool calls, one with background tasks, or one whose checkpoint cannot be taken is not stopped.",
+    "limits.yield.label": "Ask turns that ran long to yield",
+    "limits.yield.on": "On",
+    "limits.yield.off": "Off",
+    "limits.yield.refused": "no turn that ran long is asked to yield.",
+    "limits.yield.applies":
+      "A save applies within 10 seconds. No worker is restarted.",
+    "limits.yield.saved": "Saved the turn yield setting.",
+    "limits.yieldAfter.title": "Yield time",
+    "limits.yieldAfter.hint":
+      "A turn is asked to yield only once it has run this long. A value under the slot hold time still waits for the slot hold time.",
+    "limits.yieldAfter.detail": "Not used while turn yield is off.",
+    "limits.yieldAfter.label": "Yield time (seconds)",
+    "limits.yieldAfter.unit": "seconds",
+    "limits.yieldAfter.value": "{value} seconds",
+    "limits.yieldAfter.refused": "no turn that ran long is asked to yield.",
+    "limits.yieldAfter.applies":
+      "A save applies within 10 seconds. No worker is restarted.",
+    "limits.yieldAfter.invalid":
+      "Enter a whole number of seconds from 60 to {max}.",
+    "limits.yieldAfter.saved": "Saved the yield time.",
     "limits.conversationSlots.title": "Conversation slots",
     "limits.conversationSlots.hint":
       "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
     "limits.conversationSlots.detail":
-      "While every slot is taken, new turns and judgments wait for one. Raised above 8, one agent's turns at once may be refused at the agent's limit of 8.",
+      "While every slot is taken, new turns and judgments wait for one. A call of unknown end takes a slot too, until it is settled or resolved.",
     "limits.conversationSlots.label": "Conversation slots",
     "limits.conversationSlots.unit": "slots",
     "limits.conversationSlots.value": "{value} slots",
@@ -684,18 +708,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "0 から {max} までの整数を入力してください。0 ならトークンの上限はありません。",
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
-    "limits.queue.title": "待機メッセージ",
-    "limits.queue.hint": "1 つのセッションで順番を待てるメッセージの数です。",
-    "limits.queue.detail":
-      "超えると、そのセッションの次のメッセージを受け付けません。",
-    "limits.queue.label": "セッションごとの待機メッセージ数",
-    "limits.queue.unit": "件",
-    "limits.queue.value": "{value} 件",
-    "limits.queue.refused": "新しいセッションとメッセージを受け付けません。",
-    "limits.queue.applies":
-      "保存すると 10 秒以内に次のメッセージから適用されます。すでに待っているメッセージはそのままです。",
-    "limits.queue.invalid": "1 から {max} までの整数を入力してください。",
-    "limits.queue.saved": "待機メッセージ数を保存しました。",
     "limits.share.title": "実行枠の取り分",
     "limits.share.hint":
       "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が余っていれば取り分を超えて使えます。取り分は最低でも 1 枠です。",
@@ -767,11 +779,36 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.invalid":
       "1 から {max} までの整数 (秒) を入力してください。",
     "limits.longSession.saved": "長いセッションの時間を保存しました。",
+    "limits.yield.title": "ターンの譲り",
+    "limits.yield.hint":
+      "実行枠がすべて埋まっているとき、長く動いたターンが、待っている他の所有者のセッションに枠を譲ります。枠が余っていれば、どのターンにも求めません。",
+    "limits.yield.detail":
+      "求められたターンは途中で切られません。送信中のモデル呼び出しを終え、次のツールを呼ぶ前に止まり、枠が空くと人の操作なしに新しいターンとして保存したところから続けます。続きのターンは新しいターンなので、ターンの時間上限は最初から数え直します。ツールを呼ばないターン、バックグラウンドの作業があるターン、チェックポイントを取れないターンは止めません。",
+    "limits.yield.label": "長く動いたターンに譲りを求める",
+    "limits.yield.on": "オン",
+    "limits.yield.off": "オフ",
+    "limits.yield.refused": "長く動いたターンに譲りを求めません。",
+    "limits.yield.applies":
+      "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
+    "limits.yield.saved": "ターンの譲りの設定を保存しました。",
+    "limits.yieldAfter.title": "譲りの基準時間",
+    "limits.yieldAfter.hint":
+      "ターンがこれだけ動いた後にだけ譲りを求めます。枠を保つ時間より短くしても、枠を保つ時間が過ぎてから求めます。",
+    "limits.yieldAfter.detail": "ターンの譲りがオフのあいだは使いません。",
+    "limits.yieldAfter.label": "譲りの基準時間 (秒)",
+    "limits.yieldAfter.unit": "秒",
+    "limits.yieldAfter.value": "{value} 秒",
+    "limits.yieldAfter.refused": "長く動いたターンに譲りを求めません。",
+    "limits.yieldAfter.applies":
+      "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
+    "limits.yieldAfter.invalid":
+      "60 から {max} までの整数 (秒) を入力してください。",
+    "limits.yieldAfter.saved": "譲りの基準時間を保存しました。",
     "limits.conversationSlots.title": "会話の枠",
     "limits.conversationSlots.hint":
       "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
     "limits.conversationSlots.detail":
-      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。8 より大きくすると、1 つのエージェントの同時ターンがエージェント上限 8 で拒否されることがあります。",
+      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。終わりのわからない呼び出しも、精算されるか解消されるまで枠を 1 つ取ります。",
     "limits.conversationSlots.label": "会話の枠",
     "limits.conversationSlots.unit": "枠",
     "limits.conversationSlots.value": "{value} 枠",

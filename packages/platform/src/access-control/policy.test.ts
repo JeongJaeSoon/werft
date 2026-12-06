@@ -10,8 +10,8 @@ import {
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { createPendingRequestService } from "../decision/pending-service.ts";
 import { createInterruptService } from "../sessions/interrupt-service.ts";
+import { createPendingRequestService } from "../sessions/pending-service.ts";
 import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
 import { createSessionService } from "../sessions/session-service.ts";
 import { createUsageService } from "../usage/usage-service.ts";

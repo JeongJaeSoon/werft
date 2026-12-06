@@ -48,6 +48,10 @@ export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Seconds of turns in a day past which a session is long work. */
 export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
+/** Whether a turn that ran long is asked to give its slot up. */
+export const TURN_YIELD_ENABLED_DEFAULT = true;
+/** Seconds a turn runs before it may be asked to give its slot up. */
+export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** The model calls conversations hold at once over the installation. */
 export const CONVERSATION_SLOTS_DEFAULT = 8;
 
@@ -65,9 +69,9 @@ export const INSTALLATION_CONFIG = {
     default: 1800,
   },
   /**
-   * `queued` turns one session may hold; the next input answers 429.
-   * Creating a session queues its first turn, so fewer than one would refuse
-   * every session.
+   * Taken and saved, and enforced nowhere: a session queues every input it
+   * is given. Kept for the clients that still send or read it; the next
+   * release drops it.
    */
   queued_input_limit_per_session: {
     env: "QUEUED_INPUT_LIMIT_PER_SESSION",
@@ -273,6 +277,24 @@ export const INSTALLATION_CONFIG = {
     default: QUEUE_LONG_SESSION_SEC_DEFAULT,
   },
   /**
+   * Whether a turn that ran `turn_yield_after_sec` is asked to stop before
+   * its next tool when another owner's session would take its slot. The
+   * turn goes on by itself, in a turn of its own, once a slot is free again.
+   * Only while every slot is taken.
+   */
+  turn_yield_enabled: {
+    schema: z.boolean(),
+    default: TURN_YIELD_ENABLED_DEFAULT,
+  },
+  /**
+   * How long a turn runs before it may be asked to give its slot up; never
+   * sooner than `queue_slot_hold_sec`.
+   */
+  turn_yield_after_sec: {
+    schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
+    default: TURN_YIELD_AFTER_SEC_DEFAULT,
+  },
+  /**
    * How many conversation turns and judgments run at once over the whole
    * installation. Any of them may take a free slot; while they run short, a
    * turn a person called takes the next one first.
@@ -377,6 +399,8 @@ export const installationConfigEntriesSchema = z
     queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
+    turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
+    turn_yield_after_sec: entrySchema(rule("turn_yield_after_sec")),
     conversation_slots: entrySchema(rule("conversation_slots")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
@@ -426,6 +450,8 @@ export const updateInstallationConfigRequestSchema = z
     queue_long_share_percent: rule("queue_long_share_percent").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
+    turn_yield_enabled: rule("turn_yield_enabled").optional(),
+    turn_yield_after_sec: rule("turn_yield_after_sec").optional(),
     conversation_slots: rule("conversation_slots").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();

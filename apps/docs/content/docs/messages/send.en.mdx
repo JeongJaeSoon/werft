@@ -87,7 +87,7 @@ Reference: [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-
 The response is 202. If the previous turn is still running, the new turn waits as `queued` and runs when its turn comes.
 
 - `message` is up to 32,768 UTF-8 bytes. Over that is 413.
-- A session can hold 20 queued inputs by default. Over that is 429.
+- However many inputs a session has queued, a new one queues behind them. It is refused only when the installation has no input storage left: 413 `STORAGE_LIMIT_EXCEEDED`.
 - `Idempotency-Key` is required. If you did not receive a response, send it again with the same key and the same body. The turn is created only once. The SDK makes the key and uses the same key on retries.
 
 ## Read the result
@@ -145,7 +145,7 @@ In the SDK, the responses below arrive as `APIError`, and you tell them apart li
 | 409 `CHECKPOINT_UNAVAILABLE` | A checkpoint problem prevents accepting a new turn. The cause is in the response's `message`. If the transcript is over its limit, open a new session |
 | 409 `SOURCE_DELETED` | The session holds a message that was deleted in Slack, so it takes no new turn. Open a new session |
 | 413 | The message is too long |
-| 429 | Queued inputs reached the limit |
+| 413 `STORAGE_LIMIT_EXCEEDED` | The installation has no input storage left |
 
 ## Next steps
 
