@@ -69,7 +69,10 @@ export type WaitingSession = {
   releasedAt: Date | null;
   /** Its turns ran past the long-session time in the window. */
   long: boolean;
-  /** Its last launch gave its slot back after waiting for room. */
+  /**
+   * Its last launch gave its slot back after waiting for room, less than
+   * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` ago.
+   */
   returnedForRoom?: boolean;
 };
 

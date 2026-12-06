@@ -418,6 +418,21 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     expect(
       waiting.find((w) => w.sessionId === sessionId)?.returnedForRoom,
     ).toBe(true);
+    // Fifteen minutes on, it is in line as anyone is.
+    const releasedAgo = (interval: string) =>
+      pool.query(
+        `UPDATE worker_launches
+            SET slot_released_at = clock_timestamp() - $1::interval
+          WHERE execution_id = $2`,
+        [interval, intent.executionId],
+      );
+    await releasedAgo("15 minutes 1 second");
+    expect(
+      (await store.inspectDemand({ limit: 100 })).waiting.find(
+        (w) => w.sessionId === sessionId,
+      )?.returnedForRoom,
+    ).toBe(false);
+    await releasedAgo("1 second");
 
     // Its next launch knows; one after a launch that ended otherwise does not.
     const reserve = () =>

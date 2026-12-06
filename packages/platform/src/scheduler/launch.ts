@@ -713,8 +713,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   const perPassCap = options.idleStopsPerPass ?? DEFAULT_IDLE_STOPS_PER_PASS;
   let workers: IdleWorkers | undefined;
   let blocked = 0;
-  // Its last launch waited out its time for room: it takes a free slot, but
-  // no idle worker is stopped for one it would likely wait in again.
+  // Its last launch waited out its time for room just now: it takes a free
+  // slot, but no idle worker is stopped for one it would likely wait in
+  // again. Once that time passes again it is counted as anyone is.
   const returnedForRoom = new Set<string>();
   const stillToCount = async (): Promise<number> => {
     if (options.slotLimit === 0) return 0;

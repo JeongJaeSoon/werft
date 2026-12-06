@@ -77,7 +77,7 @@ export function slotMayGoBack(
  * own; anyone else only once the slot was held the hold time. Long work
  * the long share holds back is a candidate only for a long session's slot,
  * and a session whose last launch gave its slot back after waiting for room
- * is never one.
+ * is none until `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` has passed since.
  */
 export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
   const { session, slotLimit, ownerSharePercent, longSharePercent } = facts;

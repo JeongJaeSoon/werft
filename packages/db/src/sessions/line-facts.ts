@@ -150,7 +150,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
     ) head ON true
     LEFT JOIN LATERAL (
       SELECT ${workerLaunches.slotReleasedAt} AS released_at,
-        ${gaveSlotBackForRoom(workerLaunches)} AS returned_for_room
+        ${gaveSlotBackForRoom(workerLaunches, DB_NOW)} AS returned_for_room
       FROM ${executions}
       JOIN ${workerLaunches}
         ON ${workerLaunches.executionId} = ${executions.id}

@@ -44,7 +44,8 @@ export function stillWithoutRoom(
  * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` its slot goes back to the line: room
  * may be missing for this resource alone, and another session could run in
  * the slot. Once given back it asks nothing more of idle workers, and
- * neither does the session's next launch while it waits for room.
+ * neither does the session's next launch while it waits for room, if it
+ * took its slot within that time again.
  */
 export async function waitForCapacity(
   ctx: PassContext,

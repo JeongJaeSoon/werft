@@ -1,5 +1,9 @@
-import type { CapacityWait, ExecutionRef } from "@werft-ai/platform";
-import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  type CapacityWait,
+  type ExecutionRef,
+  ROOM_WAIT_BEFORE_SLOT_RETURN_MS,
+} from "@werft-ai/platform";
+import { and, eq, exists, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -131,28 +135,35 @@ export async function returnSlotAfterRoomWait(
 }
 
 /**
- * The launch gave its slot back after waiting for room: only
+ * The launch gave its slot back after waiting for room, less than
+ * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` before `at`: only
  * `returnSlotAfterRoomWait` leaves a wait's words without its start. Room
- * found clears both, and a wait writes both.
+ * found clears both, and a wait writes both. Past that time nothing says
+ * the room is still missing, so the session is tried as any other.
  */
 export function gaveSlotBackForRoom(
   launch: Record<
-    "claimedAttemptId" | "capacityWaitMessage" | "capacityWaitSince",
+    | "claimedAttemptId"
+    | "capacityWaitMessage"
+    | "capacityWaitSince"
+    | "slotReleasedAt",
     AnyPgColumn
   >,
+  at: SQL | AnyPgColumn,
 ) {
-  return sql<boolean>`(${launch.claimedAttemptId} IS NULL AND ${launch.capacityWaitMessage} IS NOT NULL AND ${launch.capacityWaitSince} IS NULL)`;
+  return sql<boolean>`(${launch.claimedAttemptId} IS NULL AND ${launch.capacityWaitMessage} IS NOT NULL AND ${launch.capacityWaitSince} IS NULL AND ${launch.slotReleasedAt} > ${at} - ${ROOM_WAIT_BEFORE_SLOT_RETURN_MS}::double precision * interval '1 millisecond')`;
 }
 
 const before = alias(workerLaunches, "launch_before");
 
 /**
  * For the `workerLaunches` row in scope: the session's launch just before it
- * gave its slot back after waiting for room.
+ * gave its slot back after waiting for room, and this one took its slot
+ * while that still held.
  */
 export function afterRoomReturn() {
   return sql<boolean>`COALESCE((
-    SELECT ${gaveSlotBackForRoom(before)}
+    SELECT ${gaveSlotBackForRoom(before, workerLaunches.slotReservedAt)}
     FROM ${workerLaunches} ${before}
     WHERE ${before.sessionId} = ${workerLaunches.sessionId}
       AND ${before.generation} < ${workerLaunches.generation}

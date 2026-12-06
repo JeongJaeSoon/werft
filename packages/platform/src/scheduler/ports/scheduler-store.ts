@@ -204,7 +204,8 @@ export type ActiveExecution = Omit<StoredLaunchIntent, "operationId"> & {
   capacityWaitSince: Date | null;
   /**
    * The session's launch before this one gave its slot back after waiting
-   * for room (`returnSlotAfterRoomWait`).
+   * for room (`returnSlotAfterRoomWait`), less than
+   * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` before this one took its slot.
    */
   afterRoomReturn: boolean;
   /**

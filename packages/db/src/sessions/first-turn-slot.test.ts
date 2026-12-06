@@ -353,26 +353,31 @@ async function gaveSlotBackForRoom(db: Database, sessionId: string) {
 }
 
 describe("a turn's end with a session in line whose last launch gave its slot back for room", () => {
-  test("one slot, the default hold time: a day of turns, the slot is never handed to it, so the next input never waits", async () => {
+  test("one slot, the default hold time: a turn every five minutes, the slot is not handed to it until fifteen minutes after its return, then it is", async () => {
     const s = await staged();
     const stuck = await s.inLine("user:b");
     await gaveSlotBackForRoom(s.db, stuck);
     const worker = await s.fresh("user:a", HOLD_S + 1);
     let handed = await s.poll(worker, 1);
-    const waited: number[] = [];
+    const handedAt: number[] = [];
     for (let round = 0; round < 96; round += 1) {
       if (!handed.input) throw new Error(`round ${round}: nothing handed`);
       await s.turnEnded(worker, handed.input.turn_id);
       handed = await s.poll(worker, 1);
-      // Handed over, its next input waits for the slot to come round.
       if (handed.draining) {
-        waited.push(round);
+        handedAt.push(round);
         break;
       }
+      await s.db
+        .update(workerLaunches)
+        .set({
+          slotReleasedAt: sql`${workerLaunches.slotReleasedAt} - interval '5 minutes 1 second'`,
+        })
+        .where(eq(workerLaunches.sessionId, stuck));
     }
-    expect(waited).toEqual([]);
-    expect(handed.input?.message).toBe("second input");
-    // It still waits in line with its input queued, for a slot nobody holds.
+    // Rounds 0, 1 and 2 came 0, 5 and 10 minutes after its return.
+    expect(handedAt).toEqual([3]);
+    // It waits in line with its input queued for the slot it was handed.
     const [signal] = await s.db
       .select({ id: unassignedSessions.sessionId })
       .from(unassignedSessions)

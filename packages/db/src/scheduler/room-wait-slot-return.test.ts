@@ -438,6 +438,73 @@ describe("returnSlotAfterRoomWait", () => {
     expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(false);
   });
 
+  test("the session is marked in line for fifteen minutes from the return, and only its next launch, taken within them, knows it", async () => {
+    const { backend, ref, sessionId } = await waitingLaunch();
+    const returnedForRoom = async () =>
+      (await store.inspectDemand({ limit: 100 })).waiting.find(
+        (w) => w.sessionId === sessionId,
+      )?.returnedForRoom;
+    const afterRoomReturnOf = async (executionId: string) =>
+      (await store.listActiveExecutions("kubernetes")).find(
+        (e) => e.executionId === executionId,
+      )?.afterRoomReturn;
+    const releasedAgo = (interval: string) =>
+      client.query(
+        `UPDATE worker_launches
+           SET slot_released_at = clock_timestamp() - $1::interval
+         WHERE execution_id = $2`,
+        [interval, ref.executionId],
+      );
+    await age(sessionId, "16 minutes");
+    expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(true);
+    await store.confirmExecutionGone(ref.executionId, new Date(), null);
+    expect(await returnedForRoom()).toBe(true);
+    await releasedAgo("14 minutes 59 seconds");
+    expect(await returnedForRoom()).toBe(true);
+    await releasedAgo("15 minutes 1 second");
+    expect(await returnedForRoom()).toBe(false);
+    await releasedAgo("1 second");
+
+    // Its next launch, at once: it knows.
+    await pass(backend);
+    const second = await heldLaunch(sessionId);
+    if (!second) throw new Error("no second launch");
+    expect(await afterRoomReturnOf(second.executionId)).toBe(true);
+
+    // One after a launch that ended otherwise does not.
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, second.executionId));
+    await passUntil(
+      backend,
+      async () => (await launchesOf(sessionId)).length === 3,
+    );
+    const third = await heldLaunch(sessionId);
+    if (!third) throw new Error("no third launch");
+    expect(await afterRoomReturnOf(third.executionId)).toBe(false);
+
+    // Nor one taken more than fifteen minutes after the return.
+    await passUntil(
+      backend,
+      async () => (await heldLaunch(sessionId))?.capacityWaitSince != null,
+    );
+    await age(sessionId, "16 minutes");
+    const thirdRef = {
+      executionId: third.executionId,
+      generation: third.generation,
+    };
+    expect(await store.returnSlotAfterRoomWait(thirdRef, 15 * 60_000)).toBe(
+      true,
+    );
+    await store.confirmExecutionGone(third.executionId, new Date(), null);
+    await windowGoesBy(sessionId);
+    await pass(backend);
+    const fourth = await heldLaunch(sessionId);
+    if (!fourth) throw new Error("no fourth launch");
+    expect(await afterRoomReturnOf(fourth.executionId)).toBe(false);
+  });
+
   test("leaves a launch already asked to go as it is, its door open", async () => {
     const { ref, sessionId } = await waitingLaunch();
     await age(sessionId, "16 minutes");
@@ -542,6 +609,28 @@ async function worker(backend: PinnedRoomBackend, sessionId: string) {
 }
 
 /**
+ * Fifteen minutes and a second go by for the session: its launch that
+ * waits for room, and the slots it gave back.
+ */
+async function windowGoesBy(sessionId: string) {
+  await client.query(
+    `UPDATE worker_launches
+       SET capacity_wait_since = capacity_wait_since - interval '15 minutes 1 second',
+           slot_reserved_at = slot_reserved_at - interval '15 minutes 1 second'
+     WHERE session_id = $1 AND slot_released_at IS NULL
+       AND capacity_wait_since IS NOT NULL`,
+    [sessionId],
+  );
+  await client.query(
+    `UPDATE worker_launches
+       SET slot_released_at = slot_released_at - interval '15 minutes 1 second',
+           slot_reserved_at = slot_reserved_at - interval '15 minutes 1 second'
+     WHERE session_id = $1 AND slot_released_at IS NOT NULL`,
+    [sessionId],
+  );
+}
+
+/**
  * `slots` slots; X's Pod never places, Y's always does. Y gets an input at
  * the start of each of 96 fifteen-minute windows once its last one ran, its
  * worker idle in between. What Y's inputs waited, in windows, after X first
@@ -578,14 +667,7 @@ async function aDayBesideAStuckSession(slots: number) {
       counted = firstReturn !== undefined;
     }
     await passes(4, window);
-    await client.query(
-      `UPDATE worker_launches
-         SET capacity_wait_since = capacity_wait_since - interval '15 minutes 1 second',
-             slot_reserved_at = slot_reserved_at - interval '15 minutes 1 second'
-       WHERE session_id = $1 AND slot_released_at IS NULL
-         AND capacity_wait_since IS NOT NULL`,
-      [x],
-    );
+    await windowGoesBy(x);
     await passes(4, window + 1);
     await passes(3, window + 1);
   }
@@ -597,6 +679,7 @@ async function aDayBesideAStuckSession(slots: number) {
     x,
     y,
     waitedAfterReturn,
+    nodeStops: stopsFor("node_capacity"),
     nodeStopsAfterReturn: stopsFor("node_capacity", firstReturn),
     slotStops: stopsFor("slot_pressure"),
     yLaunches: (await launchesOf(y)).length,
@@ -607,13 +690,13 @@ async function aDayBesideAStuckSession(slots: number) {
 describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
   async function besideFreeSlots(slots: number) {
     const day = await aDayBesideAStuckSession(slots);
+    // Once, while its first launch still asked for room; never after.
+    expect(day.nodeStops).toBe(1);
     expect(day.nodeStopsAfterReturn).toBe(0);
     expect(day.slotStops).toBe(0);
-    expect(day.waitedAfterReturn.length).toBeGreaterThanOrEqual(94);
-    expect(day.waitedAfterReturn.filter((w) => w > 0)).toEqual([]);
-    // Stopped at most once, while the first launch still asked for room.
-    expect(day.yLaunches).toBeLessThanOrEqual(2);
-    expect(day.xLaunches).toBeGreaterThanOrEqual(90);
+    expect(day.waitedAfterReturn).toEqual(Array(95).fill(0));
+    expect(day.yLaunches).toBe(2);
+    expect(day.xLaunches).toBe(97);
     await untouched(day.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
   }
@@ -626,28 +709,94 @@ describe("a session whose last launch gave its slot back for room, a day beside 
     await besideFreeSlots(3);
   }, 300_000);
 
-  test("1 slot: the idle worker keeps it, so the other session's inputs never wait, and the stuck one launches again once that worker ends on its own", async () => {
+  test("1 slot: fifteen minutes after each return it is tried again, the idle worker asked to go, so every second input of the other session waits one window and none waits longer", async () => {
     const day = await aDayBesideAStuckSession(1);
-    expect(day.nodeStopsAfterReturn).toBe(0);
-    expect(day.slotStops).toBe(0);
-    expect(day.waitedAfterReturn.length).toBeGreaterThanOrEqual(94);
-    expect(day.waitedAfterReturn.filter((w) => w > 0)).toEqual([]);
-    expect(day.yLaunches).toBe(1);
-    expect(day.xLaunches).toBe(1);
-    await untouched(day.x, "active");
-
-    // Its idle time over, Y's worker goes; X is next in line.
-    const held = await heldLaunch(day.y);
-    if (!held) throw new Error("Y holds nothing");
-    await db
-      .update(executions)
-      .set({ desiredState: "terminated" })
-      .where(eq(executions.id, held.executionId));
-    await passUntil(
-      day.backend,
-      async () => (await heldLaunch(day.x)) !== undefined,
+    expect(day.nodeStops).toBe(0);
+    expect(day.slotStops).toBe(48);
+    expect(day.waitedAfterReturn).toEqual(
+      Array.from({ length: 95 }, (_, i) => i % 2),
     );
-    expect(await launchesOf(day.x)).toHaveLength(2);
+    expect(day.yLaunches).toBe(48);
+    expect(day.xLaunches).toBe(49);
+    await untouched(day.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
   }, 300_000);
+});
+
+describe("a session whose last launch gave its slot back for room, its next launch at once", () => {
+  test("2 slots: the seconds between fifteen minutes from the return and fifteen minutes of its own wait ask no idle worker to go", async () => {
+    const backend = new PinnedRoomBackend();
+    const x = await queuedSession();
+    backend.pinned.add(x);
+    await pass(backend, 2);
+    await pass(backend, 2);
+    await age(x, "16 minutes");
+    expect((await pass(backend, 2)).slotsReturnedForRoom).toHaveLength(1);
+    const y = await queuedSession();
+    for (let i = 0; i < 4; i += 1) {
+      await pass(backend, 2);
+      await worker(backend, y);
+    }
+    const [first, second] = await launchesOf(x);
+    if (!first?.slotReleasedAt || !second || second.slotReleasedAt) {
+      throw new Error("X is not on its next launch");
+    }
+    expect(await heldLaunch(y)).toBeDefined();
+    // Its slot came back 15:01 ago; it took the next one 5 s after that,
+    // and its wait began 5 s later still.
+    await client.query(
+      `UPDATE worker_launches
+         SET slot_released_at = clock_timestamp() - interval '15 minutes 1 second'
+       WHERE execution_id = $1`,
+      [first.executionId],
+    );
+    await client.query(
+      `UPDATE worker_launches
+         SET slot_reserved_at = clock_timestamp() - interval '14 minutes 56 seconds',
+             capacity_wait_since = clock_timestamp() - interval '14 minutes 51 seconds'
+       WHERE execution_id = $1`,
+      [second.executionId],
+    );
+    const before = logged.length;
+    const summary = await pass(backend, 2);
+    expect(summary.waitingForCapacity).toHaveLength(1);
+    expect(
+      logged.slice(before).filter((l) => l.fields?.reason === "node_capacity"),
+    ).toEqual([]);
+    expect((await heldLaunch(y))?.drainRequestedAt).toBeNull();
+  }, 60_000);
+});
+
+describe("a session whose last launch gave its slot back for room, once a node has room for it", () => {
+  test("1 slot, the other session's worker never idle out: it runs fifteen minutes after its return, in the first window, after one idle stop", async () => {
+    const backend = new PinnedRoomBackend();
+    const x = await queuedSession();
+    backend.pinned.add(x);
+    await pass(backend);
+    const y = await queuedSession();
+    await pass(backend);
+    await windowGoesBy(x);
+    expect((await pass(backend)).slotsReturnedForRoom).toHaveLength(1);
+    await passUntil(backend, () => worker(backend, y));
+    expect(await heldLaunch(x)).toBeUndefined();
+    // A node with room for it comes; Y gets an input every window.
+    backend.pinned.delete(x);
+    // In minutes after the return.
+    let ranAt: number | undefined;
+    for (let window = 0; window < 96 && ranAt === undefined; window += 1) {
+      await input(y);
+      for (let i = 0; i < 6 && ranAt === undefined; i += 1) {
+        await pass(backend);
+        await worker(backend, y);
+        if (await worker(backend, x)) ranAt = window * 15;
+      }
+      await windowGoesBy(x);
+    }
+    expect(ranAt).toBe(15);
+    expect(
+      logged.filter((l) => l.fields?.reason === "slot_pressure"),
+    ).toHaveLength(1);
+    expect(await launchesOf(x)).toHaveLength(2);
+    expect(logged.filter((l) => l.level === "error")).toEqual([]);
+  }, 120_000);
 });
