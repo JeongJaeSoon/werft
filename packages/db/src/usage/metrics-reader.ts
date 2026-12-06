@@ -60,11 +60,6 @@ export type PlatformMetricsSnapshot = {
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
   /**
-   * Launches given up on for want of room: each failed its session's queued
-   * turns with `no_capacity` at one moment, so one is a session and an end.
-   */
-  noCapacityFailures: number;
-  /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
@@ -135,7 +130,6 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
-    noCapacityFailures,
     heldRepliesUnanswered,
     toolCallRows,
     providerUsageRows,
@@ -149,7 +143,6 @@ export async function readPlatformMetrics(
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
-    readNoCapacityFailures(db),
     readHeldRepliesUnanswered(db),
     readToolCalls(db),
     readProviderUsage(db),
@@ -164,7 +157,6 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
-    noCapacityFailures,
     heldRepliesUnanswered,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
@@ -293,19 +285,6 @@ async function readWaitingForCapacity(db: Database) {
         eq(executions.desiredState, "running"),
       ),
     );
-  return row?.count ?? 0;
-}
-
-async function readNoCapacityFailures(db: Database) {
-  const [row] = await db
-    .select({
-      count:
-        sql<number>`count(DISTINCT (${turns.sessionId}, ${turns.endedAt}))`.mapWith(
-          Number,
-        ),
-    })
-    .from(turns)
-    .where(eq(turns.terminalReason, "no_capacity"));
   return row?.count ?? 0;
 }
 

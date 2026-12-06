@@ -211,6 +211,12 @@ export type ActiveExecution = Omit<StoredLaunchIntent, "operationId"> & {
    */
   capacityWaitSince: Date | null;
   /**
+   * The session's launch before this one gave its slot back after waiting
+   * for room (`returnSlotAfterRoomWait`), less than
+   * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` before this one took its slot.
+   */
+  afterRoomReturn: boolean;
+  /**
    * `launchRetryAt` judged on the storage clock as the rows were listed, like
    * `nonceExpired`: true when no failure holds the next attempt back.
    */
@@ -313,6 +319,20 @@ export type TurnYieldOutcome =
   | "moved_on"
   | "awaiting_input"
   | "uncovered";
+
+/** A worker whose turn waits on a person, as `personWaits` lists it. */
+export type PersonWait = ExecutionRef & { sessionId: string; askedAt: Date };
+
+/** The turns of one backend that hold a slot while they wait on a person. */
+export type PersonWaits = {
+  /**
+   * Slots on their way back: a park already open, and a turn whose park
+   * time comes within the minute a declined park is put off.
+   */
+  parking: number;
+  /** Turns whose park time is further off, the longest waiting first. */
+  later: PersonWait[];
+};
 
 /** The scheduling pass lock, while this pass holds it. */
 export type PassLock = {
@@ -533,7 +553,7 @@ export interface SchedulerStore {
   /**
    * Records that the provider had no room to build the launch at all
    * (`ExecutionRoomError`), on the same wait `recordCapacityWait` keeps, so
-   * `giveUpForCapacity` ends it alike. Nothing was built, so there is no
+   * the session shows it alike. Nothing was built, so there is no
    * credential to hold open and none is extended. Null when the launch is
    * claimed, gave its slot back, or is no longer the running generation.
    */
@@ -547,14 +567,18 @@ export interface SchedulerStore {
    */
   clearCapacityWait(ref: ExecutionRef): Promise<number | null>;
   /**
-   * Gives the launch up after it waited at least `limitMs` for room. Writes
-   * its kill intent, fails the input queued for its session with
-   * `NO_CAPACITY`, and leaves the session without a worker, waiting for its
-   * next input as after an idle worker ended. Counts no launch failure. False
-   * when the launch is claimed, gave its slot back, was asked to go, or has
-   * not waited that long.
+   * Gives the slot of a launch that waited at least `waitedAtLeastMs` for
+   * room back: writes its kill intent and shuts its bootstrap door, so the
+   * resource is taken down and `confirmExecutionGone` returns the slot and
+   * queues the session again. Nothing else changes: its input stays queued,
+   * its receipts open, a resume resuming, and no launch failure is counted.
+   * False when the launch is claimed, gave its slot back, was asked to go,
+   * or has not waited that long.
    */
-  giveUpForCapacity(ref: ExecutionRef, limitMs: number): Promise<boolean>;
+  returnSlotAfterRoomWait(
+    ref: ExecutionRef,
+    waitedAtLeastMs: number,
+  ): Promise<boolean>;
   /** See `IdleWorkers`; claimed launches that hold a slot on `backend`. */
   idleWorkers(backend: ExecutionBackendKind): Promise<IdleWorkers>;
   /**
@@ -585,6 +609,18 @@ export interface SchedulerStore {
    * when there was none left to take back.
    */
   withdrawTurnYield(turn: SlotTurn): Promise<boolean>;
+  /**
+   * See `PersonWaits`; the claimed launches of `backend` that hold a slot
+   * for a turn whose open request has a park time.
+   */
+  personWaits(backend: ExecutionBackendKind): Promise<PersonWaits>;
+  /**
+   * Brings the park time of the turn's open requests to now, so the pass
+   * that parks due requests parks it. Only a time `PersonWaits.later`
+   * means moves: one a worker put off after declining a park (`not_now`)
+   * is left to come. False when none moved.
+   */
+  hastenPark(wait: PersonWait): Promise<boolean>;
   /** Open launches for `backend` only; other backends' rows are theirs. */
   listActiveExecutions(
     backend: ExecutionBackendKind,

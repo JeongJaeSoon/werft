@@ -62,7 +62,6 @@ import {
   turns,
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import { timedParksOn } from "./installation-config.ts";
 import {
   closeParkedGroup,
   continuationMessage,
@@ -569,7 +568,6 @@ function openRows(
 async function listedRequest(
   db: Database,
   row: Awaited<ReturnType<typeof openRows>>[number],
-  timedParks: boolean,
 ): Promise<PendingRequest> {
   const listed = publicPendingRequest(row);
   // Asked as if the whole group lapsed unanswered: the case a parked card's
@@ -583,7 +581,6 @@ async function listedRequest(
             admission: row.admission,
             pauseReason: row.pauseReason,
             group: "expired",
-            timedParks,
           }),
         };
   if (item.kind !== "permission") return item;
@@ -859,8 +856,7 @@ export function createPostgresPendingRequests(
         sources,
         actionablePendingWhere(sessionId),
       );
-      const timedParks = await timedParksOn(db);
-      return Promise.all(rows.map((row) => listedRequest(db, row, timedParks)));
+      return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
 
     async listOpenAcross(ownerId, limit) {
@@ -870,13 +866,12 @@ export function createPostgresPendingRequests(
         and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
         limit,
       );
-      const timedParks = await timedParksOn(db);
       return Promise.all(
         rows.map(async (row) => ({
           sessionId: row.sessionId,
           sessionTitle: row.sessionTitle,
           agentName: row.agentName,
-          request: await listedRequest(db, row, timedParks),
+          request: await listedRequest(db, row),
         })),
       );
     },

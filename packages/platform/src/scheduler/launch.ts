@@ -1,7 +1,7 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { readSetting } from "../limits/index.ts";
 import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
-import { makeSlotRoom, waitForRoom } from "./capacity.ts";
+import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {
   longShare,
@@ -36,6 +36,7 @@ import type {
   ActiveExecution,
   IdleWorkers,
   LaunchFailureOutcome,
+  PersonWaits,
   ReplaceReason,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
@@ -709,17 +710,25 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       summary.orphansStopping.length,
   );
   // Once every slot is taken the line is read on only to count the sessions
-  // that would launch in a slot an idle worker gave back, as many as could
-  // be asked for.
+  // that would launch in a slot an idle worker or a turn waiting on a person
+  // gave back, as many as could be asked for.
   const perPassCap = options.idleStopsPerPass ?? DEFAULT_IDLE_STOPS_PER_PASS;
   let workers: IdleWorkers | undefined;
+  let waits: PersonWaits | undefined;
   let blocked = 0;
+  // Its last launch waited out its time for room just now: it takes a free
+  // slot, but no idle worker is stopped and no park brought forward for one
+  // it would likely wait in again. Once that time passes again it is counted
+  // as anyone is.
+  const returnedForRoom = new Set<string>();
   const stillToCount = async (): Promise<number> => {
     if (options.slotLimit === 0) return 0;
     lock.throwIfAborted();
     workers ??= await store.idleWorkers(backend.kind);
-    if (workers.idle.length === 0) return 0;
-    return perPassCap + workers.stopping.length - blocked;
+    lock.throwIfAborted();
+    waits ??= await store.personWaits(backend.kind);
+    if (workers.idle.length === 0 && waits.later.length === 0) return 0;
+    return perPassCap + workers.stopping.length + waits.parking - blocked;
   };
   // A session passed over (its image refused, held before launch, raced)
   // leaves its slot to the next in line, so the line is read on past what
@@ -732,6 +741,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     // The seats yields keep for short sessions are the first page's.
     let entrusted: number | undefined;
     for (;;) {
+      for (const waiting of page.waiting) {
+        if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
+      }
       const { launches, heldBack } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
@@ -778,7 +790,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
     if (free <= 0) {
-      blocked += 1;
+      if (!returnedForRoom.has(sessionId)) blocked += 1;
       continue;
     }
     const retractedImages =
@@ -884,18 +896,27 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       await kill(ctx, { ...ref, sessionId });
     }
   }
-  if (workers !== undefined) {
-    await makeSlotRoom(ctx, workers, {
-      slotLimit: options.slotLimit,
-      free,
-      launchableBlocked: blocked,
-      perPassCap,
-    });
-  }
-  // Last, after the cheap ways to a slot: what an idle worker was asked to
-  // give back counts as room on its way.
+  const pressure = {
+    slotLimit: options.slotLimit,
+    free,
+    launchableBlocked: blocked,
+    perPassCap,
+  };
+  // The cheapest room first: an idle worker, then a turn that only waits on
+  // a person. Each counts what the one before is already getting back.
+  const stopping =
+    workers === undefined
+      ? 0
+      : workers.stopping.length + (await makeSlotRoom(ctx, workers, pressure));
+  const parking =
+    waits === undefined
+      ? 0
+      : await hastenParks(ctx, waits, { ...pressure, stopping });
+  // Last, after the cheap ways to a slot: what an idle worker or a parking
+  // turn gives back counts as room on its way.
   await requestYields(ctx, {
     free,
+    parking,
     ownerSharePercent,
     long,
     launchable: async (sessionId) => {

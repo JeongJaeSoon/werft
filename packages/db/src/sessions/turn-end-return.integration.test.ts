@@ -37,6 +37,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  pendingRequests,
   sessions,
   turns,
   unassignedSessions,
@@ -48,6 +49,7 @@ import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { parkDueRequests } from "./timed-park.ts";
 import { TURN_END_RETURN_LOCK } from "./turn-end-return.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -379,7 +381,42 @@ function stage({ db, connectForLock }: Opened) {
       answers_after: 0,
     });
 
+  /** The worker's running turn asks a person, with a checkpoint to park on. */
+  const asking = testWorkerGateway(db, CATALOG, {
+    pending: createPostgresWorkerPendingStore(db),
+    options: {
+      sessionBudget: BUDGET,
+      leaseTtlMs: 60_000,
+      sleep: async () => {},
+      pendingTtlMs: 1_800_000,
+      timedPark: async () => ({
+        parkAfterMs: 300_000,
+        parkedTtlMs: 604_800_000,
+      }),
+    },
+  });
+  async function asks(worker: Awaited<ReturnType<typeof attached>>) {
+    const requestId = `req_${crypto.randomUUID()}`;
+    await asking.registerPending(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      request_id: requestId,
+      input_hash: "a".repeat(64),
+      request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `sessions/${worker.sessionId}/checkpoints/0000000000/${worker.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+        manifest_sha256: "c".repeat(64),
+        answers_through: 0,
+      },
+      timed_park: true,
+    });
+    return requestId;
+  }
+
   return {
+    asks,
     attached,
     backend,
     db,
@@ -840,6 +877,56 @@ function turnEndReturn(open: () => Promise<Opened>) {
     await s.pass(1, YIELD);
     expect(s.backend.launched).toEqual([waiting, a.sessionId]);
     expect((await s.stateOf(a)).admission).toBe("active");
+  }, 60_000);
+
+  test("with every slot taken a turn that waits on a person parks at once for a session in line: its park time is brought forward, the pass over due requests parks it, and the slot it gives back launches that session", async () => {
+    const s = await staged();
+    const a = await s.attached("agent:a", { ended: false });
+    const requestId = await s.asks(a);
+    const parkAt = async () => {
+      const [row] = await s.db
+        .select({ parkAt: pendingRequests.parkAt })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.requestId, requestId));
+      return row?.parkAt?.getTime() ?? null;
+    };
+    const fiveMinutesOn = await parkAt();
+    // Nobody in line: its park stays five minutes off.
+    expect((await s.pass(1)).parksHastened).toEqual([]);
+    expect(await parkAt()).toBe(fiveMinutesOn);
+    expect(await parkDueRequests(s.db, { limit: 100, dryRun: false })).toEqual(
+      [],
+    );
+    const waiting = await s.inLine("agent:b");
+
+    const pass = await s.pass(1);
+
+    expect(pass.parksHastened.map((ref) => ref.executionId)).toEqual([
+      a.executionId,
+    ]);
+    expect(pass.yieldsRequested).toEqual([]);
+    expect(s.backend.launched).toEqual([]);
+    expect(await parkAt()).toBeLessThan(fiveMinutesOn ?? 0);
+    // Its room is on its way: the next pass asks for nothing more.
+    expect((await s.pass(1)).parksHastened).toEqual([]);
+
+    const due = await parkDueRequests(s.db, { limit: 100, dryRun: false });
+    expect(due.map(String)).toEqual([a.sessionId]);
+    expect((await s.poll(a, "1")).control).toMatchObject({ kind: "park" });
+    await s.gone(a);
+    const [parked] = await s.db
+      .select({
+        admission: sessions.admissionState,
+        pauseReason: sessions.pauseReason,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, a.sessionId));
+    expect(parked).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    await s.pass(1);
+    expect(s.backend.launched).toEqual([waiting]);
   }, 60_000);
 
   test("a yield no longer needed is withdrawn before the turn stops, and its worker is handed no stop", async () => {

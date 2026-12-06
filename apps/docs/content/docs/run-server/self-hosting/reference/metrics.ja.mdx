@@ -43,8 +43,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに retry-after（秒）を付けて返した 429 の数 |
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
-| `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です |
-| `werft_session_no_capacity_failures_total` | counter | なし | 15 分待っても空きが出ず、待っていた入力を `NO_CAPACITY` で失敗させた回数 |
+| `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
@@ -105,7 +104,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 
 - **launch キュー**：scheduler が次の pass に worker を起動できるセッションです。scheduler と同じ SQL 条件で数えます。launch 可能な admission、execution 回収・takeover なし、費用・トークン上限以内、restore 再試行時刻を経過、slot を取得した launch なし、が条件です。上限は scheduler と同じ `config.limits` から読みます。待ち時間は `unassigned_sessions.signaled_at` から測ります。
 - **入力キュー**：`queue_messages` のうち、どの worker も取得しておらず、可視時刻を過ぎた入力です。compose の `werft.queue.oldest_age_seconds` と同じ意味です。
-- **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりしません。15 分を過ぎると待っていた入力を失敗させ、Pod を下ろします。セッションは次の入力を待ち、launch の失敗としては数えないため `recovery_required` にはなりません。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、あきらめたときに `Execution found no capacity in time; queued input failed with NO_CAPACITY`（error）が残ります。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
+- **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
 
 chart はアラートルールを含みません。Prometheus ルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시)にあります。
 

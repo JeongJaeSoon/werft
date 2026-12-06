@@ -370,9 +370,9 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
    */
   pendingTtlMs?: number | (() => Promise<number>);
   /**
-   * The installation's timed-park waits, or null while timed parks are off.
-   * Asked only for a registration from a worker that parks on a timer; a
-   * failed read registers it with the live wait alone, as when off.
+   * The installation's timed-park waits, or null from a caller that gives
+   * none. Asked only for a registration from a worker that parks on a
+   * timer; a failed read registers it with the live wait alone.
    */
   timedPark?: () => Promise<TimedParkSettings | null>;
   /** Upper bound on nextInput long-polling. */

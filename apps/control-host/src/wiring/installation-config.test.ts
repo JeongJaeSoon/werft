@@ -277,7 +277,22 @@ describe("createInstallationConfigSource", () => {
     expect(source.loaded()).toBe(true);
   });
 
-  test("timed parks are off until an admin saves them on: nothing saved reads timed_park_enabled false", async () => {
+  test("a request that can park is always given its park terms: nothing saved, the retired switch saved false, or the waits saved", async () => {
+    const terms = (saved: Record<string, unknown>) =>
+      sourceOver(memoryStore(saved)).source.timedPark();
+    const defaults = { parkAfterMs: 300_000, parkedTtlMs: 604_800_000 };
+    expect(await terms({})).toEqual(defaults);
+    expect(await terms({ timed_park_enabled: false })).toEqual(defaults);
+    expect(
+      await terms({
+        timed_park_enabled: false,
+        pending_request_park_after_sec: 60,
+        parked_request_ttl_sec: 86_400,
+      }),
+    ).toEqual({ parkAfterMs: 60_000, parkedTtlMs: 86_400_000 });
+  });
+
+  test("the retired timed_park_enabled is still taken and read back: false with nothing saved, then what was saved", async () => {
     const memory = memoryStore();
     const { source } = sourceOver(memory);
     expect(await source.get("timed_park_enabled")).toBe(false);

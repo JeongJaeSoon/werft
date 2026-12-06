@@ -9,38 +9,35 @@ import {
 const BOOLS = [false, true] as const;
 
 function* everyFact(): Generator<TimedParkFacts> {
-  for (const enabled of BOOLS)
-    for (const admission of ADMISSION_STATE_VALUES)
-      for (const pauseReason of [null, "awaiting_input", "emergency_stopped"])
-        for (const turnLive of BOOLS)
-          for (const answerInFlight of BOOLS)
-            for (const interruptPending of BOOLS)
-              for (const checkpointValid of BOOLS)
-                for (const parkAt of ["none", "future", "due"] as const)
-                  yield {
-                    enabled,
-                    admission,
-                    pauseReason,
-                    turnLive,
-                    answerInFlight,
-                    interruptPending,
-                    checkpointValid,
-                    parkAt,
-                  };
+  for (const admission of ADMISSION_STATE_VALUES)
+    for (const pauseReason of [null, "awaiting_input", "emergency_stopped"])
+      for (const turnLive of BOOLS)
+        for (const answerInFlight of BOOLS)
+          for (const interruptPending of BOOLS)
+            for (const checkpointValid of BOOLS)
+              for (const parkAt of ["none", "future", "due"] as const)
+                yield {
+                  admission,
+                  pauseReason,
+                  turnLive,
+                  answerInFlight,
+                  interruptPending,
+                  checkpointValid,
+                  parkAt,
+                };
 }
 
 describe("timedParkDecision, every case", () => {
   const cells = [...everyFact()];
 
-  test("covers 2 × 9 × 3 × 2 × 2 × 2 × 2 × 3 cases", () => {
-    expect(cells.length).toBe(2 * 9 * 3 * 2 * 2 * 2 * 2 * 3);
+  test("covers 9 × 3 × 2 × 2 × 2 × 2 × 3 cases", () => {
+    expect(cells.length).toBe(9 * 3 * 2 * 2 * 2 * 2 * 3);
   });
 
-  test("parks in one case only: on, active, paused by nobody, live turn, no answer or interrupt, a checkpoint, due", () => {
+  test("parks in one case only: active, paused by nobody, live turn, no answer or interrupt, a checkpoint, due", () => {
     const parks = cells.filter((facts) => timedParkDecision(facts) === "park");
     expect(parks).toEqual([
       {
-        enabled: true,
         admission: "active",
         pauseReason: null,
         turnLive: true,
@@ -52,17 +49,11 @@ describe("timedParkDecision, every case", () => {
     ]);
   });
 
-  test("drops the park time only when it is due, on, and the checkpoint is gone", () => {
+  test("drops the park time only when it is due and the checkpoint is gone", () => {
     for (const facts of cells) {
       expect(timedParkDecision(facts) === "drop").toBe(
-        facts.enabled && facts.parkAt === "due" && !facts.checkpointValid,
+        facts.parkAt === "due" && !facts.checkpointValid,
       );
-    }
-  });
-
-  test("off, nothing is parked or dropped: rows stay as written for when it is on again", () => {
-    for (const facts of cells.filter((facts) => !facts.enabled)) {
-      expect(timedParkDecision(facts)).toBe("wait");
     }
   });
 });
@@ -84,7 +75,7 @@ describe("timedParkTerms", () => {
     });
   });
 
-  test("off, or a worker that cannot park on a timer, gets none", () => {
+  test("a worker that cannot park on a timer gets none", () => {
     expect(timedParkTerms({ ...base, settings: undefined })).toBeNull();
   });
 

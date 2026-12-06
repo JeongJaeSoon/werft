@@ -309,10 +309,6 @@ describe("input sent to a session a park holds for a person's answer", () => {
   test("a park nobody answered carries on with the denial first, then the held input", async () => {
     const turn = await parked();
     await send(turn.sessionId, "and one more thing");
-    // Only while timed parks are on does a lapse carry the turn on.
-    await db
-      .insert(schema.installationConfig)
-      .values({ key: "timed_park_enabled", value: true });
     await db
       .update(pendingRequests)
       .set({ expiresAt: new Date(Date.now() - 1_000) })

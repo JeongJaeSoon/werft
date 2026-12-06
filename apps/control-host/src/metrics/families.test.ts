@@ -24,7 +24,6 @@ function snapshot(
     settledTurns: [],
     outcomeUnknownTurns: 0,
     waitingForCapacity: 0,
-    noCapacityFailures: 0,
     heldRepliesUnanswered: 0,
     toolCalls: [],
     providerUsage: [],
@@ -131,7 +130,6 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
   sessions_waiting_for_capacity: [],
-  session_no_capacity_failures_total: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
   input_storage_used_bytes: [],
@@ -338,6 +336,20 @@ describe("exposition", () => {
       lines.filter((line) => line.startsWith("werft_launch_queue_")),
     ).toEqual([]);
     expect(lines).toContain("werft_input_queue_oldest_age_seconds 3");
+  });
+
+  test("the sessions waiting for room are always a sample, zero included: the alert on a wait that does not end reads it", () => {
+    for (const waitingForCapacity of [0, 3]) {
+      const lines = renderMetrics(snapshot({ waitingForCapacity }))
+        .trimEnd()
+        .split("\n");
+      expect(lines).toContain(
+        "# TYPE werft_sessions_waiting_for_capacity gauge",
+      );
+      expect(lines).toContain(
+        `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
+      );
+    }
   });
 });
 

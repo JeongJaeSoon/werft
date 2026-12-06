@@ -19,6 +19,7 @@ import {
   type SeatSettings,
   type SessionBudget,
   type SessionLimits,
+  type TimedParkSettings,
   type TurnYieldSettings,
   type WorkerLimits,
   type WorkspaceTtls,
@@ -340,6 +341,18 @@ export function createInstallationConfigSource(options: {
         enabled: read.get("turn_yield_enabled"),
         afterSec: read.get("turn_yield_after_sec"),
         holdSec: read.get("queue_slot_hold_sec"),
+      };
+    },
+
+    /**
+     * When a request that can park does and how long it takes answers
+     * parked, both from one read. Always given: no saved key turns it off.
+     */
+    async timedPark(): Promise<TimedParkSettings> {
+      const read = readOf(await saved());
+      return {
+        parkAfterMs: read.get("pending_request_park_after_sec") * 1_000,
+        parkedTtlMs: read.get("parked_request_ttl_sec") * 1_000,
       };
     },
 
