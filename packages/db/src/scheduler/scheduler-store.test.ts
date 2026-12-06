@@ -2660,7 +2660,7 @@ describe("a turn that yielded keeps its place in the long share until it is back
 
   test("ten slots and a long share of seven: three turns that yielded count as long work while they wait and once they are back, and the count never moves", async () => {
     expect(longShare(SLOTS)).toBe(7);
-    for (let index = 0; index < 7; index += 1) await longTurnRunning();
+    for (let index = 0; index < 4; index += 1) await longTurnRunning();
     const yielded = [
       await yieldedInLine(SEAT_RULES.longSessionSec),
       await yieldedInLine(SEAT_RULES.longSessionSec),
@@ -2668,8 +2668,8 @@ describe("a turn that yielded keeps its place in the long share until it is back
     ];
 
     const line = await store.inspectDemand({ limit: 20 });
-    // Seven hold a slot and three are away: ten, as before they yielded.
-    expect(line.longRunning).toBe(10);
+    // Four hold a slot and three are away: seven, as before they yielded.
+    expect(line.longRunning).toBe(7);
     expect(
       line.waiting.map(({ sessionId, long, carriesYield }) => ({
         sessionId: `${sessionId}`,
@@ -2701,7 +2701,15 @@ describe("a turn that yielded keeps its place in the long share until it is back
     for (const sessionId of yielded) {
       expect(await reserve(sessionId)).not.toBeNull();
     }
-    expect((await store.inspectDemand({ limit: 20 })).longRunning).toBe(10);
+    expect((await store.inspectDemand({ limit: 20 })).longRunning).toBe(7);
+  });
+
+  test("a session coming back is reserved no slot while every slot is held", async () => {
+    for (let index = 0; index < SLOTS; index += 1) await longTurnRunning();
+    const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+
+    expect(await reserve(back)).toBeNull();
+    expect(await reserve(back, { slots: SLOTS + 1 })).toBeNull();
   });
 
   test("a turn away fills its place: with six long turns running and one away, new long work is refused the seventh long slot, and takes it once the share is one wider", async () => {
@@ -2743,7 +2751,10 @@ describe("a turn that yielded keeps its place in the long share until it is back
       ]),
     );
     expect(read.get(longTurn)).toEqual({ long: false, carriesYield: true });
-    expect(read.get(shortTurn)).toEqual({ long: false, carriesYield: true });
+    expect(read.get(shortTurn)).toEqual({
+      long: false,
+      carriesYield: undefined,
+    });
     expect(read.get(stopped)).toEqual({ long: true, carriesYield: undefined });
     expect(read.size).toBe(3);
   });

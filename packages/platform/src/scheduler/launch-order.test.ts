@@ -379,14 +379,14 @@ describe("planLaunches", () => {
     const FULL = longShare(SLOTS);
     const carried = { long: true, carriesYield: true };
 
-    test("ten slots and a long share of seven: three sessions carrying yielded turns on take the three free slots though long work is past the share, and are not counted again", () => {
+    test("ten slots and a long share of seven: three sessions carrying yielded turns on take the three free slots though the share is full, and are not counted again", () => {
       expect(FULL).toBe(7);
       const l = line();
-      // Seven long turns run and three wait to come back: ten counted.
+      // Four long turns run and three wait to come back: seven counted.
       const plan = planLaunches({
         seats: 3,
         slotLimit: SLOTS,
-        longRunning: SLOTS,
+        longRunning: FULL,
         owners: [],
         waiting: [
           l.waiting("y1", "agent:a", 0, carried),
@@ -402,6 +402,67 @@ describe("planLaunches", () => {
         false,
         false,
       ]);
+    });
+
+    test("sessions coming back take no more slots than are free: two free slots and three sessions carrying yielded turns on launch two", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 2,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("y1", "agent:a", 0, carried),
+          l.waiting("y2", "agent:b", 1, carried),
+          l.waiting("y3", "agent:c", 2, carried),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["y1", "y2"]);
+    });
+
+    test("back into a share that holds more than its slots, a session carrying a yielded turn on is long work like any other: held back while long work holds more than seven, it takes a free slot once long work holds seven with it", () => {
+      const l = line();
+      const waiting = [l.waiting("back", "agent:a", 0, carried)];
+      // New long work took its long slot while it was out of line.
+      const over = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        owners: [],
+        waiting,
+      });
+      expect(l.names(over)).toEqual([]);
+      expect(l.heldBack(over)).toEqual(["back"]);
+
+      const inPlace = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting,
+      });
+      expect(l.names(inPlace)).toEqual(["back"]);
+      expect(inPlace.launches.map((launch) => launch.long)).toEqual([false]);
+    });
+
+    test("a long session's slot given back makes room: with long work one past the share, a session carrying a yielded turn on takes the slot a long session gives back", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        owners: [],
+        waiting: [l.waiting("back", "agent:b", 0, carried)],
+        vacate: {
+          sessionId: l.id("mine"),
+          owner: owner("agent:a"),
+          source: CHAT,
+          at: at(1_000),
+          holdMs: 0,
+          long: true,
+        },
+      });
+      expect(l.names(plan)).toEqual(["back"]);
     });
 
     test("other long work is still held back while the share is full, behind a session that carries a yielded turn on", () => {

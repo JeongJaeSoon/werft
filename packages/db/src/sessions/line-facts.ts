@@ -92,21 +92,15 @@ export function sessionRanLong(
 }
 
 /**
- * Whether the session waits to carry on a turn that gave its slot up: one
- * of its queued turns was carried from a turn that ended `slot_yielded`. A
- * person who stops that turn ends it. With `asLongWork`, only when the turn
- * was long work as it stopped: it ran `turnSec`, or the session ran long.
+ * Whether the session waits to carry on a long turn that gave its slot up:
+ * one of its queued turns was carried from a turn that ended `slot_yielded`
+ * and was long work as it stopped (it ran `turnSec`, or the session ran
+ * long). A person who stops that turn ends it.
  */
 function carriesYieldedTurn(
   sessionId: AnyPgColumn,
-  asLongWork?: LongWorkTimes,
+  times: LongWorkTimes,
 ): SQL<boolean> {
-  const wasLong =
-    asLongWork === undefined
-      ? sql``
-      : sql`AND (yielded_turn.ended_at - yielded_turn.started_at
-            >= ${asLongWork.turnSec}::double precision * interval '1 second'
-          OR ${sessionRanLong(sessionId, asLongWork)})`;
   return sql<boolean>`EXISTS (
     SELECT 1 FROM ${turns} carried_turn
     JOIN ${turns} yielded_turn
@@ -116,7 +110,9 @@ function carriesYieldedTurn(
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
       AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
-      ${wasLong}
+      AND (yielded_turn.ended_at - yielded_turn.started_at
+          >= ${times.turnSec}::double precision * interval '1 second'
+        OR ${sessionRanLong(sessionId, times)})
   )`;
 }
 
@@ -177,7 +173,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
           ? sql``
           : sql`,
       ${sessionRanLong(sessions.id, longWork)} AS long_work,
-      ${carriesYieldedTurn(sessions.id)} AS carries_yield`
+      ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield`
       }
     FROM ${unassignedSessions}
     JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}

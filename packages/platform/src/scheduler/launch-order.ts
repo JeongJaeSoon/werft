@@ -76,10 +76,12 @@ export type WaitingSession = {
   /** Its turns ran past the long-session time in the window. */
   long: boolean;
   /**
-   * It waits to carry on a turn that gave its slot up. Such a turn keeps
-   * its place in the long share until it is back: the line counts it as
-   * long work while it waits, so it is not held to the share and a pick of
-   * it counts no new long work.
+   * It waits to carry on a long turn that gave its slot up, and the line
+   * counts it as long work while it waits. Such a turn keeps its place in
+   * the long share until it is back: it is not held to the share and a pick
+   * of it counts no new long work. Its place is kept only while it is
+   * counted: back into a share that holds more than its slots, it is long
+   * work like any other.
    */
   carriesYield?: boolean;
 };
@@ -168,18 +170,22 @@ export function planLaunches(input: {
     }
     return found;
   };
-  // What the long share judges is new long work: not a turn coming back.
+  const { vacate } = input;
+  if (vacate?.long) longRunning = Math.max(0, longRunning - 1);
+  // What the long share judges is new long work: not a turn coming back to
+  // its place. A turn out of line (a restore backoff, a pause, its budget)
+  // is not counted, and long work may fill its place meanwhile; back into a
+  // share that then holds more than its slots, it has no place left.
+  const placeKept = longRunning <= longSlots;
   let waiting = input.waiting.map((session) => ({
     ...session,
-    long: session.long && session.carriesYield !== true,
+    long: session.carriesYield === true ? !placeKept : session.long,
     line: later(session.since, session.releasedAt),
   }));
-  const { vacate } = input;
   if (vacate !== undefined) {
     const mine = factsOf(vacate.owner);
     mine.running = Math.max(0, mine.running - 1);
     mine.releasedAt = later(vacate.at, mine.releasedAt);
-    if (vacate.long) longRunning = Math.max(0, longRunning - 1);
     const heldBack = vacate.at.getTime() - vacate.holdMs;
     waiting = waiting.filter((session) => {
       if (session.sessionId === vacate.sessionId) return false;
