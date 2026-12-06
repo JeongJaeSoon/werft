@@ -25,6 +25,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { conversationGate } from "../agents/index.ts";
 import {
   appendChannelSummaryLines,
+  batchWaitingUntil,
   channelMarksSettledAt,
   createChannelSummaryFoldStore,
   dropBufferedInputs,
@@ -82,26 +83,33 @@ async function gateOpenIn(
 }
 
 /**
- * The threads whose replies are being judged, claimed after `since`, as a
- * count in SQL. A thread's replies are judged one after another, so a thread
- * takes one of the installation's slots.
+ * The threads whose replies are being judged at `at`, claimed after `since`
+ * and not waiting out a 429, as a count in SQL. A thread's replies are judged
+ * one after another, so a thread takes one of the installation's slots.
  */
-export const judgedReplyThreads = (since: SQL) => sql`(
+export const judgedReplyThreads = (since: SQL, at: SQL) => sql`(
   SELECT count(DISTINCT j.agent_id::text || ':'
       || COALESCE(i.topic_id::text, j.id::text))::int
   FROM conversation_judgments j
   LEFT JOIN conversation_inputs i ON i.id = j.input_id
-  WHERE j.outcome IS NULL AND j.claimed_at > ${since})`;
+  WHERE j.outcome IS NULL AND j.claimed_at > ${since}
+    AND (j.waiting_until IS NULL OR j.waiting_until <= ${at}))`;
 
 /**
- * Whether replies of the topic's thread are being judged, claimed after
- * `since`, in SQL: their judgment's call takes the topic's one call place.
+ * Whether replies of the topic's thread are being judged at `at`, claimed
+ * after `since` and not waiting out a 429, in SQL: their judgment's call
+ * takes the topic's one call place.
  */
-export const repliesJudgedOnTopic = (topicId: SQL, since: SQL) => sql`EXISTS (
+export const repliesJudgedOnTopic = (
+  topicId: SQL,
+  since: SQL,
+  at: SQL,
+) => sql`EXISTS (
   SELECT 1 FROM conversation_judgments judged
   JOIN conversation_inputs judged_input ON judged_input.id = judged.input_id
   WHERE judged_input.topic_id = ${topicId}
-    AND judged.outcome IS NULL AND judged.claimed_at > ${since})`;
+    AND judged.outcome IS NULL AND judged.claimed_at > ${since}
+    AND (judged.waiting_until IS NULL OR judged.waiting_until <= ${at}))`;
 
 /**
  * The gate a reply's waiting judgment is written under, in the transaction
@@ -345,8 +353,65 @@ async function channelThere(
  * of work going on keeps its row for the turn that takes it.
  */
 export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
+  // The claimed replies of the reply's thread: one judge judges them in turn.
+  const claimedThreadOf = (reply: string) => sql`
+    j.outcome IS NULL AND j.claimed_at IS NOT NULL
+    AND j.agent_id = (SELECT agent_id FROM conversation_judgments
+      WHERE id = ${reply}::uuid)
+    AND (j.id = ${reply}::uuid OR j.input_id IN (
+      SELECT thread_input.id FROM conversation_inputs thread_input
+      WHERE thread_input.topic_id = (
+        SELECT reply_input.topic_id
+        FROM conversation_judgments reply_judgment
+        JOIN conversation_inputs reply_input
+          ON reply_input.id = reply_judgment.input_id
+        WHERE reply_judgment.id = ${reply}::uuid)))`;
   return {
     gateOpen: (place) => gateOpenIn(db, place, false),
+
+    async waiting(on, until) {
+      await db.transaction(async (tx) => {
+        if ("batch" in on) {
+          await batchWaitingUntil(tx, on.batch, until);
+        } else {
+          await tx.execute(sql`
+            UPDATE conversation_judgments j
+            SET waiting_until = ${until.toISOString()}::timestamptz
+            WHERE ${claimedThreadOf(on.reply)}`);
+        }
+        await tellSlotFreed(tx);
+      });
+    },
+
+    async waited(on) {
+      return db.transaction(async (tx) => {
+        if ("batch" in on) {
+          await batchWaitingUntil(tx, on.batch, null);
+          return true;
+        }
+        const [thread] = rowsOf<{ topic_id: string | null }>(
+          await tx.execute(sql`
+            SELECT i.topic_id::text AS topic_id
+            FROM conversation_judgments j
+            JOIN conversation_inputs i ON i.id = j.input_id
+            WHERE j.id = ${on.reply}::uuid`),
+        );
+        if (thread?.topic_id != null) {
+          // Under the topic's lock a lease takes: one handed out since is
+          // seen here, and the thread taken back is seen by the next lease.
+          await lockTurnTopic(tx, thread.topic_id);
+          const [turn] = rowsOf<{ out: boolean }>(
+            await tx.execute(sql`
+              SELECT ${turnOutOnTopic(sql`${thread.topic_id}::uuid`, sql`now()`)} AS out`),
+          );
+          if (turn?.out === true) return false;
+        }
+        await tx.execute(sql`
+          UPDATE conversation_judgments j SET waiting_until = NULL
+          WHERE ${claimedThreadOf(on.reply)}`);
+        return true;
+      });
+    },
 
     async writeSummaryLine(batch, line) {
       try {

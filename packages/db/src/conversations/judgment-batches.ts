@@ -277,6 +277,21 @@ async function closeChannel(
 }
 
 /**
+ * Until when a judging batch's judge waits out a 429, holding no slot
+ * (`slotsInUse`); null: it holds its slot again.
+ */
+export async function batchWaitingUntil(
+  db: Database,
+  id: string,
+  until: Date | null,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE judgment_batches
+    SET waiting_until = ${until === null ? null : until.toISOString()}::timestamptz
+    WHERE id = ${id}::uuid AND state = 'judging'`);
+}
+
+/**
  * Batches of the judgment buffer. Each channel is closed under a lock of its
  * own that a second caller skips, and a channel has one judging batch at a
  * time (a partial unique index), so however many replicas close at once one

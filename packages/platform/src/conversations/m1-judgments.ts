@@ -27,6 +27,7 @@ import {
   type M1Record,
   type M1Subject,
   type M1SummaryDraft,
+  type M1Wait,
   m1NotCalled,
   summaryTextFits,
 } from "./m1-judge.ts";
@@ -160,7 +161,32 @@ export interface M1JudgmentStore {
       readAt?: string;
     },
   ): Promise<M1ReplyWrite>;
+  /**
+   * Gives back, till `until`, the slot of a judgment waiting out the
+   * provider's 429, and a reply's thread's call place: a turn may be handed
+   * out meanwhile.
+   */
+  waiting(on: M1Waiting, until: Date): Promise<void>;
+  /**
+   * Takes them back once the wait is over; false, taking nothing, when a
+   * turn of the reply's thread was handed out meanwhile: a thread takes one
+   * call at a time, and the turn goes first.
+   */
+  waited(on: M1Waiting): Promise<boolean>;
 }
+
+/** The batch or the claimed reply a judgment waits on. */
+export type M1Waiting =
+  | { batch: JudgmentBatch["id"] }
+  | { reply: ConversationJudgmentId };
+
+const waitOn = (
+  store: Pick<M1JudgmentStore, "waiting" | "waited">,
+  on: M1Waiting,
+): M1Wait => ({
+  start: (until) => store.waiting(on, until),
+  resume: () => store.waited(on),
+});
 
 const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
   grade: "buffer_m1",
@@ -289,7 +315,10 @@ const logVoided = (
  */
 export function createM1BatchJudge(deps: {
   judge: M1Judge;
-  store: Pick<M1JudgmentStore, "recordBatch" | "writeSummaryLine">;
+  store: Pick<
+    M1JudgmentStore,
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited"
+  >;
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
   logger?: VoidLogger;
@@ -349,7 +378,10 @@ export function createM1BatchJudge(deps: {
       let lineWritten = false;
       const left: M1Post[] = [];
       for (const rejudge of [false, true]) {
-        const judgment = await deps.judge.judge(subject, { rejudge });
+        const judgment = await deps.judge.judge(subject, {
+          rejudge,
+          wait: waitOn(deps.store, { batch: batch.id }),
+        });
         modelCalled ||= judgment.modelCalled;
         left.push(...judgment.left);
         let { record } = judgment;
@@ -463,7 +495,10 @@ export type ReplyJudgmentRun = {
 };
 
 type ReplyJudgmentDeps = {
-  store: Pick<M1JudgmentStore, "finishReply" | "heldWorkClosed">;
+  store: Pick<
+    M1JudgmentStore,
+    "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+  >;
   judge: M1Judge;
   /**
    * Makes a turn of a reply that spoke and no session took: one in a thread the
@@ -488,7 +523,12 @@ async function judgeReply(
   let claimed = first;
   const judge = async (claimed: ClaimedReplyJudgment, rejudge: boolean) => {
     try {
-      return (await deps.judge.judge(claimed.subject, { rejudge })).record;
+      return (
+        await deps.judge.judge(claimed.subject, {
+          rejudge,
+          wait: waitOn(deps.store, { reply: claimed.id }),
+        })
+      ).record;
     } catch (error) {
       deps.logger.warn("Reply judgment failed", {
         judgment_id: claimed.id,

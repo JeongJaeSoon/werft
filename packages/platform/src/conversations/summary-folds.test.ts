@@ -420,6 +420,8 @@ describe("a batch's fold", () => {
     const judge = createM1BatchJudge({
       judge: { judge: async () => judgment(line) },
       store: {
+        waiting: async () => {},
+        waited: async () => true,
         writeSummaryLine: async () => {
           order.push("line");
           return {

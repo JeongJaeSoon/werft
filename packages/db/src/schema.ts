@@ -627,8 +627,7 @@ export const loginProviders = pgTable(
 
 /**
  * Who may sign in with a password, for the whole installation. One row:
- * every change to it, and every change that depends on it, queues on its
- * lock.
+ * every change to it, and every change that depends on it, queues on its lock.
  */
 export const loginSettings = pgTable(
   "login_settings",
@@ -3822,8 +3821,7 @@ export const providerUsage = pgTable(
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost
-    // nothing.
+    // session's connection declared `billing: none`, so the call cost nothing.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
@@ -4197,8 +4195,7 @@ export const conversationCalls = pgTable(
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
     // What the call is for. All empty on a row an image from before these
-    // columns issued; a call with a key has the rest but its topic and
-    // release.
+    // columns issued; a call with a key has the rest but its topic and release.
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     // Emptied when the buffer drops the topic; the call stays.
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
@@ -6773,6 +6770,7 @@ export const judgmentBatches = pgTable(
     modelCalled: boolean("model_called"),
     closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    waitingUntil: timestamp("waiting_until", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -6864,6 +6862,8 @@ export const conversationJudgments = pgTable(
     workSessionId: uuid("work_session_id"),
     // A reply's judge took it; one taken too long ago is given up.
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    // Till then its judge waits out a 429, holding no slot and no call place.
+    waitingUntil: timestamp("waiting_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

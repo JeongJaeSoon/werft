@@ -771,6 +771,7 @@ export function createPostgresConversationTurnQueue(
               OR ${repliesJudgedOnTopic(
                 sql`${topicId}::uuid`,
                 sql`${at} - ${JUDGMENT_BATCH_DEADLINE_MS}::int * interval '1 millisecond'`,
+                at,
               )}) AS taken`),
         );
         if (place?.taken === true) return null;

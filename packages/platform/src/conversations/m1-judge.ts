@@ -249,6 +249,13 @@ export type M1Judgment = {
   summary?: M1SummaryDraft | null;
 };
 
+/** What a judgment holds while it waits out a 429, given back meanwhile. */
+export type M1Wait = {
+  start(until: Date): Promise<void>;
+  /** False: what it gave back went to another, and it ends without a retry. */
+  resume(): Promise<boolean>;
+};
+
 type Deps = {
   /** The switch is raised, asked before each call. */
   gate(subject: M1Subject): Promise<boolean>;
@@ -316,7 +323,7 @@ export function createM1Judge(deps: Deps) {
   return {
     async judge(
       subject: M1Subject,
-      options: { rejudge?: boolean } = {},
+      options: { rejudge?: boolean; wait?: M1Wait } = {},
     ): Promise<M1Judgment> {
       const none = { record: null, left: [], modelCalled: false };
       if (!(await deps.gate(subject))) return none;
@@ -471,11 +478,12 @@ export function createM1Judge(deps: Deps) {
               attempt < M1_ATTEMPTS
             ) {
               // Nobody waits on M1: its retry does not take back at once the
-              // room a person's turn is waiting for. Wait as the provider
-              // asks, else as long as a mention turn waits before its third
-              // try; a wait that would leave the judgment no room for its
-              // next call before half its batch's deadline (a batch may be
-              // judged twice) is not waited, and the judgment ends failed.
+              // room a person's turn is waiting for, and its slot and thread
+              // are given back while it waits. Wait as the provider asks,
+              // else as long as a mention turn waits before its third try; a
+              // wait that would leave the judgment no room for its next call
+              // before half its batch's deadline (a batch may be judged
+              // twice) is not waited, and the judgment ends failed.
               const wait =
                 result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1];
               if (
@@ -484,7 +492,14 @@ export function createM1Judge(deps: Deps) {
               ) {
                 break;
               }
+              await options.wait?.start(new Date(clock() + wait));
               await sleep(wait);
+              if (
+                options.wait !== undefined &&
+                !(await options.wait.resume())
+              ) {
+                break;
+              }
             }
             continue;
           case "refused":

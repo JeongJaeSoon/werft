@@ -705,7 +705,7 @@ const quietAnswer = (): ConversationCallResult<unknown> => ({
 
 describe("M1 after a 429 from the provider", () => {
   // A minute the limit is short: two overheard judgments get 429 at 0 s and
-  // 0.5 s, and two mention turns are sent at 1 s and 2 s.
+  // 0.5 s. Mention turns handed out meanwhile are the turn queue's to show.
   async function shortMinute(retryAfterMs?: number) {
     const sent: Array<{ at: number; who: string }> = [];
     const overheard = async (who: string, arrives: number) => {
@@ -721,18 +721,15 @@ describe("M1 after a 429 from the provider", () => {
       overheard("overheard-1", 0),
       overheard("overheard-2", 500),
     ]);
-    sent.push({ at: 1_000, who: "mention-1" }, { at: 2_000, who: "mention-2" });
     sent.sort((a, b) => a.at - b.at);
     return { sent, judged };
   }
 
-  test("without retry-after, its retry waits as a mention turn's third try does: the mentions go first, the overheard in arrival order, and none starves", async () => {
+  test("without retry-after, its retry waits as long as a mention turn waits before its third try, the overheard in arrival order, and none starves", async () => {
     const { sent, judged } = await shortMinute();
     expect(sent).toEqual([
       { at: 0, who: "overheard-1" },
       { at: 500, who: "overheard-2" },
-      { at: 1_000, who: "mention-1" },
-      { at: 2_000, who: "mention-2" },
       { at: MENTION_TURN_RETRY_DELAYS_MS[1], who: "overheard-1" },
       { at: 500 + MENTION_TURN_RETRY_DELAYS_MS[1], who: "overheard-2" },
     ]);
@@ -742,21 +739,69 @@ describe("M1 after a 429 from the provider", () => {
     ]);
   });
 
-  test("with retry-after, its retry waits that long: the mentions go first, the overheard in arrival order, and none starves", async () => {
+  test("with retry-after, its retry waits that long, the overheard in arrival order, and none starves", async () => {
     const { sent, judged } = await shortMinute(3_000);
-    expect(sent.map((each) => each.who)).toEqual([
-      "overheard-1",
-      "overheard-2",
-      "mention-1",
-      "mention-2",
-      "overheard-1",
-      "overheard-2",
+    expect(sent).toEqual([
+      { at: 0, who: "overheard-1" },
+      { at: 500, who: "overheard-2" },
+      { at: 3_000, who: "overheard-1" },
+      { at: 3_500, who: "overheard-2" },
     ]);
-    expect(sent.slice(4).map((each) => each.at)).toEqual([3_000, 3_500]);
     expect(judged.map((each) => each.record?.verdict.outcome)).toEqual([
       "judged",
       "judged",
     ]);
+  });
+
+  test("while it waits, what it holds is given back till the wait's end, and taken back before its retry", async () => {
+    const time = virtualTime(1_000);
+    const steps: string[] = [];
+    const { judge } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: async (ms) => {
+        steps.push(`sleep ${ms}`);
+        await time.sleep(ms);
+      },
+      onRun: () => steps.push(`call at ${time.clock()}`),
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        start: async (until) => {
+          steps.push(`given back till ${until.getTime()}`);
+        },
+        resume: async () => {
+          steps.push(`taken back at ${time.clock()}`);
+          return true;
+        },
+      },
+    });
+    const retryAt = 1_000 + MENTION_TURN_RETRY_DELAYS_MS[1];
+    expect(steps).toEqual([
+      "call at 1000",
+      `given back till ${retryAt}`,
+      `sleep ${MENTION_TURN_RETRY_DELAYS_MS[1]}`,
+      `taken back at ${retryAt}`,
+      `call at ${retryAt}`,
+    ]);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+  });
+
+  test("when what it gave back went to another meanwhile (its thread's turn), it makes no retry and ends failed(provider_error)", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { start: async () => {}, resume: async () => false },
+    });
+    expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "failed",
+      decision: "quiet",
+      reason: "provider_error",
+    });
+    expect(judged.record?.attempts).toBe(1);
   });
 
   test("a failure that is not a 429 is still tried again at once", async () => {
@@ -819,9 +864,18 @@ describe("M1 after a 429 from the provider", () => {
       sleep: time.sleep,
       onRun: () => time.advance(CONVERSATION_CALL_TIMEOUT_MS),
     });
-    const judged = await judge.judge(subjectOf(post("a", "1.1")));
+    let givenBack = 0;
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        start: async () => {
+          givenBack += 1;
+        },
+        resume: async () => true,
+      },
+    });
     expect(runs).toHaveLength(1);
     expect(time.sleeps).toEqual([]);
+    expect(givenBack).toBe(0);
     expect(judged.record?.verdict).toEqual({
       outcome: "failed",
       decision: "quiet",

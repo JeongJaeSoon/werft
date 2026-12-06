@@ -1,6 +1,6 @@
 {
-  "id": "e683f503-daef-4e06-8ef8-df785d5d81ed",
-  "prevId": "fe370150-07ce-4a7a-a6ab-5c9a06b7ecfe",
+  "id": "a9f2a3fe-2c7f-4b79-ab8c-59de21a9bdbf",
+  "prevId": "e683f503-daef-4e06-8ef8-df785d5d81ed",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6941,6 +6941,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "waiting_until": {
+          "name": "waiting_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11075,6 +11081,12 @@
         },
         "ended_at": {
           "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "waiting_until": {
+          "name": "waiting_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

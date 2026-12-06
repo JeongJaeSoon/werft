@@ -22,6 +22,7 @@ import {
   type M1JudgmentStore,
   type M1ReadPost,
   type M1ReplyWrite,
+  type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
@@ -67,7 +68,10 @@ function recordOf(
 }
 
 const judgeOf = (
-  answer: (subject: M1Subject) => Promise<M1Judgment>,
+  answer: (
+    subject: M1Subject,
+    options: Parameters<M1Judge["judge"]>[1],
+  ) => Promise<M1Judgment>,
 ): M1Judge & { subjects: M1Subject[]; rejudged: boolean[] } => {
   const subjects: M1Subject[] = [];
   const rejudged: boolean[] = [];
@@ -77,10 +81,32 @@ const judgeOf = (
     judge: async (subject, options = {}) => {
       subjects.push(subject);
       rejudged.push(options.rejudge === true);
-      return answer(subject);
+      return answer(subject, options);
     },
   };
 };
+
+// A judge that waits out a 429 once, given back till 5 s.
+const judgeWaitingOnce = () =>
+  judgeOf(async (subject, options) => {
+    await options?.wait?.start(new Date(5_000));
+    await options?.wait?.resume();
+    return judgedQuiet(subject);
+  });
+
+function waitsOf() {
+  const waits: unknown[] = [];
+  return {
+    waits,
+    waiting: async (on: M1Waiting, until: Date) => {
+      waits.push(["waiting", on, until.getTime()]);
+    },
+    waited: async (on: M1Waiting) => {
+      waits.push(["waited", on]);
+      return true;
+    },
+  };
+}
 
 type Recorded = {
   record: M1Record;
@@ -103,7 +129,12 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const recorded: Recorded[] = [];
   const lines: { text: string; expectedVersion: number }[] = [];
   const order: ("line" | "record")[] = [];
-  const store: Pick<M1JudgmentStore, "recordBatch" | "writeSummaryLine"> = {
+  const store: Pick<
+    M1JudgmentStore,
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited"
+  > = {
+    waiting: async () => {},
+    waited: async () => true,
     writeSummaryLine: async (_batch, line) => {
       lines.push({ text: line.text, expectedVersion: line.expectedVersion });
       order.push("line");
@@ -201,6 +232,20 @@ describe("createM1BatchJudge", () => {
       left: batch.inputs.map((input) => input.inputId),
       deferred: true,
     });
+  });
+
+  test("a judgment waiting out a 429 gives back the batch's slot till its wait's end, and takes it back after", async () => {
+    const batch = batchOf("1.1");
+    const { store } = batchStore();
+    const { waits, waiting, waited } = waitsOf();
+    await createM1BatchJudge({
+      judge: judgeWaitingOnce(),
+      store: { ...store, waiting, waited },
+    }).judge(batch);
+    expect(waits).toEqual([
+      ["waiting", { batch: batch.id }, 5_000],
+      ["waited", { batch: batch.id }],
+    ]);
   });
 
   test("no record (gate closed) writes nothing", async () => {
@@ -573,8 +618,10 @@ describe("runReplyJudgments", () => {
     }[] = [];
     const store: Pick<
       M1JudgmentStore,
-      "claimReplies" | "finishReply" | "heldWorkClosed"
+      "claimReplies" | "finishReply" | "heldWorkClosed" | "waiting" | "waited"
     > = {
+      waiting: async () => {},
+      waited: async () => true,
       claimReplies: async () => claims.splice(0, 1),
       heldWorkClosed: async () => false,
       finishReply: async (id, record, options) => {
@@ -634,6 +681,22 @@ describe("runReplyJudgments", () => {
     expect(judge.subjects).toEqual([claim.subject]);
     expect(finished[0]?.record?.verdict.outcome).toBe("judged");
     expect(run).toEqual({ judged: 1, dropped: 0, voided: 0 });
+  });
+
+  test("a judgment waiting out a 429 gives back its thread till its wait's end, and takes it back after", async () => {
+    const claim = claimOf();
+    const { store } = replyStore([claim]);
+    const { waits, waiting, waited } = waitsOf();
+    await runReplyJudgments({
+      store: { ...store, waiting, waited },
+      judge: judgeWaitingOnce(),
+      logger: quietLogger,
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    expect(waits).toEqual([
+      ["waiting", { reply: claim.id }, 5_000],
+      ["waited", { reply: claim.id }],
+    ]);
   });
 
   test("a rate-limited reply is recorded quiet without a call", async () => {

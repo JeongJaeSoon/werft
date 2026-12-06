@@ -14,11 +14,14 @@ import {
   CONVERSATION_CALL_UNKNOWN_WARN_AT,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
+  createM1Judge,
   derivedSecretKey,
+  fitContext,
   hashConversationCallToken,
   JUDGMENT_BATCH_DEADLINE_MS,
   openWithKey,
   type QueuedConversationTurn,
+  runReplyJudgments,
   SecretKey,
 } from "@werft-ai/platform";
 import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conversation-turn-queue";
@@ -36,7 +39,7 @@ import {
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
-import { judgmentSlotFree } from "./conversation-slots.ts";
+import { judgmentSlotFree, slotsInUse } from "./conversation-slots.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
@@ -798,5 +801,157 @@ describe("calls of unknown end take the installation's slots", () => {
         limit: 1_000,
       }),
     ).toEqual([]);
+  }, 60_000);
+});
+
+describe("M1 waiting out a 429 holds no slot and no thread", () => {
+  test("with one slot, while M1 waits out a 429 on a thread's reply, another topic's called turn is handed out, then the thread's own; after the wait it makes no call and the reply is recorded failed(provider_error)", async () => {
+    // The thread's turn is read on the database's clock after the wait.
+    const now = new Date();
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const lease = (ms: number) =>
+      queue.lease({
+        runtimeId,
+        now: at(ms),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: 1,
+      });
+    const entry = (ms: number) => ({
+      inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+      attempt: 1,
+      priorityClass: "called" as const,
+      requester: { kind: "user" as const, id: "U0MENTION" },
+      takeBy: at(ms + 30_000),
+      now: at(ms),
+    });
+    const thread = await fixture.turn();
+    const reply = await heldReply(db, thread);
+    const elsewhere = await fixture.turn();
+
+    let elapsed = 0;
+    const calls: number[] = [];
+    const during: Record<string, unknown> = {};
+    const judge = createM1Judge({
+      gate: async () => true,
+      release: async () => ({
+        outcome: "ready",
+        releaseId: "release-429",
+        connectionId: "connection-429",
+        model: "model-429",
+        instructions: "",
+      }),
+      context: {
+        assemble: async (_ref, input) => ({
+          ...fitContext({ ...input, fragments: [] }),
+          unreadable: 0,
+          summaryVersion: 0,
+        }),
+      },
+      executor: {
+        run: (async (input: { attempt: number }) => {
+          calls.push(input.attempt);
+          return calls.length === 1
+            ? {
+                outcome: "provider_error",
+                callId: crypto.randomUUID(),
+                status: 429,
+                retryable: true,
+              }
+            : {
+                outcome: "answered",
+                callId: crypto.randomUUID(),
+                value: { decision: "quiet", reason: "unclear" },
+              };
+        }) as never,
+      },
+      clock: () => now.getTime() + elapsed,
+      sleep: async (ms) => {
+        await queue.enqueue(elsewhere, entry(1_000));
+        const other = await lease(1_000);
+        during.elsewhere = other?.turn_id === elsewhere.turn_id;
+        if (other === null) throw new Error("no turn handed out");
+        await queue.report({
+          turnId: other.turn_id,
+          leaseId: other.lease_id,
+          runtimeId,
+          result: { outcome: "completed", text: "answer" },
+          now: at(2_000),
+        });
+        await queue.enqueue(thread, entry(3_000));
+        during.thread = (await lease(3_000))?.turn_id === thread.turn_id;
+        elapsed += ms;
+      },
+    });
+
+    const store = createPostgresM1JudgmentStore(db);
+    const run = await runReplyJudgments({
+      store: {
+        ...store,
+        // The fixture's agent has no release row for the record to name.
+        finishReply: (id, record, options) =>
+          store.finishReply(
+            id,
+            record === null ? null : { ...record, releaseId: null as never },
+            options,
+          ),
+      },
+      judge,
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+
+    expect(during).toEqual({ elsewhere: true, thread: true });
+    expect(calls).toEqual([1]);
+    expect(run.judged).toBe(1);
+    expect(
+      (
+        await client.query(
+          // A held reply's input goes once judged; its call key stays.
+          "SELECT outcome, reason, attempts FROM conversation_judgments WHERE call_key = $1",
+          [`${reply}:m1`],
+        )
+      ).rows,
+    ).toEqual([{ outcome: "failed", reason: "provider_error", attempts: 1 }]);
+  }, 60_000);
+
+  test("a judging batch waiting out a 429 takes no slot till its wait's end", async () => {
+    const now = new Date("2026-11-24T00:00:00.000Z");
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const turn = await fixture.turn();
+    const batchId = crypto.randomUUID();
+    // The batch's release is not what is under test.
+    await client.exec("SET session_replication_role = replica");
+    await db.execute(sql`
+      INSERT INTO judgment_batches (
+        id, workspace_id, agent_id, conversation_id, slack_team_id,
+        slack_channel_id, release_id, state, closed_at
+      ) VALUES (
+        ${batchId}::uuid, ${turn.scope.workspace_id}::uuid,
+        ${turn.scope.agent_id}::uuid, ${turn.scope.conversation_id}::uuid,
+        'T0QUEUE', 'C0QUEUE', 'rel-slots', 'judging',
+        ${now.toISOString()}::timestamptz
+      )`);
+    await client.exec("SET session_replication_role = origin");
+    const store = createPostgresM1JudgmentStore(db);
+    const taken = (ms: number) =>
+      db.transaction(async (tx) => {
+        const at = new Date(now.getTime() + ms).toISOString();
+        return (await slotsInUse(tx, sql`${at}::timestamptz`)).total;
+      });
+
+    expect(await taken(1_000)).toBe(1);
+    await store.waiting(
+      { batch: batchId as never },
+      new Date(now.getTime() + 11_000),
+    );
+    expect([await taken(1_000), await taken(10_999)]).toEqual([0, 0]);
+    expect(await taken(11_000)).toBe(1);
+    expect(await store.waited({ batch: batchId as never })).toBe(true);
+    expect(await taken(1_000)).toBe(1);
   }, 60_000);
 });
