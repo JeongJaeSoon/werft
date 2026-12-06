@@ -10,9 +10,10 @@ import {
   SessionServiceError,
   WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
+import { payloadHash } from "../payload-hash.ts";
 import { TERMINATE_DEADLINE_MS } from "../scheduler/index.ts";
 import type { TurnInterrupts } from "./ports/turn-interrupts.ts";
-import { idempotencyConflict, payloadHash } from "./session-service.ts";
+import { idempotencyConflict } from "./session-service.ts";
 
 /**
  * How long an accepted interrupt may stay unsettled before the reconciler

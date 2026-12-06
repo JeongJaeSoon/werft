@@ -15,10 +15,8 @@ import {
   requirePermitted,
 } from "../../access-control/index.ts";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
-import {
-  additionalRepositoryAllowed,
-  payloadHash,
-} from "../../sessions/index.ts";
+import { payloadHash } from "../../payload-hash.ts";
+import { additionalRepositoryAllowed } from "../../sessions/index.ts";
 import type { PushIntentJob, PushIntentStore } from "../ports/push-intents.ts";
 import type { PushRequestStore } from "../ports/push-requests.ts";
 import {
