@@ -1,5 +1,5 @@
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
-import type { ConnectionNetwork, ModelFamilies } from "../../catalog/index.ts";
+import type { ConnectionNetwork } from "../../catalog/index.ts";
 import type {
   SettingsEntries,
   SettingsImportAdd,
@@ -124,17 +124,13 @@ export interface SettingsDocumentStore {
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
   /**
-   * The models an agent may name on the connection and their series. Beside
-   * the definition, never in it: the list changes over a connection's life
-   * where what it points at does not. A disabled connection is refused.
-   * `model_families` left out keeps the stored series; `null` clears them.
+   * The models an agent may name on the connection. Beside the definition,
+   * never in it: the list changes over a connection's life where what it
+   * points at does not. A disabled connection is refused.
    */
   setConnectionModels(
     id: string,
-    models: {
-      models: readonly string[];
-      model_families?: ModelFamilies | null;
-    },
+    models: { models: readonly string[] },
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
   /** For a repository: removed. Never undone; the id stays taken. */
@@ -165,9 +161,8 @@ export type SettingsRow = {
   disabledAt: Date | null;
   /** A connection's: what it was registered as; null on a row from before. */
   network?: ConnectionNetwork | null;
-  /** A connection's models and their series; absent on the other kinds. */
+  /** A connection's models; absent on the other kinds. */
   models?: readonly string[];
-  modelFamilies?: ModelFamilies | null;
 };
 
 export type SettingsConsoleResult =

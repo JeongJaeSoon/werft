@@ -2,7 +2,6 @@ import type {
   CatalogProviderConfig,
   CatalogRepositoryConfig,
   ConnectionNetwork,
-  ModelFamilies,
   StoredOwnerKind,
 } from "../../catalog/index.ts";
 
@@ -20,8 +19,6 @@ export interface InstallationSettings {
     provider: CatalogProviderConfig;
     /** The models an agent may name on it; absent reads as none. */
     models?: readonly string[];
-    /** Their series, for a retired model's successor. */
-    model_families?: ModelFamilies | undefined;
     /** What the endpoint was registered as; absent on a row from before. */
     network?: ConnectionNetwork | undefined;
   }>;

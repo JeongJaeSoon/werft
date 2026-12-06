@@ -31,6 +31,8 @@ export type LaunchGiveUpCause = {
   resumePrefix: string;
   /** What went wrong, as the operator will read it. */
   detail: string;
+  /** The queued input stays in line, for the launch after the cause is gone. */
+  keepsInput?: true;
 };
 
 export function launchFailedCause(detail: string): LaunchGiveUpCause {
@@ -55,6 +57,14 @@ export function catalogMismatchCause(detail: string): LaunchGiveUpCause {
   };
 }
 
+/**
+ * The session's model left its connection's list. Listing it again is all
+ * it takes to run, so what waits is kept: the next input runs it in order.
+ */
+export function modelRemovedCause(detail: string): LaunchGiveUpCause {
+  return { ...catalogMismatchCause(detail), keepsInput: true };
+}
+
 /** The cause names the reason, never the variable: its reader is the requester. */
 export function variablesRefusedCause(reason: EnvRefusal): LaunchGiveUpCause {
   return {
@@ -76,7 +86,9 @@ export function variablesRefusedCause(reason: EnvRefusal): LaunchGiveUpCause {
  * rows (a terminal head would block delivery), and their input receipts.
  * The session is left `failed` and unsignalled, still admitting input: the
  * next message signals it again and gets a fresh launch. A resuming session
- * goes to an operator instead, its resume failed.
+ * goes to an operator instead, its resume failed. A cause that `keepsInput`
+ * fails none of it: the session is left the same, its queue as it was and
+ * its hold on this launch let go.
  */
 export async function quarantineLaunch(
   tx: Database,
@@ -115,10 +127,26 @@ export async function quarantineLaunch(
       now,
     });
   } else if (session) {
-    const failed = await failQueuedInput(tx, session.id, cause, now);
+    const failed = cause.keepsInput
+      ? 0
+      : await failQueuedInput(tx, session.id, cause, now);
     await tx
       .delete(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, session.id));
+    if (cause.keepsInput) {
+      // What stays queued would put the session back in line once this
+      // launch is seen gone, to be given up again without end. The session
+      // stops waiting on the launch here; its next input signals it.
+      await tx
+        .update(sessions)
+        .set({ executionId: null })
+        .where(
+          and(
+            eq(sessions.id, session.id),
+            eq(sessions.executionId, ref.executionId),
+          ),
+        );
+    }
     if (session.admissionState !== "closed") {
       await tx
         .update(sessions)

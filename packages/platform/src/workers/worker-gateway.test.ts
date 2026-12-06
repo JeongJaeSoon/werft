@@ -3101,22 +3101,19 @@ describe("authorizeEgress", () => {
     return { asked, cuts, instance };
   }
 
-  test("a model taken off the list is cut with the reason written to the session, other moves are not", async () => {
-    const retired = { ...granted(SPEC), model: "retired-model" };
-    const cut = authorizer(retired);
-    await expect(
-      cut.instance.authorizeEgress({ token: "tok", purpose: "provider" }),
-    ).rejects.toMatchObject({ status: 409, code: "CATALOG_MISMATCH" });
-    expect(cut.cuts).toEqual([
-      {
-        sessionId: scope.session_id,
-        attemptId: "att_1",
-        model: "retired-model",
-        cause: "model_removed",
-      },
-    ]);
-    // The connection is gone: the same note, naming the model the session
-    // was running, with its own cause.
+  test("a model taken off the list is still granted to the attempt running on it, a connection that is gone is cut with the reason written", async () => {
+    // The turn the attempt holds runs to its end; the session's next claim
+    // is where it stops.
+    const answer = { ...granted(SPEC), model: "retired-model" };
+    const retired = authorizer(answer);
+    await retired.instance.authorizeEgress({
+      token: "tok",
+      purpose: "provider",
+    });
+    expect(retired.asked).toHaveLength(1);
+    expect(retired.cuts).toEqual([]);
+    // The connection is gone: a note naming the model the session was
+    // running, with its own cause.
     const gone = authorizer(granted(SPEC), {
       connections: {},
       repositories: {},
@@ -3143,15 +3140,15 @@ describe("authorizeEgress", () => {
     const failure = new Error("db down");
     const instance = createWorkerGateway({
       work: work({
-        authorizeEgressAtomic: async () => ({
-          ...granted(SPEC),
-          model: "retired-model",
-        }),
+        authorizeEgressAtomic: async () => granted(SPEC),
         recordModelCutAtomic: async () => {
           throw failure;
         },
       }),
-      catalog: testCatalog({ repositories: { app: repository } }),
+      catalog: testCatalog({
+        connections: {},
+        repositories: { app: repository },
+      }),
       checkpoints: acceptAllCheckpoints,
       onModelCutError: (error, cut) =>
         reported.push({ error, sessionId: cut.sessionId }),

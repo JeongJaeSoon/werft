@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SpecSource } from "@werft-ai/contracts";
 import {
-  type CatalogConnection,
   type CatalogProvider,
   type ClaimCatalog,
   type ReleaseSpecRecord,
@@ -238,17 +237,15 @@ export function testSessionCatalog(
   input: Omit<SessionCatalog, "connections"> & {
     provider?: CatalogProvider;
     models?: readonly string[];
-    model_families?: CatalogConnection["model_families"];
   } = { repositories: {} },
 ): SessionCatalog & { tool_catalogs: ToolCatalogs } {
-  const { provider, models, model_families, ...rest } = input;
+  const { provider, models, ...rest } = input;
   return {
     tool_catalogs: testToolCatalogs(),
     connections: {
       [TEST_CONNECTION_ID]: {
         provider: provider ?? TEST_PROVIDER,
         models: models ?? [TEST_MODEL],
-        ...(model_families === undefined ? {} : { model_families }),
       },
     },
     ...rest,

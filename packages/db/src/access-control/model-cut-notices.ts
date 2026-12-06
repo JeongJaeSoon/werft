@@ -16,8 +16,6 @@ import {
   modelCutNoticeText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
-  sessionModelMoveDedupeKey,
-  sessionModelMoveNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -29,6 +27,17 @@ import { recordEvent } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 
+/** What stopped, for the event and the notice. */
+type ModelCut = {
+  sessionId: string;
+  model: string;
+  cause?: ModelCutCause;
+  /** The session's connection, when its writer knows the id. */
+  connectionId?: string | null;
+  /** The newest message waiting: the thread is told once for it. */
+  turnId?: string | null;
+};
+
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
  * it, for the caller's transaction, which already holds the session's lock.
@@ -37,12 +46,7 @@ import { sessionNoticeThread } from "./action-notices.ts";
  */
 export async function writeModelCut(
   tx: Database,
-  input: {
-    sessionId: string;
-    attemptId: string | null;
-    model: string;
-    cause: ModelCutCause;
-  },
+  input: ModelCut & { attemptId: string | null; cause: ModelCutCause },
 ): Promise<void> {
   await recordEvent(tx, {
     sessionId: input.sessionId,
@@ -52,6 +56,7 @@ export async function writeModelCut(
       message: modelCutEventMessage(input.model, input.cause),
       model: input.model,
       cause: input.cause,
+      ...(input.connectionId ? { connection_id: input.connectionId } : {}),
     },
     turnRowId: null,
     ...(input.attemptId === null ? {} : { attemptId: input.attemptId }),
@@ -62,43 +67,27 @@ export async function writeModelCut(
 
 /**
  * Writes the `model_notice` row telling the session's thread that its model
- * left the agent's allowed list, in the caller's transaction so the error event
- * and its notice commit together. Once per thread, however many attempts are
- * cut. Each writer below tells the thread (`sessionNoticeThread`) and no one
- * person: a session with no thread is told on the web only, by the event its
- * writer records. Each returns the rows it wrote, 0 or 1.
+ * left its connection's list, in the caller's transaction so the error event
+ * and its notice commit together. Once per message that met the stop
+ * (`turnId`), or once per thread for an attempt cut while running. Each
+ * writer below tells the thread (`sessionNoticeThread`) and no one person: a
+ * session with no thread is told on the web only, by the event its writer
+ * records. Each returns the rows it wrote, 0 or 1.
  */
 export function enqueueModelCutNotices(
   tx: Database,
-  input: { sessionId: string; model: string; cause?: ModelCutCause },
+  input: ModelCut,
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
-    text: (locale) => modelCutNoticeText(locale, input.model, input.cause),
-    dedupeKey: (workspaceId, linkId) =>
-      modelCutDedupeKey(workspaceId, input.sessionId, linkId),
-  });
-}
-
-/** The thread hears that the session's model moved to the next of its series. */
-export function enqueueSessionModelMoveNotices(
-  tx: Database,
-  input: { sessionId: string; from: string; to: string },
-): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
-    text: (locale, agent) =>
-      sessionModelMoveNoticeText(locale, {
-        agent,
-        from: input.from,
-        to: input.to,
-      }),
-    dedupeKey: (workspaceId, linkId) =>
-      sessionModelMoveDedupeKey(
-        workspaceId,
-        input.sessionId,
-        input.from,
-        input.to,
-        linkId,
+    text: (locale) =>
+      modelCutNoticeText(
+        locale,
+        input.model,
+        input.cause,
+        input.connectionId ?? null,
       ),
+    dedupeKey: (workspaceId, linkId) =>
+      modelCutDedupeKey(workspaceId, input.sessionId, linkId, input.turnId),
   });
 }
 

@@ -37,8 +37,6 @@ import {
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
-  WORKSPACE_MANAGER_ROLES,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -61,8 +59,6 @@ import type { CredentialBindingStore } from "../access-control/ports/credential-
 import {
   connectionModels,
   connectionOf,
-  modelMoves,
-  modelSuccessor,
   repositoryInCeiling,
   type SessionCatalog,
   type SessionCatalogView,
@@ -76,7 +72,6 @@ import {
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
 import { pendingField, viewerFor } from "../sessions/index.ts";
 import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
-import type { ModelMoveStep } from "./model-move-runner.ts";
 import type {
   ActivationIntent,
   AgentReader,
@@ -104,7 +99,7 @@ import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
  */
 export async function resolveAgentRelease(
   deps: {
-    store: Pick<AgentStore, "findRelease" | "autoModelMigration">;
+    store: Pick<AgentStore, "findRelease">;
     catalog: Pick<SessionCatalogView, "connections">;
   },
   workspaceId: string,
@@ -143,12 +138,7 @@ export async function resolveAgentRelease(
     throw removedRuntime(connectionId);
   }
   const model = releaseModel(release);
-  if (
-    model !== undefined &&
-    !connectionModels(connection).includes(model) &&
-    (modelSuccessor(connection, model) === null ||
-      !(await deps.store.autoModelMigration(workspaceId, release.agent_id)))
-  ) {
+  if (model !== undefined && !connectionModels(connection).includes(model)) {
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
       `Model ${model} of this release was taken off the model list of connection ${connectionId}; release the version again on a model the connection offers`,
@@ -275,10 +265,7 @@ function unreadableActiveOf(
 
 /** The release readers a session service takes, over one agent store. */
 export function agentReleaseReaders(
-  store: Pick<
-    AgentStore,
-    "findRelease" | "findVersion" | "autoModelMigration" | "agentStatus"
-  >,
+  store: Pick<AgentStore, "findRelease" | "findVersion" | "agentStatus">,
   catalog: Pick<SessionCatalogView, "connections">,
 ) {
   return {
@@ -621,7 +608,6 @@ export function createAgentService(deps: {
       expectedActivationRevision: number;
       intent: Exclude<ActivationIntent, { kind: "direct" }>;
       reason: ReleaseReason;
-      requireRoles?: readonly WorkspaceRole[];
       /** False: the release is made and left for its admin to try. */
       activate?: boolean;
     },
@@ -709,9 +695,6 @@ export function createAgentService(deps: {
       principal: caller,
       workspaceId: caller.ownerId,
       managerRoles: AGENT_MANAGERS,
-      ...(input.requireRoles === undefined
-        ? {}
-        : { requireRoles: input.requireRoles }),
       // Judged under the agent's lock: a first settings row saved since the
       // read above makes what was carried wrong.
       refuseGitHubWhenSettings: carry,
@@ -758,9 +741,6 @@ export function createAgentService(deps: {
       expectedRevision: input.expectedActivationRevision,
       approvedBy: userId,
       managerRoles: AGENT_MANAGERS,
-      ...(input.requireRoles === undefined
-        ? {}
-        : { requireRoles: input.requireRoles }),
       intent: input.intent,
       reason: input.reason,
       runtimeKinds: installedKinds,
@@ -836,7 +816,6 @@ export function createAgentService(deps: {
     fields: {
       name?: string;
       description?: string | null;
-      auto_model_migration?: boolean;
       packages_enabled?: boolean;
       card?: AgentCard;
       connection_id?: string;
@@ -859,9 +838,6 @@ export function createAgentService(deps: {
       ...(fields.description === undefined
         ? {}
         : { description: fields.description }),
-      ...(fields.auto_model_migration === undefined
-        ? {}
-        : { autoModelMigration: fields.auto_model_migration }),
       ...(fields.packages_enabled === undefined
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
@@ -1050,125 +1026,8 @@ export function createAgentService(deps: {
   const releaseReaders = agentReleaseReaders(store, catalog);
   const { resolveRelease } = releaseReaders;
 
-  // The person a model migration acts for must still be an admin; a
-  // team right left over from a demotion is not enough.
-  const ROLLOUT_ROLES: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-
-  const migrationPrincipal = (
-    workspaceId: string,
-    actorUserId: string,
-  ): Principal => ({
-    ownerId: workspaceId,
-    actor: {
-      principal: { kind: "user", id: actorUserId },
-      userId: actorUserId,
-      workspaceId,
-      apiKeyId: null,
-    },
-  });
-
-  async function migrateModel(input: {
-    workspaceId: string;
-    agentId: string;
-  }): Promise<ModelMoveStep> {
-    const { workspaceId, agentId } = input;
-    let move: {
-      from: string;
-      to: string;
-      releaseId: string;
-      revision: number;
-    } | null = null;
-    try {
-      const record = await store.get(workspaceId, agentId);
-      const active = record?.active_release ?? null;
-      if (!record || !active) return { status: "skipped" };
-      const from = releaseModel(active);
-      if (from === undefined) return { status: "skipped" };
-      const connection = connectionOf(catalog, active.connection_id);
-      if (connection === undefined) return { status: "skipped" };
-      const to = modelSuccessor(connection, from);
-      if (to === null) return { status: "skipped" };
-      const found = {
-        from,
-        to,
-        releaseId: active.id,
-        revision: record.agent.activation_revision,
-      };
-      move = found;
-      const failed = (reason: string): ModelMoveStep => ({
-        status: "failed",
-        reason,
-        ...found,
-      });
-      // The release it moves from must be one this build runs: an older
-      // replica's Codex release on a connection that took its id since is
-      // not carried over as a Claude release.
-      if (!storedRuntimeRuns(active.runtime_config_snapshot, installedKinds)) {
-        return failed("runtime_unsupported");
-      }
-      const actorUserId =
-        (await store.activationActor(workspaceId, agentId, active.id)) ??
-        active.approved_by;
-      if (actorUserId === null) return failed("actor_inactive");
-      const principal = migrationPrincipal(workspaceId, actorUserId);
-      const activeVersion = record.versions.find(
-        (version) => version.id === active.version_id,
-      );
-      if (!activeVersion) return failed("release_refused");
-      const card = { ...activeVersion.card, model: to };
-      const contentSha256 = cardContentSha256(card);
-      const saved = await store.update({
-        principal,
-        workspaceId,
-        agentId,
-        card: { card, contentSha256 },
-        updatedBy: actorUserId,
-        managerRoles: AGENT_MANAGERS,
-        requireRoles: ROLLOUT_ROLES,
-      });
-      if (saved.outcome === "stale") return { status: "superseded" };
-      if (saved.outcome === "not_found") return { status: "skipped" };
-      if (saved.outcome !== "updated") return failed("actor_inactive");
-      const version = saved.detail.versions.find(
-        (candidate) => candidate.content_sha256 === contentSha256,
-      );
-      if (!version) throw new Error("a model-only card version is stored");
-      const outcome = await releaseAgent(principal, actorUserId, {
-        agentId,
-        version,
-        connectionId: active.connection_id,
-        active,
-        expectedActivationRevision: record.agent.activation_revision,
-        intent: {
-          kind: "model_migration",
-          expected: {
-            activeReleaseId: active.id,
-            activationRevision: record.agent.activation_revision,
-            behaviorRevision: record.behavior_revision,
-          },
-          from,
-          to,
-        },
-        reason: "model_migration",
-        requireRoles: ROLLOUT_ROLES,
-      });
-      if (outcome.status === "applied") return { status: "applied", from, to };
-      if (outcome.status === "failed") return failed(outcome.reason);
-      return { status: "superseded" };
-    } catch (error) {
-      if (error instanceof SessionServiceError) {
-        if (error.code === "NOT_FOUND") return { status: "skipped" };
-        if (error.code === "FORBIDDEN" && move !== null) {
-          return { status: "failed", reason: "actor_inactive", ...move };
-        }
-      }
-      throw error;
-    }
-  }
-
   return {
     ...releaseReaders,
-    migrateModel,
 
     async listAgents(
       caller: Caller,
@@ -1214,9 +1073,7 @@ export function createAgentService(deps: {
             billing:
               connection.provider.billing === "none" ? "none" : "metered",
             models: connectionModels(connection),
-            model_successors: Object.fromEntries(
-              modelMoves(connection).map(({ from, to }) => [from, to]),
-            ),
+            model_successors: {},
           })),
       };
     },
@@ -1358,9 +1215,6 @@ export function createAgentService(deps: {
         ...(request.description === undefined
           ? {}
           : { description: request.description }),
-        ...(request.auto_model_migration === undefined
-          ? {}
-          : { auto_model_migration: request.auto_model_migration }),
         ...(request.packages_enabled === undefined
           ? {}
           : { packages_enabled: request.packages_enabled }),
