@@ -477,6 +477,7 @@ describe("a session pinned to an agent release", () => {
             actor_user_id: MEMBER,
             agent_id: AGENT,
           },
+          requestId: crypto.randomUUID(),
           repositoryId: "docs",
         });
         expect(outcome).toMatchObject(expected);

@@ -106,6 +106,7 @@ integration("push intents and the same-target rules on PostgreSQL", () => {
       ownerId: OWNER,
       sessionId,
       actor: ACTOR,
+      requestId: null,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "h",
       repositoryId: "sample-app",

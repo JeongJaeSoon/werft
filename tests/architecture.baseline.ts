@@ -174,7 +174,7 @@ export const baseline: Baseline = {
     "packages/adapters/forge/github/src/forge-github.ts": 2095,
     "packages/contracts/src/agents/agents.ts": 1777,
     "packages/contracts/src/worker-protocol/index.ts": 2091,
-    "packages/db/src/access-control/identity.ts": 1642,
+    "packages/db/src/access-control/identity.ts": 1640,
     "packages/db/src/access-control/surface-bindings.ts": 1740,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1609,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,

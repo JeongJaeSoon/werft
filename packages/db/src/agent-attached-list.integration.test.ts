@@ -228,6 +228,7 @@ integration("an agent session's own attached list on PostgreSQL", () => {
         sessionId: s.sessionId,
         attemptId: s.attemptId,
         actor: ACTOR,
+        requestId: randomUUID(),
         repositoryId,
       })
       .then(

@@ -52,6 +52,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       workspaceName: "Someone",
       setupTokenHash: await liveSetupLinkHash(db),
       receiptId: randomUUID(),
+      requestId: null,
       loginMethodId: randomUUID(),
     });
   }
@@ -74,6 +75,13 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     }
     const [workspace] = await db.select().from(schema.workspaces);
     expect(workspace?.slug).toBe("demo");
+    // Made at startup, in no request.
+    expect(
+      await db
+        .select({ requestId: schema.receipts.requestId })
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, "bootstrap_admin")),
+    ).toEqual([{ requestId: null }]);
 
     const before = await db.select().from(users);
     expect(await seedDemoAccounts(db)).toEqual([

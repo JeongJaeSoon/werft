@@ -375,6 +375,7 @@ integration("achievement judgments on PostgreSQL", () => {
       ownerId: workspaceId,
       sessionId,
       actor: HUMAN,
+      requestId: null,
       idempotencyKey: `k-${randomUUID()}`,
       payloadHash: "h",
       repositoryId: "app",

@@ -594,6 +594,21 @@ integration("turning one repository on or off on PostgreSQL", () => {
       "set_agent_github",
       "set_repository_github_app",
     ]);
+    // The pin the pick made names the pick's request, as the other two do.
+    const named = await pool.query(
+      "SELECT operation, request_id FROM receipts WHERE owner_id = $1 ORDER BY operation",
+      [f.workspaceId],
+    );
+    expect(named.rows).toEqual(
+      [
+        "resolve_repository",
+        "set_agent_github",
+        "set_repository_github_app",
+      ].map((operation) => ({
+        operation,
+        request_id: f.principal.requestId,
+      })),
+    );
     const pin = (
       await pool.query(
         "SELECT connection_id, pinned_by FROM catalog_repository_github_apps WHERE repository_id = 'togetherrepo' AND role = 'author'",
