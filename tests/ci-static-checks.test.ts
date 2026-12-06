@@ -1170,7 +1170,14 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       `&& contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
     ].join(" "),
   );
-  expect(daily?.permissions).toEqual(report?.permissions);
+  // No checks scope: its `if` takes no cancelled run, the only kind whose
+  // annotations main-failure-body.sh reads.
+  expect(daily?.permissions).toEqual({
+    actions: "read",
+    contents: "read",
+    issues: "write",
+    "pull-requests": "read",
+  });
   const dailyStep = daily?.steps.at(-1);
   expect(dailyStep?.env).toEqual(step?.env);
   expect(dailyStep?.run).not.toContain("${{");
