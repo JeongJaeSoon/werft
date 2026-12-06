@@ -316,10 +316,14 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     );
   }
   await ownerSend("PATCH", "/v1/installation-config", {
-    conversation_slots: Math.max(CONVERSATION_SLOTS_MIN, chat.slots),
+    conversation_slots: conversationSlotsOf(chat),
   });
   return channels;
 }
+
+/** The scene's chat slots, raised to the product's least. */
+export const conversationSlotsOf = (chat: ChatSpec) =>
+  Math.max(CONVERSATION_SLOTS_MIN, chat.slots);
 
 export type ChatPlay = {
   slackUrl: string;

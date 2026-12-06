@@ -10,6 +10,7 @@ import {
 import {
   chatEvents,
   chatResult,
+  conversationSlotsOf,
   mentionText,
   postText,
   replyText,
@@ -678,6 +679,25 @@ describe("seat-load company scenes", () => {
         scene.provider = { otpm: 1 } as never;
       }),
     ).toThrow("provider.rpm");
+  });
+
+  test("a scene with chat.slots 1 (s16) runs with 2 conversation slots and says so in its notes; 3 stays 3", () => {
+    const s16 = parseScenario(companyScene());
+    expect(s16.chat?.slots).toBe(1);
+    expect(conversationSlotsOf(s16.chat as NonNullable<typeof s16.chat>)).toBe(
+      2,
+    );
+    expect(modelOnlyNotes(s16)).toContain(
+      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+    );
+
+    const s32Scene = companyScene();
+    s32Scene.chat.slots = 3;
+    const s32 = parseScenario(s32Scene);
+    expect(conversationSlotsOf(s32.chat as NonNullable<typeof s32.chat>)).toBe(
+      3,
+    );
+    expect(modelOnlyNotes(s32).join("\n")).not.toContain("least conversation");
   });
 
   test("a company turn calls the model every req_gap_sec, each call carrying the group's tokens and class", () => {
