@@ -65,6 +65,7 @@ import {
 } from "../schema.ts";
 import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
+  afterRoomReturn,
   awaitingLaunch,
   contextCoverage,
   contextGap,
@@ -78,6 +79,7 @@ import {
   readLineFacts,
   recordEvent,
   recordRoomWait,
+  returnSlotAfterRoomWait,
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
@@ -87,12 +89,7 @@ import {
   createPostgresWorkerUnitOfWork,
   type WorkerSources,
 } from "../sessions/worker-unit-of-work.ts";
-import {
-  launchFailedCause,
-  noCapacityCause,
-  quarantineLaunch,
-  releaseForCapacity,
-} from "./launch-quarantine.ts";
+import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 
 /** A connection the pass lock can live on for as long as the pass runs. */
 export type PassLockClient = {
@@ -575,6 +572,9 @@ export function createPostgresSchedulerStore(
     recordRoomWait: (ref, message) =>
       recordRoomWait(db, ref, message.slice(0, LAUNCH_ERROR_MAX_CHARS)),
 
+    returnSlotAfterRoomWait: (ref, waitedAtLeastMs) =>
+      returnSlotAfterRoomWait(db, ref, waitedAtLeastMs),
+
     async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
       return db.transaction(async (tx) => {
         const [launch] = await tx
@@ -600,68 +600,6 @@ export function createPostgresSchedulerStore(
             ),
           );
         return Math.max(0, Math.round(Number(launch.waitedMs)));
-      });
-    },
-
-    async giveUpForCapacity(
-      ref: ExecutionRef,
-      limitMs: number,
-    ): Promise<boolean> {
-      return db.transaction(async (tx) => {
-        // Launch, session, then execution, as `recordLaunchFailure`.
-        const [launch] = await tx
-          .select({
-            sessionId: workerLaunches.sessionId,
-            waitedMs: waitedSinceCapacityWait(),
-          })
-          .from(workerLaunches)
-          .where(
-            and(
-              eq(workerLaunches.executionId, ref.executionId),
-              eq(workerLaunches.generation, ref.generation),
-              isNull(workerLaunches.claimedAttemptId),
-              isNotNull(workerLaunches.capacityWaitSince),
-              holdsSlot(),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!launch || Number(launch.waitedMs) < limitMs) return false;
-        const [execution] = await tx
-          .select({ desiredState: executions.desiredState })
-          .from(executions)
-          .where(
-            and(
-              eq(executions.id, ref.executionId),
-              eq(executions.generation, ref.generation),
-            ),
-          )
-          .limit(1);
-        if (execution?.desiredState !== DESIRED_RUNNING) return false;
-        // Shut the door: a resource that finds room now must not bind to a
-        // session whose input was just failed.
-        await tx
-          .update(workerLaunches)
-          .set({
-            nonceHash: null,
-            capacityWaitSince: null,
-            capacityWaitMessage: null,
-          })
-          .where(
-            and(
-              eq(workerLaunches.executionId, ref.executionId),
-              eq(workerLaunches.generation, ref.generation),
-            ),
-          );
-        await releaseForCapacity(
-          tx,
-          ref,
-          launch.sessionId,
-          noCapacityCause(
-            `waited ${Math.round(Number(launch.waitedMs) / 1_000)}s for a node with room`,
-          ),
-        );
-        return true;
       });
     },
 
@@ -1096,6 +1034,7 @@ export function createPostgresSchedulerStore(
     async listActiveExecutions(backend): Promise<ActiveExecution[]> {
       const rows = await db
         .select({
+          afterRoomReturn: afterRoomReturn(),
           backend: workerLaunches.backend,
           capacityWaitSince: workerLaunches.capacityWaitSince,
           claimedAttemptId: workerLaunches.claimedAttemptId,
@@ -1128,6 +1067,7 @@ export function createPostgresSchedulerStore(
       // Rows written before the intent columns existed come back with a null
       // operation id; the scheduler closes them out rather than relaunching.
       return rows.map((row) => ({
+        afterRoomReturn: row.afterRoomReturn === true,
         backend: backendKindOf(row.backend),
         capacityWaitSince: row.capacityWaitSince,
         claimed: row.claimedAttemptId !== null,

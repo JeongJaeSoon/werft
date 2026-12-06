@@ -13,11 +13,7 @@ import {
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
 import { longShare, ownerShare, SEAT_RULES } from "./launch-order.ts";
-import {
-  CAPACITY_WAIT_LIMIT_MS,
-  type ProxyRefusal,
-  type TurnYieldSettings,
-} from "./options.ts";
+import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
   ExecutionBackend,
@@ -105,8 +101,6 @@ class MemoryStore implements SchedulerStore {
   clockOffsetMs = 0;
   /** Sessions a quarantine gave up on, with the error their input failed on. */
   readonly quarantined = new Map<string, string>();
-  /** Sessions whose launch found no room in time; they wait for input. */
-  readonly noCapacity = new Set<string>();
   readonly launchFailures: Array<{ executionId: string } & LaunchFailureInput> =
     [];
   /** Sessions with a turn that has not ended, as a drain sees them. */
@@ -210,6 +204,7 @@ class MemoryStore implements SchedulerStore {
       launchRetryAt: null,
       launchRetryDue: true,
       capacityWaitSince: null,
+      afterRoomReturn: false,
       sessionId,
       slotReleased: false,
       ...overrides,
@@ -468,19 +463,9 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
-  async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
-    const row = this.executions.get(ref.executionId);
-    if (!row || row.generation !== ref.generation) return null;
-    if (row.capacityWaitSince === null) return null;
-    const waited = this.storageNow() - row.capacityWaitSince.getTime();
-    row.capacityWaitSince = null;
-    row.capacityWaitMessage = null;
-    return waited;
-  }
-
-  async giveUpForCapacity(
+  async returnSlotAfterRoomWait(
     ref: ExecutionRef,
-    limitMs: number,
+    waitedAtLeastMs: number,
   ): Promise<boolean> {
     const row = this.executions.get(ref.executionId);
     if (
@@ -490,15 +475,24 @@ class MemoryStore implements SchedulerStore {
       row.slotReleased ||
       row.desiredState !== "running" ||
       row.capacityWaitSince === null ||
-      this.storageNow() - row.capacityWaitSince.getTime() < limitMs
+      this.storageNow() - row.capacityWaitSince.getTime() < waitedAtLeastMs
     ) {
       return false;
     }
-    row.nonce = null;
     row.desiredState = "terminated";
-    this.unassigned.delete(row.sessionId);
-    this.noCapacity.add(row.sessionId);
+    row.nonce = null;
+    row.capacityWaitSince = null;
     return true;
+  }
+
+  async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
+    const row = this.executions.get(ref.executionId);
+    if (!row || row.generation !== ref.generation) return null;
+    if (row.capacityWaitSince === null) return null;
+    const waited = this.storageNow() - row.capacityWaitSince.getTime();
+    row.capacityWaitSince = null;
+    row.capacityWaitMessage = null;
+    return waited;
   }
 
   async bootstrapCredentialState(
@@ -6186,30 +6180,82 @@ describe("a launch waiting for room", () => {
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
   });
 
-  test("gives its queued input up after the limit, without a launch failure", async () => {
-    const { records, ref, row, run, sessionId, store } = await waiting();
+  test("short of fifteen minutes it holds its slot and waits, and starts once room comes", async () => {
+    const { backend, records, ref, row, run, sessionId, store } =
+      await waiting();
     await run();
-    store.elapse(CAPACITY_WAIT_LIMIT_MS);
+    const since = row.capacityWaitSince;
 
-    const summary = await run();
-
-    expect(summary.launchesNoCapacity).toEqual([ref]);
-    expect(summary.replaced).toEqual([]);
-    expect(store.noCapacity.has(sessionId)).toBe(true);
-    expect(row.desiredState).toBe("terminated");
-    expect(store.unassigned.has(sessionId)).toBe(false);
+    for (const waited of [60_000, 15 * 60_000 - 61_000]) {
+      store.elapse(waited);
+      const summary = await run();
+      expect(summary.waitingForCapacity).toEqual([ref]);
+      expect(summary.replaced).toEqual([]);
+      expect(summary.failedLaunches).toEqual([]);
+      // Still meant to run, still holding its slot and its credential, and
+      // still shown as waiting from when it began.
+      expect(row.desiredState).toBe("running");
+      expect(row.slotReleased).toBe(false);
+      expect(row.nonce).not.toBeNull();
+      expect(row.nonceExpired).toBe(false);
+      expect(row.capacityWaitSince).toEqual(since);
+    }
     expect(store.launchFailures).toEqual([]);
     expect(store.quarantined.size).toBe(0);
+    expect(records.filter((r) => r.level === "error")).toEqual([]);
+
+    backend.unschedulableFor.delete(sessionId);
+    backend.createPendingFor.clear();
+    const container = [...backend.containers.values()][0];
+    if (!container) throw new Error("no container");
+    container.started = true;
+    const found = await run();
+
+    expect(found.waitingForCapacity).toEqual([]);
+    expect(row.capacityWaitSince).toBeNull();
+    expect(row.desiredState).toBe("running");
     expect(
-      records.some(
-        (r) =>
-          r.level === "error" &&
-          r.message.startsWith("Execution found no capacity in time"),
-      ),
-    ).toBe(true);
-    // The next pass carries the kill out and the slot comes back.
+      records.find(
+        (r) => r.message === "Execution waited for capacity and found it",
+      )?.fields,
+    ).toMatchObject({ waited_ms: 15 * 60_000 - 1_000 });
+  });
+
+  test("past fifteen minutes gives its slot back to the line without failing anything, and asks no idle worker to go once it has", async () => {
+    const h = await waiting();
+    const { backend, records, ref, row, run, store } = h;
     await run();
+    const idle = claimedWorker(h, "exec-idle", 1_000);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+
+    store.elapse(15 * 60_000);
+    const returned = await run();
+    expect(returned.slotsReturnedForRoom).toEqual([ref]);
+    expect(returned.waitingForCapacity).toEqual([]);
+    expect(returned.idleWorkersStopped).toEqual([]);
+    // Its kill is written and its door shut; its slot comes back with the
+    // exit, as any killed launch's does.
+    expect(row.desiredState).toBe("terminated");
+    expect(row.nonce).toBeNull();
+    expect(row.capacityWaitSince).toBeNull();
+    expect(
+      records.find(
+        (r) =>
+          r.message ===
+          "Execution waited long for a node with room; its slot goes back to the line",
+      ),
+    ).toMatchObject({ level: "warn" });
+
+    const gone = await run();
+    expect(backend.terminateCalls).toContainEqual(ref);
     expect(store.confirmedGone).toContain(ref.executionId);
+    expect(row.slotReleased).toBe(true);
+    expect(gone.waitingForCapacity).toEqual([]);
+    expect(gone.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    expect(store.launchFailures).toEqual([]);
+    expect(store.quarantined.size).toBe(0);
+    expect(records.filter((r) => r.level === "error")).toEqual([]);
   });
 });
 
@@ -6322,59 +6368,35 @@ describe("a launch without room on the host", () => {
     return { ...h, first, ref, row };
   }
 
-  test("keeps waiting up to the capacity limit, from when room was first refused", async () => {
+  test("keeps waiting long past fifteen minutes, from when room was first refused, holding its slot: any launch would wait for the same room", async () => {
     const { records, ref, row, run, store } = await oneWaiting();
     const since = row.capacityWaitSince;
     expect(since).not.toBeNull();
 
-    store.elapse(CAPACITY_WAIT_LIMIT_MS - 1);
-    const summary = await run();
-
-    expect(summary.waitingForRoom).toEqual([ref]);
-    expect(summary.launchesNoCapacity).toEqual([]);
-    expect(row.capacityWaitSince).toEqual(since);
-    expect(row.desiredState).toBe("running");
+    for (const waited of [15 * 60_000, 24 * 60 * 60_000]) {
+      store.elapse(waited);
+      const summary = await run();
+      expect(summary.waitingForRoom).toEqual([ref]);
+      expect(summary.failedLaunches).toEqual([]);
+      expect(summary.launchesBackingOff).toEqual([]);
+      expect(row.capacityWaitSince).toEqual(since);
+      expect(row.desiredState).toBe("running");
+      expect(row.slotReleased).toBe(false);
+    }
+    expect(store.launchFailures).toEqual([]);
+    expect(store.quarantined.size).toBe(0);
+    expect(row.launchFailureCount).toBe(0);
+    expect(records.filter((r) => r.level === "error")).toEqual([]);
     expect(roomLogs(records)).toHaveLength(1);
     expect(roomLogs(records)[0]?.fields).toMatchObject({
       waiting_since: since?.toISOString(),
     });
   });
 
-  test("past the capacity limit fails its queued input with NO_CAPACITY, as a launch waiting for a node does", async () => {
-    const { records, ref, row, run, sessionIds, store } = await oneWaiting();
-    store.elapse(CAPACITY_WAIT_LIMIT_MS);
-
-    const summary = await run();
-
-    expect(summary.launchesNoCapacity).toEqual([ref]);
-    expect(summary.waitingForRoom).toEqual([]);
-    expect(store.noCapacity.has(row.sessionId)).toBe(true);
-    expect(sessionIds).toContain(row.sessionId);
-    expect(row.desiredState).toBe("terminated");
-    expect(store.unassigned.has(row.sessionId)).toBe(false);
-    // Waiting was never a failure, not even at its end.
-    expect(summary.failedLaunches).toEqual([]);
-    expect(summary.launchesBackingOff).toEqual([]);
-    expect(store.launchFailures).toEqual([]);
-    expect(store.quarantined.size).toBe(0);
-    expect(row.launchFailureCount).toBe(0);
-    expect(
-      records.find((r) =>
-        r.message.startsWith("Execution found no capacity in time"),
-      ),
-    ).toMatchObject({
-      level: "error",
-      fields: { limit_ms: CAPACITY_WAIT_LIMIT_MS },
-    });
-    // The next pass carries the kill out and the slot comes back.
-    await run();
-    expect(store.confirmedGone).toContain(ref.executionId);
-  });
-
-  test("launches as usual once room comes back within the limit, and its wait ends", async () => {
+  test("launches as usual once room comes back, however long it waited, and its wait ends", async () => {
     const { backend, first, records, ref, row, run, store } =
       await oneWaiting();
-    store.elapse(CAPACITY_WAIT_LIMIT_MS - 60_000);
+    store.elapse(24 * 60 * 60_000);
     const [done] = first.launched;
     if (!done) throw new Error("nothing launched");
     const doneRow = store.executions.get(done.executionId);
@@ -6395,17 +6417,13 @@ describe("a launch without room on the host", () => {
         (r) => r.message === "Execution waited for capacity and found it",
       ),
     ).toBe(true);
-
-    store.elapse(CAPACITY_WAIT_LIMIT_MS);
-    const later = await run();
-    expect(later.launchesNoCapacity).not.toContainEqual(ref);
     expect(row.desiredState).toBe("running");
     expect(store.launchFailures).toEqual([]);
   });
 
   test("holds no credential open while it waits: there is none until something is built", async () => {
     const { row, run, store } = await oneWaiting();
-    store.elapse(CAPACITY_WAIT_LIMIT_MS - 1);
+    store.elapse(24 * 60 * 60_000);
     await run();
 
     expect(row.nonce).toBeNull();

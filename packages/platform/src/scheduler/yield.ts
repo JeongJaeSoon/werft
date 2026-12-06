@@ -74,7 +74,8 @@ export type YieldVerdict = {
  * than short sessions left waiting, nor more new ones than `perPassCap`.
  * Long work and turns carried back ask no turn: a turn that yields keeps
  * its place in the long share until it is back, so long work trades the
- * share at a turn's end only.
+ * share at a turn's end only. Nor does a session whose last launch gave its
+ * slot back for room (`returnedForRoom`), as it asks no idle worker to stop.
  */
 export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   const { slotLimit, ownerSharePercent, longSharePercent, now } = facts;
@@ -99,12 +100,15 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   // Only a short session asks: a turn carried back or long work would trade
   // one long turn for another, and the slot a yield gives up is the short
-  // session's it was asked for.
+  // session's it was asked for. A session that gave its slot back for room
+  // just now takes a slot nobody holds, but no running turn is stopped for a
+  // launch that likely waits for the same room again.
   let left = facts.waiting.filter(
     (waits) =>
       !served.has(waits.sessionId) &&
       !waits.long &&
-      waits.carriesYield !== true,
+      waits.carriesYield !== true &&
+      !waits.returnedForRoom,
   );
   const takers = ahead.map((launch) => launch.sessionId);
   if (left.length === 0) return none(takers);

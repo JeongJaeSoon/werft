@@ -70,7 +70,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 
 worker가 들어갈 자리가 없어 시작을 기다리는 세션은 `wait_reason`이 `waiting_for_capacity`이고, `waiting_since`에 기다리기 시작한 시각이 있다. 평소에는 둘 다 `null`이다. 이때 `status`는 보통 `queued`다. 웹 콘솔은 30초를 넘게 기다린 세션의 상태 자리에 "작업 자리를 기다리는 중"을 보인다. 세션이 Slack 스레드와 이어져 있으면 그 스레드에도 한 번 알린다. 보고 방식이 진행 갱신(`progress`)인 작업의 원래 스레드에는 따로 알리지 않고, 그 작업의 진행 메시지가 같은 문구로 바뀐다.
 
-자리가 나면 worker가 시작하고 두 값은 `null`로 돌아간다. 15분 안에 자리가 나지 않으면 기다리던 turn이 `failed`로 끝나고, 그 입력의 접수는 `NO_CAPACITY`로 실패한다. 세션은 실패로 바뀌지 않는다. `idle`로 돌아가 다음 메시지를 받고, 다음 메시지가 새 worker를 띄워 이전 대화에서 이어 간다. resume 중(`resuming`)이던 세션은 checkpoint를 그대로 두고 `paused`로 돌아가며, resume의 접수도 `NO_CAPACITY`로 실패한다. 잠시 뒤 다시 resume하면 그 checkpoint에서 이어 간다. 어느 쪽도 `recovery_required`로 가지 않는다.
+자리가 나면 worker가 시작하고 두 값은 `null`로 돌아간다. 얼마나 오래 기다리든 기다리던 turn과 그 입력의 접수는 실패하지 않고, 자리가 나는 대로 차례대로 돈다. Kubernetes에서 15분이 지나도 worker Pod를 둘 node가 없으면 그 worker는 실행 슬롯을 줄에 돌려주고, 세션은 이미 기다리던 세션들 뒤에 다시 서서 차례가 오면 다시 해 본다. 그동안 `wait_reason`은 `waiting_after_slot_return`이다. 그 worker만 놓일 곳이 없을 때 다른 세션이 그 슬롯에서 돌 수 있게 하기 위해서다. resume 중(`resuming`)이던 세션도 `resuming`인 채로 기다리다가, 자리가 나면 checkpoint에서 이어 간다. 기다림을 그만두려면 세션을 멈춘다.
 
 설치의 실행 슬롯이 다 차서 scheduler의 줄에서 차례를 기다리는 세션은 `wait_reason`이 `waiting_for_slot`이다. 줄에 선 일이 남은 채 worker가 슬롯을 내놓은 세션은 `waiting_after_slot_return`이다. 슬롯이 다 찼고 다른 주인의 세션이 뽑힐 때 턴이 끝난 worker가 슬롯을 넘겨주는 경우가 그렇다. 두 값 모두 `waiting_since`는 줄에 선 시각이고, 웹 콘솔은 30초가 지나면 상태 자리에 "차례를 기다리는 중", "자리를 넘겨주고 다시 기다리는 중"을 보인다. 예산을 다 썼거나 복원을 미루는 중이라 띄울 수 없는 세션은 두 값을 갖지 않는다. Slack 스레드에는 알리지 않는다.
 

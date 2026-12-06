@@ -992,26 +992,28 @@ integration(
       );
     });
 
-    test("a resume that finds no room in time goes back to paused, keeps its checkpoint, and a later resume restores it", async () => {
+    test("a resume that waits for room long past fifteen minutes stays resuming, and its worker restores the checkpoint once room comes", async () => {
       const { session } = await pausedSession("no-room");
-      const first = await accepted("resume", session);
+      const resume = await accepted("resume", session);
       const intent = await reserve(session);
       const store = scheduler();
-      await store.issueBootstrapNonce(intent);
+      const nonce = await store.issueBootstrapNonce(intent);
       await store.recordCapacityWait(intent, "0/1 nodes are available.");
       await db
         .update(workerLaunches)
-        .set({ capacityWaitSince: new Date(Date.now() - 16 * 60_000) })
+        .set({ capacityWaitSince: new Date(Date.now() - 24 * 60 * 60_000) })
         .where(eq(workerLaunches.executionId, intent.executionId));
-      expect(await store.giveUpForCapacity(intent, 15 * 60_000)).toBe(true);
+      expect(
+        await store.recordCapacityWait(intent, "0/1 nodes are available."),
+      ).toMatchObject({ began: false });
 
-      // Never recovery_required, and the checkpoint it resumes from stays.
-      const paused = await sessionRow(session.sessionId);
-      expect(paused.admissionState).toBe("paused");
-      expect(paused.checkpointRevision).toBe(0);
-      expect(await receiptRow(first.receipt_id)).toMatchObject({
-        status: "failed",
-        error: { code: "NO_CAPACITY" },
+      // Neither given up on nor sent back: still resuming, its receipt open,
+      // its queued input queued, and nothing counted toward quarantine.
+      expect((await sessionRow(session.sessionId)).admissionState).toBe(
+        "resuming",
+      );
+      expect(await receiptRow(resume.receipt_id)).toMatchObject({
+        status: "accepted",
       });
       expect(
         await db
@@ -1021,26 +1023,23 @@ integration(
           .orderBy(asc(turns.sequence)),
       ).toEqual([
         { status: "completed", reason: null },
-        { status: "failed", reason: "no_capacity" },
+        { status: "queued", reason: null },
       ]);
-      // Not counted toward quarantine.
       const [launch] = await db
         .select({ failures: workerLaunches.launchFailureCount })
         .from(workerLaunches)
         .where(eq(workerLaunches.executionId, intent.executionId));
       expect(launch?.failures).toBe(0);
-      expect((await admissionEvents(session)).slice(-2)).toEqual([
-        "resuming",
-        "paused",
-      ]);
-      await confirmExecutionGone(db, intent.executionId);
-      expect((await sessionRow(session.sessionId)).admissionState).toBe(
-        "paused",
-      );
+      expect((await admissionEvents(session)).at(-1)).toBe("resuming");
 
-      // Once there is room, resuming again restores the same checkpoint.
-      const second = await accepted("resume", session);
-      const { worker, claimed } = await claimReserved(session);
+      // Room comes: the resource it waited with binds and restores.
+      const claimed = await gateway.bootstrapClaim(bootstrap, {
+        execution_id: intent.executionId,
+        execution_generation: intent.generation,
+        credential: { kind: "launch_nonce", nonce },
+      });
+      expect(claimed.session_id).toBe(session.sessionId);
+      const worker = workerOf(claimed, intent.executionId);
       expect(claimed.restore).toEqual({
         revision: 0,
         manifest_ref: `manifests/${session.sessionId}/0`,
@@ -1077,7 +1076,7 @@ integration(
       expect((await sessionRow(session.sessionId)).admissionState).toBe(
         "active",
       );
-      expect(await receiptRow(second.receipt_id)).toMatchObject({
+      expect(await receiptRow(resume.receipt_id)).toMatchObject({
         status: "succeeded",
         result: { resulting_admission_state: "active", checkpoint_revision: 0 },
       });

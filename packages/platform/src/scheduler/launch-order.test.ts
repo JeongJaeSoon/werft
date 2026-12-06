@@ -53,6 +53,7 @@ function line() {
         long?: boolean;
         carriesYield?: boolean;
         gaveSlotByYield?: boolean;
+        returnedForRoom?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -63,6 +64,7 @@ function line() {
       long: extra.long ?? false,
       ...(extra.carriesYield ? { carriesYield: true } : {}),
       ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),
+      ...(extra.returnedForRoom ? { returnedForRoom: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -655,6 +657,24 @@ describe("planLaunches", () => {
           now: at(NOW_S),
         });
         expect(l.names(plan)).toEqual(["next"]);
+      });
+
+      test("a session that gave its slot back for room a minute ago, no longer read as carrying its yielded turn and ahead in line, does not take it: the short session it was kept for does", () => {
+        const l = line();
+        const { waiting, ...rest } = scene(l);
+        const plan = planLaunches({
+          ...rest,
+          waiting: [
+            ...waiting,
+            l.waiting("roomless", "agent:roomless", 2, {
+              releasedS: NOW_S - 60,
+              returnedForRoom: true,
+            }),
+          ],
+          seats: 1,
+          now: at(NOW_S),
+        });
+        expect(l.names(plan)).toEqual(["short"]);
       });
     });
   });

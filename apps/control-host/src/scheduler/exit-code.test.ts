@@ -18,8 +18,8 @@ const clean: SchedulerRunSummary = {
   killed: [],
   killsStopping: [],
   launched: [],
-  launchesNoCapacity: [],
   waitingForCapacity: [],
+  slotsReturnedForRoom: [],
   idleWorkersStopped: [],
   yieldsRequested: [],
   yieldsWithdrawn: [],
@@ -62,8 +62,9 @@ describe("scheduler exit code", () => {
     expect(exitCodeFor({ ...clean, orphansStopping: [ref] })).toBe(0);
   });
 
-  test("a launch waiting for room on the host is neither a failure nor degraded", () => {
+  test("a launch waiting for room, on the host or for a node, is neither a failure nor degraded", () => {
     expect(exitCodeFor({ ...clean, waitingForRoom: [ref] })).toBe(0);
+    expect(exitCodeFor({ ...clean, waitingForCapacity: [ref] })).toBe(0);
   });
 
   test("a skipped pass says so, so the loop counts it as neither", () => {
