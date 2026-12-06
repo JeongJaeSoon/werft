@@ -5,10 +5,10 @@ import {
   slotFree,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { unknownCallHolders } from "../limits/index.ts";
+import { topicCallInProgress, unknownCallHolders } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { judgedReplyThreads } from "../surface/index.ts";
+import { judgedReplyThreads, repliesJudgedOnTopic } from "../surface/index.ts";
 
 /**
  * The one lock a pick of the installation's slots holds while it counts them
@@ -56,7 +56,9 @@ export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
 /**
  * The called turns a lease could hand out at `at`: each free topic's first
  * waiting turn, as a lease reads it, of class `called` (or none, as an older
- * API image queued it), whose wait is not over.
+ * API image queued it), whose wait is not over. A topic whose one call place
+ * is taken (a call in progress, its replies judged) is left out, as a lease
+ * passes it by: its turn could not run, and no slot is kept for it.
  */
 async function calledWaiting(tx: Database, at: SQL): Promise<number> {
   const [row] = rowsOf<{ waiting: number }>(
@@ -73,6 +75,8 @@ async function calledWaiting(tx: Database, at: SQL): Promise<number> {
             WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
         ORDER BY q.topic_id, q.seq) head
       WHERE (head.priority_class IS NULL OR head.priority_class = 'called')
+        AND NOT ${topicCallInProgress(sql`head.topic_id`)}
+        AND NOT ${repliesJudgedOnTopic(sql`head.topic_id`, sql`${at} - ${deadline}`)}
         AND ${at} < greatest(
           head.take_by,
           (SELECT max(ended.ended_at) FROM conversation_turn_queue ended

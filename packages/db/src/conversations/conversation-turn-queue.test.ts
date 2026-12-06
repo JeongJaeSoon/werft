@@ -558,6 +558,45 @@ describe("a turn that waits for a place another holds", () => {
     );
   }, 60_000);
 
+  test("a called turn whose topic's place is taken, by a call in progress or by M1 judging its replies, keeps no slot from a judgment; one on a free topic does", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const judgmentFree = (slots: number) =>
+      db.transaction((tx) =>
+        judgmentSlotFree(tx, sql`${now.toISOString()}::timestamptz`, slots),
+      );
+    // A thread M1 judges, one slot, with its called turn waiting.
+    const judged = await fixture.turn();
+    await heldReply(db, judged);
+    expect(
+      await createPostgresM1JudgmentStore(db).claimReplies({ now }),
+    ).toHaveLength(1);
+    await queue.enqueue(judged, entry());
+    // A topic with an earlier turn's call in progress, its called turn waiting.
+    const base = await fixture.turn();
+    const earlier = await permitted(db, base, 180_000);
+    const granted = await createPostgresConversationCalls(
+      db,
+    ).authorizeTurnCallAtomic({
+      tokenHash: hashConversationCallToken(earlier.plain),
+      exchangeId: crypto.randomUUID(),
+      callId: conversationCallIdSchema.parse(crypto.randomUUID()),
+      reserveFor: () => ({
+        reserve: conversationCallReserve(LIMITS),
+        unmetered: false,
+        pricedBy: "table",
+      }),
+    });
+    expect(granted.outcome).toBe("ok");
+    await queue.enqueue(await fixture.turn(base), entry());
+
+    // Neither turn could run: the slot left goes to a judgment.
+    expect(await judgmentFree(2)).toBe(true);
+    await queue.enqueue(await fixture.turn(), entry());
+    expect(await judgmentFree(2)).toBe(false);
+  }, 60_000);
+
   test("while a thread's turn is out, M1 does not claim the thread's replies, and claims another thread's behind them; it claims them once the turn has ended", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
