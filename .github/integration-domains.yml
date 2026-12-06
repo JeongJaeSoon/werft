@@ -300,6 +300,7 @@ domains:
       - packages/system/
       - packages/ui/
       - packages/testkit/src/fake-anthropic.
+      - packages/testkit/src/fake-bucket.
       - packages/testkit/src/fake-github.
       - packages/testkit/src/fake-latency.
       - packages/testkit/src/property.
