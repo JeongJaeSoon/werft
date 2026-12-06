@@ -25,6 +25,12 @@
 # restarts the scheduler, the reconciler or slack, their loops do not give
 # up after a few failed passes (a database outage, say): they go on, and say
 # so in their health.
+#
+# E2E_EXECUTION_SHARED_NETWORK=1 is for measuring only (scripts/seat-load
+# on an E2E_UP_ONLY=1 stack; run.sh refuses it for the suites): every worker
+# joins one network that stays for the stack's life, so a run of many
+# workers neither waits on E2E_EXECUTION_NETWORK_LIMIT nor churns bridges.
+# There is no network isolation between sessions on such a stack.
 services:
   egress-proxy:
     restart: "no"
@@ -77,6 +83,7 @@ services:
     environment:
       EXECUTION_SLOT_LIMIT: ${E2E_EXECUTION_SLOT_LIMIT:-18}
       EXECUTION_NETWORK_LIMIT: ${E2E_EXECUTION_NETWORK_LIMIT:-4}
+      EXECUTION_TEST_SHARED_NETWORK: ${E2E_EXECUTION_SHARED_NETWORK:-}
       SCHEDULER_INTERVAL_SEC: "2"
       SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1000"
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-120}

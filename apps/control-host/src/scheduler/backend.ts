@@ -78,6 +78,12 @@ async function dockerPreflight(
         "so a workspace can pass them between two measurements",
     );
   }
+  if (docker.sharedNetwork === true) {
+    logger.warn(
+      "Every worker shares one network (EXECUTION_TEST_SHARED_NETWORK=1): for measuring on a test stack only; " +
+        "workers of different sessions can reach each other",
+    );
+  }
   // Before anything is launched: without exactly one running proxy there
   // is nothing to give a worker network, and a daemon older than Docker 28
   // cannot keep the host off one. The network reconcile still runs,
