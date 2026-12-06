@@ -11,7 +11,8 @@
 #
 # A cancelled attempt failed only if one of its jobs did before the
 # cancellation (ci.yml's main group cancels a running push run for a newer
-# push). With no such job it prints nothing and exits 3: nothing to report.
+# push); the gates that fail because of it do not count. With no such job it
+# prints nothing and exits 3: nothing to report.
 #
 # usage: main-failure-body.sh <run-id> <attempt>
 # env:   GH_REPO (owner/name), GH_TOKEN with actions:read and pull-requests:read
@@ -35,10 +36,24 @@ attempt=${2:?$usage}
     --jq '.name, .conclusion, .head_sha, .html_url'
 )
 
-jobs=$(gh api "repos/${GH_REPO}/actions/runs/${run_id}/attempts/${attempt}/jobs?per_page=100" \
+# A row per job: conclusion, started_at, completed_at, name, html_url.
+if rows=$(gh api "repos/${GH_REPO}/actions/runs/${run_id}/attempts/${attempt}/jobs?per_page=100" \
   --paginate \
-  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"') ||
+  --jq '.jobs[] | [.conclusion, .started_at, .completed_at, .name, .html_url] | @tsv'); then
+  # ci.yml's gates run `always()` and fail once a job they need is cancelled.
+  # In a cancelled attempt a failure counts only from a job that started by
+  # the time the first cancelled job ended; a gate that failed on its own
+  # verdict before the cancellation still does.
+  cut=
+  if [ "$conclusion" = cancelled ]; then
+    cut=$(awk -F '\t' '$1 == "cancelled" && (cut == "" || $3 < cut) { cut = $3 } END { print cut }' <<<"$rows")
+  fi
+  jobs=$(awk -F '\t' -v cut="$cut" '
+    ($1 == "failure" || $1 == "timed_out") && (cut == "" || $2 <= cut) { printf "- [%s](%s)\n", $4, $5 }
+  ' <<<"$rows")
+else
   jobs="- could not be read"
+fi
 if [ "$conclusion" = cancelled ] && [ -z "$jobs" ]; then
   exit 3
 fi

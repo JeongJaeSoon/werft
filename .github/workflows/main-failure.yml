@@ -25,8 +25,8 @@ jobs:
     # its own issue, and a manual run has a person watching. A skipped job
     # takes no runner, so a green run costs nothing here. A newer push cancels
     # a CI push run still going, and a job that failed before that leaves the
-    # run `cancelled`: such a run is read too, and reported only for a failed
-    # job.
+    # run `cancelled`: such a run is read too, and reported only for a job that
+    # failed before the cancellation, not for the gates it fails.
     if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

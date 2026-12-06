@@ -934,11 +934,33 @@ describe("main-failure-body.sh", () => {
     "api repos/octo/repo/actions/runs/7/attempts/2/jobs?per_page=100";
   const pullsQuery = "api repos/octo/repo/commits/abc123/pulls";
   const attempt = `Images\\nfailure\\nabc123\\n${runUrl}`;
+  /** A job as the script's --jq prints it: one tab-separated row. */
+  const job = (
+    conclusion: string,
+    started: string,
+    completed: string,
+    name: string,
+    id: number,
+  ) =>
+    [
+      conclusion,
+      `2026-12-06T${started}Z`,
+      `2026-12-06T${completed}Z`,
+      name,
+      `${runUrl}/job/${id}`,
+    ].join("\\t");
+  const jobs = (...rows: string[]) => rows.join("\\n");
 
   test("names the attempt that failed, its commit, the pull request and the failed jobs", async () => {
     const outcome = await run("main-failure-body.sh", ["7", "2"], {
       [runQuery]: attempt,
-      [jobsQuery]: `- [publish-main](${runUrl}/job/1)`,
+      [jobsQuery]: jobs(
+        job("success", "10:00:00", "10:01:00", "plan", 1),
+        job("failure", "10:01:00", "10:05:00", "publish-main", 2),
+        job("cancelled", "10:01:00", "10:05:01", "build (worker, arm64)", 3),
+        // A run that failed lists a failure after a cancelled job too.
+        job("timed_out", "10:06:00", "10:16:00", "promote-main", 4),
+      ),
       [pullsQuery]: "#41",
     });
 
@@ -950,7 +972,8 @@ describe("main-failure-body.sh", () => {
       "Pull request of the commit: #41",
       "",
       "Failed jobs:",
-      `- [publish-main](${runUrl}/job/1)`,
+      `- [publish-main](${runUrl}/job/2)`,
+      `- [promote-main](${runUrl}/job/4)`,
       "",
       expect.stringContaining("Nothing is reverted."),
       "",
@@ -962,9 +985,9 @@ describe("main-failure-body.sh", () => {
       "repos/octo/repo/actions/runs/7/attempts/2/jobs?per_page=100",
       "repos/octo/repo/commits/abc123/pulls",
     ]);
-    const jobs = outcome.calls.find((call) => call.startsWith(jobsQuery));
-    expect(jobs).toContain("--paginate");
-    expect(jobs).toContain('.conclusion == "timed_out"');
+    expect(outcome.calls.find((call) => call.startsWith(jobsQuery))).toContain(
+      "--paginate",
+    );
   });
 
   test("still reports when the jobs or the pull request cannot be read", async () => {
@@ -995,17 +1018,44 @@ describe("main-failure-body.sh", () => {
   });
 
   test("a cancelled run is reported only for a job that failed before it", async () => {
-    // ci.yml's main group cancels a running push run for a newer push.
+    // ci.yml's main group cancels a running push run for a newer push. Its
+    // gates run `always()` and fail on the cancelled jobs they need, after
+    // those ended (the shape of CI run 47641504861).
     const cancelled = `CI\\ncancelled\\nabc123\\n${runUrl}`;
+    const gates = [
+      job("failure", "11:01:56", "11:02:01", "quickstart", 20),
+      job("failure", "11:02:22", "11:02:26", "e2e", 21),
+      job("failure", "11:03:20", "11:03:23", "integration", 22),
+      job("failure", "11:03:20", "11:03:24", "check", 23),
+    ];
+    const cut = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: jobs(
+        job("success", "11:01:27", "11:01:37", "changes", 1),
+        job("cancelled", "11:01:37", "11:01:39", "integration (db 1/3)", 2),
+        job("cancelled", "11:01:37", "11:01:39", "e2e (scenario 1/3)", 3),
+        job("cancelled", "11:01:39", "11:01:39", "agent-sdk-compat", 4),
+        ...gates,
+      ),
+    });
+    expect(cut.exitCode).toBe(3);
+    expect(cut.stdout).toBe("");
+
+    // A shard that failed before the cancellation: reported, the gates not.
     const failed = await run("main-failure-body.sh", ["7", "2"], {
       [runQuery]: cancelled,
-      [jobsQuery]: `- [integration (db 1/3)](${runUrl}/job/1)`,
+      [jobsQuery]: jobs(
+        job("success", "11:00:00", "11:00:10", "changes", 1),
+        job("failure", "11:00:10", "11:01:30", "integration (db 1/3)", 2),
+        job("cancelled", "11:00:10", "11:01:39", "e2e (scenario 1/3)", 3),
+        ...gates,
+      ),
       [pullsQuery]: "#41",
     });
     expect(failed.exitCode).toBe(0);
     expect(failed.stdout).toContain("`CI` ended `cancelled` on main");
     expect(failed.stdout).toContain(
-      `Failed jobs:\n- [integration (db 1/3)](${runUrl}/job/1)\n`,
+      `Failed jobs:\n- [integration (db 1/3)](${runUrl}/job/2)\n\n`,
     );
 
     const superseded = await run("main-failure-body.sh", ["7", "2"], {
@@ -1023,6 +1073,26 @@ describe("main-failure-body.sh", () => {
     });
     expect(unread.exitCode).toBe(0);
     expect(unread.stdout).toContain("Failed jobs:\n- could not be read\n");
+  });
+
+  test("a gate that failed on its own verdict before the cancellation is reported", async () => {
+    // Every job it needs passed; the plan it was held to did not add up.
+    const outcome = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: `CI\\ncancelled\\nabc123\\n${runUrl}`,
+      [jobsQuery]: jobs(
+        job("success", "11:00:00", "11:00:10", "e2e (scenario 1/3)", 1),
+        job("failure", "11:00:20", "11:00:25", "e2e", 2),
+        job("cancelled", "11:00:10", "11:04:00", "k8s-smoke", 3),
+        // Counted from the first cancelled job, not the last.
+        job("cancelled", "11:00:10", "11:06:00", "conformance (claude)", 5),
+        job("failure", "11:04:20", "11:04:25", "check", 4),
+      ),
+      [pullsQuery]: "#41",
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toContain(
+      `Failed jobs:\n- [e2e](${runUrl}/job/2)\n\n`,
+    );
   });
 
   test("an attempt that cannot be read fails instead of printing half a body", async () => {

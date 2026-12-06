@@ -28,7 +28,7 @@ concurrency:
   # the runners spend a burst of merges on its last commit. A later push run
   # plans the jobs a main push selects by path for the changes since main's
   # last passed push run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads
-  # a cancelled run as superseded.
+  # a run cancelled while a newer push run was created as superseded.
   # release-auto.sh ci waits for the push run of a release commit itself, so a
   # push that may be one keeps a group of its own and is never cancelled: one
   # that carries more than one commit, or whose head commit message names
