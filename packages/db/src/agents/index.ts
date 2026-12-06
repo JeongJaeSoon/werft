@@ -4,7 +4,11 @@ export {
   rolloutOf,
 } from "./conversation-gate.ts";
 export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
-export { agentMemoryAccessOf } from "./memory-access.ts";
+export {
+  agentMemoryAccessIn,
+  agentMemoryAccessOf,
+  setAgentMemoryAccess,
+} from "./memory-access.ts";
 export {
   agentIdOfRelease,
   agentNameOfRelease,

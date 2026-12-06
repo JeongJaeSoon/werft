@@ -7,11 +7,12 @@ import { engineFromEnv } from "./engines.ts";
 /**
  * A provider call's usage is recorded against the session, and once the
  * session is over its cost limit the next provider call is refused before it
- * reaches the provider. SESSION_COST_LIMIT_USD is 5 on this stack
+ * reaches the provider. SESSION_COST_LIMIT_USD is 8 on this stack
  * (tests/e2e/run.sh --conformance), and one scripted reply of 5000000 input
- * tokens costs more than that on any metered model.
+ * tokens costs more than that on a model whose input is 1.6 dollars a
+ * million tokens or dearer, which the scenario checks.
  */
-const LIMIT_USD = 5;
+const LIMIT_USD = 8;
 const engine = engineFromEnv();
 const api = new Api(
   await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),

@@ -490,6 +490,17 @@ export interface SchedulerStore {
     message: string,
   ): Promise<CapacityWait | null>;
   /**
+   * Records that the provider had no room to build the launch at all
+   * (`ExecutionRoomError`), on the same wait `recordCapacityWait` keeps, so
+   * `giveUpForCapacity` ends it alike. Nothing was built, so there is no
+   * credential to hold open and none is extended. Null when the launch is
+   * claimed, gave its slot back, or is no longer the running generation.
+   */
+  recordRoomWait(
+    ref: ExecutionRef,
+    message: string,
+  ): Promise<CapacityWait | null>;
+  /**
    * The resource found room, or is no longer waiting for it: ends the wait.
    * Returns how long it lasted, or null when the launch was not waiting.
    */

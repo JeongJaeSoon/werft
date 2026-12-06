@@ -71,6 +71,7 @@ export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
+export { recordRoomWait, waitedSinceCapacityWait } from "./room-wait.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,

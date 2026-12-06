@@ -111,10 +111,14 @@ const BUDGET_BYTES: Record<string, number> = {
   // that, so each takes 256 bytes more. A channel member's turn-on of a
   // stopped private channel (its action, refusal reasons and schemas) and the
   // session detail's stop binding put ./schemas 16 bytes and ./forms 40 bytes
-  // over those, so each takes 128 bytes more. The installation config's
-  // owner share and slot hold time put ./schemas 54 bytes and ./forms 69
-  // bytes over those, so each takes 128 bytes more again.
-  "./schemas": 166 * 1024 + 768,
+  // over those, so each takes 128 bytes more. An agent's memory setting and
+  // the workspace's memory ceiling (their responses, request, error code and
+  // two receipt operations) put ./schemas 135 bytes over main's 170,583 (94
+  // over that) and ./forms 46 bytes over main's 167,927 (37 over that), so
+  // each takes 128 bytes more. The installation config's owner share and
+  // slot hold time put ./schemas 77 bytes over main's 170,718 (43 over
+  // that), so it takes 128 bytes more; ./forms takes its 81 bytes under that.
+  "./schemas": 166 * 1024 + 896,
   "./forms": 164 * 1024 + 128,
 };
 

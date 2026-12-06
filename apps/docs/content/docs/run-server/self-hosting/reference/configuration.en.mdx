@@ -165,7 +165,7 @@ Deploy API first, then scheduler WORKER_IMAGE: new workers send claim image_runt
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | MiB for each HOME and /tmp tmpfs |
 | `EXECUTION_DOCKER_STOP_TIMEOUT_SEC` | 120 | SIGTERM-to-SIGKILL grace, at least 30. Passed as WORKER_STOP_GRACE_SEC; worker fits drain inside it |
 | `EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC` | 30 | Per Engine API request deadline |
-| `EXECUTION_NETWORK_LIMIT` | Unset | Worker networks one Docker daemon may hold at once, counted over every installation on it. At the limit a new worker is not created; the next pass tries again, holding the slot without counting a launch failure. No idle worker is stopped for it: room comes when an earlier worker ends. Not forwarded by Compose |
+| `EXECUTION_NETWORK_LIMIT` | Unset | Worker networks one Docker daemon may hold at once, counted over every installation on it. At the limit a new worker is not created; the next pass tries again, holding the slot without counting a launch failure. No idle worker is stopped for it: room comes when an earlier worker ends. Counted over the whole daemon (worker networks of other installations and projects included). If no network frees up within 15 minutes, the launch ends with NO_CAPACITY. Not forwarded by Compose |
 | `EXECUTION_DOCKER_COMMAND` | Unset | Space-split command replacing image entrypoint, for tests |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Daemon address |
 | `DOCKER_API_VERSION` | `v1.44` | Engine API request version |
