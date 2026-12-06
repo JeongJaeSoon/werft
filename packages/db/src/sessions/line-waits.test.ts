@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -11,6 +11,7 @@ import { turns, workerLaunches } from "../schema.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
+import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
 
 const ANY_SPEND: SessionBudget = {
@@ -265,5 +266,156 @@ describe("a session's place in line", () => {
 
     expect(usage.sessionsInLine).toBe(3);
     expect(usage.sessionsAfterSlotReturn).toBe(1);
+  });
+});
+
+describe("a person's own message in a session that ran long", () => {
+  /** Two slots, one for long work, and the shipped long-work times. */
+  const DAY: SeatSettings = {
+    slotLimit: 2,
+    ownerSharePercent: 50,
+    slotHoldSec: 0,
+    longSharePercent: 50,
+    longTurnSec: 300,
+    longSessionSec: 1_800,
+  };
+  const LONG_WORK = { turnSec: 300, sessionSec: 1_800 };
+
+  /**
+   * A session for `owner` whose first turn ran 2,000 seconds today and
+   * ended, and whose next turns wait in line in this order: true for one a
+   * person sent, false for one the platform carries on, null for one a
+   * release that does not write the mark queued.
+   */
+  async function ranLongThenQueued(
+    owner: string,
+    queued: readonly (boolean | null)[],
+  ) {
+    const session = await waiting(owner, 60);
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        startedAt: sql`clock_timestamp() - interval '2100 seconds'`,
+        endedAt: sql`clock_timestamp() - interval '100 seconds'`,
+      })
+      .where(eq(turns.sessionId, session.sessionId));
+    for (const [index, sent] of queued.entries()) {
+      await db.insert(turns).values({
+        sessionId: session.sessionId,
+        sequence: index + 2,
+        message: "next",
+        status: "queued",
+        queueOwner: queueOwnerKeySchema.parse(owner),
+        ...(sent === null ? {} : { sentByPerson: sent }),
+      });
+    }
+    return session;
+  }
+
+  /** Long work holds its one slot: a turn open ten minutes. */
+  async function longWorkHoldsItsSlot() {
+    const running = await waiting("agent:running", 900);
+    await launchSession(db, { sessionId: running.sessionId });
+    await db
+      .update(turns)
+      .set({ startedAt: sql`clock_timestamp() - interval '10 minutes'` })
+      .where(eq(turns.sessionId, running.sessionId));
+  }
+
+  const placeOf = (sessionId: string) =>
+    linePlace(db, sessionId, ANY_SPEND, DAY);
+
+  test("a person's own message on a session that ran 2,000 seconds in the day waits as short work", async () => {
+    await longWorkHoldsItsSlot();
+    const person = await ranLongThenQueued("agent:b", [true]);
+
+    const line = await readLineFacts(db, {
+      limit: 10,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      longWork: LONG_WORK,
+    });
+
+    expect(line.longRunning).toBe(1);
+    expect(
+      line.waiting.find((w) => w.sessionId === person.sessionId)?.long,
+    ).toBe(false);
+    expect(await placeOf(person.sessionId)).toEqual({ place: 1, counted: 50 });
+  });
+
+  test("the same session's automatic continuation waits as long work", async () => {
+    await longWorkHoldsItsSlot();
+    const carried = await ranLongThenQueued("agent:b", [false]);
+
+    expect(await placeOf(carried.sessionId)).toBeNull();
+  });
+
+  test("a turn queued first decides the session's line", async () => {
+    await longWorkHoldsItsSlot();
+    const carriedFirst = await ranLongThenQueued("agent:b", [false, true]);
+    const personFirst = await ranLongThenQueued("agent:c", [true, false]);
+
+    expect(await placeOf(carriedFirst.sessionId)).toBeNull();
+    expect(await placeOf(personFirst.sessionId)).toEqual({
+      place: 1,
+      counted: 50,
+    });
+  });
+
+  test("a turn from a release that does not write the mark keeps the session's day", async () => {
+    await longWorkHoldsItsSlot();
+    const old = await ranLongThenQueued("agent:b", [null]);
+
+    expect(await placeOf(old.sessionId)).toBeNull();
+  });
+
+  test("a person's turn in a long session holds its slot as short work until it is open past the long-turn time", async () => {
+    const person = await ranLongThenQueued("agent:b", [true]);
+    await launchSession(db, { sessionId: person.sessionId });
+    const runFor = async (seconds: number) => {
+      await db
+        .update(turns)
+        .set({
+          status: "running",
+          startedAt: sql`clock_timestamp() - make_interval(secs => ${seconds})`,
+        })
+        .where(
+          and(eq(turns.sessionId, person.sessionId), eq(turns.sequence, 2)),
+        );
+      const line = await readLineFacts(db, {
+        limit: 10,
+        excluding: [],
+        eligible: awaitingLaunch(db, ANY_SPEND),
+        longWork: LONG_WORK,
+      });
+      return line.longRunning;
+    };
+
+    expect(await runFor(60)).toBe(0);
+    expect(await runFor(400)).toBe(1);
+  });
+
+  test("a slot whose first unfinished turn no person sent is long work by the session's day", async () => {
+    const carried = await ranLongThenQueued("agent:b", [false]);
+    await launchSession(db, { sessionId: carried.sessionId });
+    await db
+      .update(turns)
+      .set({
+        status: "running",
+        startedAt: sql`clock_timestamp() - interval '60 seconds'`,
+      })
+      .where(
+        and(eq(turns.sessionId, carried.sessionId), eq(turns.sequence, 2)),
+      );
+
+    const line = await readLineFacts(db, {
+      limit: 10,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      longWork: LONG_WORK,
+    });
+
+    expect(line.longRunning).toBe(1);
   });
 });

@@ -765,6 +765,7 @@ async function rerunUnknownTurn(
       // What the first delivery put in front of the input is put there again.
       prependedTurn: old.prependedTurn,
       prependSkipReason: old.prependSkipReason,
+      sentByPerson: old.sentByPerson,
       ...(await carriedTurnQueue(tx, sessionId, old)),
     })
     .returning({ id: turns.id });
