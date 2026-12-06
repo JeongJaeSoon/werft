@@ -9,7 +9,6 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createBudgetLedger } from "../limits/budget-accounts.ts";
 import * as schema from "../schema.ts";
 import {
   budgetLimits,
@@ -20,6 +19,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 

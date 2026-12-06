@@ -26,6 +26,7 @@ import {
   type GitHubWork,
   type GitHubWorkContext,
 } from "../../github/ports/github-gate.ts";
+import { delay } from "../../polling.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
   type PushActor,
@@ -103,9 +104,7 @@ export function createGitHubWorkService(deps: {
 }) {
   const { authorization, gate, store, redact } = deps;
   const pollMs = deps.pollMs ?? 1_000;
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
   const now = deps.now ?? (() => performance.now());
 
   /**

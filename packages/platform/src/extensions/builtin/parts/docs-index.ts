@@ -344,6 +344,50 @@ const TITLE_BOOST = 2;
 const HEADING_BOOST = 1;
 const K1 = 1.2;
 const B = 0.75;
+// How a question is asked, not what it asks about. The docs seldom say
+// them, so they would weigh as much as the subject, and a page on the
+// subject that never says "how" or "어디서" would rank below one that does.
+const QUESTION_WORDS: ReadonlySet<string> = new Set([
+  "how",
+  "what",
+  "where",
+  "when",
+  "which",
+  "who",
+  "why",
+  "do",
+  "does",
+  "can",
+  "is",
+  "are",
+  "i",
+  "my",
+  "어떻게",
+  "어디서",
+  "어디에서",
+  "어디",
+  "어느",
+  "무엇을",
+  "뭘",
+  "뭐",
+  "왜",
+  "언제",
+  "해",
+]);
+
+/** `query` without its question words, or whole if that is all it has. */
+function subjectOf(query: string): string {
+  const words = query.split(/\s+/).filter(
+    (word) =>
+      !QUESTION_WORDS.has(
+        word
+          .normalize("NFKC")
+          .toLowerCase()
+          .replace(/[?!.,]+$/, ""),
+      ),
+  );
+  return termsOf(words.join(" ")).length > 0 ? words.join(" ") : query;
+}
 
 /**
  * A BM25 index over the chunks of `pages`. A term in the page title or the
@@ -400,7 +444,7 @@ export function docsIndex(pages: readonly DocsPage[]): DocsIndex {
   return {
     pages,
     search(query, limit) {
-      const terms = [...new Set(termsOf(query))];
+      const terms = [...new Set(termsOf(subjectOf(query)))];
       if (terms.length === 0) return [];
       const weights = terms.map(idf);
       // A term no page has (a particle pair, a typo) cannot be matched, so
