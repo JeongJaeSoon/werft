@@ -1734,7 +1734,6 @@ export function startCredentialProxy(
         error: {
           type: "permission_error",
           message,
-          details: { error_code: errorCode },
         },
       },
       { status: 403 },
