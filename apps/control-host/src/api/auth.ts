@@ -8,6 +8,7 @@ import {
   SETUP_LINK_TTL_HOURS,
   scopesForRole,
   type UserLocale,
+  type ViewMark,
   WEB_SESSION_COOKIE_NAME,
   type WebSessionId,
 } from "@werft-ai/contracts";
@@ -24,6 +25,8 @@ import {
   issuePasswordReset,
   issueSetupLink as issueSetupLinkRow,
   listLoginSessions,
+  markViewSeen,
+  readViewMark,
   renewWebSession,
   resolveWebSession,
   revokeLoginSession,
@@ -42,6 +45,7 @@ import type {
   IssuePasswordResetInput,
   IssueSetupLinkInput,
   ResolvedWebSession,
+  ViewMarkOwner,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -122,6 +126,12 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   setUserLocale(userId: string, locale: UserLocale) {
     return setUserLocale(this.db, userId, locale);
+  }
+  readViewMark(owner: ViewMarkOwner, view: ViewMark) {
+    return readViewMark(this.db, owner, view);
+  }
+  markViewSeen(owner: ViewMarkOwner, view: ViewMark, seenAt: Date) {
+    return markViewSeen(this.db, owner, view, seenAt);
   }
 }
 

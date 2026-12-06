@@ -3,6 +3,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -127,4 +128,34 @@ esac`,
 
   // 7: it resolved every address and reached the first probe Pod.
   expect(run("netpol.sh").code).toBe(7);
+});
+
+test("the fake model's ConfigMap and the kind jobs' paths hold every testkit file its server loads", () => {
+  // up.sh mounts these files alone: one it misses fails the server's start,
+  // and the install waits it out.
+  const testkit = join(import.meta.dir, "..", "packages/testkit/src");
+  const loaded = new Set<string>();
+  const visit = (name: string) => {
+    if (loaded.has(name)) return;
+    loaded.add(name);
+    const source = readFileSync(join(testkit, name), "utf8");
+    // A type-only import is gone at run time.
+    for (const [, type, file] of source.matchAll(
+      /import\s+(type\s+)?[^;]*?from\s+"\.\/([^"]+)"/g,
+    ))
+      if (!type && file) visit(file);
+  };
+  visit("fake-messages-main.ts");
+  const mounted = [
+    ...readFileSync(join(kindDir, "up.sh"), "utf8").matchAll(
+      /--from-file="\$testkit\/([^"]+)"/g,
+    ),
+  ].map(([, file]) => file);
+  expect(mounted.sort()).toEqual([...loaded].sort());
+  const plan = readFileSync(
+    join(import.meta.dir, "..", ".github/scripts/ci-plan.sh"),
+    "utf8",
+  );
+  for (const file of loaded)
+    expect(plan).toContain(`packages/testkit/src/${file}`);
 });

@@ -230,6 +230,7 @@ import {
   usageSummaryResponseSchema,
   usageToolCallsResponseSchema,
   usageToolsResponseSchema,
+  viewMarkResponseSchema,
   webFetchPreflightResponseSchema,
   workspaceMcpServerListSchema,
   workspaceMcpServerSchema,
@@ -259,6 +260,8 @@ export const responseSchemas = {
   "GET /v1/auth/me/login-sessions": listLoginSessionsResponseSchema,
   "POST /v1/auth/me/login-sessions/revoke-others":
     revokeOtherLoginSessionsResponseSchema,
+  "GET /v1/auth/me/view-marks/{view}": viewMarkResponseSchema,
+  "PUT /v1/auth/me/view-marks/{view}": viewMarkResponseSchema,
   "GET /v1/login-providers": listLoginProvidersResponseSchema,
   "POST /v1/login-providers": loginProviderResponseSchema,
   "POST /v1/login-providers/discover": discoverLoginProviderResponseSchema,
