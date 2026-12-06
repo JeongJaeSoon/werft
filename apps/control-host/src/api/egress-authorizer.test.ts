@@ -503,6 +503,58 @@ describe("the provider exchange ledger route", () => {
     ).toBe(400);
   });
 
+  test("a cut takes the proxy's bearer as a release does, then settles the call at once as estimated", async () => {
+    const claim = await claimed(db, gateway);
+    const call = {
+      exchange_id: crypto.randomUUID(),
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+      reserve,
+    };
+    expect((await send({ op: "open", ...call })).status).toBe(201);
+    const cut = { op: "cut", ...call };
+    expect((await send(cut, { bearer: null })).status).toBe(401);
+    expect((await send(cut, { bearer: "x".repeat(40) })).status).toBe(401);
+    expect(await ledgerRows()).toHaveLength(1);
+    expect((await spendOf(claim.session_id))?.costUsd).toBe(0);
+
+    const settled = await send(cut);
+    expect(settled.status).toBe(200);
+    expect(await settled.json()).toEqual({ state: "estimated" });
+    expect(await ledgerRows()).toEqual([]);
+    const [usage] = await db
+      .select({
+        inputTokens: schema.providerUsage.inputTokens,
+        outputTokens: schema.providerUsage.outputTokens,
+        estimated: schema.providerUsage.estimated,
+        costUsd: schema.providerUsage.costUsd,
+      })
+      .from(schema.providerUsage)
+      .where(eq(schema.providerUsage.exchangeId, call.exchange_id));
+    expect(usage).toMatchObject({
+      inputTokens: 225,
+      outputTokens: 0,
+      estimated: true,
+    });
+    expect((await spendOf(claim.session_id))?.costUsd).toBe(usage?.costUsd);
+    expect(
+      records.find(
+        (record) =>
+          record.message ===
+          "Provider exchange cut before its answer settled as estimated",
+      )?.fields,
+    ).toEqual({
+      exchange_id: call.exchange_id,
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+      cost_usd: usage?.costUsd,
+    });
+    // Again, as a retried cut: settled once.
+    const again = await send(cut);
+    expect(await again.json()).toEqual({ state: "settled" });
+    expect((await spendOf(claim.session_id))?.costUsd).toBe(usage?.costUsd);
+  });
+
   test("an open makes a row once; repeating it extends it; renewing answers what is there", async () => {
     const claim = await claimed(db, gateway);
     const open = {
@@ -1523,6 +1575,10 @@ describe("the budget account an open holds its call on", () => {
         release: async (input) => {
           seen.push({ op: "release", input });
           return "released";
+        },
+        cut: async (input) => {
+          seen.push({ op: "cut", input });
+          return { outcome: "estimated", costUsd: 0.25 };
         },
       },
       budgetOf: async (call) => {

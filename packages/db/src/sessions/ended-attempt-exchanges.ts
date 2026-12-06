@@ -6,6 +6,7 @@ import {
   priceSettledUsage,
 } from "@werft-ai/platform";
 import {
+  type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
 } from "../limits/index.ts";
@@ -55,33 +56,54 @@ export async function settleEndedAttemptExchanges(
             exchangeId: row.exchangeId,
           });
           if (still === undefined) return null;
-          const usage = endedAttemptSettlement(still.reserve);
-          const recorded = await recordProviderUsageIn(tx, {
-            exchangeId: still.exchangeId,
-            sessionId: still.sessionId,
-            attemptId: still.attemptId,
-            usage,
-            priceFor: (session) =>
-              session.unmetered
-                ? { costUsd: 0, pricedBy: "unmetered" }
-                : priceSettledUsage(usage, session.requestModel),
-            priceVersion: PRICE_VERSION,
-          });
-          if (recorded.outcome !== "recorded") return null;
-          return {
-            exchangeId: still.exchangeId,
-            sessionId: still.sessionId,
-            attemptId: still.attemptId,
-            usage,
-            costUsd: recorded.costUsd,
-            pricedBy: recorded.pricedBy,
-          };
+          const recorded = await settleEstimatedIn(tx, still);
+          return recorded.outcome === "recorded" ? recorded.line : null;
         });
     if (line === null) continue;
     lines.push(line);
     input.onSettled?.(line);
   }
   return lines;
+}
+
+/**
+ * Settles one call no report settled at endedAttemptSettlement's estimate of
+ * `row.reserve`, as a report would: its usage row marked estimated, its cost
+ * added to the session's, its exchange row and any budget hold taken off.
+ * In the caller's transaction, under the exchange's lock, once the caller
+ * judged the row still open and unreported.
+ */
+export async function settleEstimatedIn(
+  tx: Database,
+  row: EndedAttemptExchange,
+): Promise<
+  | { outcome: "recorded"; line: EndedAttemptSettledLine }
+  | { outcome: "replayed" | "conflict" | "unknown_attempt" }
+> {
+  const usage = endedAttemptSettlement(row.reserve);
+  const recorded = await recordProviderUsageIn(tx, {
+    exchangeId: row.exchangeId,
+    sessionId: row.sessionId,
+    attemptId: row.attemptId,
+    usage,
+    priceFor: (session) =>
+      session.unmetered
+        ? { costUsd: 0, pricedBy: "unmetered" }
+        : priceSettledUsage(usage, session.requestModel),
+    priceVersion: PRICE_VERSION,
+  });
+  if (recorded.outcome !== "recorded") return { outcome: recorded.outcome };
+  return {
+    outcome: "recorded",
+    line: {
+      exchangeId: row.exchangeId,
+      sessionId: row.sessionId,
+      attemptId: row.attemptId,
+      usage,
+      costUsd: recorded.costUsd,
+      pricedBy: recorded.pricedBy,
+    },
+  };
 }
 
 function dryLine(row: {
