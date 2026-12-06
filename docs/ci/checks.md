@@ -186,7 +186,7 @@ bun run check:fast
 
 ### 취소된 릴리스 push run
 
-main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 한 run이 돌고 기다리는 run은 하나뿐이라, 기다리던 run은 더 새 push가 오면 바뀌어 cancelled된다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 이런 일이 없다. 그 낱말이 없는 릴리스 commit의 push run은 cancelled될 수 있다.
+main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 push가 오면 그 group에서 돌거나 기다리던 run은 cancelled된다. 그래서 merge가 몰려도 runner는 마지막 commit의 run에 쓰인다. 취소된 run의 변경은 다음 push run이 계획에 넣는다(`ci-plan.sh`의 `dropped`). commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 취소되지 않는다. 그 낱말이 없는 릴리스 commit의 push run은 cancelled될 수 있다. PR run은 PR마다 group이 따로라 main push가 취소하지 않는다.
 
 - 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다.
 - 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance와 `k8s-smoke` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=conformance`와 `-f only=k8s-smoke`로 통과시킨다.

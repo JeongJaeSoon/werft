@@ -845,6 +845,28 @@ describe("check-agent-sdk-compat-job.sh", () => {
     expect(outcome.stdout).toBe("ok superseded\n");
   });
 
+  test("a job cut short by its run's cancellation is superseded", async () => {
+    // ci.yml's main group cancels a running push run for a newer push.
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: `${completedRun} cancelled`,
+      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled",
+    });
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe("ok superseded\n");
+  });
+
+  test("a job that failed before its run was cancelled is still judged", async () => {
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: `${completedRun} cancelled`,
+      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed failure",
+      [issuesQuery]: "[]",
+      [commentsQuery]: "[]",
+    });
+
+    expect(outcome.stdout).toBe(`unreported failure ${runUrl} abc1234def\n`);
+  });
+
   test("a run that failed to start is still a missing conclusion", async () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} startup_failure`,

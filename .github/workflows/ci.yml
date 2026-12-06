@@ -23,26 +23,26 @@ permissions:
   contents: read
 
 concurrency:
-  # PR updates supersede their previous validation. Pushes to main take turns
-  # in one group: one runs and only the last queued waits, so a burst of
-  # merges does not queue a run per commit behind the runners. GitHub cancels
-  # a replaced waiting run before it has jobs. A later push run plans the jobs
-  # a main push selects by path for the changes since main's last passed push
-  # run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads a replaced run as
-  # superseded. A running one is never cancelled by this group.
+  # PR updates supersede their previous validation. Pushes to main share one
+  # group, and a newer push cancels the run still going or waiting there, so
+  # the runners spend a burst of merges on its last commit. A later push run
+  # plans the jobs a main push selects by path for the changes since main's
+  # last passed push run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads
+  # a cancelled run as superseded.
   # release-auto.sh ci waits for the push run of a release commit itself, so a
-  # push that may be one keeps a group of its own: one that carries more than
-  # one commit, or whose head commit message names "release" or "changelog"
-  # (contains() ignores case; every release commit so far is titled
-  # chore(release) or docs(changelog)). The push payload of a run carries no
-  # changed-file lists, so the message is what can tell. A release commit
-  # titled otherwise shares the group; if a newer push replaces its waiting
-  # run, release-auto.sh ci fails it, and a manual images.yml run on main
-  # releases the version from main's head.
+  # push that may be one keeps a group of its own and is never cancelled: one
+  # that carries more than one commit, or whose head commit message names
+  # "release" or "changelog" (contains() ignores case; every release commit so
+  # far is titled chore(release) or docs(changelog)). The push payload of a
+  # run carries no changed-file lists, so the message is what can tell.
+  # cancel-in-progress repeats the main group's condition. A release commit
+  # titled otherwise shares the group; if a newer push cancels its run,
+  # release-auto.sh ci fails it, and a manual images.yml run on main releases
+  # the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: ${{ github.event_name != 'push' || (github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog')) }}
 
 jobs:
   # On a main push whose tree a PR run already tested and passed

@@ -20,9 +20,9 @@
 #   ok <conclusion>                 success or skipped
 #   ok absent                       other jobs ran but none is `agent-sdk-compat`: the
 #                                   workflow at that commit had no such job
-#   ok superseded                   cancelled before any job started: ci.yml's
-#                                   main group replaced it with a newer push
-#                                   (or a person cancelled it while queued)
+#   ok superseded                   the run was cancelled before the job ended:
+#                                   ci.yml's main group cancelled it for a newer
+#                                   push (or a person cancelled it)
 #   pending <status>                the job has not finished; judge it later
 #   reported <conclusion>           failed, and an issue already names the run
 #   unreported <conclusion> <run-url> <head-sha>
@@ -102,9 +102,9 @@ if [ -z "$job" ]; then
     echo "ok absent"
     exit 0
   fi
-  # A waiting run a newer push replaced, or one a person cancelled while it
-  # queued. ci-plan.sh hands its commit's changes to the next push run
-  # (`dropped`), which plans this job for them.
+  # A run a newer push cancelled, or one a person cancelled. ci-plan.sh hands
+  # its commit's changes to the next push run (`dropped`), which plans this
+  # job for them.
   if [ "${run_conclusion:-}" = cancelled ]; then
     echo "ok superseded"
     exit 0
@@ -114,6 +114,11 @@ else
   read -r job_status conclusion <<<"$job"
   if [ "$job_status" != completed ]; then
     echo "pending ${job_status}"
+    exit 0
+  fi
+  # A job that failed before the run was cancelled keeps its own conclusion.
+  if [ "$conclusion" = cancelled ] && [ "${run_conclusion:-}" = cancelled ]; then
+    echo "ok superseded"
     exit 0
   fi
   case "$conclusion" in
