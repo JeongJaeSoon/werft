@@ -18,15 +18,12 @@ import {
   SessionServiceError,
   WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
+import { payloadHash } from "../payload-hash.ts";
 import type {
   PendingRequestOutcome,
   PendingRequestStore,
 } from "./ports/pending-requests.ts";
-import {
-  idempotencyConflict,
-  payloadHash,
-  selfApproval,
-} from "./session-service.ts";
+import { idempotencyConflict, selfApproval } from "./session-service.ts";
 
 // Kept apart from the session service so the answer path owns its own
 // error vocabulary.
