@@ -1232,6 +1232,48 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 부른 쪽이 끊었는데 proxy가 그 끊김을 아직 모르면(반쯤 열린 연결), proxy는 다음 regrant(30초 간격, 확인 12초)에서 `timed_out`을 거절받아 끊는다. authorizer가 답하지 못하면 90초 grace를 확인할 때까지(최대 약 100초) 이어진다. 그 사이 같은 채널의 다음 M1과 provider 요청이 겹칠 수 있다.
 - 옛 image의 사용량 읽기는 `timed_out`을 미완으로 세지 않는다(금액 없는 호출로 읽는다).
 
+### 턴 큐: 내주는 순서와 동시 실행
+
+대화 턴은 `conversation_turn_queue`의 행으로 runtime을 기다린다. 행의 전이는 아래 넷이고, 순서와 동시 실행은 전이를 더하거나 바꾸지 않는다. 정하는 것은 둘이다. 자격 있는 `queued` 턴 가운데 누가 먼저 `leased`가 되는가, 그리고 runtime 하나가 턴을 몇 개까지 함께 쥐는가.
+
+시험 파일의 짧은 이름: 계약 = `packages/platform/src/testing/conversation-turn-queue-contract.ts`(메모리 큐는 `packages/platform/src/conversations/conversation-turns.test.ts`, DB 큐는 `packages/db/src/conversations/conversation-turn-queue.test.ts`와 `conversation-turn-queue.integration.test.ts`가 같은 시험을 돌린다), 큐 통합 = `packages/db/src/conversations/conversation-turn-queue.integration.test.ts`, 순서 표 = `packages/platform/src/conversations/turn-lease-order.test.ts`, host = `apps/worker/src/conversation/conversation-host.test.ts`, 세션 = `apps/worker/src/conversation/topic-sessions.test.ts`, runtime 통합 = `tests/conversation-runtime-queue.integration.test.ts`.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| `queued` | `leased` | 그 주제에 `leased` 턴이 없다(주제 잠금 아래에서 다시 읽어 판정한다). lease 하나가 턴의 허가 기한 안에 들어간다. 그런 주제마다 맨 앞 턴 하나가 후보이고, 후보 가운데 `leaseOrder`의 맨 앞이 나간다: 등급(`called` → `engaged` → `overheard`), 지금 `leased` 턴이 적은 요청자, 넣은 순(`seq`). 시험: 계약의 `a runtime takes the oldest waiting turn with a lease, its scope and its one-call permit` | runtime의 next-turn(api의 lease) |
+| `leased` | `ended` | 쥔 runtime이 결과를 보고했다. 또는 lease가 끝났다(`lease_expired`). 시험: 계약의 `the holder's report ends the turn, and the same report again changes nothing`, `a lease that ends closes the turn as failed: the late report is refused and the turn is never handed out again` | runtime, 큐의 sweep |
+| `queued` | `ended`(`not_taken`) | 받을 시간 안에 아무 runtime도 가져가지 않았다. 시험: 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` | 큐의 sweep |
+| `ended` | `forgotten` | 끝난 뒤 10분이 지났다. 시험: 계약의 `ten minutes after its end a turn is forgotten, and its input's attempt is still not queued again` | 큐의 sweep |
+
+runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY`(8)개까지 함께 돌린다. 그만큼 도는 동안에는 다음 턴을 묻지 않는다. 도는 턴은 제 주제의 세션(엔진 하나)을 쥐고, 쥔 세션은 그 턴만 버린다.
+
+막을 전이:
+
+| # | 막을 전이 | 거절하는 시험 |
+| --- | --- | --- |
+| TQ1 | 한 주제에 `leased` 턴이 둘인 것(다른 process, 같은 runtime 모두) | 계약의 `a topic's second turn waits while its first is out, and is taken once that one ends`, 큐 통합의 `two processes leasing at once hand out one turn of a topic, not both`, `one runtime holds the turns of two topics at once, and the first topic's second turn stays queued until its first ends` |
+| TQ2 | runtime 안에서 같은 주제의 두 턴이 함께 도는 것(큐가 둘을 내주더라도) | host의 `two turns of one topic run one after the other, though both were handed out` |
+| TQ3 | 도는 턴의 세션을 다른 턴의 쓸기나 자리 만들기가 버리는 것 | 세션의 `a turn's own session is left by a sweep made while the turn runs, though its idle time is up by then`, `room for one more is made of the idle sessions alone: a held one stays, though it has been idle longest` |
+| TQ4 | 버리는 중인 주제의 디렉터리를 새 세션이 연 뒤에 지우는 것 | 세션의 `a topic opened while a drop of it is under way waits for that drop: its directory is removed before it is opened, never after` |
+
+지킬 성질:
+
+| # | 성질 | 시험 |
+| --- | --- | --- |
+| TQP1 | 나간 턴은 그 순간 후보 가운데 `leaseOrder`의 맨 앞이다 | 순서 표의 `class, then the requester with the fewest turns out, then the turn queued first: all 18 cells`, 계약의 `a called turn goes before an engaged one, and an engaged one before an overheard one, whichever was queued first`, `among turns of one class the requester with fewer turns out goes first, and with as many the turn queued first`, `a requester's turn that ended is no longer counted against them` |
+| TQP2 | 한 주제는 한 번에 턴 하나이고, 주제가 다른 턴은 함께 돈다 | runtime 통합의 `turns of two topics run at once, and a topic's second turn starts only after its first ended`, host의 `turns of two topics run at once: the second starts before the first ends, and both are reported` |
+| TQP3 | 넣은 턴은 모두 끝난다. 어느 사건 뒤에도 TQ1과 TQP1이 선다 | 계약의 `over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends`(seed 고정 사건열: 넣기, lease, 보고, lease 만료. 기대값은 `leaseOrder`로 낸다) |
+| TQP4 | runtime이 함께 돌리는 턴 수는 동시 수를 넘지 않고, 동시 수는 주제 세션 상한을 넘지 않는다(도는 턴마다 세션 하나를 쥐므로, 넘으면 새 주제가 밀어낼 쉬는 세션이 없다) | host의 `with two turns running and room for two, no third is asked for until one ends`, 세션의 `run 8 turns at once, no more than the sessions the runtime keeps` |
+| TQP5 | 정지나 영구 거절로 끝날 때 도는 턴을 모두 끊고, 보고한 뒤에 세션을 버린다 | host의 `stopping cuts every running turn: each is reported as interrupted before the sessions are dropped`, `a run that ends on a refused poll cuts the turns still running, and reports them` |
+| TQP6 | 등급과 요청자가 없는 행(그 칸을 모르는 옛 image가 넣은 행)은 `called`, 도는 턴 0으로 읽는다 | 순서 표의 `a turn with no class is read as called, and one with no requester as running nothing`, 큐 통합의 `a turn queued with no class and no requester, as an older API image queues it, is handed out as a called turn of nobody` |
+
+알려진 한계:
+
+- 옛 api image와 새 image가 섞여 도는 동안, 옛 image가 넣은 청하지 않은 턴도 TQP6대로 `called`로 읽혀 앞에 설 수 있다. 섞인 동안뿐이다.
+- 요청자별 수는 후보를 읽는 문장이 한 번 읽는다. 두 runtime이 같은 순간에 lease하면 그 한 번은 수가 하나 어긋날 수 있다. 순서에만 닿고 TQ1과는 무관하다.
+- 후보를 읽은 뒤 주제 잠금 아래에서 그 주제의 맨 앞 턴이 바뀌어 있으면(앞 턴이 그 사이 끝났다) 바뀐 맨 앞 턴이 나간다. 다른 호출이 주제 잠금을 쥐고 있으면 그 주제는 건너뛰고 다음 후보를 먼저 본다.
+- 설치 전체의 동시 상한과 등급별 몫은 없다. runtime이 다 차면 줄 선 턴은 등급과 상관없이 받을 시간이 지나 `not_taken`으로 끝난다.
+
 ## 4. rollout 스위치
 
 에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. API 키로는 바꾸지 못한다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다. receipt에는 `before`·`after`·`by`와 함께 취소한 대화 턴 수(`cancelled_turns`)와 보고 방식을 적어 둔 링크 수(`report_modes_kept`)가 실리고, `on`에서 내려온 변경의 `reason`은 `rollout_lowered`, 그 밖은 null이다. 순서는 `off`→`shadow`→`on`이고, `on`은 `shadow`에서만 간다.
