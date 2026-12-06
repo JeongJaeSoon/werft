@@ -2595,7 +2595,17 @@ integration("parked pending requests on PostgreSQL", () => {
   test("an expiry while the workspace is reclaimed waits, and carries the answered group on after it", async () => {
     const { owner, sessionId, requestIds } = await parked(2);
     const [first = "", second = ""] = requestIds;
-    expect(await answer(owner, sessionId, first)).toMatchObject({
+    // Answered through a stored key, so the answer names an actor.
+    const byKey = {
+      ...owner,
+      actor: {
+        principal: { kind: "api_key" as const, id: crypto.randomUUID() },
+        userId: null,
+        workspaceId: null,
+        apiKeyId: null,
+      },
+    };
+    expect(await answer(byKey, sessionId, first)).toMatchObject({
       resumed: false,
       waiting_for: 1,
     });
@@ -2629,9 +2639,16 @@ integration("parked pending requests on PostgreSQL", () => {
           sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
         ),
       );
-    expect(resumed).toHaveLength(1);
-    expect(resumed[0]?.actor).not.toBeNull();
-    expect(resumed[0]?.requestId).toBeNull();
+    expect(resumed).toEqual([
+      {
+        actor: {
+          principal: byKey.actor.principal,
+          actor_user_id: null,
+          agent_id: null,
+        },
+        requestId: null,
+      },
+    ]);
   });
 
   test("interrupting a parked turn while the workspace is reclaimed records nothing, and the same request lifts the pause after", async () => {
