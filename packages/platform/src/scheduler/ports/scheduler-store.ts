@@ -46,6 +46,8 @@ export type SchedulerDemand = {
    * work, and sessions in line that carry on a long turn that yielded.
    */
   longRunning: number;
+  /** Of `longRunning`, the held slots. */
+  longHeld: number;
 };
 
 /**
@@ -81,8 +83,10 @@ export type ReserveLaunchInput = {
    */
   slotLimit: number;
   /**
-   * Only for a long session: long work is counted again under the same
-   * lock, and the launch refused while it holds `slots`.
+   * Only for a long session, or one carrying a yielded long turn on: long
+   * work is counted again under the same lock, and the launch refused while
+   * it holds `slots`. For one carrying a yielded turn on, what is counted is
+   * the held slots and the yielded turns ahead of it in line.
    */
   long?: LongWorkTimes & { slots: number };
 };

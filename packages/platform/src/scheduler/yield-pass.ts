@@ -61,6 +61,7 @@ export async function requestYields(
   let returning = 0;
   let owners: Awaited<ReturnType<typeof store.inspectDemand>>["owners"] = [];
   let longRunning = 0;
+  let longHeld = 0;
   if (settings.enabled) {
     lock.throwIfAborted();
     returning = (await store.idleWorkers(backend.kind)).stopping.length;
@@ -73,7 +74,7 @@ export async function requestYields(
         sessionSec: line.long.longSessionSec,
       },
     });
-    ({ waiting, owners, longRunning } = demand);
+    ({ waiting, owners, longRunning, longHeld } = demand);
   }
   let verdict: YieldVerdict;
   // A session that would not launch takes no slot: it is left out and the
@@ -87,6 +88,7 @@ export async function requestYields(
       ownerSharePercent: line.ownerSharePercent,
       longSharePercent: line.long.longSharePercent,
       longRunning,
+      longHeld,
       free: line.free,
       returning,
       owners,

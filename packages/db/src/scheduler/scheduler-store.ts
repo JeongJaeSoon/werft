@@ -74,7 +74,7 @@ import {
   idleWorkerCondition,
   keptWithoutClaim,
   launchRefusal,
-  longWorkCounted,
+  longSlotLeft,
   readLineFacts,
   recordEvent,
   recordRoomWait,
@@ -267,6 +267,7 @@ export function createPostgresSchedulerStore(
           owners: [],
           truncated: false,
           longRunning: 0,
+          longHeld: 0,
         };
       }
       const eligible = awaitingLaunch(db, await budgetNow());
@@ -291,8 +292,7 @@ export function createPostgresSchedulerStore(
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         const { long } = input;
-        const inLine = awaitingLaunch(tx, budget);
-        if (long && (await longWorkCounted(tx, long, inLine)) >= long.slots) {
+        if (long && !(await longSlotLeft(tx, long, budget, input.sessionId))) {
           return null;
         }
         const [session] = await tx

@@ -226,6 +226,7 @@ export async function handsSlotBack(
       free,
       returning: seat.coming_back,
       longRunning: line.longRunning,
+      longHeld: line.longHeld,
       owners: line.owners,
       waiting: line.waiting,
       session: { ...mine, long: seat.mine_long === true },

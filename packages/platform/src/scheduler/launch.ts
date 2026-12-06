@@ -735,6 +735,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         ownerSharePercent,
         longSharePercent: long.longSharePercent,
         longRunning: page.longRunning,
+        longHeld: page.longHeld,
         owners: page.owners,
         waiting: page.waiting,
       });
@@ -758,6 +759,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     source,
     borrowed,
     long: isLong,
+    carriesYield,
   } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
     // Past its owner's share a session takes only a slot that is free: it
@@ -792,7 +794,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       sessionId,
       queue: { owner, source },
       slotLimit: options.slotLimit,
-      ...(isLong ? { long: { ...longWork, slots: longSlots } } : {}),
+      ...(isLong || carriesYield
+        ? { long: { ...longWork, slots: longSlots } }
+        : {}),
     });
     if (stored === null) continue;
     free -= 1;

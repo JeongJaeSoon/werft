@@ -252,6 +252,8 @@ class MemoryStore implements SchedulerStore {
       truncated: false,
       longRunning: this.live().filter((e) => this.longSessions.has(e.sessionId))
         .length,
+      longHeld: this.live().filter((e) => this.longSessions.has(e.sessionId))
+        .length,
     };
   }
 
@@ -6578,6 +6580,36 @@ describe("a full slot limit", () => {
     expect(reserved).toEqual([
       [long1, longShare(4)],
       [long2, longShare(4)],
+      [short1, undefined],
+    ]);
+  });
+
+  test("a session carrying a yielded long turn back into its place has the long share judged again when it is reserved", async () => {
+    const h = harness(4);
+    const [back, short1] = h.store.addUnassigned(2) as [string, string];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      const carried = demand.waiting.some((w) => w.sessionId === back);
+      return {
+        ...demand,
+        waiting: demand.waiting.map((w) =>
+          w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
+        ),
+        longRunning: demand.longRunning + (carried ? 1 : 0),
+      };
+    };
+    const reserved: Array<[string, number | undefined]> = [];
+    const reserve = h.store.reserveLaunch.bind(h.store);
+    h.store.reserveLaunch = async (input) => {
+      reserved.push([input.sessionId, input.long?.slots]);
+      return reserve(input);
+    };
+
+    await h.run();
+
+    expect(reserved).toEqual([
+      [back, longShare(4)],
       [short1, undefined],
     ]);
   });

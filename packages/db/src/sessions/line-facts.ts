@@ -123,13 +123,13 @@ function carriesYieldedTurn(
  * that carry on a long turn that yielded: a turn that yields keeps its
  * place in the share until it is back, so a yield neither empties the share
  * nor widens it. A scheduler pass reads it and a reservation counts it
- * again under its lock.
+ * again under its lock. `held` is the held slots alone.
  */
-export async function longWorkCounted(
+async function longWorkCounted(
   db: Database,
   times: LongWorkTimes,
   waiting: SQL,
-): Promise<number> {
+): Promise<{ held: number; counted: number }> {
   const [held] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(workerLaunches)
@@ -150,7 +150,60 @@ export async function longWorkCounted(
     .from(unassignedSessions)
     .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
     .where(and(waiting, carriesYieldedTurn(sessions.id, times)));
-  return (held?.count ?? 0) + (away?.count ?? 0);
+  const heldCount = held?.count ?? 0;
+  return { held: heldCount, counted: heldCount + (away?.count ?? 0) };
+}
+
+/**
+ * Whether the long share leaves `sessionId` a long slot, judged under the
+ * reservation lock as a pass's plan judges it: a session carrying on a long
+ * turn that yielded is judged by the held slots and the sessions ahead of
+ * it in line that carry one on too; other long work by all long work
+ * counted.
+ */
+export async function longSlotLeft(
+  db: Database,
+  long: LongWorkTimes & { slots: number },
+  budget: SessionBudget,
+  sessionId: string,
+): Promise<boolean> {
+  const waiting = awaitingLaunch(db, budget);
+  const { held, counted } = await longWorkCounted(db, long, waiting);
+  const ahead = await yieldedTurnsAhead(db, long, waiting, sessionId);
+  return (ahead === null ? counted : held + ahead) < long.slots;
+}
+
+/**
+ * For a session in line (`waiting`, as `longWorkCounted`'s) that carries on
+ * a long turn that yielded: how many such sessions are ahead of it, in the
+ * order the line is read in. Null for any other session.
+ */
+async function yieldedTurnsAhead(
+  db: Database,
+  times: LongWorkTimes,
+  waiting: SQL,
+  sessionId: string,
+): Promise<number | null> {
+  const entries = () => lineEntries(waiting, times);
+  // In milliseconds, as the scheduler's own order compares them: a tie
+  // finer than that goes by session, there and here alike.
+  const line = (alias: string) =>
+    sql.raw(
+      `date_trunc('milliseconds', GREATEST(${alias}.line_since, ${alias}.released_at))`,
+    );
+  const [row] = rowsOf<{ ahead: number | string }>(
+    await db.execute(sql`
+      SELECT (
+        SELECT count(*) FROM (${entries()}) w_ahead
+        WHERE w_ahead.carries_yield
+          AND (${line("w_ahead")}, w_ahead.session_id)
+            < (${line("w_mine")}, w_mine.session_id)
+      ) AS ahead
+      FROM (${entries()}) w_mine
+      WHERE w_mine.session_id = ${sessionId} AND w_mine.carries_yield
+    `),
+  );
+  return row === undefined ? null : Number(row.ahead);
 }
 
 /**
@@ -218,6 +271,7 @@ export async function readLineFacts(
   owners: OwnerFacts[];
   truncated: boolean;
   longRunning: number;
+  longHeld: number;
 }> {
   const { limit, excluding } = input;
   const longWork = input.longWork ?? {
@@ -324,6 +378,7 @@ export async function readLineFacts(
             )}) AS o_line(owner_key)
           `),
         );
+  const long = await longWorkCounted(db, longWork, input.eligible);
   return {
     waiting,
     owners: ownerRows.map((row) => ({
@@ -333,6 +388,7 @@ export async function readLineFacts(
       lastSource: row.last_source,
     })),
     truncated: waitingRows.length > waiting.length,
-    longRunning: await longWorkCounted(db, longWork, input.eligible),
+    longRunning: long.counted,
+    longHeld: long.held,
   };
 }

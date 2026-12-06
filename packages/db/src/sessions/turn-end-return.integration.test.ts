@@ -23,7 +23,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { Pool, type PoolClient } from "pg";
@@ -1092,6 +1092,264 @@ function turnEndReturn(open: () => Promise<Opened>) {
       { costUsd: BUDGET.costUsd },
       { costUsd: 0 },
     );
+  }, 120_000);
+
+  type Staged = ReturnType<typeof stage>;
+  type Attached = Awaited<ReturnType<Staged["attached"]>>;
+
+  /** The long turn stops for a yield; its session waits to carry it on. */
+  async function yieldsSlot(s: Staged, worker: Attached) {
+    await s.gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.scope.attempt_id}:1`,
+      final_source_sequence: 0,
+      ...stopped(worker),
+    });
+    await s.gone(worker);
+  }
+
+  /** The session's worker, if it has one, goes; it waits for nothing. */
+  async function leaves(s: Staged, sessionId: string) {
+    const [launch] = await s.db
+      .select({ executionId: workerLaunches.executionId })
+      .from(workerLaunches)
+      .where(
+        and(
+          eq(workerLaunches.sessionId, sessionId),
+          isNull(workerLaunches.slotReleasedAt),
+        ),
+      );
+    if (launch !== undefined) {
+      s.backend.running.delete(launch.executionId);
+      await createPostgresWorkerUnitOfWork(s.db).confirmExecutionGoneAtomic({
+        executionId: launch.executionId,
+        now: new Date(),
+      });
+    }
+    await s.db
+      .delete(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, sessionId));
+  }
+
+  /** Held slots that are long work, as a pass reads them. */
+  const longHeld = async (s: Staged) =>
+    (await s.store.inspectDemand({ limit: 20 })).longHeld;
+
+  /**
+   * One short session of a new owner arrives per round: every turn asked is
+   * stopped, and the next pass hands the slots out. Long work never holds
+   * more than seven of ten slots.
+   */
+  async function shortWorkAsks(
+    s: Staged,
+    rounds: number,
+    longTurns: Attached[],
+    carriers: string[],
+  ) {
+    const persons: string[] = [];
+    let asked = 0;
+    for (let round = 0; round < rounds; round += 1) {
+      persons.push(await s.inLine(`agent:q${round}`));
+      const pass = await s.pass(10, YIELD);
+      for (const request of pass.yieldsRequested) {
+        const worker = longTurns.find(
+          (turn) => turn.executionId === request.executionId,
+        );
+        if (worker === undefined) throw new Error("asked a turn not long");
+        await yieldsSlot(s, worker);
+        longTurns.splice(longTurns.indexOf(worker), 1);
+        carriers.push(worker.sessionId);
+        asked += 1;
+      }
+      await s.pass(10, YIELD);
+      expect(await longHeld(s)).toBeLessThanOrEqual(longShare(10));
+    }
+    return { persons, asked };
+  }
+
+  /** Once short work is done, long work holds seven and one waits. */
+  async function shortWorkDone(
+    s: Staged,
+    shortWork: string[],
+    carriers: string[],
+  ) {
+    for (const sessionId of shortWork) await leaves(s, sessionId);
+    await s.pass(10);
+    expect(await longHeld(s)).toBe(longShare(10));
+    const waiting = carriers.filter((id) => !s.backend.launched.includes(id));
+    expect(waiting).toHaveLength(1);
+    return waiting;
+  }
+
+  test("back over the long share, then short sessions ask the long turns held to yield one by one: once short work is done long work holds seven, and the turn left waiting comes back when a long slot is free", async () => {
+    const s = await staged();
+    // A long turn yields and is paused; new long work takes its long slot.
+    const first = await s.attached("agent:y", { ended: false });
+    await s.ranFor(first.sessionId, YIELD_S + 1);
+    await yieldsSlot(s, first);
+    const setFirst = (values: Partial<typeof sessions.$inferInsert>) =>
+      s.db.update(sessions).set(values).where(eq(sessions.id, first.sessionId));
+    await setFirst({ admissionState: "paused" });
+    const longTurns: Attached[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.ranFor(open.sessionId, YIELD_S + 1);
+      longTurns.push(open);
+    }
+    const shortTurns: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const open = await s.attached(`agent:s${index}`, { ended: false });
+      shortTurns.push(open.sessionId);
+    }
+    const fresh = await longInLine(s, "agent:z");
+    await s.pass(10);
+    expect(s.backend.launched).toEqual([fresh]);
+    await setFirst({ admissionState: "resuming" });
+    const line = await s.store.inspectDemand({ limit: 20 });
+    expect([line.longRunning, line.longHeld]).toEqual([8, 7]);
+
+    const carriers = [first.sessionId];
+    const { persons, asked } = await shortWorkAsks(s, 6, longTurns, carriers);
+    // Over the share as it is, short work still has turns asked for it.
+    expect(asked).toBe(6);
+    expect(longTurns).toEqual([]);
+
+    const [last] = await shortWorkDone(
+      s,
+      [...shortTurns, ...persons],
+      carriers,
+    );
+    if (last === undefined) throw new Error("none left waiting");
+    await leaves(s, fresh);
+    await s.pass(10);
+    expect(carriers.every((id) => s.backend.launched.includes(id))).toBe(true);
+    expect(await longHeld(s)).toBe(longShare(10));
+  }, 300_000);
+
+  test("no one leaves the line: with every long turn held asked to yield, eight in all, once short work is done long work holds seven, and the eighth comes back when a long slot is free", async () => {
+    const s = await staged();
+    // Seven long turns, and one of a short session that ran long too.
+    const longTurns: Attached[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.ranFor(open.sessionId, YIELD_S + 1);
+      longTurns.push(open);
+    }
+    const shortTurns: string[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      const open = await s.attached(`agent:s${index}`, { ended: false });
+      shortTurns.push(open.sessionId);
+    }
+    expect(await longHeld(s)).toBe(8);
+
+    const carriers: string[] = [];
+    const { persons } = await shortWorkAsks(s, 8, longTurns, carriers);
+    expect(longTurns).toEqual([]);
+    expect(carriers).toHaveLength(8);
+
+    const [last] = await shortWorkDone(
+      s,
+      [...shortTurns, ...persons],
+      carriers,
+    );
+    const back = carriers.find(
+      (id) => id !== last && s.backend.launched.includes(id),
+    );
+    if (back === undefined) throw new Error("none came back");
+    await leaves(s, back);
+    await s.pass(10);
+    expect(carriers.every((id) => s.backend.launched.includes(id))).toBe(true);
+    expect(await longHeld(s)).toBe(longShare(10));
+  }, 300_000);
+
+  test("two back over the long share at once: no long slot is free while long work holds seven, and as each long slot comes free the one first in line comes back", async () => {
+    const s = await staged();
+    const carriers: string[] = [];
+    for (const who of ["agent:y0", "agent:y1"]) {
+      const open = await s.attached(who, { ended: false });
+      await s.ranFor(open.sessionId, YIELD_S + 1);
+      await yieldsSlot(s, open);
+      await s.db
+        .update(sessions)
+        .set({ admissionState: "paused" })
+        .where(eq(sessions.id, open.sessionId));
+      carriers.push(open.sessionId);
+    }
+    const longTurns: Attached[] = [];
+    for (let index = 0; index < 7; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.openLong(open.sessionId);
+      longTurns.push(open);
+    }
+    await s.attached("agent:s", { ended: false });
+    await s.db
+      .update(sessions)
+      .set({ admissionState: "resuming" })
+      .where(inArray(sessions.id, carriers));
+    const line = await s.store.inspectDemand({ limit: 20 });
+    expect([line.longRunning, line.longHeld]).toEqual([9, 7]);
+
+    // Two slots free, none of them long.
+    await s.pass(10);
+    expect(s.backend.launched).toEqual([]);
+
+    const [firstOut, secondOut] = longTurns;
+    if (firstOut === undefined || secondOut === undefined) {
+      throw new Error("no long turns");
+    }
+    await leaves(s, firstOut.sessionId);
+    await s.pass(10);
+    expect(s.backend.launched).toEqual(carriers.slice(0, 1));
+    expect(await longHeld(s)).toBe(longShare(10));
+
+    await leaves(s, secondOut.sessionId);
+    await s.pass(10);
+    expect(s.backend.launched).toEqual(carriers);
+    expect(await longHeld(s)).toBe(longShare(10));
+  }, 120_000);
+
+  test("under the reservation lock a turn that yielded is judged by the long slots held and the turns that yielded ahead of it in line: with one long slot left the first in line is reserved it and the second is not until another comes free", async () => {
+    const s = await staged();
+    const carriers: string[] = [];
+    for (const who of ["agent:y0", "agent:y1"]) {
+      const open = await s.attached(who, { ended: false });
+      await s.ranFor(open.sessionId, YIELD_S + 1);
+      await yieldsSlot(s, open);
+      carriers.push(open.sessionId);
+    }
+    const longTurns: Attached[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.openLong(open.sessionId);
+      longTurns.push(open);
+    }
+    const reserve = (sessionId: string | undefined) =>
+      s.store.reserveLaunch({
+        backend: "local_docker",
+        image: "sha256:worker",
+        now: new Date(),
+        queue: TEST_QUEUE,
+        resources: RESOURCES,
+        sessionId: sessionId ?? "",
+        slotLimit: 10,
+        long: {
+          turnSec: SEAT_RULES.longTurnSec,
+          sessionSec: SEAT_RULES.longSessionSec,
+          slots: longShare(10),
+        },
+      });
+    const [first, second] = carriers;
+    const line = await s.store.inspectDemand({ limit: 20 });
+    expect([line.longRunning, line.longHeld]).toEqual([8, 6]);
+
+    expect(await reserve(second)).toBeNull();
+    expect(await reserve(first)).not.toBeNull();
+    expect(await reserve(second)).toBeNull();
+    const [out] = longTurns;
+    if (out === undefined) throw new Error("no long turn");
+    await leaves(s, out.sessionId);
+    expect(await reserve(second)).not.toBeNull();
   }, 120_000);
 
   test("a turn that ended before it was let off has nothing taken back", async () => {

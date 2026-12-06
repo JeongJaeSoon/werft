@@ -275,6 +275,7 @@ describe("PostgresSchedulerStore", () => {
       owners: [],
       truncated: false,
       longRunning: 0,
+      longHeld: 0,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.

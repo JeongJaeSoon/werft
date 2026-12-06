@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts/queue-keys";
 import {
   type OwnerFacts,
+  type PlannedLaunch,
   planLaunches,
   type WaitingSession,
 } from "./launch-order.ts";
@@ -31,6 +32,8 @@ export type YieldFacts = {
   longSharePercent: number;
   /** Long work the line counts: held slots, and yielded turns not yet back. */
   longRunning: number;
+  /** Of `longRunning`, the held slots; left out, as `planLaunches` has it. */
+  longHeld?: number;
   /** Slots nobody holds. */
   free: number;
   /** Held slots already on their way back. */
@@ -88,6 +91,7 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     ownerSharePercent,
     longSharePercent,
     longRunning: facts.longRunning,
+    ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
   });
@@ -105,15 +109,15 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     return found;
   };
   let longRunning = facts.longRunning;
-  const takes = (launch: {
-    owner: QueueOwnerKey;
-    source: QueueSourceKey;
-    long: boolean;
-  }) => {
+  let longHeld = facts.longHeld;
+  const takes = (launch: PlannedLaunch) => {
     const owner = ownerOf(launch.owner);
     owner.running += 1;
     owner.lastSource = launch.source;
     if (launch.long) longRunning += 1;
+    if (longHeld !== undefined && (launch.long || launch.carriesYield)) {
+      longHeld += 1;
+    }
   };
   for (const launch of ahead) takes(launch);
 
@@ -141,6 +145,7 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
       ownerSharePercent,
       longSharePercent,
       longRunning,
+      ...(longHeld === undefined ? {} : { longHeld }),
       owners: [...owners.values()],
       waiting: left,
       vacate: {
