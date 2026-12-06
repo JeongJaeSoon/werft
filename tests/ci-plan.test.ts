@@ -15,6 +15,7 @@ import {
   assign,
   readJobs,
   selectDomains,
+  WORKSPACE_QUOTA_SUITES,
 } from "../.github/scripts/integration-jobs.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 
@@ -1144,19 +1145,35 @@ function reach(entries: string[], { rootStrings = false } = {}) {
   const seen = new Set<string>();
   const reached = new Set<string>();
   const stack = [...entries];
+  // A compose file a test names starts containers whose commands run files.
+  const leaf = (path: string) => {
+    if (rootStrings && /\.ya?ml$/.test(path)) stack.push(path);
+    else reached.add(path);
+  };
   while (stack.length > 0) {
     const file = stack.pop() ?? "";
     if (seen.has(file)) continue;
     seen.add(file);
     reached.add(file);
+    if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) continue;
+    const text = readFileSync(join(repo, file), "utf8");
+    // A container that mounts the repository at /app imports or runs a file
+    // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
+    if (rootStrings)
+      for (const [, path = ""] of text.matchAll(
+        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
+      )) {
+        const stat = statSync(join(repo, path), { throwIfNoEntry: false });
+        if (stat?.isFile()) stack.push(path);
+        else if (stat?.isDirectory())
+          reached.add(`${path.replace(/\/$/, "")}/`);
+      }
     if (/\.(sh|bash)$/.test(file)) {
       // A script names what it reads from the repository root.
-      for (const path of repoPaths(readFileSync(join(repo, file), "utf8")))
-        reached.add(path);
+      for (const path of repoPaths(text)) reached.add(path);
       continue;
     }
     if (!/\.(m?[jt]sx?|css)$/.test(file)) continue;
-    const text = readFileSync(join(repo, file), "utf8");
     const resolve = (spec: string) => normalize(join(dirname(file), spec));
     for (const [, spec = ""] of text.matchAll(
       /(?:\bfrom\s*|\bimport\s*\(?\s*|@source\s+|@import\s+)["']([^"']+)["']/g,
@@ -1199,7 +1216,8 @@ function reach(entries: string[], { rootStrings = false } = {}) {
         readings.push(normalize(join(dir, spec)));
       const existing = readings.filter((path) => existsSync(join(repo, path)));
       for (const path of existing.length > 0 ? existing : [resolve(spec)])
-        reached.add(isFile(path) ? path : `${path.replace(/\/$/, "")}/`);
+        if (isFile(path)) leaf(path);
+        else reached.add(`${path.replace(/\/$/, "")}/`);
     }
     // Test code reads repository files by such strings; elsewhere they are
     // mostly names in messages.
@@ -1210,7 +1228,7 @@ function reach(entries: string[], { rootStrings = false } = {}) {
     )) {
       const path = spec.replace(/\/$/, "");
       const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-      if (stat?.isFile()) reached.add(path);
+      if (stat?.isFile()) leaf(path);
       else if (stat?.isDirectory()) reached.add(`${path}/`);
     }
   }
@@ -1365,8 +1383,38 @@ describe("a pull request runs the integration domains its changed paths reach", 
       "true",
       "",
     ],
-    [["packages/ui/src/a.tsx"], '["surface","worker"]', "true", ""],
     [["packages/client/src/a.ts"], '["surface","worker"]', "true", ""],
+    // egress's container imports /app/tests/object-route-fixture.ts, which
+    // reaches the codecs.
+    [
+      ["tests/object-route-fixture.ts"],
+      '["storage","egress","worker"]',
+      "false",
+      "",
+    ],
+    [
+      ["packages/adapters/runtimes/codecs/src/index.ts"],
+      '["api","surface","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    // Only the workspace-quota job runs their quota branch.
+    [
+      [
+        "packages/adapters/execution/local-docker/src/workspace.integration.test.ts",
+      ],
+      '["docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [
+      [
+        "packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts",
+      ],
+      '["docker","egress","worker"]',
+      "true",
+      "",
+    ],
     [
       ["packages/adapters/execution/kubernetes/src/a.ts"],
       '["docker","worker"]',
@@ -1401,6 +1449,14 @@ describe("a pull request runs the integration domains its changed paths reach", 
     ],
     [["packages/db/src/a.test.ts"], ALL, "false", "every domain reaches it"],
     [["packages/testkit/src/a.ts"], ALL, "true", "every domain reaches it"],
+    // bunfig.toml preloads @werft-ai/ui into every test process.
+    [
+      ["packages/ui/src/test-support/preload-dom-libraries.ts"],
+      ALL,
+      "true",
+      "every domain reaches it",
+    ],
+    [["packages/ui/src/a.tsx"], ALL, "true", "every domain reaches it"],
     // Run everything, e2e and the guides too.
     [
       ["packages/contracts/src/a.ts"],
@@ -1485,9 +1541,15 @@ describe("a pull request runs the integration domains its changed paths reach", 
       const repo = join(import.meta.dir, "..");
       const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
       expect(owned?.length).toBeGreaterThan(0);
+      // bun test loads the root bunfig's preload before every file of a job.
+      const { preload } = Bun.TOML.parse(
+        readFileSync(join(repo, "bunfig.toml"), "utf8"),
+      ).test as { preload: string[] };
+      expect(preload.length).toBeGreaterThan(0);
+      const entries = [...preload.map((p) => normalize(p)), ...(owned ?? [])];
       // Not reads: a whole top-level directory is a root a test joins paths
       // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
-      const missing = reach(owned ?? [], { rootStrings: true }).filter(
+      const missing = reach(entries, { rootStrings: true }).filter(
         (path) =>
           !/^[^/]+\/$/.test(path) &&
           path !== "apps/docs/" &&
@@ -1508,5 +1570,44 @@ describe("a pull request runs the integration domains its changed paths reach", 
         ["apps/worker/src/a.ts"],
       ),
     ).toThrow("api: inputs");
+  });
+
+  test("select fails without printing a selection when it cannot judge", () => {
+    const script = join(
+      import.meta.dir,
+      "../.github/scripts/integration-jobs.ts",
+    );
+    const dir = mkdtempSync(join(tmpdir(), "ci-select-"));
+    try {
+      const empty = join(dir, "paths");
+      writeFileSync(empty, "");
+      for (const file of [empty, join(dir, "missing")]) {
+        const out = Bun.spawnSync(["bun", script, "select", file]);
+        expect(out.exitCode).not.toBe(0);
+        expect(out.stdout.toString()).toBe("");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the quota suites are the files the workspace-quota job runs", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { if: string; steps: { run?: string }[] }> };
+    const job = workflow.jobs["workspace-quota"];
+    const run = job?.steps.find((step) => step.run?.includes("bun test"))?.run;
+    expect(run?.split(/\s+/).filter((word) => word.endsWith(".ts"))).toEqual(
+      WORKSPACE_QUOTA_SUITES,
+    );
+    expect(job?.if).toContain("needs.changes.outputs.product == 'true'");
+    for (const path of WORKSPACE_QUOTA_SUITES) {
+      const { domains, product } = selectDomains(declaration, [path]);
+      expect(product).toBe(true);
+      expect(domains).toContain("docker");
+    }
   });
 });

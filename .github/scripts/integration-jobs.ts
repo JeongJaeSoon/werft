@@ -224,12 +224,24 @@ export function runAllReason(path: string): string | undefined {
 }
 
 /**
- * Whether a change can reach what e2e and the executable guides run: the
- * images copy apps/ and packages/ whole, and the stacks read infra/, scripts/
- * and tests/e2e, tests/conformance and tests/fixtures. Not another suite's
- * test file, examples/ or the docs site.
+ * The suites ci.yml's workspace-quota job runs against a quota-capable daemon.
+ * That job is planned with the product jobs, and only it runs their quota
+ * branch.
+ */
+export const WORKSPACE_QUOTA_SUITES = [
+  "packages/adapters/execution/local-docker/src/workspace.integration.test.ts",
+  "packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts",
+];
+
+/**
+ * Whether a change can reach what e2e, the executable guides and
+ * workspace-quota run: the images copy apps/ and packages/ whole, the stacks
+ * read infra/, scripts/ and tests/e2e, tests/conformance and tests/fixtures,
+ * and workspace-quota runs WORKSPACE_QUOTA_SUITES. Not another suite's test
+ * file, examples/ or the docs site.
  */
 export function isProductInput(path: string): boolean {
+  if (WORKSPACE_QUOTA_SUITES.includes(path)) return true;
   if (/^tests\/(e2e|conformance|fixtures)\//.test(path)) return true;
   if (TEST_FILE.test(path) || path.startsWith("tests/")) return false;
   return !/^(examples|apps\/docs)\//.test(path);

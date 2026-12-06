@@ -18,7 +18,8 @@
 # domain's test files reach, a whole workspace package at a time;
 # tests/ci-plan.test.ts follows those files and fails on a path they reach
 # that does not select the domain. A main push runs every domain.
-# What every domain's test files reach (testkit imports db, db imports platform).
+# What every domain's test files reach (testkit imports db, db imports
+# platform), and what bunfig.toml preloads into every test process.
 shared:
   - packages/db/
   - packages/observability/
@@ -26,6 +27,7 @@ shared:
   - packages/runtime-core/
   - packages/system/
   - packages/testkit/
+  - packages/ui/
 domains:
   # The PostgreSQL stores and the queue: unit and integration suites.
   - domain: db
@@ -121,7 +123,6 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
-      - packages/ui/
     shards: 3
     paths:
       - apps/control-host/src/slack/
@@ -230,9 +231,11 @@ domains:
       - packages/adapters/runtimes/claude/
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
+      - packages/adapters/runtimes/codecs/
       - packages/adapters/runtimes/registry/
       - packages/storage/
       - docs/api/
+      - tests/object-route-fixture.
       - tests/until.
     paths:
       - apps/egress-proxy/

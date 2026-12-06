@@ -75,7 +75,8 @@ domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는�
 PR이 어느 domain을 돌리는지도 같은 파일이 정한다(`integration-jobs.ts select`).
 
 - domain은 자기 `paths`나 `inputs` 아래의 경로가 바뀌면 돈다. `shared` 아래의 경로가 바뀌면 모든 domain이 돈다.
-- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일의 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열을 따라가서, 닿은 경로가 그 domain을 고르지 않으면 실패한다.
+- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
+- `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
 - 다음 경로가 바뀌면 모든 domain과 `e2e`, `quickstart`가 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리.
 - `worker`는 저장소 전체를 읽는 정책 시험을 맡아서, 문서가 아닌 변경이면 늘 돈다.
 
