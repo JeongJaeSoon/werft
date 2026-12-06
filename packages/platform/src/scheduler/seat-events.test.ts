@@ -12,15 +12,18 @@ import {
   type WaitingSession,
 } from "./launch-order.ts";
 import { returnsSlotAtTurnEnd } from "./turn-end-return.ts";
+import { yieldsWanted } from "./yield.ts";
 
 /**
- * The seat rules as a sequence of events, on the real `planLaunches` and
- * `returnsSlotAtTurnEnd`. Time is in ticks of one second. Each tick: turns
- * that ended ask to keep their slot, free slots are filled from the line,
- * and attached workers start their turns. An adversary picks the length of
- * every turn when it starts; the search goes through every choice and
- * returns the longest the watched session can be kept waiting, or infinity
- * when some choice keeps it out for good (a state comes round again).
+ * The seat rules as a sequence of events, on the real `planLaunches`,
+ * `returnsSlotAtTurnEnd` and `yieldsWanted`. Time is in ticks of one second.
+ * Each tick: turns that ended ask to keep their slot and turns asked to
+ * yield stop, free slots are filled from the line, running turns are judged
+ * for a yield, and attached workers start their turns. An adversary picks
+ * the length of every turn when it starts; the search goes through every
+ * choice and returns the longest the watched session can be kept waiting,
+ * or infinity when some choice keeps it out for good (a state comes round
+ * again).
  */
 type Scenario = {
   name: string;
@@ -39,6 +42,11 @@ type Scenario = {
   ahead: number;
   /** The watched session waits behind its own owner's attached session. */
   sibling?: true;
+  /**
+   * Turns that ran this many ticks are judged for a yield; one asked stops
+   * before its next tool, a tick later. Left out, no turn is asked.
+   */
+  yieldAfter?: number;
   /** The longest wait the search finds. */
   worst: number;
 };
@@ -149,6 +157,43 @@ const SCENARIOS: Scenario[] = [
     ahead: 0,
     worst: 7,
   },
+  {
+    name: "one slot, an owner whose turns may run long past the yield time; a new owner comes",
+    slots: 1,
+    hold: 2,
+    longestTurn: 9,
+    yieldAfter: 3,
+    sessions: { g1: loop("g1"), w: once("w") },
+    attached: ["g1"],
+    waiting: { w: 0 },
+    ahead: 0,
+    worst: 5,
+  },
+  {
+    name: "two owners inside their share whose turns may run long past the yield time; a new owner comes",
+    slots: 2,
+    hold: 2,
+    longestTurn: 6,
+    yieldAfter: 3,
+    sessions: { g1: loop("g1"), g2: loop("g2"), w: once("w") },
+    attached: ["g1", "g2"],
+    waiting: { w: 0 },
+    ahead: 0,
+    worst: 5,
+  },
+  {
+    name: "one owner whose attached turn may run long past the yield time, its second waits: no yield within an owner",
+    slots: 1,
+    hold: 2,
+    longestTurn: 6,
+    yieldAfter: 3,
+    sessions: { g1: loop("g1"), w: once("g1") },
+    attached: ["g1"],
+    waiting: { w: 0 },
+    ahead: 0,
+    sibling: true,
+    worst: 7,
+  },
 ];
 
 type Slot = {
@@ -158,6 +203,8 @@ type Slot = {
   reservedAt: number;
   /** When the running turn started: the next one is queued since then. */
   turnStart: number;
+  /** Asked to yield: the turn stops at the next tick. */
+  asked: boolean;
 };
 type State = {
   tick: number;
@@ -230,12 +277,26 @@ function search(scenario: Scenario) {
       state.ownerReleased.set(ownerOf(slot.name), tick);
     };
     const gaveBack = new Set<string>();
+    // A turn asked before another turn's end gave a slot back stops all
+    // the same when its next tool comes before the next pass, which would
+    // have let it off: one slot more than the line asked for comes back.
+    const yielded = new Set<string>();
     const freeBefore = scenario.slots - state.slots.length;
     const othersWaiting = state.waiting.size;
     const ended = state.slots
-      .filter((slot) => slot.phase === "run" && slot.left <= 0)
+      .filter((slot) => slot.phase === "run" && (slot.left <= 0 || slot.asked))
       .sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const slot of ended) {
+      if (slot.asked && slot.left > 0) {
+        // Stopped before its next tool: the turn that carries on is in
+        // line from now.
+        release(slot);
+        state.sessionReleased.set(slot.name, tick);
+        state.waiting.set(slot.name, tick);
+        yielded.add(slot.name);
+        continue;
+      }
+      slot.asked = false;
       if (scenario.sessions[slot.name]?.kind === "once") {
         release(slot);
         continue;
@@ -280,7 +341,12 @@ function search(scenario: Scenario) {
       state.waiting.set(slot.name, slot.turnStart);
       gaveBack.add(slot.name);
     }
-    if (gaveBack.size + freeBefore > othersWaiting) {
+    if (yielded.size > othersWaiting) {
+      problems.push(
+        `tick ${tick}: ${yielded.size} turns yielded for ${othersWaiting} in line`,
+      );
+    }
+    if (yielded.size === 0 && gaveBack.size + freeBefore > othersWaiting) {
       problems.push(
         `tick ${tick}: ${gaveBack.size} slots given back and ${freeBefore} free for ${othersWaiting} in line`,
       );
@@ -294,7 +360,7 @@ function search(scenario: Scenario) {
     let served = false;
     for (const launch of planned) {
       const name = names.get(launch.sessionId) as string;
-      if (gaveBack.has(name)) {
+      if (yielded.has(name) || (yielded.size === 0 && gaveBack.has(name))) {
         problems.push(`tick ${tick}: ${name} took back the slot it gave`);
       }
       state.waiting.delete(name);
@@ -304,8 +370,59 @@ function search(scenario: Scenario) {
         left: ATTACH_TICKS,
         reservedAt: tick,
         turnStart: tick,
+        asked: false,
       });
       if (name === WATCHED) served = true;
+    }
+    if (scenario.yieldAfter !== undefined) {
+      const running = state.slots.filter((slot) => slot.phase === "run");
+      const verdict = yieldsWanted({
+        enabled: true,
+        afterMs: scenario.yieldAfter * 1_000,
+        holdMs: scenario.hold * 1_000,
+        slotLimit: scenario.slots,
+        ownerSharePercent: 10,
+        longSharePercent: SEAT_RULES.longSharePercent,
+        longRunning: 0,
+        free: scenario.slots - state.slots.length,
+        returning: 0,
+        owners: ownersOf(state),
+        waiting: waitingOf(state),
+        turns: running.map((slot) => ({
+          sessionId: idOf(slot.name),
+          owner: ownerOf(slot.name),
+          source: CHAT,
+          ranMs: (tick - slot.turnStart) * 1_000,
+          asked: slot.asked,
+        })),
+        perPassCap: scenario.slots,
+        now: at(tick),
+      });
+      for (const slot of running) {
+        if (verdict.ask.includes(idOf(slot.name))) slot.asked = true;
+        if (verdict.withdraw.includes(idOf(slot.name))) slot.asked = false;
+      }
+      const asked = running.filter((slot) => slot.asked);
+      if (asked.length > state.waiting.size) {
+        problems.push(
+          `tick ${tick}: ${asked.length} turns asked to yield for ${state.waiting.size} in line`,
+        );
+      }
+      for (const slot of asked) {
+        const others = [...state.waiting.keys()].filter(
+          (name) => ownerOf(name) !== ownerOf(slot.name),
+        );
+        if (others.length === 0) {
+          problems.push(
+            `tick ${tick}: ${slot.name} asked to yield with no other owner in line`,
+          );
+        }
+        if ((tick - slot.turnStart) * 1_000 < scenario.yieldAfter * 1_000) {
+          problems.push(
+            `tick ${tick}: ${slot.name} asked to yield under the yield time`,
+          );
+        }
+      }
     }
     for (const slot of state.slots) {
       if (slot.phase === "attach" && slot.left === 0) {
@@ -332,8 +449,9 @@ function search(scenario: Scenario) {
       ...state.slots.map((slot) => slot.turnStart),
     ];
     const order = [...new Set(stamps)].sort((a, b) => a - b);
+    const horizon = Math.max(scenario.hold, scenario.yieldAfter ?? 0);
     const seen = (stamp: number) =>
-      `${order.indexOf(stamp)}/${Math.min(state.tick - stamp, scenario.hold)}`;
+      `${order.indexOf(stamp)}/${Math.min(state.tick - stamp, horizon)}`;
     const entries = (map: Map<string, number>) =>
       [...map]
         .map(([name, stamp]) => `${name}=${seen(stamp)}`)
@@ -348,6 +466,7 @@ function search(scenario: Scenario) {
             slot.left,
             Math.min(state.tick - slot.reservedAt, scenario.hold),
             seen(slot.turnStart),
+            slot.asked,
           ].join(":"),
         )
         .sort()
@@ -402,6 +521,7 @@ function search(scenario: Scenario) {
           left: lengths[index] as number,
           reservedAt: 0,
           turnStart: -1,
+          asked: false,
         })),
         waiting: new Map(Object.entries(scenario.waiting)),
         ownerReleased: new Map(),
@@ -416,9 +536,18 @@ function search(scenario: Scenario) {
  * The longest an owner that runs nothing waits: every slot gives way once
  * in an attach, a hold time and one turn, and the owners ahead take theirs
  * first. Behind its own owner's session the hold time is waited out first.
+ * A turn asked to yield for another owner runs the later of the yield time
+ * and the hold time, and a tick more to its next tool.
  */
 function bound(scenario: Scenario): number {
-  const round = ATTACH_TICKS + scenario.hold + scenario.longestTurn;
+  const turn =
+    scenario.yieldAfter === undefined || scenario.sibling
+      ? scenario.longestTurn
+      : Math.min(
+          scenario.longestTurn,
+          Math.max(scenario.yieldAfter, scenario.hold) + 1,
+        );
+  const round = ATTACH_TICKS + scenario.hold + turn;
   return scenario.sibling
     ? scenario.hold + round
     : Math.ceil((scenario.ahead + 1) / scenario.slots) * round;
@@ -436,5 +565,15 @@ test("an owner running nothing gets a slot within the bound whatever turn length
       },
     );
     expect(found.worst, scenario.name).toBeLessThanOrEqual(bound(scenario));
+  }
+}, 60_000);
+
+test("asking turns to yield shortens another owner's wait from the longest turn to the yield time, and never the wait behind its own owner", () => {
+  for (const scenario of SCENARIOS) {
+    if (scenario.yieldAfter === undefined) continue;
+    const { yieldAfter: _, ...unasked } = scenario;
+    const without = search(unasked).worst;
+    if (scenario.sibling) expect(without, scenario.name).toBe(scenario.worst);
+    else expect(without, scenario.name).toBeGreaterThan(scenario.worst);
   }
 }, 60_000);

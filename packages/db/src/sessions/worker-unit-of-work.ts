@@ -189,7 +189,11 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
-import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
+import {
+  carryStoppedTurnOn,
+  endedAtBoundary,
+  recordYieldResumed,
+} from "./boundary-stop.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
@@ -3091,6 +3095,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
+          await recordYieldResumed(tx, fence.sessionId, turn, now);
           expectFenced(
             await tx
               .update(attempts)
