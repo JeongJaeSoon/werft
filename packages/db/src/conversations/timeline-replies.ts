@@ -8,6 +8,7 @@ import { agentNamesOf } from "../agents/index.ts";
 import {
   decodeTimelineCursor,
   microsecondText,
+  rethrowCursorCastError,
   timelineBound,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -34,7 +35,8 @@ export async function timelineReplies(
     window.cursor === undefined ? null : decodeTimelineCursor(window.cursor);
   const at = sql`ct.ended_at`;
   const rows = rowsOf<ReplyRow>(
-    await db.execute(sql`
+    await db
+      .execute(sql`
       SELECT ct.id::text AS id, ${microsecondText(at)} AS at_text, ct.agent_id::text AS agent_id
       FROM ${conversationTurns} ct
       JOIN ${conversations} c ON c.id = ct.conversation_id
@@ -46,7 +48,8 @@ export async function timelineReplies(
         ${window.agentId === null ? sql`` : sql`AND ct.agent_id = ${window.agentId}::uuid`}
         ${window.everyAgent ? sql`` : sql`AND ${administersAsLiveMember(db, window.workspaceId, window.userId, sql`ct.agent_id`)}`}
       ORDER BY ct.ended_at DESC, ct.id::text COLLATE "C" DESC
-      LIMIT ${window.limit}`),
+      LIMIT ${window.limit}`)
+      .catch(rethrowCursorCastError),
   );
   const names = new Map(
     (await agentNamesOf(db, [...new Set(rows.map((row) => row.agent_id))])).map(

@@ -15,6 +15,7 @@ import {
   decodeTimelineCursor,
   encodeTimelineCursor,
   microsecondText,
+  rethrowCursorCastError,
   type TimelineCursor,
   timelineBound,
 } from "../cursors.ts";
@@ -126,7 +127,8 @@ async function timelineSessionEvents(
   const cursor =
     window.cursor === undefined ? null : decodeTimelineCursor(window.cursor);
   const rows = rowsOf<EventRow>(
-    await db.execute(sql`
+    await db
+      .execute(sql`
       SELECT e.kind, e.id, ${microsecondText(sql`e.at`)} AS at_text,
         e.session_id::text AS session_id,
         ${agentIdOfRelease(sql`e.release_id`)}::text AS agent_id,
@@ -134,7 +136,8 @@ async function timelineSessionEvents(
         e.outcome, e.request_kind
       FROM (${sql.join(branches(db, places, window, cursor), sql` UNION ALL `)}) e
       ORDER BY e.at DESC, e.kind COLLATE "C" DESC, e.id COLLATE "C" DESC
-      LIMIT ${window.limit}`),
+      LIMIT ${window.limit}`)
+      .catch(rethrowCursorCastError),
   );
   return rows.map((row) => ({
     position: { at: row.at_text, kind: row.kind, id: row.id },

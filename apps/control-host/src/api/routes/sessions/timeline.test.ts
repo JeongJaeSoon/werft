@@ -149,6 +149,22 @@ describe("the timeline route", () => {
     expect(h.calls).toEqual([]);
   });
 
+  test("a since in year 0000 is 400, not a storage failure", async () => {
+    const h = harness();
+    const response = await h.mine("/v1/timeline?since=0000-01-01T00:00:00Z");
+    expect(response.status).toBe(400);
+    expect(h.calls).toEqual([]);
+  });
+
+  test("an until in year 0000 is 400, not a storage failure", async () => {
+    const h = harness();
+    const response = await h.mine(
+      `/v1/timeline?since=${SINCE}&until=0000-01-01T00:00:00Z`,
+    );
+    expect(response.status).toBe(400);
+    expect(h.calls).toEqual([]);
+  });
+
   test("a cursor the list did not hand out is 400", async () => {
     const h = harness(async () => {
       throw new InvalidCursorError();

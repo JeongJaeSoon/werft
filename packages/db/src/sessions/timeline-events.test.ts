@@ -410,6 +410,41 @@ describe("the home timeline's events", () => {
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
+  // Each is well formed, so only the database's cast finds it wrong.
+  const refusedByBoth = async (at: string, id = "1") => {
+    const cursor = store().cursorOf({ at, kind: "turn_ended", id });
+    await expect(
+      store().sessionEvents({ ...window({ cursor }), viewer: member }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+    await expect(
+      store().conversationReplies({
+        ...window({ cursor }),
+        userId: keeper,
+        everyAgent: true,
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  };
+
+  test("a cursor at month 13 is refused, not a storage failure", async () => {
+    await refusedByBoth("2026-13-01T00:00:00.000000Z");
+  });
+
+  test("a cursor at February 30 is refused, not a storage failure", async () => {
+    await refusedByBoth("2026-02-30T00:00:00.000000Z");
+  });
+
+  test("a cursor at hour 25 is refused, not a storage failure", async () => {
+    await refusedByBoth("2026-10-12T25:00:00.000000Z");
+  });
+
+  test("a cursor in year 0000 is refused, not a storage failure", async () => {
+    await refusedByBoth("0000-01-01T00:00:00.000000Z");
+  });
+
+  test("a cursor whose id carries NUL is refused, not a storage failure", async () => {
+    await refusedByBoth(`${iso(40).slice(0, -1)}000Z`, "1\u00002");
+  });
+
   test("an item carries ids, the agent and the time, no text", async () => {
     const [ended] = await store().sessionEvents({
       ...window({ agentId }),
