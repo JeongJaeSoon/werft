@@ -61,6 +61,7 @@ export * from "./access-control/members.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/slack-settings.ts";
 export * from "./access-control/surface-bindings.ts";
+export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-request-drain.ts";
 export * from "./action/pull-requests.ts";

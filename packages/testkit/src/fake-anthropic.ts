@@ -89,6 +89,12 @@ export type FakeAnthropicOptions = {
    */
   latencyMs?: number | (() => number);
   /**
+   * Asked first for every Messages request; a Response it returns is the
+   * answer at once, before `latencyMs`, as a provider turns away a request
+   * it has no room for this minute without working on it.
+   */
+  admit?: (request: RecordedRequest) => Response | undefined;
+  /**
    * Serve HTTPS with this certificate, so a client that tunnels TLS through
    * a proxy (`CONNECT`) exercises that path instead of absolute-form HTTP.
    */
@@ -196,6 +202,8 @@ export function startFakeAnthropicServer(
       const index = received++;
       requests.push(recorded);
       trim(requests);
+      const refused = options.admit?.(recorded);
+      if (refused !== undefined) return refused;
       const latencyMs =
         typeof options.latencyMs === "function"
           ? options.latencyMs()

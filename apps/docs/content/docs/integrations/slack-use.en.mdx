@@ -52,7 +52,7 @@ In a thread (channel or DM) where work is open, write only one of `그만`, `그
 
 When work waits for a person on a tool permission or a question, a card appears in its thread. On a tool permission card press **Allow** or **Deny**; on a question card pick an option, **Type an answer** or **Answer**. The person who presses must have their Slack account linked to a web account and be able to answer that request. The card's buttons and how it looks once settled are in [Approvals and answers](/integrations/slack#approvals-and-answers).
 
-Work pauses when nobody answers within 5 minutes (at once when every execution slot is taken and other work waits), and Slack gets a notice that begins `This task paused while waiting for approval.` If nobody answers by the time the notice names, the request counts as declined and the work carries on; the task stays open. The times and defaults are in [Waiting for approval and resuming](/sessions/waiting-and-resume).
+Work pauses when nobody answers within 5 minutes (at once when every execution slot is taken and other work waits), and Slack gets a notice that begins `This task paused while waiting for approval.` If nobody answers by the time the notice names, the request counts as declined and the work carries on; the task stays open. Meanwhile a post that mentions the agent (a DM included) is kept. Once the request is answered, the answer is applied first and then the kept posts are handled. Only the person who mentioned the agent sees a notice that begins `I've kept this message.` A reply without a mention is not kept; the thread only gets a notice. The times and defaults are in [Waiting for approval and resuming](/sessions/waiting-and-resume).
 
 ## Next steps
 

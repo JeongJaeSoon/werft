@@ -437,14 +437,7 @@ describe("what the store's answer becomes", () => {
     }
   });
 
-  test("a full scope is 409, a missing variable or agent is 404", async () => {
-    expect(
-      await codeOf(
-        serviceOver({
-          put: { outcome: "quota_exceeded" },
-        }).service.putWorkspace(owner, "REGION", body, create),
-      ),
-    ).toBe("VARIABLE_QUOTA_EXCEEDED");
+  test("a missing variable or agent is 404", async () => {
     expect(
       await codeOf(
         serviceOver({ put: { outcome: "agent_not_found" } }).service.putAgent(

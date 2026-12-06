@@ -16,8 +16,8 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
-  max,
   notExists,
   notInArray,
   or,
@@ -36,6 +36,12 @@ import {
   turns,
 } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import {
+  carryingSequence,
+  carryingSince,
+  queueBehind,
+  uncontinued,
+} from "./park-order.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
@@ -104,22 +110,6 @@ export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
   return facts.admission === "paused" && facts.pauseReason === "awaiting_input"
     ? "carry_on"
     : "hold";
-}
-
-// A turn already carried on, or whose requests a close cancelled, is no
-// group any more.
-function uncontinued(sessionId: string) {
-  return and(
-    eq(pendingRequests.sessionId, sessionId),
-    isNotNull(pendingRequests.parkedAt),
-    or(
-      isNull(pendingRequests.settledOutcome),
-      sql`${pendingRequests.settledOutcome} <> 'cancelled'`,
-    ),
-    notExists(
-      sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.parked_turn_id = ${pendingRequests.turnId})`,
-    ),
-  );
 }
 
 /**
@@ -431,9 +421,11 @@ async function continueParkedTurn(
     );
     return { refused: limited };
   }
-  // A turn counts when it ran or still will: one cancelled or failed before
-  // it started (a revoked continuation, a launch given up on) left nothing,
-  // and a continuation of this very group is the turn taking over.
+  const sequence = await carryingSequence(tx, session.id);
+  // A turn counts when it ran or still will before this one: one cancelled
+  // or failed before it started (a revoked continuation, a launch given up
+  // on) left nothing, a continuation of this very group is the turn taking
+  // over, and input taken while the park held the session runs after.
   const [intervening] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -441,6 +433,7 @@ async function continueParkedTurn(
       and(
         eq(turns.sessionId, session.id),
         gt(turns.sequence, parkedSequence),
+        lt(turns.sequence, sequence),
         or(
           isNotNull(turns.attemptId),
           notInArray(turns.status, ["cancelled", "failed"]),
@@ -451,15 +444,11 @@ async function continueParkedTurn(
       ),
     )
     .limit(1);
-  const [last] = await tx
-    .select({ sequence: max(turns.sequence) })
-    .from(turns)
-    .where(eq(turns.sessionId, session.id));
   const [turn] = await tx
     .insert(turns)
     .values({
       sessionId: session.id,
-      sequence: (last?.sequence ?? 0) + 1,
+      sequence,
       message,
       status: "queued",
       createdAt: sql`clock_timestamp()`,
@@ -483,11 +472,15 @@ async function continueParkedTurn(
               reason: "continuation",
             }),
       sources: await sources.continuedSources(tx, session.id),
+      // Back from a person's answer, someone waits on it as on a message of
+      // theirs; back from requests that only lapsed, no one does.
+      sentByPerson: group.rows.some(answeredByPerson),
       ...(await carriedTurnQueue(
         tx,
         session.id,
         parkedTurn ?? { queueOwner: null, queueSource: null },
       )),
+      queueSince: carryingSince(session.id, sequence),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the continuing turn");
@@ -505,6 +498,7 @@ async function continueParkedTurn(
     turnId: turn.id,
     payload: { message },
   });
+  await queueBehind(tx, session.id, sequence);
   const allows = group.rows.filter((row) => isAllow(row.answer));
   if (allows.length > 0) {
     await tx.insert(permissionGrants).values(
@@ -557,6 +551,11 @@ export async function carryPushIntents(
       rows.map((row) => row.id),
     );
   }
+}
+
+function answeredByPerson(row: GroupRow): boolean {
+  const by = row.answeredBy as { actor_user_id?: unknown } | null;
+  return row.answeredAt !== null && typeof by?.actor_user_id === "string";
 }
 
 function isAllow(answer: unknown): boolean {

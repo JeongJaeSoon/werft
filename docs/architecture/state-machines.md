@@ -143,6 +143,41 @@ park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없�
 | 답 없이 모두 만료된 시스템 park가 사람의 resume을 기다리며 멈춰 있다 | 멈춰 두지 않는다. 거절로 이어 간다. 저장된 `timed_park_enabled: false`도 바꾸지 못한다 | 같은 파일의 `carries the turn on with the denial, the pause lifts, and no grant is made`, `a false saved for the retired switch does not leave an all-expired system park paused: the turn is carried on` |
 | park된 요청을 live 대기의 30분에 거절한다 | 거절하지 않는다. park 뒤 수명까지 답을 받는다 | 같은 파일의 `is not denied: its answer is taken, the turn goes on with the grant, and the session resumes` |
 
+#### park 동안 온 입력
+
+플랫폼이 사람의 답을 기다리려고 멈춘 세션(`pausing` 또는 `paused`이고 `pause_reason`이 `awaiting_input`)은 새 입력을 받는다. admission은 바뀌지 않는다. 판정은 입력 수락의 admission 검사 한 곳에 있다(`packages/db/src/sessions/park-order.ts`의 `refusesInput`, 부르는 곳은 `appendInputAtomic`).
+
+| 지금 상태 | 입력 | 결과 | 누가 |
+| --- | --- | --- | --- |
+| `pausing`·`paused`, `pause_reason`이 `awaiting_input` | 메시지(API, 웹, Slack 멘션, 플랫폼이 넣는 턴) | 받는다(202). queued 턴이 생기고 세션은 그대로 멈춰 있다. 멈춘 세션은 launch 대상이 아니므로 worker는 뜨지 않는다 | 입력을 보낸 사람 |
+| `pausing`·`paused`, `pause_reason`이 없거나(사람의 pause, 사람이 넘겨받은 park) `emergency_stopped` | 메시지 | 거절한다(409 `SESSION_PAUSED`). 넘겨받기 전에 받아 둔 턴은 queued로 남아 사람의 resume 뒤에 돈다 | — |
+
+순서:
+
+- turn은 sequence 순서로 돈다. checkpoint 덮임(`contextGap`)이 이 순서에 기댄다. worker의 next-input은 가장 오래된 queue 행의 턴을 주므로(`nextInputAtomic`), queue 행의 순서와 sequence 순서는 늘 같아야 한다.
+- 받아 둔 입력의 sequence는 park된 턴마다 이어 가는 턴의 자리 하나를 비우고 그 뒤로 잡는다(`inputSequence`, `packages/db/src/sessions/park-order.ts`). drain 중이라 아직 park된 요청이 없는 park는 자리 하나를 비운다.
+- 이어 가는 턴은 queue를 떠난 마지막 턴 뒤의 첫 빈 sequence를 받는다(`carryingSequence`). 그 턴의 queue 행은 받아 둔 입력의 행보다 늦게 쓰이므로, 같은 트랜잭션에서 받아 둔 입력의 queue 행을 그 뒤로 다시 쓴다(`queueBehind`). 그래서 답을 실은 턴이 먼저 돌고, 받아 둔 입력이 보낸 순서대로 그 뒤에 돈다. 답 없이 만료돼 거절로 이어 가는 턴도 같다.
+- 섞인 판: 받아 두기를 모르는 옛 api가 답을 받으면 이어 가는 턴은 지금처럼 마지막 sequence 뒤에 서고, 받아 둔 입력이 먼저 돈다. 어느 쪽이든 queue 행의 순서와 sequence 순서가 같다.
+- park 전에 이미 queued였던 입력은 지금처럼 이어 가는 턴보다 먼저 돈다. 빈 자리가 그 뒤에 있기 때문이다.
+- drain park(세션이 `active`)는 바뀌지 않는다. 입력은 다음 sequence를 받고, 이어 가는 턴은 그 뒤다.
+- 비워 둔 자리가 쓰이지 않고 남을 수 있다(park가 거절됨, 묶음이 취소됨). turn 번호가 하나 건너뛸 뿐이고, 이미 시작한 턴보다 낮은 빈 자리는 다시 쓰지 않는다.
+- 다시 도는 세션은 가장 앞 queued 턴의 줄 기준 시각과 슬롯을 반납한 때 가운데 늦은 쪽으로 줄에 선다(W2). 가장 앞 턴은 답을 실은 턴이다. 그 턴의 기준 시각은 뒤에 받아 둔 입력 가운데 가장 이른 것의 기준 시각이고, 받아 둔 입력이 없으면 답이 온 때다(`carryingSince`). 그래서 받아 둔 입력이 있는 세션은 답이 먼저 돌아도 입력이 온 때로 줄에 선다.
+
+막을 전이와 지킬 성질(시험은 `packages/db/src/parked-input.test.ts`):
+
+| 무엇 | 답 | 시험 |
+| --- | --- | --- |
+| 답을 기다리다 멈춘 세션의 입력을 `SESSION_PAUSED`로 거절 | 받는다. 세션은 멈춘 채다 | `is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused` |
+| 받아 둔 입력이 답을 실은 턴보다 먼저 돎 | 답을 실은 턴이 먼저, 받아 둔 입력이 그 뒤에 한 번씩 | `the answer's turn runs first and the held input after it, each once, on the worker the answer resumes` |
+| 답이 먼저 돌아 받아 둔 입력이 기다린 줄 자리를 잃음 | 세션은 입력이 온 때로 줄에 선다 | `the resumed session stands in line from when the held input came, not from when the answer did` |
+| 답 없이 만료된 park에서 받아 둔 입력을 잃음 | 거절을 실은 턴 뒤에 돈다 | `a park nobody answered carries on with the denial first, then the held input` |
+| park 전에 queued였던 입력의 순서가 바뀜 | 바뀌지 않는다 | `input queued before the park still runs before the turn that carries the answer, and input the park held after it` |
+| drain 중인 park가 입력을 거절 | 받고, 자리 하나를 비운다 | `a park still draining takes it too, and leaves one place for the turn it will park` |
+| 사람의 pause, 넘겨받은 park, 긴급 정지가 입력을 받음 | 거절한다 | `a pause a person asked for, one they took over from the park, and an emergency stop still refuse it` |
+| drain park의 순서가 바뀜 | 바뀌지 않는다 | `keeps its order: input sent meanwhile takes the next place and runs before the turn that carries the answer` |
+
+HTTP 답(202와 409)은 `apps/control-host/src/api/sessions.integration.test.ts`의 `a session parked for a person's answer takes a message with 202, pausing or paused; one a person paused answers SESSION_PAUSED`가 본다.
+
 #### park된 묶음의 알림
 
 시간 park로 멈춘 turn의 요청 묶음(`park_at`과 `parked_at`이 있고 답이 없는 요청)이 답을 기다리는 동안 reconciler pass(`remindParkedGroups`, `packages/db/src/sessions/approval-reminders.ts`)가 승인자에게 알린다. 끄는 설정은 없다. 단계는 park 확정 시각(`parked_at`)과 묶음의 가장 이른 만료(`expires_at`)로 정한다(`reminderStage`, `packages/platform/src/sessions/approval-reminders.ts`).
@@ -319,7 +354,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 ### 멈추거나 일시 정지한 작업 스레드의 글(Slack)
 
-스레드에 묶인 세션의 admission이 `stopping`·`stopped`·`pausing`·`paused`일 때 그 스레드에 온 글이다. 결정 35로는 열린 작업이지만 세션은 resume 전까지 입력을 받지 않는다(`ADMISSION_REJECTIONS`). 그래서 턴을 넣지 않고 안내를 outbox에 넣는다. 예외는 하나, `stopped` 세션을 제어할 수 있는 사람의 멘션이 세션을 resume하는 경우다(아래 표). rollout이 `off`·`shadow`·`on` 어느 것이든 같다. 판정은 receive path가 세션 append 바로 앞에서, 글을 처리하는 때의 상태로 한다(`slack-session-handler.ts`의 `stoppedWorkEnds`). 글을 쓴 때의 상태가 아니다: 멈춘 동안 쓴 글이라도 inbox가 resume 뒤에 처리하면(지연, 재시도) 그때 상태대로 보통 글이 된다. 분기는 `stoppedWorkHandling` 한 곳, 문구는 `stoppedWorkNotice` 한 곳, 언어는 `stoppedWorkLocale` 한 곳에 있다.
+스레드에 묶인 세션의 admission이 `stopping`·`stopped`·`pausing`·`paused`일 때 그 스레드에 온 글이다. 결정 35로는 열린 작업이지만 세션은 resume 전까지 입력을 받지 않는다(`ADMISSION_REJECTIONS`). 그래서 턴을 넣지 않고 안내를 outbox에 넣는다. 예외는 둘이다(아래 표). `stopped` 세션을 제어할 수 있는 사람의 멘션은 세션을 resume한다. 사람의 답을 기다리다 멈춘 세션(`pause_reason`이 `awaiting_input`)은 멘션한 글을 턴으로 받아 둔다. rollout이 `off`·`shadow`·`on` 어느 것이든 같다. 판정은 receive path가 세션 append 바로 앞에서, 글을 처리하는 때의 상태로 한다(`slack-session-handler.ts`의 `stoppedWorkEnds`). 글을 쓴 때의 상태가 아니다: 멈춘 동안 쓴 글이라도 inbox가 resume 뒤에 처리하면(지연, 재시도) 그때 상태대로 보통 글이 된다. 분기는 `stoppedWorkHandling` 한 곳, 문구는 `stoppedWorkNotice` 한 곳, 언어는 `stoppedWorkLocale` 한 곳에 있다.
 
 이 판정에 오기 전에 끝나는 글은 이 절의 대상이 아니다. 본문 없는 멘션, 요청 권한이 없는 사람의 글, rollout `on`에서 멈춤 낱말만 쓴 글(멈춤 요청의 경로로 간다), 멈추기 전에 M1 판단을 기다리게 된 답글(그 hold의 결과를 따른다)이 그렇다. 지운 글 때문에 멈춘 세션(`source_deleted_at`)도 대상이 아니다. 이 절의 줄을 넣지 않고, 세션 append까지 간 글은 지금처럼 아무 말 없이 거절된다.
 
@@ -328,9 +363,10 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | `stopped` | 사람의 멘션(DM 포함)이고 세션의 resume이 받아들인다. 멘션한 사람이 그 세션의 `session.control`을 가졌고(`resumeSession`의 `requirePermitted`, 멈춤·닫기 버튼과 같은 판정), `resumeAtomic`의 조건(복원할 checkpoint, 결과 모르는 턴 없음 등)을 채운다 | `active` | 그 글로 세션의 다음 턴을 청한다(다른 transaction, 아래 한계). 채널 스레드면 멈춘 동안의 답글이 맥락으로 붙는다(아래) | Slack에서 멘션한 사람 |
 | `stopped` | 사람의 멘션인데 resume이 거절한다(권한 없음, checkpoint 없음, 결과 모르는 턴 등) | 그대로 | 턴 없음. 멘션한 사람에게만 `workStopped`(ephemeral, 글마다). revision 충돌이면 글을 미뤄 다시 보고, 다시 해 볼 수 있는 오류면 inbox가 재시도한다 | 같음 |
 | 넷 모두 | 사람의 글(멘션이든 아니든)에 삭제 표식이 이미 있다 | 그대로 | 턴 없음, resume 없음, 줄 없음 | 같음 |
-| `stopping`, `pausing`, `paused` | 사람의 멘션. resume을 부르지 않는다 | 그대로 | 턴 없음. 멘션한 사람에게만 한 줄(ephemeral, 글마다). `stopping`은 `workStopped`, pause는 사유별 줄 | 같음 |
+| `pausing`, `paused`이고 `pause_reason`이 `awaiting_input` | 사람의 멘션(DM 포함), 허용된 봇의 멘션. resume을 부르지 않는다 | 그대로 | 그 글이 세션의 queued 턴이 된다(1절 "park 동안 온 입력"). 세션은 멈춘 채이고, 턴은 답이 작업을 이을 때 답을 실은 턴 뒤에 돈다. 턴을 받은 뒤 멘션한 사람에게만 `workPausedInputHeld` 한 줄(ephemeral). 봇에게는 줄이 없다. 채널 스레드면 멈춘 동안의 답글이 맥락으로 붙는다(아래) | Slack에서 멘션한 사람, 봇 |
+| `stopping`, `pausing`, `paused`(위 행이 아닌 것) | 사람의 멘션. resume을 부르지 않는다 | 그대로 | 턴 없음. 멘션한 사람에게만 한 줄(ephemeral, 글마다). `stopping`은 `workStopped`, pause는 사유별 줄 | 같음 |
 | 넷 모두 | 사람의 멘션 없는 답글 | 그대로 | 턴 없음, M1 판단 없음. 스레드에 한 줄, 멈춘 한 번당 종류(멈춤·일시 정지)마다 한 번 | 답글을 쓴 사람 |
-| 넷 모두 | 허용된 봇의 멘션 | 그대로 | 턴 없음, 줄 없음 | 봇 |
+| 넷 모두(`awaiting_input` 행이 아닌 것) | 허용된 봇의 멘션 | 그대로 | 턴 없음, 줄 없음 | 봇 |
 | 넷 모두 | 그 채널에 긴급 정지가 걸려 있다(`emergencyStopHolds`) | 그대로 | 턴 없음, resume 없음, 줄 없음. 한 번 표시도 쓰지 않는다 | — |
 | `active`로 읽은 뒤 멈춤(append가 `SESSION_STOPPED`·`SESSION_PAUSED`로 거절) | 답글, 멘션 | 그대로 | 위와 같은 줄(일반 실패 문구 `failed`가 아니다). 이미 거절된 턴이라 resume은 부르지 않는다. 거절 뒤 다시 읽을 때 세션이 이미 `active`면 일반 실패 문구가 본인에게 간다 | — |
 
@@ -338,7 +374,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 긴급 정지가 걸린 동안에는 긴급 정지의 안내 말고는 채널에 아무것도 나가지 않는다. 그래서 이 절의 줄도 넣지 않고 한 번 표시도 쓰지 않는다. 채널을 다시 켠 뒤에 온 글은 위 표대로다. 긴급 정지가 걸린 binding은 mode가 `off`라 대개 채널의 요청 거절이 먼저 글을 끝낸다. `emergencyStopHolds` 칸은 그 거절이 먼저 오지 않는 글에도 같은 규칙이 지켜지게 한다. 세션이 입력과 resume을 거절할 때 쓰는 조회와 같다.
 
-문구는 멈춘 까닭을 따른다. `stopping`·`stopped`는 `workStopped`("이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요")이다. pause는 `pause_reason`으로 가른다: 없으면(사람의 일시 정지) `workPaused`, `awaiting_input`이면 `workPausedAwaitingInput`, `emergency_stopped`이면 `workPausedEmergencyStop`. pause의 세 줄은 푸는 곳을 적고, 멘션으로는 풀리지 않는다고 적는다. `workPausedEmergencyStop`은 채널을 다시 켠 뒤에만 보이므로 "웹의 세션에서 다시 시작해야 이어진다"고 적는다. 언어는 release가 고정한 응답 언어(카드 언어)가 먼저다. 카드에 언어가 없으면(사용자를 따름) 그 글을 쓴 사람의 Werft 언어(`users.locale`)이고, 그 사람이 저장한 언어가 없으면 en이다. Slack 프로필의 locale과 글의 언어는 보지 않는다. Werft 계정에 연결되지 않은 사람의 글은 이 판정에 오지 않는다: 요청 권한 검사가 먼저 거절하고, 무엇을 안내할지도 그 검사가 정한다.
+문구는 멈춘 까닭을 따른다. `stopping`·`stopped`는 `workStopped`("이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요")이다. pause는 `pause_reason`으로 가른다: 없으면(사람의 일시 정지) `workPaused`, `awaiting_input`이면 `workPausedAwaitingInput`, `emergency_stopped`이면 `workPausedEmergencyStop`. pause의 세 줄은 푸는 곳을 적고, 멘션으로는 풀리지 않는다고 적는다. 답을 기다리다 멈춘 작업을 멘션해 그 글이 턴으로 받아진 사람에게는 `workPausedAwaitingInput` 대신 `workPausedInputHeld`("이 메시지를 받아 뒀어요 … 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요")가 간다. `workPausedEmergencyStop`은 채널을 다시 켠 뒤에만 보이므로 "웹의 세션에서 다시 시작해야 이어진다"고 적는다. 언어는 release가 고정한 응답 언어(카드 언어)가 먼저다. 카드에 언어가 없으면(사용자를 따름) 그 글을 쓴 사람의 Werft 언어(`users.locale`)이고, 그 사람이 저장한 언어가 없으면 en이다. Slack 프로필의 locale과 글의 언어는 보지 않는다. Werft 계정에 연결되지 않은 사람의 글은 이 판정에 오지 않는다: 요청 권한 검사가 먼저 거절하고, 무엇을 안내할지도 그 검사가 정한다.
 
 멈춘 한 번(회차)은 세션의 status 이벤트 가운데 `admission_state`가 `active`·`resuming`인 마지막 이벤트의 id다(없으면 0, `packages/db/src/sessions/stopped-work.ts`). resume은 누가 하든 그런 이벤트를 쓰므로, 다시 멈춘 세션은 다른 회차다. 스레드 줄의 outbox dedupe 키는 `thread_notice:<설치>:<스레드>:stopped_work:<세션>:<회차>:<stopped|paused>`다. 회차는 줄을 한 번만 다는 데에만 쓴다.
 
@@ -353,7 +389,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 멘션 없는 답글이 멈춘 세션의 턴이 되거나, M1 판단을 기다리는 것("an unmentioned reply to stopped work is no turn: ...", "an unmentioned reply to paused work (pause_reason ...) is no turn: ...", `packages/adapters/chat/slack/src/slack-thread-judgment.test.ts`의 "work stopped / paused: M1 is asked of no reply, ...").
 - 같은 회차에 같은 종류의 스레드 줄을 두 번 다는 것, 다시 멈췄는데 달지 않는 것(같은 두 시험의 두 번째 답글, "... and again once it is stopped again", "paused work resumed and paused again is told again: ...").
 - `session.control`이 없는 사람의 멘션이 세션을 resume하는 것("a mention of stopped work by someone who may not control it resumes nothing: ...").
-- `paused` 세션이 멘션으로 resume되는 것("a mention of paused work resumes nothing, whoever may control it: ...").
+- `paused` 세션이 멘션으로 resume되는 것("a mention of paused work resumes nothing, whoever may control it: ..."). 답을 기다리다 멈춘 세션도 멘션으로 resume되지 않고, 글만 턴으로 받아 둔다("a mention of work parked for a person's answer is kept as its turn: ..."). 판정표 전체는 `packages/adapters/chat/slack/src/slack-stopped-work.test.ts`의 "a call of work parked for a person's answer is kept as its turn, a person's or a bot's; no reply without a call is, nor a call of work a person paused or an emergency stop holds"가 고정한다.
 - 복원할 것이 없는 `stopped` 세션이 멘션으로 `active`가 되는 것("a mention of stopped work a resume cannot bring back (no checkpoint) is told, with no turn").
 - 봇의 멘션이 세션을 resume하는 것("an allowed bot's mention of stopped work resumes nothing and is told nothing").
 - 긴급 정지가 걸린 동안 줄을 넣거나 한 번 표시를 쓰거나 resume하는 것("while an emergency stop holds in the channel no line of paused work is said ...", "while an emergency stop holds a mention resumes no stopped work ...").
@@ -1379,7 +1415,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 턴 없는 대화 호출의 끝: 끊김과 제한 시간
 
-턴 없는 대화 호출(M1 판정, 채널 요약 접기)은 호출 수 제한(채널 M1 하나, topic 하나, 사람 넷, 에이전트 여덟)에 예약됨(만료 전)·진행 중일 때만 든다. 부른 쪽이 답을 읽지 못하고 끝낸 호출(제한 시간 `CONVERSATION_CALL_TIMEOUT_MS` 25초 초과, 닿지 못함, provider 오류)은 그 자리에서 놓는다. 부른 프로세스가 죽어 아무도 놓지 않은 호출은 reconciler가 시작 뒤 `CONVERSATION_CALL_STALE_MS`(= provider exchange lease 5분)가 지나면 놓는다. 놓인 호출은 `timed_out`이다. 호출 수 제한에서 빠지고, 예약은 끝 모름(`unknown_at`)으로 계정에 잡힌 채 남는다. 쓴 양을 아직 모르기 때문이다.
+턴 없는 대화 호출(M1 판정, 채널 요약 접기)은 호출 수 제한(채널 M1 하나, topic 하나)에 예약됨(만료 전)·진행 중일 때만 든다. 부른 쪽이 답을 읽지 못하고 끝낸 호출(제한 시간 `CONVERSATION_CALL_TIMEOUT_MS` 25초 초과, 닿지 못함, provider 오류)은 그 자리에서 놓는다. 부른 프로세스가 죽어 아무도 놓지 않은 호출은 reconciler가 시작 뒤 `CONVERSATION_CALL_STALE_MS`(= provider exchange lease 5분)가 지나면 놓는다. 놓인 호출은 `timed_out`이다. 호출 수 제한에서 빠지고, 예약은 끝 모름(`unknown_at`)으로 계정에 잡힌 채 남는다. 쓴 양을 아직 모르기 때문이다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |

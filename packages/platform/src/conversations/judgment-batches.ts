@@ -21,6 +21,12 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
  * The agent's unasked turn of it not handed out by then is dropped unrun.
  */
 export const OVERHEARD_FRESH_MS = 3 * 60_000;
+/**
+ * How long an unmentioned reply in a thread the agent took part in waits for
+ * its judgment; given up unjudged past it. A reply of work going on is not
+ * held to it: it goes on to the work.
+ */
+export const ENGAGED_REPLY_FRESH_MS = 2 * 60_000;
 
 /**
  * M1's cap per agent and channel: at most this many batch judgments in the

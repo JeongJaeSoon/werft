@@ -61,6 +61,8 @@ A request unanswered for 5 minutes (by default) pauses the session and frees its
 
 A request that cannot pause the session ends as a denial if it is not answered within 30 minutes. Answering after that gets 409 `REQUEST_EXPIRED`. That is a request that could leave no approval-wait checkpoint, a call the classifier refused in `auto` mode and so asks a person, and a request from an older worker.
 
+A session paused while it waits for an answer (`pause_reason` is `awaiting_input`) takes messages. A message it takes stays a queued turn and the session stays paused. Once the request is answered (or expires), the turn that carries the answer runs first, and the messages it kept run after it in the order they were sent. A message that was already waiting before the park runs before that turn. The receipt of a kept message stays `accepted` until its turn runs. The SDK's `waitForTurn` throws `TurnBlockedError` while the session is `paused`, but the turn is still there. Once a person takes the pause over, a message sent from then on gets 409 `SESSION_PAUSED`.
+
 For a tool permission whose calls the engine would keep asking about, an allow can carry `remember: "session"` so the same rule is not asked again until the session ends. The allow is bound to whoever gave it: before each call the engine proposes the same rule for, that person is judged again (`session.approve`, and for a private channel's session, current membership of the channel), and when they no longer pass, that call is asked again. When the session continues on another worker, allows given before the move do not follow it and the calls are asked again. An allow given to a request that moved to another worker while it waited for its answer is kept by the worker that took it over, and its giver is still judged before each call there. It is accepted only when the request proposed such a rule, and not on a deny or on a request with no proposal. It never widens past the server allowlist or a question, and the allowlist check still applies to every call whatever this answer says. A request opened by an older worker that does not know `remember` carries no proposal, so its Slack card shows no **Allow for session** button. A request an `auto` mode release opens for a call caught by the ask list carries no proposal today, so `remember` cannot be used there and a person answers every such call. The web console has no such button; for now it is available only from the Slack card and this API field.
 
 ## Deny
@@ -214,7 +216,7 @@ Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/
 </Tab>
 </Tabs>
 
-A message sent while paused gets 409 `SESSION_PAUSED`. If it cannot drain within 60 seconds, `attention` becomes `PAUSE_BLOCKED`. If a request is open, answer it or interrupt.
+A message sent while paused gets 409 `SESSION_PAUSED`. Only a session paused while it waits for an answer takes messages (see the pending requests section above). If it cannot drain within 60 seconds, `attention` becomes `PAUSE_BLOCKED`. If a request is open, answer it or interrupt.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

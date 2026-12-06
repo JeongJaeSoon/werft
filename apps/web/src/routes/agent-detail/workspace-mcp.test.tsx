@@ -54,14 +54,13 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items, limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
       [`PUT ${SERVERS}`]: () =>
         json(200, {
           servers: {
             items: items.map((item) =>
               item.server_id === id(2) ? { ...item, on: true } : item,
             ),
-            limit: 8,
           },
           receipt_id: RECEIPT_ID,
         }),
@@ -96,14 +95,13 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items, limit: 20 }),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
       [`PUT ${SERVERS}`]: () =>
         json(200, {
           servers: {
             items: items.map((item) =>
               item.server_id === id(2) ? { ...item, on: false } : item,
             ),
-            limit: 20,
           },
           receipt_id: RECEIPT_ID,
         }),
@@ -128,7 +126,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server(1)], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server(1)] }),
       [`PUT ${SERVERS}`]: () =>
         apiError(400, "BAD_REQUEST", "refused", false, {
           reason_code: "server_unknown",

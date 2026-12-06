@@ -320,6 +320,23 @@ async function placeFirstTurn(
     .where(eq(turns.id, asking.turnRowId));
 }
 
+/** Marks the first turn as a person's own input, or as none. */
+async function markFirstTurn(asking: Asking, sent: boolean) {
+  await db
+    .update(turns)
+    .set({ sentByPerson: sent })
+    .where(eq(turns.id, asking.turnRowId));
+}
+
+async function sentByPerson(sessionId: string, sequence: number) {
+  const [row] = await db
+    .select({ sent: turns.sentByPerson })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+  if (!row) throw new Error(`no turn ${sequence}`);
+  return row.sent;
+}
+
 /** The request settled cancelled, its answer's receipt an input refusal. */
 async function expectAnswerRefused(asking: Asking) {
   const [row] = await db
@@ -508,6 +525,39 @@ describe("the turn that carries a parked turn on, in line", () => {
       source: "chat",
       joinedNow: true,
     });
+  });
+
+  test("back from a person's answer, it is a person's turn, whoever sent the parked one", async () => {
+    const asking = await askingSession();
+    await markFirstTurn(asking, false);
+    await asking.park();
+    expect((await asking.answer()).resumed).toBe(true);
+    expect(await sentByPerson(asking.sessionId, 2)).toBe(true);
+  });
+
+  test("back from requests that only lapsed, it is no person's turn", async () => {
+    const asking = await askingSession();
+    await markFirstTurn(asking, true);
+    await asking.park();
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(pendingRequests.requestId, asking.requestId));
+    const closed = await db.transaction(async (tx) => {
+      const [session] = await tx
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, asking.sessionId));
+      if (!session) throw new Error("no session");
+      return closeParkedGroup(
+        tx as unknown as Database,
+        session,
+        { by: "expiry", at: new Date() },
+        conversationSessionSourceParticipation,
+      );
+    });
+    expect(closed).toMatchObject({ resumed: true });
+    expect(await sentByPerson(asking.sessionId, 2)).toBe(false);
   });
 });
 
@@ -928,6 +978,17 @@ describe("a push's follow-up", () => {
     });
   });
 
+  test("held to a turn's end or queued at once: no person's turn, though a person's turn asked for the push", async () => {
+    const held = await askingSession();
+    await markFirstTurn(held, true);
+    expect(await queueHeld(held, await pushOf(held))).toBe(1);
+    const now = await askingSession();
+    await markFirstTurn(now, true);
+    expect((await queueNow(now, await pushOf(now))).outcome).toBe("accepted");
+    expect(await sentByPerson(held.sessionId, 2)).toBe(false);
+    expect(await sentByPerson(now.sessionId, 2)).toBe(false);
+  });
+
   test("held to a turn's end, the asking turn not found: in the agent's own line, from chat", async () => {
     const asking = await askingSession();
     const pushRequestId = await pushOf(asking);
@@ -1085,6 +1146,20 @@ describe("start_fresh on an unknown turn", () => {
       source: "chat",
       joinedNow: true,
     });
+  });
+
+  test("runs a person's input again as a person's turn", async () => {
+    const asking = await unknownTurn();
+    await markFirstTurn(asking, true);
+    expect((await startFresh(asking)).outcome).toBe("accepted");
+    expect(await sentByPerson(asking.sessionId, 2)).toBe(true);
+  });
+
+  test("runs an input no person sent again as no person's turn", async () => {
+    const asking = await unknownTurn();
+    await markFirstTurn(asking, false);
+    expect((await startFresh(asking)).outcome).toBe("accepted");
+    expect(await sentByPerson(asking.sessionId, 2)).toBe(false);
   });
 
   test("runs it again as before without one", async () => {
