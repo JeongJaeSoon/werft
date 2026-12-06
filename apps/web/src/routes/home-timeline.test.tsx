@@ -274,26 +274,26 @@ describe("home timeline", () => {
     ).toBeTruthy();
   });
 
-  for (const [status, code] of [
-    [404, "NOT_FOUND"],
-    [403, "FORBIDDEN"],
-  ] as const)
-    test(`a timeline the api answers ${status} leaves no section and the rest of home stands`, async () => {
-      const { api } = renderAt(
-        "/",
-        routes({ "GET /v1/timeline": () => apiError(status, code, "no") }),
-      );
-      await screen.findByRole("region", { name: "최근 세션" });
-      await waitFor(() =>
-        expect(api.calls.some((call) => call.path === "/v1/timeline")).toBe(
-          true,
-        ),
-      );
-      await waitFor(() =>
-        expect(screen.queryByRole("region", { name: "마지막으로 본 뒤" })).toBe(
-          null,
-        ),
-      );
-      expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
-    });
+  async function noSection(status: number, code: string) {
+    const { api } = renderAt(
+      "/",
+      routes({ "GET /v1/timeline": () => apiError(status, code, "no") }),
+    );
+    await screen.findByRole("region", { name: "최근 세션" });
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/timeline")).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "마지막으로 본 뒤" })).toBe(
+        null,
+      ),
+    );
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+  }
+
+  test("a timeline the api answers 404 leaves no section and the rest of home stands", () =>
+    noSection(404, "NOT_FOUND"));
+
+  test("a timeline the api answers 403 leaves no section and the rest of home stands", () =>
+    noSection(403, "FORBIDDEN"));
 });
