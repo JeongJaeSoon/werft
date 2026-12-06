@@ -96,7 +96,7 @@
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| active | pausing (`pause_reason = awaiting_input`) | 열린 요청이 park 시각(`park_at`)까지 답을 받지 못했다. 아래 "시간 park"의 조건을 세션 행 잠금 아래에서 다시 본다(`parkDueRequests`, `packages/db/src/sessions/timed-park.ts`가 `openSystemPark`를 연다) | reconciler pass. worker는 다음 pendingControl 응답에서 `park`를 받는다 |
+| active | pausing (`pause_reason = awaiting_input`) | 열린 요청이 park 시각(`park_at`)까지 답을 받지 못했다. 아래 "시간 park"의 조건을 세션 행 잠금 아래에서 다시 본다(`parkDueSession`, `packages/db/src/sessions/timed-park.ts`가 `openSystemPark`를 연다) | 사람이 요청하지 않은 turn(park 시각 = 등록 시각)은 요청을 등록하는 transaction(`registerAtomic`). 그 밖은 reconciler pass(`parkDueRequests`). worker는 다음 pendingControl 응답에서 `park`를 받는다 |
 | pausing (`awaiting_input`) | active | worker가 park를 거절했다(`answer_applied`, `checkpoint_unavailable`, `not_now`). 그 park가 아직 열린 pause일 때만 | worker(`/park-declined`) |
 | pausing (`awaiting_input`) | paused | worker가 turn을 `input_wait_parked`로 끝내고 release했고 실행이 사라졌다 | worker(finalize), scheduler(실행 종료 확인) |
 | paused (`awaiting_input`) | resuming, 그다음 active | park된 요청 묶음의 마지막 답이 왔다. 이어 하는 turn이 queued로 생긴다(`packages/db/src/sessions/parked-group.ts`) | 답한 사람(API, Slack) |
