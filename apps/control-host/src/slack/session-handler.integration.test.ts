@@ -4720,7 +4720,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("a conversation's fourth open task is not made, and the thread is told why", async () => {
+    test("a conversation's fourth open task is made as the first three were", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       for (const ts of ["100.000100", "100.000200", "100.000300"]) {
         await deliver(fixture, mention(ts));
@@ -4731,19 +4731,21 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000400"));
       await drain(handler().handle);
       const fourth = await spawnDecided();
-      expect(await endings()).toMatchObject({ spawned: 0 });
-      expect(await sessionsOf(fixture)).toHaveLength(3);
-      expect(await links()).toHaveLength(3);
+      expect(await endings()).toMatchObject({ spawned: 1 });
+      expect(await sessionsOf(fixture)).toHaveLength(4);
+      expect(await links()).toHaveLength(4);
       expect(await taskOfTurn(fourth.turn_id)).toMatchObject({
-        effect: "refused",
-        nonce: null,
+        effect: "opened",
       });
-      // A turn whose task was not made keeps no session.
-      expect(await openedBy(fourth.turn_id)).toEqual([]);
+      expect(await openedBy(fourth.turn_id)).toHaveLength(1);
+      // The fourth thread gets the task's start card and nothing else: an
+      // open-task count refuses nothing and says nothing.
       await sendOutbox();
-      expect(postsIn("100.000400").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskLimitConversation}\n\nAI agent · Werft`,
-      ]);
+      const posts = postsIn("100.000400");
+      expect(posts).toHaveLength(1);
+      expect(
+        posts.filter((post) => !post.text.startsWith("Starting soon")),
+      ).toEqual([]);
     });
 
     test("no task.spawn when the turn ends (account unlinked since): the requester alone is told, nothing opened", async () => {
@@ -10489,7 +10491,6 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       .where(eq(slackInboundEvents.status, "received"));
 
   test.each<[string, Error]>([
-    ["RATE_LIMITED", new SessionServiceError("RATE_LIMITED", "busy")],
     [
       "BACKEND_UNAVAILABLE",
       new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),

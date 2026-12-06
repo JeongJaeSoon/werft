@@ -310,9 +310,8 @@ try {
 | 413 | メッセージが 32,768 バイトを超えている。ストレージ容量の上限なら `STORAGE_LIMIT_EXCEEDED` |
 | 403 `GITHUB_REFUSED` | 指定した `repository_id` がエージェントの GitHub 設定の一覧またはワークスペースの上限の外にある(`details.reason_code` が `repository_not_allowed`) |
 | 422 `UNSUPPORTED_CAPABILITY` | リポジトリがカタログにない、リリースの接続がそのモデルを提供しない、または今の worker イメージがリリースのランタイムを載せていない |
-| 429 `RATE_LIMITED` | 少し待ってからもう一度送る |
 
-実行 slot が足りなくても拒否はしない。セッションは `queued` で待機する。
+実行 slot が足りなくても拒否はしない。セッションは `queued` で待機する。会話やエージェントに進行中の作業がいくつあっても、新しい作業も同じである。
 
 SDK のエラークラス(`APIError`、`ConnectionError`、`TimeoutError` など)とリトライ回数・timeout はすべての呼び出しで共通なので、[クライアントの設定とエラー](/getting-started/client#エラー)にまとめた。
 

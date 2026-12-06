@@ -379,6 +379,19 @@ describe("createInstallationConfigSource", () => {
     expect((await source.sessionLimits()).queuedInputLimitPerSession).toBe(20);
   });
 
+  test("a queued-input value its rule refuses blocks no session limit: it echoes the default", async () => {
+    const memory = memoryStore({
+      queued_input_limit_per_session: { refused_env: "QUEUED_INPUT_LIMIT" },
+    });
+    const { source } = sourceOver(memory);
+    expect(await source.sessionLimits()).toEqual({
+      queuedInputLimitPerSession: 20,
+      storageLimitBytes: 1_073_741_824,
+      sessionCostLimitUsd: 25,
+      sessionTokenLimit: null,
+    });
+  });
+
   test("the workspace TTLs come from one read in milliseconds, and either blocked refuses both", async () => {
     const memory = memoryStore({ workspace_stopped_ttl_sec: 0 });
     const { source, advance } = sourceOver(memory);

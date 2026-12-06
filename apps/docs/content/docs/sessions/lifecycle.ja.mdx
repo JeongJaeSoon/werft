@@ -253,7 +253,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01" -H "Authorization: Be
 
 エージェント別・ユーザー別に分けて見るには `group_by=agent` または `group_by=user` を加える。応答に `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が付き、グループの `session_count`・`cost_usd`・`run_seconds` を足すと上の合計と一致する。エージェントのないセッションと、人が作成していないキーが始めたセッションは `id` が null のグループになる。`name` はエージェント名かユーザーの表示名で、メールアドレスは載せない。`scope=me` では呼び出し元以外のユーザーの `name` は null になる。
 
-`GET /v1/limits?scope=me` はログインしたメンバーなら誰でも読める。セッション単位の上限 4 つ(`queued_input_limit_per_session`、`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`)だけを返し、`usage` はない。API キーは 403 になる。
+`GET /v1/limits?scope=me` はログインしたメンバーなら誰でも読める。セッション単位の上限(`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`)と、保存された値を見せるだけでどこにも適用しない `queued_input_limit_per_session` だけを返し、`usage` はない。この最後の欄は次のリリースでなくなる。API キーは 403 になる。
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \

@@ -780,7 +780,6 @@ describe("InstallationLimits", () => {
       ["성과물 저장", "512 MB", "한도 없음"],
       ["세션 비용", "세션마다 셉니다", "$25.00"],
       ["세션 토큰", "세션마다 셉니다", "한도 없음"],
-      ["대기 메시지", "세션마다 셉니다", "20건"],
       ["턴 시간", "세션마다 셉니다", "1시간 0분"],
     ]);
     expect(document.body.textContent).toContain(
@@ -896,7 +895,6 @@ describe("InstallationLimits", () => {
       ...STATIC_MEMBER_ROWS.map((row) => row.slice(0, 3)),
       ["세션 비용", "세션마다 셉니다", "$25.00"],
       ["세션 토큰", "세션마다 셉니다", "2,000,000"],
-      ["대기 메시지", "세션마다 셉니다", "20건"],
       ["턴 시간", "세션마다 셉니다", "1시간 0분"],
     ]);
     expect(tableRows(getByRole).slice(0, 3)).toEqual(STATIC_MEMBER_ROWS);
@@ -937,7 +935,6 @@ describe("InstallationLimits", () => {
         ];
       });
     expect(pending).toEqual([
-      ["세션마다 셉니다", true, ""],
       ["세션마다 셉니다", true, ""],
       ["세션마다 셉니다", true, ""],
       ["세션마다 셉니다", true, ""],
