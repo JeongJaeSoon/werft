@@ -525,7 +525,7 @@ const rows = JSON.parse(
     from worker_launches w where w.session_id = any(${list})), '[]'),
   'requests', coalesce((select json_agg(json_build_object('session_id', session_id,
     'created', ${epoch("created_at")}, 'answered', ${epoch("answered_at")},
-    'settled', ${epoch("settled_at")}, 'reason', settled_reason))
+    'settled', ${epoch("settled_at")}, 'parked', ${epoch("parked_at")}, 'reason', settled_reason))
     from pending_requests where session_id = any(${list})), '[]'))`),
 ) as { turns: TurnRow[]; launches: LaunchRow[]; requests: RequestRow[] };
 const hostEnd = await host();

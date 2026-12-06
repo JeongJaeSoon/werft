@@ -7,6 +7,7 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { nothingDueOn } from "./conversation-turn-queue.ts";
 
 // A mention turn of the thread `s` whose "processing" is still due: as due()
 // finds them, by the thread's own place, so it holds with no turn left.
@@ -122,7 +123,7 @@ export function createPostgresMentionTurnStatuses(
       WHERE ${sameThread(thread)}`);
   };
   return {
-    async due(limit, claimMs) {
+    async due(limit, claimMs, at) {
       const rows = rowsOf<{
         id: ConversationTurnId;
         workspace_id: string;
@@ -157,6 +158,13 @@ export function createPostgresMentionTurnStatuses(
                 WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
               OR EXISTS (SELECT 1 FROM conversation_judgments j
                 WHERE j.turn_id = t.id))
+            -- One waiting for its place, or running, is not looked at until
+            -- something of it is due: however many wait, they never fill
+            -- the pass ahead of the turns that ended. By the pass's clock,
+            -- which the queue's times are of.
+            AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+              WHERE q.turn_id = t.id
+                AND ${nothingDueOn(sql`q`, sql`${at.toISOString()}::timestamptz`)})
           ORDER BY t.created_at
           LIMIT ${limit}`),
       );
