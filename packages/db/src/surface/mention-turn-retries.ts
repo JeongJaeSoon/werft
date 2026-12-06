@@ -1,6 +1,7 @@
 import {
   type ConversationCallRefusedBy,
   type ConversationInputId,
+  type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -17,7 +18,7 @@ import type {
   StoredSourceSet,
 } from "@werft-ai/platform";
 import { MENTION_TURN_CALL_SETTLE_WAIT_MS } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   countedTries,
   keptTurnRequest,
@@ -35,6 +36,14 @@ import {
 export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
 const retryNoticeKey = (inputId: ConversationInputId) =>
   `${MENTION_RETRY_NOTICE_KEY_PREFIX}${inputId}`;
+/** A mention's "answered after what came first" line: one per input. */
+export const MENTION_WAIT_NOTICE_KEY_PREFIX = "mention_wait_notice:";
+const waitNoticeKey = (inputId: ConversationInputId) =>
+  `${MENTION_WAIT_NOTICE_KEY_PREFIX}${inputId}`;
+// A line about the try, not of it: none says the try did anything.
+const ofTheTry = (key: SQL) => sql`(
+  left(${key}, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length}) <> ${MENTION_RETRY_NOTICE_KEY_PREFIX}
+  AND left(${key}, ${MENTION_WAIT_NOTICE_KEY_PREFIX.length}) <> ${MENTION_WAIT_NOTICE_KEY_PREFIX})`;
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
@@ -61,8 +70,7 @@ export function createPostgresMentionTurnRetries(
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
                 WHERE o.conversation_turn_id = t.id
-                  AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
-                    <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})
+                  AND ${ofTheTry(sql`o.dedupe_key`)})
               -- A call whose report came past the wait counts as one still
               -- out then, whichever pass reads it.
               OR EXISTS (SELECT 1 FROM conversation_calls c
@@ -106,6 +114,7 @@ export function createPostgresMentionTurnRetries(
         unknown_price_too: boolean;
         stopped: boolean;
         engaged: boolean;
+        queued: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -137,7 +146,8 @@ export function createPostgresMentionTurnRetries(
                     = (SELECT team_id FROM slack_installations WHERE id = t.slack_installation_id)
                   AND o.created_at >= t.ended_at)) AS stopped,
             EXISTS (SELECT 1 FROM conversation_engagements e
-              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention') AS engaged
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention') AS engaged,
+            coalesce(q.state = 'queued', false) AS queued
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -152,33 +162,40 @@ export function createPostgresMentionTurnRetries(
         turn.slack_app_id === null ||
         turn.channel_id === null ||
         !turn.thread_ts ||
-        (line === "retrying" && turn.input_id === null)
+        (line !== "failed" && line !== "budget" && turn.input_id === null)
       ) {
         return "no_thread";
       }
       // A try an emergency stop ended, read by its pass before the stop,
       // says nothing, the channel on again or not; nor does a last line of
-      // a try whose mention another pass moved to the next try.
-      if (turn.stopped || (line !== "retrying" && !turn.engaged)) {
+      // a try whose mention another pass moved to the next try, nor a
+      // waiting line of one out of its queue since: its answer may be next.
+      if (
+        turn.stopped ||
+        (line !== "retrying" && !turn.engaged) ||
+        (line === "waiting" && !turn.queued)
+      ) {
         return "silent";
       }
       // A model of unknown price, which no budget limit lifts, else whose
       // account refused, as the call's grant chose it, with the unknown
       // price beside it when it refused the call too.
       const text: SlackNoticeMessage =
-        line === "retrying"
-          ? "mentionRetrying"
-          : line === "failed"
-            ? "mentionFailed"
-            : turn.refused_by === "unknown_price_tokens"
-              ? "unknownPriceTokens"
-              : turn.user_root === false
-                ? turn.unknown_price_too
-                  ? "budgetAccountTeamAndUnknownPrice"
-                  : "budgetAccountTeam"
-                : turn.unknown_price_too
-                  ? "budgetAccountUserAndUnknownPrice"
-                  : "budgetAccountUser";
+        line === "waiting"
+          ? "mentionWaiting"
+          : line === "retrying"
+            ? "mentionRetrying"
+            : line === "failed"
+              ? "mentionFailed"
+              : turn.refused_by === "unknown_price_tokens"
+                ? "unknownPriceTokens"
+                : turn.user_root === false
+                  ? turn.unknown_price_too
+                    ? "budgetAccountTeamAndUnknownPrice"
+                    : "budgetAccountTeam"
+                  : turn.unknown_price_too
+                    ? "budgetAccountUserAndUnknownPrice"
+                    : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
@@ -194,9 +211,11 @@ export function createPostgresMentionTurnRetries(
         body: { text: SLACK_NOTICE_MESSAGES[locale][text], locale },
         // The last line is the turn's one line, as its answer would be.
         dedupeKey:
-          line === "retrying" && turn.input_id !== null
-            ? retryNoticeKey(turn.input_id)
-            : conversationReplyDedupeKey(turnId),
+          turn.input_id === null || line === "failed" || line === "budget"
+            ? conversationReplyDedupeKey(turnId)
+            : line === "waiting"
+              ? waitNoticeKey(turn.input_id)
+              : retryNoticeKey(turn.input_id),
         sources: turn.sources,
         conversationTurnId: turnId,
       });
@@ -205,6 +224,28 @@ export function createPostgresMentionTurnRetries(
 
     async letGo(turnId) {
       await releaseKeptTurnRequest(db, turnId);
+    },
+
+    async waitedPast(waitMs, limit, at) {
+      return rowsOf<{ id: ConversationTurnId }>(
+        await db.execute(sql`
+          SELECT t.id FROM conversation_turns t
+          JOIN conversation_turn_queue q ON q.turn_id = t.id
+          WHERE q.state = 'queued' AND t.origin = 'm2'
+            AND t.slack_installation_id IS NOT NULL
+            AND t.created_at <= ${at.toISOString()}::timestamptz
+              - ${waitMs}::int * interval '1 millisecond'
+            AND EXISTS (SELECT 1 FROM conversation_engagements e
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
+            -- One line on the wait per mention; none once its thread was
+            -- told it is tried again, which says it is on its way.
+            AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+              WHERE o.dedupe_key IN (
+                ${MENTION_WAIT_NOTICE_KEY_PREFIX} || q.input_id::text,
+                ${MENTION_RETRY_NOTICE_KEY_PREFIX} || q.input_id::text))
+          ORDER BY t.created_at
+          LIMIT ${limit}`),
+      ).map((row) => row.id);
     },
 
     async requestOf(
