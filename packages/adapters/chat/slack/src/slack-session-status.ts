@@ -77,6 +77,7 @@ export type SlackProgressStage =
   | "closed"
   | "capacity_wait"
   | "needs_input"
+  | "provider_wait"
   | "running"
   | "queued"
   | "idle";
@@ -86,6 +87,7 @@ const PROGRESS_STAGE_MESSAGES = {
   // The wait's own words: the message takes the place of its notice.
   capacity_wait: "capacityWait",
   needs_input: "progressNeedsInput",
+  provider_wait: "progressProviderWait",
   running: "progressRunning",
   queued: "progressQueued",
   idle: "progressIdle",

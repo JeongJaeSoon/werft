@@ -1,5 +1,5 @@
 import type { ConversationCallId } from "@werft-ai/contracts";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { conversationCalls, providerThrottles } from "../schema.ts";
 import { sessionConnectionId } from "../sessions/index.ts";
@@ -57,6 +57,22 @@ async function callConnectionId(
     .from(conversationCalls)
     .where(eq(conversationCalls.id, callId as ConversationCallId));
   return row?.connectionId ?? null;
+}
+
+/**
+ * Whether the provider's last 429 on `connection` and `model` still says to
+ * wait, on the database's clock.
+ */
+export function providerThrottledNow({
+  connection,
+  model,
+}: {
+  connection: SQL;
+  model: SQL;
+}): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${providerThrottles} pt
+    WHERE pt.connection_id = ${connection} AND pt.model = ${model}
+      AND pt.throttled_until > clock_timestamp())`;
 }
 
 export type ProviderThrottleRow = {
