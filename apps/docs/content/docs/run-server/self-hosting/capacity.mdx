@@ -104,7 +104,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 #### conversation runtime Pod
 
-`conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 런타임 하나가 주제 세션을 8개까지 두고, 한 턴을 마치고 쉬는 엔진 하나가 RSS 약 215MiB였다(macOS arm64에서 잰 값). 엔진 8개, 런타임 loop, 주제 디렉터리 tmpfs(256Mi)와 여유를 더한 값이다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
+`conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 런타임 하나가 주제 세션을 8개까지 두고, 한 턴을 마치고 쉬는 엔진 하나가 RSS 약 215MiB였다(macOS arm64에서 잰 값). 런타임은 주제가 다른 턴을 8개까지 함께 돌린다. Linux 컨테이너에서 엔진 8개가 살아 있을 때 컨테이너의 메모리는 약 1.2GiB였고, 주제 8개가 한꺼번에 시작할 때의 최고점은 약 1.9GiB였다. 엔진 8개, 런타임 loop, 주제 디렉터리 tmpfs(256Mi)와 여유를 더한 값이다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
 
 
 #### 지원되는 변경 선택

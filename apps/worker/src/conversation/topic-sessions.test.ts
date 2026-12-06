@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_RUNTIME_TURN_CONCURRENCY,
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_LIMIT,
   type ConversationRuntimeTurn,
@@ -314,6 +315,112 @@ describe("the runtime's sessions", () => {
     ).toBeNull();
   });
 
+  test("run 8 turns at once, no more than the sessions the runtime keeps", () => {
+    expect(CONVERSATION_RUNTIME_TURN_CONCURRENCY).toBe(8);
+    expect(CONVERSATION_TOPIC_SESSION_LIMIT).toBe(8);
+    // Every running turn holds a session: more turns than sessions would
+    // leave one with no idle session to drop for room.
+    expect(CONVERSATION_RUNTIME_TURN_CONCURRENCY).toBeLessThanOrEqual(
+      CONVERSATION_TOPIC_SESSION_LIMIT,
+    );
+  });
+
+  test("a held topic's session is left by a sweep though its idle time is up, and dropped by the next sweep once released", async () => {
+    const s = setup();
+    const t = topic();
+    await s.run(turnOf(t, "hi"));
+    s.sessions.hold(t);
+    s.tick(CONVERSATION_TOPIC_SESSION_IDLE_MS);
+
+    await s.sessions.sweep();
+    expect(s.sessions.size).toBe(1);
+    expect(s.runs.map((run) => run.closed)).toEqual([false]);
+
+    s.sessions.release(t);
+    await s.sessions.sweep();
+    expect(s.sessions.size).toBe(0);
+    expect(s.runs.map((run) => run.closed)).toEqual([true]);
+  });
+
+  test("a turn's own session is left by a sweep made while the turn runs, though its idle time is up by then", async () => {
+    const s = setup();
+    const sweeps: Promise<void>[] = [];
+    // As another topic's turn would: a sweep in the middle of the turn "two".
+    const e = engine((text) => {
+      if (text === "two") {
+        s.tick(CONVERSATION_TOPIC_SESSION_IDLE_MS);
+        sweeps.push(s.sessions.sweep());
+      }
+      return "ok";
+    });
+    const runner = createConversationTurnRunner({
+      runtime: e.module,
+      sessions: s.sessions,
+      relay: s.relay,
+      tools: fakeConversationTools(),
+    });
+    const live = new AbortController().signal;
+    const t = topic();
+    await runner.run(turnOf(t, "one"), live);
+    s.tick(CONVERSATION_TOPIC_SESSION_IDLE_MS - 1);
+
+    const second = await runner.run(turnOf(t, "two", "keep"), live);
+    await Promise.all(sweeps);
+
+    expect(second).toEqual({ outcome: "completed", text: "ok" });
+    expect(sweeps).toHaveLength(1);
+    expect(e.runs.map((run) => [run.sent, run.closed])).toEqual([
+      [["context: one", "two"], false],
+    ]);
+    expect(s.sessions.size).toBe(1);
+  });
+
+  test("room for one more is made of the idle sessions alone: a held one stays, though it has been idle longest", async () => {
+    const s = setup({ limit: 2 });
+    const [heldLongest, idle, extra] = [topic(), topic(), topic()];
+    await s.run(turnOf(heldLongest, "hi"));
+    s.tick(1_000);
+    await s.run(turnOf(idle, "hi"));
+    s.tick(1_000);
+    s.sessions.hold(heldLongest);
+
+    await s.run(turnOf(extra, "hi"));
+
+    expect(s.sessions.size).toBe(2);
+    expect(s.runs.map((run) => run.closed)).toEqual([false, true, false]);
+    expect((await readdir(root)).sort()).toEqual([heldLongest, extra].sort());
+  });
+
+  test("turns of more topics than the limit, all held at once, each get a session: none is dropped under its turn", async () => {
+    const s = setup({ limit: 2 });
+    const topics = [topic(), topic(), topic()];
+    for (const t of topics) s.sessions.hold(t);
+
+    const results = await Promise.all(
+      topics.map((t) => s.run(turnOf(t, "hi"))),
+    );
+
+    expect(results.map((result) => result.outcome)).toEqual([
+      "completed",
+      "completed",
+      "completed",
+    ]);
+    expect(s.runs.map((run) => run.closed)).toEqual([false, false, false]);
+  });
+
+  test("turns of as many topics as the limit, opened at once, leave no more sessions than the limit", async () => {
+    const s = setup({ limit: 2 });
+    const before = [topic(), topic()];
+    for (const t of before) await s.run(turnOf(t, "hi"));
+    s.tick(1_000);
+
+    await Promise.all([topic(), topic()].map((t) => s.run(turnOf(t, "hi"))));
+
+    expect(s.sessions.size).toBe(2);
+    // Both sessions from before went, for the two opened together.
+    expect(s.runs.map((run) => run.closed)).toEqual([true, true, false, false]);
+  });
+
   test("are none after a reset, which removes what an earlier process left", async () => {
     const s = setup();
     await s.run(turnOf(topic(), "hi"));
@@ -421,6 +528,41 @@ describe("a dropped session's directory", () => {
     await dropping;
     expect(s.log).toEqual(["closed", "killed", "exit awaited", "removed"]);
     expect(await stat(join(root, t)).catch(() => null)).toBeNull();
+  });
+
+  test("a topic opened while a drop of it is under way waits for that drop: its directory is removed before it is opened, never after", async () => {
+    const s = held();
+    const t = topic();
+    await s.sessions.open(t, () => s.run);
+    s.log.length = 0;
+
+    // As a sweep or another topic's need for room drops it.
+    const dropping = s.sessions.drop(t);
+    await settled();
+    let started = false;
+    const opening = s.sessions.open(t, () => {
+      started = true;
+      return s.run;
+    });
+    await settled();
+    // The open has neither looked at the engine nor started one.
+    expect(s.log).toEqual(["closed", "killed", "exit awaited"]);
+    expect(started).toBe(false);
+
+    s.answer(true);
+    await dropping;
+    await opening;
+    // The drop's removal, then the open's own of an empty path.
+    expect(s.log).toEqual([
+      "closed",
+      "killed",
+      "exit awaited",
+      "removed",
+      "removed",
+    ]);
+    expect(started).toBe(true);
+    expect((await stat(join(root, t))).isDirectory()).toBe(true);
+    expect(s.sessions.size).toBe(1);
   });
 
   test("is left, and its topic not opened again, while its engine's exit is not seen", async () => {
