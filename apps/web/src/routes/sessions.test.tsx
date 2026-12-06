@@ -4841,6 +4841,44 @@ describe("session runtime", () => {
     expect(screen.getAllByText("일시 정지된 세션입니다.")).toHaveLength(1);
   });
 
+  /** The session paused, by the platform's park or by a person. */
+  const pausedRoutes = (pause_reason: "awaiting_input" | null) => ({
+    ...detailRoutes,
+    [`GET /v1/sessions/${SESSION_ID}`]: () =>
+      json(200, {
+        ...detail,
+        admission_state: "paused",
+        pause_reason,
+        status: "idle",
+        current_turn_id: null,
+      }),
+  });
+  const messageField = async () =>
+    (await screen.findByRole("textbox", {
+      name: "다음 지시",
+    })) as HTMLTextAreaElement;
+
+  test("a session paused to wait for an answer takes a message, and says the answer goes first", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, pausedRoutes("awaiting_input"));
+    expect((await messageField()).disabled).toBe(false);
+    expect(
+      screen.getByText(
+        /요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("진행 중인 세션만 메시지를 받습니다."),
+    ).toBeNull();
+  });
+
+  test("a session a person paused takes no message", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, pausedRoutes(null));
+    expect((await messageField()).disabled).toBe(true);
+    expect(
+      screen.getByText("진행 중인 세션만 메시지를 받습니다."),
+    ).toBeTruthy();
+  });
+
   test("a stopped session offers resume and takes no message", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,

@@ -8,6 +8,7 @@ const { renderAt, screen, within, waitFor } = await appHarness();
 const PERSONAL = [
   ["언어·테마", "/settings/preferences"],
   ["연동 계정", "/settings/linked-accounts"],
+  ["로그인 세션", "/settings/login-sessions"],
   ["API 키", "/settings/api-keys"],
 ];
 

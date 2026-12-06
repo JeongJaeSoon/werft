@@ -74,6 +74,11 @@ import {
   loginProvidersJa,
   loginProvidersKo,
 } from "./login-providers.ts";
+import {
+  loginSessionsEn,
+  loginSessionsJa,
+  loginSessionsKo,
+} from "./login-sessions.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -405,6 +410,7 @@ describe("i18n", () => {
         linkedKo,
         loginMethodsKo,
         loginProvidersKo,
+        loginSessionsKo,
         executionLimitsKo,
         auditLogKo,
         outputsKo,
@@ -445,6 +451,7 @@ describe("i18n", () => {
         linkedJa,
         loginMethodsJa,
         loginProvidersJa,
+        loginSessionsJa,
         executionLimitsJa,
         auditLogJa,
         outputsJa,
@@ -485,6 +492,7 @@ describe("i18n", () => {
         linkedEn,
         loginMethodsEn,
         loginProvidersEn,
+        loginSessionsEn,
         executionLimitsEn,
         auditLogEn,
         outputsEn,

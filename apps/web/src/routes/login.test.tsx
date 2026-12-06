@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { loginMethodsResponseSchema } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberPage } from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
 
@@ -72,6 +72,37 @@ describe("로그인 수단 선택", () => {
     expect(
       [...choices.querySelectorAll("button")].map((b) => b.textContent),
     ).toEqual(["Google 계정으로 로그인", "Keycloak 계정으로 로그인"]);
+  });
+
+  test("320px에서 공백 없는 64자 공급자 이름의 버튼은 줄을 바꿔 가로로 넘치지 않는다", async () => {
+    const long = {
+      ...KEYCLOAK,
+      display_name:
+        "AcmeCorporationInternationalHoldingsSingleSignOnIdentityProvider",
+    };
+    expect(long.display_name).toHaveLength(64);
+    setViewport({ width: 320, height: 800 });
+    try {
+      renderAt("/login", methods(long));
+      const button = await screen.findByRole("button", {
+        name: `${long.display_name} 계정으로 로그인`,
+      });
+      expect(window.innerWidth).toBe(320);
+      // happy-dom lays nothing out; the classes are what let it wrap.
+      const classes = button.className.split(/\s+/);
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          "min-w-0",
+          "whitespace-normal",
+          "[overflow-wrap:anywhere]",
+          "h-auto",
+        ]),
+      );
+      expect(classes).not.toContain("whitespace-nowrap");
+      expect(classes).not.toContain("shrink-0");
+    } finally {
+      setViewport({ width: 1024, height: 768 });
+    }
   });
 
   test("목록을 못 읽어도 비밀번호 로그인은 남는다", async () => {

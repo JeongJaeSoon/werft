@@ -16,7 +16,6 @@ import {
   slackTsSchema,
   slackUserKindOf,
   type ThreadReplyRule,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
@@ -97,6 +96,12 @@ import {
 import { mentionsBot } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
+import {
+  stoppedWorkHandling,
+  stoppedWorkLineKey,
+  stoppedWorkLocale,
+  stoppedWorkNotice,
+} from "./slack-stopped-work.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 // A message's place in the forms Slack gives it, which the session's origin
@@ -195,74 +200,6 @@ function lifecycleStopOf(
   if (place.channelState !== "active") return "channel_archived";
   if (live.status === "pending_approval") return "pending_approval";
   return live.status !== "ready" ? "bot_removed" : null;
-}
-
-/**
- * The line a post gets in the thread of work that is stopped or paused, by
- * why it is: a stop a person asked for says how to go on, a pause says why
- * and where it is lifted. The one place its words are chosen.
- */
-function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
-  if (stopped.admission === "stopped" || stopped.admission === "stopping") {
-    return "workStopped";
-  }
-  if (stopped.pauseReason === "awaiting_input") {
-    return "workPausedAwaitingInput";
-  }
-  if (stopped.pauseReason === "emergency_stopped") {
-    return "workPausedEmergencyStop";
-  }
-  return "workPaused";
-}
-
-/**
- * The language that line is written in: the one the work's release fixes for
- * its answers, else its reader's (the sink reads it), else the deployment's.
- * The one place it is chosen.
- */
-function stoppedWorkLocale(stopped: StoppedWork): { locale?: UserLocale } {
-  return stopped.language === null ? {} : { locale: stopped.language };
-}
-
-/**
- * What a post in the thread of stopped or paused work comes to;
- * none is a turn but a `resume` that takes. `resume`: the session's resume is
- * asked for whoever called, and one it refuses (no right to control it,
- * nothing to restore) is `tell_alone`. The one place the branches are.
- */
-export type StoppedWorkHandling =
-  | "resume"
-  | "tell_alone"
-  | "tell_thread"
-  | "nothing";
-
-export function stoppedWorkHandling(post: {
-  admission: StoppedWork["admission"];
-  /** A mention of the agent, or a DM. */
-  called: boolean;
-  fromBot: boolean;
-  emergencyStopHolds: boolean;
-}): StoppedWorkHandling {
-  // A bot reads no line and resumes nothing. While an emergency stop holds
-  // nothing but its own notice is sent and no resume is taken: no line is
-  // enqueued, so the thread's is still unsaid once the channel is on again.
-  if (post.fromBot || post.emergencyStopHolds) return "nothing";
-  if (!post.called) return "tell_thread";
-  // Only stopped work comes back by a mention: a pause is lifted where its
-  // line says, and work still stopping has nothing to resume yet.
-  return post.admission === "stopped" ? "resume" : "tell_alone";
-}
-
-/**
- * The thread line's once-key: one line a stop (`episode`) for its kind, so a
- * stop and a pause in one episode each have theirs.
- */
-function stoppedWorkLineKey(
-  place: { installationId: string; surfaceRef: string; sessionId: string },
-  episode: string,
-  kind: "stopped" | "paused",
-): string {
-  return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
 }
 
 /** At most this many posts are read for the replies a stop left unheard. */
@@ -1988,12 +1925,16 @@ export function createSlackSessionHandler(
       return true;
     };
 
+    // Says the call was kept for parked work; set by `stoppedWorkEnds`.
+    let tellKept: (() => Promise<unknown>) | undefined;
     /**
      * A post in the thread of work that is stopped or paused: no
      * turn is made of it. An unmentioned reply has a line enqueued for its
      * thread, once a stop; whoever calls the agent has one enqueued for them
      * alone, each time, unless the work is stopped and they may control it:
-     * then the call resumes it (`resume`) and goes on to ask for its turn.
+     * then the call resumes it (`resume`) and goes on to ask for its turn,
+     * or the work is parked for a person's answer: then the call goes on to
+     * be kept as its turn (`take`), and they are told so once it is.
      * Nothing is enqueued for a bot, while an emergency stop holds, or for a
      * post with a delete mark. Judged by the session's state now, not when
      * the post was written. True when the post ends here.
@@ -2020,6 +1961,7 @@ export function createSlackSessionHandler(
         ? "nothing"
         : stoppedWorkHandling({
             admission: stopped.admission,
+            pauseReason: stopped.pauseReason,
             called,
             fromBot,
             emergencyStopHolds: stopped.emergencyStopHolds,
@@ -2054,6 +1996,23 @@ export function createSlackSessionHandler(
         notice: { message: stoppedWorkNotice(stopped) },
         ...stoppedWorkLocale(stopped),
       };
+      // Kept as the parked work's turn: a person is told so, alone, once the
+      // session took it. A call the session already refused is not asked of
+      // it again.
+      if (handling === "take" && resume) {
+        if (!fromBot) {
+          tellKept = () =>
+            deps.notices.record({
+              ...line,
+              notice: { message: "workPausedInputHeld" },
+              slackUserId: event.user,
+              reason: "work_stopped",
+              onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,
+            });
+        }
+        return false;
+      }
+      if (handling === "take" && fromBot) return true;
       if (handling !== "tell_thread") {
         await deps.notices.record({
           ...line,
@@ -3079,6 +3038,7 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
+        if (joined === sessionId) await tellKept?.();
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,
