@@ -248,7 +248,112 @@ function scenario(
   };
 }
 
+/**
+ * Two conditions the line's facts hang on. A waiting session is read by its
+ * first queued turn, not by one that already ended; an owner runs only the
+ * launches that still hold their slot, not the ones that gave it back.
+ */
+function lineConditions(
+  open: () => Promise<{ db: Database; store: SchedulerStore }>,
+) {
+  return async () => {
+    const { db, store } = await open();
+    const owner = (who: string) => queueOwnerKeySchema.parse(who);
+    const chat = queueSourceKeySchema.parse("chat");
+    const session = async () => {
+      const id = crypto.randomUUID();
+      await db.insert(sessions).values({
+        id,
+        ownerId: "line-conditions",
+        repoUrl: "https://example.invalid/repo.git",
+        branch: `session/${id}`,
+      });
+      return id;
+    };
+
+    // In line: its first turn ended under one owner, its second is queued
+    // for another.
+    const waits = await session();
+    await db.insert(turns).values([
+      {
+        sessionId: waits,
+        sequence: 1,
+        message: "ended",
+        status: "completed",
+        queueOwner: owner("agent:ended"),
+        queueSource: chat,
+      },
+      {
+        sessionId: waits,
+        sequence: 2,
+        message: "queued",
+        status: "queued",
+        queueOwner: owner("agent:queued"),
+        queueSource: chat,
+      },
+    ]);
+    await db.insert(unassignedSessions).values({ sessionId: waits });
+
+    // Running: three launches that gave their slot back, and the one that
+    // holds it now.
+    const runs = await session();
+    await db.insert(turns).values({
+      sessionId: runs,
+      sequence: 1,
+      message: "running",
+      status: "running",
+      queueOwner: owner("agent:runs"),
+      queueSource: chat,
+    });
+    for (const generation of [1, 2, 3, 4]) {
+      await db.insert(workerLaunches).values({
+        backend: "local_docker",
+        executionId: `exec-${crypto.randomUUID()}`,
+        generation,
+        sessionId: runs,
+        queueOwner: owner("agent:runs"),
+        queueSource: chat,
+        slotReservedAt: new Date(Date.now() - 60_000 * (5 - generation)),
+        slotReleasedAt:
+          generation === 4
+            ? null
+            : new Date(Date.now() - 60_000 * (4 - generation)),
+      });
+    }
+
+    const facts = await store.inspectDemand({ limit: 10 });
+    expect(facts.waiting.map((w): unknown[] => [w.sessionId, w.owner])).toEqual(
+      [[waits, "agent:queued"]],
+    );
+    expect(
+      facts.owners
+        .map((o): unknown[] => [o.owner, o.running])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ["agent:queued", 0],
+      ["agent:runs", 1],
+    ]);
+    expect(facts.activeExecutionCount).toBe(1);
+  };
+}
+
 describe("launch order on PGlite", () => {
+  test(
+    "the line reads a waiting session's owner from its first queued turn and counts only launches that hold their slot",
+    lineConditions(async () => {
+      const client = await migratedPGlite();
+      const db = drizzlePglite(client, { schema });
+      const store = createPostgresSchedulerStore(db, {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        connectForLock: async () => {
+          throw new Error("not used");
+        },
+      });
+      return { db, store };
+    }),
+    30_000,
+  );
+
   test(
     "a scheduler pass launches several owners' turns in the order planLaunches gives",
     scenario(async () => {
@@ -286,6 +391,25 @@ integration("launch order on PostgreSQL", () => {
   afterAll(async () => {
     await pool.end();
     await database.drop();
+  }, 60_000);
+
+  test("the line reads a waiting session's owner from its first queued turn and counts only launches that hold their slot (PostgreSQL)", async () => {
+    // A database of its own: the scenario below counts every row it finds.
+    const own = await createTempDatabase({ prefix: "line_conditions_it" });
+    const ownPool = new Pool({ connectionString: own.url, max: 4 });
+    try {
+      await lineConditions(async () => {
+        const db = drizzleNode(ownPool, { schema });
+        const store = createPostgresSchedulerStore(db, {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          connectForLock: () => ownPool.connect(),
+        });
+        return { db, store };
+      })();
+    } finally {
+      await ownPool.end();
+      await own.drop();
+    }
   }, 60_000);
 
   test(
