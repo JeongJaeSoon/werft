@@ -11,8 +11,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresUsageReader,
   createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
 } from "../index.ts";
-import { createProviderExchangeLedger } from "../limits/provider-exchanges.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -372,5 +372,149 @@ describe("settling the calls of ended attempts", () => {
     ]);
     expect(await ledgerRows()).toEqual([{ exchangeId, releasedAt: null }]);
     expect(await sessionCost(who.sessionId)).toBe(0);
+  });
+});
+
+describe("settling a call cut before its answer", () => {
+  function cut(exchangeId: string, who: Owner) {
+    return createProviderExchangeLedger(db, {
+      admits: async () => () => true,
+    }).cut({ exchangeId, ...who, reserve: RESERVE });
+  }
+
+  async function usageRows(exchangeId: string) {
+    return db
+      .select({
+        inputTokens: providerUsage.inputTokens,
+        outputTokens: providerUsage.outputTokens,
+        estimated: providerUsage.estimated,
+        costUsd: providerUsage.costUsd,
+      })
+      .from(providerUsage)
+      .where(eq(providerUsage.exchangeId, exchangeId));
+  }
+
+  test("a cut call of a running attempt within its lease is settled at once, as estimated: a quarter of its bytes as input, no output", async () => {
+    const who = await owner("running");
+    const exchangeId = await opened(who, { expired: false });
+    expect(await cut(exchangeId, who)).toEqual({
+      outcome: "estimated",
+      costUsd: 0.022,
+    });
+    expect(await usageRows(exchangeId)).toEqual([
+      { inputTokens: 10_000, outputTokens: 0, estimated: true, costUsd: 0.022 },
+    ]);
+    expect(await sessionCost(who.sessionId)).toBe(0.022);
+    expect(await ledgerRows()).toEqual([]);
+    // The next open holds the estimate as spend and only its own reserve.
+    const judged: HeldSpend[] = [];
+    await createProviderExchangeLedger(db, {
+      admits: async () => (held) => {
+        judged.push(held);
+        return true;
+      },
+    }).open({ exchangeId: crypto.randomUUID(), ...who, reserve: RESERVE });
+    expect(judged.map((held) => [held.costUsd, held.reserves.length])).toEqual([
+      [0.022, 1],
+    ]);
+  });
+
+  test("the reconciler does not settle a cut call again, and a cut after the reconciler adds nothing", async () => {
+    const cutFirst = await owner("exited");
+    const cutCall = await opened(cutFirst);
+    expect((await cut(cutCall, cutFirst)).outcome).toBe("estimated");
+    expect(await settle()).toEqual([]);
+    expect(await usageRows(cutCall)).toHaveLength(1);
+    expect(await sessionCost(cutFirst.sessionId)).toBe(0.022);
+
+    const reconciledFirst = await owner("exited");
+    const reconciledCall = await opened(reconciledFirst);
+    expect((await settle()).map((line) => line.exchangeId)).toEqual([
+      reconciledCall,
+    ]);
+    expect(await cut(reconciledCall, reconciledFirst)).toEqual({
+      outcome: "settled",
+    });
+    expect(await usageRows(reconciledCall)).toHaveLength(1);
+    expect(await sessionCost(reconciledFirst.sessionId)).toBe(0.022);
+  });
+
+  test("a usage report after the cut is refused as a conflict and adds nothing", async () => {
+    const who = await owner("running");
+    const exchangeId = await opened(who, { expired: false });
+    await cut(exchangeId, who);
+    const late = await createPostgresWorkerUnitOfWork(
+      db,
+    ).recordProviderUsageAtomic({
+      exchangeId,
+      ...who,
+      usage: {
+        ...RESERVE,
+        inputTokens: 9_000,
+        outputTokens: 80,
+        estimated: false,
+      },
+      priceFor: () => ({ costUsd: 0.5, pricedBy: "table" }),
+    });
+    expect(late).toEqual({ outcome: "conflict" });
+    expect(await usageRows(exchangeId)).toHaveLength(1);
+    expect(await sessionCost(who.sessionId)).toBe(0.022);
+  });
+
+  test("a cut of a released call charges nothing", async () => {
+    const who = await owner("running");
+    const exchangeId = await opened(who, { expired: false });
+    await createProviderExchangeLedger(db, {
+      admits: async () => () => true,
+    }).release({ exchangeId, ...who, reserve: RESERVE });
+    expect(await cut(exchangeId, who)).toEqual({ outcome: "released" });
+    expect(await usageRows(exchangeId)).toEqual([]);
+    expect(await sessionCost(who.sessionId)).toBe(0);
+  });
+
+  test("a cut naming another session or attempt charges nothing and leaves the call held", async () => {
+    const who = await owner("running");
+    const exchangeId = await opened(who, { expired: false });
+    const other = await owner("running");
+    for (const wrong of [
+      other,
+      { sessionId: other.sessionId, attemptId: who.attemptId },
+      { sessionId: who.sessionId, attemptId: other.attemptId },
+    ]) {
+      expect((await cut(exchangeId, wrong)).outcome).not.toBe("estimated");
+    }
+    expect(await usageRows(exchangeId)).toEqual([]);
+    expect(await sessionCost(who.sessionId)).toBe(0);
+    expect(await sessionCost(other.sessionId)).toBe(0);
+    expect(await ledgerRows()).toEqual([{ exchangeId, releasedAt: null }]);
+  });
+
+  test("a cut with no open row charges nothing", async () => {
+    const who = await owner("running");
+    expect(await cut(crypto.randomUUID(), who)).toEqual({ outcome: "gone" });
+    expect(await sessionCost(who.sessionId)).toBe(0);
+  });
+
+  test("a cut call held on a budget account settles the account at the estimate and holds nothing more", async () => {
+    const who = await owner("running");
+    await db
+      .update(sessions)
+      .set({ workspaceId: "00000000-0000-4000-8000-0000000000b1" })
+      .where(eq(sessions.id, who.sessionId));
+    const userId = crypto.randomUUID();
+    const exchangeId = await opened(who, {
+      expired: false,
+      budget: { rootKind: "user", owner: { kind: "user", userId } },
+    });
+    await cut(exchangeId, who);
+    expect(
+      await db
+        .select({
+          reservedCostUsd: budgetAccounts.reservedCostUsd,
+          spentCostUsd: budgetAccounts.spentCostUsd,
+        })
+        .from(budgetAccounts)
+        .where(eq(budgetAccounts.ownerId, userId)),
+    ).toEqual([{ reservedCostUsd: 0, spentCostUsd: 0.022 }]);
   });
 });

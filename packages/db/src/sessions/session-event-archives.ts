@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
   OPEN_PUSH_REQUEST_STATES,
-  UNFINISHED_TURN_STATUSES,
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
@@ -20,6 +19,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
 /**
  * Old sessions' events moved to the checkpoint bucket, one gzip
@@ -255,8 +255,6 @@ async function projectedThrough(db: Database): Promise<number> {
   return Number(row?.through ?? 0);
 }
 
-const UNSETTLED_TURN_STATUSES = sql`(${sqlLiterals([...UNFINISHED_TURN_STATUSES, "outcome_unknown"])})`;
-
 /**
  * Nothing running or waiting on anyone in the session, and the projections
  * have passed every event it has.
@@ -267,7 +265,7 @@ function settled(sessionId: SQL, cap: number): SQL {
     sql`, `,
   );
   return sql`NOT EXISTS (SELECT 1 FROM ${turns} t
-      WHERE t.session_id = ${sessionId} AND t.status IN ${UNSETTLED_TURN_STATUSES})
+      WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)}))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM ${pushRequests} p
