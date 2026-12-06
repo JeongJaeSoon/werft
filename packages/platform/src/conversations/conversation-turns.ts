@@ -228,17 +228,14 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       // Each requester's turns out now.
       const out = new Map<string, number>();
       // This queue's turns alone: its judgments, if any, are not in it.
-      const inUse = { total: 0, uncalled: 0 };
+      const inUse = { total: 0 };
       for (const entry of entries.values()) {
         if (entry.state !== "leased") continue;
         busy.add(entry.turn.scope.topic_id);
-        const { requester, priorityClass } = entry.order;
+        const { requester } = entry.order;
         if (requester !== null)
           out.set(requester, (out.get(requester) ?? 0) + 1);
         inUse.total += 1;
-        if (priorityClass !== null && priorityClass !== "called") {
-          inUse.uncalled += 1;
-        }
       }
       // Each free topic's first waiting turn: the sweep ended those too late
       // to hand out. A Map keeps insertion order: a topic's first queued

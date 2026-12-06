@@ -1362,14 +1362,15 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 | TQP4 | runtime이 함께 돌리는 턴 수는 동시 수를 넘지 않고, 동시 수는 주제 세션 상한을 넘지 않는다(도는 턴마다 세션 하나를 쥐므로, 넘으면 새 주제가 밀어낼 쉬는 세션이 없다) | host의 `with two turns running and room for two, no third is asked for until one ends`, 세션의 `run 8 turns at once, no more than the sessions the runtime keeps` |
 | TQP5 | 정지나 영구 거절로 끝날 때 도는 턴을 모두 끊고, 보고한 뒤에 세션을 버린다 | host의 `stopping cuts every running turn: each is reported as interrupted before the sessions are dropped`, `a run that ends on a refused poll cuts the turns still running, and reports them` |
 | TQP6 | 등급과 요청자가 없는 행(그 칸을 모르는 옛 image가 넣은 행)은 `called`, 도는 턴 0으로 읽는다 | 순서 표의 `a turn with no class is read as called, and one with no requester as running nothing`, 큐 통합의 `a turn queued with no class and no requester, as an older API image queues it, is handed out as a called turn of nobody` |
-| TQP7 | runtime이 나타나는 동안에는 기다리는 턴이 `not_taken`으로 끝나지 않는다. 칸을 판단만 쥐고 `leased` 턴이 없어도 같다. runtime이 받을 시간 동안 나타나지 않으면 끝난다 | TQ5의 시험, DB 큐의 `with the shared slots held by a judgment alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time`, 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` |
-| TQP8 | `stale`로 버린 턴은 그 채널의 수에 한 번 든다. 다른 끝(`not_taken` 등)은 들지 않는다 | `packages/db/src/conversations/unasked-turns.test.ts`의 `a turn dropped stale adds one to its channel's tally with its end, once; an end of another kind adds none`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `an unasked turn dropped stale is counted as one; one that ended untaken is not` |
-
+| TQP7 | 설치의 칸(`conversation_slots`)이 다 차면 어느 등급의 턴도 나가지 않는다. 칸이 비면 등급과 상관없이 나가고, 따로 남겨 두는 칸은 없다. 다 찬 동안 기다린 턴 가운데 다음 빈 칸은 TQP1대로 부른 턴이 먼저 받는다 | 계약의 `with every slot taken no turn is handed out, a called one neither, until a turn ends`, `with no called turn waiting, turns no person called are handed every slot`, `with every slot taken while turns of each class wait, a called turn queued last is handed the next free slot`, 큐 통합의 `two processes leasing at once hand turns no person called every slot and no more` |
+| TQP8 | runtime이 나타나는 동안에는 기다리는 턴이 `not_taken`으로 끝나지 않는다. 칸을 판단만 쥐고 `leased` 턴이 없어도 같다. runtime이 받을 시간 동안 나타나지 않으면 끝난다 | TQ5의 시험, DB 큐의 `with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time`, 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` |
+| TQP9 | `stale`로 버린 턴은 그 채널의 수에 한 번 든다. 다른 끝(`not_taken` 등)은 들지 않는다 | `packages/db/src/conversations/unasked-turns.test.ts`의 `a turn dropped stale adds one to its channel's tally with its end, once; an end of another kind adds none`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `an unasked turn dropped stale is counted as one; one that ended untaken is not` |
 알려진 한계:
 
 - 옛 api image와 새 image가 섞여 도는 동안, 옛 image가 넣은 청하지 않은 턴도 TQP6대로 `called`로 읽혀 앞에 설 수 있다. 섞인 동안뿐이다.
 - 요청자별 수는 후보를 읽는 문장이 한 번 읽는다. 두 runtime이 같은 순간에 lease하면 그 한 번은 수가 하나 어긋날 수 있다. 순서에만 닿고 TQ1과는 무관하다.
 - 후보를 읽은 뒤 주제 잠금 아래에서 그 주제의 맨 앞 턴이 바뀌어 있으면(앞 턴이 그 사이 끝났다) 바뀐 맨 앞 턴이 나간다. 다른 호출이 주제 잠금을 쥐고 있으면 그 주제는 건너뛰고 다음 후보를 먼저 본다.
+- 도는 턴은 끊지 않으므로, 칸이 다 찬 동안 온 부른 턴은 다른 등급의 턴이 끝날 때까지 기다린다.
 - runtime이 턴을 쥔 채 죽으면 기다리는 턴의 `not_taken`(멘션의 실패 안내)이 최대 150초 늦다. 큐는 그 lease가 끝날 때까지 runtime이 있다고 읽는다. 쥔 턴 없이 죽으면 전과 같이 30초다.
 - `take_by`는 받을 시간이 절반 아래로 남은 턴만 다시 쓴다(행 쓰기를 줄인다). 그래서 runtime의 마지막 호출 뒤 `not_taken`까지는 15초에서 30초 사이다.
 - `queued` 턴만 있는 주제의 답글은 M1이 잡을 수 있다(TQ7은 `leased` 턴만 본다). 그동안 그 턴은 TQ6대로 기다린다.

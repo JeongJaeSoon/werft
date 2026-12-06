@@ -274,9 +274,8 @@ export const INSTALLATION_CONFIG = {
   },
   /**
    * How many conversation turns and judgments run at once over the whole
-   * installation. A quarter of them, at least one, is kept for turns a
-   * person called; the rest is what replies, unasked turns and judgments
-   * may fill.
+   * installation. Any of them may take a free slot; while they run short, a
+   * turn a person called takes the next one first.
    */
   conversation_slots: {
     schema: z.number().int().min(2).max(1024),

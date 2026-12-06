@@ -11,7 +11,6 @@ import {
   type JudgmentBatch,
   M1_SUMMARY_WRITE_ATTEMPTS,
   type M1Record,
-  uncalledSlots,
   writeM1SummaryLine,
 } from "@werft-ai/platform";
 import {
@@ -800,12 +799,11 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
-  test("a thread being judged takes a shared slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+  test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
     const store = createPostgresM1JudgmentStore(db);
-    // Judgments the tests before left running count too: one shared slot past them.
+    // Judgments the tests before left running count too: one slot past them.
     const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
-    let slots = 2;
-    while (uncalledSlots(slots) !== before.uncalled + 1) slots += 1;
+    const slots = before.total + 1;
     const first = await channel();
     const second = await channel();
     await hold(first, "520.000001", "first", "m1_engaged");

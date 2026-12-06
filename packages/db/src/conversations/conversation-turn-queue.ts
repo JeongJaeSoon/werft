@@ -794,14 +794,11 @@ export function createPostgresConversationTurnQueue(
             continue;
           }
           // Counted last, under the slots' lock, so two leases at once never
-          // both count a slot free: its class has one, or the order is read
-          // again.
+          // both count the last slot free: one takes it, the other reads the
+          // order again.
           await lockSlots(tx);
-          const work = {
-            kind: "turn",
-            priorityClass: row.priorityClass,
-          } as const;
-          if (!slotFree(work, await slotsInUse(tx, at), slots)) return "denied";
+          const inUse = await slotsInUse(tx, at);
+          if (!slotFree({ kind: "turn" }, inUse, slots)) return "denied";
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
           const expiresAt = new Date(now.getTime() + leaseMs);
           // However long it waited, its permit lasts to the lease's end:

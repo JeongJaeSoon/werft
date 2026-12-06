@@ -29,28 +29,17 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
  * thread's replies are judged one after another, so a thread is one slot.
  */
 export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
-  const [row] = rowsOf<{
-    leased: number;
-    uncalled_leased: number;
-    judging: number;
-  }>(
+  const [row] = rowsOf<{ leased: number; judging: number }>(
     await tx.execute(sql`
       SELECT
         count(*)::int AS leased,
-        (count(*) FILTER (
-          WHERE q.priority_class IS NOT NULL AND q.priority_class <> 'called'
-        ))::int AS uncalled_leased,
         (SELECT count(*)::int FROM judgment_batches b
           WHERE b.state = 'judging' AND b.closed_at > ${at} - ${deadline})
         + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging
       FROM conversation_turn_queue q
       WHERE q.state = 'leased' AND q.lease_expires_at > ${at}`),
   );
-  const judging = row?.judging ?? 0;
-  return {
-    total: (row?.leased ?? 0) + judging,
-    uncalled: (row?.uncalled_leased ?? 0) + judging,
-  };
+  return { total: (row?.leased ?? 0) + (row?.judging ?? 0) };
 }
 
 /**

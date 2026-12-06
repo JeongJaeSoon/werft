@@ -749,13 +749,11 @@ describe("judgment batches", () => {
       expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
     });
 
-    test("with the shared three quarters taken by turns no person called, no batch is closed though slots are free", async () => {
+    test("with no called turn waiting, a batch is closed into the last free slot though turns no person called hold the rest", async () => {
       const ts = await post(0);
-      for (let i = 0; i < 2; i += 1) await leased("engaged");
-      await leased("engaged", 20 * SEC);
+      for (let i = 0; i < 3; i += 1) await leased("engaged");
 
-      expect(await close(15 * SEC, 4)).toBeNull();
-      expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
+      expect(tsOf((await close(15 * SEC, 4))?.batch)).toEqual([ts]);
     });
 
     test("a batch leaves the free slots to the called turns waiting for them, and closes once one is left over", async () => {
@@ -770,7 +768,7 @@ describe("judgment batches", () => {
       expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
     });
 
-    test("a judging batch is counted as a slot no person called, until it ends", async () => {
+    test("a judging batch is counted as a slot taken, until it ends", async () => {
       const inUse = (ms: number) =>
         db.transaction((tx) =>
           slotsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
@@ -785,8 +783,8 @@ describe("judgment batches", () => {
         { now: at(17 * SEC) },
       );
 
-      expect(judging).toEqual({ total: 1, uncalled: 1 });
-      expect(await inUse(18 * SEC)).toEqual({ total: 0, uncalled: 0 });
+      expect(judging).toEqual({ total: 1 });
+      expect(await inUse(18 * SEC)).toEqual({ total: 0 });
     });
 
     test("a batch past the channel's cap is still closed as rate limited with every slot taken: it judges nothing", async () => {

@@ -614,23 +614,25 @@ describe("a turn that waits for a place another holds", () => {
     expect(await claimedAt(client, reply)).toEqual([{ claimed: true }]);
   }, 60_000);
 
-  test("with the shared slots held by a judgment alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time", async () => {
+  test("with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
     const queue = createPostgresConversationTurnQueue(db, key());
     const turn = await fixture.turn();
-    // The batch's release is not what is under test.
+    // The batches' release is not what is under test.
     await client.exec("SET session_replication_role = replica");
-    await db.execute(sql`
-      INSERT INTO judgment_batches (
-        id, workspace_id, agent_id, conversation_id, slack_team_id,
-        slack_channel_id, release_id, state, closed_at
-      ) VALUES (
-        ${crypto.randomUUID()}::uuid, ${turn.scope.workspace_id}::uuid,
-        ${turn.scope.agent_id}::uuid, ${turn.scope.conversation_id}::uuid,
-        'T0QUEUE', 'C0QUEUE', 'rel-slots', 'judging',
-        ${now.toISOString()}::timestamptz
-      )`);
+    for (const channel of ["C0QUEUE", "C1QUEUE"]) {
+      await db.execute(sql`
+        INSERT INTO judgment_batches (
+          id, workspace_id, agent_id, conversation_id, slack_team_id,
+          slack_channel_id, release_id, state, closed_at
+        ) VALUES (
+          ${crypto.randomUUID()}::uuid, ${turn.scope.workspace_id}::uuid,
+          ${turn.scope.agent_id}::uuid, ${turn.scope.conversation_id}::uuid,
+          'T0QUEUE', ${channel}, 'rel-slots', 'judging',
+          ${now.toISOString()}::timestamptz
+        )`);
+    }
     await client.exec("SET session_replication_role = origin");
     await queue.enqueue(turn, {
       ...entry(),
@@ -638,7 +640,7 @@ describe("a turn that waits for a place another holds", () => {
       requester: { kind: "agent", id: turn.scope.agent_id },
     });
 
-    // Two slots, one of them shared, and the judgment has it.
+    // Two slots, and the two judgments have them.
     for (const ms of [20_000, 40_000]) {
       expect([ms, await leaseAt(queue, ms, 2)]).toEqual([ms, null]);
     }

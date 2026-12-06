@@ -879,7 +879,7 @@ describe("createM1JudgmentRunner", () => {
     expect([...new Set(given.map(([, slots]) => slots))]).toEqual([4]);
   });
 
-  test("judges at most the slots' uncalled share at once (4 of 6), the fifth once a place frees", async () => {
+  test("judges as many at once as the installation has slots (4 of 4), the fifth once a place frees", async () => {
     const { store, batches } = storesOf(
       ["C1", "C2", "C3", "C4", "C5", "C6"].map((channel) => [replyIn(channel)]),
       [],
@@ -900,8 +900,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: the uncalled share of six slots.
-      slots: 6,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
     await settle();
@@ -953,8 +953,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: the uncalled share of six slots.
-      slots: 6,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.grade)).toEqual([
@@ -984,8 +984,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: the uncalled share of six slots.
-      slots: 6,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
@@ -1059,8 +1059,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: the uncalled share of six slots.
-      slots: 6,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);
