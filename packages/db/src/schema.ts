@@ -197,6 +197,8 @@ import {
   USAGE_TOOL_CALL_OUTCOME_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
+  VIEW_MARK_VALUES,
+  type ViewMark,
   WAITING_PUSH_INTENT_STATUSES,
   WORKSPACE_ROLE_VALUES,
 } from "@werft-ai/contracts";
@@ -537,6 +539,28 @@ export const webSessions = pgTable(
     index("web_sessions_login_method_live_idx")
       .on(table.loginMethodId)
       .where(sql`${table.revokedAt} IS NULL`),
+  ],
+);
+
+/** When a person last saw a console view; it only moves forward. */
+export const viewMarks = pgTable(
+  "view_marks",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    view: text().$type<ViewMark>().notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId, table.view] }),
+    check(
+      "view_marks_view_check",
+      sql`${table.view} IN (${sqlLiterals(VIEW_MARK_VALUES)})`,
+    ),
   ],
 );
 
@@ -2233,6 +2257,8 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
+    // personTurn: waits in line as short work however long its session ran.
+    sentByPerson: boolean("sent_by_person").notNull().default(false),
   },
   (table) => [
     check(
@@ -3822,8 +3848,7 @@ export const providerUsage = pgTable(
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost
-    // nothing.
+    // session's connection declared `billing: none`, so the call cost nothing.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
@@ -4197,8 +4222,7 @@ export const conversationCalls = pgTable(
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
     // What the call is for. All empty on a row an image from before these
-    // columns issued; a call with a key has the rest but its topic and
-    // release.
+    // columns issued; a call with a key has the rest but its topic and release.
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     // Emptied when the buffer drops the topic; the call stays.
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
@@ -4229,16 +4253,11 @@ export const conversationCalls = pgTable(
       table.callKey,
       table.attempt,
     ),
-    // The calls in progress an issue counts (holdConversationCallLimitsIn):
-    // by agent, and by person over every agent.
+    // The calls in progress an issue counts (holdConversationCallLimitsIn),
+    // all of the call's own agent.
     index("conversation_calls_agent_open_idx")
       .on(table.agentId)
       .where(sql`${table.state} IN ('reserved', 'in_flight')`),
-    index("conversation_calls_requester_open_idx")
-      .on(table.workspaceId, table.requesterUserId)
-      .where(
-        sql`${table.state} IN ('reserved', 'in_flight') AND ${table.requesterUserId} IS NOT NULL`,
-      ),
     // The usage reads' period range; an installation's has no workspace to
     // lead with.
     index("conversation_calls_period_idx")

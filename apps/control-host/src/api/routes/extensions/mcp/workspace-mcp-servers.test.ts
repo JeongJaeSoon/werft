@@ -123,7 +123,7 @@ async function expectCodes(
 describe("GET /v1/workspace/mcp-servers", () => {
   test("lists with no credential value in the answer", async () => {
     const response = await send(
-      { list: async () => ({ items: [SERVER], limit: 20 }) },
+      { list: async () => ({ items: [SERVER] }) },
       "GET",
       base,
     );
@@ -522,7 +522,7 @@ describe("a server of an auth kind this release does not know", () => {
 
   test("lists, and every answer that carries a server is 2xx with it as stored", async () => {
     const listed = await send(
-      { list: async () => ({ items: [SERVER, LATER], limit: 20 }) },
+      { list: async () => ({ items: [SERVER, LATER] }) },
       "GET",
       base,
     );
@@ -604,13 +604,12 @@ describe("a server of an auth kind this release does not know", () => {
       bearer: { last4: "alue" },
     };
     const response = await send(
-      { list: async () => ({ items: [SERVER, bearer], limit: 20 }) },
+      { list: async () => ({ items: [SERVER, bearer] }) },
       "GET",
       base,
     );
     expect(await response.json()).toEqual({
       items: [SERVER, bearer],
-      limit: 20,
     });
     const refused = await send(
       {},

@@ -1,10 +1,9 @@
-import {
-  type AgentWorkspaceMcpServerList,
-  type PutAgentWorkspaceMcpServersRequest,
-  type PutAgentWorkspaceMcpServersResponse,
-  type PutAgentWorkspaceMcpToolsRequest,
-  type PutAgentWorkspaceMcpToolsResponse,
-  WORKSPACE_MCP_SERVERS_MAX,
+import type {
+  AgentWorkspaceMcpServerList,
+  PutAgentWorkspaceMcpServersRequest,
+  PutAgentWorkspaceMcpServersResponse,
+  PutAgentWorkspaceMcpToolsRequest,
+  PutAgentWorkspaceMcpToolsResponse,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -51,7 +50,6 @@ const listOf = (
       agent_blocked: tool.agentBlocked,
     })),
   })),
-  limit: WORKSPACE_MCP_SERVERS_MAX,
 });
 
 /**

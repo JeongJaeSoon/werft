@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  ENV_AGENT_VARIABLE_LIMIT,
-  ENV_WORKSPACE_VARIABLE_LIMIT,
-} from "@werft-ai/contracts";
 import { hashWorkerToken, type Principal } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -400,9 +396,7 @@ integration("user variables on PostgreSQL", () => {
     test("a deleted variable stays as a row without its value, outside every list and count", async () => {
       const workspaceId = await workspace();
       const { agentId } = await agentOn(workspaceId);
-      for (let i = 0; i < ENV_WORKSPACE_VARIABLE_LIMIT - 1; i++) {
-        await saved(workspaceId, null, `KEEP_${i}`, "v");
-      }
+      await saved(workspaceId, null, "KEEP", "v");
       const gone = await saved(workspaceId, null, "GONE", "plain-value");
       await grant(workspaceId, "GONE", [agentId]);
       expect(
@@ -433,12 +427,7 @@ integration("user variables on PostgreSQL", () => {
           .where(eq(envVariableGrants.variableId, row?.id ?? "")),
       ).toEqual([]);
       const listed = await store().list({ workspaceId, agentId: null });
-      expect(listed.map((variable) => variable.name)).not.toContain("GONE");
-      expect(listed).toHaveLength(ENV_WORKSPACE_VARIABLE_LIMIT - 1);
-      // The limit counts what is left, so one more fits.
-      expect((await put(workspaceId, null, "NEW_ONE", "v")).outcome).toBe(
-        "saved",
-      );
+      expect(listed.map((variable) => variable.name)).toEqual(["KEEP"]);
       expect(
         await store().delete({
           principal: principal(workspaceId),
@@ -449,37 +438,31 @@ integration("user variables on PostgreSQL", () => {
       ).toEqual({ outcome: "not_found" });
     });
 
-    test("writers racing for the last place leave exactly one winner", async () => {
+    test("writers racing for new names in one scope all save", async () => {
       const workspaceId = await workspace();
-      for (let i = 0; i < ENV_WORKSPACE_VARIABLE_LIMIT - 1; i++) {
-        await saved(workspaceId, null, `FILL_${i}`, "v");
-      }
+      const names = ["RACE_A", "RACE_B", "RACE_C", "RACE_D", "RACE_E"];
       const results = await Promise.all(
-        ["RACE_A", "RACE_B", "RACE_C", "RACE_D", "RACE_E"].map((name) =>
-          put(workspaceId, null, name, "v"),
-        ),
+        names.map((name) => put(workspaceId, null, name, "v")),
       );
-      expect(results.filter((r) => r.outcome === "saved")).toHaveLength(1);
-      expect(
-        results.filter((r) => r.outcome === "quota_exceeded"),
-      ).toHaveLength(4);
+      expect(results.map((r) => r.outcome)).toEqual(names.map(() => "saved"));
       expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
-        ENV_WORKSPACE_VARIABLE_LIMIT,
+        names.length,
       );
     }, 60_000);
 
-    test("an agent holds fewer, counted apart from the workspace's", async () => {
+    test("a workspace saves a 101st variable and an agent a 51st: nothing counts them", async () => {
       const workspaceId = await workspace();
       const { agentId } = await agentOn(workspaceId);
-      for (let i = 0; i < ENV_AGENT_VARIABLE_LIMIT; i++) {
+      for (let i = 0; i < 101; i++) {
+        await saved(workspaceId, null, `SHARED_${i}`, "v");
+      }
+      for (let i = 0; i < 51; i++) {
         await saved(workspaceId, agentId, `OWN_${i}`, "v");
       }
-      expect(await put(workspaceId, agentId, "ONE_MORE", "v")).toEqual({
-        outcome: "quota_exceeded",
-      });
-      expect(await put(workspaceId, null, "WORKSPACE_ONE", "v")).toMatchObject({
-        outcome: "saved",
-      });
+      expect(await store().list({ workspaceId, agentId: null })).toHaveLength(
+        101,
+      );
+      expect(await store().list({ workspaceId, agentId })).toHaveLength(51);
       expect(await put(workspaceId, randomUUID(), "GHOST_ONE", "v")).toEqual({
         outcome: "agent_not_found",
       });

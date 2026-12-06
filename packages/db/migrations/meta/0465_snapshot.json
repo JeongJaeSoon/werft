@@ -1,6 +1,6 @@
 {
-  "id": "5b08e839-7f7e-4847-81c8-7eb3726af632",
-  "prevId": "e683f503-daef-4e06-8ef8-df785d5d81ed",
+  "id": "9f555333-2b01-45d4-9310-be58d6e01e16",
+  "prevId": "b2c4c8dc-3ed3-4a4b-91c8-b34252b689a8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6087,28 +6087,6 @@
           ],
           "isUnique": false,
           "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_calls_requester_open_idx": {
-          "name": "conversation_calls_requester_open_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight') AND \"conversation_calls\".\"requester_user_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23610,6 +23588,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "sent_by_person": {
+          "name": "sent_by_person",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -23859,6 +23844,72 @@
         "users_locale_check": {
           "name": "users_locale_check",
           "value": "\"users\".\"locale\" IN ('ko','ja','en')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.view_marks": {
+      "name": "view_marks",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "view": {
+          "name": "view",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "view_marks_workspace_id_workspaces_id_fk": {
+          "name": "view_marks_workspace_id_workspaces_id_fk",
+          "tableFrom": "view_marks",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "view_marks_user_id_users_id_fk": {
+          "name": "view_marks_user_id_users_id_fk",
+          "tableFrom": "view_marks",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "view_marks_workspace_id_user_id_view_pk": {
+          "name": "view_marks_workspace_id_user_id_view_pk",
+          "columns": ["workspace_id", "user_id", "view"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "view_marks_view_check": {
+          "name": "view_marks_view_check",
+          "value": "\"view_marks\".\"view\" IN ('home')"
         }
       },
       "isRLSEnabled": false

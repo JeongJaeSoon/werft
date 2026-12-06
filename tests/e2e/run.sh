@@ -104,6 +104,12 @@ case "$*" in
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-25}" ;;
   *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
 esac
+# The shared worker network is for load runs: its workers reach each other,
+# so no suite that relies on network isolation between sessions runs there.
+if [ -n "${E2E_EXECUTION_SHARED_NETWORK:-}" ] && [ "${E2E_UP_ONLY:-0}" != 1 ]; then
+  echo "e2e: E2E_EXECUTION_SHARED_NETWORK is for E2E_UP_ONLY=1 load runs; the suites need a network per worker; nothing was started" >&2
+  exit 2
+fi
 if [ -n "$local_model" ]; then
   tags_status=0
   tags="$(curl -sf -m 5 http://127.0.0.1:11434/api/tags)" || tags_status=$?
