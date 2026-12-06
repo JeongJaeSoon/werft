@@ -300,8 +300,8 @@ if [ -n "$base" ]; then
   fi
 fi
 
-# ci.yml's main group keeps one waiting push run, and a newer push cancels it
-# before it has jobs. The jobs a main push plans by path besides the suites a
+# ci.yml's main group cancels a push run, waiting or going, for a newer push.
+# The jobs a main push plans by path besides the suites a
 # pull request runs (the kind jobs, a publish path included, the chart checks,
 # the demo, the packed UI library and SDK, the SDK compatibility probe) then
 # never saw what the dropped commits changed, so ci.yml's push

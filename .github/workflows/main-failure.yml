@@ -23,8 +23,11 @@ jobs:
   report:
     # Push runs only: a tag's run is not on main, the nightly Images run has
     # its own issue, and a manual run has a person watching. A skipped job
-    # takes no runner, so a green run costs nothing here.
-    if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
+    # takes no runner, so a green run costs nothing here. A newer push cancels
+    # a CI push run still going, and a job that failed before that leaves the
+    # run `cancelled`: such a run is read too, and reported only for a failed
+    # job.
+    if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -43,7 +46,13 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md
+          rc=0
+          .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "Cancelled with no failed job: nothing to report."
+            exit 0
+          fi
+          [ "$rc" = 0 ] || exit "$rc"
           .github/scripts/upsert-ci-issue.sh ci-main-failure \
             "CI: a push run on main failed" body.md
 

@@ -9,6 +9,10 @@
 # the issue: a lookup that fails is said in the body instead of losing the
 # report.
 #
+# A cancelled attempt failed only if one of its jobs did before the
+# cancellation (ci.yml's main group cancels a running push run for a newer
+# push). With no such job it prints nothing and exits 3: nothing to report.
+#
 # usage: main-failure-body.sh <run-id> <attempt>
 # env:   GH_REPO (owner/name), GH_TOKEN with actions:read and pull-requests:read
 
@@ -35,6 +39,9 @@ jobs=$(gh api "repos/${GH_REPO}/actions/runs/${run_id}/attempts/${attempt}/jobs?
   --paginate \
   --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"') ||
   jobs="- could not be read"
+if [ "$conclusion" = cancelled ] && [ -z "$jobs" ]; then
+  exit 3
+fi
 
 pulls=$(gh api "repos/${GH_REPO}/commits/${sha}/pulls" \
   --jq '[.[] | "#\(.number)"] | join(", ")') || pulls="could not be read"

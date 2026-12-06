@@ -1066,7 +1066,9 @@ jobs:
   #
   # A release whose run failed (a gate, worker-compat) is retried by a manual
   # run of this workflow on main, `gh workflow run images.yml --ref main`, once
-  # the fix is merged: re-running the failed run would test the old commit, and
+  # the fix is merged and main head's ci.yml push run has passed (a newer push
+  # cancels that run while it goes, which fails the retry's release-gate):
+  # re-running the failed run would test the old commit, and
   # the fixing push adds no heading. release-detect then takes the top
   # `## vX.Y.Z` heading when neither its tag nor its Release exists, and
   # prints `release tag: none` otherwise. Every job above runs for it,

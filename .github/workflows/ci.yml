@@ -101,7 +101,7 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           # A main push asks whether a release needs its commit, and plans the
           # jobs it selects by path for the changes since main's last passed
-          # push run too (this workflow's main group cancels waiting runs).
+          # push run too (this workflow's main group cancels earlier runs).
           PLAN_DROPPED: "true"
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

@@ -845,20 +845,39 @@ describe("check-agent-sdk-compat-job.sh", () => {
     expect(outcome.stdout).toBe("ok superseded\n");
   });
 
-  test("a job cut short by its run's cancellation is superseded", async () => {
+  const updated = "2026-09-22T05:09:41Z";
+  const newerQuery = `api repos/octo/repo/actions/workflows/ci.yml/runs?event=push&branch=main&created=${created}..${updated}&per_page=10 --jq`;
+
+  test("a job a newer push's run cut short is superseded", async () => {
     // ci.yml's main group cancels a running push run for a newer push.
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
-      [runQuery]: `${completedRun} cancelled`,
+      [runQuery]: `${completedRun} cancelled ${updated}`,
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled",
+      [newerQuery]: "1",
     });
 
     expect(outcome.exitCode).toBe(0);
     expect(outcome.stdout).toBe("ok superseded\n");
+    const newer = outcome.calls.find((call) => call.startsWith(newerQuery));
+    expect(newer).toContain("select(.id != 555)");
+  });
+
+  test("a job cut short with no newer push run is judged as cancelled", async () => {
+    // A timeout or a person, not the main group.
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: `${completedRun} cancelled ${updated}`,
+      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled",
+      [newerQuery]: "0",
+      [issuesQuery]: "[]",
+      [commentsQuery]: "[]",
+    });
+
+    expect(outcome.stdout).toBe(`unreported cancelled ${runUrl} abc1234def\n`);
   });
 
   test("a job that failed before its run was cancelled is still judged", async () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
-      [runQuery]: `${completedRun} cancelled`,
+      [runQuery]: `${completedRun} cancelled ${updated}`,
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed failure",
       [issuesQuery]: "[]",
       [commentsQuery]: "[]",
@@ -973,6 +992,37 @@ describe("main-failure-body.sh", () => {
       "Pull request of the commit: none found\n",
     );
     expect(outcome.stdout).toContain("Failed jobs:\n- none listed;");
+  });
+
+  test("a cancelled run is reported only for a job that failed before it", async () => {
+    // ci.yml's main group cancels a running push run for a newer push.
+    const cancelled = `CI\\ncancelled\\nabc123\\n${runUrl}`;
+    const failed = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: `- [integration (db 1/3)](${runUrl}/job/1)`,
+      [pullsQuery]: "#41",
+    });
+    expect(failed.exitCode).toBe(0);
+    expect(failed.stdout).toContain("`CI` ended `cancelled` on main");
+    expect(failed.stdout).toContain(
+      `Failed jobs:\n- [integration (db 1/3)](${runUrl}/job/1)\n`,
+    );
+
+    const superseded = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: "",
+    });
+    expect(superseded.exitCode).toBe(3);
+    expect(superseded.stdout).toBe("");
+
+    // A job list that cannot be read may hide a failure: still reported.
+    const unread = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: "FAIL",
+      [pullsQuery]: "#41",
+    });
+    expect(unread.exitCode).toBe(0);
+    expect(unread.stdout).toContain("Failed jobs:\n- could not be read\n");
   });
 
   test("an attempt that cannot be read fails instead of printing half a body", async () => {

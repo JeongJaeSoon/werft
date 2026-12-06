@@ -20,9 +20,10 @@
 #   ok <conclusion>                 success or skipped
 #   ok absent                       other jobs ran but none is `agent-sdk-compat`: the
 #                                   workflow at that commit had no such job
-#   ok superseded                   the run was cancelled before the job ended:
-#                                   ci.yml's main group cancelled it for a newer
-#                                   push (or a person cancelled it)
+#   ok superseded                   the run was cancelled for a newer push: while
+#                                   it waited (or a person cancelled it then), or
+#                                   while the job ran and a newer main push run
+#                                   was created
 #   pending <status>                the job has not finished; judge it later
 #   reported <conclusion>           failed, and an issue already names the run
 #   unreported <conclusion> <run-url> <head-sha>
@@ -75,9 +76,9 @@ gh_api() {
 }
 
 run=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}" \
-  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none")"') ||
+  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none") \(.updated_at)"') ||
   api_failed "runs/${run_id}"
-read -r run_status created_at run_url head_sha run_conclusion <<<"$run"
+read -r run_status created_at run_url head_sha run_conclusion updated_at <<<"$run"
 
 # Every attempt, not only the latest (`filter=latest`, the default): a rerun
 # of some other job alone leaves an attempt without `agent-sdk-compat`, which
@@ -102,9 +103,9 @@ if [ -z "$job" ]; then
     echo "ok absent"
     exit 0
   fi
-  # A run a newer push cancelled, or one a person cancelled. ci-plan.sh hands
-  # its commit's changes to the next push run (`dropped`), which plans this
-  # job for them.
+  # A waiting run a newer push replaced, or one a person cancelled while it
+  # queued. ci-plan.sh hands its commit's changes to the next push run
+  # (`dropped`), which plans this job for them.
   if [ "${run_conclusion:-}" = cancelled ]; then
     echo "ok superseded"
     exit 0
@@ -116,10 +117,18 @@ else
     echo "pending ${job_status}"
     exit 0
   fi
-  # A job that failed before the run was cancelled keeps its own conclusion.
+  # A running job ci.yml's main group cancelled for a newer push: that push's
+  # run was created while this one went. Only then; a job that failed before
+  # the cancellation keeps its own conclusion, and one a timeout or a person
+  # cut short is judged as cancelled.
   if [ "$conclusion" = cancelled ] && [ "${run_conclusion:-}" = cancelled ]; then
-    echo "ok superseded"
-    exit 0
+    newer=$(gh_api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&branch=main&created=${created_at}..${updated_at}&per_page=10" \
+      --jq "[.workflow_runs[] | select(.id != ${run_id})] | length") ||
+      api_failed "push runs created while ${run_id} went"
+    if [ "$newer" -gt 0 ]; then
+      echo "ok superseded"
+      exit 0
+    fi
   fi
   case "$conclusion" in
   success | skipped)
