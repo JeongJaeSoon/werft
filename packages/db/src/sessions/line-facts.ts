@@ -1,4 +1,8 @@
-import { parseSessionId, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  TURN_SLOT_YIELDED_REASON,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -88,6 +92,25 @@ export function sessionRanLong(
 }
 
 /**
+ * Whether the session waits to carry on a turn that gave its slot up: one
+ * of its queued turns was carried from a turn that ended `slot_yielded`.
+ * In line it is not held to the long share, as work that was let in before
+ * it stopped; holding a slot again it counts as the long work it is.
+ */
+function carriesYieldedTurn(sessionId: AnyPgColumn): SQL<boolean> {
+  return sql<boolean>`EXISTS (
+    SELECT 1 FROM ${turns} carried_turn
+    JOIN ${turns} yielded_turn
+      ON yielded_turn.session_id = carried_turn.session_id
+      AND yielded_turn.sequence::text
+        = carried_turn.requester_auth #>> '{carried_from,turn}'
+    WHERE carried_turn.session_id = ${sessionId}
+      AND carried_turn.status = 'queued'
+      AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+  )`;
+}
+
+/**
  * Held slots that are long work: a turn of the session open `turnSec`, or
  * the session ran long. A scheduler pass reads it and a reservation counts
  * it again under its lock.
@@ -168,7 +191,8 @@ export async function readLineFacts(
             COALESCE(head.line_since, ${unassignedSessions.signaledAt})
               AS line_since,
             gave_back.released_at,
-            ${sessionRanLong(sessions.id, longWork)} AS long_work
+            (${sessionRanLong(sessions.id, longWork)}
+              AND NOT ${carriesYieldedTurn(sessions.id)}) AS long_work
           FROM ${unassignedSessions}
           JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
           LEFT JOIN LATERAL (

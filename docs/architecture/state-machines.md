@@ -720,6 +720,9 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 - 이미 요청한 turn을 먼저 다시 판정한다. 아직 뽑히면 그대로 두고 pass당 상한에 세지 않는다. 그래서 요청이 pass마다 다른 turn으로 옮겨 다니지 않는다.
 - 같은 주인의 세션이 뽑히는 자리에는 요청하지 않는다. 한 주인 안의 순서는 turn 끝(T21)이 정한다. 몫을 넘긴 주인의 대기도 뽑히면 후보다(W1은 그런 대기를 위해 쉬는 worker를 떼지 않는다). `planLaunches`는 적게 돌리는 주인을 먼저 뽑으므로 받는 쪽은 언제나 주는 쪽보다 적게 돌린다.
 - 긴 일 칸에 막힌 긴 대기는 긴 turn의 자리에서만 후보다(T21과 같다). 앞자리 계획이 긴 대기에 준 자리는 긴 일로 더해 센다.
+- 양보한 turn을 이어 가려고 기다리는 세션은 긴 일 칸에 묶지 않는다. 줄 읽기(`readLineFacts`)가 `slot_yielded`로 끝난 turn을 이어 가는 queued turn이 있는 대기 세션을 긴 일로 읽지 않으므로, `planLaunches`는 빈 자리와 줄 순서만으로 그 세션을 뽑고 예약은 긴 일을 다시 세지 않는다. 자리를 받아 도는 동안에는 다시 긴 일로 센다. 이 규칙이 없으면 기준 시간을 돈 turn은 양보하는 순간 긴 세션이라, 긴 일이 칸을 채운 동안 빈 자리가 있어도 돌아오지 못하고, 그 대기를 위해 다른 긴 turn에 다시 양보를 청하게 된다. 치르는 값은 긴 일이 칸 위로 그 세션 수만큼 더 도는 것이다. `packages/db/src/sessions/turn-end-return.integration.test.ts`의 `ten slots and a long share of seven: three long turns that yielded come back to the three free slots, not held to the long share, and count as long work again once they hold a slot`.
+- worker가 거절한 turn(배경 작업이 남음, checkpoint가 transcript를 담을 수 없음, 게이트 없는 런타임, 옛 worker 이미지)에는 그 turn이 끝날 때까지 다시 요청하지 않는다(T23). 배경 작업이 요청 뒤에 끝나도 같다. 다음 pass는 그 turn을 후보에서 빼고 다른 turn을 본다.
+- 이어 가는 turn이 받는 고정 문구(`BOUNDARY_STOP_CONTINUATION_MESSAGE`)는 남는 것(대화, commit, git이 무시하지 않는 파일)과 없을 수 있는 것(git이 무시하는 파일, 작업 공간 밖의 파일, 돌던 프로세스)을 적는다. engine이 아는 배경 작업이 있는 turn은 멈추지 않지만(T23), `nohup`이나 `&`로 띄운 프로세스는 engine이 알지 못해 worker와 함께 사라진다.
 - 띄울 수 없는 대기(맞는 이미지 없음, engine 없음)는 수요가 아니다. 판정이 자리를 받는다고 본 세션 가운데 그런 세션이 있으면 줄에서 빼고 다시 판정한다.
 - turn이 돈 시간은 그 turn의 `started_at`부터 DB 시계로 센다(긴 turn 판정과 같은 식).
 - 기본값은 한 곳에 있다: `packages/contracts/src/api/installation-config.ts`의 `TURN_YIELD_ENABLED_DEFAULT`·`TURN_YIELD_AFTER_SEC_DEFAULT`(`SEAT_RULES`가 그대로 읽는다)와 pass당 상한 `DEFAULT_TURN_YIELDS_PER_PASS`(scheduler 옵션 `turnYieldsPerPass`로 바꾼다). 시험은 값을 적지 않고 그 이름을 읽는다.

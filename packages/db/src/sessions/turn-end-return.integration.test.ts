@@ -7,6 +7,7 @@ import {
   type ExecutionObservation,
   type ExecutionRef,
   type LaunchIntent,
+  longShare,
   type ManagedExecution,
   ownerShare,
   runScheduler,
@@ -884,6 +885,47 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(next.yieldsRequested).toEqual([]);
     expect(next.yieldsWithdrawn).toEqual([]);
   }, 60_000);
+
+  test("ten slots and a long share of seven: three long turns that yielded come back to the three free slots, not held to the long share, and count as long work again once they hold a slot", async () => {
+    const s = await staged();
+    expect(longShare(10)).toBe(7);
+    // Seven long turns fill the long share.
+    for (let index = 0; index < 7; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.openLong(open.sessionId);
+    }
+    // Three turns ran the long-session time and stopped to give a slot up.
+    const yielded: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const a = await s.attached(`agent:y${index}`, { ended: false });
+      await s.ranFor(a.sessionId, SEAT_RULES.longSessionSec + 60);
+      await s.gateway.finalize(a.principal, {
+        ...a.scope,
+        turn_id: "1",
+        finalize_key: `${a.scope.attempt_id}:1`,
+        final_source_sequence: 0,
+        ...stopped(a),
+      });
+      await s.gone(a);
+      yielded.push(a.sessionId);
+    }
+    // Long work that gave no slot up waits for the share as before.
+    const other = await longInLine(s, "agent:z");
+
+    const line = await s.store.inspectDemand({ limit: 20 });
+    expect(line.longRunning).toBe(7);
+    const long = new Map<string, boolean>(
+      line.waiting.map((waits) => [waits.sessionId, waits.long]),
+    );
+
+    await s.pass(10);
+
+    expect([...s.backend.launched].sort()).toEqual([...yielded].sort());
+    expect(yielded.map((id) => long.get(id))).toEqual([false, false, false]);
+    expect(long.get(other)).toBe(true);
+    // Holding a slot, the turns that carry on are long work again.
+    expect((await s.store.inspectDemand({ limit: 20 })).longRunning).toBe(10);
+  }, 120_000);
 
   test("a turn that ended before it was let off has nothing taken back", async () => {
     const s = await staged();
