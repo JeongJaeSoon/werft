@@ -53,15 +53,16 @@ const PERSON_METHODS: ReadonlySet<unknown> = new Set([
  * person on the web, on their own key or on Slack, and not a turn carried
  * on from another. A personal key may be a script of theirs; it is taken as
  * the person, since a turn that then runs long counts as long work anyway.
- * The caller rules out what a person's credential carries but they did not
- * send: a hand-off from a conversation turn and a task it opens.
+ * Nor is an input handed on: a conversation turn hands it to this session,
+ * or opens the task it starts. The person wrote it, but not to this session.
  */
 export function personTurn(input: {
   requesterKind?: string | null;
   requesterAuth?: unknown;
+  handedOn?: boolean;
 }): boolean {
   const auth = input.requesterAuth;
-  if (input.requesterKind !== "user") return false;
+  if (input.handedOn === true || input.requesterKind !== "user") return false;
   if (typeof auth !== "object" || auth === null) return false;
   const { method, carried_from: carried } = auth as {
     method?: unknown;

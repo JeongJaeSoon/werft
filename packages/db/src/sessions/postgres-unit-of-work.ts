@@ -404,10 +404,6 @@ async function insertQueuedTurn(
     sources: TurnSources;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
-    /**
-     * A conversation turn hands the input on, or opens the task it starts:
-     * the person wrote it, but not to this session.
-     */
     handedOn: boolean;
   },
 ) {
@@ -441,7 +437,7 @@ async function insertQueuedTurn(
             prependSkipReason: "continuation" as const,
           }),
       sources: input.sources,
-      sentByPerson: !input.handedOn && personTurn(input),
+      sentByPerson: personTurn(input),
       ...(await newTurnQueue(tx, input)),
     })
     .returning({ id: turns.id });
@@ -828,10 +824,7 @@ export function createPostgresSessionUnitOfWork(
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          sources: await participation.startSources(tx, {
-            sessionId,
-            from,
-          }),
+          sources: await participation.startSources(tx, { sessionId, from }),
           handedOn: input.task !== undefined,
         });
         await participation.takeInput(tx, {
@@ -1207,10 +1200,7 @@ export function createPostgresSessionUnitOfWork(
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         const sources = carried.sources;
-        const refused = await admitInput(tx, {
-          message,
-          limits: input.limits,
-        });
+        const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const [last] = await tx
           .select({ sequence: max(turns.sequence) })
