@@ -4775,10 +4775,14 @@ describe.each(ENGINES)(
         effect: "opened",
       });
       expect(await openedBy(fourth.turn_id)).toHaveLength(1);
-      // No notice of any kind goes to the fourth thread: an open-task count
-      // refuses nothing and says nothing.
+      // The fourth thread gets the task's start card and nothing else: an
+      // open-task count refuses nothing and says nothing.
       await sendOutbox();
-      expect(postsIn("100.000400")).toEqual([]);
+      const posts = postsIn("100.000400");
+      expect(posts).toHaveLength(1);
+      expect(
+        posts.filter((post) => !post.text.startsWith("Starting soon")),
+      ).toEqual([]);
     });
 
     test("no task.spawn when the turn ends (account unlinked since): the requester alone is told, nothing opened", async () => {
