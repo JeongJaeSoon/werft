@@ -1633,6 +1633,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened in the workspace, newest first
+         * @description Lists, newest `at` first, what happened after `since` and up to `until` (the server's present time when omitted, answered as `as_of`): a session started (`session_started`), a turn ended (`turn_ended`, with `outcome` `succeeded`, `failed` or `stopped`), a session asked a person for input (`input_requested`, with `request_kind`), and an agent replied in a channel conversation (`conversation_replied`, with no `session_id`). An item carries no message, title or answer text, only ids, the agent and the time. A session's events are listed when the caller can read the session in `GET /v1/sessions` and it is no preview; a reply is listed for the workspace's admins and for an agent's live admins. Nothing asked for in a private channel or a DM is listed, for any reader, admins included: those are read in the conversation tab. `agent_id` keeps one agent's events; `outcome` keeps only the turns that ended that way. `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor` with the same `since` and `as_of` as `until` for the next page. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["readTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}": {
         parameters: {
             query?: never;
@@ -1854,7 +1876,7 @@ export interface paths {
         put?: never;
         /**
          * Enqueue the next input after the current turn
-         * @description Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. Only an `active` session takes input; the other admission states answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own) or gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.
+         * @description Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer, or its expiry, carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own) or gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.
          *
          *     **Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -6095,6 +6117,19 @@ export interface components {
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
+        TimelineQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until?: string;
+            /** Format: uuid */
+            agent_id?: string;
+            /** @enum {string} */
+            outcome?: "succeeded" | "failed" | "stopped";
+        };
         LimitsQuery: {
             /**
              * @default installation
@@ -9746,6 +9781,26 @@ export interface components {
             /** @enum {string} */
             view: "home";
             seen_at: string | null;
+        };
+        TimelineResponse: {
+            items: {
+                id: string;
+                /** @enum {string} */
+                kind: "conversation_replied" | "input_requested" | "session_started" | "turn_ended";
+                /** Format: date-time */
+                at: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                session_id: string | null;
+                outcome: ("succeeded" | "failed" | "stopped") | null;
+                request_kind: ("permission" | "question") | null;
+            }[];
+            next_cursor: string | null;
+            /** Format: date-time */
+            as_of: string;
         };
         RevokeOtherLoginSessionsResponse: {
             sessions_revoked: number;
@@ -27910,6 +27965,121 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readTimeline: {
+        parameters: {
+            query: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
+                until?: string;
+                /** @description Counts only the sessions of this agent, any of its releases. */
+                agent_id?: string;
+                outcome?: "succeeded" | "failed" | "stopped";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "42",
+                     *           "kind": "turn_ended",
+                     *           "at": "2026-10-12T08:30:00Z",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "release-helper"
+                     *           },
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "outcome": "succeeded",
+                     *           "request_kind": null
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "as_of": "2026-10-12T09:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TimelineResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. A query its schema refuses, or a `cursor` this list did not hand out. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

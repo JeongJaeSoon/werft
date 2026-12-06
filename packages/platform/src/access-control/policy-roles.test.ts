@@ -227,6 +227,14 @@ const TABLE: [
   ],
   ["그 에이전트의 사용량 읽기", "usage.agent_read", onAgentA, "oxoxx"],
   ["그 에이전트의 M1 판단 기록 읽기", "judgment.read", onAgentA, "oxoxx"],
+  // Every agent's conversation turns at once, as the home timeline reads
+  // them: the workspace's managers only, never an agent's admin.
+  [
+    "모든 에이전트의 대화 턴 읽기",
+    "conversation_turn.read",
+    onWorkspace,
+    "oxxxx",
+  ],
   [
     "그 에이전트의 대화 턴 목록 읽기",
     "conversation_turn.read",

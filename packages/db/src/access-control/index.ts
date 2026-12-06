@@ -8,6 +8,7 @@ export {
 } from "./action-notices.ts";
 export {
   adminByManagingRole,
+  administersAsLiveMember,
   reachesBeforePublishNow,
 } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";

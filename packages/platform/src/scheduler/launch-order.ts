@@ -42,6 +42,12 @@ export const SEAT_RULES = {
   turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
   /** How long a turn runs before it may be asked to. */
   turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
+  /**
+   * How long a slot a turn yielded is kept for the short session it was
+   * asked for, and the turn keeps its place in the long share ahead of
+   * those back over it: about one scheduler pass.
+   */
+  yieldEntrustMs: 30_000,
 } as const;
 
 const slotsOf = (slotLimit: number, percent: number) =>
@@ -84,7 +90,37 @@ export type WaitingSession = {
    * work filled while they were away, are long work like any other.
    */
   carriesYield?: boolean;
+  /**
+   * The slot it last gave back was given up by the turn it carries on:
+   * `releasedAt` is that yield's, not a later launch's (a restore that
+   * failed and backed off).
+   */
+  gaveSlotByYield?: boolean;
 };
+
+/**
+ * A session that gave its slot up by a yield within `yieldEntrustMs` of
+ * `now`: the slot is still the short session's it was asked for.
+ */
+export function yieldedJustNow(session: WaitingSession, now: Date): boolean {
+  return (
+    session.carriesYield === true &&
+    session.gaveSlotByYield === true &&
+    session.releasedAt !== null &&
+    now.getTime() - session.releasedAt.getTime() <= SEAT_RULES.yieldEntrustMs
+  );
+}
+
+/** The seats a line's yields of the last `yieldEntrustMs` keep for short sessions. */
+export function entrustedSeats(
+  waiting: readonly WaitingSession[],
+  now: Date,
+): number {
+  return waiting.filter((session) => yieldedJustNow(session, now)).length;
+}
+
+const isShort = (session: { long: boolean; carriesYield?: boolean }) =>
+  !session.long && session.carriesYield !== true;
 
 /** What the line knows of one owner that waits or runs. */
 export type OwnerFacts = {
@@ -143,7 +179,8 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * source after the one it was last picked for, and in that source the
  * session in line longest. Every pick counts as one more run by its owner.
  * While long work holds its share, long sessions are passed over and hold
- * up no one behind them.
+ * up no one behind them. The first `entrusted` seats are picked so among
+ * the short sessions alone while any waits.
  */
 export function planLaunches(input: {
   seats: number;
@@ -163,6 +200,16 @@ export function planLaunches(input: {
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
   vacate?: Vacate;
+  /**
+   * The pass's clock, for the yields of the last `yieldEntrustMs`; left
+   * out, no yield is that recent.
+   */
+  now?: Date;
+  /**
+   * The first seats, which go to short sessions while any waits; left out,
+   * `entrustedSeats` of `waiting`.
+   */
+  entrusted?: number;
 }): LaunchPlan {
   const share = ownerShare(input.slotLimit, input.ownerSharePercent);
   const longSlots = longShare(input.slotLimit, input.longSharePercent);
@@ -173,13 +220,23 @@ export function planLaunches(input: {
   ) =>
     a.line.getTime() - b.line.getTime() ||
     (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
+  const { now } = input;
+  const justNow = (session: WaitingSession) =>
+    now !== undefined && yieldedJustNow(session, now);
+  const entrusted =
+    input.entrusted ??
+    (now === undefined ? 0 : entrustedSeats(input.waiting, now));
+  // A turn that yielded just now holds its place in the long share ahead
+  // of every other: those back over a share long work filled while they
+  // were away take no long slot its yield left.
   const carriers = input.waiting
     .filter((session) => session.carriesYield === true)
     .map((session) => ({
       sessionId: session.sessionId,
       line: later(session.since, session.releasedAt),
+      justNow: justNow(session),
     }))
-    .sort(inLine);
+    .sort((a, b) => Number(b.justNow) - Number(a.justNow) || inLine(a, b));
   let longHeld = input.longHeld ?? Math.max(0, longRunning - carriers.length);
   const facts = new Map(
     input.owners.map((owner) => [owner.owner, { ...owner }]),
@@ -276,12 +333,24 @@ export function planLaunches(input: {
       else byOwner.set(key, short);
     }
   };
+  // A slot a turn yielded is the short session's it was asked for: no turn
+  // carried back and no long work takes it while a short session waits.
+  const shortLine = () => {
+    const short = new Map<QueueOwnerKey, typeof waiting>();
+    for (const [owner, sessions] of byOwner) {
+      const mine = sessions.filter(isShort);
+      if (mine.length > 0) short.set(owner, mine);
+    }
+    return short;
+  };
   while (planned.length < input.seats) {
     holdBackLongWork();
     if (byOwner.size === 0) break;
+    const short = planned.length < entrusted ? shortLine() : null;
+    const line = short !== null && short.size > 0 ? short : byOwner;
     let best: { owner: QueueOwnerKey; running: number; line: number } | null =
       null;
-    for (const [owner, sessions] of byOwner) {
+    for (const [owner, sessions] of line) {
       const candidate = {
         owner,
         running: factsOf(owner).running,
@@ -299,7 +368,7 @@ export function planLaunches(input: {
     }
     if (best === null) break;
     const owner = factsOf(best.owner);
-    const sessions = byOwner.get(best.owner) ?? [];
+    const sessions = line.get(best.owner) ?? [];
     const sources = [...new Set(sessions.map((s) => s.source))].sort();
     const last = owner.lastSource;
     const source =
@@ -319,7 +388,7 @@ export function planLaunches(input: {
     if (next.long) longRunning += 1;
     owner.running += 1;
     owner.lastSource = next.source;
-    const rest = sessions.filter((s) => s !== next);
+    const rest = (byOwner.get(best.owner) ?? []).filter((s) => s !== next);
     if (rest.length === 0) byOwner.delete(best.owner);
     else byOwner.set(best.owner, rest);
   }

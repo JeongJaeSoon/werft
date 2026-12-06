@@ -52,6 +52,7 @@ import type {
   SkillService,
   SurfaceBindingService,
   TeamService,
+  TimelineService,
   UsageService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
@@ -132,6 +133,7 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
+import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
@@ -236,6 +238,7 @@ function apiApp() {
       registerCloseRoutes(router, {} as SessionService);
       registerUsageRoutes(router, {} as UsageService);
       registerSessionOutputRoutes(router, {} as SessionOutputService);
+      registerTimelineRoutes(router, {} as TimelineService);
       registerInstallationSettingsRoutes(router, {} as SettingsDocumentService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
