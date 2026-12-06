@@ -239,4 +239,20 @@ describe("the gate in a process of its own", () => {
     expect((await first).kind).toBe("judged");
     expect(readFileSync(started, "utf8")).toBe("x");
   }, 30_000);
+
+  test("a run that has its turn is stopped a second before its deadline, not left to run past it", async () => {
+    const gate = skillGateProcess({
+      timeoutMs: 60_000,
+      entry: entry(
+        `await new Promise((resolve) => setTimeout(resolve, 8000));`,
+      ),
+    });
+    const started = performance.now();
+    const run = await runWithDeadline(
+      new RequestDeadline(performance.now() + 3_000),
+      () => gate.run(input()),
+    );
+    expect(run).toMatchObject({ kind: "failed", reason: "timeout" });
+    expect(performance.now() - started).toBeLessThan(3_000);
+  }, 30_000);
 });

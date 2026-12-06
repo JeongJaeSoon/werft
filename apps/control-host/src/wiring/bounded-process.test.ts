@@ -1,10 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { Hono } from "hono";
 import type { ApiEnvironment } from "../api/app.ts";
 import { requestDeadline } from "../api/deadline.ts";
 import { boundedTurns } from "./bounded-process.ts";
+import { gitleaksScanner } from "./gitleaks.ts";
 
 const never = new Promise<never>(() => {});
 
@@ -90,4 +100,129 @@ describe("boundedTurns", () => {
       ),
     ).toBe("next");
   });
+});
+
+// The 30 s upload deadline and the checks' times, all at a fifth: the margin
+// before the deadline (LEAVES_BEFORE_DEADLINE_MS) stays a real second.
+describe("a check that has its turn and runs past the request deadline", () => {
+  const DEADLINE_MS = 6_000;
+  const dir = mkdtempSync(join(tmpdir(), "bounded-deadline-test-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  let made = 0;
+
+  /** A stand-in for gitleaks; `body` is what it does after it logs its start. */
+  function stand(body: string) {
+    const id = ++made;
+    const log = join(dir, `pids-${id}`);
+    const counts = join(dir, `counts-${id}`);
+    const path = join(dir, `fake-${id}.sh`);
+    writeFileSync(
+      path,
+      [
+        "#!/bin/sh",
+        "n=1",
+        `for p in $(/bin/cat ${log} 2>/dev/null); do kill -0 $p 2>/dev/null && n=$((n+1)); done`,
+        `echo $$ >> ${log}`,
+        `echo $n >> ${counts}`,
+        body,
+        "",
+      ].join("\n"),
+    );
+    chmodSync(path, 0o755);
+    return {
+      scanner: gitleaksScanner({
+        executable: path,
+        scratchRoot: dir,
+        // Longer than any check here: only the deadline may stop one.
+        timeoutMs: 60_000,
+      }),
+      started: () => readFileSync(log, "utf8").trim().split("\n").map(Number),
+      concurrent: () =>
+        readFileSync(counts, "utf8").trim().split("\n").map(Number),
+    };
+  }
+
+  /** `count` uploads at once; each is `earlierMs` into its request when it asks for the check. */
+  async function uploads(
+    scanner: ReturnType<typeof stand>["scanner"],
+    count: number,
+    earlierMs = 0,
+  ) {
+    const app = new Hono<ApiEnvironment>();
+    app.use(
+      "*",
+      requestDeadline({
+        deadlineMs: DEADLINE_MS,
+        logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+        expired: () => new Error("BACKEND_UNAVAILABLE"),
+      }),
+    );
+    app.get("/upload", async (context) => {
+      await new Promise((resolve) => setTimeout(resolve, earlierMs));
+      const scan = await scanner.scan([]);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return context.text(
+        scan.kind === "failed" ? `gate_unavailable:${scan.reason}` : "judged",
+      );
+    });
+    app.onError((error, context) => context.text(error.message, 503));
+    const answers = await Promise.all(
+      Array.from({ length: count }, async () => {
+        const response = await app.request("/upload");
+        return `${response.status} ${await response.text()}`;
+      }),
+    );
+    return answers.sort();
+  }
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const gone = async (pids: number[]) => {
+    await Bun.sleep(200);
+    return pids.filter(alive);
+  };
+
+  test("a third and fourth upload behind a 20 s check answer gate_unavailable, not the deadline's 503", async () => {
+    const check = stand("/bin/sleep 4\nprintf '[]'");
+    const answers = await uploads(check.scanner, 4);
+    expect(answers).toEqual([
+      "200 gate_unavailable:timeout",
+      "200 gate_unavailable:timeout",
+      "200 judged",
+      "200 judged",
+    ]);
+    expect(check.concurrent()).toHaveLength(4);
+    expect(Math.max(...check.concurrent())).toBeLessThanOrEqual(2);
+    expect(await gone(check.started())).toEqual([]);
+  }, 30_000);
+
+  test("a lone 25 s check that outlasts what its request has left answers gate_unavailable", async () => {
+    const check = stand("/bin/sleep 5.5\nprintf '[]'");
+    const started = performance.now();
+    const answers = await uploads(check.scanner, 1, 1_000);
+    expect(answers).toEqual(["200 gate_unavailable:timeout"]);
+    expect(performance.now() - started).toBeLessThan(DEADLINE_MS);
+    expect(await gone(check.started())).toEqual([]);
+  }, 30_000);
+
+  test("a fifth upload behind 11 s slow failures answers gate_unavailable, not the deadline's 503", async () => {
+    const check = stand("/bin/sleep 2.2\nexit 1");
+    const answers = await uploads(check.scanner, 5);
+    expect(answers).toEqual([
+      "200 gate_unavailable:timeout",
+      "200 gate_unavailable:tool_failed",
+      "200 gate_unavailable:tool_failed",
+      "200 gate_unavailable:tool_failed",
+      "200 gate_unavailable:tool_failed",
+    ]);
+    expect(check.concurrent()).toHaveLength(5);
+    expect(Math.max(...check.concurrent())).toBeLessThanOrEqual(2);
+    expect(await gone(check.started())).toEqual([]);
+  }, 30_000);
 });
