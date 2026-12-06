@@ -243,13 +243,6 @@ export function createEnvVariableService(deps: {
         };
       case "version_mismatch":
         throw mismatch(result.current);
-      case "quota_exceeded":
-        throw new SessionServiceError(
-          "VARIABLE_QUOTA_EXCEEDED",
-          scope.agentId === null
-            ? "The workspace holds its limit of variables"
-            : "The agent holds its limit of variables",
-        );
       default:
         throw NOT_FOUND();
     }

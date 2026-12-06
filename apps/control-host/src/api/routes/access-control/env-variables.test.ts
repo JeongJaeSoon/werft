@@ -159,7 +159,6 @@ describe("PUT /v1/workspace/variables/{name}", () => {
       ["VARIABLE_VALUE_TOO_LARGE", 400],
       ["SECRET_ENV_UNSUPPORTED", 400],
       ["FORBIDDEN", 403],
-      ["VARIABLE_QUOTA_EXCEEDED", 409],
       ["VERSION_MISMATCH", 412],
       ["PRECONDITION_REQUIRED", 428],
     ] as const;
@@ -388,7 +387,6 @@ describe("PUT and DELETE /v1/agents/{id}/variables/{name}", () => {
     expect(await write("VARIABLE_NAME_RESERVED")).toBe(400);
     expect(await write("FORBIDDEN")).toBe(403);
     expect(await write("NOT_FOUND")).toBe(404);
-    expect(await write("VARIABLE_QUOTA_EXCEEDED")).toBe(409);
     expect(await write("VERSION_MISMATCH")).toBe(412);
     expect(await write("PRECONDITION_REQUIRED")).toBe(428);
     expect((await put({ putAgent: outage }, BODY)).status).toBe(503);

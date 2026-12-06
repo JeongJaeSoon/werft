@@ -12,8 +12,6 @@ export const ENV_VARIABLE_NAME_PATTERN = "^[A-Z][A-Z0-9_]{0,63}$";
 export const ENV_VARIABLE_VALUE_MAX_BYTES = 48 * 1024;
 /** A secret shorter than this cannot be told from a word when scrubbed. */
 export const ENV_SECRET_MIN_BYTES = 8;
-export const ENV_WORKSPACE_VARIABLE_LIMIT = 100;
-export const ENV_AGENT_VARIABLE_LIMIT = 50;
 /** All values of one session together, in UTF-8 bytes. */
 export const ENV_SESSION_VALUES_MAX_BYTES = 128 * 1024;
 export const ENV_CARD_DECLARATION_LIMIT = 32;
