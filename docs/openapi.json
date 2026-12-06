@@ -95287,41 +95287,6 @@
               }
             }
           },
-          "409": {
-            "description": "- `VARIABLE_QUOTA_EXCEEDED`: The workspace already holds 100 variables, or the agent 50; delete one first.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "VARIABLE_QUOTA_EXCEEDED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
           "412": {
             "description": "- `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry.",
             "headers": {
@@ -106159,7 +106124,7 @@
           "Variables"
         ],
         "summary": "Create or replace an agent's own variable",
-        "description": "Admins and that agent's admins, signed in as a person; never an API key. Preconditions, limits and receipt as for the workspace's variables; an agent holds 50. The agent's value wins over a workspace value of the same name.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins and that agent's admins, signed in as a person; never an API key. Preconditions, value size and receipt as for the workspace's variables. The agent's value wins over a workspace value of the same name.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -106426,41 +106391,6 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "- `VARIABLE_QUOTA_EXCEEDED`: The workspace already holds 100 variables, or the agent 50; delete one first.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "VARIABLE_QUOTA_EXCEEDED"
                               ]
                             }
                           }

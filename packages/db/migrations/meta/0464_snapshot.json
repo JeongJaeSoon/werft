@@ -1,5 +1,5 @@
 {
-  "id": "a3f5923b-1a55-4a4b-8f18-a724bcf76dcf",
+  "id": "b2c4c8dc-3ed3-4a4b-91c8-b34252b689a8",
   "prevId": "962172cf-c744-4123-bf3f-6761f71ea7ec",
   "version": "7",
   "dialect": "postgresql",
@@ -23588,6 +23588,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "sent_by_person": {
+          "name": "sent_by_person",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -23837,72 +23844,6 @@
         "users_locale_check": {
           "name": "users_locale_check",
           "value": "\"users\".\"locale\" IN ('ko','ja','en')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.view_marks": {
-      "name": "view_marks",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "view": {
-          "name": "view",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "view_marks_workspace_id_workspaces_id_fk": {
-          "name": "view_marks_workspace_id_workspaces_id_fk",
-          "tableFrom": "view_marks",
-          "tableTo": "workspaces",
-          "columnsFrom": ["workspace_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "view_marks_user_id_users_id_fk": {
-          "name": "view_marks_user_id_users_id_fk",
-          "tableFrom": "view_marks",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "view_marks_workspace_id_user_id_view_pk": {
-          "name": "view_marks_workspace_id_user_id_view_pk",
-          "columns": ["workspace_id", "user_id", "view"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "view_marks_view_check": {
-          "name": "view_marks_view_check",
-          "value": "\"view_marks\".\"view\" IN ('home')"
         }
       },
       "isRLSEnabled": false

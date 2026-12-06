@@ -3766,7 +3766,7 @@ export interface paths {
         get?: never;
         /**
          * Create or replace an agent's own variable
-         * @description Admins and that agent's admins, signed in as a person; never an API key. Preconditions, limits and receipt as for the workspace's variables; an agent holds 50. The agent's value wins over a workspace value of the same name.
+         * @description Admins and that agent's admins, signed in as a person; never an API key. Preconditions, value size and receipt as for the workspace's variables. The agent's value wins over a workspace value of the same name.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -37869,21 +37869,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `VARIABLE_QUOTA_EXCEEDED`: The workspace already holds 100 variables, or the agent 50; delete one first. */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "VARIABLE_QUOTA_EXCEEDED";
-                        };
-                    };
-                };
-            };
             /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. */
             412: {
                 headers: {
@@ -43568,21 +43553,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /** @description - `VARIABLE_QUOTA_EXCEEDED`: The workspace already holds 100 variables, or the agent 50; delete one first. */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "VARIABLE_QUOTA_EXCEEDED";
                         };
                     };
                 };
