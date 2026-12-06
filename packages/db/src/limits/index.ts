@@ -14,6 +14,7 @@ export {
   insertIssuedCallIn,
   insertTurnCallIn,
   requesterUserOf,
+  topicCallInProgress,
   turnCallOfExchangeIn,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";

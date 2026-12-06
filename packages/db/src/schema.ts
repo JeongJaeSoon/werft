@@ -6974,8 +6974,7 @@ export const conversationJudgments = pgTable(
 );
 
 /**
- * Per agent and Slack channel: how many batches went past M1's cap, and how
- * many buffered messages expired without a judgment. Counts only.
+ * Counts per agent and Slack channel: unjudged by why, and turns dropped stale.
  */
 export const judgmentChannelTallies = pgTable(
   "judgment_channel_tallies",
@@ -6990,6 +6989,7 @@ export const judgmentChannelTallies = pgTable(
     unjudgedCount: bigint("unjudged_count", { mode: "number" })
       .notNull()
       .default(0),
+    staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [

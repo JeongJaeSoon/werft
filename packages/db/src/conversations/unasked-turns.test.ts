@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_LEASE_MS,
   type ConversationJudgmentId,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -40,7 +41,7 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
-import { holdBufferedInput } from "./judgment-buffer.ts";
+import { holdBufferedInput, tallyStaleTurn } from "./judgment-buffer.ts";
 import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
 import { takeSlackTurnInput } from "./slack-turn-inputs.ts";
 
@@ -633,6 +634,7 @@ describe("what became of a judgment that spoke", () => {
   async function ended(
     end: Parameters<typeof endedConversationTurn>[1]["end"] | null,
     refusal: string | null = null,
+    stale = false,
   ) {
     const at = await place();
     const judgmentId = await spoke(at);
@@ -648,10 +650,48 @@ describe("what became of a judgment that spoke", () => {
       expect(await endedConversationTurn(db, { turnId, end })).toBe(true);
     }
     const answers = createPostgresJudgmentAnswers(db);
-    const first = await answers.ended(turnId);
-    const again = await answers.ended(turnId);
+    const first = await answers.ended(turnId, stale);
+    const again = await answers.ended(turnId, stale);
     return { first, again, answer: (await judgmentOf(judgmentId))?.answer };
   }
+  const staleTally = async () =>
+    (
+      await client.query<{
+        workspaceId: string;
+        agentId: string;
+        teamId: string;
+        channelId: string;
+        stale: number;
+      }>(
+        `SELECT workspace_id AS "workspaceId", agent_id AS "agentId",
+           slack_team_id AS "teamId", slack_channel_id AS "channelId",
+           stale_count::int AS stale
+         FROM judgment_channel_tallies`,
+      )
+    ).rows;
+
+  test("a turn dropped stale adds one to its channel's tally with its end, once; an end of another kind adds none", async () => {
+    expect(await ended({ state: "no_decision" })).toMatchObject({
+      first: true,
+      answer: "no_decision",
+    });
+    expect(await staleTally()).toEqual([]);
+    await fresh();
+
+    expect(await ended({ state: "no_decision" }, null, true)).toEqual({
+      first: true,
+      again: false,
+      answer: "no_decision",
+    });
+    // The pass that ran again for the same turn counted nothing more.
+    const [tally] = await staleTally();
+    expect(tally?.stale).toBe(1);
+
+    // The channel's next one adds to the same row.
+    if (tally === undefined) throw new Error("no tally");
+    await tallyStaleTurn(db, tally);
+    expect((await staleTally()).map((row) => row.stale)).toEqual([2]);
+  });
 
   test("a reply is replied, another decision no_reply, written once", async () => {
     expect(
@@ -717,9 +757,9 @@ describe("the endings pass and an unasked turn", () => {
     expect((await issued).outcome).toBe("issued");
     const statuses = createPostgresMentionTurnStatuses(db);
     // Its writer's until queued.
-    expect(await statuses.due(10, 60_000)).toEqual([]);
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([]);
     await statuses.releaseReset(turnId);
-    const [due, ...others] = await statuses.due(10, 60_000);
+    const [due, ...others] = await statuses.due(10, 60_000, new Date());
     expect(others).toEqual([]);
     expect(due).toMatchObject({
       turnId,
@@ -727,6 +767,48 @@ describe("the endings pass and an unasked turn", () => {
       thread: { teamId: TEAM, channelId: CHANNEL, threadTs: "100.000001" },
       unsolicited: true,
     });
+  });
+
+  test("a turn waiting in its queue for a place, or out with a runtime, is not due until something of it is: its take time up, too late to hand out, its lease run out", async () => {
+    const at = await place();
+    const { turnId, issued } = issue(at, await spoke(at));
+    expect((await issued).outcome).toBe("issued");
+    const statuses = createPostgresMentionTurnStatuses(db);
+    await statuses.releaseReset(turnId);
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+         topic_id, state, take_by, take_ms, priority_class, requester_kind,
+         requester_id, turn_nonce, turn_ciphertext)
+       VALUES ($1, $2, 1, $3, 'queued', now() + interval '30 seconds', 30000,
+         'overheard', 'agent', $4, '\\x00', '\\x00')`,
+      [turnId, randomUUID(), at.topicId, AGENT],
+    );
+    const due = async () =>
+      (await statuses.due(10, 60_000, new Date())).map((turn) => turn.turnId);
+    const set = (assignments: string) =>
+      client.query(
+        `UPDATE conversation_turn_queue SET ${assignments} WHERE turn_id = $1`,
+        [turnId],
+      );
+
+    // Waiting with take time left: however many wait so, the pass sees none.
+    expect(await due()).toEqual([]);
+    await set("take_by = now() - interval '1 second'");
+    expect(await due()).toEqual([turnId]);
+    await set(
+      `take_by = now() + interval '30 seconds',
+       usable_until = now() + make_interval(secs => ${CONVERSATION_TURN_LEASE_MS / 1000 - 1})`,
+    );
+    expect(await due()).toEqual([turnId]);
+    await set(
+      `usable_until = NULL, state = 'leased', lease_id = '${randomUUID()}',
+       runtime_id = '${randomUUID()}', turn_nonce = NULL,
+       turn_ciphertext = NULL,
+       lease_expires_at = now() + interval '30 seconds'`,
+    );
+    expect(await due()).toEqual([]);
+    await set("lease_expires_at = now() - interval '1 second'");
+    expect(await due()).toEqual([turnId]);
   });
 
   test("a mention's turn of the thread is not superseded by a newer unasked one", async () => {
