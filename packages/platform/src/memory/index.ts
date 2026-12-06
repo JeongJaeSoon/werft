@@ -1,4 +1,9 @@
 export {
+  aboveMemoryCeiling,
+  createMemoryAccessService,
+  type MemoryAccessService,
+} from "./access-settings.ts";
+export {
   lowestMemoryAccess,
   MEMORY_FILE_EVENTS,
   MEMORY_FILE_STATES,
@@ -21,6 +26,11 @@ export {
   MEMORY_INDEX_PATH,
 } from "./limits.ts";
 export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
+export type {
+  MemoryAccessStore,
+  SetAgentMemoryAccessResult,
+  SetMemoryCeilingResult,
+} from "./ports/memory-access-store.ts";
 export type {
   CheckedMemoryFile,
   MemoryActionResult,
