@@ -1022,6 +1022,39 @@ integration("M1 judgment records", () => {
     }
   });
 
+  test("a thread's reply locked elsewhere ends the claim there: the replies after it wait, then go in order", async () => {
+    const store = createPostgresM1JudgmentStore(db);
+    const place = await channel();
+    const [one, two, three] = [
+      await hold(place, "3400.000001", "one", "m1_engaged"),
+      await hold(place, "3400.000002", "two", "m1_engaged"),
+      await hold(place, "3400.000003", "three", "m1_engaged"),
+    ];
+    const holder = await pool.connect();
+    let first: ClaimedReplyJudgment[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT 1 FROM conversation_judgments WHERE input_id = $1 FOR UPDATE",
+        [two],
+      );
+      first = await store.claimReplies();
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect(first.map((claim) => claim.subject.posts[0]?.inputId)).toEqual([
+      one,
+    ]);
+    for (const claim of first) await store.finishReply(claim.id, null);
+    const next = await store.claimReplies();
+    expect(next.map((claim) => claim.subject.posts[0]?.inputId)).toEqual([
+      two,
+      three,
+    ]);
+    for (const claim of next) await store.finishReply(claim.id, null);
+  });
+
   describe("check spot ② (a1/J6)", () => {
     const store = () => createPostgresM1JudgmentStore(db);
     const marks = () => createPostgresSlackSourceMarkStore(db);

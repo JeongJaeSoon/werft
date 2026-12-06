@@ -273,6 +273,33 @@ export async function cancelChannelPosts(
   return cancelled.length;
 }
 
+/**
+ * Ends the stop on every binding `scope` (lockStopScope's) covers, in the
+ * caller's transaction, as a turn-on of the channel does. What the stop held
+ * back stays unsent: a row written while it held never goes out late.
+ */
+export async function endChannelStop(
+  tx: Database,
+  place: Pick<ChannelWorkPlace, "agentId" | "installationId" | "channelId">,
+  scope: {
+    installationIds: readonly string[];
+    bindings: readonly StopScopeBinding[];
+  },
+): Promise<void> {
+  if (scope.bindings.length > 0) {
+    await tx.execute(sql`
+      UPDATE surface_bindings
+      SET emergency_stopped_at = NULL, emergency_stopped_by = NULL,
+        emergency_stop_reason = NULL, revision = revision + 1,
+        updated_at = clock_timestamp()
+      WHERE id IN (${installsOf(scope.bindings.map((binding) => binding.id))})`);
+  }
+  await cancelChannelPosts(tx, {
+    ...place,
+    installationIds: scope.installationIds,
+  });
+}
+
 /** The channel's one line that its agent was stopped, once per stop. */
 export async function enqueueEmergencyStopNotice(
   tx: Database,

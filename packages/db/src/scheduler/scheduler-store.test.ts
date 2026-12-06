@@ -2128,6 +2128,88 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual({ kind: "retained" });
   });
 
+  test("an active task its time rules set aside gives up its workspace when a restore point covers it, and keeps it otherwise", async () => {
+    const setAside = { dormantSince: new Date(), checkpointRevision: 1 };
+    const dormant = await insertUnassigned(setAside);
+    // Set aside before any turn ran: the volume is all there is of it.
+    const unrestorable = await insertUnassigned({ dormantSince: new Date() });
+    const notSetAside = await insertUnassigned({ checkpointRevision: 1 });
+    const legacyPod = await insertUnassigned({ ...setAside, podId: "pod-1" });
+    const ids = [dormant, unrestorable, notSetAside, legacyPod];
+
+    expect(new Set(await store.filterRetainedSessions(ids, DAY))).toEqual(
+      new Set([unrestorable, notSetAside]),
+    );
+    const claim = (sessionId: string) =>
+      store.claimWorkspaceReclaim({
+        ...DAY,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+    expect(await claim(unrestorable)).toEqual({ kind: "retained" });
+    expect(await claim(notSetAside)).toEqual({ kind: "retained" });
+    expect(await claim(legacyPod)).toEqual({ kind: "retained" });
+    const claimed = await claim(dormant);
+    if (claimed.kind !== "claimed") throw new Error("not claimed");
+    await store.finishWorkspaceReclaim({
+      sessionId: dormant,
+      claimId: claimed.claimId,
+      outcome: "removed",
+    });
+    const [row] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, dormant));
+    expect(row?.workspaceReclaimedAt).not.toBeNull();
+    expect(row?.admissionState).toBe("active");
+  });
+
+  test("a task set aside whose launch holds its slot keeps its workspace, and a launch waits while its workspace's claim is pending", async () => {
+    const reserve = (sessionId: string) =>
+      store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+    const launched = await insertUnassigned({
+      dormantSince: new Date(),
+      checkpointRevision: 1,
+    });
+    expect(await reserve(launched)).not.toBeNull();
+    expect(
+      await store.claimWorkspaceReclaim({
+        ...DAY,
+        sessionId: launched,
+        workspaceId: "ap-ws-launched",
+      }),
+    ).toEqual({ kind: "retained" });
+
+    const reclaiming = await insertUnassigned({
+      dormantSince: new Date(),
+      checkpointRevision: 1,
+    });
+    const claimed = await store.claimWorkspaceReclaim({
+      ...DAY,
+      sessionId: reclaiming,
+      workspaceId: "ap-ws-reclaiming",
+    });
+    if (claimed.kind !== "claimed") throw new Error("not claimed");
+    // A turn queued for it since: back, and owed a launch.
+    await db
+      .update(sessions)
+      .set({ dormantSince: null })
+      .where(eq(sessions.id, reclaiming));
+    expect(await reserve(reclaiming)).toBeNull();
+    await store.finishWorkspaceReclaim({
+      sessionId: reclaiming,
+      claimId: claimed.claimId,
+      outcome: "removed",
+    });
+    expect(await reserve(reclaiming)).not.toBeNull();
+  });
+
   test("an expired stopped session is claimed once, and nothing else is", async () => {
     const stoppedAt = new Date(Date.now() - DAY_MS - 60_000);
     const active = await insertUnassigned({ updatedAt: stoppedAt });

@@ -881,6 +881,120 @@ describe("createM1JudgmentRunner", () => {
     expect(most).toBe(4);
   });
 
+  /** A judge that holds each call until released, counting those running. */
+  function heldJudge() {
+    const state = { running: 0, most: 0 };
+    const releases: (() => void)[] = [];
+    const judge = judgeOf(async (subject) => {
+      state.running += 1;
+      state.most = Math.max(state.most, state.running);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      state.running -= 1;
+      return judgedQuiet(subject);
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const releaseAll = async () => {
+      while (releases.length > 0) {
+        releases.shift()?.();
+        await settle();
+      }
+    };
+    return { judge, state, releases, settle, releaseAll };
+  }
+
+  test("while a batch waits, threads take three places and the fourth judges the batch", async () => {
+    const { store, batches } = storesOf(
+      ["C1", "C2", "C3", "C4", "C5"].map((channel) => [replyIn(channel)]),
+      [batchIn("C9")],
+    );
+    const { judge, state, settle, releaseAll } = heldJudge();
+    const pass = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+    }).runOnce();
+    await settle();
+    expect(judge.subjects.map((subject) => subject.grade)).toEqual([
+      "m1_engaged",
+      "m1_engaged",
+      "m1_engaged",
+      "buffer_m1",
+    ]);
+    expect(state.running).toBe(4);
+    await releaseAll();
+    const { batches: batchRun, replies } = await pass;
+    expect(replies.judged).toBe(5);
+    expect(batchRun.judged).toBe(1);
+    expect(state.most).toBe(4);
+  });
+
+  test("with no batch waiting, threads take all four places; a batch due meanwhile takes the next place that frees", async () => {
+    const due: JudgmentBatch[] = [];
+    const { store, batches } = storesOf(
+      ["C1", "C2", "C3", "C4", "C5"].map((channel) => [replyIn(channel)]),
+      due,
+    );
+    const { judge, state, releases, settle, releaseAll } = heldJudge();
+    const pass = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+    }).runOnce();
+    await settle();
+    expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+    ]);
+    expect(state.running).toBe(4);
+    due.push(batchIn("C9"));
+    releases.shift()?.();
+    await settle();
+    expect(
+      judge.subjects
+        .slice(4)
+        .map((subject) => [subject.grade, subject.channelId]),
+    ).toEqual([["buffer_m1", "C9"]]);
+    await releaseAll();
+    const { batches: batchRun, replies } = await pass;
+    expect(replies.judged).toBe(5);
+    expect(batchRun.judged).toBe(1);
+  });
+
+  test("a judgment that throws gives its channel back: the channel's next reply is judged in the same pass", async () => {
+    let now = 0;
+    const failing = replyIn("C1", "1.1");
+    const next = replyIn("C1", "2.1");
+    const { store, batches } = storesOf([[failing], [next]], []);
+    store.finishReply = async (id) => {
+      if (id === failing.id) throw new Error("connection lost");
+      return "written";
+    };
+    const judge = judgeOf(async (subject) => judgedQuiet(subject));
+    const pass = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => {
+        now += 100;
+        return now;
+      },
+      recheckMs: 1,
+    }).runOnce();
+    await expect(pass).rejects.toThrow("connection lost");
+    expect(judge.subjects.map((subject) => subject.posts[0]?.ts)).toEqual([
+      "1.1",
+      "2.1",
+    ]);
+    expect(now).toBeLessThan(M1_RUN_BUDGET_MS);
+  });
+
   test("never judges two of one channel at once: its M1 call has one place", async () => {
     const { store, batches } = storesOf(
       [[replyIn("C1", "1.1")], [replyIn("C1", "2.1")]],

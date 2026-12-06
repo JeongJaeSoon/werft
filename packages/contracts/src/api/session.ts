@@ -18,6 +18,7 @@ import {
   revisionSchema,
   sessionIdSchema,
   sha256HexSchema,
+  surfaceBindingIdSchema,
   timestampSchema,
   turnIdSchema,
   userIdSchema,
@@ -629,7 +630,7 @@ export const sessionTaskSchema = z.object({
     })
     .meta({
       description:
-        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`.",
+        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it is set aside; `quiet_after_limit_days`, the same once it reached `limits`.",
     }),
   limits: z.object({ turns: positiveInt, hours: positiveInt }).nullable().meta({
     description:
@@ -652,11 +653,15 @@ export const sessionTaskSchema = z.object({
   }),
   estimated_close_at: timestampSchema.nullable().meta({
     description:
-      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running (but for input queued behind a recovery decision), or a close the session cannot take yet, holds the close off past it. A task waiting on a recovery decision (`recovery_required`) comes due on its `idle_days` alone. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`).",
+      "When its time rules come due, from `last_activity_at`, so new activity moves it later: it is set aside then, or, waiting on a recovery decision (`recovery_required`), closed as `abandoned` on its `idle_days` alone. A turn queued or running (but for input queued behind a recovery decision), or a session they cannot act on yet, holds it off. Null on a task set aside, closing or closed, and on one in a state they do not judge (`pausing`, `stopping`, `resuming`).",
   }),
   estimated_close_rule: z.enum(TASK_CLOSE_RULE_VALUES).nullable().meta({
     description:
       "The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is.",
+  }),
+  dormant_since: timestampSchema.nullable().optional().meta({
+    description:
+      "When its time rules set it aside: open, out of the open-task limits, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server.",
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
@@ -692,6 +697,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
       "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again). Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+  }),
+  emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
+    description:
+      "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
   }),
   pending_request_count: z.number().int().nonnegative().meta({
     description:
