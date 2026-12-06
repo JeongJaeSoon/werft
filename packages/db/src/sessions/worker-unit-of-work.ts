@@ -270,6 +270,7 @@ import {
 import { movedSessionPin } from "./session-spec-pin.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
+import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
@@ -3193,32 +3194,16 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // Pausing (or any state but active) admits nothing new; the turn
-        // this attempt already holds is still its to finish.
-        if (fenced.session.admissionState !== "active" && !redelivery) {
-          return none;
-        }
-        // A turn this attempt already holds is finished whatever it costs;
-        // only a new one is refused.
-        if (overBudget && !redelivery) return none;
-        if (fenced.session.takeoverRequiredAt !== null && !redelivery) {
-          return none;
-        }
-        // Nor one of a session a deleted source stopped: the turn this
-        // attempt holds finishes, and the session drains to paused.
-        if (fenced.session.sourceDeletedAt !== null && !redelivery) {
-          return none;
-        }
-        // Nor a turn queued before the session stopped taking new ones (a
-        // transcript past the limits, or a mirror failure that outranked
-        // it): it would run on a session no checkpoint can carry.
-        if (
-          checkpointReasonHoldsWork(
-            storedPendingReason(fenced.session.checkpointPendingReason),
-          ) &&
-          !redelivery
-        ) {
-          return none;
+        // A session that takes no new turn (`newTurnHeld`) still finishes
+        // the one this attempt already holds.
+        if (newTurnHeld(fenced.session, overBudget) && !redelivery) return none;
+        // Every slot taken and someone ahead of this session in line: the
+        // worker goes, its slot with it, and the turn waits its place.
+        const { attempt, session } = fenced;
+        const { budget, seats } = input;
+        const seat = { fence, session, attempt, turn, budget, seats };
+        if (!redelivery && (await handsSlotBack(tx, seat))) {
+          return { ...none, draining: true as const };
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.

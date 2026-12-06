@@ -65,6 +65,8 @@ export type NumberLimit = {
     | "cost"
     | "tokens"
     | "queue"
+    | "share"
+    | "hold"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -142,6 +144,24 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 1,
     aboveMin: false,
     max: 100_000,
+    whole: true,
+  },
+  {
+    key: "queue_owner_share_percent",
+    name: "share",
+    env: undefined,
+    min: 1,
+    aboveMin: false,
+    max: 100,
+    whole: true,
+  },
+  {
+    key: "queue_slot_hold_sec",
+    name: "hold",
+    env: undefined,
+    min: 0,
+    aboveMin: false,
+    max: 86_400,
     whole: true,
   },
   {

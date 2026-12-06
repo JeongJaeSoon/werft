@@ -3,13 +3,18 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { OwnerFacts, WaitingSession } from "@werft-ai/platform";
+import type {
+  OwnerFacts,
+  SessionBudget,
+  WaitingSession,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
   eq,
   inArray,
   isNull,
+  notExists,
   notInArray,
   type SQL,
   sql,
@@ -23,10 +28,37 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { launchable } from "./launch-gate.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 const date = (value: Date | string | null) =>
   value === null ? null : new Date(value);
+
+/**
+ * The launch queue: the `unassigned_sessions` ⋈ `sessions` rows a scheduler
+ * pass may launch, before its LIMIT. The platform metrics count the same
+ * rows, so their queue is the one the scheduler drains, and a turn's end
+ * gives its slot up to no one else.
+ */
+export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
+  return and(
+    // Budget and restore backoff included: before the LIMIT, so a backlog
+    // of spent sessions cannot crowd out the ones that can still run, nor
+    // sessions waiting out a restore backoff.
+    launchable("queue", { budget }),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(workerLaunches)
+        .where(
+          and(
+            eq(workerLaunches.sessionId, sessions.id),
+            isNull(workerLaunches.slotReleasedAt),
+          ),
+        ),
+    ),
+  ) as SQL;
+}
 
 /**
  * What the line is ordered by, read and not judged: the order is
