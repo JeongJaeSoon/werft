@@ -267,9 +267,16 @@ export function createInstallationConfigSource(options: {
 
     /** The limits a session is held to, all from one read. */
     async sessionLimits(): Promise<SessionLimits> {
-      const read = readOf(await saved());
+      const all = await saved();
+      const read = readOf(all);
+      // Echoed only for the response fields old clients still read. It
+      // enforces nothing, so a value its rule refuses never blocks the read.
+      const queued = entryOf(all, "queued_input_limit_per_session");
       return {
-        queuedInputLimitPerSession: read.get("queued_input_limit_per_session"),
+        queuedInputLimitPerSession:
+          queued.kind === "saved"
+            ? queued.value
+            : INSTALLATION_CONFIG.queued_input_limit_per_session.default,
         storageLimitBytes: read.get("storage_limit_bytes"),
         sessionCostLimitUsd: read.get("session_cost_limit_usd"),
         sessionTokenLimit: tokenLimitOf(read.get("session_token_limit")),

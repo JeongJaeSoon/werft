@@ -8,8 +8,6 @@ import {
   conversationIdSchema,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
-  TASK_OPEN_LIMIT_PER_AGENT,
-  TASK_OPEN_LIMIT_PER_CONVERSATION,
   type TaskClosing,
 } from "@werft-ai/contracts";
 import type {
@@ -39,7 +37,6 @@ import {
   APPEND_MESSAGE,
   conversationTurnInputScope,
 } from "../sessions/postgres-unit-of-work.ts";
-import { openTaskLimit } from "../sessions/task-open.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
@@ -1103,8 +1100,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     expect(row?.admission).toBe("paused");
   });
 
-  test("handed sessions count as the DM's open tasks: a hand-off goes past the limit, a new task then is refused", async () => {
-    const limited = await createPostgresConversationStore(
+  test("hand-offs bind however many tasks the DM already has open", async () => {
+    const dm = await createPostgresConversationStore(
       db,
     ).findOrCreateConversation({
       kind: "dm",
@@ -1112,41 +1109,24 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       agentId,
       personUserId: other,
     });
-    const limits = {
-      conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
-      agent: TASK_OPEN_LIMIT_PER_AGENT,
-    };
-    const atLimit = () =>
-      db.transaction((tx) =>
-        openTaskLimit(tx, {
-          releaseId: release,
-          conversationId: limited.id,
-          limits,
-        }),
-      );
-    // The other person's DM: tasks of the agent's other tests count toward
-    // the agent's limit, so it is read by the conversation alone.
-    const before = await atLimit();
-    expect(before === null || before === "agent").toBe(true);
     const handOff = (sessionId: string): PendingConversationRoute => {
       const r = route(sessionId, { requester: other });
       return {
         ...r,
-        conversationId: conversationIdSchema.parse(limited.id),
+        conversationId: conversationIdSchema.parse(dm.id),
         dm: { personUserId: other, surfaceBindingId: dmBinding },
       };
     };
-    for (let n = 0; n < TASK_OPEN_LIMIT_PER_CONVERSATION + 1; n++) {
+    for (let n = 0; n < 4; n++) {
       const id = await session({ by: other });
       expect(await routes().bindStandalone(handOff(id))).toBe("bound");
     }
     const open = rowsOf<{ n: number }>(
       await db.execute(sql`
         SELECT count(*)::int AS n FROM sessions
-        WHERE parent_conversation_id = ${limited.id}::uuid
+        WHERE parent_conversation_id = ${dm.id}::uuid
           AND task_closing IS NOT NULL`),
     );
-    expect(open[0]?.n).toBe(TASK_OPEN_LIMIT_PER_CONVERSATION + 1);
-    expect(await atLimit()).toBe("conversation");
+    expect(open[0]?.n).toBe(4);
   });
 });

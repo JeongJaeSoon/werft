@@ -401,7 +401,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/settings-document.ts -> catalog_repositories",
     "packages/db/src/sessions/settings-document.ts -> secret_values",
     "packages/db/src/sessions/settings-document.ts -> workspaces",
-    "packages/db/src/sessions/task-open.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-audit.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agents",

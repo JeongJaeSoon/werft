@@ -97,16 +97,6 @@ export function InstallationLimits({
       messages.sessionTokensNote,
     ],
     [
-      messages.queuedInput,
-      perSession,
-      session
-        ? messages.queuedInputValue(
-            format.count(session.queued_input_limit_per_session),
-          )
-        : null,
-      messages.queuedInputNote,
-    ],
-    [
       messages.maxTurn,
       perSession,
       session ? format.duration(session.max_turn_seconds) : null,

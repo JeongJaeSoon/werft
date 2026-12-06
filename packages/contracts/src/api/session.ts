@@ -661,7 +661,7 @@ export const sessionTaskSchema = z.object({
   }),
   dormant_since: timestampSchema.nullable().optional().meta({
     description:
-      "When its time rules set it aside: open, out of the open-task limits, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server.",
+      "When its time rules set it aside: open, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server.",
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:

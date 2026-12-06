@@ -288,3 +288,32 @@ describe("the limit an acceptance sets for its transaction", () => {
     expect(await kept()).toBe(before + SIZE);
   });
 });
+
+describe("queued input per session", () => {
+  async function queued(sessionId: string) {
+    const rows = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    return rows.filter((row) => row.status === "queued").length;
+  }
+
+  test("a session queues its twenty-first input behind twenty, whatever the saved setting says", async () => {
+    const target = await session();
+    const savedAtOne: InputLimits = { ...roomy, queuedInputLimitPerSession: 1 };
+    for (let n = 2; n <= 21; n++) {
+      expect((await append(target, savedAtOne)).outcome).toBe("accepted");
+    }
+    expect(await queued(target.sessionId)).toBe(21);
+  });
+
+  test("with twenty-one queued, the storage limit still refuses the message past it", async () => {
+    const target = await session();
+    for (let n = 2; n <= 21; n++) {
+      expect((await append(target, roomy)).outcome).toBe("accepted");
+    }
+    const short = limitsAt((await kept()) + SIZE - 1);
+    expect(await append(target, short)).toEqual(REFUSED);
+    expect(await queued(target.sessionId)).toBe(21);
+  });
+});

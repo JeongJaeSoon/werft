@@ -119,9 +119,6 @@ export interface InstallationLimitsMessages {
   readonly sessionCostNote: string;
   readonly sessionTokens: string;
   readonly sessionTokensNote: string;
-  readonly queuedInput: string;
-  readonly queuedInputValue: (count: string) => string;
-  readonly queuedInputNote: string;
   readonly maxTurn: string;
   readonly maxTurnNote: string;
   readonly loading: string;
@@ -618,9 +615,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         sessionCostNote: "추정 비용이 넘은 세션은 새 턴을 시작하지 않습니다",
         sessionTokens: "세션 토큰",
         sessionTokensNote: "토큰이 넘은 세션은 새 턴을 시작하지 않습니다",
-        queuedInput: "대기 메시지",
-        queuedInputValue: (count) => `${count}건`,
-        queuedInputNote: "세션 하나에 쌓아 둘 수 있는 입력 수",
         maxTurn: "턴 시간",
         maxTurnNote: "턴 하나가 돌 수 있는 시간",
         loading: "한도를 읽는 중",
@@ -874,9 +868,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         sessionTokens: "セッションのトークン",
         sessionTokensNote:
           "トークン数が上限を超えたセッションは、新しいターンを開始しません",
-        queuedInput: "待機メッセージ",
-        queuedInputValue: (count) => `${count}件`,
-        queuedInputNote: "1つのセッションに溜めておける入力の数",
         maxTurn: "ターンの時間",
         maxTurnNote: "1つのターンを実行できる時間",
         loading: "上限を読み込み中",
@@ -1134,9 +1125,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         sessionTokens: "Session tokens",
         sessionTokensNote:
           "Sessions over the token limit cannot start new turns",
-        queuedInput: "Waiting messages",
-        queuedInputValue: (count) => count,
-        queuedInputNote: "How many inputs one session may hold",
         maxTurn: "Turn time",
         maxTurnNote: "How long one turn may run",
         loading: "Loading limits",

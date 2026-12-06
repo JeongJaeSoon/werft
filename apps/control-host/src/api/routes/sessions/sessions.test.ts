@@ -412,8 +412,8 @@ describe("POST /v1/sessions validation", () => {
     expect(saturated.status).toBe(503);
   });
 
-  test("maps an idempotency conflict to 409 and a full queue to 429 with Retry-After", async () => {
-    const refused = (outcome: "conflict" | "queue_full") =>
+  test("maps an idempotency conflict to 409 and a full store to 413", async () => {
+    const refused = (outcome: "conflict" | "storage_exhausted") =>
       app({ acceptInputAtomic: async () => ({ outcome }) }).request(
         "/v1/sessions",
         {
@@ -429,10 +429,9 @@ describe("POST /v1/sessions validation", () => {
     const conflict = await refused("conflict");
     expect(conflict.status).toBe(409);
     expect(await errorCode(conflict)).toBe("IDEMPOTENCY_CONFLICT");
-    const full = await refused("queue_full");
-    expect(full.status).toBe(429);
-    expect(full.headers.get("Retry-After")).toBe("5");
-    expect(await errorCode(full)).toBe("RATE_LIMITED");
+    const full = await refused("storage_exhausted");
+    expect(full.status).toBe(413);
+    expect(await errorCode(full)).toBe("STORAGE_LIMIT_EXCEEDED");
   });
 
   test("answers 413 for an oversized body and for an oversized message", async () => {
@@ -695,11 +694,10 @@ describe("POST /v1/sessions/{id}/messages validation", () => {
     expect(await errorCode(conflict)).toBe("IDEMPOTENCY_CONFLICT");
     const full = await postMessage(
       { message: "hi" },
-      { appendInputAtomic: async () => ({ outcome: "queue_full" }) },
+      { appendInputAtomic: async () => ({ outcome: "storage_exhausted" }) },
     );
-    expect(full.status).toBe(429);
-    expect(full.headers.get("Retry-After")).toBe("5");
-    expect(await errorCode(full)).toBe("RATE_LIMITED");
+    expect(full.status).toBe(413);
+    expect(await errorCode(full)).toBe("STORAGE_LIMIT_EXCEEDED");
     const unpinned = await postMessage(
       { message: "hi" },
       { appendInputAtomic: async () => ({ outcome: "pin_required" }) },
@@ -783,13 +781,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/continue", () => {
     expect((await press({}, { "Idempotency-Key": "" })).status).toBe(400);
   });
 
-  test("a full queue is 429 with Retry-After and a full store is 413", async () => {
-    const full = await press({
-      appendInputAtomic: async () => ({ outcome: "queue_full" }),
-    });
-    expect(full.status).toBe(429);
-    expect(full.headers.get("Retry-After")).toBe("5");
-    expect(await errorCode(full)).toBe("RATE_LIMITED");
+  test("a full store is 413", async () => {
     const stored = await press({
       appendInputAtomic: async () => ({ outcome: "storage_exhausted" }),
     });

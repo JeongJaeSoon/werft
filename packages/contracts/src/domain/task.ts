@@ -95,9 +95,6 @@ export const CONVERSATION_ROUTE_EFFECT_VALUES = [
 export type ConversationRouteEffect =
   (typeof CONVERSATION_ROUTE_EFFECT_VALUES)[number];
 
-/** The most open tasks one conversation, and one agent, may have. */
-export const TASK_OPEN_LIMIT_PER_CONVERSATION = 3;
-export const TASK_OPEN_LIMIT_PER_AGENT = 10;
 /** The limits a new task works within, as the server writes them. */
 export const TASK_LIMITS_DEFAULT = { turns: 40, hours: 2 } as const;
 

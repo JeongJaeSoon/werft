@@ -102,7 +102,6 @@ import type {
   AppendMessageResult,
   EventPage,
   InputAcceptance,
-  InputLimitRefusal,
   InputLimits,
   ReadEventsQuery,
   SessionDetailRecord,
@@ -271,22 +270,11 @@ const NOT_RUNNABLE_MESSAGES = {
     "This release was never approved; activate it before starting a session on it",
 } as const;
 
-// Not a prediction of when the queue drains — turns wait on approvals and run
-// for minutes — only a floor that keeps clients from retrying in a tight loop.
-export const QUEUE_FULL_RETRY_AFTER_SECONDS = 5;
-
-function limitError(refusal: InputLimitRefusal): SessionServiceError {
-  return refusal.outcome === "queue_full"
-    ? new SessionServiceError(
-        "RATE_LIMITED",
-        "The session already holds its limit of queued messages",
-        { afterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS },
-      )
-    : new SessionServiceError(
-        "STORAGE_LIMIT_EXCEEDED",
-        "The installation has no storage left for this message",
-      );
-}
+const storageExhausted = (): SessionServiceError =>
+  new SessionServiceError(
+    "STORAGE_LIMIT_EXCEEDED",
+    "The installation has no storage left for this message",
+  );
 
 export function payloadHash(payload: unknown): string {
   return createHash("sha256")
@@ -401,7 +389,6 @@ export function createSessionService(deps: {
     try {
       const limits = await readSetting(deps.limits);
       const read: InputLimits = {
-        queuedInputLimitPerSession: limits.queuedInputLimitPerSession,
         storageLimitBytes: limits.storageLimitBytes,
       };
       return () => read;
@@ -870,9 +857,8 @@ export function createSessionService(deps: {
           "UNSUPPORTED_CAPABILITY",
           "This session has no runtime spec pinned on its own model, so it takes no more input; create a new session",
         );
-      case "queue_full":
       case "storage_exhausted":
-        throw limitError(result);
+        throw storageExhausted();
       default:
         return result.response;
     }
@@ -1266,13 +1252,6 @@ export function createSessionService(deps: {
       switch (result.outcome) {
         case "conflict":
           return idempotencyConflict();
-        case "task_limit":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            `The ${result.scope} already has its most open tasks`,
-            undefined,
-            { reason_code: `task_limit_${result.scope}` },
-          );
         // The agent turned private, or the requester left it, since the
         // policy decided: a start answers it as a release that is not there.
         case "agent_private":
@@ -1300,9 +1279,8 @@ export function createSessionService(deps: {
           throw sourceDeleted();
         case "emergency_stopped":
           throw sessionEmergencyStopped();
-        case "queue_full":
         case "storage_exhausted":
-          throw limitError(result);
+          throw storageExhausted();
         case "unsupported":
           throw (
             extensionRefusal ??

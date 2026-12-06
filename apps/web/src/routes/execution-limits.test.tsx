@@ -308,8 +308,8 @@ describe("설정 › 실행 한도의 세션 한도", () => {
     // The blocked key is the one thing to save.
     expect(saveButton().getAttribute("aria-disabled")).toBe(null);
     screen.getByText("저장하지 않은 한도 1개");
-    const queue = await sectionOf("대기 메시지");
-    expect(within(queue).queryByRole("status") === null).toBe(true);
+    const turn = await sectionOf("턴 시간");
+    expect(within(turn).queryByRole("status") === null).toBe(true);
   });
 
   test("막힌 키가 없고 바꾼 값도 없으면 저장할 것이 없다고 적는다", async () => {
@@ -317,7 +317,7 @@ describe("설정 › 실행 한도의 세션 한도", () => {
       PAGE,
       routes(() => DEFAULTS),
     );
-    await sectionOf("대기 메시지");
+    await sectionOf("턴 시간");
     expect(saveButton().getAttribute("aria-disabled")).toBe("true");
     screen.getByText("저장하지 않은 변경이 없습니다.");
   });
@@ -808,6 +808,8 @@ describe("limitValueOf", () => {
         "workspace_enforce",
         "session_archive_after_days",
         "session_archive_dry_run",
+        // Taken and ignored until the next release drops it.
+        "queued_input_limit_per_session",
         // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
         "pending_request_park_after_sec",
