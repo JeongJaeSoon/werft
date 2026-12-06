@@ -190,7 +190,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
 
 `completed` means the engine ended the turn normally, not that the requested work is done. A turn is `completed` even if the model says "let me look at the file list first", calls one tool and ends its answer, or if a tool received an error `tool_result`. The platform does not interpret the model's answer to decide whether the task is complete. The client checks whether the work is done through the `assistant`, `tool_use` and `tool_result` events of [section 5](#5-watching-progress-over-sse-and-reconnecting-with-last-event-id), and if it is not, sends the next message to the same session. The first connection in section 5 also replays the events of earlier turns, so look only at events whose `data.turn_id` is this turn.
 
-**Common errors.** With 409 `SESSION_PAUSED` or `RECOVERY_REQUIRED`, do not send more input; resume or make a recovery decision first. With 429, check the per-session limit of queued input.
+**Common errors.** With 409 `SESSION_PAUSED` or `RECOVERY_REQUIRED`, do not send more input; resume or make a recovery decision first. A session queues every input it is given, in turn, so no input is refused for how many are waiting. Past the installation's kept-input limit the answer is 413 `STORAGE_LIMIT_EXCEEDED`.
 
 **Transcript limits of long sessions.** The transcript one checkpoint can carry has a limit per part and a limit on the total (the root and all subagents). As a session approaches the limit it is warned in advance, and once it exceeds the limit it accepts no new turns.
 

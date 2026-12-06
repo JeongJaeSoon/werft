@@ -74,7 +74,6 @@ export type NumberLimit = {
     | "retries"
     | "cost"
     | "tokens"
-    | "queue"
     | "share"
     | "hold"
     | "longShare"
@@ -150,15 +149,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 0,
     aboveMin: false,
     max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "queued_input_limit_per_session",
-    name: "queue",
-    env: "QUEUED_INPUT_LIMIT_PER_SESSION",
-    min: 1,
-    aboveMin: false,
-    max: 100_000,
     whole: true,
   },
   {

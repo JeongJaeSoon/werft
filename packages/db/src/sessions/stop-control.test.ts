@@ -23,7 +23,6 @@ import {
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
-import { openTaskLimit } from "./task-open.ts";
 
 // A stop that reaches a task session before its first turn started: the
 // session admission machine's active → closed for it, and active stays for
@@ -99,19 +98,6 @@ function turnRows(sessionId: string) {
     .orderBy(asc(turns.sequence));
 }
 
-/** The task limit as the next spawn_task would meet it: one open task. */
-async function overTaskLimit(sessionId: string) {
-  const row = await sessionRow(sessionId);
-  if (row.agentReleaseId === null) throw new Error("no release");
-  return db.transaction((tx) =>
-    openTaskLimit(tx, {
-      releaseId: row.agentReleaseId as string,
-      conversationId: null,
-      limits: { conversation: 3, agent: 1 },
-    }),
-  );
-}
-
 async function streamed(session: PartitionedSession) {
   const page = await createPostgresSessionReader(db).readEvents(
     session.ownerId,
@@ -130,10 +116,9 @@ async function streamed(session: PartitionedSession) {
   });
 }
 
-test("a task stopped before its first turn closes at once: its input cancelled, its open-task place given back, nothing left to launch, and a retry replays", async () => {
+test("a task stopped before its first turn closes at once: its input cancelled, nothing left to launch, and a retry replays", async () => {
   const session = await newPartitionedSession(db, "unstarted");
   await asTask(session.sessionId);
-  expect(await overTaskLimit(session.sessionId)).toBe("agent");
 
   const first = await stop(session);
   expect(first).toEqual({
@@ -150,7 +135,6 @@ test("a task stopped before its first turn closes at once: its input cancelled, 
     status: "stopped",
     taskClosedReason: "cancelled",
   });
-  expect(await overTaskLimit(session.sessionId)).toBeNull();
   // No empty launch: it left the dispatch queue and the scheduler refuses it.
   expect(
     await db
@@ -261,5 +245,4 @@ test("a stop leaves active, as decision 35 has it, a session that is no task and
       taskClosedReason: null,
     });
   }
-  expect(await overTaskLimit(ran.sessionId)).toBe("agent");
 });

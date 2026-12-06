@@ -190,14 +190,11 @@ const NOTHING = {
 };
 
 describe("a new session from Slack: the order of its refusals", () => {
-  test("a deleted source is said before an emergency stop, the stop before a full installation, that before the task limit; each writes nothing", async () => {
+  test("a deleted source is said before an emergency stop, the stop before a full installation; each writes nothing", async () => {
     const s = await stage();
     await deleteAt(s, FIRST);
     await stopChannel(s);
-    const all = {
-      limits: FULL,
-      task: task({ openLimits: { conversation: 0, agent: 0 } }),
-    };
+    const all = { limits: FULL, task: task() };
     expect((await create(s, all)).outcome).toBe("source_deleted");
     expect(await written()).toEqual(NOTHING);
 
@@ -214,19 +211,6 @@ describe("a new session from Slack: the order of its refusals", () => {
 
     await turnOn(s);
     expect((await create(s, second)).outcome).toBe("storage_exhausted");
-    expect(await written()).toEqual(NOTHING);
-
-    expect(await create(s, { ...second, limits: ROOMY })).toEqual({
-      outcome: "task_limit",
-      scope: "conversation",
-    });
-    expect(
-      await create(s, {
-        ...second,
-        limits: ROOMY,
-        task: task({ openLimits: { conversation: 1, agent: 0 } }),
-      }),
-    ).toEqual({ outcome: "task_limit", scope: "agent" });
     expect(await written()).toEqual(NOTHING);
   });
 
@@ -334,7 +318,7 @@ describe("a new session from Slack: what an acceptance writes, and when", () => 
 });
 
 describe("a new session from Slack: a request sent again", () => {
-  test("is answered as it was, whatever came since: a delete, a stop, a full installation, the task limit", async () => {
+  test("is answered as it was, whatever came since: a delete, a stop, a full installation", async () => {
     const s = await stage();
     const key = randomUUID();
     const first = await create(s, { idempotencyKey: key, task: task() });
@@ -347,7 +331,7 @@ describe("a new session from Slack: a request sent again", () => {
     const again = await create(s, {
       idempotencyKey: key,
       limits: FULL,
-      task: task({ openLimits: { conversation: 0, agent: 0 } }),
+      task: task(),
     });
     expect(again).toEqual({ outcome: "replayed", response: first.response });
     expect(await written()).toEqual(before);

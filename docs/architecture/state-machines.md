@@ -211,7 +211,6 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 지켜야 할 성질:
 
 - 시작된 턴이 하나라도 있는 세션은 멈춤으로 닫히지 않는다. 멈춘 세션은 열린 채로 다음 입력을 받는다.
-- 멈춤으로 닫힌 작업은 열린 작업 상한(`openTaskLimit`)의 칸을 그 트랜잭션에서 돌려준다.
 - 멈춤으로 닫힌 세션에는 새 launch가 나지 않는다. scheduler가 예약할 수 없다. 멈춤 전에 provider 호출에 들어간 launch는 kill intent(`desired_state = terminated`)를 보고 거둔다. close와 terminate도 같은 방식으로 거둔다.
 - 세션을 닫은 멈춤의 Slack 안내를 쓰지 못하면 그 줄은 잃고, 그 실패로 이벤트를 다시 처리하게 하지 않는다. 링크가 닫힌 뒤의 재시도는 뒤에 적은 대로 이미 한 멈춤으로 끝나 그 줄을 쓰지 않는다. 같은 글이 다른 길로 다시 처리되는 경우(같은 글의 `message`와 `app_mention`이 outbox pass를 사이에 두고 따로 도착할 때, 멈춤 커밋 뒤 inbox complete 전에 lease가 끝났을 때)도 멘션이 되지 않는다. 멈춤 낱말 하나뿐인 글이 오면, receive path는 그 스레드의 닫힌 링크 세션(`session_links_closed_surface_ref_idx`)에서 이 글의 멈춤 키(`session_stops`, `slack-stop:<team>:<channel>:<ts>`)를 찾고, 있으면 처리된 것으로 끝낸다. 어디서 끝내는지는 이벤트가 채널 종류를 담았는지에 따른다. `channel_type`을 담은 이벤트는 판정 버퍼(`m1_engaged` 포함)보다 먼저 끝낸다. `group`이면 그 앞에서 공개 binding을 승인 대기로 바꾸되 안내는 쓰지 않는다. `channel_type`이 없는 멘션 없는 `message`가 열린 링크 없이 판정 버퍼로 가는 길이면 그 앞에서 끝낸다. 그 길은 원래 Slack에 채널 종류를 묻지 않는다. 그 밖의 `channel_type` 없는 글(`app_mention`, 멘션한 `message`, 열린 링크가 있는 스레드의 멘션 없는 답글)은 binding이 있고 DM의 것이 아니면 Slack에 채널 종류를 묻는다. 비공개로 바뀌었으면 승인 대기로 바꾸고 승인 대기 안내를 쓴 뒤 끝내고, 종류가 다르면 거절 안내(안내 조건을 채울 때)를 쓴 뒤 끝낸다. 둘 다 아니면 멘션 처리표의 안내·입력 권한 판단·작업의 멈춤과 입력보다 먼저 끝낸다. 멘션 처리표의 조용한 반환은 이 확인보다 앞선다. 그 사이 같은 스레드에 새 작업이 열렸어도 같다: 앞 작업을 닫은 글은 새 작업을 멈추지 않는다. 멈춤 안내는 다시 쓰지 않는다. 닫힌 스레드에 사람이 새로 쓴 멈춤 낱말은 다른 글(다른 키)이라 다른 글과 같이 다뤄진다: 봇을 멘션했거나 DM이면 멘션 처리표로 간다.
 - 멈춤의 Slack 안내(닫힘 안내와 옛 멈춤 안내)는 멈춤 낱말을 쓴 사람의 Werft 사용자 locale로 쓴다. 연결된 사용자가 없으면 배포 기본 locale이다. outbox kind는 스레드 안내의 `failure_notice`이다. kind로 실패를 세는 곳은 없고, outbox 집계(`sent`·`failed`)는 kind와 상관없이 전송 결과로 센다.
@@ -434,7 +433,6 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 묶인 execution이나 slot을 쥔 launch가 있는 세션은 내려가지 않고, 그 volume은 회수되지 않는다.
 - checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다. 내린 뒤 앞선 판이 넣어 돈 turn을 checkpoint가 덮지 못하면 그 volume도 회수되지 않는다.
 - 이미 내린 작업은 다시 내려가지 않는다(시각이 바뀌거나 이벤트가 두 번 나가지 않는다).
-- 내린 작업은 열린 작업 상한을 차지하지 않는다. 되살린 작업은 다시 센다. 상한은 새 작업을 받을 때만 판정하므로 되살림 자체는 상한으로 거절되지 않는다.
 - 회수 claim이 걸린 동안 그 세션은 launch되지 않는다(launch 판정표의 `not_reclaiming`, `queue`·`reserve`). 입력은 받고, launch는 claim이 끝난 뒤의 pass가 한다.
 - 멘션 없는 스레드 글과 답한 질문은 표시를 지우지 않는다(시계만 다시 시작한다). resume은 지운다(위 표).
 - 내린 세션의 스레드 링크는 닫히지 않고(`closeFinishedLinks`는 `closed` 세션만 본다), checkpoint 수거는 그 세션을 끝났다고 표시하지 않는다(`settleCollection`은 `closed`만 본다).
@@ -1120,7 +1118,7 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
 | `decided`, `task_effect` 없음 | `opened` | `task.spawn`을 다시 판정해 허용되고 작업 세션이 열려 스레드에 묶였다(앞선 실행이 연 세션도 같다) | 턴 끝내기 pass |
-| `decided`, `task_effect` 없음 | `refused` | `task.spawn` 거절, 열린 작업 한도, 쓸 수 없는 저장소 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | `task.spawn` 거절, 쓸 수 없는 저장소 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `failed` | 턴이 묶여 있지 않다, 출처 집합이 넘쳤다, 스레드를 다른 글이 잡았다, 요청 사본이 없다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `voided` | 턴이 읽은 글에 지움 표식이 있다 | 턴 끝내기 pass |
 | 끝 상태 | (없음) | 다시 돌려도 바뀌지 않는다 | — |
@@ -1131,7 +1129,7 @@ DM 턴도 같은 표를 따른다. 다른 것은 묶는 표면과 알리는 자�
 | --- | --- | --- | --- |
 | `decided`, `task_effect` 없음 | `opened` | `task.spawn`이 허용됐다. 세션은 공유 범위 `private`이고, 부모는 그 사람의 DM 대화다. 링크는 DM binding(설치당 하나, 채널을 적지 않는다) 아래 그 DM 스레드다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `refused` | `task.spawn`이 `unlinked`·`stale_link`·`requester_unresolved`·`requester_revoked`로 거절됐다. 연결하지 않은 사람의 DM이 받는 계정 연결 안내(`connect`)를 요청자에게만 보낸다. outbox notice이고 키는 receive path와 같다(`<설치>:<DM 채널>:<스레드>:<Slack 사용자>`). 스레드에는 줄이 없다 | 턴 끝내기 pass |
-| `decided`, `task_effect` 없음 | `refused` | 그 밖의 `task.spawn` 거절(DM의 사람이 요청자가 아니면 정책이 거절한다), 열린 작업 한도, 쓸 수 없는 저장소. 그 DM 스레드에 서버 한 줄을 단다. ephemeral은 없다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | 그 밖의 `task.spawn` 거절(DM의 사람이 요청자가 아니면 정책이 거절한다), 쓸 수 없는 저장소. 그 DM 스레드에 서버 한 줄을 단다. ephemeral은 없다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `failed`, `voided` | 채널과 같다 | 턴 끝내기 pass |
 
 지키는 성질(DM):

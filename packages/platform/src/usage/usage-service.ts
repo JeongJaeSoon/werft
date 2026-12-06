@@ -1,4 +1,5 @@
 import {
+  INSTALLATION_CONFIG,
   type InstallationLimitsResponse,
   type MemberLimitsResponse,
   type SessionUsageResponse,
@@ -173,6 +174,11 @@ export function createUsageService(deps: {
 }) {
   const { authorization, reader } = deps;
   const limitsNow = () => readSetting(deps.limits);
+  // The saved setting, echoed in the fields old clients still read; it
+  // enforces nothing.
+  const queuedInputEcho = (limits: SessionLimits) =>
+    limits.queuedInputLimitPerSession ??
+    INSTALLATION_CONFIG.queued_input_limit_per_session.default;
   const unknownPriceFigures = (record: UnknownPriceUsageRecord) => ({
     call_count: record.callCount,
     token_count: saturated(record.tokens),
@@ -251,7 +257,7 @@ export function createUsageService(deps: {
         scope: "me",
         refreshed_at: new Date().toISOString(),
         limits: {
-          queued_input_limit_per_session: limits.queuedInputLimitPerSession,
+          queued_input_limit_per_session: queuedInputEcho(limits),
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
           session_token_limit: limits.sessionTokenLimit,
@@ -271,7 +277,7 @@ export function createUsageService(deps: {
         refreshed_at: usage.readAt.toISOString(),
         limits: {
           execution_slot_limit: limits.executionSlotLimit,
-          queued_input_limit_per_session: limits.queuedInputLimitPerSession,
+          queued_input_limit_per_session: queuedInputEcho(limits),
           storage_limit_bytes: limits.storageLimitBytes,
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
@@ -765,7 +771,7 @@ export function createUsageService(deps: {
           sessionBudgetOf(limits),
         ),
         queued_input_count: usage.queuedInputCount,
-        queued_input_limit: limits.queuedInputLimitPerSession,
+        queued_input_limit: queuedInputEcho(limits),
         opening_turn:
           usage.openingTurn === null
             ? null
