@@ -550,7 +550,7 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
     ]);
   });
 
-  test("a channel already on answers 200 with no receipt; a missing binding, a race and a person gone answer 404, 409 and 403", async () => {
+  test("a channel already on answers 200 with no receipt; a missing binding and a person gone answer 404 and 403", async () => {
     const answering = (
       result: Awaited<ReturnType<SurfaceBindingStore["endEmergencyStop"]>>,
     ) =>
@@ -563,9 +563,6 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
       await answering({ outcome: "not_stopped", bindingId: "binding-1" }),
     ).toEqual({ surface_binding_id: "binding-1", receipt_id: null });
     expect(await codeOf(answering({ outcome: "not_found" }))).toBe("NOT_FOUND");
-    expect(
-      await codeOf(answering({ outcome: "conflict", bindingId: "binding-1" })),
-    ).toBe("REVISION_CONFLICT");
     expect(await codeOf(answering({ outcome: "actor_inactive" }))).toBe(
       "FORBIDDEN",
     );

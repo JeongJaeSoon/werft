@@ -624,6 +624,108 @@ integration("surface bindings on PostgreSQL", () => {
     ).toBeNull();
   });
 
+  test("a member's turn-on of one install's binding ends its stop alone: the other install's narrowed ceiling, its off and its stop stay (PostgreSQL)", async () => {
+    const owner = await person(await workspace(), "admin");
+    const member = await person(owner.ownerId, "member");
+    const { agentId, key } = await slackAgent(owner);
+    const first = await setAs(owner, agentId, { channelId: "C0TWO" });
+    if (first.outcome !== "set") throw new Error(first.outcome);
+    const secondKey = {
+      appId: `A${randomUUID().slice(0, 8).toUpperCase()}`,
+      teamId: key.teamId,
+    };
+    await registerSlackInstallation(db, {
+      ...secondKey,
+      workspaceId: owner.ownerId,
+    });
+    await verifySlackInstallation(db, { ...secondKey, botUserId: "B0TWO" });
+    const linked = await createPostgresAgentIdentityStore(db).link({
+      principal: owner,
+      workspaceId: owner.ownerId,
+      agentId,
+      key: secondKey,
+      credentialRef: `slack-bot-two-${agentId.slice(0, 8)}`,
+      managerRoles: MANAGERS,
+    });
+    if (linked.outcome !== "linked") throw new Error(linked.outcome);
+    const narrowedCeiling = {
+      ...DEFAULT_SURFACE_CEILING,
+      actions: DEFAULT_SURFACE_CEILING.actions.slice(0, 1),
+    };
+    const narrowed = await store().set({
+      principal: owner,
+      workspaceId: owner.ownerId,
+      agentId,
+      channelId: "C0TWO",
+      channelKind: "public_channel",
+      mode: "on",
+      home: false,
+      ceiling: narrowedCeiling,
+      managerRoles: MANAGERS,
+    });
+    if (narrowed.outcome !== "set") throw new Error(narrowed.outcome);
+    expect(narrowed.binding.id).not.toBe(first.binding.id);
+    const stopped = await store().emergencyStop({
+      principal: owner,
+      workspaceId: owner.ownerId,
+      agentId,
+      bindingId: first.binding.id,
+      reason: "a leak suspected",
+      text: "stopped",
+      managerRoles: MANAGERS,
+    });
+    expect(stopped.outcome).toBe("stopped");
+    const rows = () =>
+      db
+        .select({
+          id: surfaceBindings.id,
+          mode: surfaceBindings.mode,
+          actions: surfaceBindings.ceilingActions,
+          stopped: surfaceBindings.emergencyStoppedAt,
+          revision: surfaceBindings.revision,
+        })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.workspaceId, owner.ownerId));
+    const receiptCount = async () =>
+      (
+        await db
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(eq(receipts.ownerId, owner.ownerId))
+      ).length;
+    const before = await rows();
+    const receiptsBefore = await receiptCount();
+
+    const ended = await store().endEmergencyStop({
+      principal: member,
+      workspaceId: owner.ownerId,
+      agentId,
+      bindingId: first.binding.id,
+      reason: "checked it",
+      managerRoles: ["admin", "member"],
+    });
+    expect(ended).toMatchObject({
+      outcome: "ended",
+      bindingId: first.binding.id,
+    });
+    const after = await rows();
+    expect(after).toHaveLength(before.length);
+    const other = (list: typeof after) =>
+      list.find((row) => row.id === narrowed.binding.id);
+    expect(other(after)).toEqual(other(before));
+    expect(other(after)).toMatchObject({
+      mode: "off",
+      actions: narrowedCeiling.actions,
+    });
+    expect(other(after)?.stopped).not.toBeNull();
+    expect(after.find((row) => row.id === first.binding.id)).toMatchObject({
+      mode: "on",
+      actions: [...DEFAULT_SURFACE_CEILING.actions],
+      stopped: null,
+    });
+    expect(await receiptCount()).toBe(receiptsBefore + 1);
+  });
+
   describe("a private channel waits for one of the agent's admins", () => {
     const approve = (
       caller: Caller,
