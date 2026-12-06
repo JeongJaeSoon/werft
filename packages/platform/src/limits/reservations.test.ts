@@ -139,12 +139,12 @@ describe("admitsReservations", () => {
       expect(admits({ ...held, reserves: [fragment(2)] })).toBe(true);
     });
 
-    test("a sum less than half a micro-USD under the cost limit is admitted", () => {
+    test("a sum less than half a micro-USD under the cost limit is refused: in whole micro-USD it has reached it", () => {
       expect(reservationCostUsd(fragment(3)) * 1e6).toBeCloseTo(0.6, 9);
-      expect(admits({ ...held, reserves: [fragment(3)] })).toBe(true);
+      expect(admits({ ...held, reserves: [fragment(3)] })).toBe("spend");
     });
 
-    test("amounts that reach the cost limit exactly are admitted when float addition leaves their sum just under it", () => {
+    test("amounts that reach the cost limit exactly are refused though float addition leaves their sum just under it", () => {
       const dime: ProviderUsage = { ...nothing, outputTokens: 10_000 };
       expect(reservationCostUsd(dime)).toBe(0.1);
       expect(0.7 + 0.1).toBeLessThan(0.8);
@@ -154,7 +154,7 @@ describe("admitsReservations", () => {
           costUsd: 0.7,
           reserves: [dime],
         }),
-      ).toBe(true);
+      ).toBe("spend");
     });
   });
 
