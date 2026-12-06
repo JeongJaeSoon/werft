@@ -16,6 +16,7 @@ import {
 import * as schema from "../schema.ts";
 import {
   attempts,
+  events,
   queueMessages,
   receipts,
   sessions,
@@ -30,6 +31,8 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   BOUNDARY_STOP_CONTINUATION_MESSAGE,
   requestBoundaryStop,
+  TURN_YIELD_RESUMED,
+  TURN_YIELDED,
 } from "./boundary-stop.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
@@ -152,6 +155,22 @@ const turnsOf = (sessionId: string) =>
     .from(turns)
     .where(eq(turns.sessionId, sessionId))
     .orderBy(turns.sequence);
+
+/** The session's yield records, in stream order, by the turn each is on. */
+async function yieldRecords(sessionId: string) {
+  const rows = await db
+    .select({ payload: events.payload, sequence: turns.sequence })
+    .from(events)
+    .innerJoin(turns, eq(turns.id, events.turnId))
+    .where(and(eq(events.sessionId, sessionId), eq(events.type, "system")))
+    .orderBy(events.id);
+  return rows.flatMap(({ payload, sequence }): Record<string, unknown>[] => {
+    const { subtype } = payload as Record<string, unknown>;
+    return subtype === TURN_YIELDED || subtype === TURN_YIELD_RESUMED
+      ? [{ ...(payload as object), turn: sequence }]
+      : [];
+  });
+}
 
 async function sessionOf(sessionId: string) {
   const [row] = await db
@@ -453,6 +472,44 @@ describe("a turn stopped at a boundary", () => {
     expect(next.input?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
   });
 
+  test("the session's stream says the turn yielded, naming the turn that carries on, and says so again when that turn starts", async () => {
+    const worker = await runningTurn();
+    // The start of a turn nothing was carried into says nothing.
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
+    expect(await worker.ask()).toBe("requested");
+
+    await finalizeStopped(worker, false);
+
+    const yielded = {
+      type: "system",
+      subtype: TURN_YIELDED,
+      continued_by: "2",
+      turn: 1,
+    };
+    expect(await yieldRecords(worker.sessionId)).toEqual([yielded]);
+
+    await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+
+    expect(await yieldRecords(worker.sessionId)).toEqual([
+      yielded,
+      {
+        type: "system",
+        subtype: TURN_YIELD_RESUMED,
+        yielded_turn: "1",
+        turn: 2,
+      },
+    ]);
+    // Handed out again, the same turn is not said to start twice.
+    await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(await yieldRecords(worker.sessionId)).toHaveLength(2);
+  });
+
   test("an interrupted turn with another reason and no checkpoint is still refused", async () => {
     const worker = await runningTurn();
 
@@ -490,6 +547,7 @@ describe("a turn stopped at a boundary", () => {
 
     const all = await turnsOf(worker.sessionId);
     expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
     expect((await sessionOf(worker.sessionId))?.status).toBe("stopped");
     expect(await attemptState(worker)).toBe("running");
   });

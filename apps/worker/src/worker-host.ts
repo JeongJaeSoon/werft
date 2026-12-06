@@ -4183,8 +4183,8 @@ export class WorkerHost {
   }
 
   /**
-   * Before the run admits its next tool: voids `manifestRef`, and judges a
-   * boundary stop asked of the turn (boundary-stop.ts).
+   * Before the run admits its next tool: voids `manifestRef` and any taken
+   * meanwhile, and judges a boundary stop asked of it (boundary-stop.ts).
    */
   private guardAdmissions(run: AgentRun, manifestRef?: string): void {
     if (manifestRef !== undefined) this.approvalCheckpoints.push(manifestRef);
@@ -4195,18 +4195,18 @@ export class WorkerHost {
       );
     }
     const hold = run.holdAdmission(async () => {
-      while (this.approvalCheckpoints.length > 0) {
-        const [next] = this.approvalCheckpoints;
-        if (next === undefined) break;
-        await this.options.gateway.invalidateApprovalCheckpoint({
-          ...this.scope,
-          manifest_ref: next,
-        });
-        this.approvalCheckpoints = this.approvalCheckpoints.filter(
-          (ref) => ref !== next,
-        );
-      }
-      await atToolBoundary(this.boundaryGate(run));
+      do {
+        for (const next of [...this.approvalCheckpoints]) {
+          await this.options.gateway.invalidateApprovalCheckpoint({
+            ...this.scope,
+            manifest_ref: next,
+          });
+          this.approvalCheckpoints = this.approvalCheckpoints.filter(
+            (ref) => ref !== next,
+          );
+        }
+        await atToolBoundary(this.boundaryGate(run));
+      } while (this.approvalCheckpoints.length > 0);
       if (
         this.admissionHold === hold &&
         this.turn?.boundaryStop === undefined

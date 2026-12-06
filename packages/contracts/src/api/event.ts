@@ -99,6 +99,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_paths_not_restored",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
+  // A turn stopped before a tool to give its slot to another owner's
+  // session, and the start of the turn that carries it on.
+  "turn_yielded",
+  "turn_yield_resumed",
 ] as const;
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
