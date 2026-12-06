@@ -3912,7 +3912,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution limits for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. \`queued_input_limit_per_session\` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and \`storage_limit_bytes\` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. \`timed_park_enabled\` (default false) turns timed parks on: a permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, or while timed parks are off, requests wait and expire as before. The values apply to every workspace of the installation.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. \`queued_input_limit_per_session\` (1 to 100000) is still taken and saved but enforces nothing: a session queues every input it is given, and the key is removed in the next release. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. \`timed_park_enabled\` (default false) turns timed parks on: a permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, or while timed parks are off, requests wait and expire as before. The values apply to every workspace of the installation.`,
     auth: "session",
     success: {
       status: 200,
@@ -4364,7 +4364,7 @@ export const API_ROUTE_DECLARATIONS = [
         status: "queued",
       },
     },
-    errors: [400, 401, 403, 404, 409, 413, 422, 429, 503],
+    errors: [400, 401, 403, 404, 409, 413, 422, 503],
     errorCodes: {
       400: ["BAD_REQUEST", "PERMISSION_WAIT_ABOVE_LIMIT"],
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
@@ -4385,8 +4385,6 @@ export const API_ROUTE_DECLARATIONS = [
         "`repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the release's when the agent has no settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.",
       UNSUPPORTED_CAPABILITY:
         "The release's connection is disabled, its runtime is no longer shipped, its connection does not offer `model`, or `repository_id` is not in the catalog.",
-      RATE_LIMITED:
-        "Reserved here: the per-session input queue limit applies to later messages, not to the first, so this operation does not currently return it.",
     },
   },
   {
@@ -4587,7 +4585,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Estimated cost of a session and whether every turn reported it",
     description:
-      "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.",
+      "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and how many inputs it has queued (`queued_input_count`). A session queues every input it is given; `queued_input_limit` echoes the saved `queued_input_limit_per_session` setting, which is no longer enforced, and is removed in the next release. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.",
     scope: "read",
     success: {
       status: 200,
@@ -4707,7 +4705,7 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_status: "accepted",
       },
     },
-    errors: [400, 401, 403, 404, 409, 413, 422, 429, 503],
+    errors: [400, 401, 403, 404, 409, 413, 422, 503],
     errorCodes: {
       403: ["FORBIDDEN"],
       409: [
@@ -4727,8 +4725,6 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       UNSUPPORTED_CAPABILITY:
         "A failed session that has no runtime spec pinned on its own model, which it needs to run again once specs are authoritative; nothing is queued.",
-      RATE_LIMITED:
-        "The session already holds the installation's maximum of queued inputs; `Retry-After` is 5.",
       CHECKPOINT_UNAVAILABLE:
         "A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.",
     },
@@ -4823,7 +4819,7 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_status: "accepted",
       },
     },
-    errors: [400, 401, 403, 404, 409, 413, 429, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN"],
       409: [
@@ -4845,8 +4841,6 @@ export const API_ROUTE_DECLARATIONS = [
         "Also when `turn_id` names no turn of the session that its worker's lost lease ended.",
       CONTROL_SUPERSEDED:
         "A later turn of the session already follows the lost one; nothing is queued.",
-      RATE_LIMITED:
-        "The session already holds the installation's maximum of queued inputs; `Retry-After` is 5.",
     },
   },
   {
@@ -10024,7 +10018,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, queued input per session, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED`, a full input queue, or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`queued_input_limit_per_session`, `max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {

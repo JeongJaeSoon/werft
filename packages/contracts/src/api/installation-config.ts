@@ -65,9 +65,9 @@ export const INSTALLATION_CONFIG = {
     default: 1800,
   },
   /**
-   * `queued` turns one session may hold; the next input answers 429.
-   * Creating a session queues its first turn, so fewer than one would refuse
-   * every session.
+   * Taken and saved, and enforced nowhere: a session queues every input it
+   * is given. Kept for the clients that still send or read it; the next
+   * release drops it.
    */
   queued_input_limit_per_session: {
     env: "QUEUED_INPUT_LIMIT_PER_SESSION",
