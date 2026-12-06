@@ -722,71 +722,33 @@ describe("a connection's models", () => {
     expect(writes).toEqual([]);
   });
 
-  test("are written with their series, and a repeat or a shared rank is refused", async () => {
+  test("are written as the list alone, and a repeat is refused", async () => {
     const { settings, writes } = service({
       rows: { connection: [connectionRow("console")] },
     });
-    for (const request of [
-      { models: ["a", "a"] },
-      {
-        models: ["a", "b"],
-        model_families: {
-          a: { family: "f", rank: 1 },
-          b: { family: "f", rank: 1 },
-        },
-      },
-    ]) {
-      expect(
-        (
-          await refusal(
-            settings.setConnectionModels(caller("admin"), "console", request),
-          )
-        ).code,
-      ).toBe("BAD_REQUEST");
-    }
+    expect(
+      (
+        await refusal(
+          settings.setConnectionModels(caller("admin"), "console", {
+            models: ["a", "a"],
+          }),
+        )
+      ).code,
+    ).toBe("BAD_REQUEST");
     expect(writes).toEqual([]);
     await settings.setConnectionModels(caller("admin"), "console", {
       models: ["a", "b"],
-      model_families: { a: { family: "f", rank: 1 } },
     });
     expect(writes).toEqual([
-      [
-        "setConnectionModels",
-        "console",
-        { models: ["a", "b"], model_families: { a: { family: "f", rank: 1 } } },
-      ],
+      ["setConnectionModels", "console", { models: ["a", "b"] }],
     ]);
   });
 
-  test("a list sent without model_families leaves the stored series alone; an explicit null clears them", async () => {
-    const { settings, writes } = service({
-      rows: { connection: [connectionRow("console")] },
-    });
-    await settings.setConnectionModels(caller("admin"), "console", {
-      models: ["a"],
-    });
-    await settings.setConnectionModels(caller("admin"), "console", {
-      models: ["a"],
-      model_families: null,
-    });
-    expect(writes).toEqual([
-      ["setConnectionModels", "console", { models: ["a"] }],
-      [
-        "setConnectionModels",
-        "console",
-        { models: ["a"], model_families: null },
-      ],
-    ]);
-  });
-
-  test("are listed with the connection", async () => {
+  test("are listed with the connection, their series always null", async () => {
     const { settings } = service({
       rows: {
         connection: [
-          connectionRow("console", {
-            models: ["claude-sonnet-5"],
-            modelFamilies: { "claude-sonnet-5": { family: "sonnet", rank: 5 } },
-          }),
+          connectionRow("console", { models: ["claude-sonnet-5"] }),
           connectionRow("bare"),
         ],
       },
@@ -796,11 +758,7 @@ describe("a connection's models", () => {
       listed.items.map((item) => [item.id, item.models, item.model_families]),
     ).toEqual([
       ["bare", [], null],
-      [
-        "console",
-        ["claude-sonnet-5"],
-        { "claude-sonnet-5": { family: "sonnet", rank: 5 } },
-      ],
+      ["console", ["claude-sonnet-5"], null],
     ]);
   });
 });

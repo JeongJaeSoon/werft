@@ -199,7 +199,7 @@ export function agentServer({
         status: "active",
         active_release_id: active,
         activation_revision: revision,
-        auto_model_migration: true,
+        auto_model_migration: false,
         packages_enabled: packagesEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,

@@ -406,7 +406,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/tool-call-pages.ts -> agents",
     "packages/db/src/sessions/tool-calls.ts -> agent_releases",
     "packages/db/src/sessions/worker-unit-of-work.ts -> agent_releases",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> agents",
     "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints",
     "packages/db/src/sessions/worker-unit-of-work.ts -> workspaces",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_connections",

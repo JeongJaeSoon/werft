@@ -95,14 +95,9 @@ function connectionsRoute(
 
 const main = "anthropic-main";
 const withModels =
-  (
-    models: string[],
-    model_successors: Record<string, string> = {},
-  ): ConnectionChange =>
+  (models: string[]): ConnectionChange =>
   (items) =>
-    items.map((item) =>
-      item.id === main ? { ...item, models, model_successors } : item,
-    );
+    items.map((item) => (item.id === main ? { ...item, models } : item));
 
 async function button() {
   return screen.findByRole("button", { name: BUTTON });
@@ -597,7 +592,7 @@ describe("이 에이전트로 새 세션", () => {
       await expectBlocked(connectionReason);
     });
 
-    test("모델이 연결에서 빠졌고 옮겨 갈 모델이 없다", async () => {
+    test("모델이 연결에서 빠졌다, 연결이 다른 모델을 제공해도", async () => {
       const server = await released();
       renderAt(
         DETAIL,
@@ -647,26 +642,6 @@ describe("이 에이전트로 새 세션", () => {
       );
       await openDialog();
     });
-  });
-
-  test("모델이 연결에서 빠졌어도 옮겨 갈 모델이 있으면 서버처럼 시작을 허용한다", async () => {
-    const server = await released();
-    renderAt(
-      DETAIL,
-      {
-        ...meAs(me()),
-        ...server.routes,
-        ...connectionsRoute(
-          server,
-          withModels(["claude-haiku-5"], {
-            "claude-sonnet-5": "claude-haiku-5",
-          }),
-        ),
-      },
-      "ko",
-      "warn",
-    );
-    await openDialog();
   });
 
   test("연결 목록을 읽지 못하면 끄지 않고 서버의 판단에 맡긴다", async () => {

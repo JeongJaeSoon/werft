@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { MODEL_MIGRATION_RETRY_MINUTES as CONTRACT_RETRY_MINUTES } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
@@ -8,7 +6,6 @@ import {
 } from "../../test-support/fake-agents.ts";
 import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { MODEL_MIGRATION_RETRY_MINUTES } from "./model-removed.tsx";
 
 const { renderAt, screen, waitFor } = await appHarness();
 
@@ -26,8 +23,6 @@ const CONNECTION = {
 function agentRunning(
   model: string,
   listed: () => Response = () => json(200, { items: [CONNECTION] }),
-  autoMove = true,
-  failure: { reason: string; failed_at: string } | null = null,
 ) {
   const server = agentServer();
   const release = seedRelease(1, { connection: CONNECTION.id, model });
@@ -35,12 +30,7 @@ function agentRunning(
     const base = server.detail();
     return {
       ...base,
-      agent: {
-        ...base.agent,
-        active_release_id: release.id,
-        auto_model_migration: autoMove,
-        model_migration_failure: failure,
-      },
+      agent: { ...base.agent, active_release_id: release.id },
       releases: [release],
       active_release: release,
     };
@@ -54,64 +44,50 @@ function agentRunning(
 }
 
 const TITLE =
-  "claude-opus-5-5이(가) 연결 anthropic-main의 모델 목록에서 빠졌습니다";
+  "claude-opus-5-5이(가) 연결 anthropic-main의 사용할 모델에서 빠졌습니다";
 
 describe("에이전트 상세의 빠진 모델 경고", () => {
   test("활성 릴리스의 모델이 연결의 모델 목록에서 빠졌으면 어느 모델인지와 할 일을 보인다", async () => {
     renderAt(DETAIL, agentRunning("claude-opus-5-5"));
     const title = await screen.findByText(`모델 ${TITLE}`);
-    expect(title.parentElement?.textContent).toContain(
-      "상세 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하세요",
+    const text = title.parentElement?.textContent ?? "";
+    expect(text).toContain(
+      "실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다",
+    );
+    expect(text).toContain(
+      "관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 이 모델을 다시 켠 뒤, 멈춘 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다",
+    );
+    expect(text).toContain(
+      "상세 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하면 새 세션부터 그 모델로 시작합니다",
     );
   });
 
-  test("같은 시리즈의 후속 모델이 있으면 막힌다고 하지 않고 옮겨 실행된다고 알린다", async () => {
-    const moved = {
+  test("연결이 더 새 모델을 제공해도 옮겨 실행된다고 하지 않고 빠졌다고 알린다", async () => {
+    const newer = {
       ...CONNECTION,
-      model_successors: { "claude-opus-5-5": "claude-sonnet-5" },
+      models: ["claude-opus-5-6", "claude-sonnet-5"],
     };
     renderAt(
       DETAIL,
-      agentRunning("claude-opus-5-5", () => json(200, { items: [moved] })),
+      agentRunning("claude-opus-5-5", () => json(200, { items: [newer] })),
     );
-    const title = await screen.findByText(
-      "모델 claude-opus-5-5이(가) 연결 anthropic-main의 모델 목록에서 빠져 claude-sonnet-5(으)로 옮겨 실행됩니다",
-    );
-    expect(title.parentElement?.textContent).toContain(
-      "새 세션은 claude-sonnet-5(으)로 시작하고",
-    );
-    expect(screen.queryByText(`모델 ${TITLE}`)).toBeNull();
+    await screen.findByText(`모델 ${TITLE}`);
+    expect(screen.queryByText(/옮겨 실행됩니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /자동 이동/ })).toBeNull();
   });
 
-  test("자동 이동을 끈 에이전트는 막혔다고 알리고 켜는 버튼을 준다", async () => {
-    const moved = {
-      ...CONNECTION,
-      model_successors: { "claude-opus-5-5": "claude-sonnet-5" },
-    };
-    const patches: unknown[] = [];
-    const routes = agentRunning(
-      "claude-opus-5-5",
-      () => json(200, { items: [moved] }),
-      false,
-    );
-    renderAt(DETAIL, {
-      ...routes,
-      [`PATCH /v1/agents/${AGENT_ID}`]: async () => {
-        patches.push(true);
-        return json(200, {});
-      },
-    });
-    const user = await setupUser();
-    await screen.findByText(/자동 이동이 꺼져 있어 멈춰 있습니다/);
-    await user.click(screen.getByRole("button", { name: "자동 이동 켜기" }));
-    await waitFor(() => expect(patches.length).toBe(1));
-  });
-
-  test("영어 화면도 같은 모델 이름을 보인다", async () => {
-    renderAt(DETAIL, agentRunning("claude-opus-5-5"), "en");
-    await screen.findByText(
-      "Model claude-opus-5-5 was taken off the model list of connection anthropic-main",
-    );
+  test.each([
+    [
+      "en",
+      "Model claude-opus-5-5 was taken off the models in use of connection anthropic-main",
+    ],
+    [
+      "ja",
+      "モデル claude-opus-5-5 が接続 anthropic-main の「使用するモデル」から外れました",
+    ],
+  ] as const)("%s 화면도 같은 모델 이름을 보인다", async (locale, title) => {
+    renderAt(DETAIL, agentRunning("claude-opus-5-5"), locale);
+    await screen.findByText(title);
   });
 
   test("연결의 모델 목록에 아직 있는 모델이면 경고가 없다", async () => {
@@ -125,7 +101,7 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
     );
     await waitFor(() => expect(answered).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText(/모델 목록에서 빠졌습니다/)).toBeNull();
+    expect(screen.queryByText(/사용할 모델에서 빠졌습니다/)).toBeNull();
   });
 
   test("연결 목록을 읽지 못하면 경고를 만들어 내지 않는다", async () => {
@@ -139,96 +115,6 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
     );
     await waitFor(() => expect(refused).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText(/모델 목록에서 빠졌습니다/)).toBeNull();
-  });
-  const MOVABLE = {
-    ...CONNECTION,
-    model_successors: { "claude-opus-5-5": "claude-sonnet-5" },
-  };
-  const FAILED_TITLE =
-    "모델 claude-opus-5-5을(를) claude-sonnet-5(으)로 자동으로 옮기지 못했습니다";
-  const failedOn = (reason: string, locale?: "en" | "ja") => {
-    renderAt(
-      DETAIL,
-      agentRunning(
-        "claude-opus-5-5",
-        () => json(200, { items: [MOVABLE] }),
-        true,
-        { reason, failed_at: "2026-11-25T03:04:05.000Z" },
-      ),
-      locale,
-    );
-  };
-
-  test("자동 이동이 실패했으면 옮겨 실행된다고 하지 않고, 무엇이 실패했는지와 관리자가 할 일을 보인다", async () => {
-    failedOn("credential_unbound");
-    const title = await screen.findByText(FAILED_TITLE);
-    const text = title.parentElement?.textContent ?? "";
-    expect(text).toContain("이유: 자격 증명이 연결되지 않았습니다.");
-    expect(text).toContain(
-      `약 ${MODEL_MIGRATION_RETRY_MINUTES}분마다 다시 시도합니다.`,
-    );
-    expect(text).toContain(
-      "자격 증명을 연결한 뒤 상세 설정 탭에서 모델을 claude-sonnet-5(으)로 바꿔 저장하세요.",
-    );
-    expect(screen.getByRole("button", { name: "자동 이동 끄기" })).toBeTruthy();
-    expect(screen.queryByText(/옮겨 실행됩니다/)).toBeNull();
-  });
-
-  test("활성화한 사람이 권한을 잃어 실패했으면 어드민이 모델을 바꾸라고 한다", async () => {
-    failedOn("actor_inactive");
-    const title = await screen.findByText(FAILED_TITLE);
-    expect(title.parentElement?.textContent).toContain(
-      "그 사람이 더는 어드민이 아닙니다. 어드민이 상세 설정 탭에서 모델을 claude-sonnet-5(으)로 바꿔 저장하세요.",
-    );
-  });
-
-  test("이 화면이 모르는 이유는 코드 그대로 보이고 직접 바꿔 저장해 보라고 한다", async () => {
-    failedOn("github_failed");
-    const title = await screen.findByText(FAILED_TITLE);
-    const text = title.parentElement?.textContent ?? "";
-    expect(text).toContain("이유: github_failed.");
-    expect(text).toContain("같은 이유로 막히면 저장 결과에 이유가 나옵니다.");
-  });
-
-  test.each([
-    [
-      "en",
-      "Model claude-opus-5-5 could not move to claude-sonnet-5 automatically",
-    ],
-    [
-      "ja",
-      "モデル claude-opus-5-5 を claude-sonnet-5 に自動で切り替えられませんでした",
-    ],
-  ] as const)("%s 화면도 실패를 보인다", async (locale, title) => {
-    failedOn("credential_unbound", locale);
-    await screen.findByText(title);
-  });
-
-  test("실패 기록이 없으면 실패를 보이지 않는다", async () => {
-    renderAt(
-      DETAIL,
-      agentRunning("claude-opus-5-5", () => json(200, { items: [MOVABLE] })),
-    );
-    await screen.findByText(/옮겨 실행됩니다/);
-    expect(screen.queryByText(FAILED_TITLE)).toBeNull();
-  });
-
-  test("자동 이동을 끈 에이전트는 남은 실패 기록 대신 꺼져 있다고 알린다", async () => {
-    renderAt(
-      DETAIL,
-      agentRunning(
-        "claude-opus-5-5",
-        () => json(200, { items: [MOVABLE] }),
-        false,
-        { reason: "credential_unbound", failed_at: "2026-11-25T03:04:05.000Z" },
-      ),
-    );
-    await screen.findByText(/자동 이동이 꺼져 있어 멈춰 있습니다/);
-    expect(screen.queryByText(FAILED_TITLE)).toBeNull();
-  });
-
-  test("다시 시도 간격은 서버의 간격과 같다", () => {
-    expect(MODEL_MIGRATION_RETRY_MINUTES).toBe(CONTRACT_RETRY_MINUTES);
+    expect(screen.queryByText(/사용할 모델에서 빠졌습니다/)).toBeNull();
   });
 });

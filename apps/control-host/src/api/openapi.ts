@@ -1740,7 +1740,7 @@ const EXAMPLE_AGENT = {
   status: "active",
   active_release_id: null,
   activation_revision: -1,
-  auto_model_migration: true,
+  auto_model_migration: false,
   packages_enabled: false,
   model_migration_failure: null,
   ownerless: false,
@@ -9341,7 +9341,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The enabled provider connections an agent release names",
     description:
-      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.",
+      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each. `model_successors` is always empty: a session whose model the connection dropped moves to no other model. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.",
     scope: "read",
     success: {
       status: 200,
@@ -9854,12 +9854,11 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names \`model_families\` is 400: a model's series is no longer stored. A release made afterwards checks its card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
       models: ["claude-sonnet-5", "claude-haiku-5"],
-      model_families: null,
     },
     success: {
       status: 200,

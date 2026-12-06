@@ -1426,8 +1426,11 @@ integration("sessions API on PostgreSQL", () => {
   }, 60_000);
 
   /** The API once the catalog has lost the release's connection. */
-  function withoutConnection() {
-    const lost = { connections: {}, repositories: catalog.repositories };
+  const withoutConnection = () =>
+    withCatalog({ connections: {}, repositories: catalog.repositories });
+
+  /** The API once its settings read as `lost`. */
+  function withCatalog(lost: SessionCatalog) {
     const build = (authorization: AuthorizationPolicy) =>
       createSessionService({
         place: { observe: async () => {} },
@@ -1507,6 +1510,47 @@ integration("sessions API on PostgreSQL", () => {
       unassigned: 1,
     });
     expect(await receiptCount()).toBe(receiptsBefore);
+  }, 60_000);
+
+  test("a new session on a release whose model left its connection's list is refused as model_removed, a newer model listed or not, and nothing is created", async () => {
+    const sessionCount = async () =>
+      (
+        await db
+          .select({ n: count() })
+          .from(sessions)
+          .where(eq(sessions.ownerId, owner))
+      )[0]?.n;
+    const payload = await withRelease(
+      { message: "Summarize the meeting notes." },
+      owner,
+    );
+    const before = await sessionCount();
+    for (const models of [[], ["claude-newer"]]) {
+      const offering = withCatalog({
+        ...catalog,
+        connections: Object.fromEntries(
+          Object.entries(catalog.connections).map(([id, connection]) => [
+            id,
+            { ...connection, models },
+          ]),
+        ),
+      });
+      const refused = await offering.request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Owner-Id": owner,
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(payload),
+      });
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toMatchObject({
+        code: "RELEASE_SPEC_UNAVAILABLE",
+        details: { reason_code: "model_removed" },
+      });
+    }
+    expect(await sessionCount()).toBe(before);
   }, 60_000);
 
   test("a session without a repository is held with CATALOG_MISMATCH once its connection leaves the catalog", async () => {

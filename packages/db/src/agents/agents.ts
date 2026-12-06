@@ -139,17 +139,9 @@ export function agentOf(
     status: row.status as Agent["status"],
     active_release_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
-    auto_model_migration: row.autoModelMigration,
+    auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
-    model_migration_failure:
-      row.modelMigrationFailedRevision === row.activationRevision &&
-      row.modelMigrationFailure !== null &&
-      row.modelMigrationFailedAt !== null
-        ? {
-            reason: row.modelMigrationFailure,
-            failed_at: row.modelMigrationFailedAt.toISOString(),
-          }
-        : null,
+    model_migration_failure: null,
     ownerless,
     ownerless_since: row.ownerlessSince?.toISOString() ?? null,
     created_by: row.createdBy,
@@ -416,7 +408,6 @@ async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
       behaviorRevision: agents.behaviorRevision,
       draftVersionId: agents.draftVersionId,
       draftConnectionId: agents.draftConnectionId,
-      autoModelMigration: agents.autoModelMigration,
       packagesEnabled: agents.packagesEnabled,
     })
     .from(agents)
@@ -466,7 +457,6 @@ export async function lockAgentToChange(
     principal: Principal;
     workspaceId: string;
     managerRoles: readonly WorkspaceRole[];
-    requireRoles?: readonly WorkspaceRole[];
   },
   agentId: string,
 ): Promise<
@@ -477,12 +467,6 @@ export async function lockAgentToChange(
   // No person behind the principal: nothing to re-read, as actorStillMember.
   const role = userId ? await lockedRole(tx, input.workspaceId, userId) : null;
   if (userId && role === null) return { outcome: "actor_inactive" };
-  if (
-    input.requireRoles !== undefined &&
-    (role === null || !input.requireRoles.includes(role))
-  ) {
-    return { outcome: userId ? "outranked" : "actor_inactive" };
-  }
   const agent = await lockAgent(tx, input.workspaceId, agentId);
   if (!agent) return { outcome: "not_found" };
   if (
@@ -817,26 +801,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             .returning({ id: agents.id });
           changed ||= described.length > 0;
         }
-        let switched: boolean | null = null;
-        if (input.autoModelMigration !== undefined) {
-          const flipped = await tx
-            .update(agents)
-            .set({
-              autoModelMigration: input.autoModelMigration,
-              updatedAt: DB_NOW,
-            })
-            .where(
-              and(
-                eq(agents.id, agent.id),
-                sql`${agents.autoModelMigration} IS DISTINCT FROM ${input.autoModelMigration}`,
-              ),
-            )
-            .returning({ id: agents.id });
-          if (flipped.length > 0) {
-            changed = true;
-            switched = input.autoModelMigration;
-          }
-        }
         let packages: boolean | null = null;
         if (input.packagesEnabled !== undefined) {
           const flipped = await tx
@@ -936,19 +900,12 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(switched === null && packages === null
+            ...(packages === null
               ? {}
               : {
                   result: {
-                    ...(switched === null
-                      ? {}
-                      : { auto_model_migration: switched }),
-                    ...(packages === null
-                      ? {}
-                      : {
-                          packages_enabled: packages,
-                          packages_enabled_before: agent.packagesEnabled,
-                        }),
+                    packages_enabled: packages,
+                    packages_enabled_before: agent.packagesEnabled,
                   },
                 }),
           });
@@ -1091,73 +1048,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       return row !== undefined;
     },
 
-    async modelMigrationCandidates(input) {
-      const rows = await db
-        .select({
-          workspaceId: agents.workspaceId,
-          agentId: agents.id,
-          connectionId: agentReleases.connectionId,
-          model: sql<string>`${agentReleases.runtimeConfigSnapshot} ->> 'model'`,
-        })
-        .from(agents)
-        .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
-        .where(
-          and(
-            eq(agents.status, "active"),
-            eq(agents.autoModelMigration, true),
-            input.after === null ? undefined : gt(agents.id, input.after),
-          ),
-        )
-        .orderBy(agents.id)
-        .limit(input.limit);
-      return rows;
-    },
-
-    async autoModelMigration(workspaceId, agentId) {
-      const [row] = await db
-        .select({ on: agents.autoModelMigration })
-        .from(agents)
-        .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
-        .limit(1);
-      return row?.on ?? true;
-    },
-
-    async activationActor(workspaceId, agentId, releaseId) {
-      const [row] = await db
-        .select({ actor: agentActivationEvents.actorUserId })
-        .from(agentActivationEvents)
-        .where(
-          and(
-            eq(agentActivationEvents.workspaceId, workspaceId),
-            eq(agentActivationEvents.agentId, agentId),
-            eq(agentActivationEvents.releaseId, releaseId),
-          ),
-        )
-        .orderBy(desc(agentActivationEvents.createdAt))
-        .limit(1);
-      return row?.actor ?? null;
-    },
-
-    async recordModelMigrationFailure(input) {
-      const recorded = await db
-        .update(agents)
-        .set({
-          modelMigrationFailedRevision: input.revision,
-          modelMigrationFailure: input.reason.slice(0, 128),
-          modelMigrationFailedAt: DB_NOW,
-        })
-        .where(
-          and(
-            eq(agents.id, input.agentId),
-            eq(agents.workspaceId, input.workspaceId),
-            eq(agents.activeReleaseId, input.releaseId),
-            eq(agents.activationRevision, input.revision),
-          ),
-        )
-        .returning({ id: agents.id });
-      return recorded.length > 0;
-    },
-
     insertRelease(input) {
       const { release } = input;
       return db.transaction(async (tx) => {
@@ -1285,16 +1175,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         ) {
           return { outcome: "superseded" };
         }
-        if (
-          intent?.kind === "model_migration" &&
-          agent.activeReleaseId !== input.releaseId &&
-          (!agent.autoModelMigration ||
-            agent.activeReleaseId !== intent.expected.activeReleaseId ||
-            agent.activationRevision !== intent.expected.activationRevision ||
-            agent.behaviorRevision !== intent.expected.behaviorRevision)
-        ) {
-          return { outcome: "superseded" };
-        }
         // A release that runs what the draft holds publishes that draft (a
         // save made with `activate: false`); any other, a rollback say,
         // leaves it waiting.
@@ -1352,9 +1232,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           .set({
             activeReleaseId: input.releaseId,
             activationRevision: sql`${agents.activationRevision} + 1`,
-            modelMigrationFailedRevision: null,
-            modelMigrationFailure: null,
-            modelMigrationFailedAt: null,
             updatedAt: DB_NOW,
             ...intentColumns,
           })
@@ -1390,15 +1267,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             previous_release_id: agent.activeReleaseId,
             activation_revision: swapped.revision,
             reason: input.reason ?? null,
-            ...(intent?.kind === "model_migration"
-              ? {
-                  model_migration: {
-                    from: intent.from,
-                    to: intent.to,
-                    automatic: true,
-                  },
-                }
-              : {}),
             ...(await githubChange(tx, input.releaseId, agent.activeReleaseId)),
           },
         });

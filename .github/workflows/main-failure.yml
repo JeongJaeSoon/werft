@@ -71,9 +71,10 @@ jobs:
       && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # No checks: read: a cancelled run never reaches this job, and only a
+    # cancelled one has its annotations read.
     permissions:
       actions: read
-      checks: read
       contents: read
       issues: write
       pull-requests: read

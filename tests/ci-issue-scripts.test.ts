@@ -16,7 +16,9 @@ type Outcome = {
  * Runs a script with a fake `gh` first on PATH. The fake logs every invocation
  * to a file and answers from `replies`, keyed by the first words of the
  * invocation; an unmatched call exits 9 so a test never passes by accident.
- * A reply of `FAIL` makes that call fail the way an HTTP 502 does.
+ * A reply of `FAIL` makes that call fail the way an HTTP 502 does. A reply
+ * starting `JSON:` is a response body: the call's own --jq runs on it with jq,
+ * as gh does, instead of the reply being printed as it is.
  */
 /** A reply per call, in order; the last one repeats. */
 type Replies = Record<string, string | string[]>;
@@ -54,8 +56,18 @@ answer() {
     echo "gh: Server Error (HTTP 502)" >&2
     exit 1
   fi
+  if [[ $1 == JSON:* ]]; then
+    printf '%s' "\${1#JSON:}" | jq -r "$filter"
+    return
+  fi
   printf '%b\\n' "$1"
 }
+filter=
+previous=
+for arg in "$@"; do
+  [ "$previous" != --jq ] || filter=$arg
+  previous=$arg
+done
 case "$*" in
 ${cases}
   *) echo "unexpected gh call: $*" >&2; exit 9 ;;
@@ -89,6 +101,27 @@ esac
     await rm(directory, { force: true, recursive: true });
   }
 }
+
+/**
+ * A cancelled job's annotations as GitHub answers them, for the script's own
+ * --jq to read: a timeout (job 143992045641) and a newer push's cancellation.
+ */
+const annotation = (message: string) => ({
+  annotation_level: "failure",
+  message,
+  path: ".github",
+  title: "",
+});
+const timedOutAnnotations = `JSON:${JSON.stringify([
+  annotation("The job has exceeded the maximum execution time of 9m0s"),
+  annotation("The operation was canceled."),
+])}`;
+const supersededAnnotations = `JSON:${JSON.stringify([
+  annotation(
+    "Canceling since a higher priority waiting request for CI-push-main exists",
+  ),
+  annotation("The operation was canceled."),
+])}`;
 
 async function bodyFile(): Promise<{
   path: string;
@@ -855,7 +888,7 @@ describe("check-agent-sdk-compat-job.sh", () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} cancelled ${updated}`,
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
-      [annotationsQuery]: "",
+      [annotationsQuery]: supersededAnnotations,
       [newerQuery]: "1",
     });
 
@@ -887,7 +920,7 @@ describe("check-agent-sdk-compat-job.sh", () => {
   test("a job that timed out before a newer push cancelled its run is not superseded", async () => {
     // A job timeout ends `cancelled` as well (job 143992045641); its
     // annotation tells. Annotations that cannot be read count as a timeout.
-    for (const annotations of ["timeout", "FAIL"]) {
+    for (const annotations of [timedOutAnnotations, "FAIL"]) {
       const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
         [runQuery]: `${completedRun} cancelled ${updated}`,
         [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
@@ -1159,19 +1192,34 @@ describe("main-failure-body.sh", () => {
       job("failure", "03:54:10", "03:54:14", "check", 12),
       job("failure", "03:54:10", "03:54:15", "integration", 13),
     );
+    const reported = `Failed jobs:\n- [check (static)](${runUrl}/job/10)\n\n`;
     const outcome = await run("main-failure-body.sh", ["7", "2"], {
       [runQuery]: cancelled,
       [jobsQuery]: rows,
-      [`${annotations}10/`]: "timeout",
-      [annotations]: "",
+      [`${annotations}10/`]: timedOutAnnotations,
+      [`${annotations}11/`]: supersededAnnotations,
       [pullsQuery]: "#41",
     });
     expect(outcome.exitCode).toBe(0);
-    expect(outcome.stdout).toContain(
-      `Failed jobs:\n- [check (static)](${runUrl}/job/10)\n\n`,
-    );
+    expect(outcome.stdout).toContain(reported);
+    // One lookup a job when it succeeds.
+    expect(
+      outcome.calls.filter((call) => call.startsWith(annotations)),
+    ).toHaveLength(2);
 
-    // Annotations that cannot be read may hide a timeout: reported.
+    // A lookup that failed once is asked again.
+    const retried = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: rows,
+      [`${annotations}10/`]: ["FAIL", timedOutAnnotations],
+      [`${annotations}11/`]: ["FAIL", supersededAnnotations],
+      [pullsQuery]: "#41",
+    });
+    expect(retried.exitCode).toBe(0);
+    expect(retried.stdout).toContain(reported);
+
+    // Annotations that still cannot be read may hide a timeout: reported, and
+    // said, so a person can tell such a job from a timeout.
     const unread = await run("main-failure-body.sh", ["7", "2"], {
       [runQuery]: cancelled,
       [jobsQuery]: rows,
@@ -1179,10 +1227,17 @@ describe("main-failure-body.sh", () => {
       [pullsQuery]: "#41",
     });
     expect(unread.exitCode).toBe(0);
-    expect(unread.stdout).toContain(`- [check (static)](${runUrl}/job/10)\n`);
     expect(unread.stdout).toContain(
-      `- [integration (sessions)](${runUrl}/job/11)\n`,
+      [
+        "Failed jobs:",
+        `- [check (static)](${runUrl}/job/10): annotation could not be read`,
+        `- [integration (sessions)](${runUrl}/job/11): annotation could not be read`,
+        "",
+      ].join("\n"),
     );
+    expect(
+      unread.calls.filter((call) => call.startsWith(annotations)),
+    ).toHaveLength(4);
   });
 
   test("an attempt that cannot be read fails instead of printing half a body", async () => {
