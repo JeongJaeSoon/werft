@@ -65,7 +65,16 @@ a0_link owner U0MOCK
 a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[
   {name:"z1-main", bot_member:true, user_ids:["U0MOCK"]},
   {name:"z1-speak", bot_member:true, user_ids:["U0MOCK"]},
-  {name:"z1-off", bot_member:true, user_ids:["U0MOCK"]}]}')" | jq -r '.channels | to_entries[] | (["MAIN","SPK","OFFC"][.key]) + "=" + .value.id'
+  {name:"z1-off", bot_member:true, user_ids:["U0MOCK"]}]}')" > "$VERIFY_RUN/z1-channels.json"
+```
+
+채널 id는 위 호출이 남긴 파일에서 별도 호출로 하나씩 읽는다(API 호출과 jq를 한 호출에 두지 않는다).
+
+```sh
+# Actor: stack operator.
+printf 'MAIN=%s\n' "$(jq -r --arg n z1-main '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/z1-channels.json")"
+printf 'SPK=%s\n' "$(jq -r --arg n z1-speak '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/z1-channels.json")"
+printf 'OFFC=%s\n' "$(jq -r --arg n z1-off '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/z1-channels.json")"
 ```
 
 `MAIN=…` 줄들을 ids.sh에 적는다.
