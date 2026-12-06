@@ -68,7 +68,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
       [`PUT ${TOOLS}`]: () =>
         json(200, {
           servers: {
@@ -80,7 +80,6 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
                 })),
               }),
             ],
-            limit: 8,
           },
           receipt_id: RECEIPT_ID,
         }),
@@ -115,7 +114,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
     });
     const { mcp } = await opened();
     const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
@@ -141,7 +140,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
     });
     const { mcp } = await opened();
     const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
@@ -171,7 +170,6 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
               ],
             }),
           ],
-          limit: 8,
         }),
     });
     const { mcp } = await opened();
@@ -187,7 +185,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       "GET /v1/administered-agents": () => json(200, { items: [] }),
       // A member outside the managing team: its members manage the agent.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
     });
     const { mcp, user } = await opened();
     const box = within(mcp).getByRole("checkbox", {
@@ -202,7 +200,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),
       [`PUT ${TOOLS}`]: () =>
         apiError(400, "BAD_REQUEST", "refused", false, {
           field: "tool_choices.edit_page",

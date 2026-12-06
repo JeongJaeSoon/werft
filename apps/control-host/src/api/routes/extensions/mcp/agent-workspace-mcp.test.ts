@@ -7,7 +7,7 @@ import {
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
-  WORKSPACE_MCP_SERVERS_MAX,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
@@ -202,7 +202,6 @@ describe("the agent workspace MCP servers API", () => {
           tools: [],
         },
       ],
-      limit: WORKSPACE_MCP_SERVERS_MAX,
     });
     expect(read.text).not.toContain("url");
   });
@@ -295,8 +294,9 @@ describe("the agent workspace MCP servers API", () => {
         })
       ).status,
     ).toBe(404);
-    const tooMany = Array.from({ length: WORKSPACE_MCP_SERVERS_MAX + 1 }, () =>
-      crypto.randomUUID(),
+    const tooMany = Array.from(
+      { length: SESSION_WORKSPACE_MCP_SERVERS_MAX + 1 },
+      () => crypto.randomUUID(),
     );
     for (const bad of [
       {},

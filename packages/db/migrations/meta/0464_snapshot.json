@@ -1,6 +1,6 @@
 {
-  "id": "022b4717-bc1b-424d-94b5-0d63360692d0",
-  "prevId": "70145845-7a60-42cb-8fb6-6144fe4b2c15",
+  "id": "a3f5923b-1a55-4a4b-8f18-a724bcf76dcf",
+  "prevId": "962172cf-c744-4123-bf3f-6761f71ea7ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6091,28 +6091,6 @@
           "method": "btree",
           "with": {}
         },
-        "conversation_calls_requester_open_idx": {
-          "name": "conversation_calls_requester_open_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight') AND \"conversation_calls\".\"requester_user_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "conversation_calls_period_idx": {
           "name": "conversation_calls_period_idx",
           "columns": [
@@ -8025,28 +8003,6 @@
           "where": "\"conversation_turns\".\"sources\" IS NOT NULL",
           "concurrently": false,
           "method": "gin",
-          "with": {}
-        },
-        "conversation_turns_workspace_reply_idx": {
-          "name": "conversation_turns_workspace_reply_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ended_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_turns\".\"decision\" = 'reply'",
-          "concurrently": false,
-          "method": "btree",
           "with": {}
         }
       },
@@ -14481,21 +14437,6 @@
           ],
           "isUnique": false,
           "where": "\"pending_requests\".\"kind\" = 'permission' AND (\"pending_requests\".\"answer\" ->> 'decision') = 'deny' AND \"pending_requests\".\"tool_use_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pending_requests_created_at_idx": {
-          "name": "pending_requests_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23738,22 +23679,6 @@
           ],
           "isUnique": false,
           "where": "\"turns\".\"status\" IN ('queued', 'running', 'needs_input', 'outcome_unknown')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "turns_ended_at_idx": {
-          "name": "turns_ended_at_idx",
-          "columns": [
-            {
-              "expression": "ended_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"turns\".\"ended_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
