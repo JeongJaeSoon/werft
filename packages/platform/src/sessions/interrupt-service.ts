@@ -5,8 +5,10 @@ import type {
 import {
   type AuthorizationPolicy,
   type Caller,
+  NOT_FOUND,
   requirePermitted,
   SessionServiceError,
+  WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
 import { TERMINATE_DEADLINE_MS } from "../scheduler/index.ts";
 import type { TurnInterrupts } from "./ports/turn-interrupts.ts";
@@ -55,7 +57,7 @@ export function createInterruptService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "not_started":
           throw new SessionServiceError(
             "TURN_NOT_STARTED",
@@ -67,11 +69,7 @@ export function createInterruptService(deps: {
             "This session runs on a legacy pod binding that cannot be interrupted",
           );
         case "workspace_reclaiming":
-          throw new SessionServiceError(
-            "BACKEND_UNAVAILABLE",
-            "The session's workspace is being reclaimed; retry the same request shortly",
-            { afterSeconds: 10 },
-          );
+          throw WORKSPACE_RECLAIMING();
         default:
           return result.response;
       }

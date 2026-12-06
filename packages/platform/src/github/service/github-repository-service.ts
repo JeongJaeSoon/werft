@@ -36,7 +36,7 @@ import type { AgentStore } from "../../agents/ports/agent-store.ts";
 import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
-} from "../../ports/catalog-repository-store.ts";
+} from "../../catalog/ports/catalog-repository-store.ts";
 import {
   GitHubAppCheckError,
   type GitHubAppCredential,
