@@ -123,7 +123,18 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
-    shards: 3
+    shards: 2
+    # The files of 20s or more in a main push run's job logs (run 47630927646);
+    # every other file counts as 1s. A stale weight only unbalances the shards.
+    weights:
+      apps/control-host/src/slack/outbox.integration.test.ts: 200
+      apps/control-host/src/slack/session-handler.integration.test.ts: 142
+      apps/web/src/routes/agent-detail/slack.test.tsx: 39
+      apps/web/src/routes/sessions.test.tsx: 33
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 27
+      apps/web/src/routes/agents.test.tsx: 25
+      apps/web/src/routes/agent-detail/github.test.tsx: 23
+      apps/web/src/routes/teams.test.tsx: 22
     paths:
       - apps/control-host/src/slack/
       - packages/adapters/chat/
@@ -263,22 +274,20 @@ domains:
       - deploy/
       - infra/
       - examples/
-    shards: 3
-    # The files of 20s or more in a PR run's job log (run 46927654495); every
-    # other file counts as 1s. A stale weight only unbalances the shards.
+    shards: 2
+    # The files of 20s or more in a main push run's job logs (run 47630927646);
+    # every other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 129
-      packages/adapters/runtimes/claude/src/workspace-permissions-accept-edits.integration.test.ts: 69
-      tests/module-load.test.ts: 62
-      packages/adapters/runtimes/claude/src/workspace-permissions-default.integration.test.ts: 50
+      tests/module-load.test.ts: 67
       tests/ci-services.test.ts: 43
-      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 40
-      tests/architecture.test.ts: 38
-      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 28
-      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
-      apps/worker/src/worker-host-outside-turn.test.ts: 25
-      tests/module-map.test.ts: 23
-      apps/worker/src/worker-host.test.ts: 21
+      tests/architecture.test.ts: 36
+      apps/worker/src/worker-host-outside-turn.test.ts: 30
+      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 30
+      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 27
+      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 24
+      apps/worker/src/worker-host.test.ts: 22
+      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 21
+      tests/module-map.test.ts: 21
     paths:
       - apps/worker/
       - packages/adapters/execution/kubernetes/
