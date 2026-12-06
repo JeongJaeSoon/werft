@@ -505,7 +505,7 @@ test("the paths a main push adds leave a pull request's selection alone", () => 
 });
 
 describe("a main push after push runs ci.yml's main group cancelled", () => {
-  const dropping = { PLAN_DROPPED: "true" };
+  const dropping: Record<string, string> = { PLAN_DROPPED: "true" };
   /** A docs-only push of main: what a push of docs/a.md plans by itself. */
   const docsPush = {
     tests: "false",
@@ -520,19 +520,35 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     ui_pack: "false",
   };
   /**
+   * What a dropped change outside the prose list adds to any push: its own PR
+   * run may have left out domains, e2e and the guides by its paths.
+   */
+  const everySuite = {
+    tests: "true",
+    product: "true",
+    quickstart: "true",
+    docs_only: "false",
+    domains:
+      '["db","sessions","api","surface","storage","docker","egress","worker"]',
+  };
+  /**
    * main: base, then one commit per entry of `chain` (oldest first, each
    * changing its path and with its push run as `run` says), then the pushed
-   * head changing docs/a.md. The push's before is the last chain commit.
+   * head changing `head`. The push's before is the last chain commit.
    * `run` is what the script's --jq prints: "<status> <conclusion>".
    */
-  function burst(chain: { path: string; run: string }[], env = dropping) {
+  function burst(
+    chain: { path: string; run: string }[],
+    env = dropping,
+    head = "docs/a.md",
+  ) {
     const f = fixture();
     const shas: string[] = [];
     for (const { path } of chain) {
       put(f.repo, path, "dropped\n");
       shas.push(commit(f.repo));
     }
-    put(f.repo, "docs/a.md", "head\n");
+    put(f.repo, head, "head\n");
     commit(f.repo);
     const lines = chain.flatMap(({ run }, i) => [
       `  *ci.yml/runs*head_sha=${shas[i]}*) echo '${run}' ;;`,
@@ -551,15 +567,39 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
   }
 
   test("plans the jobs only a main push runs for the dropped commits' changes", () => {
-    // A path only a main push runs k8s-smoke for, under a docs-only head: the
-    // suites a pull request runs stay on the push's own range.
+    // A path only a main push runs k8s-smoke for, under a docs-only head.
     const { f, before, result } = burst([
       { path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" },
     ]);
     expect(result.exitCode).toBe(0);
     expect(result.base).toBe(before);
     expect(result.dropped).toBe(f.base);
-    expect(result.output).toEqual({ ...docsPush, k8s: "true" });
+    expect(result.output).toEqual({ ...docsPush, ...everySuite, k8s: "true" });
+  });
+
+  test("a dropped code change runs every suite under a docs-only or web-only head", () => {
+    // Its PR run left out db, sessions and surface; the push that follows
+    // would plan none or surface alone.
+    for (const head of ["docs/a.md", "apps/web/src/a.tsx"]) {
+      const { f, result } = burst(
+        [{ path: "apps/worker/src/a.ts", run: "completed cancelled" }],
+        dropping,
+        head,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.dropped).toBe(f.base);
+      expect(result.output).toMatchObject(everySuite);
+      expect(result.stdout).toContain("A dropped change is not prose");
+    }
+  });
+
+  test("a dropped prose change leaves a docs-only push its own plan", () => {
+    const { f, result } = burst([
+      { path: "docs/b.md", run: "completed cancelled" },
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.dropped).toBe(f.base);
+    expect(result.output).toEqual(docsPush);
   });
 
   test("walks past a commit with no run, an unfinished or a failed one, up to a passed run", () => {
@@ -577,6 +617,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.dropped).toBe(f.base);
     expect(result.output).toEqual({
       ...docsPush,
+      ...everySuite,
       helm: "true",
       k8s: "true",
       demo: "true",
@@ -609,6 +650,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.dropped).toBe("unknown");
     expect(result.output).toEqual({
       ...docsPush,
+      ...everySuite,
       helm: "true",
       k8s: "true",
       demo: "true",
@@ -626,6 +668,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.dropped).toBe("unknown");
     expect(result.output).toEqual({
       ...docsPush,
+      ...everySuite,
       helm: "true",
       k8s: "true",
       demo: "true",
@@ -654,6 +697,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.dropped).toBe("unknown");
     expect(result.output).toEqual({
       ...docsPush,
+      ...everySuite,
       helm: "true",
       k8s: "true",
       demo: "true",
@@ -1542,9 +1586,11 @@ describe("a pull request runs the integration domains its changed paths reach", 
       const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
       expect(owned?.length).toBeGreaterThan(0);
       // bun test loads the root bunfig's preload before every file of a job.
-      const { preload } = Bun.TOML.parse(
-        readFileSync(join(repo, "bunfig.toml"), "utf8"),
-      ).test as { preload: string[] };
+      const { preload } = (
+        Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
+          test: { preload: string[] };
+        }
+      ).test;
       expect(preload.length).toBeGreaterThan(0);
       const entries = [...preload.map((p) => normalize(p)), ...(owned ?? [])];
       // Not reads: a whole top-level directory is a root a test joins paths
