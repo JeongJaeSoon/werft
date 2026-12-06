@@ -1408,6 +1408,31 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     ).toEqual([second.id]);
   }, 60_000);
 
+  test("a reply of work going on (m1_to_task) whose judgment waited it out keeps its record for its work, failed as timed out like one given up unclaimed, not as a provider's error", async () => {
+    const s = await scene(fixed);
+    const { input } = await s.repliedThread();
+    await s.client.query(
+      "UPDATE conversation_judgments SET grade = 'm1_to_task' WHERE input_id = $1",
+      [input],
+    );
+    const [claimed] = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    if (claimed === undefined) throw new Error("no reply claimed");
+
+    expect(
+      await s.store.finishReply(claimed.id, null, {
+        waitedOut: claimed.subject,
+      }),
+    ).toBe("dropped");
+    expect(
+      (
+        await s.client.query(
+          "SELECT outcome, reason FROM conversation_judgments WHERE id = $1",
+          [claimed.id],
+        )
+      ).rows,
+    ).toEqual([{ outcome: "failed", reason: "timed_out" }]);
+  }, 60_000);
+
   test("while a reply's judgment waits, the turns of its thread go out one at a time: of two queued, the second is not handed out till the first has ended; back from its wait the judgment makes no call and no turn of its own", async () => {
     // The thread's turns are read on the database's clock after the wait.
     const now = new Date();
