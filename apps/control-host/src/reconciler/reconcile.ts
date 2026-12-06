@@ -9,6 +9,7 @@ import type {
   ReconciledOrphan,
   ToolCallProjection,
 } from "@werft-ai/db";
+import type { TaskTimeRulesApplied } from "@werft-ai/platform";
 
 import { booleanFlag } from "../boolean-flag.ts";
 
@@ -52,9 +53,9 @@ export type ReconcilerRun = {
   slackMembersPurged: number;
   // Hand-off sessions given closing rules, and taken-back ones losing them.
   handOffClosing: { filled: number; cleared: number };
-  // Tasks whose close as abandoned this pass started (closed, or a drain
-  // accepted); null on a dry run, which closes none.
-  tasksClosedIdle: number | null;
+  // What this pass's time rules did to open tasks; null on a dry run,
+  // which sets aside and closes none.
+  taskTimeRules: TaskTimeRulesApplied | null;
   ownership: OwnershipReconciled;
   // null on a dry run, which projects nothing.
   toolCalls: ToolCallProjection | null;
@@ -198,9 +199,9 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<{ filled: number; cleared: number }>;
-  // Open tasks idle, or quiet past their limits, whose close as abandoned
-  // starts, at most `limit` of them.
-  closeIdleTasks(limit: number): Promise<number>;
+  // Open tasks idle, or quiet past their limits, at most `limit` of them:
+  // set aside, or closed as abandoned when left to a recovery decision.
+  applyTaskTimeRules(limit: number): Promise<TaskTimeRulesApplied>;
   // Agents no one live administers get their ownerless mark; agents that
   // have someone again lose it.
   reconcileOwnership(options: {
@@ -389,12 +390,19 @@ export async function runReconciler(input: {
     filled_count: handOffClosing.filled,
     cleared_count: handOffClosing.cleared,
   });
-  const tasksClosedIdle = dryRun
+  const taskTimeRules = dryRun
     ? null
-    : await input.closeIdleTasks(TASK_TIME_CLOSES_PER_PASS);
-  input.logger.info("Idle tasks closed", {
+    : await input.applyTaskTimeRules(TASK_TIME_CLOSES_PER_PASS);
+  input.logger.info("Task time rules applied", {
     dry_run: dryRun,
-    ...(tasksClosedIdle === null ? {} : { closed_count: tasksClosedIdle }),
+    ...(taskTimeRules === null
+      ? {}
+      : {
+          dormant_count: taskTimeRules.dormant,
+          closed_count: taskTimeRules.closed,
+          // Due, but kept: their workspace holds work no checkpoint covers.
+          held_count: taskTimeRules.held,
+        }),
   });
   const ownership = await input.reconcileOwnership({ dryRun, limit });
   input.logger.info("Agent ownership reconciled", {
@@ -446,7 +454,7 @@ export async function runReconciler(input: {
     channelSummaryHistoryPruned,
     slackMembersPurged,
     handOffClosing,
-    tasksClosedIdle,
+    taskTimeRules,
     ownership,
     toolCalls,
   };

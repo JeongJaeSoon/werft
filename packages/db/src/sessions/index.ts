@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
   cutTurnsOf,
@@ -57,9 +58,12 @@ export {
 export { usageEstimated } from "./provider-usage.ts";
 export { newTurnQueue } from "./queue-keys.ts";
 export {
+  insertAcceptance,
   insertRequestReceipt,
   insertSystemReceipt,
+  insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {

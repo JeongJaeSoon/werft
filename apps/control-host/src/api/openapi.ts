@@ -303,6 +303,8 @@ import {
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
+  reenableSlackBindingRequestSchema,
+  reenableSlackBindingResponseSchema,
   registerSkillRepositoryRequestSchema,
   registerSkillRepositoryResponseSchema,
   registerSkillRequestSchema,
@@ -598,6 +600,7 @@ const requestComponents = {
   PutSlackBindingRequest: putSlackBindingRequestSchema,
   ResolveSlackBindingRequest: resolveSlackBindingRequestSchema,
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
+  ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -879,6 +882,7 @@ const responseComponents = {
   PutSlackBindingResponse: putSlackBindingResponseSchema,
   ResolveSlackBindingResponse: resolveSlackBindingResponseSchema,
   EmergencyStopSlackBindingResponse: emergencyStopSlackBindingResponseSchema,
+  ReenableSlackBindingResponse: reenableSlackBindingResponseSchema,
   SearchSlackChannelsResponse: searchSlackChannelsResponseSchema,
   LookupSlackChannelsResponse: lookupSlackChannelsResponseSchema,
   OpenApiDocument: openApiDocumentResponseSchema,
@@ -7778,7 +7782,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop the agent in one Slack channel at once",
     description:
-      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
+      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
     auth: "session",
     body: "EmergencyStopSlackBindingRequest",
     requestExample: { reason: "A customer's data may be leaking here" },
@@ -7823,6 +7827,32 @@ export const API_ROUTE_DECLARATIONS = [
         },
         stopped: { sessions: 2, turns: 3, posts: 1 },
         receipt_id: "019a0000-0000-7000-8000-0000000000e1",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/slack-bindings/{binding_id}/reenable",
+    operationId: "reenableSlackBinding",
+    tag: "Agents",
+    summary:
+      "Turn an emergency-stopped private Slack channel on again as its member",
+    description:
+      "For a person who is a member of the binding's private channel now, as the channel's member list from Slack says: the list that shows the channel's sessions, read again on a member event and at most five minutes old, and read while the caller waits when none is kept. the channel's emergency stop ends as a save that sets it `on` with a reason does (PUT /v1/agents/{id}/slack-bindings): the binding goes `on`, the stop ends on every binding of the channel it covered, and what it held back stays unsent. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. The binding id is the session's `emergency_stop_binding_id`; a binding revoked while its stop holds still answers. A channel no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Refused with 403 FORBIDDEN and `details.reason_code`: `not_channel_member` for a person Slack says is not in the channel (one who left it, a member of another channel), `channel_member_unconfirmed` when Slack cannot say now (no Slack link, Slack failing; ask again), `not_private_channel` for a public channel or the DM binding (an admin turns those on with PUT), and `role` for an API key. No role and no use of the agent is asked; admins and the agent's admins keep PUT. Writes a `set_surface_binding` receipt with the person, the reason, `ended_by` `channel_member` and the stop it ended.",
+    auth: "session",
+    body: "ReenableSlackBindingRequest",
+    requestExample: { reason: "Checked with the team: nothing leaked" },
+    success: {
+      status: 200,
+      schema: "ReenableSlackBindingResponse",
+      description:
+        "The binding turned on, and the receipt; a null receipt when the channel was on already.",
+      example: {
+        surface_binding_id: "019a0000-0000-7000-8000-0000000000d1",
+        receipt_id: "019a0000-0000-7000-8000-0000000000e2",
       },
     },
     errors: [400, 401, 403, 404, 409, 413, 503],

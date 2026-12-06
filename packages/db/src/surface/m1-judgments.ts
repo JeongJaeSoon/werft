@@ -522,24 +522,42 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               FOR UPDATE OF j SKIP LOCKED`),
           );
           if (head === undefined) return null;
-          const rest =
-            head.input_id === null
-              ? []
-              : rowsOf<WaitingRow>(
-                  await tx.execute(sql`
-                    SELECT j.id, j.workspace_id, j.agent_id,
-                      j.conversation_id, j.grade, j.slack_team_id,
-                      j.slack_channel_id, j.input_id, j.refs, ${heldInput}
-                    FROM conversation_judgments j
-                    JOIN conversation_inputs ji ON ji.id = j.input_id
-                    WHERE ${waiting} AND j.id <> ${head.id}::uuid
-                      AND j.agent_id = ${head.agent_id}::uuid
-                      AND ji.topic_id = (
-                        SELECT topic_id FROM conversation_inputs
-                        WHERE id = ${head.input_id}::uuid)
-                    ORDER BY j.created_at, j.id
-                    FOR UPDATE OF j SKIP LOCKED`),
-                );
+          const rest: WaitingRow[] = [];
+          if (head.input_id !== null) {
+            const inThread = sql`${waiting} AND j.id <> ${head.id}::uuid
+              AND j.agent_id = ${head.agent_id}::uuid
+              AND ji.topic_id = (
+                SELECT topic_id FROM conversation_inputs
+                WHERE id = ${head.input_id}::uuid)`;
+            const ordered = rowsOf<Pick<WaitingRow, "id">>(
+              await tx.execute(sql`
+                SELECT j.id
+                FROM conversation_judgments j
+                JOIN conversation_inputs ji ON ji.id = j.input_id
+                WHERE ${inThread}
+                ORDER BY j.created_at, j.id`),
+            );
+            const locked = new Map(
+              rowsOf<WaitingRow>(
+                await tx.execute(sql`
+                  SELECT j.id, j.workspace_id, j.agent_id,
+                    j.conversation_id, j.grade, j.slack_team_id,
+                    j.slack_channel_id, j.input_id, j.refs, ${heldInput}
+                  FROM conversation_judgments j
+                  JOIN conversation_inputs ji ON ji.id = j.input_id
+                  WHERE ${inThread}
+                  ORDER BY j.created_at, j.id
+                  FOR UPDATE OF j SKIP LOCKED`),
+              ).map((row) => [row.id, row]),
+            );
+            // A reply locked elsewhere ends the take: the replies after it
+            // would be judged before it.
+            for (const { id } of ordered) {
+              const row = locked.get(id);
+              if (row === undefined) break;
+              rest.push(row);
+            }
+          }
           const thread: { row: WaitingRow; rateLimited: boolean }[] = [];
           for (const row of [head, ...rest]) {
             let rateLimited = false;

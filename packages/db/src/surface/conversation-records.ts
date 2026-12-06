@@ -14,8 +14,8 @@ import {
   lockSlackSourceMark,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { receipts } from "../schema.ts";
 import {
+  insertUnlinkedReceipt,
   stopSessionsOnDeletedSource,
   turnsNamingSource,
 } from "../sessions/index.ts";
@@ -372,7 +372,7 @@ export async function deleteConversationRecords(
           UPDATE conversations
           SET records_deleted_at = now(), records_deleted_by_user_id = ${admin}::uuid
           WHERE id = ${conversation.id}::uuid`);
-          await tx.insert(receipts).values({
+          await insertUnlinkedReceipt(tx, {
             id: randomUUID(),
             ownerId: place.workspaceId,
             operation: "delete_conversation_records",
