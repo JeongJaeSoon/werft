@@ -62,7 +62,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
-export { newTurnQueue } from "./queue-keys.ts";
+export { newTurnQueue, turnQueueRead } from "./queue-keys.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

@@ -422,6 +422,7 @@ describe("OpenAPI document", () => {
         "/v1/login-providers/{id}/test/start",
         "/v1/login-settings",
         "/v1/connections",
+        "/v1/execution-queue",
         "/v1/github/webhook",
         "/v1/installation/settings/connections",
         "/v1/installation/settings/connections/{id}/credential",

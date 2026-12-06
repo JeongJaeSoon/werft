@@ -22,6 +22,7 @@ import {
   usageToolsQuerySchema,
   usageToolsResponseSchema,
 } from "@werft-ai/contracts";
+import { executionQueueFlowSchema } from "@werft-ai/contracts/execution-queue";
 import type { UsageService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
 import { mapped, requireParams, requireQuery } from "../errors.ts";
@@ -36,6 +37,13 @@ export function registerUsageRoutes(router: ApiRouter, service: UsageService) {
         : service.getInstallationLimits(caller),
     );
     return jsonWithSchema(context, limitsResponseSchema, limits);
+  });
+
+  apiRoute(router, "getExecutionQueueFlow", async (context) => {
+    const flow = await mapped(() =>
+      service.getExecutionQueueFlow(context.get("caller")),
+    );
+    return jsonWithSchema(context, executionQueueFlowSchema, flow);
   });
 
   apiRoute(router, "getUsageSummary", async (context) => {
