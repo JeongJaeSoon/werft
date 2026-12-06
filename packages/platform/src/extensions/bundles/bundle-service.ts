@@ -179,15 +179,16 @@ export function createExtensionBundleService(deps: {
     before: readonly CanonicalBundleFile[] | null,
     after: readonly CanonicalBundleFile[],
     repositoryRootFiles: readonly string[],
+    scheduled = false,
   ): Promise<RepositoryGateJudgment> {
     if (deps.gate === undefined) {
       throw new Error("a skill version needs the gate to judge it");
     }
-    return judgeRepositoryVersion(deps.gate, {
-      before,
-      after,
-      repositoryRootFiles,
-    });
+    return judgeRepositoryVersion(
+      deps.gate,
+      { before, after, repositoryRootFiles },
+      scheduled,
+    );
   }
 
   /**
@@ -316,7 +317,15 @@ export function createExtensionBundleService(deps: {
               ? null
               : ((await service.read(workspaceId, baseline.digest))?.files ??
                 null);
-          const judgment = await judge(previous, bundle.files, rootFiles);
+          // The daily check waits behind the checks and uploads a person
+          // waits on; the next day's check runs it again if its own
+          // deadline passes first.
+          const judgment = await judge(
+            previous,
+            bundle.files,
+            rootFiles,
+            repository.trigger.kind === "daily",
+          );
           if (judgment.kind === "unavailable") {
             return { outcome: "gate_unavailable", detail: judgment.detail };
           }

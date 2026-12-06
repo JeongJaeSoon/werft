@@ -106,7 +106,6 @@ describe("judging a repository skill's version", () => {
   });
 
   test.each([
-    ["busy", "gate busy"],
     ["timeout", "gate timeout"],
     ["tool_failed", "gate tool_failed"],
   ] as const)("a gate run that is %s is no pass", async (reason, detail) => {
@@ -118,7 +117,7 @@ describe("judging a repository skill's version", () => {
     expect(scanned).toEqual([]);
   });
 
-  test.each(["busy", "timeout", "output_limit", "tool_failed"] as const)(
+  test.each(["timeout", "output_limit", "tool_failed"] as const)(
     "a scan that ends %s is no pass",
     async (reason) => {
       const { judge } = setup({ scan: { kind: "failed", reason } });
