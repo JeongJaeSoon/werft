@@ -2233,6 +2233,8 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
+    // personTurn: waits in line as short work however long its session ran.
+    sentByPerson: boolean("sent_by_person").notNull().default(false),
   },
   (table) => [
     check(
@@ -3822,8 +3824,7 @@ export const providerUsage = pgTable(
     // (`litellm`). `unknown`: neither prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the
-    // session's connection declared `billing: none`, so the call cost
-    // nothing.
+    // session's connection declared `billing: none`, so the call cost nothing.
     pricedBy: text("priced_by").$type<PricedBy>().notNull(),
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
@@ -4197,8 +4198,7 @@ export const conversationCalls = pgTable(
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
     // What the call is for. All empty on a row an image from before these
-    // columns issued; a call with a key has the rest but its topic and
-    // release.
+    // columns issued; a call with a key has the rest but its topic and release.
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     // Emptied when the buffer drops the topic; the call stays.
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
@@ -4229,16 +4229,11 @@ export const conversationCalls = pgTable(
       table.callKey,
       table.attempt,
     ),
-    // The calls in progress an issue counts (holdConversationCallLimitsIn):
-    // by agent, and by person over every agent.
+    // The calls in progress an issue counts (holdConversationCallLimitsIn),
+    // all of the call's own agent.
     index("conversation_calls_agent_open_idx")
       .on(table.agentId)
       .where(sql`${table.state} IN ('reserved', 'in_flight')`),
-    index("conversation_calls_requester_open_idx")
-      .on(table.workspaceId, table.requesterUserId)
-      .where(
-        sql`${table.state} IN ('reserved', 'in_flight') AND ${table.requesterUserId} IS NOT NULL`,
-      ),
     // The usage reads' period range; an installation's has no workspace to
     // lead with.
     index("conversation_calls_period_idx")
@@ -6973,9 +6968,7 @@ export const conversationJudgments = pgTable(
   ],
 );
 
-/**
- * Counts per agent and Slack channel: unjudged by why, and turns dropped stale.
- */
+/** Per agent and Slack channel: what went unjudged or unrun, by why. */
 export const judgmentChannelTallies = pgTable(
   "judgment_channel_tallies",
   {
@@ -6990,6 +6983,7 @@ export const judgmentChannelTallies = pgTable(
       .notNull()
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
+    crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [

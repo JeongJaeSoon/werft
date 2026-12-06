@@ -385,4 +385,73 @@ integration("judgment batches across workers", () => {
       `${place.channelId}:rate_limited`,
     ]);
   });
+
+  /** The channel's messages still held, and its crowded-out count. */
+  async function heldAndCrowded(channelId: string) {
+    const held = await pool.query(
+      "SELECT slack_ts FROM conversation_inputs WHERE slack_channel_id = $1 ORDER BY slack_ts",
+      [channelId],
+    );
+    const tallied = await pool.query<{ crowded: string }>(
+      "SELECT crowded_count AS crowded FROM judgment_channel_tallies WHERE agent_id = $1 AND slack_channel_id = $2",
+      [agentId, channelId],
+    );
+    return {
+      held: held.rows.map((row) => row.slack_ts as string),
+      crowded: Number(tallied.rows[0]?.crowded ?? 0),
+    };
+  }
+
+  /** Five messages of a new channel, the newest 181 seconds old. */
+  async function staleChannel(round: number) {
+    const place = await heardChannel();
+    for (let n = 0; n < 5; n++) {
+      await quietPost(place, `900.${round}0000${n}`);
+    }
+    await pool.query(
+      "UPDATE conversation_inputs SET received_at = now() - interval '181 seconds' WHERE slack_channel_id = $1",
+      [place.channelId],
+    );
+    return place;
+  }
+
+  test("two workers meeting one batch past 3 minutes drop its messages once and count them once", async () => {
+    for (let round = 0; round < 5; round++) {
+      const place = await staleChannel(round);
+      const store = createPostgresJudgmentBatchStore(db);
+      await Promise.all([store.closeNext(), store.closeNext()]);
+      expect(await heldAndCrowded(place.channelId)).toEqual({
+        held: [],
+        crowded: 5,
+      });
+    }
+  });
+
+  test("a batch past 3 minutes dropped while a new message of its channel is held: the new one stays, and only what went is counted", async () => {
+    for (let round = 0; round < 10; round++) {
+      const place = await staleChannel(round);
+      const fresh = `950.${round}00000`;
+      const hold = db.transaction((tx) =>
+        holdBufferedInput(
+          tx,
+          { workspaceId, agentId, teamId: TEAM },
+          {
+            topicId: place.topicId,
+            channelId: place.channelId,
+            ts: fresh,
+            buffered: { body: "new", slackUserId: "U0PERSON" },
+          },
+          JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+        ),
+      );
+      await Promise.all([
+        createPostgresJudgmentBatchStore(db).closeNext(),
+        hold,
+      ]);
+      const { held, crowded } = await heldAndCrowded(place.channelId);
+      // Held first, the new message makes the batch new again: none go.
+      expect(held).toContain(fresh);
+      expect([held.length, crowded]).toEqual(crowded === 0 ? [6, 0] : [1, 5]);
+    }
+  });
 });
