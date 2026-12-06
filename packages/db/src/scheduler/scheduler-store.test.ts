@@ -251,6 +251,7 @@ describe("PostgresSchedulerStore", () => {
       since: signaled,
       releasedAt: null,
       long: false,
+      returnedForRoom: false,
     });
     expect(demand.truncated).toBe(false);
 
@@ -362,6 +363,7 @@ describe("PostgresSchedulerStore", () => {
     const active = await store.listActiveExecutions("local_docker");
     expect(active).toEqual([
       {
+        afterRoomReturn: false,
         backend: "local_docker",
         capacityWaitSince: null,
         claimed: false,
@@ -387,6 +389,7 @@ describe("PostgresSchedulerStore", () => {
         sessionId,
       },
       {
+        afterRoomReturn: false,
         backend: "local_docker",
         capacityWaitSince: null,
         claimed: false,

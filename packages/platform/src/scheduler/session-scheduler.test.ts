@@ -202,6 +202,7 @@ class MemoryStore implements SchedulerStore {
       launchRetryAt: null,
       launchRetryDue: true,
       capacityWaitSince: null,
+      afterRoomReturn: false,
       sessionId,
       slotReleased: false,
       ...overrides,
@@ -477,7 +478,6 @@ class MemoryStore implements SchedulerStore {
     row.desiredState = "terminated";
     row.nonce = null;
     row.capacityWaitSince = null;
-    row.capacityWaitMessage = null;
     return true;
   }
 

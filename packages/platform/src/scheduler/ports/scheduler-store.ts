@@ -203,6 +203,11 @@ export type ActiveExecution = Omit<StoredLaunchIntent, "operationId"> & {
    */
   capacityWaitSince: Date | null;
   /**
+   * The session's launch before this one gave its slot back after waiting
+   * for room (`returnSlotAfterRoomWait`).
+   */
+  afterRoomReturn: boolean;
+  /**
    * `launchRetryAt` judged on the storage clock as the rows were listed, like
    * `nonceExpired`: true when no failure holds the next attempt back.
    */

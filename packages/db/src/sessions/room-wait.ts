@@ -1,5 +1,6 @@
 import type { CapacityWait, ExecutionRef } from "@werft-ai/platform";
 import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { executions, workerLaunches } from "../schema.ts";
@@ -119,15 +120,42 @@ export async function returnSlotAfterRoomWait(
       .returning({ id: executions.id });
     if (killed.length === 0) return false;
     // Shut the door: a resource that finds room while it is taken down must
-    // not bind a session that is about to queue again.
+    // not bind a session that is about to queue again. The provider's words
+    // stay: with the wait cleared they are what `gaveSlotBackForRoom` reads.
     await tx
       .update(workerLaunches)
-      .set({
-        nonceHash: null,
-        capacityWaitSince: null,
-        capacityWaitMessage: null,
-      })
+      .set({ nonceHash: null, capacityWaitSince: null })
       .where(sameLaunch);
     return true;
   });
+}
+
+/**
+ * The launch gave its slot back after waiting for room: only
+ * `returnSlotAfterRoomWait` leaves a wait's words without its start. Room
+ * found clears both, and a wait writes both.
+ */
+export function gaveSlotBackForRoom(
+  launch: Record<
+    "claimedAttemptId" | "capacityWaitMessage" | "capacityWaitSince",
+    AnyPgColumn
+  >,
+) {
+  return sql<boolean>`(${launch.claimedAttemptId} IS NULL AND ${launch.capacityWaitMessage} IS NOT NULL AND ${launch.capacityWaitSince} IS NULL)`;
+}
+
+const before = alias(workerLaunches, "launch_before");
+
+/**
+ * For the `workerLaunches` row in scope: the session's launch just before it
+ * gave its slot back after waiting for room.
+ */
+export function afterRoomReturn() {
+  return sql<boolean>`COALESCE((
+    SELECT ${gaveSlotBackForRoom(before)}
+    FROM ${workerLaunches} ${before}
+    WHERE ${before.sessionId} = ${workerLaunches.sessionId}
+      AND ${before.generation} < ${workerLaunches.generation}
+    ORDER BY ${before.generation} DESC
+    LIMIT 1), false)`;
 }

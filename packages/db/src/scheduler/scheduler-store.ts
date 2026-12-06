@@ -67,6 +67,7 @@ import {
 } from "../schema.ts";
 import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
+  afterRoomReturn,
   awaitingLaunch,
   contextCoverage,
   contextGap,
@@ -1053,6 +1054,7 @@ export function createPostgresSchedulerStore(
     async listActiveExecutions(backend): Promise<ActiveExecution[]> {
       const rows = await db
         .select({
+          afterRoomReturn: afterRoomReturn(),
           backend: workerLaunches.backend,
           capacityWaitSince: workerLaunches.capacityWaitSince,
           claimedAttemptId: workerLaunches.claimedAttemptId,
@@ -1085,6 +1087,7 @@ export function createPostgresSchedulerStore(
       // Rows written before the intent columns existed come back with a null
       // operation id; the scheduler closes them out rather than relaunching.
       return rows.map((row) => ({
+        afterRoomReturn: row.afterRoomReturn === true,
         backend: backendKindOf(row.backend),
         capacityWaitSince: row.capacityWaitSince,
         claimed: row.claimedAttemptId !== null,

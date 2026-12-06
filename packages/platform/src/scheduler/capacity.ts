@@ -43,7 +43,8 @@ export function stillWithoutRoom(
  * room. Its input is never failed for the wait, but past
  * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` its slot goes back to the line: room
  * may be missing for this resource alone, and another session could run in
- * the slot. Once given back it asks nothing more of idle workers.
+ * the slot. Once given back it asks nothing more of idle workers, and
+ * neither does the session's next launch while it waits for room.
  */
 export async function waitForCapacity(
   ctx: PassContext,
@@ -82,6 +83,10 @@ export async function waitForCapacity(
     return;
   }
   summary.waitingForCapacity.push(ref);
+  // Its last launch already waited out its time for room. Room missing for
+  // it alone never comes from stopping someone's idle worker; room short for
+  // everyone comes anyway, as idle workers end on their own idle time.
+  if (execution.afterRoomReturn) return;
   await makeRoom(ctx, execution);
 }
 

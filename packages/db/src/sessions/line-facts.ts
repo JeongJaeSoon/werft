@@ -34,6 +34,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { launchable } from "./launch-gate.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { gaveSlotBackForRoom } from "./room-wait.ts";
 
 const date = (value: Date | string | null) =>
   value === null ? null : new Date(value);
@@ -118,9 +119,9 @@ export async function longWorkHeld(
  * Each waiting session as its first queued turn has it, and when it last
  * gave a slot back; a session with no turn queued is its own owner, from
  * chat, in line since it was signalled. Columns: session_id, owner_key,
- * source_key, line_since, released_at, and long_work when `longWork` is
- * given. `eligible` is the condition on `unassigned_sessions` ⋈ `sessions`
- * that says which sessions may launch.
+ * source_key, line_since, released_at, returned_for_room, and long_work
+ * when `longWork` is given. `eligible` is the condition on
+ * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch.
  */
 export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
@@ -129,7 +130,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
       COALESCE(head.source_key, 'chat') AS source_key,
       COALESCE(head.line_since, ${unassignedSessions.signaledAt})
         AS line_since,
-      gave_back.released_at${
+      gave_back.released_at, gave_back.returned_for_room${
         longWork === undefined
           ? sql``
           : sql`,
@@ -148,7 +149,8 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
       LIMIT 1
     ) head ON true
     LEFT JOIN LATERAL (
-      SELECT ${workerLaunches.slotReleasedAt} AS released_at
+      SELECT ${workerLaunches.slotReleasedAt} AS released_at,
+        ${gaveSlotBackForRoom(workerLaunches)} AS returned_for_room
       FROM ${executions}
       JOIN ${workerLaunches}
         ON ${workerLaunches.executionId} = ${executions.id}
@@ -192,12 +194,13 @@ export async function readLineFacts(
     source_key: QueueSourceKey;
     line_since: Date | string;
     released_at: Date | string | null;
+    returned_for_room: boolean | null;
     long_work: boolean;
     line_rank: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
-        long_work, line_rank
+        returned_for_room, long_work, line_rank
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
@@ -225,6 +228,7 @@ export async function readLineFacts(
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
       long: row.long_work === true,
+      returnedForRoom: row.returned_for_room === true,
     }));
   // Who runs what: a held slot is the owner's whose turn comes first on its
   // session. A worker with no turn left counts for no one.

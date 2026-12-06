@@ -77,6 +77,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export {
+  afterRoomReturn,
   recordRoomWait,
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,

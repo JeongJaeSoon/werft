@@ -713,6 +713,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   const perPassCap = options.idleStopsPerPass ?? DEFAULT_IDLE_STOPS_PER_PASS;
   let workers: IdleWorkers | undefined;
   let blocked = 0;
+  // Its last launch waited out its time for room: it takes a free slot, but
+  // no idle worker is stopped for one it would likely wait in again.
+  const returnedForRoom = new Set<string>();
   const stillToCount = async (): Promise<number> => {
     if (options.slotLimit === 0) return 0;
     lock.throwIfAborted();
@@ -728,6 +731,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     let page = demand;
     let limit = options.slotLimit;
     for (;;) {
+      for (const waiting of page.waiting) {
+        if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
+      }
       const { launches, heldBack } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
@@ -769,7 +775,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
     if (free <= 0) {
-      blocked += 1;
+      if (!returnedForRoom.has(sessionId)) blocked += 1;
       continue;
     }
     const retractedImages =

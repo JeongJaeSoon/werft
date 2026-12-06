@@ -6,6 +6,7 @@ import {
   type ExecutionBackend,
   type ExecutionObservation,
   type ExecutionRef,
+  hashWorkerToken,
   type LaunchIntent,
   runScheduler,
   type SchedulerLogger,
@@ -14,7 +15,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSchedulerStore } from "../index.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   checkpoints,
@@ -26,7 +30,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
  * A worker Pod that only its own session cannot place — its volume bound to
@@ -53,6 +57,7 @@ const keyOf = (ref: ExecutionRef) => `${ref.executionId}#${ref.generation}`;
 class PinnedRoomBackend implements ExecutionBackend {
   readonly kind = "kubernetes" as const;
   readonly pods = new Map<string, LaunchIntent>();
+  readonly nonces = new Map<string, string>();
   readonly pinned = new Set<string>();
   readonly terminated: string[] = [];
 
@@ -77,7 +82,7 @@ class PinnedRoomBackend implements ExecutionBackend {
         state: this.stateOf(existing),
       };
     }
-    await intent.issueBootstrapNonce();
+    this.nonces.set(keyOf(intent), await intent.issueBootstrapNonce());
     this.pods.set(keyOf(intent), intent);
     return {
       created: true,
@@ -133,22 +138,29 @@ class PinnedRoomBackend implements ExecutionBackend {
   }
 }
 
-const logged: Array<{ level: string; message: string }> = [];
+const logged: Array<{
+  level: string;
+  message: string;
+  fields?: Record<string, unknown> | undefined;
+}> = [];
 const logger: SchedulerLogger = {
-  error: (message) => logged.push({ level: "error", message }),
-  info: (message) => logged.push({ level: "info", message }),
-  warn: (message) => logged.push({ level: "warn", message }),
+  error: (message, fields) => logged.push({ level: "error", message, fields }),
+  info: (message, fields) => logged.push({ level: "info", message, fields }),
+  warn: (message, fields) => logged.push({ level: "warn", message, fields }),
 };
 
 const summaries: SchedulerRunSummary[] = [];
 
-async function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
+async function pass(
+  backend: ExecutionBackend,
+  slotLimit = 1,
+): Promise<SchedulerRunSummary> {
   const summary = await runScheduler({
     backend,
     image: "worker:test",
     logger,
     resources: RESOURCES,
-    slotLimit: 1,
+    slotLimit,
     store,
   });
   summaries.push(summary);
@@ -419,6 +431,8 @@ describe("returnSlotAfterRoomWait", () => {
     const launch = await heldLaunch(sessionId);
     expect(launch?.nonceHash).toBeNull();
     expect(launch?.capacityWaitSince).toBeNull();
+    // The provider's words stay: the session's next launch reads them.
+    expect(launch?.capacityWaitMessage).not.toBeNull();
     await untouched(sessionId, "active");
     // Once is all: a second call finds nothing waiting.
     expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(false);
@@ -436,4 +450,204 @@ describe("returnSlotAfterRoomWait", () => {
     expect(launch?.nonceHash).not.toBeNull();
     expect(launch?.capacityWaitSince).not.toBeNull();
   });
+});
+
+const RUNNABLE = testClaimCatalog([REPOSITORY]);
+
+/** A turn for the session, signalling the line only when it holds no slot. */
+async function input(sessionId: string) {
+  const [last] = await db
+    .select({ sequence: sql<number>`max(${turns.sequence})::int` })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId));
+  await db.insert(turns).values({
+    message: "hello again",
+    sequence: (last?.sequence ?? 0) + 1,
+    sessionId,
+    status: "queued",
+  });
+  if (!(await heldLaunch(sessionId))) {
+    await db
+      .insert(unassignedSessions)
+      .values({ sessionId, partition: "default" })
+      .onConflictDoNothing();
+  }
+}
+
+/**
+ * The worker of a session whose Pod placed: it binds, runs what is queued
+ * to the end and goes idle; asked to go, it goes. True when an input ran.
+ */
+async function worker(backend: PinnedRoomBackend, sessionId: string) {
+  const launch = await heldLaunch(sessionId);
+  if (!launch || backend.pinned.has(sessionId)) return false;
+  if (launch.drainRequestedAt !== null) {
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, launch.executionId));
+    return false;
+  }
+  const queued = and(
+    eq(turns.sessionId, sessionId),
+    eq(turns.status, "queued"),
+  );
+  if (
+    (await db.select({ id: turns.id }).from(turns).where(queued)).length === 0
+  )
+    return false;
+  if (launch.claimedAttemptId === null) {
+    const nonce = backend.nonces.get(keyOf(launch));
+    if (!nonce) return false;
+    const bound = await createPostgresWorkerUnitOfWork(db).claimAtomic({
+      attemptId: `att-${crypto.randomUUID()}`,
+      settingsGeneration: null,
+      unsettledRepositoryIds: new Set(),
+      unsettledConnectionIds: new Set(),
+      budget: { costUsd: 1_000, tokens: null },
+      credentialHash: hashWorkerToken(`wkt-${crypto.randomUUID()}`),
+      credentialTtlMs: 60_000,
+      egress: {
+        providerHash: hashWorkerToken(`wep-${crypto.randomUUID()}`),
+        repositoryHash: hashWorkerToken(`wer-${crypto.randomUUID()}`),
+        objectStoreHash: hashWorkerToken(`weo-${crypto.randomUUID()}`),
+        bindingsOf: () => ({
+          provider: "provider",
+          repository: "repository",
+          object_store: "sessions/s/",
+        }),
+      },
+      executionGeneration: launch.generation,
+      executionId: launch.executionId,
+      leaseTtlMs: 60_000,
+      nonceHash: hashWorkerToken(nonce),
+      now: new Date(),
+      runnable: RUNNABLE,
+    });
+    if (bound.outcome !== "claimed") throw new Error(bound.outcome);
+    await db
+      .update(sessions)
+      .set({ restoreAttemptId: null })
+      .where(eq(sessions.id, sessionId));
+  }
+  await db
+    .update(turns)
+    .set({
+      status: "completed",
+      startedAt: sql`clock_timestamp()`,
+      endedAt: sql`clock_timestamp()`,
+    })
+    .where(queued);
+  return true;
+}
+
+/**
+ * `slots` slots; X's Pod never places, Y's always does. Y gets an input at
+ * the start of each of 96 fifteen-minute windows once its last one ran, its
+ * worker idle in between. What Y's inputs waited, in windows, after X first
+ * gave its slot back, and the idle stops asked for anyone.
+ */
+async function aDayBesideAStuckSession(slots: number) {
+  const backend = new PinnedRoomBackend();
+  const x = await queuedSession();
+  backend.pinned.add(x);
+  await pass(backend, slots);
+  const y = await queuedSession();
+  let firstReturn: number | undefined;
+  let came = 0;
+  let counted = false;
+  const waitedAfterReturn: number[] = [];
+  let pending = true;
+  const passes = async (count: number, window: number) => {
+    for (let i = 0; i < count; i += 1) {
+      const summary = await pass(backend, slots);
+      if (firstReturn === undefined && summary.slotsReturnedForRoom.length) {
+        firstReturn = logged.length;
+      }
+      if (await worker(backend, y)) {
+        if (counted) waitedAfterReturn.push(window - came);
+        pending = false;
+      }
+    }
+  };
+  for (let window = 0; window < 96; window += 1) {
+    if (!pending) {
+      await input(y);
+      pending = true;
+      came = window;
+      counted = firstReturn !== undefined;
+    }
+    await passes(4, window);
+    await client.query(
+      `UPDATE worker_launches
+         SET capacity_wait_since = capacity_wait_since - interval '15 minutes 1 second',
+             slot_reserved_at = slot_reserved_at - interval '15 minutes 1 second'
+       WHERE session_id = $1 AND slot_released_at IS NULL
+         AND capacity_wait_since IS NOT NULL`,
+      [x],
+    );
+    await passes(4, window + 1);
+    await passes(3, window + 1);
+  }
+  if (firstReturn === undefined) throw new Error("X never gave its slot back");
+  const stopsFor = (reason: string, from = 0) =>
+    logged.slice(from).filter((l) => l.fields?.reason === reason).length;
+  return {
+    backend,
+    x,
+    y,
+    waitedAfterReturn,
+    nodeStopsAfterReturn: stopsFor("node_capacity", firstReturn),
+    slotStops: stopsFor("slot_pressure"),
+    yLaunches: (await launchesOf(y)).length,
+    xLaunches: (await launchesOf(x)).length,
+  };
+}
+
+describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
+  async function besideFreeSlots(slots: number) {
+    const day = await aDayBesideAStuckSession(slots);
+    expect(day.nodeStopsAfterReturn).toBe(0);
+    expect(day.slotStops).toBe(0);
+    expect(day.waitedAfterReturn.length).toBeGreaterThanOrEqual(94);
+    expect(day.waitedAfterReturn.filter((w) => w > 0)).toEqual([]);
+    // Stopped at most once, while the first launch still asked for room.
+    expect(day.yLaunches).toBeLessThanOrEqual(2);
+    expect(day.xLaunches).toBeGreaterThanOrEqual(90);
+    await untouched(day.x, "active");
+    expect(logged.filter((l) => l.level === "error")).toEqual([]);
+  }
+
+  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
+    await besideFreeSlots(2);
+  }, 300_000);
+
+  test("3 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
+    await besideFreeSlots(3);
+  }, 300_000);
+
+  test("1 slot: the idle worker keeps it, so the other session's inputs never wait, and the stuck one launches again once that worker ends on its own", async () => {
+    const day = await aDayBesideAStuckSession(1);
+    expect(day.nodeStopsAfterReturn).toBe(0);
+    expect(day.slotStops).toBe(0);
+    expect(day.waitedAfterReturn.length).toBeGreaterThanOrEqual(94);
+    expect(day.waitedAfterReturn.filter((w) => w > 0)).toEqual([]);
+    expect(day.yLaunches).toBe(1);
+    expect(day.xLaunches).toBe(1);
+    await untouched(day.x, "active");
+
+    // Its idle time over, Y's worker goes; X is next in line.
+    const held = await heldLaunch(day.y);
+    if (!held) throw new Error("Y holds nothing");
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, held.executionId));
+    await passUntil(
+      day.backend,
+      async () => (await heldLaunch(day.x)) !== undefined,
+    );
+    expect(await launchesOf(day.x)).toHaveLength(2);
+    expect(logged.filter((l) => l.level === "error")).toEqual([]);
+  }, 300_000);
 });
