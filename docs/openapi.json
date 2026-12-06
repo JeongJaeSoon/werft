@@ -2619,6 +2619,16 @@
             "type": "integer",
             "minimum": 60,
             "maximum": 604800
+          },
+          "queue_owner_share_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "queue_slot_hold_sec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
           }
         },
         "additionalProperties": false
@@ -19743,6 +19753,62 @@
             ],
             "additionalProperties": false
           },
+          "queue_owner_share_percent": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_slot_hold_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19793,6 +19859,8 @@
           "slack_events_agent_per_minute",
           "slack_events_bot_per_minute",
           "turn_stall_after_sec",
+          "queue_owner_share_percent",
+          "queue_slot_hold_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -20402,6 +20470,62 @@
             ],
             "additionalProperties": false
           },
+          "queue_owner_share_percent": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_slot_hold_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20457,6 +20581,8 @@
           "slack_events_agent_per_minute",
           "slack_events_bot_per_minute",
           "turn_stall_after_sec",
+          "queue_owner_share_percent",
+          "queue_slot_hold_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -68675,6 +68801,18 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "queue_owner_share_percent": {
+                    "value": 10,
+                    "default": 10,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_slot_hold_sec": {
+                    "value": 120,
+                    "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -68973,6 +69111,18 @@
                   "turn_stall_after_sec": {
                     "value": 1800,
                     "default": 1800,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_owner_share_percent": {
+                    "value": 10,
+                    "default": 10,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_slot_hold_sec": {
+                    "value": 120,
+                    "default": 120,
                     "saved": false,
                     "blocked": false
                   },

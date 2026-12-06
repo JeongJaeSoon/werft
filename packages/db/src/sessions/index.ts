@@ -21,7 +21,7 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export { readLineFacts } from "./line-facts.ts";
+export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -137,6 +137,7 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,

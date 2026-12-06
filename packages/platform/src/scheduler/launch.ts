@@ -1,7 +1,12 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
+import { readSetting } from "../limits/index.ts";
 import { makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
-import { type PlannedLaunch, planLaunches } from "./launch-order.ts";
+import {
+  type PlannedLaunch,
+  planLaunches,
+  SEAT_RULES,
+} from "./launch-order.ts";
 import {
   DEFAULT_IDLE_STOPS_PER_PASS,
   launchRetryDelayMs,
@@ -539,6 +544,11 @@ export async function launchFailed(
 /** Step 3: fill free slots. */
 export async function fillSlots(ctx: PassContext): Promise<void> {
   const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
+  // Read once, before anything is reserved: a pass that cannot read it
+  // launches nothing rather than order the line by a share nobody chose.
+  const ownerSharePercent = await readSetting(
+    options.ownerSharePercent ?? SEAT_RULES.ownerSharePercent,
+  );
   const demand = await store.inspectDemand({ limit: options.slotLimit });
   // Pinned once per pass, and only when there is a session to admit. What a
   // tag names can move between passes; that is the point — each new launch
@@ -709,6 +719,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       const planned = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
+        ownerSharePercent,
         owners: page.owners,
         waiting: page.waiting,
       });

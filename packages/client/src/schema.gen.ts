@@ -6455,6 +6455,8 @@ export interface components {
             slack_events_agent_per_minute?: number;
             slack_events_bot_per_minute?: number;
             turn_stall_after_sec?: number;
+            queue_owner_share_percent?: number;
+            queue_slot_hold_sec?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10082,6 +10084,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            queue_owner_share_percent: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_slot_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10211,6 +10225,18 @@ export interface components {
                 blocked: boolean;
             };
             turn_stall_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_owner_share_percent: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_slot_hold_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -25425,6 +25451,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "queue_owner_share_percent": {
+                     *         "value": 10,
+                     *         "default": 10,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_slot_hold_sec": {
+                     *         "value": 120,
+                     *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25637,6 +25675,18 @@ export interface operations {
                      *       "turn_stall_after_sec": {
                      *         "value": 1800,
                      *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_owner_share_percent": {
+                     *         "value": 10,
+                     *         "default": 10,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_slot_hold_sec": {
+                     *         "value": 120,
+                     *         "default": 120,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

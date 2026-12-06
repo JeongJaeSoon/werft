@@ -15,6 +15,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   InstallationConfigUnavailableError,
+  type SeatSettings,
   type SessionBudget,
   type SessionLimits,
   type WorkerLimits,
@@ -291,6 +292,25 @@ export function createInstallationConfigSource(options: {
       return {
         stoppedTtlMs: read.get("workspace_stopped_ttl_sec") * 1_000,
         pausedTtlMs: read.get("workspace_paused_ttl_sec") * 1_000,
+      };
+    },
+
+    /**
+     * What the gateway reads when a worker asks for its next turn. How the
+     * slots are shared is one read; how many there are is env's.
+     */
+    turnSettings(slotLimit: number) {
+      return {
+        turnStallAfterSec: async () =>
+          readOf(await saved()).get("turn_stall_after_sec"),
+        seats: async (): Promise<SeatSettings> => {
+          const read = readOf(await saved());
+          return {
+            slotLimit,
+            ownerSharePercent: read.get("queue_owner_share_percent"),
+            slotHoldSec: read.get("queue_slot_hold_sec"),
+          };
+        },
       };
     },
 

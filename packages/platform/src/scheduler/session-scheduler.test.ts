@@ -12,6 +12,7 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
+import { ownerShare } from "./launch-order.ts";
 import { CAPACITY_WAIT_LIMIT_MS, type ProxyRefusal } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -45,6 +46,7 @@ import type {
   PendingWorkspaceReclaim,
   ReplaceReason,
   ReserveLaunchInput,
+  SchedulerDemand,
   SchedulerStore,
   StoredLaunchIntent,
   WorkerImageRefusal,
@@ -217,7 +219,7 @@ class MemoryStore implements SchedulerStore {
   }: {
     limit: number;
     excluding?: readonly string[];
-  }) {
+  }): Promise<SchedulerDemand> {
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
     // Each session its own owner, in line in the order it was added.
     const waiting = [...this.unassigned]
@@ -6269,6 +6271,35 @@ describe("a full slot limit", () => {
         reason: "slot_pressure",
       }),
     ]);
+  });
+
+  test("with no slot free a session past its owner's share asks no idle worker to stop", async () => {
+    const h = harness(1);
+    const idle = idleWorker(h, "idle-a", 1_000);
+    h.store.addUnassigned(1);
+    // The owner of the session in line already runs its share elsewhere.
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      return {
+        ...demand,
+        owners: demand.waiting.map((session) => ({
+          owner: session.owner,
+          running: ownerShare(1),
+          releasedAt: null,
+          lastSource: null,
+        })),
+      };
+    };
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    // Under its owner's share the same session does ask for the slot.
+    h.store.inspectDemand = inspect;
+    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
   });
 
   test("asks ten at most in one pass, and the rest on the next", async () => {
