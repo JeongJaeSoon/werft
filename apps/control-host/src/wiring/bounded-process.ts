@@ -24,14 +24,17 @@ const BEHIND: Record<ScheduledCheck, number> = { push: 1, daily: 2 };
  * At most `concurrent` runs at once; the rest wait their turn, a `scheduled`
  * one behind every other. A waiter leaves shortly before the deadline it runs
  * under passes, as its answer would come too late to be written, and gets
- * `waitedOut` instead; so does one handed a slot after it has passed.
+ * `waitedOut` instead; so does one handed a slot with less than that left.
+ * A task that runs is told how long it may, so that it ends before the
+ * deadline too: the time left when it got its slot, less the same margin,
+ * infinite for a caller under no deadline.
  */
 export function boundedTurns(concurrent: number) {
   const gate = createGate(concurrent);
   return async function inTurn<T>(
     scheduled: ScheduledCheck | undefined,
     waitedOut: () => T,
-    task: () => Promise<T>,
+    task: (limitMs: number) => Promise<T>,
   ): Promise<T> {
     const deadline = currentDeadline();
     const signal =
@@ -43,10 +46,11 @@ export function boundedTurns(concurrent: number) {
     const behind = scheduled === undefined ? 0 : BEHIND[scheduled];
     try {
       return await gate(
-        async () =>
-          deadline !== undefined && deadline.remainingMs() <= 0
-            ? waitedOut()
-            : task(),
+        async () => {
+          if (deadline === undefined) return task(Number.POSITIVE_INFINITY);
+          const limitMs = deadline.remainingMs() - LEAVES_BEFORE_DEADLINE_MS;
+          return limitMs <= 0 ? waitedOut() : task(limitMs);
+        },
         signal === undefined ? { behind } : { behind, signal },
       );
     } catch (error) {
