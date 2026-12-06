@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.7",
-  "commit": "9f1fa765a5acd79ba9e58385f3a45eb0a2c0c3fd",
+  "release": "v0.6.8",
+  "commit": "ad07e3fe292c5f7e74ed9f0a6edd3d4aa4d8b5a2",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -3085,6 +3085,26 @@
                 },
                 "required": ["path", "revision", "body_sha256", "body"]
               }
+            },
+            "dropped": {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                },
+                "more": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                }
+              },
+              "required": ["paths", "more"]
             }
           },
           "required": ["files"]
@@ -5319,6 +5339,26 @@
             "stop_kind": {
               "type": "string",
               "const": "drain"
+            },
+            "memory_dropped": {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                },
+                "more": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                }
+              },
+              "required": ["paths", "more"]
             }
           },
           "required": [
