@@ -161,9 +161,8 @@ async function anyTurnStarted(
 
 /**
  * A task stopped before its first turn started: nothing ran, so nothing is
- * left to resume once its input is cancelled, and open it would hold one of
- * the open tasks its conversation and agent may have (openTaskLimit) until
- * it closed as abandoned. Closed as a recovery close leaves a session, the
+ * left to resume once its input is cancelled, and open it would only wait to
+ * close as abandoned. Closed as a recovery close leaves a session, the
  * task as cancelled.
  */
 async function closeUnstartedTask(

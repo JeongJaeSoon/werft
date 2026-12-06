@@ -570,9 +570,9 @@ integration("push follow-ups on PostgreSQL", () => {
     expect(
       await decide(ownerId, sessionId, push, "approve", "full", {
         ...limits,
-        queuedInputLimitPerSession: 0,
+        storageLimitBytes: 1,
       }),
-    ).toEqual({ outcome: "queue_full" });
+    ).toEqual({ outcome: "storage_exhausted" });
 
     await db
       .update(sessions)

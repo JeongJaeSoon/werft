@@ -80,7 +80,7 @@ async function run(): Promise<void> {
 
   const usage = await client.sessions.usage(id, { signal });
   console.log(
-    `usage: ${usage.cost.kind} $${usage.cost.amount_usd} (complete ${usage.cost.complete}), ${usage.token_count} tokens, ${usage.queued_input_count}/${usage.queued_input_limit} queued`,
+    `usage: ${usage.cost.kind} $${usage.cost.amount_usd} (complete ${usage.cost.complete}), ${usage.token_count} tokens, ${usage.queued_input_count} queued`,
   );
 
   const share = await client.sessions.share(id, { signal });

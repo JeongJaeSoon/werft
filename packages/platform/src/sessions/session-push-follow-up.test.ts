@@ -90,7 +90,7 @@ describe("a push decision's follow-up turn", () => {
   });
 
   test("the session's own refusals still reach the caller", async () => {
-    const { service } = setup("queue_full");
+    const { service } = setup("storage_exhausted");
     await expect(
       service.queuePushFollowUp(OWNER, SESSION, followUp("approve")),
     ).rejects.toThrow();
