@@ -79,6 +79,18 @@ async function gateOpenIn(
 }
 
 /**
+ * The threads whose replies are being judged, claimed after `since`, as a
+ * count in SQL. A thread's replies are judged one after another, so a thread
+ * takes one of the installation's slots.
+ */
+export const judgedReplyThreads = (since: SQL) => sql`(
+  SELECT count(DISTINCT j.agent_id::text || ':'
+      || COALESCE(i.topic_id::text, j.id::text))::int
+  FROM conversation_judgments j
+  LEFT JOIN conversation_inputs i ON i.id = j.input_id
+  WHERE j.outcome IS NULL AND j.claimed_at > ${since})`;
+
+/**
  * The gate a reply's waiting judgment is written under, in the transaction
  * that receives it: closed, the reply asks for no judgment.
  */

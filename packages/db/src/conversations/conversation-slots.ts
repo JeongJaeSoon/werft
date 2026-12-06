@@ -8,6 +8,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { judgedReplyThreads } from "../surface/index.ts";
 
 /**
  * The one lock a pick of the installation's slots holds while it counts them
@@ -30,31 +31,26 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
  */
 export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
   const [row] = rowsOf<{
-    turns: number;
-    uncalled_turns: number;
-    judgments: number;
+    leased: number;
+    uncalled_leased: number;
+    judging: number;
   }>(
     await tx.execute(sql`
       SELECT
-        count(*)::int AS turns,
+        count(*)::int AS leased,
         (count(*) FILTER (
           WHERE q.priority_class IS NOT NULL AND q.priority_class <> 'called'
-        ))::int AS uncalled_turns,
+        ))::int AS uncalled_leased,
         (SELECT count(*)::int FROM judgment_batches b
           WHERE b.state = 'judging' AND b.closed_at > ${at} - ${deadline})
-        + (SELECT count(DISTINCT j.agent_id::text || ':'
-              || COALESCE(i.topic_id::text, j.id::text))::int
-            FROM conversation_judgments j
-            LEFT JOIN conversation_inputs i ON i.id = j.input_id
-            WHERE j.outcome IS NULL
-              AND j.claimed_at > ${at} - ${deadline}) AS judgments
+        + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging
       FROM conversation_turn_queue q
       WHERE q.state = 'leased' AND q.lease_expires_at > ${at}`),
   );
-  const judgments = row?.judgments ?? 0;
+  const judging = row?.judging ?? 0;
   return {
-    total: (row?.turns ?? 0) + judgments,
-    uncalled: (row?.uncalled_turns ?? 0) + judgments,
+    total: (row?.leased ?? 0) + judging,
+    uncalled: (row?.uncalled_leased ?? 0) + judging,
   };
 }
 
