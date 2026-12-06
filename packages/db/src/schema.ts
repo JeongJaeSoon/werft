@@ -6997,9 +6997,7 @@ export const conversationJudgments = pgTable(
   ],
 );
 
-/**
- * Counts per agent and Slack channel: unjudged by why, and turns dropped stale.
- */
+/** Per agent and Slack channel: what went unjudged or unrun, by why. */
 export const judgmentChannelTallies = pgTable(
   "judgment_channel_tallies",
   {
@@ -7014,6 +7012,7 @@ export const judgmentChannelTallies = pgTable(
       .notNull()
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
+    crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [

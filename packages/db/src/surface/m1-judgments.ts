@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ClaimedReplyJudgment,
+  ENGAGED_REPLY_FRESH_MS,
   JUDGMENT_BATCH_DEADLINE_MS,
   type JudgmentAnswerStore,
   M1_CHANNEL_WINDOW_MS,
@@ -48,6 +49,15 @@ import { fromSessions, joinTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
+
+/**
+ * Whether a waiting reply's judgment (alias `j`) at `at` is still worth
+ * making: a reply of work going on as long as the buffer holds it, any other
+ * for ENGAGED_REPLY_FRESH_MS.
+ */
+const replyFresh = (at: SQL) => sql`(j.created_at > ${at} - CASE
+  WHEN j.grade = 'm1_to_task' THEN ${secs(JUDGMENT_BUFFER_TTL_MS)}
+  ELSE ${secs(ENGAGED_REPLY_FRESH_MS)} END)`;
 
 /**
  * The gate a judgment passes before its call and again before its record:
@@ -500,7 +510,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           SELECT id, grade, input_id, ${heldInput}
           FROM conversation_judgments j
           WHERE outcome IS NULL
-            AND (created_at <= ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)}
+            AND (NOT ${replyFresh(at)}
               OR claimed_at <= ${at} - ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
           ORDER BY created_at
           LIMIT 100`),
@@ -522,7 +532,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               sql`, `,
             )})`;
       const waiting = sql`j.outcome IS NULL AND j.claimed_at IS NULL
-        AND j.created_at > ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)}`;
+        AND ${replyFresh(at)}`;
       for (;;) {
         // A thread's waiting replies taken together, each `m1_engaged` one
         // held to the cap, in one transaction: claims of one channel count
