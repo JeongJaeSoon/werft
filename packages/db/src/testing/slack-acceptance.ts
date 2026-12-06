@@ -12,8 +12,6 @@ import {
   type SlackMessageRef,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
-  TASK_OPEN_LIMIT_PER_AGENT,
-  TASK_OPEN_LIMIT_PER_CONVERSATION,
 } from "@werft-ai/contracts";
 import {
   type AcceptSessionInput,
@@ -205,10 +203,6 @@ export const slackTask = (overrides: Partial<Task> = {}): Task => ({
     limits: { ...TASK_LIMITS_DEFAULT },
   },
   closing: TASK_CLOSING_DEFAULT,
-  openLimits: {
-    conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
-    agent: TASK_OPEN_LIMIT_PER_AGENT,
-  },
   ...overrides,
 });
 

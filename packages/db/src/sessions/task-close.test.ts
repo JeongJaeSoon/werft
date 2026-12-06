@@ -36,7 +36,6 @@ import { taskClosePayloadHash } from "./close-control.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
 import { readSessionTask as readSessionTaskWith } from "./task-close.ts";
-import { openTaskLimit } from "./task-open.ts";
 
 const decideRecoveryAtomic = (
   db: Database,
@@ -1328,23 +1327,6 @@ describe("a task's time rules", () => {
   });
 
   describe("a task set aside", () => {
-    /** Task `sessionId` over its agent's one open task allowed, or not. */
-    async function overTaskLimit(sessionId: string) {
-      const [row] = await db
-        .select({ releaseId: sessions.agentReleaseId })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      if (!row?.releaseId) throw new Error("no release");
-      const releaseId = row.releaseId;
-      return db.transaction((tx) =>
-        openTaskLimit(tx, {
-          releaseId,
-          conversationId: null,
-          limits: { conversation: 3, agent: 1 },
-        }),
-      );
-    }
-
     /** A turn queued for it, the way every queued turn enters the queue. */
     async function queueTurn(sessionId: string, sequence: number) {
       await db.transaction(async (tx) => {
@@ -1421,15 +1403,12 @@ describe("a task's time rules", () => {
       });
     });
 
-    test("a task set aside leaves its agent's open tasks, and a turn queued for it brings it back into them", async () => {
+    test("a turn queued for a task set aside brings it back", async () => {
       const sessionId = await quietTask("1", 15);
-      expect(await overTaskLimit(sessionId)).toBe("agent");
       await timeRules();
       expect(await dormantOf(sessionId)).toBe(true);
-      expect(await overTaskLimit(sessionId)).toBeNull();
       await queueTurn(sessionId, 2);
       expect(await dormantOf(sessionId)).toBe(false);
-      expect(await overTaskLimit(sessionId)).toBe("agent");
       // Back with a turn queued: not set aside again while it waits.
       await db.execute(
         sql`UPDATE turns SET created_at = now() - interval '20 days' WHERE session_id = ${sessionId}::uuid`,
@@ -1437,7 +1416,7 @@ describe("a task's time rules", () => {
       expect(await timeRules()).toBe(0);
     });
 
-    test("a paused task set aside and then resumed is back: its mark cleared, in its agent's open tasks again", async () => {
+    test("a paused task set aside and then resumed is back: its mark cleared", async () => {
       const sessionId = await quietTask("1", 15);
       await db
         .update(sessions)
@@ -1445,7 +1424,6 @@ describe("a task's time rules", () => {
         .where(eq(sessions.id, sessionId));
       await timeRules();
       expect(await dormantOf(sessionId)).toBe(true);
-      expect(await overTaskLimit(sessionId)).toBeNull();
       const [paused] = await db
         .select({ ownerId: sessions.ownerId, revision: sessions.revision })
         .from(sessions)
@@ -1462,7 +1440,6 @@ describe("a task's time rules", () => {
       expect(resumed.outcome).toBe("accepted");
       expect((await taskOf(sessionId))?.admission).toBe("resuming");
       expect(await dormantOf(sessionId)).toBe(false);
-      expect(await overTaskLimit(sessionId)).toBe("agent");
     });
 
     test("a task set aside keeps its thread link open, and checkpoint collection never counts it done, as it does a closed one", async () => {
