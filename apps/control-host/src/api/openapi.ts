@@ -219,6 +219,7 @@ import {
   lookupSlackChannelsQuerySchema,
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
+  markViewSeenRequestSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberUserParamsSchema,
@@ -446,6 +447,8 @@ import {
   usageToolCallsResponseSchema,
   usageToolsQuerySchema,
   usageToolsResponseSchema,
+  viewMarkParamsSchema,
+  viewMarkResponseSchema,
   WEB_SESSION_COOKIE_NAME,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
@@ -683,6 +686,7 @@ const responseComponents = {
   ListMyLoginMethodsResponse: listMyLoginMethodsResponseSchema,
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
   ListLoginSessionsResponse: listLoginSessionsResponseSchema,
+  ViewMarkResponse: viewMarkResponseSchema,
   RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
@@ -743,6 +747,7 @@ const responseComponents = {
   PasswordResetResponse: passwordResetResponseSchema,
   AuthMeResponse: authMeResponseSchema,
   UpdateAuthMeRequest: updateAuthMeRequestSchema,
+  MarkViewSeenRequest: markViewSeenRequestSchema,
   InstallationLimitsResponse: installationLimitsResponseSchema,
   MemberLimitsResponse: memberLimitsResponseSchema,
   LimitsResponse: limitsResponseSchema,
@@ -4282,6 +4287,51 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 503],
     errorNotes: {
       FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/auth/me/view-marks/{view}",
+    operationId: "readViewMark",
+    tag: "Auth",
+    summary: "When the signed-in user last saw a console view",
+    description:
+      "The time the signed-in user last marked `view` seen, or null before they first did. It is kept for the user in this workspace, not for the browser, so every device reads the same. The only view is `home`. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ViewMarkResponse",
+      description: "The user's mark for the view.",
+      example: { view: "home", seen_at: "2026-10-12T08:30:00Z" },
+    },
+    errors: [401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND: "`view` is not a console view that keeps a mark.",
+    },
+  },
+  {
+    method: "put",
+    path: "/v1/auth/me/view-marks/{view}",
+    operationId: "markViewSeen",
+    tag: "Auth",
+    summary: "Mark a console view seen up to a time",
+    description:
+      "Moves the signed-in user's mark for `view` forward to `seen_at` and answers the mark as stored. A time before the stored mark changes nothing and answers the stored mark; a time ahead of the server's clock is stored as the server's present time. Sending the same time again answers the same. Writes no receipt.",
+    auth: "session",
+    body: "MarkViewSeenRequest",
+    requestExample: { seen_at: "2026-10-12T08:30:00Z" },
+    success: {
+      status: 200,
+      schema: "ViewMarkResponse",
+      description: "The mark as stored after the request.",
+      example: { view: "home", seen_at: "2026-10-12T08:30:00Z" },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND: "`view` is not a console view that keeps a mark.",
     },
     idempotent: false,
   },
@@ -10679,6 +10729,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The id of one of the caller's own ways to sign in, from GET /v1/auth/me/login-methods.",
   "login-sessions/{id}":
     "The id of one of the caller's own live sign-ins, from GET /v1/auth/me/login-sessions.",
+  "view-marks/{view}": "The console view: `home`.",
   "login-methods/{provider_id}":
     "The id of a sign-in provider that is on, from `linkable` of GET /v1/auth/me/login-methods.",
   "mcp-servers/{id}": "The MCP server's id.",
@@ -10892,6 +10943,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-sessions/{id}") {
     return loginSessionParamsSchema;
+  }
+  if (path === "/v1/auth/me/view-marks/{view}") {
+    return viewMarkParamsSchema;
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;

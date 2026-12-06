@@ -197,6 +197,8 @@ import {
   USAGE_TOOL_CALL_OUTCOME_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
+  VIEW_MARK_VALUES,
+  type ViewMark,
   WAITING_PUSH_INTENT_STATUSES,
   WORKSPACE_ROLE_VALUES,
 } from "@werft-ai/contracts";
@@ -537,6 +539,28 @@ export const webSessions = pgTable(
     index("web_sessions_login_method_live_idx")
       .on(table.loginMethodId)
       .where(sql`${table.revokedAt} IS NULL`),
+  ],
+);
+
+/** When a person last saw a console view; it only moves forward. */
+export const viewMarks = pgTable(
+  "view_marks",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    view: text().$type<ViewMark>().notNull(),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId, table.view] }),
+    check(
+      "view_marks_view_check",
+      sql`${table.view} IN (${sqlLiterals(VIEW_MARK_VALUES)})`,
+    ),
   ],
 );
 
