@@ -1,8 +1,79 @@
+import { randomUUID } from "node:crypto";
 import type {
   SlackSurfaceAction,
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
-import type { SurfaceBindingRecord } from "@werft-ai/platform";
+import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
+import { receiptActorOf } from "@werft-ai/platform";
+import { findPgError } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
+
+const LIVE_UNIQUE_INDEXES = new Set([
+  "surface_bindings_channel_live_uniq",
+  "surface_bindings_dm_live_uniq",
+  "surface_bindings_home_live_uniq",
+]);
+
+// Two writes racing to one channel, the DM row or the home: a live index
+// refuses the second.
+export function isLiveConflict(error: unknown): boolean {
+  const constraint = findPgError(error, "23505")?.constraint;
+  return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
+}
+
+type ReceiptOperation =
+  | "set_surface_binding"
+  | "request_surface_binding"
+  | "resolve_surface_binding"
+  | "emergency_stop_surface_binding";
+
+const installationActor = (installationId: string | null) => ({
+  principal: { kind: "installation" as const, id: installationId ?? "" },
+  actor_user_id: null,
+  agent_id: null,
+});
+
+export async function writeReceipt(
+  tx: Database,
+  principal: Principal | null,
+  binding: SurfaceBindingRecord,
+  operation: ReceiptOperation = "set_surface_binding",
+  extra: Record<string, unknown> = {},
+): Promise<string> {
+  const id = randomUUID();
+  await insertPrincipalReceipt(tx, principal, {
+    id,
+    ownerId: binding.workspaceId,
+    actor:
+      principal === null
+        ? installationActor(binding.installationId)
+        : receiptActorOf(principal),
+    operation,
+    targetRef: {
+      resource: { kind: "surface_binding", id: binding.id },
+      workspace_id: binding.workspaceId,
+    },
+    status: "succeeded",
+    result: {
+      surface_binding_id: binding.id,
+      agent_id: binding.agentId,
+      installation_id: binding.installationId,
+      channel_id: binding.channelId,
+      channel_kind: binding.channelKind,
+      mode: binding.mode,
+      listen: binding.listen,
+      m1_judgments_per_hour: binding.m1JudgmentsPerHour,
+      report_mode: binding.reportMode,
+      home: binding.home,
+      ceiling: binding.ceiling,
+      status: binding.status,
+      revision: binding.revision,
+      ...extra,
+    },
+  });
+  return id;
+}
 
 /** A binding as its columns are selected, before it is read as a record. */
 export type SurfaceBindingRow = Omit<

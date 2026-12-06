@@ -8,14 +8,12 @@ import type {
   ChannelSessionPlace,
   EmergencyStopResult,
   EndEmergencyStopResult,
-  Principal,
   ResolveSurfaceBindingInput,
   ResolveSurfaceBindingResult,
   SetSurfaceBindingResult,
   SurfaceBindingRecord,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -31,11 +29,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import {
-  findPgError,
-  transactionWithBindingRetry,
-  UUID,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import {
   deleteChannelSummary,
   dropUnlistenedBuffer,
@@ -50,9 +44,9 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  cancelChannelPosts,
   channelBindingKind,
   endChannelStop,
   enqueueEmergencyStopNotice,
@@ -65,16 +59,14 @@ import {
 import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
-import { recordOf } from "./surface-binding-record.ts";
+import {
+  isLiveConflict,
+  recordOf,
+  writeReceipt,
+} from "./surface-binding-record.ts";
 
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
-
-const LIVE_UNIQUE_INDEXES = new Set([
-  "surface_bindings_channel_live_uniq",
-  "surface_bindings_dm_live_uniq",
-  "surface_bindings_home_live_uniq",
-]);
 
 const columns = {
   id: surfaceBindings.id,
@@ -116,66 +108,6 @@ function channelOf(installationId: string, channelId: string | null) {
       : eq(surfaceBindings.externalSurfaceId, channelId),
     isNull(surfaceBindings.revokedAt),
   );
-}
-
-// Two writes racing to one channel, the DM row or the home: a live index
-// refuses the second.
-function isLiveConflict(error: unknown): boolean {
-  const constraint = findPgError(error, "23505")?.constraint;
-  return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
-}
-
-type ReceiptOperation =
-  | "set_surface_binding"
-  | "request_surface_binding"
-  | "resolve_surface_binding"
-  | "emergency_stop_surface_binding";
-
-const installationActor = (installationId: string | null) => ({
-  principal: { kind: "installation" as const, id: installationId ?? "" },
-  actor_user_id: null,
-  agent_id: null,
-});
-
-async function writeReceipt(
-  tx: Database,
-  principal: Principal | null,
-  binding: SurfaceBindingRecord,
-  operation: ReceiptOperation = "set_surface_binding",
-  extra: Record<string, unknown> = {},
-): Promise<string> {
-  const id = randomUUID();
-  await insertPrincipalReceipt(tx, principal, {
-    id,
-    ownerId: binding.workspaceId,
-    actor:
-      principal === null
-        ? installationActor(binding.installationId)
-        : receiptActorOf(principal),
-    operation,
-    targetRef: {
-      resource: { kind: "surface_binding", id: binding.id },
-      workspace_id: binding.workspaceId,
-    },
-    status: "succeeded",
-    result: {
-      surface_binding_id: binding.id,
-      agent_id: binding.agentId,
-      installation_id: binding.installationId,
-      channel_id: binding.channelId,
-      channel_kind: binding.channelKind,
-      mode: binding.mode,
-      listen: binding.listen,
-      m1_judgments_per_hour: binding.m1JudgmentsPerHour,
-      report_mode: binding.reportMode,
-      home: binding.home,
-      ceiling: binding.ceiling,
-      status: binding.status,
-      revision: binding.revision,
-      ...extra,
-    },
-  });
-  return id;
 }
 
 async function set(
@@ -284,9 +216,6 @@ async function set(
       if (endsStop && input.reason === undefined) {
         return { outcome: "reason_required" };
       }
-      if (input.endedBy !== undefined && !endsStop) {
-        return { outcome: "not_stopped" };
-      }
       if (input.home) {
         await tx
           .update(surfaceBindings)
@@ -320,6 +249,11 @@ async function set(
         ceilingDisclosure: input.ceiling.disclosure,
         ...(waits ? { status: "pending_approval" as const } : {}),
         ...(reopens ? { status: "ready" as const } : {}),
+        // Saved off while its stop holds, a channel stays off when a member
+        // ends the stop.
+        ...(stop !== undefined && !endsStop
+          ? { emergencyStopPriorMode: "off" }
+          : {}),
         // A channel written while its stop holds (a new install's) starts
         // stopped as the others are.
         ...(stop !== undefined && !endsStop && !current
@@ -376,9 +310,6 @@ async function set(
         endsStop && stop !== undefined && scope !== null
           ? {
               reason: input.reason,
-              ...(input.endedBy === undefined
-                ? {}
-                : { ended_by: input.endedBy }),
               emergency_stop_ended: {
                 stopped_at: stop.emergencyStoppedAt,
                 stopped_by_user_id: stop.emergencyStoppedBy,
@@ -506,6 +437,7 @@ async function emergencyStop(
       .update(surfaceBindings)
       .set({
         mode: "off",
+        emergencyStopPriorMode: sql`${surfaceBindings.mode}`,
         emergencyStoppedAt: DB_NOW,
         emergencyStoppedBy: right.userId,
         emergencyStopReason: input.reason,
@@ -562,38 +494,107 @@ async function findBinding(
   return found ? recordOf(found) : null;
 }
 
-// The save that turns the channel on, as its manager's would, for a caller
-// whose right was decided before: `managerRoles` only re-reads them.
+// A member's turn-on writes the one live binding asked for, never its
+// manager's settings: another install's binding keeps its own stop.
+// `managerRoles` only re-reads a role; the right was decided before.
 async function endEmergencyStop(
   db: Database,
   input: Parameters<SurfaceBindingStore["endEmergencyStop"]>[0],
 ): Promise<EndEmergencyStopResult> {
-  const binding = await findBinding(db, input.workspaceId, input.bindingId);
-  if (
-    binding?.channelId == null ||
-    binding.agentId !== input.agentId.toLowerCase()
-  ) {
+  const { workspaceId } = input;
+  if (!UUID.test(input.agentId) || !UUID.test(input.bindingId)) {
     return { outcome: "not_found" };
   }
-  const result = await set(db, {
-    ...input,
-    channelId: binding.channelId,
-    channelKind: binding.channelKind ?? "private_channel",
-    mode: "on",
-    home: binding.home,
-    ceiling: binding.ceiling,
-    endedBy: "channel_member",
+  const agentId = input.agentId.toLowerCase();
+  const bindingId = input.bindingId.toLowerCase();
+  return db.transaction(async (tx) => {
+    const right = await callerHoldsRight(
+      tx,
+      input.principal,
+      workspaceId,
+      agentId,
+      input.managerRoles,
+    );
+    if ("outcome" in right) return { outcome: "actor_inactive" };
+    const [agent] = await tx
+      .select({ status: agents.status })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
+      .limit(1)
+      .for("key share");
+    if (!agent || agent.status === "archived") return { outcome: "not_found" };
+    const live = and(
+      eq(surfaceBindings.id, bindingId),
+      eq(surfaceBindings.workspaceId, workspaceId),
+      eq(surfaceBindings.agentId, agentId),
+      isNull(surfaceBindings.revokedAt),
+    );
+    const [peek] = await tx
+      .select({
+        installationId: surfaceBindings.installationId,
+        channelId: surfaceBindings.externalSurfaceId,
+      })
+      .from(surfaceBindings)
+      .where(live)
+      .limit(1);
+    if (!peek?.installationId || peek.channelId === null) {
+      return { outcome: "not_found" };
+    }
+    const place = {
+      workspaceId,
+      agentId,
+      installationId: peek.installationId,
+      channelId: peek.channelId,
+    };
+    const scope = await lockStopScope(tx, place, { kinds: false });
+    const held = scope.bindings.find(
+      (binding) => binding.id === bindingId && !binding.revoked,
+    );
+    if (!held) return { outcome: "not_found" };
+    if (held.emergencyStoppedAt === null) {
+      return { outcome: "not_stopped", bindingId };
+    }
+    await tx
+      .update(surfaceBindings)
+      .set({
+        // On only if the stop found it on; null: stopped before it was kept.
+        mode: sql`coalesce(${surfaceBindings.emergencyStopPriorMode}, 'off')`,
+        emergencyStoppedAt: null,
+        emergencyStoppedBy: null,
+        emergencyStopReason: null,
+        emergencyStopPriorMode: null,
+        revision: sql`${surfaceBindings.revision} + 1`,
+        updatedAt: DB_NOW,
+      })
+      .where(eq(surfaceBindings.id, bindingId));
+    await cancelChannelPosts(tx, {
+      ...place,
+      installationIds: scope.installationIds,
+    });
+    const [row] = await tx
+      .select(columns)
+      .from(surfaceBindings)
+      .where(eq(surfaceBindings.id, bindingId));
+    if (!row)
+      throw new Error(`surface binding ${bindingId} vanished in its tx`);
+    const receiptId = await writeReceipt(
+      tx,
+      input.principal,
+      recordOf(row),
+      "set_surface_binding",
+      {
+        reason: input.reason,
+        ended_by: "channel_member",
+        emergency_stop_ended: {
+          stopped_at: held.emergencyStoppedAt,
+          stopped_by_user_id: held.emergencyStoppedBy,
+          reason: held.emergencyStopReason,
+          surface_binding_ids: [bindingId],
+        },
+      },
+    );
+    return { outcome: "ended", bindingId, receiptId };
   });
-  const bindingId = binding.id;
-  if (result.outcome === "set") {
-    return { outcome: "ended", bindingId, receiptId: result.receiptId };
-  }
-  if (result.outcome === "not_stopped" || result.outcome === "conflict") {
-    return { outcome: result.outcome, bindingId };
-  }
-  return result.outcome === "outranked" || result.outcome === "actor_inactive"
-    ? { outcome: "actor_inactive" }
-    : { outcome: "not_found" };
 }
 
 export function createPostgresSurfaceBindingStore(

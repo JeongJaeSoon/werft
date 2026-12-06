@@ -333,9 +333,10 @@ export function createSurfaceBindingService(deps: {
     },
 
     /**
-     * A member of the stopped private channel now turns it on again, as its
-     * manager's save would; the policy asks Slack. A channel already on
-     * answers with no receipt and nothing written.
+     * A member of the stopped private channel now ends the stop on this
+     * binding; the policy asks Slack. Its manager's settings stay, and it
+     * goes on only if the stop found it on. A binding no stop holds answers
+     * with no receipt and nothing written.
      */
     async reenableSlackBinding(
       caller: Caller,
@@ -365,8 +366,6 @@ export function createSurfaceBindingService(deps: {
           };
         case "not_found":
           throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "conflict":
-          throw bindingError("REVISION_CONFLICT", "conflict");
         default:
           throw new SessionServiceError(
             "FORBIDDEN",
