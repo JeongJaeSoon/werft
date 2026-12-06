@@ -41,6 +41,7 @@ import {
   validateExtensionBundle,
 } from "./bundle-validator.ts";
 import type { ExtensionMode } from "./resolve.ts";
+import type { ScheduledCheck } from "./secret-scan.ts";
 
 /**
  * A GitHub version as a check hands it in; the checks and, for a registered
@@ -179,7 +180,7 @@ export function createExtensionBundleService(deps: {
     before: readonly CanonicalBundleFile[] | null,
     after: readonly CanonicalBundleFile[],
     repositoryRootFiles: readonly string[],
-    scheduled = false,
+    scheduled?: ScheduledCheck,
   ): Promise<RepositoryGateJudgment> {
     if (deps.gate === undefined) {
       throw new Error("a skill version needs the gate to judge it");
@@ -317,14 +318,15 @@ export function createExtensionBundleService(deps: {
               ? null
               : ((await service.read(workspaceId, baseline.digest))?.files ??
                 null);
-          // The daily check waits behind the checks and uploads a person
-          // waits on; the next day's check runs it again if its own
-          // deadline passes first.
+          // A push's check and the daily one wait behind the checks and
+          // uploads a person waits on, the daily one behind the push's; one
+          // whose own deadline passes first is run again by the next.
+          const { kind } = repository.trigger;
           const judgment = await judge(
             previous,
             bundle.files,
             rootFiles,
-            repository.trigger.kind === "daily",
+            kind === "push" || kind === "daily" ? kind : undefined,
           );
           if (judgment.kind === "unavailable") {
             return { outcome: "gate_unavailable", detail: judgment.detail };

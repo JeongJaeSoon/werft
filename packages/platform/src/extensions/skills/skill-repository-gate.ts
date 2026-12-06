@@ -1,5 +1,5 @@
 import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
-import type { SecretScanner } from "../bundles/secret-scan.ts";
+import type { ScheduledCheck, SecretScanner } from "../bundles/secret-scan.ts";
 import type { SkillGateFindingRecord } from "../ports/skill-repository-store.ts";
 import type { SkillGateFinding } from "./skill-gate.ts";
 import type { SkillGateRunner } from "./skill-gate-runner.ts";
@@ -62,8 +62,8 @@ export async function judgeRepositoryVersion(
     after: readonly CanonicalBundleFile[];
     repositoryRootFiles: readonly string[];
   },
-  /** Nobody waits on it: the daily check. */
-  scheduled = false,
+  /** Set when nobody waits on it: the push's check or the daily one. */
+  scheduled?: ScheduledCheck,
 ): Promise<RepositoryGateJudgment> {
   const run = await gate.runner.run(
     { ...input, allowedHosts: gate.allowedHosts() },

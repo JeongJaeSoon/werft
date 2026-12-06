@@ -1,3 +1,4 @@
+import type { ScheduledCheck } from "../bundles/secret-scan.ts";
 import type { SkillGateInput, SkillGateResult } from "./skill-gate.ts";
 
 /**
@@ -32,5 +33,5 @@ export interface SkillGateRunner {
    * A run past the runner's concurrency waits its turn; a `scheduled` one
    * (nobody waiting on it) after every other.
    */
-  run(input: SkillGateInput, scheduled?: boolean): Promise<SkillGateRun>;
+  run(input: SkillGateInput, scheduled?: ScheduledCheck): Promise<SkillGateRun>;
 }

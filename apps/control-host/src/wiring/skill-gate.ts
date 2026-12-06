@@ -47,7 +47,7 @@ export function skillGateProcess(
     options.maxConcurrent ?? SKILL_GATE_MAX_CONCURRENT,
   );
   return {
-    run(input, scheduled = false) {
+    run(input, scheduled) {
       return inTurn(
         scheduled,
         () => failed("timeout", "the deadline passed while the run waited"),
