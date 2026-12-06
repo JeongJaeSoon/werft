@@ -172,7 +172,7 @@ export const baseline: Baseline = {
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3340,
     "packages/adapters/execution/local-docker/src/backend.ts": 2135,
     "packages/adapters/forge/github/src/forge-github.ts": 2095,
-    "packages/contracts/src/agents/agents.ts": 1769,
+    "packages/contracts/src/agents/agents.ts": 1767,
     "packages/contracts/src/worker-protocol/index.ts": 2091,
     "packages/db/src/access-control/identity.ts": 1640,
     "packages/db/src/access-control/surface-bindings.ts": 1740,
