@@ -11,8 +11,6 @@ import {
   type Principal,
   type RequesterCloseReason,
   sessionWorkClosed,
-  storedPendingReasonBlocks,
-  storedPendingReasonHoldsWork,
   type TaskCloseOutcome,
   type TaskCloses,
   type TaskTimeRulesApplied,
@@ -37,8 +35,11 @@ import {
   refuseCloseWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
-import { type TimeRuleFacts, timeRuleVerdict } from "./dormant.ts";
-import { pauseBlocker } from "./pause-control.ts";
+import {
+  activeRestorable,
+  type TimeRuleFacts,
+  timeRuleVerdict,
+} from "./dormant.ts";
 import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
@@ -290,13 +291,7 @@ async function restorable(
 ): Promise<boolean> {
   switch (session.admissionState) {
     case "active":
-      // closeAtomic's own refusals of an active session with no drainer.
-      return (
-        !(
-          storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
-          !storedPendingReasonBlocks(session.checkpointPendingReason)
-        ) && (await pauseBlocker(tx, session, { closing: true })) === null
-      );
+      return activeRestorable(tx, session);
     case "stopped":
       return resumableFromStopped(tx, session);
     default:

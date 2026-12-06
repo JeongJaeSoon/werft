@@ -156,6 +156,11 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.8` へ上げるインストールは、これに加えて[Codex の整理をなくしたリリース](#codex-정리를-지운-릴리스)と[MCP ツールごとに許可とブロックを置くリリース](#mcp-도구마다-허용과-차단을-두는-릴리스)の節に従い、そのほかの作業は変更履歴の `v0.6.8` の節で読みます。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従いますが、control-host と worker は同じリリースへ一緒に上げ、途中の release に長くとどまりません。以前の control-host が残っている間は、新しいリリースがサイズ拒否の理由を記録したメモリファイルがもう一度拒否されると、そのファイルの拒否理由が `check_failed` と見えることがあります。拒否の記録は変わらないのでデータは失われず、表示だけが誤ります。戻している間も同じです。control-host と worker のリリースが異なる間は、メモリの通知も完全ではありません。以前の worker はメモリの通知を載せず、以前の control-host は拒否の記録を以前の形で書くため、通知と記録でパスが違って見えることがあります。main を追って JeongJaeSoon/werft#2755 から JeongJaeSoon/werft#2786 の手前までの worker を使ったインストールでは、その worker は通知のパスの制御文字・bidi・zero-width 文字を整理しません。main を追っていた以前の worker は `MEMORY.md` のサイズ通知を文字数ではなくバイトで数えるため、韓国語のように複数バイトの文字が多いファイルでは、超えていなくても誤ったサイズ通知が出ることがあります。worker を上げると消えます。migration は `0447` から `0450` までです。`0447_workspace_mcp_tool_rules` は `lock_timeout` なしで `sessions` に trigger を置くので、`sessions` に開いている書き込み transaction が終わるまで待ち、その間 `workspace_mcp_servers` の読み取りと、その後に来る `sessions` への書き込みも一緒に待ちます。`0448_memory_harvest_refusal_cause` は `memory_harvest_refusals` の開いている transaction の後ろで 30 秒を超えて待つと失敗するので、そのときは migrate をもう一度実行します。`0449_workspace_mcp_tools_unlistable` は `workspace_mcp_servers` に列を一つ追加し、その表に開いている transaction があれば終わるまで待ちます。`0450_memory_dropped_paths` は、時間の上限で終わった attempt が保存できなかったメモリファイルのパスを次の attempt に知らせるために置く小さな表で、`sessions` を指す外部キーを加える間は `0447` と同じように待ちます。長く続く書き込み transaction がないときに上げます。コンソールは api コンテナが配信するので、api と一緒に変わります。上げた後、開いたままのコンソールのタブは再読み込みします。再読み込みする前のタブは、ツールの `annotations` がオブジェクトでないためにセッションがツール一覧を読めない MCP サーバーを知らせません。リリースバンドル（LocalStack）でインストールした後に checkout で上げても、このリリースからは開いているセッションのコンテキストを失いません。途中で止まったら同じ release ファイルで `upgrade` をもう一度呼び、空き容量が足りず拒否された後は、先に取ったバックアップが古くなっているので `backup --stop` を取り直します（[1. 対象入力とバックアップ](#1-대상-입력과-백업)）。戻すときは前の release ファイルで `upgrade` をもう一度呼びます。
 
+<a id="활동-없는-작업을-내려-두는-릴리스" />
+### 活動のない作業を寝かせておくリリース
+
+このリリースから、活動のないまま 14 日が過ぎた作業(上限に達した作業は 7 日)を閉じずに寝かせておく。前の api・slack が残っている間(一つずつ入れ替えている間や前のイメージに戻した間)、その版が寝かせた作業に入れた入力や resume は寝かせた印を消さない。そうした作業は開いている作業の上限の数から外れ、セッション詳細 API の `task.dormant_since` が残る。データは失われない。scheduler は作業領域を回収する前に checkpoint が最後の turn を覆うかをもう一度確かめ、覆わなければ回収せずに印を消す。覆えば次の入力が印を消す。
+
 <a id="codex-정리를-지운-릴리스" />
 ### Codex の整理をなくしたリリース
 

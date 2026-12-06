@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
 import {
+  createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresTaskCloses,
 } from "../index.ts";
@@ -1434,6 +1435,34 @@ describe("a task's time rules", () => {
         sql`UPDATE turns SET created_at = now() - interval '20 days' WHERE session_id = ${sessionId}::uuid`,
       );
       expect(await timeRules()).toBe(0);
+    });
+
+    test("a paused task set aside and then resumed is back: its mark cleared, in its agent's open tasks again", async () => {
+      const sessionId = await quietTask("1", 15);
+      await db
+        .update(sessions)
+        .set(RESTORE_POINT)
+        .where(eq(sessions.id, sessionId));
+      await timeRules();
+      expect(await dormantOf(sessionId)).toBe(true);
+      expect(await overTaskLimit(sessionId)).toBeNull();
+      const [paused] = await db
+        .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      if (!paused) throw new Error("no session");
+      const resumed = await createPostgresSessionControl(db).resumeAtomic({
+        principal: { ownerId: paused.ownerId },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: paused.revision,
+        now: new Date(),
+      });
+      expect(resumed.outcome).toBe("accepted");
+      expect((await taskOf(sessionId))?.admission).toBe("resuming");
+      expect(await dormantOf(sessionId)).toBe(false);
+      expect(await overTaskLimit(sessionId)).toBe("agent");
     });
 
     test("a task set aside keeps its thread link open, and checkpoint collection never counts it done, as it does a closed one", async () => {
