@@ -1,3 +1,4 @@
+import type { SessionReader } from "@werft-ai/platform";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
@@ -26,6 +27,7 @@ import {
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
+import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
@@ -236,19 +238,36 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 export { createSessionUnitOfWorkWithoutSurface };
 
 /**
- * The session reads: a deleted source withholds what it gave, and a task's
- * detail counts its threads' activity.
+ * The session reads: a deleted source withholds what it gave, a task's
+ * detail counts its threads' activity, and a session's detail names the
+ * binding whose emergency stop holds its channel.
  */
 export const createPostgresSessionReader = (
   db: Database,
   options?: Parameters<typeof createSessionReaderWith>[2],
-) =>
-  createSessionReaderWith(
+): SessionReader => {
+  const reader = createSessionReaderWith(
     db,
     sessionSources,
     options,
     slackSessionCloseParticipation,
   );
+  return {
+    ...reader,
+    async getSession(ownerId, sessionId, viewer) {
+      const session = await reader.getSession(ownerId, sessionId, viewer);
+      return (
+        session && {
+          ...session,
+          emergency_stop_binding_id: await emergencyStopBindingOf(
+            db,
+            session.id,
+          ),
+        }
+      );
+    },
+  };
+};
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and

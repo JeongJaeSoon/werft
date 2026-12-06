@@ -1449,7 +1449,7 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
 describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
   // The cookie's session check: the middleware's first call answers at once,
   // every later one waits for the test to answer it.
-  function signedIn() {
+  function signedIn(keepaliveMs = 60_000) {
     const login: ResolvedWebSession = {
       sessionId: crypto.randomUUID(),
       userId: crypto.randomUUID(),
@@ -1489,13 +1489,13 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
       registerRoutes: (router) => {
         registerEventRoutes(router, service, {
           wakeup,
-          keepaliveMs: 60_000,
+          keepaliveMs,
           logger: { info() {}, warn() {} },
         });
       },
     });
-    const waitFor = async (done: () => boolean) => {
-      for (let i = 0; i < 100 && !done(); i += 1) await Bun.sleep(5);
+    const waitFor = async (done: () => boolean, tries = 100) => {
+      for (let i = 0; i < tries && !done(); i += 1) await Bun.sleep(5);
       expect(done()).toBe(true);
     };
     return {
@@ -1548,6 +1548,26 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
     );
     wakeup.notify(login.sessionId);
     await waitFor(() => answers.length === 2);
+    answers[1]?.(false);
+    expect(await frames.ended()).toBe(true);
+  });
+
+  test("a timed check that started before a wake cannot vouch for the stream past it", async () => {
+    // The timed check first starts at half a keepalive.
+    const { app, store, wakeup, login, waitFor, answers, cookie } =
+      signedIn(1_000);
+    const frames = new FrameReader(await open(app, { Cookie: cookie }));
+    await waitFor(() => answers.length === 1, 400);
+    // The sign-in ends and a check after it starts, while the first is out.
+    wakeup.notify(login.sessionId);
+    await waitFor(() => answers.length === 2);
+    // The earlier check answers yes: it read the row before the end.
+    answers[0]?.(true);
+    await Bun.sleep(20);
+    store.append(event(1));
+    wakeup.notify(SESSION);
+    await expect(frames.next(300)).rejects.toThrow("timed out");
+
     answers[1]?.(false);
     expect(await frames.ended()).toBe(true);
   });

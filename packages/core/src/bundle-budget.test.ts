@@ -108,9 +108,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms 39 bytes over that, so each takes 128 bytes more again. A team's
   // budget usage this month (spent, reserved, the agents' stop and the
   // estimated calls) put ./schemas 135 bytes and ./forms 156 bytes over
-  // that, so each takes 256 bytes more.
-  "./schemas": 166 * 1024 + 512,
-  "./forms": 163 * 1024 + 896,
+  // that, so each takes 256 bytes more. A channel member's turn-on of a
+  // stopped private channel (its action, refusal reasons and schemas) and the
+  // session detail's stop binding put ./schemas 16 bytes and ./forms 40 bytes
+  // over those, so each takes 128 bytes more. An agent's memory setting and
+  // the workspace's memory ceiling (their responses, request, error code and
+  // two receipt operations) put ./schemas 135 bytes over main's 170,583 (94
+  // over that) and ./forms 46 bytes over main's 167,927 (37 over that), so
+  // each takes 128 bytes more.
+  "./schemas": 166 * 1024 + 768,
+  "./forms": 164 * 1024 + 128,
 };
 
 test("every entry has a budget", () => {

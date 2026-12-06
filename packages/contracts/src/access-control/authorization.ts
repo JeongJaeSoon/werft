@@ -363,6 +363,9 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "variable.agent.manage",
   "binding.manage",
   "binding.approve",
+  // Turning an emergency-stopped private channel on again as one of its
+  // members now; a manager's way is binding.manage.
+  "binding.reenable",
   "routine.manage",
   "session.read",
   "session.submit",
@@ -449,6 +452,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
+  "binding.reenable": new Set(["surface_binding"]),
   "routine.manage": new Set(["workspace", "agent", "routine"]),
   "session.read": new Set(["session", "session_link"]),
   "session.submit": new Set(["session", "session_link", "surface_binding"]),
@@ -639,6 +643,12 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A post to an archived channel, or to one whose listening is off.
   "conversation_archived",
   "listening_off",
+  // binding.reenable: a channel that is no private one (a public channel,
+  // the DM binding), a person Slack says is not in it now, and one Slack
+  // could not be asked about.
+  "not_private_channel",
+  "not_channel_member",
+  "channel_member_unconfirmed",
   // Fail-closed: a throw, a storage error, a malformed request or an
   // action/resource pair the policy has no rule for.
   "error",

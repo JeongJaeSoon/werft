@@ -2207,6 +2207,20 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
+    // An input that says nothing of it comes from an older control host: the
+    // folder stays closed. A turn without memory whose folder cannot be taken
+    // out is not started, as with the trailer files; any other runs anyway.
+    if (this.memoryDirectory !== undefined) {
+      try {
+        this.options.memory?.turnStarts(input.memory_access);
+      } catch (error) {
+        const off = input.memory_access === "off";
+        const at = { turn_id: input.turn_id, reason: describe(error) };
+        const event = off ? "not_cleared" : "not_opened";
+        this.logger.warn(`worker.memory.${event}`, at);
+        if (off) return this.fail(`The memory folder stayed: ${at.reason}`);
+      }
+    }
     this.scope.turn_id = input.turn_id;
     // The same input must carry the same uuid on every delivery: that is what
     // lets the engine deduplicate a turn it already saw after a crash.
@@ -2245,20 +2259,6 @@ export class WorkerHost {
     let unwatch: (() => void) | undefined;
     let settledAs: Settlement | undefined;
     try {
-      // An input that says nothing of it comes from an older control host:
-      // the folder stays closed.
-      if (this.memoryDirectory !== undefined) {
-        try {
-          this.options.memory?.turnStarts(input.memory_access);
-        } catch (error) {
-          // The turn runs all the same: what it leaves in the folder is put
-          // back at its end, and handed in only if it might write.
-          this.logger.warn("worker.memory.not_opened", {
-            turn_id: input.turn_id,
-            reason: describe(error),
-          });
-        }
-      }
       // Asked before the slow stages, so an interrupt, a pause or the
       // deadline arriving during them already knows nothing was sent.
       const checking = this.checkInput(run, turn);

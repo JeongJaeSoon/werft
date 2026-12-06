@@ -26,24 +26,27 @@ const GATES = Object.keys(LAUNCH_GATES) as LaunchGate[];
  */
 function everySession(restoreRetryAts: (Date | null)[]): LaunchFacts[] {
   const rows: LaunchFacts[] = [];
-  for (const podId of [null, "execution-1"]) {
-    for (const admissionState of sessions.admissionState.enumValues) {
-      for (const executionRevokedAt of [null, NOW]) {
-        for (const sourceDeletedAt of [null, NOW]) {
-          for (const takeoverRequiredAt of [null, NOW]) {
-            for (const costUsd of [4.999999, 5, 5.000001]) {
-              for (const providerTokens of [999, 1_000, 1_001]) {
-                for (const restoreRetryAt of restoreRetryAts) {
-                  rows.push({
-                    podId,
-                    admissionState,
-                    executionRevokedAt,
-                    sourceDeletedAt,
-                    takeoverRequiredAt,
-                    costUsd,
-                    providerTokens,
-                    restoreRetryAt,
-                  });
+  for (const workspaceReclaimId of [null, "claim-1"]) {
+    for (const podId of [null, "execution-1"]) {
+      for (const admissionState of sessions.admissionState.enumValues) {
+        for (const executionRevokedAt of [null, NOW]) {
+          for (const sourceDeletedAt of [null, NOW]) {
+            for (const takeoverRequiredAt of [null, NOW]) {
+              for (const costUsd of [4.999999, 5, 5.000001]) {
+                for (const providerTokens of [999, 1_000, 1_001]) {
+                  for (const restoreRetryAt of restoreRetryAts) {
+                    rows.push({
+                      podId,
+                      admissionState,
+                      executionRevokedAt,
+                      sourceDeletedAt,
+                      takeoverRequiredAt,
+                      costUsd,
+                      providerTokens,
+                      restoreRetryAt,
+                      workspaceReclaimId,
+                    });
+                  }
                 }
               }
             }
@@ -71,6 +74,10 @@ const withinBudgetSql = (session: LaunchFacts, budget: SessionBudget) =>
 // restoreRetryDue, as the queries held it.
 const restoreRetryDueSql = (session: LaunchFacts, now: Date) =>
   session.restoreRetryAt === null || session.restoreRetryAt <= now;
+// Added with the gates: an active session set aside gives up its workspace,
+// and nothing is launched onto one being removed.
+const notReclaiming = (session: LaunchFacts) =>
+  session.workspaceReclaimId === null;
 
 /**
  * The condition each place held before the gates, as it stood there: true
@@ -86,7 +93,8 @@ const BEFORE: Record<
     session.sourceDeletedAt === null &&
     session.takeoverRequiredAt === null &&
     withinBudgetSql(session, budget) &&
-    restoreRetryDueSql(session, now),
+    restoreRetryDueSql(session, now) &&
+    notReclaiming(session),
   reserve: (session, budget, now) => {
     if (
       !LAUNCHABLE.includes(session.admissionState) ||
@@ -100,7 +108,7 @@ const BEFORE: Record<
     if (budgetExceeded(session, budget)) {
       return false;
     }
-    return true;
+    return notReclaiming(session);
   },
   modelMove: (session) =>
     session.podId === null &&
@@ -256,6 +264,7 @@ describe("launch gates", () => {
     costUsd: 0,
     providerTokens: 0,
     restoreRetryAt: null,
+    workspaceReclaimId: null,
   };
   const budget: SessionBudget = { costUsd: 5, tokens: null };
 
@@ -359,6 +368,7 @@ describe("launchable, the SQL form of a gate", () => {
         cost_usd: row.costUsd,
         provider_tokens: row.providerTokens,
         restore_retry_at: row.restoreRetryAt,
+        workspace_reclaim_id: row.workspaceReclaimId,
       })),
     );
     for (const gate of GATES) {
@@ -374,7 +384,8 @@ describe("launchable, the SQL form of a gate", () => {
             takeover_required_at timestamptz,
             cost_usd numeric(14, 6),
             provider_tokens bigint,
-            restore_retry_at timestamptz
+            restore_retry_at timestamptz,
+            workspace_reclaim_id text
           )`);
         expect(answered.rows).toHaveLength(rows.length);
         const differing: unknown[] = [];

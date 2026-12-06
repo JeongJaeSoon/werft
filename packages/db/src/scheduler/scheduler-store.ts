@@ -73,9 +73,12 @@ import {
   contextGap,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
+  keptWithoutClaim,
   launchable,
   launchRefusal,
+  readLineFacts,
   recordEvent,
+  setAsideReclaimable,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -148,11 +151,11 @@ const DESIRED_RUNNING = "running";
 
 /**
  * The one admission state a session never comes back from. Everything else
- * is resumed into the same session, and its workspace is kept — `stopped`
- * and `paused` only until their TTL runs out, and then only through
- * `claimWorkspaceReclaim`, which resume waits for. Such a session resumes
- * from its checkpoint, which the worker restores over whatever the volume
- * held, so its volume is a cache past that point, not the session's work.
+ * is resumed into the same session, and its workspace kept — `stopped`,
+ * `paused` and a task set aside only until their time is up, then only via
+ * `claimWorkspaceReclaim`, which resume and launch wait for. Such a session
+ * resumes from its checkpoint, restored over whatever the volume held, so
+ * its volume is a cache past that point, not the session's work.
  */
 const FINAL_ADMISSION_STATES: Array<
   (typeof sessions.admissionState.enumValues)[number]
@@ -305,30 +308,19 @@ export function createPostgresSchedulerStore(
       if (limit <= 0) {
         return {
           activeExecutionCount: active?.count ?? 0,
-          eligibleSessionIds: [],
+          waiting: [],
+          owners: [],
+          truncated: false,
         };
       }
       const budget = await budgetNow();
-      const eligible = await db
-        .select({ sessionId: unassignedSessions.sessionId })
-        .from(unassignedSessions)
-        .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
-        .where(
-          and(
-            awaitingLaunch(db, budget),
-            excluding.length === 0
-              ? undefined
-              : notInArray(unassignedSessions.sessionId, [...excluding]),
-          ),
-        )
-        .orderBy(
-          asc(unassignedSessions.signaledAt),
-          asc(unassignedSessions.sessionId),
-        )
-        .limit(limit);
       return {
         activeExecutionCount: active?.count ?? 0,
-        eligibleSessionIds: eligible.map((row) => row.sessionId),
+        ...(await readLineFacts(db, {
+          limit,
+          excluding,
+          eligible: awaitingLaunch(db, budget),
+        })),
       };
     },
 
@@ -358,6 +350,7 @@ export function createPostgresSchedulerStore(
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             partition: sessions.partition,
             restoreRetryAt: sessions.restoreRetryAt,
+            workspaceReclaimId: sessions.workspaceReclaimId,
           })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
@@ -438,6 +431,8 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          queueOwner: input.queue.owner,
+          queueSource: input.queue.source,
           resources: intent.resources,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
@@ -1263,7 +1258,7 @@ export function createPostgresSchedulerStore(
               and(
                 notInArray(sessions.admissionState, FINAL_ADMISSION_STATES),
                 or(
-                  sql`${sessions.admissionState} NOT IN ('stopped', 'paused')`,
+                  keptWithoutClaim(),
                   and(
                     sql`${sessions.admissionState} = 'stopped'`,
                     options.stoppedTtlMs === undefined
@@ -1330,6 +1325,7 @@ export function createPostgresSchedulerStore(
             checkpointRevision: sessions.checkpointRevision,
             contextResetCheckpointRevision:
               sessions.contextResetCheckpointRevision,
+            dormantSince: sessions.dormantSince,
             executionId: sessions.executionId,
             pausedAt: sessions.pausedAt,
             pendingClaim: sessions.workspaceReclaimId,
@@ -1387,7 +1383,7 @@ export function createPostgresSchedulerStore(
           ) {
             return { kind: "retained" };
           }
-        } else {
+        } else if (!setAsideReclaimable(session)) {
           return { kind: "retained" };
         }
         const claim = randomUUID();

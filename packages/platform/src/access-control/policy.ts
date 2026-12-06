@@ -30,6 +30,7 @@ import type {
   SessionViewer,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type { SurfaceBindingAdmin } from "../surface/ports/surface-binding-store.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
@@ -506,6 +507,7 @@ export const RECORDED_ALLOW_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
   [
     ...(Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]),
     ...CONVERSATION_ACTIONS,
+    "binding.reenable",
     "routine.manage",
     "session.approve",
     "session.share",
@@ -564,6 +566,8 @@ export function createAuthorizationPolicy(
     channelMembers?: ChannelMemberCheckable;
     /** Without it every conversation decision is refused. */
     conversations?: ConversationAccess;
+    /** Without it no one turns a channel on as its member. */
+    bindings?: Pick<SurfaceBindingAdmin, "findBinding">;
     newDecisionId?: () => string;
     decisions?: DecisionLog;
     /**
@@ -921,6 +925,37 @@ export function createAuthorizationPolicy(
     return { seen, pending, waiting };
   }
 
+  // A member of the stopped private channel now turns it on, by the member
+  // list Slack gave (read again on a member event, and at most its TTL old;
+  // none kept is read while the caller waits), and what it cannot confirm
+  // refuses. No role or
+  // use of the agent is asked: being in the channel is what counts, as a stop
+  // of it asks no more than its manager's right.
+  async function reenableReason(
+    reading: Extract<IdentityReading, { status: "ok" }>,
+    resource: AuthorizationResource,
+  ): Promise<AuthorizationReason> {
+    const { principal } = reading;
+    if (principal.kind !== "user") return "role";
+    const binding =
+      resource.id === null
+        ? null
+        : await deps.bindings?.findBinding(resource.owner_scope, resource.id);
+    if (!binding) return "not_found";
+    if (binding.channelKind !== "private_channel" || binding.channelId === null)
+      return "not_private_channel";
+    const membership = await deps.channelMembers?.membership({
+      workspaceId: resource.owner_scope,
+      agentId: binding.agentId,
+      channelId: binding.channelId,
+      userId: principal.id,
+    });
+    if (membership === "member") return "ok";
+    return membership === "not_member"
+      ? "not_channel_member"
+      : "channel_member_unconfirmed";
+  }
+
   const decisions = deps.decisions;
   const newDecisionId = deps.newDecisionId ?? (() => crypto.randomUUID());
 
@@ -935,6 +970,7 @@ export function createAuthorizationPolicy(
         roles === undefined &&
         action !== "session.share" &&
         action !== "workspace.read" &&
+        action !== "binding.reenable" &&
         !AGENT_READ_ACTIONS.has(action) &&
         !CONVERSATION_ACTIONS.has(action)) ||
       !actionAppliesTo(action, resource.kind)
@@ -994,6 +1030,9 @@ export function createAuthorizationPolicy(
     const manager =
       principal.kind === "user" && WORKSPACE_MANAGERS.includes(principal.role);
     const justified = (subject.justification?.trim() ?? "") !== "";
+    if (action === "binding.reenable") {
+      return [await reenableReason(reading, resource), []];
+    }
     if (resource.kind === "conversation") {
       let scopes = authorityScopes(reading);
       if (surface.kind === "slack") {

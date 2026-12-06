@@ -164,6 +164,7 @@ import {
   receiptAcceptedResponseSchema,
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionResponseSchema,
+  reenableSlackBindingResponseSchema,
   registerSkillRepositoryResponseSchema,
   registerSkillResponseSchema,
   rejudgeSessionResponseSchema,
@@ -540,6 +541,8 @@ export const responseSchemas = {
     resolveSlackBindingResponseSchema,
   "POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop":
     emergencyStopSlackBindingResponseSchema,
+  "POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable":
+    reenableSlackBindingResponseSchema,
   "GET /v1/agents/{id}/slack/channels": searchSlackChannelsResponseSchema,
   "GET /v1/api-keys": listApiKeysResponseSchema,
   "POST /v1/api-keys": createApiKeyResponseSchema,

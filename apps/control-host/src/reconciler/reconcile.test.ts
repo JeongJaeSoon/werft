@@ -142,10 +142,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return { filled: 2, cleared: 1 };
       },
-      closeIdleTasks: async (limit) => {
+      applyTaskTimeRules: async (limit) => {
         // Its own cap, not the batch size.
         expect(limit).toBe(50);
-        return 2;
+        return { dormant: 3, closed: 2, held: 1 };
       },
       reconcileOwnership: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
@@ -189,7 +189,7 @@ describe("reconciler run", () => {
     });
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
-    expect(result.tasksClosedIdle).toBe(2);
+    expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
     expect(sink.records).toEqual([
       expect.objectContaining({
         level: "info",
@@ -326,8 +326,13 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
-        message: "Idle tasks closed",
-        fields: { dry_run: false, closed_count: 2 },
+        message: "Task time rules applied",
+        fields: {
+          dry_run: false,
+          dormant_count: 3,
+          closed_count: 2,
+          held_count: 1,
+        },
       }),
       expect.objectContaining({
         level: "info",
@@ -450,8 +455,8 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return { filled: 1, cleared: 0 };
       },
-      closeIdleTasks: async () => {
-        throw new Error("a dry run closes no task");
+      applyTaskTimeRules: async () => {
+        throw new Error("a dry run sets aside or closes no task");
       },
       reconcileOwnership: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -486,7 +491,7 @@ describe("reconciler run", () => {
       true,
     ]);
     expect(run.toolCalls).toBeNull();
-    expect(run.tasksClosedIdle).toBeNull();
+    expect(run.taskTimeRules).toBeNull();
     expect(run.envStartsPurged).toBe(2);
     expect(run.slackInboundPayloadsPurged).toBe(1);
     expect(sink.records).toContainEqual(
@@ -559,7 +564,7 @@ describe("reconciler run", () => {
         purgeSlackChannelMembers: async () => 0,
         purgeAuthAttemptWindows: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-        closeIdleTasks: async () => 0,
+        applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
         reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
         projectToolCalls: async () => ({
           eventsRead: 10,
@@ -628,7 +633,7 @@ describe("reconciler run", () => {
       purgeSlackChannelMembers: async () => 0,
       purgeAuthAttemptWindows: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-      closeIdleTasks: async () => 0,
+      applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
       reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
       projectToolCalls: async () => ({
         eventsRead: 0,
@@ -689,7 +694,7 @@ describe("reconciler run", () => {
     const purgeSlackChannelMembers = async () => 0;
     const purgeAuthAttemptWindows = async () => 0;
     const syncHandOffClosing = async () => ({ filled: 0, cleared: 0 });
-    const closeIdleTasks = async () => 0;
+    const applyTaskTimeRules = async () => ({ dormant: 0, closed: 0, held: 0 });
     const reconcileOwnership = async () => ({ flagged: [], cleared: [] });
     const projectToolCalls = async () => ({
       eventsRead: 0,
@@ -731,7 +736,7 @@ describe("reconciler run", () => {
           purgeSlackChannelMembers,
           purgeAuthAttemptWindows,
           syncHandOffClosing,
-          closeIdleTasks,
+          applyTaskTimeRules,
           reconcileOwnership,
           projectToolCalls,
         }),
@@ -762,7 +767,7 @@ describe("reconciler run", () => {
         purgeSlackChannelMembers,
         purgeAuthAttemptWindows,
         syncHandOffClosing,
-        closeIdleTasks,
+        applyTaskTimeRules,
         reconcileOwnership,
         projectToolCalls,
       }),
@@ -791,7 +796,7 @@ describe("reconciler run", () => {
         purgeSlackChannelMembers,
         purgeAuthAttemptWindows,
         syncHandOffClosing,
-        closeIdleTasks,
+        applyTaskTimeRules,
         reconcileOwnership,
         projectToolCalls,
       }),
