@@ -65,6 +65,12 @@ export interface SecretScanner {
    */
   scan(
     files: readonly SecretScanFile[],
-    scheduled?: boolean,
+    scheduled?: ScheduledCheck,
   ): Promise<SecretScanResult>;
 }
+
+/**
+ * A check nobody waits on, which goes after every check a person waits on: the
+ * push's first, then the daily one's.
+ */
+export type ScheduledCheck = "push" | "daily";

@@ -16,7 +16,7 @@ import {
   createExtensionBundleService,
 } from "./bundle-service.ts";
 import type { BundleInputFile } from "./bundle-validator.ts";
-import type { SecretFinding } from "./secret-scan.ts";
+import type { ScheduledCheck, SecretFinding } from "./secret-scan.ts";
 
 const WS_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const WS_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -367,7 +367,7 @@ describe("a version of a registered repository's skill", () => {
       runs: 0,
       findings: [] as SecretFinding[],
       answers: true,
-      scheduled: [] as Array<boolean | undefined>,
+      scheduled: [] as Array<ScheduledCheck | undefined>,
     };
     const service = createExtensionBundleService({
       store,
@@ -440,22 +440,19 @@ describe("a version of a registered repository's skill", () => {
     expect(seen).toEqual([]);
   });
 
-  test("only the daily check waits behind the rest for the gate and the scan", async () => {
+  test("only the push's and the daily check wait behind the rest for the gate and the scan, each as its own", async () => {
     const { state, check } = gated();
     expect(
       (await check("Daily.", { kind: "daily", userId: null })).outcome,
     ).toBe("registered");
-    expect(state.scheduled).toEqual([true, true]);
-    for (const kind of [
-      "register",
-      "manual",
-      "enable",
-      "ref",
-      "push",
-    ] as const) {
+    expect(state.scheduled).toEqual(["daily", "daily"]);
+    state.scheduled = [];
+    await check("By push.", { kind: "push", userId: null });
+    expect(state.scheduled).toEqual(["push", "push"]);
+    for (const kind of ["register", "manual", "enable", "ref"] as const) {
       state.scheduled = [];
       await check(`By ${kind}.`, { kind, userId: null });
-      expect(state.scheduled).toEqual([false, false]);
+      expect(state.scheduled).toEqual([undefined, undefined]);
     }
   });
 
