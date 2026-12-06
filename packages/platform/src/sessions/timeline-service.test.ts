@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { AuthorizationDecision } from "@werft-ai/contracts";
+import {
+  type AuthorizationDecision,
+  actionAppliesTo,
+} from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import type {
   TimelineEvent,
@@ -49,8 +52,10 @@ function service(
   };
   const timeline = createTimelineService({
     authorization: {
-      authorize: async () =>
-        (allow
+      // The policy refuses an action asked on a resource it never applies
+      // to, whatever the role; a fake that allows it hides that.
+      authorize: async (request) =>
+        (allow && actionAppliesTo(request.action, request.resource.kind)
           ? { outcome: "allow", reason_code: "ok" }
           : {
               outcome: "deny",
