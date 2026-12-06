@@ -1,4 +1,4 @@
-import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { isRecord, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import { maskSecretsIn } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import type {
@@ -49,10 +49,6 @@ export type WerftMcpResponse = {
   result?: unknown;
   error?: { code: number; message: string };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function unique<T extends { name: string }>(kind: string, items: T[]): T[] {
   const seen = new Set<string>();

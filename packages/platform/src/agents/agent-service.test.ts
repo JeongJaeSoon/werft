@@ -98,7 +98,7 @@ const detail: AgentRecord = {
     status: "active",
     active_release_id: null,
     activation_revision: -1,
-    auto_model_migration: true,
+    auto_model_migration: false,
     packages_enabled: false,
     model_migration_failure: null,
     ownerless: false,
@@ -154,10 +154,6 @@ function memoryStore(
     recordDraftFailure: async () => true,
     holdsSave: async () => true,
     hasGitHubSettings: async () => settingsRow,
-    autoModelMigration: async () => true,
-    modelMigrationCandidates: async () => [],
-    activationActor: async () => null,
-    recordModelMigrationFailure: async () => false,
     insertRelease: async ({ release, refuseGitHubWhenSettings }) => {
       if (
         refuseGitHubWhenSettings === true &&
@@ -778,112 +774,6 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(0);
   });
 
-  test("an automatic model move starts only from an active release this build runs", async () => {
-    const moving: CatalogConnection = {
-      ...CONNECTION,
-      models: ["claude-opus-5-5"],
-      model_families: {
-        "claude-sonnet-5": { family: "claude", rank: 5 },
-        "claude-opus-5-5": { family: "claude", rank: 6 },
-      },
-    };
-    const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
-      owner,
-      AGENT,
-      release,
-    );
-    const snapshot = {
-      ...made.runtime_config_snapshot,
-      runtime: { kind: "codex_app_server", version: "0.9.0" },
-    };
-    const legacy = {
-      ...made,
-      runtime_config_snapshot: snapshot,
-      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
-    };
-    const version = {
-      id: VERSION,
-      agent_id: AGENT,
-      version_no: 1,
-      card: cardWith(["Read"]),
-      content_sha256: "a".repeat(64),
-      created_by: OWNER,
-      created_at: AT,
-    };
-    const run = async (active: AgentRelease) => {
-      const updates: unknown[] = [];
-      const before = memory.releases.size;
-      const activationsBefore = memory.activations();
-      const step = await serviceOver(
-        {
-          ...memory.store,
-          get: async () => ({
-            ...detail,
-            versions: [version],
-            active_release: active,
-          }),
-          activationActor: async () => OWNER,
-          update: async (input) => {
-            const { card } = input;
-            if (card === undefined) {
-              throw new Error("a model move saves a card");
-            }
-            updates.push(card);
-            return {
-              outcome: "updated",
-              detail: {
-                ...detail,
-                versions: [
-                  {
-                    ...version,
-                    id: crypto.randomUUID(),
-                    version_no: 2,
-                    card: card.card,
-                    content_sha256: card.contentSha256,
-                  },
-                ],
-              },
-              saved: null,
-            };
-          },
-        },
-        moving,
-      ).migrateModel({ workspaceId: WORKSPACE, agentId: AGENT });
-      return {
-        step,
-        updates: updates.length,
-        releases: memory.releases.size - before,
-        activations: memory.activations() - activationsBefore,
-      };
-    };
-    // No card version, release or activation: the move is refused as a
-    // release on a runtime this image does not ship.
-    expect(await run(legacy)).toEqual({
-      step: {
-        status: "failed",
-        reason: "runtime_unsupported",
-        from: "claude-sonnet-5",
-        to: "claude-opus-5-5",
-        releaseId: legacy.id,
-        revision: -1,
-      },
-      updates: 0,
-      releases: 0,
-      activations: 0,
-    });
-    expect(await run(made)).toEqual({
-      step: {
-        status: "applied",
-        from: "claude-sonnet-5",
-        to: "claude-opus-5-5",
-      },
-      updates: 1,
-      releases: 1,
-      activations: 1,
-    });
-  });
-
   test("a store that finds the release's stored runtime not installed under the lock refuses the activation the same way", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
@@ -910,39 +800,27 @@ describe("agent service", () => {
     expect(asked).toEqual([Object.keys(TEST_RUNTIMES)]);
   });
 
-  test("a release whose model left still activates when a newer one of its series is listed", async () => {
+  test("a release whose model left its connection's list does not activate, whatever else the connection lists", async () => {
     const memory = memoryStore();
     const { release: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
     );
-    const moved = await serviceOver(memory.store, {
+    const refused = await serviceOver(memory.store, {
       ...CONNECTION,
       models: ["claude-opus-5-5"],
-      model_families: {
-        "claude-sonnet-5": { family: "sonnet", rank: 5 },
-        "claude-opus-5-5": { family: "sonnet", rank: 6 },
-      },
-    }).activateAgent(owner, AGENT, {
-      release_id: made.id,
-      expected_revision: -1,
-    });
-    expect(moved.active_release_id).toBe(made.id);
-    const other = await serviceOver(memory.store, {
-      ...CONNECTION,
-      models: ["claude-opus-5-5"],
-      model_families: {
-        "claude-sonnet-5": { family: "sonnet", rank: 5 },
-        "claude-opus-5-5": { family: "opus", rank: 6 },
-      },
     })
       .activateAgent(owner, AGENT, {
         release_id: made.id,
-        expected_revision: moved.activation_revision,
+        expected_revision: -1,
       })
       .catch((error: unknown) => error);
-    expect(other).toMatchObject({ code: "RELEASE_SPEC_UNAVAILABLE" });
+    expect(refused).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      details: { reason_code: "model_removed", connection_id: "conn-1" },
+    });
+    expect(memory.activations()).toBe(0);
   });
 
   test("activation names the credentials not bound to the agent, without reaching the store", async () => {
@@ -1741,7 +1619,6 @@ describe("a release row this build cannot read", () => {
             unreadable: { id: ID, reason_code: "policy_pins_unreadable" },
             agent_id: AGENT,
           }),
-          autoModelMigration: async () => false,
         },
         catalog: { connections: {} },
       },
@@ -1774,7 +1651,6 @@ describe("a release row this build cannot read", () => {
             unreadable: { id: ID, reason_code: "policy_pins_unreadable" },
             agent_id: AGENT,
           }),
-          autoModelMigration: async () => false,
         },
         catalog: { connections: {} },
       },

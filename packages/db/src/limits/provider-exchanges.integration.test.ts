@@ -30,11 +30,8 @@ import {
   workspaces,
 } from "../schema.ts";
 import { settleEndedAttemptExchanges } from "../sessions/ended-attempt-exchanges.ts";
-import {
-  BUDGET_CALL_LOCK_SPACE,
-  createBudgetLedger,
-  saveBudgetLimit,
-} from "./budget-accounts.ts";
+import { createBudgetLedger } from "../testing/budget-ledger.ts";
+import { BUDGET_CALL_LOCK_SPACE, saveBudgetLimit } from "./budget-accounts.ts";
 import {
   LOCK_SPACE,
   lockProviderExchange,

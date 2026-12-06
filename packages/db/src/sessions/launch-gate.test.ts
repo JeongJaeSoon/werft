@@ -110,12 +110,6 @@ const BEFORE: Record<
     }
     return notReclaiming(session);
   },
-  modelMove: (session) =>
-    session.podId === null &&
-    LAUNCHABLE.includes(session.admissionState) &&
-    session.executionRevokedAt === null &&
-    session.sourceDeletedAt === null &&
-    session.takeoverRequiredAt === null,
   claimCandidate: (session, budget, now) =>
     session.podId === null &&
     LAUNCHABLE.includes(session.admissionState) &&
@@ -219,10 +213,6 @@ describe("launchRefusal answers as the condition it replaced, for every session"
 
   test("reserve: a reservation under the session's lock, clock reads included", async () => {
     expect(await differingFromBefore("reserve")).toEqual([]);
-  });
-
-  test("modelMove: the sessions a claim moves to a successor model, budget and backoff unread", async () => {
-    expect(await differingFromBefore("modelMove")).toEqual([]);
   });
 
   test("claimCandidate: the session a claim picks", async () => {

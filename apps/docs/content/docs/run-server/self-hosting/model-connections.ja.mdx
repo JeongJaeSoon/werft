@@ -32,7 +32,7 @@ admin のログイン、使うモデルのキーまたはプライベートな�
    - 保存済みのモデルをプロバイダーがもう示さなければ、チェックされたまま**一覧にない**と表示されます。自動では外れず、チェックを外して保存したときだけ外れます。
    - サーバーは、egress 認証情報の許可リスト（`EGRESS_CREDENTIAL_ALLOWLIST`、プライベートなサーバーは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）にあるホストにだけキーを送ります。許可リストが空のとき、ホストが載っていないとき、プロバイダーがキーを拒否したり届かなかったりしたときは、その理由がダイアログに出ます。一覧を読めなくても、保存済みの一覧はそのまま保存できます。キーとプロバイダーの答えの本文は、応答にもログにも残りません。
    - 名前がインストールの内部ネットワークのアドレスに解決されるモデルサーバーは、リクエスト本文に `acknowledge_private: true` があるときだけ作れ、なければ `private_address_unacknowledged` で拒否されます。Web コンソールの **接続を追加** はこの値を送らないので、そのような接続は API(`POST /v1/installation/settings/connections`)で作ります。
-   - 一覧から外したモデルに、同じ系列の次の版が一覧にあれば、そのモデルで動くエージェントとセッションは次の版へ移ります（`model_families`）。
+   - 一覧から外したモデルで動いていたセッションは、実行中のターンを最後まで終え、次のターンからは開始しません。別のモデルへ自動で移ることはありません。セッションは削除されず、送ったメッセージは待機します。セッション画面と Slack スレッドに、どのモデルがどの接続から外れたかが表示されます。そのモデルにもう一度チェックを入れて保存したあと、そのセッションにメッセージをもう一度送ったときに、待機していたメッセージから順に再開します。オンに戻しただけでは再開しません。そのモデルを使うエージェントは新しいセッションを開始できません。エージェントのモデルを一覧にあるモデルに変えて保存すると、新しいセッションからそのモデルで動きます。
 3. エージェントを作るとき、**リリース**ステップでこの接続を選びます（[作成](/agents/create)）。この接続のリリースは `auto` の権限モードで動きます。
 
 エージェントが使うリポジトリは接続では選ばず、そのエージェントの **GitHub** タブで、ワークスペースが許可した範囲から選びます。何を人に確認するかは[権限](/agents/permissions)にあります。
@@ -78,7 +78,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts expor
 docker exec -i "$API_CONTAINER" bun run apps/control-host/src/api/settings.ts import --document - --dry-run < settings.json
 ```
 
-API_CONTAINER はこの設置の status と project label で確認します。Kubernetes では、次の package script に設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です。`bun run settings:k8s export` と `bun run settings:k8s import --document - --dry-run` に置き換えます。dry-run の追加項目とエラーを確認してから、同じコマンドから `--dry-run` を外して import します。既存の DB の行をファイルの内容で無条件に上書きするツールではありません。接続の `models` と `model_families` は新しい接続を加えるときに一緒に入り、既存の接続の一覧はコンソールで変えます。資格情報は文書に `"stored": true` とだけ書き、値はコンソールで入れます。
+API_CONTAINER はこの設置の status と project label で確認します。Kubernetes では、次の package script に設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です。`bun run settings:k8s export` と `bun run settings:k8s import --document - --dry-run` に置き換えます。dry-run の追加項目とエラーを確認してから、同じコマンドから `--dry-run` を外して import します。既存の DB の行をファイルの内容で無条件に上書きするツールではありません。接続の `models` は新しい接続を加えるときに一緒に入り、既存の接続の一覧はコンソールで変えます。以前のバージョンが書き出したドキュメントの `model_families` は、読み込んで捨てます。資格情報は文書に `"stored": true` とだけ書き、値はコンソールで入れます。
 
 <a id="4-과금-없는-사설-모델" />
 ### 4. 課金のないプライベートモデル

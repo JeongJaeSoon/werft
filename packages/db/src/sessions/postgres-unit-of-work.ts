@@ -2304,24 +2304,8 @@ export function createPostgresSessionReader(
                     ),
                   )
                   .limit(1);
-          const [optedOut] = await tx
-            .select({ id: agents.id })
-            .from(sessions)
-            .innerJoin(
-              agentReleases,
-              eq(agentReleases.id, sessions.agentReleaseId),
-            )
-            .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-            .where(
-              and(
-                eq(sessions.id, sessionId),
-                eq(agents.autoModelMigration, false),
-              ),
-            )
-            .limit(1);
           return {
             ...summary,
-            auto_model_migration: optedOut === undefined,
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
             session_limit_refused: await sessionLimitRefused(tx, sessionId),

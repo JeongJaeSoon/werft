@@ -15,6 +15,7 @@ import type {
   GitHubGateStore,
   GitHubSessionContext,
 } from "../github/ports/github-gate.ts";
+import { delay } from "../polling.ts";
 import {
   additionalContextOf,
   additionalRepositoriesOf,
@@ -80,9 +81,7 @@ export function createRepositoryAttachmentService(deps: {
 }) {
   const { store, catalog } = deps;
   const pollMs = deps.pollMs ?? ATTACH_POLL_MS;
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
   const now = deps.now ?? (() => performance.now());
 
   async function settled(
