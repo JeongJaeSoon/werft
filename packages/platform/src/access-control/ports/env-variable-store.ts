@@ -42,7 +42,6 @@ export type PutEnvVariableResult =
     }
   /** `current` is null when there is no such variable. */
   | { outcome: "version_mismatch"; current: number | null }
-  | { outcome: "quota_exceeded" }
   | { outcome: "agent_not_found" };
 
 export type DeleteEnvVariableInput = {

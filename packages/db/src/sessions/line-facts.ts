@@ -128,8 +128,24 @@ function carriesYieldedTurn(
 }
 
 /**
+ * Whether the first unfinished turn of the session is one a person sent:
+ * its slot is then short work by the session's day, and long only once a
+ * turn of it is open `turnSec`.
+ */
+function runsPersonTurn(sessionId: AnyPgColumn): SQL<boolean> {
+  return sql<boolean>`COALESCE((
+    SELECT ${turns.sentByPerson} FROM ${turns}
+    WHERE ${turns.sessionId} = ${sessionId}
+      AND ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])}
+    ORDER BY ${turns.sequence}
+    LIMIT 1
+  ), false)`;
+}
+
+/**
  * Long work the long share counts. Held slots that are long work: a turn of
- * the session open `turnSec`, or the session ran long. And the sessions in
+ * the session open `turnSec`, or the session ran long and runs no turn a
+ * person sent first (`runsPersonTurn`). And the sessions in
  * line (`waiting`, the condition on `unassigned_sessions` ⋈ `sessions`)
  * that carry on a long turn that yielded: a turn that yields keeps its
  * place in the share until it is back, so a yield neither empties the share
@@ -153,7 +169,8 @@ async function longWorkCounted(
             AND ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])}
             AND ${turns.startedAt}
               <= ${DB_NOW} - ${times.turnSec}::double precision * interval '1 second'
-        ) OR ${sessionRanLong(workerLaunches.sessionId, times)})`,
+        ) OR (${sessionRanLong(workerLaunches.sessionId, times)}
+          AND NOT ${runsPersonTurn(workerLaunches.sessionId)}))`,
       ),
     );
   const [away] = await db
@@ -223,7 +240,10 @@ async function yieldedTurnsAhead(
  * chat, in line since it was signalled. Columns: session_id, owner_key,
  * source_key, line_since, released_at, returned_for_room, and long_work and
  * carries_yield when `longWork` is given. `eligible` is the condition on
- * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch.
+ * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
+ * first queued turn a person sent waits as short work however long the
+ * session ran: the turns behind it run after it, and its slot is judged
+ * again at its end.
  */
 export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
@@ -236,7 +256,8 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
         longWork === undefined
           ? sql``
           : sql`,
-      ${sessionRanLong(sessions.id, longWork)} AS long_work,
+      (NOT COALESCE(head.sent_by_person, false)
+        AND ${sessionRanLong(sessions.id, longWork)}) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield`
       }
     FROM ${unassignedSessions}
@@ -244,7 +265,8 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
     LEFT JOIN LATERAL (
       SELECT ${turnQueueRead.owner} AS owner_key,
         ${turnQueueRead.source} AS source_key,
-        ${turnQueueRead.since} AS line_since
+        ${turnQueueRead.since} AS line_since,
+        ${turns.sentByPerson} AS sent_by_person
       FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
         AND ${turns.status} = 'queued'
