@@ -4,12 +4,9 @@ import {
   type ActionRefusalCode,
   type GitHubMcpTool,
   githubMcpRefusalSpec,
+  isRecord,
 } from "@werft-ai/contracts";
 import type { SessionServiceError } from "../access-control/index.ts";
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** A refusal of a code the tool lists, with the `by` and `retryable` it fixes. */
 export function refusalOf(

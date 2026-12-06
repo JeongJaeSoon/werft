@@ -1629,6 +1629,41 @@ describe("egress proxy", () => {
       }
     });
 
+    test("a connection refused with every slot taken and its client's too says the proxy's limit", async () => {
+      const server = await waitingProxy({
+        admissionWaitMs: 300,
+        maxConnections: 1,
+        maxConnectionsPerClient: 1,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiter = await connect(server.port);
+        waiter.send(get("/never"));
+        expect(await waiter.waitFor("503")).toContain("connection limit");
+        holder.close();
+        waiter.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("connections waiting are held to the overall count too, and past it the 503 is at once", async () => {
+      const server = await waitingProxy({
+        admissionWaitMs: 10_000,
+        maxConnections: 1,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiting = await connect(server.port);
+        const past = await connect(server.port);
+        expect(await past.waitFor("503", 2_000)).toContain("connection limit");
+        expect(waiting.text()).toBe("");
+        for (const one of [holder, waiting, past]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
     test("waiting connections are held to the same counts, and past them the 503 is at once", async () => {
       const server = await waitingProxy({
         admissionWaitMs: 10_000,
@@ -1764,6 +1799,8 @@ describe("egress proxy", () => {
         const holder = await connect(server.port);
         const waiter = await connect(server.port);
         waiter.send(request("GET http://other.test/ HTTP/1.1"));
+        await Bun.sleep(100);
+        expect(waiter.text()).toBe("");
         holder.close();
         expect(await waiter.waitFor("403")).toContain("not allowlisted");
         waiter.close();

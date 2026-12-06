@@ -14,6 +14,7 @@ import {
   budgetAccounts,
   budgetAdjustments,
   budgetReservations,
+  CONVERSATION_TURN_QUEUE_CHANNEL,
   conversationCalls,
   createPostgresConversationCalls,
   createPostgresWorkerUnitOfWork,
@@ -481,25 +482,35 @@ describe("the operator's resolve of reservations of unknown end", () => {
     expect((await reservationOf(open.callId))?.state).toBe("reserved");
   });
 
-  test("after a resolve the account and the agent take new calls again", async () => {
-    // The agent's eight places held by one person's calls of unknown end.
+  test("a resolve tells a lease waiting on the slots, once for each call it takes out of flight; after it the account takes new calls again", async () => {
+    // Eight calls of one agent of unknown end refuse none of its next.
     const agent = await newAgent();
     const userId = crypto.randomUUID();
     for (let i = 0; i < 8; i++) await unknownCall(agent, userId);
-    expect(await issue(agent, userId)).toMatchObject({
-      outcome: "concurrency_limited",
-      limit: "agent",
-      unknown: 8,
-    });
+    expect((await issue(agent, userId)).outcome).toBe("issued");
     const account = await accountOf(userId);
-    const done = await command(
-      "resolve",
-      "--account",
-      account.id,
-      "--by",
-      ADMIN,
+    const told: string[] = [];
+    const unlisten = await pool.listen(
+      CONVERSATION_TURN_QUEUE_CHANNEL,
+      (payload) => {
+        told.push(payload);
+      },
     );
-    expect(done.line).toMatchObject({ outcome: "resolved", resolved: 8 });
+    try {
+      const done = await command(
+        "resolve",
+        "--account",
+        account.id,
+        "--by",
+        ADMIN,
+      );
+      expect(done.line).toMatchObject({ outcome: "resolved", resolved: 8 });
+      // PGlite hands notices over after the statement that committed them.
+      await pool.query("SELECT 1");
+      expect(told).toEqual(Array(8).fill("slot_freed"));
+    } finally {
+      await unlisten();
+    }
     expect((await issue(agent, userId)).outcome).toBe("issued");
 
     // A person's account full of one hold of unknown end.

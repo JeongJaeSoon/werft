@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -72,14 +72,6 @@ const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_STALL_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_CONNECTIONS = 256;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
-/**
- * How long a connection past the counts above waits, its head unjudged,
- * for one to end before it is answered 503 (see admission.ts). A kept
- * connection that goes quiet is closed at the head deadline, so this
- * outlasts it: a client whose own pool holds all of its slots gets one back
- * within it.
- */
-const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 /** A destination resolving to more addresses than this is not tried further. */
 const MAX_CONNECT_ATTEMPTS = 4;
 
@@ -376,7 +368,8 @@ export async function startEgressProxy(
   function refuse(socket: Socket<ClientState>): void {
     const state = socket.data;
     const waitedMs = Math.round(performance.now() - state.waitingSince);
-    if (slots.full(state.remote)) {
+    // Every slot taken is the proxy's own limit, said first as it always was.
+    if (!slots.taken() && slots.full(state.remote)) {
       logger.warn("Refusing connection over this client's cap", {
         client: state.remote,
         max_per_client: maxPerClient,

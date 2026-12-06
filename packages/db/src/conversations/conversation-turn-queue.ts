@@ -18,6 +18,7 @@ import {
   JUDGMENT_BATCH_DEADLINE_MS,
   type LeaseCandidate,
   leaseChoices,
+  leaseClassRank,
   leaseRequester,
   MENTION_TURN_ATTEMPTS,
   openWithKey,
@@ -95,8 +96,9 @@ const told = (payload: unknown) =>
   sql<string>`pg_notify(${CONVERSATION_TURN_QUEUE_CHANNEL}, ${payload})`;
 
 /**
- * Tells a lease waiting on the installation's slots that a judgment ended, so
- * it looks again then and not at its fallback poll. Sent when `tx` commits.
+ * Tells a lease waiting on the installation's slots that one freed (a judgment
+ * ended, a call of unknown end was settled or resolved), so it looks again
+ * then and not at its fallback poll. Sent when `tx` commits.
  */
 export async function tellSlotFreed(tx: Database): Promise<void> {
   await tx.execute(sql`SELECT ${told("slot_freed")}`);
@@ -663,10 +665,11 @@ export function createPostgresConversationTurnQueue(
         );
       // Leases on one topic by `onTopic`, under the topic's lock. First, in
       // one transaction, the topics in `leaseChoices`' order as counted
-      // without the slots' lock, each only when no other call holds its lock.
-      // Then, one at a time, each topic another call held, its lock waited
-      // for. `onTopic` takes the slots' lock last and waits for nothing after
-      // it, so a `denied` ends its transaction: the order is read again.
+      // without the slots' lock, each only when no other call holds its lock,
+      // and none of a class below a topic held. Then, one at a time, each
+      // topic another call held, its lock waited for. `onTopic` takes the
+      // slots' lock last and waits for nothing after it, so a `denied` ends
+      // its transaction: the order is read again.
       async function pickTopic(
         onTopic: (
           tx: Database,
@@ -686,6 +689,7 @@ export function createPostgresConversationTurnQueue(
         ) => Promise<Leased>,
       ): Promise<Leased> {
         const held: ConversationTopicId[] = [];
+        let stopped = false;
         const first = await inQueue(async (tx) => {
           const inUse = await slotsInUse(tx, at);
           const out = await turnsOut(tx);
@@ -724,12 +728,20 @@ export function createPostgresConversationTurnQueue(
               seq: row.seq,
             }),
           }));
-          for (const { topicId } of leaseChoices(heads, out, inUse, slots)) {
-            if (!(await lockTopic(tx, topicId, false))) {
-              held.push(topicId);
+          let heldRank = Number.POSITIVE_INFINITY;
+          for (const candidate of leaseChoices(heads, out, inUse, slots)) {
+            // A class below a topic another call holds would take the slot
+            // that topic's turn goes to first: it waits for it.
+            if (leaseClassRank(candidate) > heldRank) {
+              stopped = true;
+              break;
+            }
+            if (!(await lockTopic(tx, candidate.topicId, false))) {
+              held.push(candidate.topicId);
+              heldRank = Math.min(heldRank, leaseClassRank(candidate));
               continue;
             }
-            const turn = await onTopic(tx, topicId);
+            const turn = await onTopic(tx, candidate.topicId);
             if (turn !== null) return turn;
           }
           return null;
@@ -742,7 +754,9 @@ export function createPostgresConversationTurnQueue(
           });
           if (turn !== null && turn !== "denied") return turn;
         }
-        return null;
+        // Stopped short of a lower class whose held topic leased nothing:
+        // the order is read again.
+        return stopped ? "denied" : null;
       }
       return pickTopic(async (tx, topicId) => {
         const open = await settleTopic(tx, topicId, now);

@@ -11,7 +11,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import { createPendingRequestService } from "../decision/pending-service.ts";
+import { createPendingRequestService } from "../sessions/pending-service.ts";
 import type { PendingRequestStore } from "../sessions/ports/pending-requests.ts";
 import type {
   RequestPlace,
