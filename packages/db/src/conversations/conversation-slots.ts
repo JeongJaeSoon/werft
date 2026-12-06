@@ -18,7 +18,7 @@ import { judgedReplyThreads } from "../surface/index.ts";
  */
 export async function lockSlots(tx: Database): Promise<void> {
   await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_slots'))`,
+    sql`SELECT 1`,
   );
 }
 
