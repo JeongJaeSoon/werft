@@ -501,8 +501,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         options.now === undefined
           ? sql`now()`
           : sql`${options.now.toISOString()}::timestamptz`;
-      // Unjudged past the buffer's time, or taken by a judge that died:
-      // given up, as a buffered message expires unjudged.
+      // Left untaken past the buffer's time, or taken by a judge that died:
+      // given up, as a buffered message expires unjudged. One being judged
+      // is its judge's until the deadline, so its answer is not thrown away.
       const lapsed = rowsOf<
         Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
       >(
@@ -510,7 +511,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           SELECT id, grade, input_id, ${heldInput}
           FROM conversation_judgments j
           WHERE outcome IS NULL
-            AND (NOT ${replyFresh(at)}
+            AND ((claimed_at IS NULL AND NOT ${replyFresh(at)})
               OR claimed_at <= ${at} - ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
           ORDER BY created_at
           LIMIT 100`),

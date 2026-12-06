@@ -858,4 +858,31 @@ describe("how long a reply waits for its judgment", () => {
       await claimAged("m1_to_task", ENGAGED_REPLY_FRESH_MS + 1_000),
     ).toEqual({ claimed: 1, left: 1 });
   }, 60_000);
+
+  test("a reply taken 10 seconds inside 2 minutes stays its judge's past them, and is given up only past the judge's deadline", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const reply = await heldReply(db, await fixture.turn());
+    await client.query(
+      `UPDATE conversation_judgments SET grade = 'm1_engaged', created_at = $1,
+         rule_decision = 'none', rule_reason = 'stray_reply'
+       WHERE input_id = $2`,
+      [new Date(now.getTime() - ENGAGED_REPLY_FRESH_MS + 10_000), reply],
+    );
+    const store = createPostgresM1JudgmentStore(db);
+    const waiting = async () =>
+      (
+        await client.query(
+          "SELECT 1 FROM conversation_judgments WHERE input_id = $1 AND outcome IS NULL",
+          [reply],
+        )
+      ).rows.length;
+    expect(await store.claimReplies({ now })).toHaveLength(1);
+    await store.claimReplies({ now: new Date(now.getTime() + 20_000) });
+    expect(await waiting()).toBe(1);
+    await store.claimReplies({
+      now: new Date(now.getTime() + JUDGMENT_BATCH_DEADLINE_MS + 1_000),
+    });
+    expect(await waiting()).toBe(0);
+  }, 60_000);
 });
