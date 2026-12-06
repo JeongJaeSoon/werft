@@ -2542,6 +2542,13 @@
       "when": 1796503272118,
       "tag": "0457_turn_queue_keys_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 459,
+      "version": "7",
+      "when": 1796515272827,
+      "tag": "0459_emergency_stop_prior_mode",
+      "breakpoints": true
     }
   ]
 }

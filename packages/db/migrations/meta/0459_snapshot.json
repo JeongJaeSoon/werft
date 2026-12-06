@@ -1,6 +1,6 @@
 {
-  "id": "35e9f29c-0b29-467f-9706-a67997b36263",
-  "prevId": "062d0dc8-676a-4463-aed2-4bf13107e9e6",
+  "id": "a0e762ce-5cf7-469d-8df0-0fd26f3e1b28",
+  "prevId": "35e9f29c-0b29-467f-9706-a67997b36263",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22144,6 +22144,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "emergency_stop_prior_mode": {
+          "name": "emergency_stop_prior_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -22293,7 +22299,7 @@
       "checkConstraints": {
         "surface_bindings_emergency_stop_check": {
           "name": "surface_bindings_emergency_stop_check",
-          "value": "(\"surface_bindings\".\"emergency_stopped_at\" IS NULL) = (\"surface_bindings\".\"emergency_stop_reason\" IS NULL) AND (\"surface_bindings\".\"emergency_stopped_at\" IS NULL OR \"surface_bindings\".\"mode\" = 'off')"
+          "value": "(\"surface_bindings\".\"emergency_stopped_at\" IS NULL) = (\"surface_bindings\".\"emergency_stop_reason\" IS NULL) AND (\"surface_bindings\".\"emergency_stopped_at\" IS NULL OR \"surface_bindings\".\"mode\" = 'off') AND (\"surface_bindings\".\"emergency_stop_prior_mode\" IS NULL OR \"surface_bindings\".\"emergency_stop_prior_mode\" IN ('off', 'on'))"
         },
         "surface_bindings_surface_check": {
           "name": "surface_bindings_surface_check",
