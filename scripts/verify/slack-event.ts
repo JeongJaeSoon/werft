@@ -10,8 +10,13 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { loadSecretKey } from "./apps/control-host/src/api/catalog-config.ts";
 
-const [agentId, mode, channel = "C0VERIFY", seq = "1", parent, text] =
-  process.argv.slice(1);
+// `bun -e` with this source (web-user.mjs) puts the first argument at
+// argv[1]; `bun <file>` (a copy run where inline code is refused) puts the
+// file there.
+const [agentId = "", mode, channel = "C0VERIFY", seq = "1", parent, text] =
+  process.argv.slice(process.argv[1] === Bun.main ? 2 : 1);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+if (!UUID.test(agentId)) throw new Error("agent UUID required");
 // `mention` and `plain` are top-level posts by U0MOCK in `channel`, with
 // or without a mention; each sequence number is its own event and thread.
 // `reply` is an unmentioned post in the thread `parent` opened. `plain`

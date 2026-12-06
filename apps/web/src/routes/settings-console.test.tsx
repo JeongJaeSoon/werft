@@ -1428,8 +1428,7 @@ describe("MCP 서버", () => {
     test(`the ${role} gets the workspace servers and no catalog`, async () => {
       const { api } = renderAt("/settings/workspace/mcp-servers", {
         "GET /v1/auth/me": () => json(200, me(undefined, role)),
-        "GET /v1/workspace/mcp-servers": () =>
-          json(200, { items: [], limit: 20 }),
+        "GET /v1/workspace/mcp-servers": () => json(200, { items: [] }),
       });
       await screen.findByText("등록한 서버가 없습니다.", { exact: false });
       expect(screen.queryByText("설치 카탈로그") === null).toBe(true);

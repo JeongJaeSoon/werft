@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  ENV_AGENT_VARIABLE_LIMIT,
   ENV_SESSION_VALUES_MAX_BYTES,
-  ENV_WORKSPACE_VARIABLE_LIMIT,
   type EnvRefusal,
   type EnvStart,
   envNameProblem,
@@ -51,10 +49,8 @@ function scopeWhere(scope: EnvVariableScope): SQL {
 }
 
 /**
- * Held until the transaction ends. The count limit is read after it, so two
- * writes that each see room cannot both take the last place; the same lock
- * serializes the writes of one scope, which is what a delete's affected counts
- * need to stay true.
+ * Held until the transaction ends. It serializes the writes of one scope,
+ * which is what a delete's affected counts need to stay true.
  */
 async function lockEnvVariableScope(
   tx: Database,
@@ -247,17 +243,6 @@ export function createPostgresEnvVariableStore(db: Database): EnvVariableStore {
           if (!row) throw new Error("Failed to update variable");
           saved = row;
         } else {
-          const limit =
-            scope.agentId === null
-              ? ENV_WORKSPACE_VARIABLE_LIMIT
-              : ENV_AGENT_VARIABLE_LIMIT;
-          const [held] = await tx
-            .select({ n: count() })
-            .from(envVariables)
-            .where(scopeWhere(scope));
-          if ((held?.n ?? 0) >= limit) {
-            return { outcome: "quota_exceeded" as const };
-          }
           const [row] = await tx
             .insert(envVariables)
             .values({

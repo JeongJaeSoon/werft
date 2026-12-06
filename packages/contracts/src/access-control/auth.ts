@@ -241,6 +241,22 @@ export const revokeOtherLoginSessionsResponseSchema = z
   .object({ sessions_revoked: z.number().int().nonnegative() })
   .strict();
 
+/** The console views that remember when their reader last saw them. */
+export const VIEW_MARK_VALUES = ["home"] as const;
+export const viewMarkSchema = z.enum(VIEW_MARK_VALUES);
+export const viewMarkParamsSchema = z.object({ view: viewMarkSchema }).strict();
+export const markViewSeenRequestSchema = z
+  // PostgreSQL has no year 0.
+  .object({ seen_at: timestampSchema.refine((value) => value >= "0001") })
+  .strict();
+export const viewMarkResponseSchema = z
+  .object({
+    view: viewMarkSchema,
+    /** Null until the reader first marks the view seen. */
+    seen_at: timestampSchema.nullable(),
+  })
+  .strict();
+
 /** The language a person reads the console and their Slack notices in. */
 export const USER_LOCALE_VALUES = ["ko", "ja", "en"] as const;
 export const userLocaleSchema = z.enum(USER_LOCALE_VALUES);
@@ -403,3 +419,5 @@ export type LoginMethodsResponse = z.infer<typeof loginMethodsResponseSchema>;
 export type ListLoginSessionsResponse = z.infer<
   typeof listLoginSessionsResponseSchema
 >;
+export type ViewMark = z.infer<typeof viewMarkSchema>;
+export type ViewMarkResponse = z.infer<typeof viewMarkResponseSchema>;

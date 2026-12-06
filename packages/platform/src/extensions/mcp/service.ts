@@ -10,10 +10,10 @@ import {
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type StartWorkspaceMcpOAuthResponse,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
-  WORKSPACE_MCP_SERVERS_MAX,
   WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
@@ -639,7 +639,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         id: caller.ownerId,
       });
       const records = await store.list(caller.ownerId);
-      return { items: records.map(view), limit: WORKSPACE_MCP_SERVERS_MAX };
+      return { items: records.map(view) };
     },
 
     async discover(
@@ -718,7 +718,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         oauth,
         bearerToken: body.auth_kind === "bearer" ? body.token : null,
         network,
-        max: WORKSPACE_MCP_SERVERS_MAX,
+        max: SESSION_WORKSPACE_MCP_SERVERS_MAX,
       });
       switch (result.outcome) {
         case "created":
@@ -737,7 +737,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         case "quota_exceeded":
           throw new SessionServiceError(
             "MCP_SERVER_QUOTA_EXCEEDED",
-            `The workspace holds its limit of ${WORKSPACE_MCP_SERVERS_MAX} MCP servers`,
+            `The workspace's MCP settings would be larger than a session carries (${SESSION_WORKSPACE_MCP_SERVERS_MAX} servers)`,
           );
         default:
           throw ACTOR_INACTIVE();
