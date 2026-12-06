@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { currentDeadline } from "@werft-ai/db/pool";
+import { createGate, type ScheduledCheck } from "@werft-ai/platform";
 import { killProcessGroup } from "@werft-ai/system";
 
 /** How much of stderr a run keeps. */
@@ -7,6 +9,52 @@ export const STDERR_KEPT_BYTES = 2048;
 const KILL_GRACE_MS = 1000;
 
 export type BoundedRunFailure = "timeout" | "output_limit" | "tool_failed";
+
+/**
+ * How long before its deadline a waiter leaves the line: time for the caller
+ * to answer that its check was never run, before the request answers its own
+ * general 503, which names no reason.
+ */
+const LEAVES_BEFORE_DEADLINE_MS = 1_000;
+
+// Behind every check a person waits on, the push's first.
+const BEHIND: Record<ScheduledCheck, number> = { push: 1, daily: 2 };
+
+/**
+ * At most `concurrent` runs at once; the rest wait their turn, a `scheduled`
+ * one behind every other. A waiter leaves shortly before the deadline it runs
+ * under passes, as its answer would come too late to be written, and gets
+ * `waitedOut` instead; so does one handed a slot after it has passed.
+ */
+export function boundedTurns(concurrent: number) {
+  const gate = createGate(concurrent);
+  return async function inTurn<T>(
+    scheduled: ScheduledCheck | undefined,
+    waitedOut: () => T,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const deadline = currentDeadline();
+    const signal =
+      deadline === undefined
+        ? undefined
+        : AbortSignal.timeout(
+            Math.max(0, deadline.remainingMs() - LEAVES_BEFORE_DEADLINE_MS),
+          );
+    const behind = scheduled === undefined ? 0 : BEHIND[scheduled];
+    try {
+      return await gate(
+        async () =>
+          deadline !== undefined && deadline.remainingMs() <= 0
+            ? waitedOut()
+            : task(),
+        signal === undefined ? { behind } : { behind, signal },
+      );
+    } catch (error) {
+      if (signal?.aborted && error === signal.reason) return waitedOut();
+      throw error;
+    }
+  };
+}
 
 export type BoundedRun =
   | {

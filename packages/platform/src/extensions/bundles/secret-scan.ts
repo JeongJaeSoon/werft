@@ -23,11 +23,12 @@ export type SecretFinding = {
  * judged clean, and the next check runs the scan again.
  */
 export type SecretScanFailure =
-  /** As many scans as the scanner allows are already running. */
-  | "busy"
   /** A path the scanner refuses to write (absolute, `..`, duplicate). */
   | "input_rejected"
-  /** The scanner ran past its time limit and was stopped. */
+  /**
+   * The scanner ran past its time limit and was stopped, or the caller's
+   * deadline passed while the scan waited its turn.
+   */
   | "timeout"
   /** The report grew past its size limit and the scanner was stopped. */
   | "output_limit"
@@ -58,5 +59,18 @@ export type SecretScanResult =
  * (rule 3's media types) and treats what is inside them as unchecked.
  */
 export interface SecretScanner {
-  scan(files: readonly SecretScanFile[]): Promise<SecretScanResult>;
+  /**
+   * A scan past the scanner's concurrency waits its turn; a `scheduled` one
+   * (nobody waiting on it) after every other.
+   */
+  scan(
+    files: readonly SecretScanFile[],
+    scheduled?: ScheduledCheck,
+  ): Promise<SecretScanResult>;
 }
+
+/**
+ * A check nobody waits on, which goes after every check a person waits on: the
+ * push's first, then the daily one's.
+ */
+export type ScheduledCheck = "push" | "daily";

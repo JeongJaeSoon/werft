@@ -11,8 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
+import type { ScheduledCheck } from "@werft-ai/platform";
 import {
   GITLEAKS_CONFIG,
+  GITLEAKS_MAX_CONCURRENT,
   gitleaksScanner,
   GITLEAKS_TEXT_PREFIX_LINES as SHIFT,
 } from "./gitleaks.ts";
@@ -378,15 +381,78 @@ describe("gitleaksScanner", () => {
     expect(result).toMatchObject({ kind: "failed", reason: "input_rejected" });
   });
 
-  test("answers busy past the concurrency limit, and runs again once one ends", async () => {
+  test("a third and fourth scan at once wait their turn and are scanned, two at a time", async () => {
+    const running = join(dir, `running-${++made}`);
+    const seen = join(dir, `seen-${made}`);
     const scanner = gitleaksScanner({
-      executable: fake("/bin/sleep 0.3\nprintf '[]'"),
+      executable: fake(
+        [
+          `/bin/mkdir -p ${running}/$$`,
+          `/bin/ls ${running} | /usr/bin/wc -l >> ${seen}`,
+          "/bin/sleep 0.3",
+          `/bin/rmdir ${running}/$$`,
+          "printf '[]'",
+        ].join("\n"),
+      ),
+      scratchRoot: scratch(),
+    });
+    const scans = await Promise.all(
+      [1, 2, 3, 4].map(() => scanner.scan([text("a")])),
+    );
+    expect(scans).toEqual(
+      Array.from({ length: 4 }, () => ({ kind: "scanned", findings: [] })),
+    );
+    const counts = readFileSync(seen, "utf8").trim().split("\n").map(Number);
+    expect(counts).toHaveLength(4);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(GITLEAKS_MAX_CONCURRENT);
+    expect(GITLEAKS_MAX_CONCURRENT).toBe(2);
+  });
+
+  test("a scan nobody waits on goes after the scans people wait on, the push's before the daily one's", async () => {
+    const scanner = gitleaksScanner({
+      executable: fake("/bin/sleep 0.2\nprintf '[]'"),
+      scratchRoot: scratch(),
+      maxConcurrent: 1,
+    });
+    const ended: string[] = [];
+    const track = (name: string, scheduled?: ScheduledCheck) =>
+      scanner.scan([], scheduled).then((scan) => {
+        ended.push(`${name}:${scan.kind}`);
+      });
+    await Promise.all([
+      track("first"),
+      track("daily", "daily"),
+      track("push-1", "push"),
+      track("push-2", "push"),
+      track("upload"),
+    ]);
+    expect(ended).toEqual([
+      "first:scanned",
+      "upload:scanned",
+      "push-1:scanned",
+      "push-2:scanned",
+      "daily:scanned",
+    ]);
+  });
+
+  test("a scan still waiting when its deadline passes leaves without running", async () => {
+    const started = join(dir, `started-${++made}`);
+    const scanner = gitleaksScanner({
+      executable: fake(`printf x >> ${started}\n/bin/sleep 0.5\nprintf '[]'`),
       scratchRoot: scratch(),
       maxConcurrent: 1,
     });
     const first = scanner.scan([]);
-    expect(await scanner.scan([])).toEqual({ kind: "failed", reason: "busy" });
+    const late = runWithDeadline(
+      new RequestDeadline(performance.now() + 100),
+      () => scanner.scan([]),
+    );
+    expect(await late).toEqual({
+      kind: "failed",
+      reason: "timeout",
+      detail: "the deadline passed while the scan waited",
+    });
     expect(await first).toEqual({ kind: "scanned", findings: [] });
-    expect(await scanner.scan([])).toEqual({ kind: "scanned", findings: [] });
+    expect(readFileSync(started, "utf8")).toBe("x");
   });
 });

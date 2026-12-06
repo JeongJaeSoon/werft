@@ -636,9 +636,9 @@ describe("the account after any order of issues, grants, reports, give-ups and s
           if (command.cls === "m1" && inProgress.some((c) => c.cls === "m1")) {
             return { outcome: "concurrency_limited", limit: "channel" };
           }
-          // One person's calls: four at once.
-          if (inProgress.length >= 4) {
-            return { outcome: "concurrency_limited", limit: "requester" };
+          // One agent's calls: eight at once, however many are one person's.
+          if (inProgress.length >= 8) {
+            return { outcome: "concurrency_limited", limit: "agent" };
           }
           const sum = spent().tokens + held().tokens + HOLD.tokens;
           if (limit !== null && sum >= limit) return { outcome: "refused" };
@@ -813,7 +813,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
           { op: "issue", cls: "m2" },
           { op: "issue", cls: "m2" },
           { op: "issue", cls: "m1" },
-          // Four in progress, one of unknown end among them.
+          // Four in progress, one of unknown end among them; a fifth goes.
           { op: "issue", cls: "m2" },
           { op: "sweep" },
           { op: "issue", cls: "m2" },
@@ -822,7 +822,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
         ],
         {
           spent: { micros: 3_500, tokens: 1_100 },
-          held: { micros: 227_328, tokens: 17_408 },
+          held: { micros: 284_160, tokens: 21_760 },
         },
       ],
     ];
@@ -1378,16 +1378,13 @@ describe("a conversation call's concurrency limits", () => {
         }),
       ),
     ).toBe("topic");
-    // Person: four over every agent.
+    // Person: not counted on their own; a sixth call of one person goes.
     const userId = crypto.randomUUID();
     const other = await agentOf();
-    await issued(other.agentId, person(userId));
-    await issued(other.agentId, person(userId));
+    for (let i = 0; i < 3; i++) await issued(other.agentId, person(userId));
     await issued(agentId, person(userId));
     await issued(agentId, person(userId));
-    expect(limitOf(await issue(other.agentId, person(userId)))).toBe(
-      "requester",
-    );
+    await issued(other.agentId, person(userId));
     // Agent: eight, the person's two counted among them.
     for (let i = 0; i < 3; i++) {
       await issued(agentId, person(crypto.randomUUID()));

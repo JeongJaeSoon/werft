@@ -247,7 +247,7 @@ integration("conversation calls on PostgreSQL", () => {
       { costUsd: 1, tokens: null },
     );
     // An agent each and no person: the team account's row, not an agent's
-    // or a requester's lock, orders them.
+    // lock, orders them.
     const callers = await Promise.all([0, 1, 2, 3].map(() => newAgent(team)));
     const results = await Promise.all(
       callers.map(({ agentId, conversationId }) =>
@@ -704,7 +704,7 @@ integration("conversation calls on PostgreSQL", () => {
       expect(outcomes(results)).toEqual(["issued", "issued", "limited:topic"]);
     });
 
-    test("one person's calls on five topics at once: four are issued, one is limited by the person", async () => {
+    test("one person's calls on five topics at once: all five are issued, none is held back by the person", async () => {
       const agent = { agentId, conversationId };
       const root = { kind: "user", userId: crypto.randomUUID() } as const;
       const topics = await Promise.all(
@@ -713,13 +713,10 @@ integration("conversation calls on PostgreSQL", () => {
       const results = await Promise.all(
         topics.map((topicId) => callOf(agent, { topicId, root })),
       );
-      expect(outcomes(results)).toEqual([
-        ...Array(4).fill("issued"),
-        "limited:requester",
-      ]);
+      expect(outcomes(results)).toEqual(Array(5).fill("issued"));
     });
 
-    test("one person's five calls through two agents at once: four are issued", async () => {
+    test("one person's five calls through two agents at once: all five are issued", async () => {
       const [first, second] = [{ agentId, conversationId }, await newAgent()];
       const root = { kind: "user", userId: crypto.randomUUID() } as const;
       const results = await Promise.all(
@@ -727,10 +724,7 @@ integration("conversation calls on PostgreSQL", () => {
           callOf(agent, { root }),
         ),
       );
-      expect(outcomes(results)).toEqual([
-        ...Array(4).fill("issued"),
-        "limited:requester",
-      ]);
+      expect(outcomes(results)).toEqual(Array(5).fill("issued"));
     });
 
     test("a settled call frees its place; so does a token that expired, before and after its release", async () => {

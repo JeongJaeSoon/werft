@@ -26,6 +26,8 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
   catalog: Pick<SessionCatalog, "connections">;
   /** Makes the agent's unasked turn of a judgment that spoke. */
   speaker?: M1Speaker;
+  /** The installation's slots, which conversation turns take from too. */
+  slots: NonNullable<Parameters<typeof createM1JudgmentRunner>[0]["slots"]>;
   logger: ExecutorDeps["logger"] &
     Parameters<typeof createM1JudgmentRunner>[0]["logger"];
 };
@@ -97,6 +99,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
       executor,
     }),
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
+    slots: deps.slots,
     logger: deps.logger,
   });
 }

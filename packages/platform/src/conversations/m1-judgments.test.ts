@@ -16,7 +16,6 @@ import {
   type ClaimedReplyJudgment,
   createM1BatchJudge,
   createM1JudgmentRunner,
-  M1_JUDGMENT_CONCURRENCY,
   M1_RUN_BUDGET_MS,
   M1_SUMMARY_WRITE_ATTEMPTS,
   type M1BatchWrite,
@@ -841,8 +840,46 @@ describe("createM1JudgmentRunner", () => {
     expect(now).toBeGreaterThanOrEqual(M1_RUN_BUDGET_MS);
   });
 
-  test("judges at most M1_JUDGMENT_CONCURRENCY (4) at once, the fifth once a place frees", async () => {
-    expect(M1_JUDGMENT_CONCURRENCY).toBe(4);
+  test("each pass reads the installation's slots again and asks both stores for a judgment under them", async () => {
+    const { store, batches } = storesOf(
+      [[replyIn("C1")], [replyIn("C2")]],
+      [batchIn("C3"), batchIn("C4")],
+    );
+    const given: [string, number | undefined][] = [];
+    const claimReplies = store.claimReplies.bind(store);
+    const closeNext = batches.closeNext.bind(batches);
+    const settings = [8, 4];
+    const runner = createM1JudgmentRunner({
+      batches: {
+        ...batches,
+        closeNext: (options) => {
+          given.push(["batch", options?.slots]);
+          return closeNext(options);
+        },
+      },
+      store: {
+        ...store,
+        claimReplies: (options) => {
+          given.push(["reply", options?.slots]);
+          return claimReplies(options);
+        },
+      },
+      judge: judgeOf(async (subject) => judgedQuiet(subject)),
+      logger: quietLogger,
+      clock: () => 0,
+      slots: async () => settings.shift() ?? 0,
+    });
+
+    await runner.runOnce();
+    const first = new Set(given.map(([, slots]) => slots));
+    given.length = 0;
+    await runner.runOnce();
+
+    expect([...first]).toEqual([8]);
+    expect([...new Set(given.map(([, slots]) => slots))]).toEqual([4]);
+  });
+
+  test("judges as many at once as the installation has slots (4 of 4), the fifth once a place frees", async () => {
     const { store, batches } = storesOf(
       ["C1", "C2", "C3", "C4", "C5", "C6"].map((channel) => [replyIn(channel)]),
       [],
@@ -863,6 +900,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
     await settle();
@@ -914,6 +953,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.grade)).toEqual([
@@ -943,6 +984,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     await settle();
     expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
@@ -1016,6 +1059,8 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
+      // Four places: one for each slot.
+      slots: 4,
     }).runOnce();
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);

@@ -70,6 +70,7 @@ export type NumberLimit = {
     | "longShare"
     | "longTurn"
     | "longSession"
+    | "conversationSlots"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -192,6 +193,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 1,
     aboveMin: false,
     max: 86_400,
+    whole: true,
+  },
+  {
+    key: "conversation_slots",
+    name: "conversationSlots",
+    env: undefined,
+    min: 2,
+    aboveMin: false,
+    max: 1024,
     whole: true,
   },
   {
