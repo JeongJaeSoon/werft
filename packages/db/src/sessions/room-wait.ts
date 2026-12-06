@@ -1,5 +1,5 @@
 import type { CapacityWait, ExecutionRef } from "@werft-ai/platform";
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { executions, workerLaunches } from "../schema.ts";
@@ -73,5 +73,61 @@ export async function recordRoomWait(
       began,
       previousMessage: began ? null : launch.message,
     };
+  });
+}
+
+/**
+ * `SchedulerStore.returnSlotAfterRoomWait`. Locks the launch, then writes
+ * the execution's kill, the order `confirmExecutionGone` takes them in. The
+ * session is not touched: the exit that kill leads to returns the slot and
+ * queues the session again from that moment.
+ */
+export async function returnSlotAfterRoomWait(
+  db: Database,
+  ref: ExecutionRef,
+  waitedAtLeastMs: number,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const sameLaunch = and(
+      eq(workerLaunches.executionId, ref.executionId),
+      eq(workerLaunches.generation, ref.generation),
+    );
+    const [launch] = await tx
+      .select({ waitedMs: waitedSinceCapacityWait() })
+      .from(workerLaunches)
+      .where(
+        and(
+          sameLaunch,
+          isNull(workerLaunches.claimedAttemptId),
+          isNotNull(workerLaunches.capacityWaitSince),
+          isNull(workerLaunches.slotReleasedAt),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    if (!launch || Number(launch.waitedMs) < waitedAtLeastMs) return false;
+    const killed = await tx
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(
+        and(
+          eq(executions.id, ref.executionId),
+          eq(executions.generation, ref.generation),
+          eq(executions.desiredState, "running"),
+        ),
+      )
+      .returning({ id: executions.id });
+    if (killed.length === 0) return false;
+    // Shut the door: a resource that finds room while it is taken down must
+    // not bind a session that is about to queue again.
+    await tx
+      .update(workerLaunches)
+      .set({
+        nonceHash: null,
+        capacityWaitSince: null,
+        capacityWaitMessage: null,
+      })
+      .where(sameLaunch);
+    return true;
   });
 }

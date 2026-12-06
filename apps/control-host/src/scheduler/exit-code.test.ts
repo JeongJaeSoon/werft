@@ -19,6 +19,7 @@ const clean: SchedulerRunSummary = {
   killsStopping: [],
   launched: [],
   waitingForCapacity: [],
+  slotsReturnedForRoom: [],
   idleWorkersStopped: [],
   waitingForRoom: [],
   launchesBackingOff: [],

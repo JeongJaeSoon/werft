@@ -325,6 +325,20 @@ describe("exposition", () => {
     ).toEqual([]);
     expect(lines).toContain("werft_input_queue_oldest_age_seconds 3");
   });
+
+  test("the sessions waiting for room are always a sample, zero included: the alert on a wait that does not end reads it", () => {
+    for (const waitingForCapacity of [0, 3]) {
+      const lines = renderMetrics(snapshot({ waitingForCapacity }))
+        .trimEnd()
+        .split("\n");
+      expect(lines).toContain(
+        "# TYPE werft_sessions_waiting_for_capacity gauge",
+      );
+      expect(lines).toContain(
+        `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
+      );
+    }
+  });
 });
 
 describe("handler", () => {

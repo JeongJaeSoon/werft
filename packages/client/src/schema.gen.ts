@@ -7151,7 +7151,7 @@ export interface components {
                  */
                 state: "waiting" | "parking" | "parked" | "expired";
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable); however long it lasts, the queued input waits for room and starts once there is some, and never fails for the wait. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back to another owner with input queued. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a worker Pod the scheduler marked Unschedulable; on Docker, a worker the daemon's worker networks leave no room to build); however long it lasts, the queued input waits for room and starts once there is some, and never fails for the wait. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued: to another owner, or after its Pod found no node with room for 15 minutes. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
             wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;
@@ -7310,7 +7310,7 @@ export interface components {
                  */
                 expires_at: string;
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable); however long it lasts, the queued input waits for room and starts once there is some, and never fails for the wait. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back to another owner with input queued. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a worker Pod the scheduler marked Unschedulable; on Docker, a worker the daemon's worker networks leave no room to build); however long it lasts, the queued input waits for room and starts once there is some, and never fails for the wait. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued: to another owner, or after its Pod found no node with room for 15 minutes. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
             wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;

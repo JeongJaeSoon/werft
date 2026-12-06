@@ -520,6 +520,19 @@ export interface SchedulerStore {
    * Returns how long it lasted, or null when the launch was not waiting.
    */
   clearCapacityWait(ref: ExecutionRef): Promise<number | null>;
+  /**
+   * Gives the slot of a launch that waited at least `waitedAtLeastMs` for
+   * room back: writes its kill intent and shuts its bootstrap door, so the
+   * resource is taken down and `confirmExecutionGone` returns the slot and
+   * queues the session again. Nothing else changes: its input stays queued,
+   * its receipts open, a resume resuming, and no launch failure is counted.
+   * False when the launch is claimed, gave its slot back, was asked to go,
+   * or has not waited that long.
+   */
+  returnSlotAfterRoomWait(
+    ref: ExecutionRef,
+    waitedAtLeastMs: number,
+  ): Promise<boolean>;
   /** See `IdleWorkers`; claimed launches that hold a slot on `backend`. */
   idleWorkers(backend: ExecutionBackendKind): Promise<IdleWorkers>;
   /**

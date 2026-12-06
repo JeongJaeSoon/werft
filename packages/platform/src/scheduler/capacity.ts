@@ -1,3 +1,4 @@
+import { ROOM_WAIT_BEFORE_SLOT_RETURN_MS } from "./options.ts";
 import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
 import type {
   ExecutionObservation,
@@ -38,9 +39,11 @@ export function stillWithoutRoom(
 
 /**
  * The resource waits for room: the wait is recorded and logged and room is
- * asked for, for as long as the wait lasts. Never replaced or given up on
- * meanwhile: a rebuilt resource waits for the same room, and the slot it
- * holds would run nothing else on a backend with no room.
+ * asked for. Never replaced meanwhile: a rebuilt resource waits for the same
+ * room. Its input is never failed for the wait, but past
+ * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` its slot goes back to the line: room
+ * may be missing for this resource alone, and another session could run in
+ * the slot. Once given back it asks nothing more of idle workers.
  */
 export async function waitForCapacity(
   ctx: PassContext,
@@ -64,6 +67,19 @@ export async function waitForCapacity(
     logger.warn("Execution waiting for capacity; no node has room", fields);
   } else if (wait.previousMessage !== message) {
     logger.warn("Execution still waiting for capacity", fields);
+  }
+  if (wait.waitedMs >= ROOM_WAIT_BEFORE_SLOT_RETURN_MS) {
+    lock.throwIfAborted();
+    if (
+      await store.returnSlotAfterRoomWait(ref, ROOM_WAIT_BEFORE_SLOT_RETURN_MS)
+    ) {
+      summary.slotsReturnedForRoom.push(ref);
+      logger.warn(
+        "Execution waited long for a node with room; its slot goes back to the line",
+        { ...fields, slot_return_after_ms: ROOM_WAIT_BEFORE_SLOT_RETURN_MS },
+      );
+    }
+    return;
   }
   summary.waitingForCapacity.push(ref);
   await makeRoom(ctx, execution);

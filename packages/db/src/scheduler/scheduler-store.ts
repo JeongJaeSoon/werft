@@ -78,6 +78,7 @@ import {
   readLineFacts,
   recordEvent,
   recordRoomWait,
+  returnSlotAfterRoomWait,
   setAsideReclaimable,
   slotOnItsWayBack,
   waitedSinceCapacityWait,
@@ -589,6 +590,9 @@ export function createPostgresSchedulerStore(
 
     recordRoomWait: (ref, message) =>
       recordRoomWait(db, ref, message.slice(0, LAUNCH_ERROR_MAX_CHARS)),
+
+    returnSlotAfterRoomWait: (ref, waitedAtLeastMs) =>
+      returnSlotAfterRoomWait(db, ref, waitedAtLeastMs),
 
     async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
       return db.transaction(async (tx) => {

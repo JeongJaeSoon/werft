@@ -44,6 +44,15 @@ export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
 
 /**
+ * How long a launch's resource waits for a node with room while holding its
+ * slot. Past it the slot goes back to the line and the session queues again
+ * behind everyone already waiting; its input never fails for the wait. Room
+ * may be missing for that one resource alone (its volume bound to a full
+ * zone or a node that is gone) while other sessions could run.
+ */
+export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
+
+/**
  * Idle workers one pass may ask to go when every slot is taken and sessions
  * that could launch wait for one. Each goes down and another comes up, so a
  * fault in the count cannot empty the host in one pass; the next pass asks
@@ -247,6 +256,13 @@ export type SchedulerRunSummary = {
    * have (`ExecutionObservation.unschedulable`). Each keeps its slot.
    */
   waitingForCapacity: ExecutionRef[];
+  /**
+   * Launches whose resource waited `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` for a
+   * node with room: their kill was written and their slot goes back once it
+   * is confirmed. Their queued input stays queued and their sessions queue
+   * again from then.
+   */
+  slotsReturnedForRoom: ExecutionRef[];
   /**
    * Idle workers asked to go this pass so a launch waiting for room gets
    * theirs, or a session waiting for a slot gets one. Each stops at its next

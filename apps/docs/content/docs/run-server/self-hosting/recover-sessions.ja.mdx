@@ -91,8 +91,10 @@ checkpoint がないセッションも同じ規則です。worker が claim 後�
 
 Kubernetes が worker Pod を置く node を見つけられないとき（Pod 条件 `PodScheduled` が `False`、理由 `Unschedulable`、Pod イベント `FailedScheduling`）、セッションは失敗せずに待ちます。セッション API の `wait_reason` が `waiting_for_capacity` になり、`werft_sessions_waiting_for_capacity` が上がります。scheduler ログ `Execution waiting for capacity; no node has room` の `fields.unschedulable_reason` に Kubernetes が示す理由（例：`0/1 nodes are available: 1 Insufficient memory.`）があります。
 - 待つ間、scheduler はその Pod を作り直したり置き換えたりしません。空きが出れば、その Pod がそのまま起動します。
-- 待つことに期限はありません。待っていた入力は失敗せず、待っている launch は実行枠を確保したまま順番を守ります。node に空きがなければ他のセッションもその枠では動けないため、枠を確保していても妨げにはなりません。launch の失敗としては数えず、運用者が下す復旧の判断もありません。resume 中だったセッションも `resuming` のまま待ちます。
-- node がいつまでも来ない設置（設定の誤り）では、ユーザーには待ちの表示だけが見え続けます。`werft_sessions_waiting_for_capacity` が 15 分を超えて 0 より大きいときにアラートが届くようにしておきます（[メトリクスの収集](/run-server/self-hosting/collect-metrics)）。
+- 待っていた入力は失敗しません。launch の失敗としては数えず、運用者が下す復旧の判断もありません。resume 中だったセッションも `resuming` のまま待ちます。
+- 待っている launch は 15 分まで実行枠を確保したまま待ちます。それでも Pod が置かれなければ、scheduler はその Pod を下ろし、実行枠を列に返します。そのセッションはその時点で列に並び直し、すでに待っていたセッションの後ろで順番が来たら新しい Pod でもう一度試します。その間、セッション API の `wait_reason` は `waiting_after_slot_return` です。セッションの workspace（PVC）と checkpoint は削除しません。scheduler ログには `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。
+- 枠を返す理由：その Pod だけが置き場所を持たないことがあります。たとえばセッションの PVC が空きのない zone や消えた node に結び付いている、または PVC がバインドされない場合です。このとき他の node に空きがあれば、列の他のセッションは動けます。同じセッションのログが 15 分ごとに繰り返されるなら、そのセッションの PVC の zone と状態を確かめます。
+- node がいつまでも来ない設置（設定の誤り）では、ユーザーには待ちの表示だけが見え続けます。`werft_sessions_waiting_for_capacity` が 15 分を超えて 0 より大きいときにアラートが届くようにしておきます。枠を返すときに一瞬 0 になるので、短い窓の最大値で見ます（[メトリクスの収集](/run-server/self-hosting/collect-metrics)）。
 - 頻繁に起きるなら、node を増やすか、worker Pod の resource 要求が node に収まるかを確かめます。
 
 <a id="3-interrupt-뒤-결과-불명" />

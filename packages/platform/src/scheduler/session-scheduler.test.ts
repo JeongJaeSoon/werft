@@ -458,6 +458,29 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
+  async returnSlotAfterRoomWait(
+    ref: ExecutionRef,
+    waitedAtLeastMs: number,
+  ): Promise<boolean> {
+    const row = this.executions.get(ref.executionId);
+    if (
+      !row ||
+      row.generation !== ref.generation ||
+      row.claimed ||
+      row.slotReleased ||
+      row.desiredState !== "running" ||
+      row.capacityWaitSince === null ||
+      this.storageNow() - row.capacityWaitSince.getTime() < waitedAtLeastMs
+    ) {
+      return false;
+    }
+    row.desiredState = "terminated";
+    row.nonce = null;
+    row.capacityWaitSince = null;
+    row.capacityWaitMessage = null;
+    return true;
+  }
+
   async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
     const row = this.executions.get(ref.executionId);
     if (!row || row.generation !== ref.generation) return null;
@@ -6119,13 +6142,13 @@ describe("a launch waiting for room", () => {
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
   });
 
-  test("is never given up on: long past fifteen minutes it still waits, and starts once room comes", async () => {
+  test("short of fifteen minutes it holds its slot and waits, and starts once room comes", async () => {
     const { backend, records, ref, row, run, sessionId, store } =
       await waiting();
     await run();
     const since = row.capacityWaitSince;
 
-    for (const waited of [15 * 60_000, 24 * 60 * 60_000]) {
+    for (const waited of [60_000, 15 * 60_000 - 61_000]) {
       store.elapse(waited);
       const summary = await run();
       expect(summary.waitingForCapacity).toEqual([ref]);
@@ -6157,7 +6180,44 @@ describe("a launch waiting for room", () => {
       records.find(
         (r) => r.message === "Execution waited for capacity and found it",
       )?.fields,
-    ).toMatchObject({ waited_ms: 15 * 60_000 + 24 * 60 * 60_000 });
+    ).toMatchObject({ waited_ms: 15 * 60_000 - 1_000 });
+  });
+
+  test("past fifteen minutes gives its slot back to the line without failing anything, and asks no idle worker to go once it has", async () => {
+    const h = await waiting();
+    const { backend, records, ref, row, run, store } = h;
+    await run();
+    const idle = claimedWorker(h, "exec-idle", 1_000);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+
+    store.elapse(15 * 60_000);
+    const returned = await run();
+    expect(returned.slotsReturnedForRoom).toEqual([ref]);
+    expect(returned.waitingForCapacity).toEqual([]);
+    expect(returned.idleWorkersStopped).toEqual([]);
+    // Its kill is written and its door shut; its slot comes back with the
+    // exit, as any killed launch's does.
+    expect(row.desiredState).toBe("terminated");
+    expect(row.nonce).toBeNull();
+    expect(row.capacityWaitSince).toBeNull();
+    expect(
+      records.find(
+        (r) =>
+          r.message ===
+          "Execution waited long for a node with room; its slot goes back to the line",
+      ),
+    ).toMatchObject({ level: "warn" });
+
+    const gone = await run();
+    expect(backend.terminateCalls).toContainEqual(ref);
+    expect(store.confirmedGone).toContain(ref.executionId);
+    expect(row.slotReleased).toBe(true);
+    expect(gone.waitingForCapacity).toEqual([]);
+    expect(gone.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    expect(store.launchFailures).toEqual([]);
+    expect(store.quarantined.size).toBe(0);
+    expect(records.filter((r) => r.level === "error")).toEqual([]);
   });
 });
 
@@ -6270,7 +6330,7 @@ describe("a launch without room on the host", () => {
     return { ...h, first, ref, row };
   }
 
-  test("keeps waiting long past fifteen minutes, from when room was first refused, as a launch waiting for a node does", async () => {
+  test("keeps waiting long past fifteen minutes, from when room was first refused, holding its slot: any launch would wait for the same room", async () => {
     const { records, ref, row, run, store } = await oneWaiting();
     const since = row.capacityWaitSince;
     expect(since).not.toBeNull();
