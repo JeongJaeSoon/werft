@@ -15,11 +15,8 @@ import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { budgetAccounts, budgetReservations, workspaces } from "../schema.ts";
-import {
-  budgetLimitOf,
-  createBudgetLedger,
-  saveBudgetLimit,
-} from "./budget-accounts.ts";
+import { createBudgetLedger } from "../testing/budget-ledger.ts";
+import { budgetLimitOf, saveBudgetLimit } from "./budget-accounts.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

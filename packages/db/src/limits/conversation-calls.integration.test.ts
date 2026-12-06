@@ -324,7 +324,7 @@ integration("conversation calls on PostgreSQL", () => {
   test("a release and a first grant of an expiring token at once: the call is one or the other, its reservation with it", async () => {
     for (let round = 0; round < 10; round++) {
       // A granted call stays in flight, so each round has an agent of its
-      // own, clear of the agent's limit.
+      // own.
       ({ agentId, conversationId } = await newAgent());
       const userId = crypto.randomUUID();
       const call = await issued(userId);
@@ -655,26 +655,15 @@ integration("conversation calls on PostgreSQL", () => {
       ).toBe("settled");
     };
 
-    test("nine calls of one agent at once: eight are issued, one is limited by the agent and holds nothing", async () => {
+    test("nine calls of one agent at once: all nine are issued, each holding its reservation", async () => {
       const agent = { agentId, conversationId };
       const before = await teamReserved();
       const results = await Promise.all(
         Array.from({ length: 9 }, () => callOf(agent)),
       );
-      expect(outcomes(results)).toEqual([
-        ...Array(8).fill("issued"),
-        "limited:agent",
-      ]);
-      expect(
-        results.find((result) => result.outcome === "concurrency_limited"),
-      ).toEqual({
-        outcome: "concurrency_limited",
-        limit: "agent",
-        inProgress: 8,
-        unknown: 0,
-      });
-      expect(await callsOf(agent)).toHaveLength(8);
-      expect((await teamReserved()) - before).toBe(RESERVE.tokens * 8);
+      expect(outcomes(results)).toEqual(Array(9).fill("issued"));
+      expect(await callsOf(agent)).toHaveLength(9);
+      expect((await teamReserved()) - before).toBe(RESERVE.tokens * 9);
     });
 
     test("two M1 calls of one channel at once: one is issued; a summary call beside it is not held", async () => {
@@ -831,7 +820,7 @@ integration("conversation calls on PostgreSQL", () => {
       });
     });
 
-    test("calls of unknown end hold the agent's places, said in the refusal, until a late report settles one", async () => {
+    test("eight calls of one agent of unknown end refuse none of its next calls; the reconciler warns of the agent", async () => {
       const agent = { agentId, conversationId };
       const calls = (
         await Promise.all(Array.from({ length: 8 }, () => callOf(agent)))
@@ -850,28 +839,10 @@ integration("conversation calls on PostgreSQL", () => {
       expect(
         (await store().markUnknown({ limit: 1_000, dryRun: false })).unknown,
       ).toBeGreaterThanOrEqual(8);
-      expect(await callOf(agent)).toEqual({
-        outcome: "concurrency_limited",
-        limit: "agent",
-        inProgress: 8,
-        unknown: 8,
-      });
+      expect((await callOf(agent)).outcome).toBe("issued");
       expect(
         await store().unknownByAgent({ atLeast: 4, limit: 1_000 }),
       ).toContainEqual({ workspaceId, agentId: agent.agentId, unknown: 8 });
-      const [late] = calls;
-      if (!late) throw new Error("no call");
-      expect(
-        (
-          await store().settleAtomic({
-            callId: late.callId,
-            exchangeId: exchanges[0] as string,
-            usage: USED,
-            priceFor: () => ({ costUsd: 0.002, pricedBy: "table" }),
-          })
-        ).outcome,
-      ).toBe("settled");
-      expect((await callOf(agent)).outcome).toBe("issued");
     });
   });
 });

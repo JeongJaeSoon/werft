@@ -1009,7 +1009,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M5 | 다시 시도할 수 있는 시도(마지막 시도가 아님)가 끝났고 그 호출이 `in_flight` | 그대로(기다림) | 끝난 때부터 30초 안 | 턴 끝내기 pass |
 | M6 | M5의 기다림 | M1(호출이 보고됨) 또는 M4(30초가 지남) | — | 턴 끝내기 pass |
 | M7 | 시도가 `emergency_stopped`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 됨 | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
-| M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1, 에이전트 8 가운데 하나에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번. 다시 쓴 시도는 큐에서 topic의 자리를 기다린다(3절 "턴 큐"의 `queued` → `leased` 조건). 기다린 시간으로는 끝나지 않고, 실패 문구도 나지 않는다 | 나간 것이 없음 | 턴 끝내기 pass |
+| M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번. 다시 쓴 시도는 큐에서 topic의 자리를 기다린다(3절 "턴 큐"의 `queued` → `leased` 조건). 기다린 시간으로는 끝나지 않고, 실패 문구도 나지 않는다 | 나간 것이 없음 | 턴 끝내기 pass |
 | M9 | 시도가 큐에서 runtime이나 자리를 기다림(`queued`), 또는 runtime이 쥐고 돌림(`leased`) | 그대로. pass는 그 시도를 집지 않고(`due`), 집었더라도 끝내지 않는다. 스레드는 처리 중 그대로 | 기다린 시간과 상관없음. 끝은 큐가 낸다(`not_taken`, `lease_expired`, runtime의 보고) | 턴 끝내기 pass |
 
 ### 멘션 턴의 시도: 값
@@ -1057,7 +1057,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | MR29 | 다음 시도를 큐에 넣은 뒤 스레드 상태 잡기를 놓다 실패해 그 시도를 세지 않는 것. 큐에 넣은 시도는 놓기가 실패해도 `queued`로 돌려준다(놓지 못한 잡기는 기한이 지나면 풀린다) | `a next try queued before its thread claim could not go is counted` |
 | MR17 | 다음 시도를 기다리는(10초) 동안 정지했다 다시 켠 채널에서 그 시도를 하는 것. 정지는 채널의 결정 없이 끝나 입력을 남긴 Slack 멘션 시도(운영자 turn은 빼고)도 `emergency_stopped`로 끝내고 사본을 놓는다 | `a try waiting out its delay when the channel is stopped is not tried again once it is on` |
 | MR18 | 다시 시도 요청이 rollout을 읽은 뒤 꺼진 rollout에서 다음 시도를 쓰는 것. 발급 transaction이 에이전트 줄을 공유 잠금으로 다시 읽는다 | `a rollout turned off after the try was read is not tried again` |
-| MR30 | 자리 거절(topic·에이전트 동시 한도)된 시도를 시도 수에 넣어 세 번 만에 실패 문구로 끝내는 것 | `a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a try refused a place is written again, uncounted, whatever its number, and never ends on the failure line` |
+| MR30 | 자리 거절(topic 동시 한도)된 시도를 시도 수에 넣어 세 번 만에 실패 문구로 끝내는 것 | `a try refused its topic's place is written again once, uncounted; that try waits in the queue however long the place is held, never ended on the failure line, and is answered once it is free`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a try refused a place is written again, uncounted, whatever its number, and never ends on the failure line` |
 | MR31 | 자리를 기다리는 시도를 기다린 시간 때문에 실패 문구로 끝내는 것. 큐에서 기다리는 시도는 pass가 끝내지 않는다(M9) | `a try refused its topic's place is written again once, uncounted; that try waits in the queue however long the place is held, never ended on the failure line, and is answered once it is free`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a turn still in its queue an hour after it was written is left there: not ended, nothing said, its thread still processing` |
 | MR32 | runtime이 없어 끝난 시도(`not_taken`)를 자리 기다림으로 읽어 실패 문구를 내지 않는 것. 진짜 고장은 전과 같이 세 번 만에 실패 문구로 끝난다 | `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `with no runtime there its third try ends untaken on the failure line, and its thread is set back` |
 | MR33 | 기다리는 시도가 pass의 한 번 몫(`limit`)을 채워 끝난 시도가 뒤로 밀리는 것. `due`는 큐에서 기다리거나 도는 시도를 빼고 읽는다 | `packages/db/src/conversations/unasked-turns.test.ts`의 `a turn waiting in its queue for a place, or out with a runtime, is not due until something of it is: its take time up, too late to hand out, its lease run out` |
@@ -1441,7 +1441,7 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 | TQ6 | 주제의 자리를 다른 호출이 쥔 동안 그 주제의 턴을 내주는 것(내주면 턴이 돌다가 `concurrency`로 거절된다) | DB 큐의 `a turn of a topic with a call still in progress waits in the queue past its take time while a runtime asks, and is handed out once that call is over`, `while M1 judges a thread's replies, the thread's turn waits in the queue; it is handed out once that judgment is over` |
 | TQ7 | 턴이 도는 주제의 답글을 M1이 잡는 것(턴의 호출 사이 빈틈에 M1이 주제의 자리를 쥐면 턴의 다음 호출이 거절된다). `claimReplies`는 `leased` 턴이 있는 주제의 답글을 건너뛰고, 주제 잠금 아래에서 다시 본다 | DB 큐의 `while a thread's turn is out, M1 does not claim the thread's replies, and claims another thread's behind them; it claims them once the turn has ended`, 큐 통합의 `M1 that chose a thread's reply while a lease of the thread's turn was part way does not claim it: under the topic's lock it sees the turn out` |
 | TQ8 | `leaseBy`가 지난 엿들은 턴을 내주는 것, `leaseBy`를 관여한 턴이나 부른 턴에 두는 것 | 계약의 `one queued behind its topic's turn is not handed out past its leaseBy: it ends stale; freed in time, it is`, `apps/control-host/src/api/unasked-turns.test.ts`의 `an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on` |
-
+| TQ9 | 주제의 자리(진행 중 호출, M1 판단)가 찬 부른 턴을 위해 판단이 칸을 비워 두고 물러나는 것. 그 턴은 TQ6대로 나가지 않으므로, 판단이 세는 기다리는 부른 턴에서 뺀다 | DB 큐의 `a called turn whose topic's place is taken, by a call in progress or by M1 judging its replies, keeps no slot from a judgment; one on a free topic does` |
 지킬 성질:
 
 | # | 성질 | 시험 |
@@ -1453,14 +1453,14 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 | TQP5 | 정지나 영구 거절로 끝날 때 도는 턴을 모두 끊고, 보고한 뒤에 세션을 버린다 | host의 `stopping cuts every running turn: each is reported as interrupted before the sessions are dropped`, `a run that ends on a refused poll cuts the turns still running, and reports them` |
 | TQP6 | 등급과 요청자가 없는 행(그 칸을 모르는 옛 image가 넣은 행)은 `called`, 도는 턴 0으로 읽는다 | 순서 표의 `a turn with no class is read as called, and one with no requester as running nothing`, 큐 통합의 `a turn queued with no class and no requester, as an older API image queues it, is handed out as a called turn of nobody` |
 | TQP7 | 설치의 칸(`conversation_slots`)이 다 차면 어느 등급의 턴도 나가지 않는다. 칸이 비면 등급과 상관없이 나가고, 따로 남겨 두는 칸은 없다. 다 찬 동안 기다린 턴 가운데 다음 빈 칸은 TQP1대로 부른 턴이 먼저 받는다 | 계약의 `with every slot taken no turn is handed out, a called one neither, until a turn ends`, `with no called turn waiting, turns no person called are handed every slot`, `with every slot taken while turns of each class wait, a called turn queued last is handed the next free slot`, 큐 통합의 `two processes leasing at once hand turns no person called every slot and no more` |
-| TQP8 | runtime이 나타나는 동안에는 기다리는 턴이 `not_taken`으로 끝나지 않는다. 칸을 판단만 쥐고 `leased` 턴이 없어도 같다. runtime이 받을 시간 동안 나타나지 않으면 끝난다 | TQ5의 시험, DB 큐의 `with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time`, 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` |
+| TQP8 | runtime이 나타나는 동안에는 기다리는 턴이 `not_taken`으로 끝나지 않는다. 칸을 판단만 쥐고 `leased` 턴이 없어도 같고, 칸 설정을 읽지 못해 runtime의 물음이 오류로 끝나도 같다(그 물음은 칸 0으로 큐에 묻는다). runtime이 받을 시간 동안 나타나지 않으면 끝난다 | TQ5의 시험, DB 큐의 `with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time`, `packages/platform/src/conversations/conversation-turns.test.ts`의 `while the slots setting cannot be read, a runtime that polls on keeps a waiting turn waiting: none ends untaken, and it goes out once the setting is read`, 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` |
 | TQP9 | `stale`로 버린 턴은 그 채널의 수에 한 번 든다. 다른 끝(`not_taken` 등)은 들지 않는다 | `packages/db/src/conversations/unasked-turns.test.ts`의 `a turn dropped stale adds one to its channel's tally with its end, once; an end of another kind adds none`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `an unasked turn dropped stale is counted as one; one that ended untaken is not` |
 
 알려진 한계:
 
 - 옛 api image와 새 image가 섞여 도는 동안, 옛 image가 넣은 청하지 않은 턴도 TQP6대로 `called`로 읽혀 앞에 설 수 있다. 섞인 동안뿐이다.
 - 요청자별 수는 후보를 읽는 문장이 한 번 읽는다. 두 runtime이 같은 순간에 lease하면 그 한 번은 수가 하나 어긋날 수 있다. 순서에만 닿고 TQ1과는 무관하다.
-- 후보를 읽은 뒤 주제 잠금 아래에서 그 주제의 맨 앞 턴이 바뀌어 있으면(앞 턴이 그 사이 끝났다) 바뀐 맨 앞 턴이 나간다. 다른 호출이 주제 잠금을 쥐고 있으면 그 주제는 건너뛰고 다음 후보를 먼저 본다.
+- 후보를 읽은 뒤 주제 잠금 아래에서 그 주제의 맨 앞 턴이 바뀌어 있으면(앞 턴이 그 사이 끝났다) 바뀐 맨 앞 턴이 나간다. 다른 호출이 주제 잠금을 쥐고 있으면 그 주제는 건너뛰고 같은 등급의 다음 후보를 먼저 본다. 아래 등급으로는 내려가지 않는다. 그 주제의 잠금을 기다려 그 턴을 먼저 내고, 내지 못했으면 순서를 다시 읽는다. 그래서 칸이 하나 남았을 때 잠긴 주제의 부른 턴 대신 아래 등급 턴이 그 칸을 받는 일은 없다.
 - 도는 턴은 끊지 않으므로, 칸이 다 찬 동안 온 부른 턴은 다른 등급의 턴이 끝날 때까지 기다린다.
 - runtime이 턴을 쥔 채 죽으면 기다리는 턴의 `not_taken`(멘션의 실패 안내)이 최대 150초 늦다. 큐는 그 lease가 끝날 때까지 runtime이 있다고 읽는다. 쥔 턴 없이 죽으면 전과 같이 30초다.
 - `take_by`는 받을 시간이 절반 아래로 남은 턴만 다시 쓴다(행 쓰기를 줄인다). 그래서 runtime의 마지막 호출 뒤 `not_taken`까지는 15초에서 30초 사이다.

@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission } from "./admission.ts";
+import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
@@ -143,12 +143,6 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
 const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
-/**
- * How long an exchange past the counts waits for a slot before its 503: the
- * undecided hold's span. A conversation runtime call has no retry of its
- * own, and an engine's two come within seconds; a burst is ridden out here.
- */
-const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 /** An error body bigger than this is not relayed at all. */
 /**
  * The built-in MCP server's restart window: connection-stage failures are

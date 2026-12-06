@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   isMcpToolName,
+  isRecord,
   isStorableIdentifier,
   unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
@@ -172,9 +173,6 @@ function jsonOf(text: string): unknown {
     return undefined;
   }
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const stringOf = (value: unknown): string | null =>
   typeof value === "string" && value !== "" ? value : null;

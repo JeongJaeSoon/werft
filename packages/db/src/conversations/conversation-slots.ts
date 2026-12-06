@@ -5,9 +5,10 @@ import {
   slotFree,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { topicCallInProgress, unknownCallHolders } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { judgedReplyThreads } from "../surface/index.ts";
+import { judgedReplyThreads, repliesJudgedOnTopic } from "../surface/index.ts";
 
 /**
  * The one lock a pick of the installation's slots holds while it counts them
@@ -25,27 +26,39 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
 
 /**
  * The slots taken at `at`: turns leased and not run out, batches judging and
- * threads whose replies are being judged, before their judge's deadline. A
- * thread's replies are judged one after another, so a thread is one slot.
+ * threads whose replies are being judged, before their judge's deadline, and
+ * what holds calls of unknown end. A thread's replies are judged one after
+ * another, so a thread is one slot. A call is marked unknown only past the
+ * provider exchange lease (5 min), when no judgment counts it any more; a
+ * turn still leased is counted once, as leased.
  */
 export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
-  const [row] = rowsOf<{ leased: number; judging: number }>(
+  const stillLeased = (turnId: SQL) => sql`EXISTS (
+    SELECT 1 FROM conversation_turn_queue l
+    WHERE l.turn_id = ${turnId} AND l.state = 'leased'
+      AND l.lease_expires_at > ${at})`;
+  const [row] = rowsOf<{ leased: number; judging: number; unknown: number }>(
     await tx.execute(sql`
       SELECT
         count(*)::int AS leased,
         (SELECT count(*)::int FROM judgment_batches b
           WHERE b.state = 'judging' AND b.closed_at > ${at} - ${deadline})
-        + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging
+        + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging,
+        ${unknownCallHolders(stillLeased)} AS unknown
       FROM conversation_turn_queue q
       WHERE q.state = 'leased' AND q.lease_expires_at > ${at}`),
   );
-  return { total: (row?.leased ?? 0) + (row?.judging ?? 0) };
+  return {
+    total: (row?.leased ?? 0) + (row?.judging ?? 0) + (row?.unknown ?? 0),
+  };
 }
 
 /**
  * The called turns a lease could hand out at `at`: each free topic's first
  * waiting turn, as a lease reads it, of class `called` (or none, as an older
- * API image queued it), whose wait is not over.
+ * API image queued it), whose wait is not over. A topic whose one call place
+ * is taken (a call in progress, its replies judged) is left out, as a lease
+ * passes it by: its turn could not run, and no slot is kept for it.
  */
 async function calledWaiting(tx: Database, at: SQL): Promise<number> {
   const [row] = rowsOf<{ waiting: number }>(
@@ -62,6 +75,8 @@ async function calledWaiting(tx: Database, at: SQL): Promise<number> {
             WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
         ORDER BY q.topic_id, q.seq) head
       WHERE (head.priority_class IS NULL OR head.priority_class = 'called')
+        AND NOT ${topicCallInProgress(sql`head.topic_id`)}
+        AND NOT ${repliesJudgedOnTopic(sql`head.topic_id`, sql`${at} - ${deadline}`)}
         AND ${at} < greatest(
           head.take_by,
           (SELECT max(ended.ended_at) FROM conversation_turn_queue ended

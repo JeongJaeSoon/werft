@@ -15,10 +15,8 @@ import {
   sessions,
 } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
-import {
-  createBudgetLedger,
-  budgetUsageOf as usageWith,
-} from "./budget-accounts.ts";
+import { createBudgetLedger } from "../testing/budget-ledger.ts";
+import { budgetUsageOf as usageWith } from "./budget-accounts.ts";
 
 const budgetUsageOf = (
   db: Database,

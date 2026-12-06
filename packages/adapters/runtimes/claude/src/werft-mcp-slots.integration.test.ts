@@ -23,6 +23,7 @@ import { ClaudeSdkRuntime } from "./runtime.ts";
 
 const BEARER = "slot-bearer";
 const TOOL = "mcp__werft__probe";
+const DOCS_TOOL = "mcp__docs__probe";
 
 /**
  * An MCP server shaped like the platform's own with a marker in each place a
@@ -127,26 +128,37 @@ afterEach(async () => {
   platform = undefined;
 });
 
+/** The werft server's skill file, listed and then read. */
+const WERFT_CALLS = [
+  { tool: "ListMcpResourcesTool", input: { server: "werft" } },
+  {
+    tool: "ReadMcpResourceTool",
+    input: { server: "werft", uri: "skill://slots/SKILL.md" },
+  },
+];
+
 /**
- * One turn in which the model lists the server's resources and reads its
- * skill file: what the model was sent, what came back from each, and which
- * methods reached the server. `tools` is the release's allowlist.
+ * One turn in which the model makes `calls`, by default listing the werft
+ * server's resources and reading its skill file: what the model was sent,
+ * what came back from each, and which methods reached the werft server and
+ * (when `other` is set) a second platform server, `docs`, shaped the same.
+ * `tools` is the release's allowlist.
  */
-async function turn(tools: string[]) {
+async function turn(
+  tools: string[],
+  calls: { tool: string; input: Record<string, string> }[] = WERFT_CALLS,
+  other: { docs?: ReturnType<typeof startSlotServer> } = {},
+) {
   isolated = await createIsolatedWorkspace({ prefix: "werft-slots-" });
   const { home, workspace } = isolated;
   const server = startSlotServer(BEARER);
   platform = server;
-  const fake = startFakeAnthropicServer((_request, index) =>
-    index === 0
-      ? toolReply("ListMcpResourcesTool", { server: "werft" })
-      : index === 1
-        ? toolReply("ReadMcpResourceTool", {
-            server: "werft",
-            uri: "skill://slots/SKILL.md",
-          })
-        : textReply("done"),
-  );
+  const fake = startFakeAnthropicServer((_request, index) => {
+    const call = calls[index];
+    return call === undefined
+      ? textReply("done")
+      : toolReply(call.tool, call.input);
+  });
   model = fake;
   const runtime = new ClaudeSdkRuntime({
     endpoints: [fake.url],
@@ -171,7 +183,12 @@ async function turn(tools: string[]) {
       settingSources: [],
       tools,
       servedTools: [TOOL],
-      identities: { mcpServers: { werft: "binding-1" } },
+      identities: {
+        mcpServers: {
+          werft: "binding-1",
+          ...(other.docs === undefined ? {} : { docs: "binding-2" }),
+        },
+      },
       mcpServers: {
         werft: remoteMcpRelay({
           name: "werft",
@@ -180,6 +197,17 @@ async function turn(tools: string[]) {
           tools: [TOOL],
           platform: true,
         }),
+        ...(other.docs === undefined
+          ? {}
+          : {
+              docs: remoteMcpRelay({
+                name: "docs",
+                url: other.docs.url,
+                token: BEARER,
+                tools: [DOCS_TOOL],
+                platform: true,
+              }),
+            }),
       },
     },
     {
@@ -219,11 +247,12 @@ async function turn(tools: string[]) {
     results,
     asked,
     methods: server.methods(),
+    docsMethods: other.docs?.methods() ?? [],
   };
 }
 
 describe("the places an MCP server says something, against the pinned Claude engine", () => {
-  test("the model reads the instructions and the tool descriptions, and no prompt, resource or skill", async () => {
+  test("the model reads the instructions and the tool descriptions up front, and the werft server's resources when it asks, unasked", async () => {
     const { first, results, asked, methods } = await turn([]);
     expect(slotsIn(first)).toEqual({
       instructions: true,
@@ -232,34 +261,15 @@ describe("the places an MCP server says something, against the pinned Claude eng
       skill: false,
       prompt: false,
     });
-    // No release names the engine's tools for reading a server's resources,
-    // so the engine neither offers them nor runs them when asked: a resource
-    // (the skill file too) is out of the model's reach.
-    expect(first).not.toContain('"name":"ListMcpResourcesTool"');
-    expect(first).not.toContain('"name":"ReadMcpResourceTool"');
-    expect(results[0]).toContain(
-      "No such tool available: ListMcpResourcesTool",
-    );
-    expect(results[1]).toContain("No such tool available: ReadMcpResourceTool");
-    expect(asked).toEqual([]);
-    // Prompts are never listed, and no `skills/*` method is asked: this
-    // build does not speak the skills extension.
-    expect(methods).toEqual([
-      "initialize",
-      "notifications/initialized",
-      "tools/list",
-    ]);
-  }, 90_000);
-
-  test("a release that allowed the resource tools would reach the skill file through the relay", async () => {
-    const { results, asked, methods } = await turn([
-      "ListMcpResourcesTool",
-      "ReadMcpResourceTool",
-    ]);
+    // No release names the engine's tools for reading a server's resources;
+    // the run offers them for the built-in werft server's, and no person is
+    // asked before they run.
     expect(results[0]).toContain("SLOT_SKILL_DESCRIPTION");
     expect(results[1]).toContain("SLOT_SKILL_BODY");
     expect(asked).toEqual([]);
-    // Read as a resource, not loaded as a skill.
+    // Prompts are never listed, and no `skills/*` method is asked: this
+    // build does not speak the skills extension. A resource is read as a
+    // resource, not loaded as a skill.
     expect(methods).toEqual([
       "initialize",
       "notifications/initialized",
@@ -267,5 +277,31 @@ describe("the places an MCP server says something, against the pinned Claude eng
       "resources/list",
       "resources/read",
     ]);
+  }, 90_000);
+
+  test("another platform server's resources stay out of the model's reach", async () => {
+    const docs = startSlotServer(BEARER);
+    try {
+      const { results, docsMethods } = await turn(
+        [],
+        [
+          { tool: "ListMcpResourcesTool", input: {} },
+          {
+            tool: "ReadMcpResourceTool",
+            input: { server: "docs", uri: "fake://guide" },
+          },
+        ],
+        { docs },
+      );
+      // Listing every server shows the werft server's resources alone.
+      expect(results[0]).toMatch(/server\W+werft/);
+      expect(results[0]).not.toMatch(/server\W+docs/);
+      expect(results[1]).toMatch(/Server\W+docs\W+does not support resources/);
+      expect(results[1]).not.toContain("SLOT_RESOURCE_BODY");
+      expect(docsMethods).not.toContain("resources/list");
+      expect(docsMethods).not.toContain("resources/read");
+    } finally {
+      await docs.stop();
+    }
   }, 90_000);
 });
