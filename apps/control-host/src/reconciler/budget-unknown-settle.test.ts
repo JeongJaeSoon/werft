@@ -14,6 +14,7 @@ import {
   budgetAccounts,
   budgetAdjustments,
   budgetReservations,
+  CONVERSATION_TURN_QUEUE_CHANNEL,
   conversationCalls,
   createPostgresConversationCalls,
   createPostgresWorkerUnitOfWork,
@@ -38,7 +39,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { runDeadUnknownBudgetSettle } from "./budget-unknown.ts";
+import {
+  runDeadUnknownBudgetSettle,
+  settleDeadUnknownIn,
+} from "./budget-unknown.ts";
 
 const MODEL = "claude-haiku-4-5";
 const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
@@ -506,6 +510,30 @@ describe("reservations of unknown end of an ended turn", () => {
         resolution: "estimated",
         by: "reconciler",
       });
+    });
+
+    test("the reconciler's pass, settling an ended turn's call, tells a lease waiting on the slots", async () => {
+      const call = await turnCall("no_decision");
+      const told: string[] = [];
+      const unlisten = await pool.listen(
+        CONVERSATION_TURN_QUEUE_CHANNEL,
+        (payload) => {
+          told.push(payload);
+        },
+      );
+      try {
+        await runDeadUnknownBudgetSettle({
+          environment: { RECONCILER_BATCH_SIZE: "1000" },
+          logger: { info: () => {}, warn: () => {} },
+          settle: settleDeadUnknownIn(db),
+        });
+        // PGlite hands notices over after the statement that committed them.
+        await pool.query("SELECT 1");
+      } finally {
+        await unlisten();
+      }
+      expect(await callState(call.callId)).toBe("resolved");
+      expect(told).toContain("slot_freed");
     });
 
     test("a running turn's call, or one started within PROVIDER_CALL_MAX_MS, keeps the hold", async () => {

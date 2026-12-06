@@ -1243,8 +1243,9 @@ export function createConversationRuntimeTurns(deps: {
             deps.slots ?? CONVERSATION_SLOTS_DEFAULT,
           ).catch(async (error: unknown) => {
             // With no slot nothing goes out, but the queue still hears a
-            // runtime ask: its waiting turns wait on, not ended untaken.
-            await lease(0);
+            // runtime ask: its waiting turns wait on, not ended untaken. The
+            // setting's failure is the one answered, whatever this ask meets.
+            await lease(0).catch(() => {});
             throw error;
           });
           const turn = await lease(slots);

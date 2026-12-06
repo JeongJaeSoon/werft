@@ -244,6 +244,25 @@ describe("a poll while the slots setting cannot be read", () => {
       (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
     ).toBe(turn.turn_id);
   });
+
+  test("a queue that fails that ask too answers the setting's failure, not its own", async () => {
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue: {
+        ...queue,
+        lease: async () => {
+          throw new Error("the queue is away");
+        },
+      },
+      now: () => START,
+      slots: async () => {
+        throw new InstallationConfigUnavailableError(null);
+      },
+    });
+    await expect(
+      turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+    ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
+  });
 });
 
 /**
