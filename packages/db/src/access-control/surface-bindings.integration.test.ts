@@ -726,6 +726,76 @@ integration("surface bindings on PostgreSQL", () => {
     expect(await receiptCount()).toBe(receiptsBefore + 1);
   });
 
+  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it (PostgreSQL)", async () => {
+    const owner = await person(await workspace(), "admin");
+    const member = await person(owner.ownerId, "member");
+    const { agentId } = await slackAgent(owner);
+    const bound = await setAs(owner, agentId, { channelId: "C0OLD" });
+    if (bound.outcome !== "set") throw new Error(bound.outcome);
+    const bindingId = bound.binding.id;
+    const row = async () => {
+      const [found] = await db
+        .select({
+          mode: surfaceBindings.mode,
+          stopped: surfaceBindings.emergencyStoppedAt,
+          prior: surfaceBindings.emergencyStopPriorMode,
+        })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.id, bindingId));
+      return found;
+    };
+    const stopped = await store().emergencyStop({
+      principal: owner,
+      workspaceId: owner.ownerId,
+      agentId,
+      bindingId,
+      reason: "a leak suspected",
+      text: "stopped",
+      managerRoles: MANAGERS,
+    });
+    expect(stopped.outcome).toBe("stopped");
+    const on = await store().set({
+      principal: owner,
+      workspaceId: owner.ownerId,
+      agentId,
+      channelId: "C0OLD",
+      channelKind: "public_channel",
+      mode: "on",
+      home: false,
+      ceiling: DEFAULT_SURFACE_CEILING,
+      managerRoles: MANAGERS,
+      reason: "checked it",
+    });
+    expect(on.outcome).toBe("set");
+    expect(await row()).toEqual({ mode: "on", stopped: null, prior: null });
+    expect(
+      (await setAs(owner, agentId, { channelId: "C0OLD", mode: "off" }))
+        .outcome,
+    ).toBe("set");
+    expect(await row()).toEqual({ mode: "off", stopped: null, prior: null });
+    // An older version's stop writes the mode and its marks, not the mode
+    // it found.
+    await db
+      .update(surfaceBindings)
+      .set({
+        mode: "off",
+        emergencyStoppedAt: new Date(),
+        emergencyStoppedBy: owner.actor?.userId,
+        emergencyStopReason: "stopped by an older version",
+      })
+      .where(eq(surfaceBindings.id, bindingId));
+    const ended = await store().endEmergencyStop({
+      principal: member,
+      workspaceId: owner.ownerId,
+      agentId,
+      bindingId,
+      reason: "checked it",
+      managerRoles: ["admin", "member"],
+    });
+    expect(ended.outcome).toBe("ended");
+    expect(await row()).toEqual({ mode: "off", stopped: null, prior: null });
+  });
+
   describe("a private channel waits for one of the agent's admins", () => {
     const approve = (
       caller: Caller,
