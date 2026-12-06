@@ -52,6 +52,8 @@ export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 export const TURN_YIELD_ENABLED_DEFAULT = true;
 /** Seconds a turn runs before it may be asked to give its slot up. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
+/** The model calls conversations hold at once over the installation. */
+export const CONVERSATION_SLOTS_DEFAULT = 8;
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
@@ -292,6 +294,15 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
     default: TURN_YIELD_AFTER_SEC_DEFAULT,
   },
+  /**
+   * How many conversation turns and judgments run at once over the whole
+   * installation. Any of them may take a free slot; while they run short, a
+   * turn a person called takes the next one first.
+   */
+  conversation_slots: {
+    schema: z.number().int().min(2).max(1024),
+    default: CONVERSATION_SLOTS_DEFAULT,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -390,6 +401,7 @@ export const installationConfigEntriesSchema = z
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
     turn_yield_after_sec: entrySchema(rule("turn_yield_after_sec")),
+    conversation_slots: entrySchema(rule("conversation_slots")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -440,6 +452,7 @@ export const updateInstallationConfigRequestSchema = z
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
     turn_yield_enabled: rule("turn_yield_enabled").optional(),
     turn_yield_after_sec: rule("turn_yield_after_sec").optional(),
+    conversation_slots: rule("conversation_slots").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

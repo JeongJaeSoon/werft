@@ -62,11 +62,13 @@ export async function judgeRepositoryVersion(
     after: readonly CanonicalBundleFile[];
     repositoryRootFiles: readonly string[];
   },
+  /** Nobody waits on it: the daily check. */
+  scheduled = false,
 ): Promise<RepositoryGateJudgment> {
-  const run = await gate.runner.run({
-    ...input,
-    allowedHosts: gate.allowedHosts(),
-  });
+  const run = await gate.runner.run(
+    { ...input, allowedHosts: gate.allowedHosts() },
+    scheduled,
+  );
   if (run.kind === "failed") {
     return { kind: "unavailable", detail: `gate ${run.reason}` };
   }
@@ -78,6 +80,7 @@ export async function judgeRepositoryVersion(
   }
   const scan = await gate.secrets.scan(
     input.after.map((file) => ({ path: file.path, bytes: file.bytes })),
+    scheduled,
   );
   if (scan.kind === "failed") {
     return { kind: "unavailable", detail: `secret scan ${scan.reason}` };

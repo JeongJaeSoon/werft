@@ -64,6 +64,7 @@ const CONFIG: InstallationConfig = {
   queue_long_session_sec: unsaved(1200),
   turn_yield_enabled: unsaved(true),
   turn_yield_after_sec: unsaved(900),
+  conversation_slots: unsaved(16),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -113,6 +114,8 @@ describe("installation config routes", () => {
       { session_archive_after_days: 0, session_archive_dry_run: false },
       { turn_yield_enabled: false, turn_yield_after_sec: 60 },
       { turn_yield_enabled: true, turn_yield_after_sec: 604_800 },
+      { conversation_slots: 2 },
+      { conversation_slots: 1024 },
       {},
     ]) {
       const asked: unknown[] = [];
@@ -172,6 +175,10 @@ describe("installation config routes", () => {
     [{ turn_yield_after_sec: 604_801 }, "turn_yield_after_sec"],
     [{ turn_yield_after_sec: 1.5 }, "turn_yield_after_sec"],
     [{ turn_yield_after_sec: "1800" }, "turn_yield_after_sec"],
+    [{ conversation_slots: 1 }, "conversation_slots"],
+    [{ conversation_slots: 1025 }, "conversation_slots"],
+    [{ conversation_slots: 8.5 }, "conversation_slots"],
+    [{ conversation_slots: "8" }, "conversation_slots"],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

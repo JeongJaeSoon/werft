@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
@@ -23,7 +24,11 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const now = new Date("2026-11-24T00:00:00.000Z");
-const lease = { now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+const lease = {
+  now,
+  leaseMs: CONVERSATION_TURN_LEASE_MS,
+  slots: CONVERSATION_SLOTS_DEFAULT,
+};
 const entry = (
   attempt = 1,
   inputId = conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -626,8 +631,14 @@ integration(
         takeBy: new Date(now.getTime() + 60_000),
       });
       expect(
-        (await queue.lease({ runtimeId: runtime(), now, leaseMs: 1_000 }))
-          ?.turn_id,
+        (
+          await queue.lease({
+            runtimeId: runtime(),
+            now,
+            leaseMs: 1_000,
+            slots: CONVERSATION_SLOTS_DEFAULT,
+          })
+        )?.turn_id,
       ).toBe(expiring.turn_id);
       expect(
         (await queue.lease({ runtimeId: runtime(), ...lease }))?.turn_id,
@@ -652,6 +663,7 @@ integration(
             runtimeId: runtime(),
             now: later,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots: CONVERSATION_SLOTS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(next.turn_id);
@@ -672,3 +684,64 @@ integration(
     }, 60_000);
   },
 );
+
+integration("the installation's slots across API processes", () => {
+  test("two processes leasing at once hand turns no person called every slot and no more", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const queues = [
+      createPostgresConversationTurnQueue(a.db, key),
+      createPostgresConversationTurnQueue(b.db, key),
+    ];
+    for (let i = 0; i < 11; i += 1) {
+      await queues[i % 2]?.enqueue(await fixture.turn(), {
+        ...entry(),
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-slots" },
+      });
+    }
+
+    // Eight slots: more leases at once than turns to hand out.
+    await Promise.all(
+      Array.from({ length: 24 }, (_, index) =>
+        queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
+      ),
+    );
+    const { rows } = await a.pool.query<{ total: number }>(
+      `SELECT count(*)::int AS total
+       FROM conversation_turn_queue WHERE state = 'leased'`,
+    );
+
+    expect(rows).toEqual([{ total: 8 }]);
+  }, 60_000);
+
+  test("two processes leasing at once into the last slot hand it out once", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const queueA = createPostgresConversationTurnQueue(a.db, key);
+    const queueB = createPostgresConversationTurnQueue(b.db, key);
+    for (let round = 0; round < 10; round += 1) {
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      for (let i = 0; i < 4; i += 1) {
+        await queueA.enqueue(await fixture.turn(), {
+          ...entry(),
+          requester: { kind: "user", id: `U0LAST${round}x${i}` },
+        });
+      }
+      // One slot left of two: both processes ask for it at once.
+      await queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 });
+      const taken = await Promise.all([
+        queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
+        queueB.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
+      ]);
+      expect([round, taken.filter((turn) => turn !== null).length]).toEqual([
+        round,
+        1,
+      ]);
+    }
+  }, 120_000);
+});

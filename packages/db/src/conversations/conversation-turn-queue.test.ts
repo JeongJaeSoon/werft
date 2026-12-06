@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
@@ -77,6 +78,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
     });
     expect(taken?.provider).toEqual(turn.provider);
     // What stays while it runs is its input alone, for a task it may ask
@@ -106,7 +108,12 @@ describe("the conversation turn queue in the database (0355)", () => {
     const queue = createPostgresConversationTurnQueue(db, key());
     const turn = await fixture.turn();
     await queue.enqueue(turn, entry());
-    await queue.lease({ runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS });
+    await queue.lease({
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    });
     // An older image's lease-expired sweep, which clears no ciphertext.
     await client.query(
       `UPDATE conversation_turn_queue SET state = 'ended',
@@ -137,6 +144,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(second.turn_id);
     expect(await queue.outcome(first.turn_id, now)).toEqual({
@@ -155,6 +163,7 @@ describe("the conversation turn queue in the database (0355)", () => {
       runtimeId,
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
     });
     if (taken === null) throw new Error("not taken");
     await queue.report({
@@ -199,7 +208,12 @@ describe("the conversation turn queue in the database (0355)", () => {
     await client.listen(CONVERSATION_TURN_QUEUE_CHANNEL, (payload) => {
       told.push(payload);
     });
-    const lease = { runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+    const lease = {
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    };
 
     const reported = await fixture.turn();
     const attempt = entry();
@@ -247,7 +261,12 @@ describe("the conversation turn queue in the database (0355)", () => {
     await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
       woken.push(payload);
     });
-    const lease = { runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+    const lease = {
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    };
 
     const reported = await fixture.turn();
     await queue.enqueue(reported, entry());
@@ -295,7 +314,12 @@ describe("the conversation turn queue in the database (0355)", () => {
     // Out with a runtime: its lease's end. The one behind it has no time yet.
     const behind = await fixture.turn(first);
     await queue.enqueue(behind, entry());
-    await queue.lease({ runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS });
+    await queue.lease({
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    });
     const leaseEnd = CONVERSATION_TURN_LEASE_MS;
     expect(await queue.nextTimedChange?.()).toEqual(at(leaseEnd));
     expect(await queue.outcome(first.turn_id, at(leaseEnd - 1))).toBe(

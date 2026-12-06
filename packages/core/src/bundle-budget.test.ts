@@ -131,8 +131,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms 193 bytes over main's 168,218 (91 over that), so it takes 128
   // bytes more. The turn yield settings and the two session events of a
   // yield put ./forms 55 bytes over main's 168,411 (18 over that), so it
-  // takes 128 bytes more; ./schemas takes its 71 bytes under that.
-  "./schemas": 167 * 1024 + 256,
+  // takes 128 bytes more. On top of the conversation slots setting they put
+  // ./schemas at 171,269, 5 bytes over that, so it takes 128 bytes more;
+  // ./forms, at 168,512, fits.
+  "./schemas": 167 * 1024 + 384,
   "./forms": 164 * 1024 + 640,
 };
 

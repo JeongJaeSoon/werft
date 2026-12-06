@@ -81,6 +81,7 @@ export type NumberLimit = {
     | "longTurn"
     | "longSession"
     | "yieldAfter"
+    | "conversationSlots"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -212,6 +213,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 60,
     aboveMin: false,
     max: 604_800,
+    whole: true,
+  },
+  {
+    key: "conversation_slots",
+    name: "conversationSlots",
+    env: undefined,
+    min: 2,
+    aboveMin: false,
+    max: 1024,
     whole: true,
   },
   {

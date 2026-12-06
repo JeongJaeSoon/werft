@@ -62,6 +62,7 @@ const DEFAULTS: InstallationConfig = {
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
   turn_yield_after_sec: entry(1800),
+  conversation_slots: entry(16),
   session_archive: { available: true, reason: null },
 };
 
