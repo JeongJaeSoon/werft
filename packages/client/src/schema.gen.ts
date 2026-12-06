@@ -4458,7 +4458,7 @@ export interface paths {
         get: operations["listAgentWorkspaceMcpServers"];
         /**
          * Turn workspace MCP servers on or off for the agent
-         * @description `server_ids` is the servers the agent uses afterwards, up to 20 (a workspace's server limit). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
+         * @description `server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -13353,7 +13353,6 @@ export interface components {
         };
         WorkspaceMcpServerList: {
             items: components["schemas"]["WorkspaceMcpServer"][];
-            limit: number;
         };
         DiscoverWorkspaceMcpServerRequest: {
             url: string;
@@ -13437,7 +13436,6 @@ export interface components {
                     agent_blocked: boolean;
                 }[];
             }[];
-            limit: number;
         };
         SkillList: {
             items: {
@@ -38305,7 +38303,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The servers, by name, and how many the workspace may hold. */
+            /** @description The servers, by name. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -38367,8 +38365,7 @@ export interface operations {
                      *           },
                      *           "created_at": "2026-11-15T00:59:00.000Z"
                      *         }
-                     *       ],
-                     *       "limit": 20
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["WorkspaceMcpServerList"];
@@ -38554,7 +38551,7 @@ export interface operations {
             };
             /**
              * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.
-             *     - `MCP_SERVER_QUOTA_EXCEEDED`: The workspace already holds 20 MCP servers of its own; delete one first.
+             *     - `MCP_SERVER_QUOTA_EXCEEDED`: The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.
              */
             409: {
                 headers: {
@@ -48510,7 +48507,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The servers and how many the agent may turn on. */
+            /** @description The servers, by name. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -48546,8 +48543,7 @@ export interface operations {
                      *             }
                      *           ]
                      *         }
-                     *       ],
-                     *       "limit": 8
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["AgentWorkspaceMcpServerList"];
@@ -48680,8 +48676,7 @@ export interface operations {
                      *               }
                      *             ]
                      *           }
-                     *         ],
-                     *         "limit": 8
+                     *         ]
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -48862,8 +48857,7 @@ export interface operations {
                      *               }
                      *             ]
                      *           }
-                     *         ],
-                     *         "limit": 8
+                     *         ]
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }

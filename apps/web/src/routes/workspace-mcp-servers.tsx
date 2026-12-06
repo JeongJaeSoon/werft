@@ -17,7 +17,7 @@ import {
   AlertDescription,
   AlertTitle,
   Badge,
-  buttonVariants,
+  Button,
   Code,
   ConfirmDialog,
   EmptyState,
@@ -42,7 +42,6 @@ import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
-import { ReasonButton } from "../auth/reason-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -132,15 +131,9 @@ export function WorkspaceMcpServers() {
       description={t("workspaceMcp.description")}
       actions={
         manages ? (
-          <ReasonButton
-            className={buttonVariants({ variant: "outline" })}
-            // The server's own count: past it a register is refused only
-            // after the discovery round trip and a typed token.
-            reason={
-              servers.data && servers.data.items.length >= servers.data.limit
-                ? t("workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED")
-                : undefined
-            }
+          <Button
+            type="button"
+            variant="outline"
             onClick={(event) => {
               report(null);
               setOpener(event.currentTarget);
@@ -149,7 +142,7 @@ export function WorkspaceMcpServers() {
           >
             <Plus aria-hidden="true" />
             {t("workspaceMcp.add")}
-          </ReasonButton>
+          </Button>
         ) : null
       }
     >

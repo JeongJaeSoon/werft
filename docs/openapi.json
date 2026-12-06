@@ -36479,16 +36479,10 @@
             "items": {
               "$ref": "#/components/schemas/WorkspaceMcpServer"
             }
-          },
-          "limit": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
           }
         },
         "required": [
-          "items",
-          "limit"
+          "items"
         ],
         "additionalProperties": false
       },
@@ -36876,16 +36870,10 @@
               ],
               "additionalProperties": false
             }
-          },
-          "limit": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
           }
         },
         "required": [
-          "items",
-          "limit"
+          "items"
         ],
         "additionalProperties": false
       },
@@ -46713,7 +46701,7 @@
         "type": "object",
         "properties": {
           "server_ids": {
-            "maxItems": 20,
+            "maxItems": 64,
             "type": "array",
             "items": {
               "type": "string",
@@ -46722,7 +46710,7 @@
             }
           },
           "seen_server_ids": {
-            "maxItems": 20,
+            "maxItems": 64,
             "type": "array",
             "items": {
               "type": "string",
@@ -96263,7 +96251,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The servers, by name, and how many the workspace may hold.",
+            "description": "The servers, by name.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -96325,8 +96313,7 @@
                       },
                       "created_at": "2026-11-15T00:59:00.000Z"
                     }
-                  ],
-                  "limit": 20
+                  ]
                 },
                 "schema": {
                   "$ref": "#/components/schemas/WorkspaceMcpServerList"
@@ -96679,7 +96666,7 @@
             }
           },
           "409": {
-            "description": "- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.\n- `MCP_SERVER_QUOTA_EXCEEDED`: The workspace already holds 20 MCP servers of its own; delete one first.",
+            "description": "- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.\n- `MCP_SERVER_QUOTA_EXCEEDED`: The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117101,7 +117088,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The servers and how many the agent may turn on.",
+            "description": "The servers, by name.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117137,8 +117124,7 @@
                         }
                       ]
                     }
-                  ],
-                  "limit": 8
+                  ]
                 },
                 "schema": {
                   "$ref": "#/components/schemas/AgentWorkspaceMcpServerList"
@@ -117300,7 +117286,7 @@
           "Agents"
         ],
         "summary": "Turn workspace MCP servers on or off for the agent",
-        "description": "`server_ids` is the servers the agent uses afterwards, up to 20 (a workspace's server limit). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "`server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -117385,8 +117371,7 @@
                           }
                         ]
                       }
-                    ],
-                    "limit": 8
+                    ]
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -117752,8 +117737,7 @@
                           }
                         ]
                       }
-                    ],
-                    "limit": 8
+                    ]
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },

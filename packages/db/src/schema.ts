@@ -4253,16 +4253,11 @@ export const conversationCalls = pgTable(
       table.callKey,
       table.attempt,
     ),
-    // The calls in progress an issue counts (holdConversationCallLimitsIn):
-    // by agent, and by person over every agent.
+    // The calls in progress an issue counts (holdConversationCallLimitsIn),
+    // all of the call's own agent.
     index("conversation_calls_agent_open_idx")
       .on(table.agentId)
       .where(sql`${table.state} IN ('reserved', 'in_flight')`),
-    index("conversation_calls_requester_open_idx")
-      .on(table.workspaceId, table.requesterUserId)
-      .where(
-        sql`${table.state} IN ('reserved', 'in_flight') AND ${table.requesterUserId} IS NOT NULL`,
-      ),
     // The usage reads' period range; an installation's has no workspace to
     // lead with.
     index("conversation_calls_period_idx")

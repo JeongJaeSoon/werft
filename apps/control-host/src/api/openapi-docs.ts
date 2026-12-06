@@ -236,7 +236,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   VARIABLE_QUOTA_EXCEEDED:
     "The workspace already holds 100 variables, or the agent 50; delete one first.",
   MCP_SERVER_QUOTA_EXCEEDED:
-    "The workspace already holds 20 MCP servers of its own; delete one first.",
+    "The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.",
   SECRET_ACK_REQUIRED:
     "A secret asked for engine delivery without `acknowledge_engine_exposure: true`.",
   SECRET_GRANT_ALL_FORBIDDEN:
