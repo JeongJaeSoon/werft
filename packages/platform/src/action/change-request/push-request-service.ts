@@ -11,8 +11,8 @@ import {
 import { namesWorkingTreeSnapshot } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
+  NOT_FOUND,
   requirePermitted,
-  SessionServiceError,
 } from "../../access-control/index.ts";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
 import {
@@ -127,7 +127,7 @@ export function createPushRequestService(deps: {
       await requireSession(actor, "session.submit", sessionId);
       const judged = await judgeTarget(actor.ownerId, sessionId, input.body);
       if (judged.status === "no_session") {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       if (judged.status === "refused") {
         return refused(
@@ -319,7 +319,7 @@ export function createPushRequestService(deps: {
       if (replay !== null) return settled(replay);
       const judged = await judgeTarget(actor.ownerId, sessionId, body);
       if (judged.status === "no_session") {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       if (judged.status === "refused") {
         return refuse(judged.refusal, judged.fields);
@@ -379,7 +379,7 @@ export function createPushRequestService(deps: {
       await requireSession(actor, "session.read", sessionId);
       const items = await store.list(actor.ownerId, sessionId);
       if (items === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return { items, intents: await intents.list(actor.ownerId, sessionId) };
     },
@@ -393,7 +393,7 @@ export function createPushRequestService(deps: {
       await requireSession(actor, "session.read", sessionId);
       const request = await store.get(actor.ownerId, sessionId, pushRequestId);
       if (request === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return request;
     },
@@ -408,7 +408,7 @@ export function createPushRequestService(deps: {
       await requireSession(actor, "session.read", sessionId);
       const snapshot = await store.snapshot(actor.ownerId, sessionId, ref);
       if (snapshot === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return snapshot;
     },

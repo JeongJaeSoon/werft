@@ -13,6 +13,7 @@ import type {
 import { GITHUB_CI_RUNS_MAX } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  NOT_FOUND,
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
@@ -515,7 +516,7 @@ async function readGitHub<T>(
           error.status === unknownCommit.status &&
           error.what === unknownCommit.what)
       ) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       throw unavailable(null);
     }

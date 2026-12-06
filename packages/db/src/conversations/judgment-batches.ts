@@ -63,9 +63,9 @@ const m1WindowRoom = (channel: ChannelColumns, at: SQL) => sql`((
 
 /**
  * Whether a batch's M1 call would find no place, as holdConversationCallLimitsIn
- * counts them: the channel's M1 calls or the agent's calls in progress at
- * their limits, one of unknown end among them until it is settled or an
- * operator releases it. A batch closed then could only be put off.
+ * counts them: the channel's M1 calls in progress at their limit, one of
+ * unknown end among them until it is settled or an operator releases it. A
+ * batch closed then could only be put off.
  */
 const m1PlaceTaken = (channel: ChannelColumns, at: SQL) => {
   const inProgress = sql`(k.state = 'in_flight' OR (k.state = 'reserved' AND k.expires_at > ${at}))`;
@@ -76,11 +76,7 @@ const m1PlaceTaken = (channel: ChannelColumns, at: SQL) => {
       AND k.call_class = ${CHANNEL_LIMITED_CLASS}
       AND v.kind = 'channel' AND v.team_id = ${channel.teamId}
       AND v.channel_id = ${channel.channelId}
-      AND ${inProgress}) >= ${CONVERSATION_CALL_LIMITS.channel} OR (
-    SELECT count(DISTINCT COALESCE(k.conversation_turn_id, k.id))
-    FROM conversation_calls k
-    WHERE k.agent_id = ${channel.agentId} AND ${inProgress}
-  ) >= ${CONVERSATION_CALL_LIMITS.agent})`;
+      AND ${inProgress}) >= ${CONVERSATION_CALL_LIMITS.channel})`;
 };
 
 type Channel = {

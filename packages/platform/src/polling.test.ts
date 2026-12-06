@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { startPolling } from "./polling.ts";
+import { delay, startPolling } from "./polling.ts";
+
+test("delay waits the time it is given, and a zero or negative time not at all", async () => {
+  const waited = async (ms: number) => {
+    const start = performance.now();
+    await delay(ms);
+    return performance.now() - start;
+  };
+  // A timer may fire a millisecond early.
+  expect(await waited(40)).toBeGreaterThanOrEqual(39);
+  expect(await waited(0)).toBeLessThan(30);
+  expect(await waited(-40)).toBeLessThan(30);
+});
 
 test("a failing pass is reported and polling goes on", async () => {
   const errors: unknown[] = [];

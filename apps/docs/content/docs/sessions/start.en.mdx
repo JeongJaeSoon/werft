@@ -310,9 +310,8 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 | 413 | The message exceeds 32,768 bytes. `STORAGE_LIMIT_EXCEEDED` if the storage limit is exceeded |
 | 403 `GITHUB_REFUSED` | The `repository_id` you named is outside the agent's GitHub settings list or the workspace ceiling (`details.reason_code` is `repository_not_allowed`) |
 | 422 `UNSUPPORTED_CAPABILITY` | The repository is not in the catalog, the release's connection does not offer the model, or the current worker images do not ship the release's runtime |
-| 429 `RATE_LIMITED` | Send again after a short wait |
 
-When execution slots run short, the request is not rejected. The session waits as `queued`.
+When execution slots run short, the request is not rejected. The session waits as `queued`. So does a new task, however many tasks its conversation or agent already has open.
 
 The SDK's error classes (`APIError`, `ConnectionError`, `TimeoutError`, and others), retry counts, and timeouts are the same for every call, so they are collected in [Client options and errors](/getting-started/client#errors).
 

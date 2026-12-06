@@ -309,9 +309,8 @@ try {
 | 413 | 메시지가 32,768바이트를 넘는다. 저장소 상한이면 `STORAGE_LIMIT_EXCEEDED` |
 | 403 `GITHUB_REFUSED` | 명시한 `repository_id`가 에이전트의 GitHub 설정 목록이나 워크스페이스 상한 밖이다(`details.reason_code`가 `repository_not_allowed`) |
 | 422 `UNSUPPORTED_CAPABILITY` | 저장소가 카탈로그에 없거나, 모델을 release의 연결이 제공하지 않거나, release의 런타임을 지금 worker 이미지가 싣지 않는다 |
-| 429 `RATE_LIMITED` | 잠시 뒤 다시 보낸다 |
 
-실행 slot이 모자라면 거절하지 않는다. 세션이 `queued`로 기다린다.
+실행 slot이 모자라면 거절하지 않는다. 세션이 `queued`로 기다린다. 대화나 에이전트에 열린 작업이 몇 개든 새 작업도 같다.
 
 SDK의 오류 클래스(`APIError`, `ConnectionError`, `TimeoutError` 등)와 재시도 횟수·timeout은 모든 호출에 같으므로 [클라이언트 설정과 오류](/getting-started/client#오류)에 모았다.
 

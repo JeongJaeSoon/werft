@@ -37,7 +37,8 @@ import type { SessionTitleSource } from "./session-title-store.ts";
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
 export type InputLimits = {
-  queuedInputLimitPerSession: number;
+  /** Read by nothing: a session queues every input it is given. */
+  queuedInputLimitPerSession?: number;
   storageLimitBytes: number;
 };
 
@@ -50,25 +51,21 @@ export function inputLimitsOf(source: InputLimitsSource): InputLimits {
   return typeof source === "function" ? source() : source;
 }
 
-// Why an input was not queued although nothing else was wrong with it.
-// queue_full: the session already holds its limit of queued turns.
-// storage_exhausted: the message would take retained content past the
-// installation's limit.
-export type InputLimitRefusal = { outcome: "queue_full" | "storage_exhausted" };
+// Why an input was not queued although nothing else was wrong with it: the
+// message would take retained content past the installation's limit.
+export type InputLimitRefusal = { outcome: "storage_exhausted" };
 
 /**
  * A task session's server part, written with the session: the
  * requester's message (its input is the one turn 1 takes), the agent's
  * reading of it and the closing rules in force. What turn 1 carries of what
- * was read before it comes with the input's origin. Refused, with no
- * session, when the conversation or the agent already has its most open
- * tasks.
+ * was read before it comes with the input's origin. However many tasks its
+ * conversation or its agent has open, it opens.
  */
 export type AcceptSessionTask = {
   requestText: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
-  openLimits: { conversation: number; agent: number };
 };
 
 /**
@@ -183,8 +180,6 @@ export type AcceptSessionResult =
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
-  /** A task over the open tasks its conversation or its agent may have. */
-  | { outcome: "task_limit"; scope: "conversation" | "agent" }
   | InputLimitRefusal;
 
 export type AppendMessageInput = {

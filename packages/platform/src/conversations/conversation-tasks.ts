@@ -11,8 +11,6 @@ import {
   type SlackNoticeMessage,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
-  TASK_OPEN_LIMIT_PER_AGENT,
-  TASK_OPEN_LIMIT_PER_CONVERSATION,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -145,10 +143,7 @@ export function taskRefusalNotice(
 
 // A session refusal that waiting may clear: the next pass tries again. Every
 // other code is final, and whoever asked is told instead.
-export const RETRYABLE_SESSION_CODES = new Set([
-  "RATE_LIMITED",
-  "BACKEND_UNAVAILABLE",
-]);
+export const RETRYABLE_SESSION_CODES = new Set(["BACKEND_UNAVAILABLE"]);
 
 export const reasonCodeOf = (details: unknown): string | undefined =>
   typeof details === "object" &&
@@ -371,10 +366,6 @@ export async function spawnConversationTask(
           limits: { ...TASK_LIMITS_DEFAULT },
         },
         closing: TASK_CLOSING_DEFAULT,
-        openLimits: {
-          conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
-          agent: TASK_OPEN_LIMIT_PER_AGENT,
-        },
       },
     });
   } catch (error) {
@@ -387,12 +378,6 @@ export async function spawnConversationTask(
     // No session holds the thread: it is left as it was.
     await deps.store.dropUnopenedLink(link);
     const reason = reasonCodeOf(error.details);
-    if (reason === "task_limit_conversation") {
-      return told("refused", "taskLimitConversation", reason);
-    }
-    if (reason === "task_limit_agent") {
-      return told("refused", "taskLimitAgent", reason);
-    }
     if (error.code === "GITHUB_REFUSED") {
       return told("refused", "taskRepository", reason ?? error.code);
     }

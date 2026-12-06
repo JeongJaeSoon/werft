@@ -93,43 +93,10 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     }
   }
 
-  const taskLock = (client: PoolClient, s: SlackAcceptanceStage) =>
-    client.query(
-      "SELECT pg_advisory_xact_lock(hashtext('task_open:' || $1::text))",
-      [s.agentId],
-    );
-
   const bindingLock = (client: PoolClient, s: SlackAcceptanceStage) =>
     client.query("SELECT 1 FROM surface_bindings WHERE id = $1 FOR UPDATE", [
       s.bindingId,
     ]);
-
-  /**
-   * Resolves once one look shows all of `writes` waiting on a lock `pid`
-   * holds. Throws when a look finds one of them ended.
-   */
-  async function waiting(pid: number, writes: { settled(): boolean }[]) {
-    const ended = () => {
-      if (writes.some((write) => write.settled())) {
-        throw new Error(`a write that should be waiting on ${pid} has ended`);
-      }
-    };
-    const until = Date.now() + 10_000;
-    while (Date.now() < until) {
-      ended();
-      const [row] = rowsOf<{ n: number }>(
-        await db.execute(sql`
-          SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`),
-      );
-      ended();
-      if (row?.n === writes.length) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error(
-      `${writes.length} backends were not seen waiting on ${pid} in one look`,
-    );
-  }
 
   const judged = (s: SlackAcceptanceStage) => ({
     origin: slackOriginAt(SECOND_TS, {
@@ -147,56 +114,25 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     return made.response.session_id;
   }
 
-  test("a task's acceptance takes its agent's task lock, and waits for whoever holds it", async () => {
+  test("two tasks of one agent accepted at once are both made", async () => {
     const s = await slackAcceptanceStage(db);
-    await elsewhere(async ({ client, pid, begun }) => {
-      await taskLock(client, s);
-      const accepting = begun(
-        uow().acceptInputAtomic(slackStart(s, { task: slackTask() })),
-      );
-      expect(await waitsOn(db, pid, accepting.settled)).toBe(true);
-      await client.query("COMMIT");
-      expect((await accepting.result).outcome).toBe("accepted");
-    });
-  }, 30_000);
-
-  test("a session that is no task does not wait for the agent's task lock", async () => {
-    const s = await slackAcceptanceStage(db);
-    await elsewhere(async ({ client, begun }) => {
-      await taskLock(client, s);
-      const accepting = begun(uow().acceptInputAtomic(slackStart(s)));
-      expect((await accepting.result).outcome).toBe("accepted");
-    });
-  }, 30_000);
-
-  test("two tasks waiting for the agent's last open one are counted one after the other: one is made, the other refused", async () => {
-    const s = await slackAcceptanceStage(db);
-    await elsewhere(async ({ client, pid, begun }) => {
-      await taskLock(client, s);
-      // Both are held before either counts the tasks open: counted before
-      // the lock, each would find none and both would be made.
-      const accepting = [FIRST_TS, SECOND_TS].map((ts) =>
-        begun(
-          uow().acceptInputAtomic(
-            slackStart(s, {
-              origin: slackOriginAt(ts, {
-                topic: { topicId: s.topicId, engagement: "mention" },
-                sources: { direct: [slackPlaceAt(ts)], inherited: [] },
-              }),
-              task: slackTask({ openLimits: { conversation: 3, agent: 1 } }),
+    const results = await Promise.all(
+      [FIRST_TS, SECOND_TS].map((ts) =>
+        uow().acceptInputAtomic(
+          slackStart(s, {
+            origin: slackOriginAt(ts, {
+              topic: { topicId: s.topicId, engagement: "mention" },
+              sources: { direct: [slackPlaceAt(ts)], inherited: [] },
             }),
-          ),
+            task: slackTask(),
+          }),
         ),
-      );
-      await waiting(pid, accepting);
-      await client.query("COMMIT");
-      const results = await Promise.all(accepting.map((write) => write.result));
-      expect(results.map((result) => result.outcome).sort()).toEqual([
-        "accepted",
-        "task_limit",
-      ]);
-      expect(results).toContainEqual({ outcome: "task_limit", scope: "agent" });
-    });
+      ),
+    );
+    expect(results.map((result) => result.outcome)).toEqual([
+      "accepted",
+      "accepted",
+    ]);
   }, 30_000);
 
   test("a Slack start waits for an emergency stop that holds its channel's binding, and is refused by it once the stop commits", async () => {
