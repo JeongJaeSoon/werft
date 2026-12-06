@@ -26,8 +26,9 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
 
 /**
  * The slots taken at `at`: turns leased and not run out, batches judging and
- * threads whose replies are being judged, before their judge's deadline and
- * not waiting out a 429, and what holds calls of unknown end. A thread's
+ * threads whose replies are being judged, before their judge's deadline (a
+ * batch's from its wait's end, when it waited) and not waiting on a 429 or
+ * in line, and what holds calls of unknown end. A thread's
  * replies are judged one after another, so a thread is one slot. A call is
  * marked unknown only past the provider exchange lease (5 min), when no
  * judgment counts it any more; a turn still leased is counted once, as leased.
@@ -42,7 +43,8 @@ export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
       SELECT
         count(*)::int AS leased,
         (SELECT count(*)::int FROM judgment_batches b
-          WHERE b.state = 'judging' AND b.closed_at > ${at} - ${deadline}
+          WHERE b.state = 'judging'
+            AND greatest(b.closed_at, b.waiting_until) > ${at} - ${deadline}
             AND (b.waiting_until IS NULL OR b.waiting_until <= ${at}))
         + ${judgedReplyThreads(sql`${at} - ${deadline}`, at)} AS judging,
         ${unknownCallHolders(stillLeased)} AS unknown

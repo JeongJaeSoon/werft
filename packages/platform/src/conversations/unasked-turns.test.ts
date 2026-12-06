@@ -104,10 +104,11 @@ function storeOf(writes: M1BatchWrite[] = []) {
   const ids: ConversationJudgmentId[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
   > = {
     waiting: async () => {},
     waited: async () => true,
+    dropWaitedOut: async () => {},
     writeSummaryLine: async () => {
       throw new Error("no line is written here");
     },
@@ -249,6 +250,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
       rateLimited: false,
+      freshTill: new Date("2026-12-07T00:02:00Z"),
       ...(held === undefined ? {} : { held }),
       subject: {
         grade,

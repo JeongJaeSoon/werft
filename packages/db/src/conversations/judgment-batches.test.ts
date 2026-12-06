@@ -6,6 +6,9 @@ import {
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
 } from "@werft-ai/contracts";
 import {
+  createM1BatchJudge,
+  createM1Judge,
+  fitContext,
   type JudgmentBatch,
   type JudgmentBatchResult,
   M1_JUDGMENTS_PER_CHANNEL_WINDOW,
@@ -17,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -883,6 +887,224 @@ describe("judgment batches", () => {
       expect(await heldTs()).toEqual([waits]);
       expect(await crowded()).toEqual({ [CHANNEL]: 2 });
       expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+    });
+
+    describe("a batch's judgment waiting on the provider's limit or in line for a slot", () => {
+      const SLOTS = 2;
+      type Answer = "limit" | { limitFor: number } | "quiet";
+
+      /**
+       * A pass at 15 s over the real stores and M1's real judge, whose
+       * provider answers `answers` in turn and 429 after them. The judge's
+       * clock starts at the pass and goes on by its sleeps; `asleep` runs in
+       * each. `calls`: when each call was made, in ms after the start.
+       */
+      async function judgedAt15s(
+        answers: Answer[],
+        asleep: (nth: number) => Promise<void> = async () => {},
+      ) {
+        let elapsed = 15 * SEC;
+        let sleeps = 0;
+        const calls: number[] = [];
+        const inUse: number[] = [];
+        const judge = createM1Judge({
+          gate: async () => true,
+          release: async () => ({
+            outcome: "ready",
+            releaseId: RELEASE,
+            connectionId: "connection-429",
+            model: "model-429",
+            instructions: "",
+          }),
+          context: {
+            assemble: async (_ref, input) => ({
+              ...fitContext({ ...input, fragments: [] }),
+              unreadable: 0,
+              summaryVersion: 0,
+            }),
+          },
+          executor: {
+            run: (async () => {
+              calls.push(elapsed);
+              inUse.push(
+                (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+                  .total,
+              );
+              const next = answers.shift() ?? "limit";
+              return next === "quiet"
+                ? {
+                    outcome: "answered",
+                    callId: randomUUID(),
+                    value: { decision: "quiet", reason: "unclear" },
+                  }
+                : {
+                    outcome: "provider_error",
+                    callId: randomUUID(),
+                    status: 429,
+                    retryable: true,
+                    ...(next === "limit"
+                      ? {}
+                      : { retryAfterMs: next.limitFor }),
+                  };
+            }) as never,
+          },
+          clock: () => base + elapsed,
+          sleep: async (ms) => {
+            sleeps += 1;
+            await asleep(sleeps);
+            elapsed += ms;
+          },
+        });
+        const run = await runJudgmentBatches({
+          store: createPostgresJudgmentBatchStore(db),
+          judge: createM1BatchJudge({
+            judge,
+            store: createPostgresM1JudgmentStore(db),
+            slots: SLOTS,
+          }),
+          logger: quiet,
+          deadline: Number.POSITIVE_INFINITY,
+          now: () => at(15 * SEC),
+        });
+        const records = (
+          await client.query<{
+            outcome: string;
+            reason: string;
+            attempts: number;
+          }>("SELECT outcome, reason, attempts FROM conversation_judgments")
+        ).rows;
+        const batches = (
+          await client.query<{ state: string; model_called: boolean }>(
+            "SELECT state, model_called FROM judgment_batches",
+          )
+        ).rows;
+        return { run, calls, inUse, records, batches, ended: () => elapsed };
+      }
+
+      test("429 after 429 with a slot free all along: each is waited, three of them and a retry-after of a minute, and the batch is judged on the call after them, 80 seconds after its first", async () => {
+        await post(0);
+
+        const judged = await judgedAt15s([
+          "limit",
+          "limit",
+          { limitFor: MIN },
+          "quiet",
+        ]);
+
+        expect(judged.calls).toEqual([15 * SEC, 25 * SEC, 35 * SEC, 95 * SEC]);
+        expect(judged.records).toEqual([
+          { outcome: "judged", reason: "unclear", attempts: 4 },
+        ]);
+        expect(judged.batches).toEqual([
+          { state: "judged", model_called: true },
+        ]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({});
+      }, 60_000);
+
+      test("429 after 429 till its newest post is three minutes old: the batch goes unjudged as one never closed in time does, its posts out of the buffer and counted crowded out, with no judgment recorded, failed or other", async () => {
+        await post(0);
+        await post(0);
+
+        const judged = await judgedAt15s([]);
+
+        // A call each ten seconds, the last five seconds before its time.
+        expect(judged.calls).toEqual(
+          Array.from({ length: 17 }, (_, n) => (15 + 10 * n) * SEC),
+        );
+        expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
+        expect(judged.records).toEqual([]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({ [CHANNEL]: 2 });
+        expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+        expect(judged.batches).toEqual([
+          { state: "judged", model_called: true },
+        ]);
+        expect(judged.run).toEqual({ judged: 1, rateLimited: 0, failed: 0 });
+      }, 60_000);
+
+      test("back from a 429 with every slot out to a turn, the batch waits in line past the 35 seconds that once ended it and is judged once a turn has ended, 50 seconds after its first call; the slots in use never pass two", async () => {
+        await post(0);
+
+        const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
+          // In its wait two turns take the slots it gave back; one ends
+          // while it asks for the fortieth time.
+          if (nth === 1) {
+            await leased("called");
+            await leased("called");
+          }
+          if (nth === 41) {
+            await client.query(
+              `DELETE FROM conversation_turn_queue WHERE turn_id =
+                 (SELECT turn_id FROM conversation_turn_queue LIMIT 1)`,
+            );
+          }
+        });
+
+        expect(judged.calls).toEqual([15 * SEC, 65 * SEC]);
+        expect(judged.inUse).toEqual([1, 2]);
+        expect(judged.records).toEqual([
+          { outcome: "judged", reason: "unclear", attempts: 2 },
+        ]);
+        expect(await crowded()).toEqual({});
+      }, 60_000);
+
+      test("back from a 429 with every slot out to a turn till its post is three minutes old, the batch that waited in line goes unjudged, counted crowded out: one call, no slot held, no judgment recorded", async () => {
+        await post(0);
+
+        const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
+          if (nth !== 1) return;
+          await leased("called");
+          await leased("called");
+        });
+
+        expect(judged.calls).toEqual([15 * SEC]);
+        expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
+        expect(judged.records).toEqual([]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({ [CHANNEL]: 1 });
+        expect(
+          (await db.transaction((tx) => slotsInUse(tx, sql`now()`))).total,
+        ).toBe(2);
+      }, 60_000);
+
+      test("a judging batch that waited is taken for dead only two minutes after its wait's end, not after its close: it is not failed while it waits, nor in the two minutes after it took its slot back", async () => {
+        const batches = createPostgresJudgmentBatchStore(db);
+        const store = createPostgresM1JudgmentStore(db);
+        await post(0);
+        const closed = await batches.closeNext({ now: at(15 * SEC) });
+        if (closed === null) throw new Error("no batch");
+        const on = { batch: closed.batch.id };
+        const state = async () =>
+          (
+            await client.query<{ state: string }>(
+              "SELECT state FROM judgment_batches",
+            )
+          ).rows[0]?.state;
+        const inUse = async (ms: number) =>
+          (
+            await db.transaction((tx) =>
+              slotsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
+            )
+          ).total;
+
+        // It waits till 170 s: past two minutes from its close at 15 s.
+        await store.waiting(on, at(170 * SEC));
+        await batches.closeNext({ now: at(140 * SEC) });
+        expect([await state(), await inUse(140 * SEC)]).toEqual(["judging", 0]);
+        expect(
+          await store.waited(on, {
+            slots: SLOTS,
+            until: at(OVERHEARD_FRESH_MS),
+            now: at(170 * SEC),
+          }),
+        ).toBe(true);
+        // From then it holds a slot and has two minutes.
+        await batches.closeNext({ now: at(289 * SEC) });
+        expect([await state(), await inUse(289 * SEC)]).toEqual(["judging", 1]);
+        await batches.closeNext({ now: at(291 * SEC) });
+        expect([await state(), await inUse(291 * SEC)]).toEqual(["failed", 0]);
+      }, 60_000);
     });
   });
 

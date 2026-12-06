@@ -422,6 +422,7 @@ describe("a batch's fold", () => {
       store: {
         waiting: async () => {},
         waited: async () => true,
+        dropWaitedOut: async () => {},
         writeSummaryLine: async () => {
           order.push("line");
           return {

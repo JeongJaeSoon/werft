@@ -21,13 +21,11 @@ import {
   type JudgmentContexts,
   renderContext,
 } from "./context-assembler.ts";
-import {
-  CONVERSATION_CALL_TIMEOUT_MS,
-  type ConversationCallExecutor,
-  type ConversationCallResult,
+import type {
+  ConversationCallExecutor,
+  ConversationCallResult,
 } from "./conversation-call-executor.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
-import { JUDGMENT_BATCH_DEADLINE_MS } from "./judgment-batches.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import type { SourceKey } from "./source-sets.ts";
 
@@ -252,18 +250,32 @@ export type M1Judgment = {
   modelCalled: boolean;
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
+  /**
+   * It waited, on the provider's limit or in line for a slot, till what it
+   * judged was worth no judgment (`M1Wait.till`): no record, and the caller
+   * drops what it judged as what was never judged in time is dropped.
+   */
+  waitedOut?: true;
 };
 
-/** What a judgment holds while it waits out a 429, given back meanwhile. */
+/**
+ * What a judgment holds while it waits, on the provider's 429 or in line for
+ * a slot: given back meanwhile.
+ */
 export type M1Wait = {
+  /**
+   * Till when what it judges is worth a judgment. The one end of a wait:
+   * neither how long it waited nor how often the limit refused it ends one.
+   */
+  till: Date;
   start(until: Date): Promise<void>;
   /**
-   * Asks for it back. True: taken, and the retry goes. `waiting`: the
+   * Asks for it back. True: taken, and the next call goes. `waiting`: the
    * installation has no slot free, and it stays given back till `until`, to
-   * ask again. False: it went to another meanwhile, or no slot was free and
-   * it has no `until`; it ends without a retry.
+   * ask again. False: it went to another meanwhile (a turn of its thread),
+   * and it ends without another call.
    */
-  resume(until?: Date | null): Promise<boolean | "waiting">;
+  resume(until: Date): Promise<boolean | "waiting">;
 };
 
 type Deps = {
@@ -321,7 +333,9 @@ const RETRYABLE_FAILED: Record<string, JudgmentFailedReason> = {
 
 /**
  * M1's judge: one model call, tried once more when it failed in a way worth it,
- * on the agent's team as nobody's request. It records only: what becomes of the
+ * on the agent's team as nobody's request. A call the provider's limit refused
+ * is no such failure: the judgment waits and calls again, till what it judges
+ * is worth no judgment. It records only: what becomes of the
  * result is the caller's, who checks the gate again when it writes. Throws when
  * a reservation could not be written.
  */
@@ -333,7 +347,7 @@ export function createM1Judge(deps: Deps) {
   return {
     async judge(
       subject: M1Subject,
-      options: { rejudge?: boolean; wait?: M1Wait } = {},
+      options: { rejudge?: boolean; wait: M1Wait },
     ): Promise<M1Judgment> {
       const none = { record: null, left: [], modelCalled: false };
       if (!(await deps.gate(subject))) return none;
@@ -433,26 +447,23 @@ export function createM1Judge(deps: Deps) {
       let failed: JudgmentFailedReason | null = null;
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
-      const started = clock();
       // Back from its wait, a judgment asks for what it gave back as a claim
-      // asks for it. With no slot free it waits in line, given back till the
-      // last moment its next call may start (half its batch's deadline less
-      // a call), and asks again; with no room to ask again it ends failed,
-      // like one whose wait had no room.
-      const takeBack = async (wait: M1Wait): Promise<boolean> => {
-        const last =
-          started +
-          JUDGMENT_BATCH_DEADLINE_MS / 2 -
-          CONVERSATION_CALL_TIMEOUT_MS;
+      // asks for it. With no slot free it waits in line, given back till
+      // what it judges is worth no judgment, and asks again each second.
+      const takeBack = async (
+        wait: M1Wait,
+      ): Promise<boolean | "waited_out"> => {
         for (;;) {
-          const again = clock() + M1_RECHECK_MS <= last;
-          const back = await wait.resume(again ? new Date(last) : null);
+          if (clock() >= wait.till.getTime()) return "waited_out";
+          const back = await wait.resume(wait.till);
           if (back !== "waiting") return back;
-          if (!again) return false;
           await sleep(M1_RECHECK_MS);
         }
       };
-      for (let attempt = 1; attempt <= M1_ATTEMPTS; attempt += 1) {
+      // Calls the provider's limit refused, and calls that failed otherwise.
+      let limited = 0;
+      let faults = 0;
+      for (let attempt = 1; ; attempt += 1) {
         if (attempt > 1 && !(await deps.gate(subject))) return none;
         const result: ConversationCallResult<M1Answer> =
           await deps.executor.run({
@@ -498,38 +509,40 @@ export function createM1Judge(deps: Deps) {
           case "timed_out":
           case "unreachable":
           case "provider_error":
+            if (result.outcome === "provider_error" && result.status === 429) {
+              // Nobody waits on M1: its next call does not take back at once
+              // the room a person's turn is waiting for, and its slot and
+              // thread are given back while it waits. Wait as the provider
+              // asks, else as long as a mention turn waits before its third
+              // try, and from its second refusal on no shorter than that: a
+              // limit that asks for no wait is not asked in a loop.
+              const pause = Math.max(
+                result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1],
+                limited > 0 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
+              );
+              limited += 1;
+              // The limit is no failure of the judgment, however often it
+              // comes: it waits, and what ends the wait is the time what it
+              // judges is worth a judgment, alone.
+              const { wait } = options;
+              const room = wait.till.getTime() - clock();
+              if (room > 0) {
+                await wait.start(new Date(clock() + Math.min(pause, room)));
+                await sleep(Math.min(pause, room));
+              }
+              const back = await takeBack(wait);
+              if (back === "waited_out") {
+                return { record: null, left, modelCalled, waitedOut: true };
+              }
+              if (back) continue;
+              failed = "provider_error";
+              break;
+            }
             failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
             if (!result.retryable) break;
-            if (
-              result.outcome === "provider_error" &&
-              result.status === 429 &&
-              attempt < M1_ATTEMPTS
-            ) {
-              // Nobody waits on M1: its retry does not take back at once the
-              // room a person's turn is waiting for, and its slot and thread
-              // are given back while it waits. Wait as the provider asks,
-              // else as long as a mention turn waits before its third try; a
-              // wait that would leave the judgment no room for its next call
-              // before half its batch's deadline (a batch may be judged
-              // twice) is not waited, and the judgment ends failed.
-              const wait =
-                result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1];
-              if (
-                clock() - started + wait + CONVERSATION_CALL_TIMEOUT_MS >
-                JUDGMENT_BATCH_DEADLINE_MS / 2
-              ) {
-                break;
-              }
-              await options.wait?.start(new Date(clock() + wait));
-              await sleep(wait);
-              if (
-                options.wait !== undefined &&
-                !(await takeBack(options.wait))
-              ) {
-                break;
-              }
-            }
-            continue;
+            faults += 1;
+            if (faults < M1_ATTEMPTS) continue;
+            break;
           case "refused":
           case "concurrency_limited":
           case "unavailable":

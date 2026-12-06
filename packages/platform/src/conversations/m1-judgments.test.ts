@@ -10,6 +10,7 @@ import {
 import {
   type JudgmentBatch,
   type JudgmentBatchStore,
+  OVERHEARD_FRESH_MS,
   runJudgmentBatches,
 } from "./judgment-batches.ts";
 import type { M1Judge, M1Judgment, M1Record, M1Subject } from "./m1-judge.ts";
@@ -79,7 +80,7 @@ const judgeOf = (
   return {
     subjects,
     rejudged,
-    judge: async (subject, options = {}) => {
+    judge: async (subject, options) => {
       subjects.push(subject);
       rejudged.push(options.rejudge === true);
       return answer(subject, options);
@@ -91,9 +92,18 @@ const judgeOf = (
 const judgeWaitingOnce = () =>
   judgeOf(async (subject, options) => {
     await options?.wait?.start(new Date(5_000));
-    await options?.wait?.resume();
+    await options?.wait?.resume(new Date(5_000));
     return judgedQuiet(subject);
   });
+
+// A judge whose judgment waited what it judged out, all but the posts `left`.
+const judgeWaitingOut = (left = 0) =>
+  judgeOf(async (subject) => ({
+    record: null,
+    left: left === 0 ? [] : subject.posts.slice(-left),
+    modelCalled: true,
+    waitedOut: true,
+  }));
 
 function waitsOf() {
   const waits: unknown[] = [];
@@ -130,12 +140,16 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const recorded: Recorded[] = [];
   const lines: { text: string; expectedVersion: number }[] = [];
   const order: ("line" | "record")[] = [];
+  const dropped: (readonly string[])[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
   > = {
     waiting: async () => {},
     waited: async () => true,
+    dropWaitedOut: async (_batch, posts) => {
+      dropped.push(posts);
+    },
     writeSummaryLine: async (_batch, line) => {
       lines.push({ text: line.text, expectedVersion: line.expectedVersion });
       order.push("line");
@@ -165,7 +179,7 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
       );
     },
   };
-  return { recorded, lines, order, store };
+  return { recorded, lines, order, dropped, store };
 }
 
 const judgedQuiet = (subject: M1Subject): M1Judgment => ({
@@ -257,7 +271,7 @@ describe("createM1BatchJudge", () => {
     await createM1BatchJudge({
       judge: judgeOf(async (subject, options) => {
         answers.push(await options?.wait?.resume(new Date(7_000)));
-        answers.push(await options?.wait?.resume(null));
+        answers.push(await options?.wait?.resume(new Date(8_000)));
         return judgedQuiet(subject);
       }),
       store: {
@@ -271,15 +285,48 @@ describe("createM1BatchJudge", () => {
     }).judge(batch);
     expect(lines).toEqual([
       [{ batch: batch.id }, { slots: 3, until: new Date(7_000) }],
-      [{ batch: batch.id }, { slots: 3, until: null }],
+      [{ batch: batch.id }, { slots: 3, until: new Date(8_000) }],
     ]);
     expect(answers).toEqual(["waiting", true]);
+  });
+
+  test("a batch's judgment may wait till its newest post is three minutes old, the time a batch never closed is dropped at", async () => {
+    const batch = batchOf("1.1", "1.2");
+    const [older, newest] = batch.inputs;
+    if (older === undefined || newest === undefined) throw new Error("two");
+    older.receivedAt = new Date("2026-12-07T00:00:00Z");
+    newest.receivedAt = new Date("2026-12-07T00:00:40Z");
+    const tills: (number | undefined)[] = [];
+    await createM1BatchJudge({
+      judge: judgeOf(async (subject, options) => {
+        tills.push(options?.wait?.till.getTime());
+        return judgedQuiet(subject);
+      }),
+      store: batchStore().store,
+    }).judge(batch);
+    expect(OVERHEARD_FRESH_MS).toBe(3 * 60_000);
+    expect(tills).toEqual([newest.receivedAt.getTime() + OVERHEARD_FRESH_MS]);
+  });
+
+  test("a judgment that waited its batch out, on the provider's limit or for a slot, records nothing: the posts it judged are dropped as crowded out, those it left go to a later batch, and it is not judged again", async () => {
+    const batch = batchOf("1.1", "1.2", "1.3");
+    const [first, second, third] = batch.inputs;
+    if (first === undefined || second === undefined || third === undefined) {
+      throw new Error("three");
+    }
+    const judge = judgeWaitingOut(1);
+    const { recorded, dropped, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).judge(batch);
+    expect(judge.subjects).toHaveLength(1);
+    expect(recorded).toEqual([]);
+    expect(dropped).toEqual([[first.inputId, second.inputId]]);
+    expect(result).toEqual({ modelCalled: true, left: [third.inputId] });
   });
 
   test("a judgment that lost its wait is not judged again: its voided result is final, and nothing is left to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
     const judge = judgeOf(async (subject, options) => {
-      await options?.wait?.resume(null);
+      await options?.wait?.resume(new Date(0));
       return {
         record: recordOf(
           subject,
@@ -696,6 +743,7 @@ describe("runReplyJudgments", () => {
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
       rateLimited,
+      freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",
         workspaceId: randomUUID(),
@@ -765,7 +813,7 @@ describe("runReplyJudgments", () => {
     const { store, finished } = replyStore([]);
     const lines: unknown[] = [];
     const judge = judgeOf(async (subject, options) => {
-      await options?.wait?.resume(null);
+      await options?.wait?.resume(new Date(0));
       return {
         record: recordOf(subject, {
           outcome: "failed",
@@ -790,12 +838,46 @@ describe("runReplyJudgments", () => {
       deadline: Number.POSITIVE_INFINITY,
     });
     // With no slots given, they are not counted: the thread alone is asked.
-    expect(lines).toEqual([{ until: null }]);
+    expect(lines).toEqual([{}]);
     expect(judge.subjects).toEqual([first.subject]);
     expect(finished.map((each) => [each.id, each.options?.final])).toEqual([
       [first.id, true],
     ]);
     expect(run).toEqual({ judged: 1, dropped: 0, voided: 0 });
+  });
+
+  test("a reply's judgment may wait till the time the store gives the reply up", async () => {
+    const claim = claimOf();
+    const tills: (Date | undefined)[] = [];
+    await runReplyJudgments({
+      store: replyStore([claim]).store,
+      judge: judgeOf(async (subject, options) => {
+        tills.push(options?.wait?.till);
+        return judgedQuiet(subject);
+      }),
+      logger: quietLogger,
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    expect(tills).toEqual([claim.freshTill]);
+  });
+
+  test("a judgment that waited its reply out, on the provider's limit or for a slot, records nothing: the reply is given up with its thread named, not failed, and the replies claimed after it, taken back by the store, are not judged", async () => {
+    const thread = [claimOf(), claimOf()];
+    const [first] = thread;
+    if (first === undefined) throw new Error("two");
+    const { store, finished } = replyStore([]);
+    const judge = judgeWaitingOut();
+    const run = await runReplyJudgments({
+      store: { ...store, claimReplies: async () => thread.splice(0) },
+      judge,
+      logger: quietLogger,
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    expect(judge.subjects).toEqual([first.subject]);
+    expect(finished).toHaveLength(1);
+    expect(finished[0]?.record).toBeNull();
+    expect(finished[0]?.options?.waitedOut).toEqual(first.subject);
+    expect(run).toEqual({ judged: 0, dropped: 1, voided: 0 });
   });
 
   test("a rate-limited reply is recorded quiet without a call", async () => {
@@ -913,6 +995,7 @@ describe("createM1JudgmentRunner", () => {
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
       rateLimited: false,
+      freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",
         workspaceId: randomUUID(),
@@ -1055,7 +1138,7 @@ describe("createM1JudgmentRunner", () => {
         },
       },
       judge: judgeOf(async (subject, options) => {
-        await options?.wait?.resume(null);
+        await options?.wait?.resume(new Date(0));
         return judgedQuiet(subject);
       }),
       logger: quietLogger,

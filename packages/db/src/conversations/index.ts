@@ -50,7 +50,11 @@ export {
 export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
-export { batchWaitingUntil, lockJudgingBatch } from "./judgment-batches.ts";
+export {
+  batchWaitingUntil,
+  dropWaitedOutInputs,
+  lockJudgingBatch,
+} from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,

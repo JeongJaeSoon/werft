@@ -19,6 +19,7 @@ import {
   type JudgmentBatchRun,
   type JudgmentBatchStore,
   judgeClosedBatch,
+  OVERHEARD_FRESH_MS,
 } from "./judgment-batches.ts";
 import {
   copiesMessage,
@@ -56,6 +57,11 @@ export type ClaimedReplyJudgment = {
   held?: boolean;
   /** As JudgmentBatch's: when the claim's channel marks were done. */
   readAt?: string;
+  /**
+   * Till when the reply waits for its judgment: past it the store gives it
+   * up unjudged, so its judgment waits no longer.
+   */
+  freshTill: Date;
 };
 
 /** A post a judgment read, with the text it read. */
@@ -128,6 +134,15 @@ export interface M1JudgmentStore {
     options?: { final?: boolean; readAt?: string },
   ): Promise<M1BatchWrite>;
   /**
+   * Removes, unjudged, the posts of a batch whose judgment waited, on the
+   * provider's limit or for a slot, till they were worth none: counted
+   * crowded out, as the posts of a batch never closed in time are.
+   */
+  dropWaitedOut(
+    batch: JudgmentBatch,
+    posts: readonly ConversationInputId[],
+  ): Promise<void>;
+  /**
    * Gives up the replies that waited past the buffer's time or whose judge
    * died, then takes the oldest waiting one with the other replies waiting
    * in its thread, oldest first: one judge takes a thread's replies, and
@@ -151,7 +166,10 @@ export interface M1JudgmentStore {
    * Writes a reply's record, or drops its row when `record` is null or the
    * gate has closed; a held reply's text goes either way, unless it waits
    * for its judgment again. `read`: the text the judgment read. `final`:
-   * the judgment again, which is not repeated.
+   * the judgment again, which is not repeated. `waitedOut`, with no record:
+   * its judgment waited till the reply was worth none, so it is given up as
+   * a reply never claimed in time is, and the other claimed replies of its
+   * thread, named as its row may be gone, wait unclaimed again.
    */
   finishReply(
     id: ConversationJudgmentId,
@@ -160,6 +178,7 @@ export interface M1JudgmentStore {
       read?: Pick<M1Post, "body" | "editMark">;
       final?: boolean;
       readAt?: string;
+      waitedOut?: Pick<M1Subject, "agentId" | "topicId">;
     },
   ): Promise<M1ReplyWrite>;
   /**
@@ -172,15 +191,18 @@ export interface M1JudgmentStore {
    * Takes them back once the wait is over, as a claim takes them: under the
    * slots' lock, when the installation's `slots` have one free (unset, slots
    * are not counted). With none free it takes nothing and stays given back
-   * till `until`, to ask again (`waiting`). False, holding nothing more:
-   * none was free and it has no `until`, or a turn of the reply's thread was
-   * handed out since its claim (a thread takes one call at a time, the turn
-   * goes first, and it read the thread since). Then the thread's other
-   * claimed replies wait unclaimed again.
+   * till `until`, to ask again (`waiting`): no count of asks and no time
+   * waited ends it. False, holding nothing more: a turn of the reply's
+   * thread was handed out since its claim (a thread takes one call at a
+   * time, the turn goes first, and it read the thread since). Then the
+   * thread's other claimed replies wait unclaimed again.
    */
   waited(
     on: M1Waiting,
-    line?: { slots?: number; until?: Date | null; now?: Date },
+    line?: { now?: Date } & (
+      | { slots?: undefined }
+      | { slots: number; until: Date }
+    ),
   ): Promise<boolean | "waiting">;
 }
 
@@ -190,28 +212,41 @@ export type M1Waiting =
   | { reply: ConversationJudgmentId };
 
 /**
- * A judgment's wait on the store. `lost`: it asked for what it gave back and
- * got none, so it ended without its retry and holds no slot.
+ * A judgment's wait on the store, till `till`. `lost`: what it gave back
+ * went to a turn of its thread, so it ended without another call and holds
+ * no slot.
  */
 function waitOn(
   store: Pick<M1JudgmentStore, "waiting" | "waited">,
   on: M1Waiting,
   slots: Setting<number> | undefined,
+  till: Date,
 ): M1Wait & { lost: boolean } {
   const wait = {
     lost: false,
+    till,
     start: (until: Date) => store.waiting(on, until),
-    async resume(until?: Date | null) {
-      const back = await store.waited(on, {
-        ...(slots === undefined ? {} : { slots: await readSetting(slots) }),
-        ...(until === undefined ? {} : { until }),
-      });
+    async resume(until: Date) {
+      const back = await store.waited(
+        on,
+        slots === undefined ? {} : { slots: await readSetting(slots), until },
+      );
       wait.lost = back === false;
       return back;
     },
   };
   return wait;
 }
+
+/**
+ * Till when a batch is worth a judgment: as long as its newest post is
+ * fresh, as a batch not closed by then is dropped unjudged.
+ */
+const batchFreshTill = (batch: JudgmentBatch) =>
+  new Date(
+    Math.max(...batch.inputs.map((input) => input.receivedAt.getTime())) +
+      OVERHEARD_FRESH_MS,
+  );
 
 const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
   grade: "buffer_m1",
@@ -342,7 +377,7 @@ export function createM1BatchJudge(deps: {
   judge: M1Judge;
   store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
   >;
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
@@ -405,10 +440,23 @@ export function createM1BatchJudge(deps: {
       let lineWritten = false;
       const left: M1Post[] = [];
       for (const rejudge of [false, true]) {
-        const wait = waitOn(deps.store, { batch: batch.id }, deps.slots);
+        const wait = waitOn(
+          deps.store,
+          { batch: batch.id },
+          deps.slots,
+          batchFreshTill(batch),
+        );
         const judgment = await deps.judge.judge(subject, { rejudge, wait });
         modelCalled ||= judgment.modelCalled;
         left.push(...judgment.left);
+        if (judgment.waitedOut) {
+          const kept = new Set(ids(judgment.left));
+          await deps.store.dropWaitedOut(
+            batch,
+            ids(subject.posts).filter((id) => !kept.has(id)),
+          );
+          break;
+        }
         let { record } = judgment;
         if (record === null) break;
         if (
@@ -547,8 +595,8 @@ type ReplyJudgmentDeps = {
 
 /**
  * Judges one claimed reply and writes its record, counted in `run`. False:
- * its judgment lost its wait, and the thread's other claimed replies went
- * back unclaimed.
+ * its judgment lost its wait or waited the reply out, and the thread's other
+ * claimed replies went back unclaimed.
  */
 async function judgeReply(
   deps: ReplyJudgmentDeps,
@@ -557,11 +605,21 @@ async function judgeReply(
 ): Promise<boolean> {
   let claimed = first;
   let lost = false;
+  let waitedOut = false;
   const judge = async (claimed: ClaimedReplyJudgment, rejudge: boolean) => {
-    const wait = waitOn(deps.store, { reply: claimed.id }, deps.slots);
+    const wait = waitOn(
+      deps.store,
+      { reply: claimed.id },
+      deps.slots,
+      claimed.freshTill,
+    );
     try {
-      return (await deps.judge.judge(claimed.subject, { rejudge, wait }))
-        .record;
+      const judgment = await deps.judge.judge(claimed.subject, {
+        rejudge,
+        wait,
+      });
+      waitedOut ||= judgment.waitedOut === true;
+      return judgment.record;
     } catch (error) {
       deps.logger.warn("Reply judgment failed", {
         judgment_id: claimed.id,
@@ -584,6 +642,7 @@ async function judgeReply(
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
       // One that lost its wait holds no slot to be judged again with.
       ...(lost ? { final: true } : {}),
+      ...(waitedOut ? { waitedOut: claimed.subject } : {}),
     });
     if (typeof written === "object" && record !== null) {
       logVoided(deps.logger, record, written.voided);
@@ -602,6 +661,7 @@ async function judgeReply(
           read,
           readAt,
           final: true,
+          ...(waitedOut ? { waitedOut: claimed.subject } : {}),
         });
         if (typeof written === "object" && record !== null) {
           logVoided(deps.logger, record, written.voided);
@@ -642,14 +702,14 @@ async function judgeReply(
     } else if (written === "dropped") run.dropped += 1;
     else run.voided += 1;
   }
-  return !lost;
+  return !lost && !waitedOut;
 }
 
 /**
  * Judges a thread's claimed replies in order. All of them, past any
  * deadline: a claimed reply left unjudged would wait for its claim to lapse.
- * It ends at a judgment that lost its wait: the store took the replies after
- * it back unclaimed, for a later claim.
+ * It ends at a judgment that lost its wait or waited its reply out: the
+ * store took the replies after it back unclaimed, for a later claim.
  */
 async function judgeThread(
   deps: ReplyJudgmentDeps,
