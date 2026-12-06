@@ -1,6 +1,6 @@
 {
-  "id": "a3f5923b-1a55-4a4b-8f18-a724bcf76dcf",
-  "prevId": "962172cf-c744-4123-bf3f-6761f71ea7ec",
+  "id": "74d792be-46c2-4e80-a4f3-922ccbb78ea0",
+  "prevId": "a3f5923b-1a55-4a4b-8f18-a724bcf76dcf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8004,6 +8004,28 @@
           "concurrently": false,
           "method": "gin",
           "with": {}
+        },
+        "conversation_turns_workspace_reply_idx": {
+          "name": "conversation_turns_workspace_reply_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ended_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"conversation_turns\".\"decision\" = 'reply'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -14437,6 +14459,21 @@
           ],
           "isUnique": false,
           "where": "\"pending_requests\".\"kind\" = 'permission' AND (\"pending_requests\".\"answer\" ->> 'decision') = 'deny' AND \"pending_requests\".\"tool_use_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pending_requests_created_at_idx": {
+          "name": "pending_requests_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23679,6 +23716,22 @@
           ],
           "isUnique": false,
           "where": "\"turns\".\"status\" IN ('queued', 'running', 'needs_input', 'outcome_unknown')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "turns_ended_at_idx": {
+          "name": "turns_ended_at_idx",
+          "columns": [
+            {
+              "expression": "ended_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"turns\".\"ended_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
