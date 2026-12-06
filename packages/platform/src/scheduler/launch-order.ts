@@ -86,7 +86,8 @@ export type WaitingSession = {
    * the long share until it is back: it is not held to the share and a pick
    * of it counts no new long work. Only as many keep a place as the long
    * slots held leave, first in line first: the rest, back into a share long
-   * work filled while they were away, are long work like any other.
+   * work filled while they were away, are long work like any other. Not
+   * while `returnedForRoom`.
    */
   carriesYield?: boolean;
 };

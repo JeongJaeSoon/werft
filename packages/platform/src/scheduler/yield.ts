@@ -70,7 +70,9 @@ export type YieldVerdict = {
  * slot of is not asked: that is a turn's end's to settle. Turns asked before
  * are judged first, so an ask stands while it is still wanted; then the
  * owner running most gives its longest-running turn. Never more turns than
- * sessions left waiting, nor more new ones than `perPassCap`. A turn that
+ * sessions left waiting, nor more new ones than `perPassCap`. A session
+ * whose last launch gave its slot back for room (`returnedForRoom`) asks no
+ * turn, as it asks no idle worker to stop. A turn that
  * yields keeps its place in the long share until it is back, so a yield
  * frees no long slot: long work the share holds back takes no slot a turn
  * gave up, and no turn is asked for it. Long work trades the share at a
@@ -96,7 +98,12 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     waiting: facts.waiting,
   });
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
-  let left = facts.waiting.filter((waits) => !served.has(waits.sessionId));
+  // A session that gave its slot back for room just now takes a slot nobody
+  // holds, but no running turn is stopped for a launch that likely waits
+  // for the same room again.
+  let left = facts.waiting.filter(
+    (waits) => !served.has(waits.sessionId) && !waits.returnedForRoom,
+  );
   const takers = ahead.map((launch) => launch.sessionId);
   if (left.length === 0) return none(takers);
   const owners = new Map(facts.owners.map((o) => [o.owner, { ...o }]));

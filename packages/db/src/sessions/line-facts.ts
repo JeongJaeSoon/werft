@@ -25,7 +25,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -92,17 +92,27 @@ export function sessionRanLong(
   ) >= ${times.sessionSec}::double precision`;
 }
 
+const lastLaunch = alias(workerLaunches, "last_launch");
+
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns was carried from a turn that ended `slot_yielded`
  * and was long work as it stopped (it ran `turnSec`, or the session ran
- * long). A person who stops that turn ends it.
+ * long). A person who stops that turn ends it. Not while its last launch
+ * is marked for giving its slot back for room (`gaveSlotBackForRoom`): a
+ * place kept for it would go to a launch that likely waits for the same
+ * room again, so it is in line as any other session meanwhile.
  */
 function carriesYieldedTurn(
   sessionId: AnyPgColumn,
   times: LongWorkTimes,
 ): SQL<boolean> {
-  return sql<boolean>`EXISTS (
+  return sql<boolean>`NOT COALESCE((
+    SELECT ${gaveSlotBackForRoom(lastLaunch, DB_NOW)}
+    FROM ${workerLaunches} ${lastLaunch}
+    WHERE ${lastLaunch.sessionId} = ${sessionId}
+    ORDER BY ${lastLaunch.generation} DESC
+    LIMIT 1), false) AND EXISTS (
     SELECT 1 FROM ${turns} carried_turn
     JOIN ${turns} yielded_turn
       ON yielded_turn.session_id = carried_turn.session_id

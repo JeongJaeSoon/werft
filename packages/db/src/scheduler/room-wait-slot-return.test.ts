@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
 import {
   type EnsureExecutionResult,
   type ExecutionBackend,
@@ -21,6 +22,7 @@ import {
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
+  attempts,
   checkpoints,
   events,
   executions,
@@ -239,10 +241,11 @@ async function passUntil(
   backend: ExecutionBackend,
   done: () => Promise<boolean>,
   most = 4,
+  slotLimit = 1,
 ) {
   for (let i = 0; i < most; i += 1) {
     if (await done()) return;
-    await pass(backend);
+    await pass(backend, slotLimit);
   }
   expect(await done()).toBe(true);
 }
@@ -799,4 +802,167 @@ describe("a session whose last launch gave its slot back for room, once a node h
     expect(await launchesOf(x)).toHaveLength(2);
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
   }, 120_000);
+});
+
+/** A session waiting to carry on a 35-minute turn that yielded its slot. */
+async function carrierOfYield(): Promise<string> {
+  const id = await queuedSession();
+  await db.delete(turns).where(eq(turns.sessionId, id));
+  await db.insert(turns).values([
+    {
+      message: "long work",
+      sequence: 1,
+      sessionId: id,
+      status: "interrupted",
+      terminalReason: TURN_SLOT_YIELDED_REASON,
+      startedAt: sql`clock_timestamp() - interval '40 minutes'`,
+      endedAt: sql`clock_timestamp() - interval '5 minutes'`,
+    },
+    {
+      message: "long work",
+      sequence: 2,
+      sessionId: id,
+      status: "queued",
+      requesterAuth: { carried_from: { turn: "1" } },
+    },
+  ]);
+  return id;
+}
+
+/** A queued session whose turns ran 40 minutes today: long work. */
+async function longSession(): Promise<string> {
+  const id = await queuedSession();
+  await db.insert(turns).values({
+    message: "earlier",
+    sequence: 0,
+    sessionId: id,
+    status: "completed",
+    startedAt: sql`clock_timestamp() - interval '50 minutes'`,
+    endedAt: sql`clock_timestamp() - interval '10 minutes'`,
+  });
+  return id;
+}
+
+describe("a turn carried back after a yield, whose Pod never places", () => {
+  test("2 slots, a long share of 1: a long session in line takes the long slot on the pass the carrier's slot first comes back, and again each time the carrier, unmarked, took it and gave it back", async () => {
+    const backend = new PinnedRoomBackend();
+    const x = await carrierOfYield();
+    backend.pinned.add(x);
+    expect(
+      (await store.inspectDemand({ limit: 5 })).waiting.find(
+        (w) => w.sessionId === x,
+      )?.carriesYield,
+    ).toBe(true);
+    await pass(backend, 2);
+    expect(await heldLaunch(x)).toBeDefined();
+    const l = await longSession();
+
+    /** Passes until X's slot comes back; L holds by the end of that pass. */
+    const untilReturned = async () => {
+      for (let i = 0; i < 4 && (await heldLaunch(x)); i += 1) {
+        expect(await heldLaunch(l)).toBeUndefined();
+        await pass(backend, 2);
+      }
+      expect(await heldLaunch(x)).toBeUndefined();
+      expect(await heldLaunch(l)).toBeDefined();
+    };
+
+    await pass(backend, 2);
+    expect(await heldLaunch(l)).toBeUndefined();
+    await age(x, "15 minutes 1 second");
+    await untilReturned();
+    // Six windows on: L keeps the long slot, X waits in line as long work.
+    for (let window = 0; window < 6; window += 1) {
+      for (let i = 0; i < 3; i += 1) await pass(backend, 2);
+      expect(await heldLaunch(l)).toBeDefined();
+      expect(await heldLaunch(x)).toBeUndefined();
+      await windowGoesBy(x);
+    }
+    expect(await launchesOf(x)).toHaveLength(1);
+    expect(await launchesOf(l)).toHaveLength(1);
+
+    // L's worker goes; X, unmarked, carries its turn back into its place
+    // and waits for room again; once it gives the slot back, L has it.
+    const held = await heldLaunch(l);
+    if (!held) throw new Error("L holds nothing");
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, held.executionId));
+    await passUntil(
+      backend,
+      async () => (await heldLaunch(x)) !== undefined,
+      4,
+      2,
+    );
+    expect(await heldLaunch(l)).toBeUndefined();
+    await pass(backend, 2);
+    await age(x, "15 minutes 1 second");
+    await untilReturned();
+    expect(await launchesOf(x)).toHaveLength(2);
+    expect(await launchesOf(l)).toHaveLength(2);
+    expect(
+      await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(and(eq(turns.sessionId, x), eq(turns.sequence, 2))),
+    ).toEqual([{ status: "queued" }]);
+    expect(summaries.flatMap((s) => s.failedLaunches)).toEqual([]);
+    expect(logged.filter((e) => e.level === "error")).toEqual([]);
+  }, 120_000);
+});
+
+/** A turn of `sessionId`'s claimed worker that has run `minutes`. */
+async function runningTurnFor(sessionId: string, minutes: number) {
+  const launch = await heldLaunch(sessionId);
+  if (!launch?.claimedAttemptId) throw new Error("not claimed");
+  const [last] = await db
+    .select({ sequence: sql<number>`max(${turns.sequence})::int` })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId));
+  await db.insert(turns).values({
+    message: "long work",
+    sequence: (last?.sequence ?? 0) + 1,
+    sessionId,
+    status: "running",
+    attemptId: launch.claimedAttemptId,
+    startedAt: sql`clock_timestamp() - ${`${minutes} minutes`}::interval`,
+  });
+  await db
+    .update(attempts)
+    .set({ state: "running" })
+    .where(eq(attempts.id, launch.claimedAttemptId));
+}
+
+describe("a session whose last launch gave its slot back for room, beside another owner's turn past the yield time", () => {
+  test("1 slot: no yield is asked for it until fifteen minutes from its return, then one is", async () => {
+    const backend = new PinnedRoomBackend();
+    const x = await queuedSession();
+    backend.pinned.add(x);
+    await pass(backend);
+    const y = await queuedSession();
+    await pass(backend);
+    await age(x, "15 minutes 1 second");
+    expect((await pass(backend)).slotsReturnedForRoom).toHaveLength(1);
+    await passUntil(backend, async () => (await heldLaunch(y)) !== undefined);
+    expect(await worker(backend, y)).toBe(true);
+    await runningTurnFor(y, 31);
+    // Five minutes from the return: past the hold time, within the mark.
+    await client.query(
+      `UPDATE worker_launches
+         SET slot_released_at = slot_released_at - interval '5 minutes',
+             slot_reserved_at = slot_reserved_at - interval '5 minutes'
+       WHERE session_id = $1 AND slot_released_at IS NOT NULL`,
+      [x],
+    );
+    const marked = await store.inspectDemand({ limit: 5 });
+    expect(marked.waiting.find((w) => w.sessionId === x)?.returnedForRoom).toBe(
+      true,
+    );
+    expect((await pass(backend)).yieldsRequested).toHaveLength(0);
+
+    await windowGoesBy(x);
+    expect((await pass(backend)).yieldsRequested).toHaveLength(1);
+    expect(logged.filter((e) => e.level === "error")).toEqual([]);
+  }, 60_000);
 });
