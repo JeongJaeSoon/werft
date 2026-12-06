@@ -1374,7 +1374,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 턴 없는 대화 호출의 끝: 끊김과 제한 시간
 
-턴 없는 대화 호출(M1 판정, 채널 요약 접기)은 호출 수 제한(채널 M1 하나, topic 하나, 사람 넷, 에이전트 여덟)에 예약됨(만료 전)·진행 중일 때만 든다. 부른 쪽이 답을 읽지 못하고 끝낸 호출(제한 시간 `CONVERSATION_CALL_TIMEOUT_MS` 25초 초과, 닿지 못함, provider 오류)은 그 자리에서 놓는다. 부른 프로세스가 죽어 아무도 놓지 않은 호출은 reconciler가 시작 뒤 `CONVERSATION_CALL_STALE_MS`(= provider exchange lease 5분)가 지나면 놓는다. 놓인 호출은 `timed_out`이다. 호출 수 제한에서 빠지고, 예약은 끝 모름(`unknown_at`)으로 계정에 잡힌 채 남는다. 쓴 양을 아직 모르기 때문이다.
+턴 없는 대화 호출(M1 판정, 채널 요약 접기)은 호출 수 제한(채널 M1 하나, topic 하나)에 예약됨(만료 전)·진행 중일 때만 든다. 부른 쪽이 답을 읽지 못하고 끝낸 호출(제한 시간 `CONVERSATION_CALL_TIMEOUT_MS` 25초 초과, 닿지 못함, provider 오류)은 그 자리에서 놓는다. 부른 프로세스가 죽어 아무도 놓지 않은 호출은 reconciler가 시작 뒤 `CONVERSATION_CALL_STALE_MS`(= provider exchange lease 5분)가 지나면 놓는다. 놓인 호출은 `timed_out`이다. 호출 수 제한에서 빠지고, 예약은 끝 모름(`unknown_at`)으로 계정에 잡힌 채 남는다. 쓴 양을 아직 모르기 때문이다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |

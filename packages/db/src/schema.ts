@@ -4229,16 +4229,11 @@ export const conversationCalls = pgTable(
       table.callKey,
       table.attempt,
     ),
-    // The calls in progress an issue counts (holdConversationCallLimitsIn):
-    // by agent, and by person over every agent.
+    // The calls in progress an issue counts (holdConversationCallLimitsIn),
+    // all of the call's own agent.
     index("conversation_calls_agent_open_idx")
       .on(table.agentId)
       .where(sql`${table.state} IN ('reserved', 'in_flight')`),
-    index("conversation_calls_requester_open_idx")
-      .on(table.workspaceId, table.requesterUserId)
-      .where(
-        sql`${table.state} IN ('reserved', 'in_flight') AND ${table.requesterUserId} IS NOT NULL`,
-      ),
     // The usage reads' period range; an installation's has no workspace to
     // lead with.
     index("conversation_calls_period_idx")
@@ -6973,9 +6968,7 @@ export const conversationJudgments = pgTable(
   ],
 );
 
-/**
- * Counts per agent and Slack channel: unjudged by why, and turns dropped stale.
- */
+/** Per agent and Slack channel: what went unjudged or unrun, by why. */
 export const judgmentChannelTallies = pgTable(
   "judgment_channel_tallies",
   {
@@ -6990,6 +6983,7 @@ export const judgmentChannelTallies = pgTable(
       .notNull()
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
+    crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
