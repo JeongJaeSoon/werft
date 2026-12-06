@@ -1,14 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   type ErrorComponentProps,
   Link,
   Outlet,
-  useNavigate,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
-import { queryKeys, queryScopeOf, sessionQuery } from "@werft-ai/core";
+import { queryScopeOf, sessionQuery } from "@werft-ai/core";
 import { QueryScopeProvider, useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
@@ -34,6 +33,7 @@ import {
 } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
+import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
   MANAGER_NAV_GROUP,
@@ -197,8 +197,7 @@ function AuthedShell() {
   useSavedLocale();
   const groups = useNavGroups();
   const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const leaveSignedOut = useLeaveSignedOut();
   const sidebarId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const logout = useMutation<unknown, ApiError>({
@@ -208,20 +207,7 @@ function AuthedShell() {
       unwrap(client.POST("/v1/auth/logout")).catch((error: unknown) => {
         if (!isApiError(error, "UNAUTHORIZED")) throw error;
       }),
-    // Only once the server has dropped the session: on any other failure the
-    // cookie still works, and saying "logged out" would be a lie.
-    // Clear once the shell is gone: a shell still mounted refetches the
-    // principal it reads into the emptied cache.
-    onSuccess: async () => {
-      await navigate({ to: "/login", search: { notice: "logged_out" } });
-      // The login screen has just started reading the sign-in methods;
-      // removing that query cancels the read and the screen never asks
-      // again. They belong to no one, so they stay.
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== queryKeys.loginMethods[0],
-      });
-      queryClient.getMutationCache().clear();
-    },
+    onSuccess: leaveSignedOut,
   });
 
   return (

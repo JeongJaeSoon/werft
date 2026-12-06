@@ -2,32 +2,43 @@ import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
   HELD_REPLY_REFERENCE_LINE,
-  stoppedWorkHandling,
   withHeldReplies,
 } from "./slack-session-handler.ts";
+import { stoppedWorkHandling } from "./slack-stopped-work.ts";
 
 // The model check of the session admission table's rows for a Slack post in
 // the thread of stopped or paused work (docs/architecture/state-machines.md):
-// every case of admission, call, poster and emergency stop, against what the
-// branch function must give. That the receive path follows it, and what the
-// session's own resume refuses, are the integration tests'.
+// every case of admission, pause reason, call, poster and emergency stop,
+// against what the branch function must give. That the receive path follows
+// it, and what the session's own resume refuses, are the integration tests'.
 describe("what a post in the thread of stopped or paused work comes to, every case (94S-2520)", () => {
-  const cases = (["stopping", "stopped", "pausing", "paused"] as const).flatMap(
-    (admission) =>
-      [true, false].flatMap((called) =>
-        [true, false].flatMap((fromBot) =>
-          [true, false].map((emergencyStopHolds) => ({
-            admission,
-            called,
-            fromBot,
-            emergencyStopHolds,
-          })),
-        ),
+  // A pause reason is set only while the work is pausing or paused.
+  const states = [
+    { admission: "stopping", pauseReason: null },
+    { admission: "stopped", pauseReason: null },
+    ...(["pausing", "paused"] as const).flatMap((admission) =>
+      ([null, "awaiting_input", "emergency_stopped"] as const).map(
+        (pauseReason) => ({ admission, pauseReason }),
       ),
+    ),
+  ] as const;
+  const cases = states.flatMap((state) =>
+    [true, false].flatMap((called) =>
+      [true, false].flatMap((fromBot) =>
+        [true, false].map((emergencyStopHolds) => ({
+          ...state,
+          called,
+          fromBot,
+          emergencyStopHolds,
+        })),
+      ),
+    ),
   );
+  const parked = (post: (typeof cases)[number]) =>
+    post.pauseReason === "awaiting_input";
 
   test("a resume is asked only for a person's call of stopped work with no emergency stop holding: nothing else can open the session again", () => {
-    expect(cases).toHaveLength(32);
+    expect(cases).toHaveLength(64);
     for (const post of cases) {
       expect(stoppedWorkHandling(post) === "resume").toBe(
         post.admission === "stopped" &&
@@ -44,23 +55,37 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
     }
   });
 
-  test("a person's unmentioned reply has the thread told, whatever stopped the work; their call is answered to them alone when it resumes nothing", () => {
+  test("a person's unmentioned reply has the thread told, whatever stopped the work; their call is answered to them alone when it neither resumes the work nor is kept for it", () => {
     for (const post of cases.filter(
       (post) => !post.fromBot && !post.emergencyStopHolds,
     )) {
       expect(stoppedWorkHandling(post)).toBe(
         !post.called
           ? "tell_thread"
-          : post.admission === "stopped"
-            ? "resume"
-            : "tell_alone",
+          : parked(post)
+            ? "take"
+            : post.admission === "stopped"
+              ? "resume"
+              : "tell_alone",
       );
     }
   });
 
-  test("a bot is told nothing and resumes nothing", () => {
+  test("a call of work parked for a person's answer is kept as its turn, a person's or a bot's; no reply without a call is, nor a call of work a person paused or an emergency stop holds", () => {
+    for (const post of cases) {
+      expect(stoppedWorkHandling(post) === "take").toBe(
+        parked(post) && post.called && !post.emergencyStopHolds,
+      );
+    }
+  });
+
+  test("a bot is told nothing and resumes nothing: its call of parked work is kept, and every other post of its ends there", () => {
     for (const post of cases.filter((post) => post.fromBot)) {
-      expect(stoppedWorkHandling(post)).toBe("nothing");
+      expect(stoppedWorkHandling(post)).toBe(
+        parked(post) && post.called && !post.emergencyStopHolds
+          ? "take"
+          : "nothing",
+      );
     }
   });
 });

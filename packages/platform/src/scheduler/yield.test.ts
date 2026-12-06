@@ -171,19 +171,45 @@ describe("yieldsWanted", () => {
     expect(verdict.takers).toEqual([person.sessionId]);
   });
 
-  test("long work the share has room for asks a turn like any other, and fills the share as it takes the slot", () => {
-    const first = waits("agent:first", 120, true);
+  test("long work asks no turn to yield even with room in the long share, and a turn carried back asks none either", () => {
+    const back = { ...waits("agent:back", 3_600), carriesYield: true };
+    const asked = turn("agent:me", AFTER_S + 5, { asked: true });
     const verdict = verdictOf(
       pass({
-        // One long slot left: the first taker fills it.
-        longRunning: longShare(SLOTS) - 1,
-        owners: [runs("agent:me", 7)],
-        waiting: [first, waits("agent:second", 60, true)],
-        turns: [turn("agent:me", AFTER_S + 5), turn("agent:me", AFTER_S)],
+        longRunning: longShare(SLOTS) - 2,
+        longHeld: longShare(SLOTS) - 3,
+        owners: [runs("agent:me", 7), runs("agent:back", 0)],
+        waiting: [waits("agent:first", 120, true), back],
+        turns: [asked, turn("agent:me", AFTER_S)],
+      }),
+    );
+    expect(verdict).toEqual({
+      ask: [],
+      withdraw: [asked.sessionId],
+      takers: [],
+    });
+  });
+
+  test("the turn asked is for the short session first in line, though a turn carried back and long work wait ahead of it", () => {
+    const mine = turn("agent:me", AFTER_S);
+    const back = { ...waits("agent:back", 3_600), carriesYield: true };
+    const person = waits("agent:new", 60);
+    const verdict = verdictOf(
+      pass({
+        longRunning: longShare(SLOTS),
+        longHeld: longShare(SLOTS) - 1,
+        owners: [
+          runs("agent:me", 7),
+          runs("agent:back", 0),
+          runs("agent:long", 0),
+          runs("agent:new", 0),
+        ],
+        waiting: [back, waits("agent:long", 1_800, true), person],
+        turns: [mine, turn("agent:me", AFTER_S + 1)],
       }),
     );
     expect(verdict.ask).toHaveLength(1);
-    expect(verdict.takers).toEqual([first.sessionId]);
+    expect(verdict.takers).toEqual([person.sessionId]);
   });
 
   test("long work a free slot goes to fills the long share: the long work behind it asks no turn to yield", () => {
@@ -403,7 +429,7 @@ describe("yieldsWanted", () => {
     ).toEqual(NOTHING);
   });
 
-  test("yieldsWanted answers every cell of the table and asks in two", () => {
+  test("yieldsWanted answers every cell of the table and asks in one", () => {
     // waiting owner (another running fewer, another running as many, the
     // turn's own) × ran (past, under) × room (none, a slot coming) ×
     // switched (on, off) × the wait (short work, long work the full share
@@ -437,14 +463,15 @@ describe("yieldsWanted", () => {
                   turns: [turn("agent:me", ran)],
                 }),
               );
-              // Long work the share holds back takes no slot: not a free
-              // one, and not one a turn would give up.
+              // Only a short session asks: long work the share holds back
+              // takes no slot, and a turn carried back would trade one long
+              // turn for another.
               const expected =
                 who === "fewer" &&
                 ran >= AFTER_S &&
                 enabled &&
                 returning === 0 &&
-                wait !== "held back";
+                wait === "short";
               expect(verdict.ask.length === 1).toBe(expected);
               expect(verdict.withdraw).toEqual([]);
               if (expected) asks += 1;
@@ -455,8 +482,7 @@ describe("yieldsWanted", () => {
     }
     expect(cells).toBe(72);
     // Another owner running fewer waits with no slot coming, the turn ran
-    // long enough and the rule is on: for short work, and for a turn that
-    // yielded coming back.
-    expect(asks).toBe(2);
+    // long enough and the rule is on: for short work alone.
+    expect(asks).toBe(1);
   });
 });

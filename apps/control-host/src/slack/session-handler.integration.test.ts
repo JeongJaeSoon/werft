@@ -13593,6 +13593,27 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([alone(LINES.workPaused)]);
     });
 
+    test("a mention of work parked for a person's answer is kept as its turn: the session stays paused, and they are told alone it was kept and the answer goes first", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await db
+        .update(sessions)
+        .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+        .where(eq(sessions.id, sessionId));
+      await deliver(fixture, call(1, "and the next step"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await rowOf(sessionId)).toMatchObject({ admission: "paused" });
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "and the next step",
+      ]);
+      const lines = await told(fixture);
+      expect(lines).toContainEqual(alone(LINES.workPausedInputHeld));
+      // Not the line of a pause a mention cannot lift.
+      expect(lines.map((line) => line.text)).not.toContain(
+        LINES.workPausedAwaitingInput,
+      );
+    });
+
     test("a mention of stopped work a resume cannot bring back (no checkpoint) is told, with no turn", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db

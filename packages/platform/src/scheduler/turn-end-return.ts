@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts/queue-keys";
 import type { SeatSettings } from "../ports/worker-unit-of-work.ts";
 import {
+  entrustedSeats,
   type OwnerFacts,
   ownerShare,
   planLaunches,
@@ -89,6 +90,7 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
   const running =
     facts.owners.find((o) => o.owner === session.owner)?.running ?? 0;
   if (!facts.covered || !slotMayGoBack({ ...facts, running })) return false;
+  const entrusted = entrustedSeats(facts.waiting, facts.now);
   const { launches: ahead } = planLaunches({
     seats: facts.free + facts.returning,
     slotLimit,
@@ -98,6 +100,8 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
+    now: facts.now,
+    entrusted,
   });
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   const owners = new Map(facts.owners.map((o) => [o.owner, { ...o }]));
@@ -136,6 +140,8 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
       (waits) => !served.has(waits.sessionId) && !waits.returnedForRoom,
     ),
     vacate: { ...session, at: facts.now, holdMs: facts.holdMs },
+    now: facts.now,
+    entrusted: Math.max(0, entrusted - ahead.length),
   });
   if (picked === undefined || picked.sessionId === session.sessionId) {
     return false;
