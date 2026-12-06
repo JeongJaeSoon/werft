@@ -38,6 +38,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { TEST_QUEUE } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
@@ -250,13 +251,44 @@ function stage({ db, connectForLock }: Opened) {
     slotLimit,
     ownerSharePercent: SEAT_RULES.ownerSharePercent,
     slotHoldSec: SEAT_RULES.slotHoldSec,
+    longSharePercent: SEAT_RULES.longSharePercent,
+    longTurnSec: SEAT_RULES.longTurnSec,
+    longSessionSec: SEAT_RULES.longSessionSec,
   });
 
   /** The worker asks for its next turn, its slot judged with `seats`. */
   const turnEnd = (
     worker: Awaited<ReturnType<typeof attached>>,
     slotLimit: number,
-  ) => judging(seats(slotLimit)).nextInput(worker.principal, worker.scope);
+    over: Partial<SeatSettings> = {},
+  ) =>
+    judging({ ...seats(slotLimit), ...over }).nextInput(
+      worker.principal,
+      worker.scope,
+    );
+
+  /** The session's finished turns ran past the long-session time today. */
+  async function ranLong(sessionId: string) {
+    await db
+      .update(turns)
+      .set({
+        startedAt: sql`clock_timestamp() - ${SEAT_RULES.longSessionSec + 60} * interval '1 second'`,
+        endedAt: sql`clock_timestamp() - interval '30 seconds'`,
+      })
+      .where(
+        and(eq(turns.sessionId, sessionId), eq(turns.status, "completed")),
+      );
+  }
+
+  /** The session's running turn has been open past the long-turn time. */
+  async function openLong(sessionId: string) {
+    await db
+      .update(turns)
+      .set({
+        startedAt: sql`clock_timestamp() - ${SEAT_RULES.longTurnSec + 60} * interval '1 second'`,
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "running")));
+  }
 
   async function stateOf(worker: Awaited<ReturnType<typeof attached>>) {
     const [row] = await db
@@ -301,7 +333,19 @@ function stage({ db, connectForLock }: Opened) {
       store,
     });
 
-  return { attached, backend, db, gone, inLine, pass, stateOf, store, turnEnd };
+  return {
+    attached,
+    backend,
+    db,
+    gone,
+    inLine,
+    openLong,
+    pass,
+    ranLong,
+    stateOf,
+    store,
+    turnEnd,
+  };
 }
 
 function turnEndReturn(open: () => Promise<Opened>) {
@@ -483,6 +527,111 @@ function turnEndReturn(open: () => Promise<Opened>) {
     const summary = await s.pass(2);
     expect(summary.idleWorkersStopped).toEqual([]);
     expect((await s.stateOf(idle)).drainRequestedAt).toBeNull();
+  }, 60_000);
+
+  test("a turn's end judges by the installation's own share", async () => {
+    const s = await staged();
+    const a1 = await s.attached("agent:a", { ended: true });
+    await s.attached("agent:a", { ended: false });
+    await s.inLine("agent:b");
+    // Two slots are the whole share at 100%, and past the default one.
+    expect(ownerShare(2, 100)).toBe(2);
+    const inside = await s.turnEnd(a1, 2, { ownerSharePercent: 100 });
+    expect(inside.input?.message).toBe("second input");
+    expect(inside.draining).toBeUndefined();
+  }, 60_000);
+
+  /**
+   * A session in line whose turns ran past the long-session time today. Its
+   * slot came back before the hold time, so no rule against trading a slot
+   * to and fro keeps it out.
+   */
+  async function longInLine(s: Awaited<ReturnType<typeof staged>>) {
+    const worker = await s.attached("agent:b", { ended: true });
+    await s.ranLong(worker.sessionId);
+    await s.gone(worker);
+    await s.db
+      .update(workerLaunches)
+      .set({
+        slotReleasedAt: sql`clock_timestamp() - ${HOLD_S + 10} * interval '1 second'`,
+      })
+      .where(eq(workerLaunches.sessionId, worker.sessionId));
+    return worker.sessionId;
+  }
+
+  test("a turn running past the long-turn time counts in the long share and is not cut; a session past its day's run time is long work in line", async () => {
+    const s = await staged();
+    const open = await s.attached("agent:c", { ended: false });
+    await s.openLong(open.sessionId);
+    const long = await longInLine(s);
+    const short = await s.inLine("agent:d");
+
+    const facts = await s.store.inspectDemand({ limit: 10 });
+    expect(facts.longRunning).toBe(1);
+    const read = new Map<string, boolean>(
+      facts.waiting.map((w) => [w.sessionId, w.long]),
+    );
+    expect(read.get(long)).toBe(true);
+    expect(read.get(short)).toBe(false);
+    const [turn] = await s.db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, open.sessionId));
+    expect(turn?.status).toBe("running");
+  }, 60_000);
+
+  // Two slots and half of them long work's: one long slot fills the share.
+  const LONG_HALF = { longSharePercent: 50 };
+
+  test("a long session that held its slot the hold time hands it back at its turn's end to the long work the long share holds back", async () => {
+    const s = await staged();
+    const waiting = await longInLine(s);
+    const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
+    await s.ranLong(a1.sessionId);
+    await s.attached("agent:c", { ended: false });
+
+    expect((await s.turnEnd(a1, 2, LONG_HALF)).draining).toBe(true);
+    await s.gone(a1);
+    await s.pass(2);
+    expect(s.backend.launched).toContain(waiting);
+  }, 60_000);
+
+  test("a short session keeps its slot when only long work the long share holds back waits", async () => {
+    const s = await staged();
+    await longInLine(s);
+    const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
+    const open = await s.attached("agent:c", { ended: false });
+    await s.openLong(open.sessionId);
+
+    const answer = await s.turnEnd(a1, 2, LONG_HALF);
+    expect(answer.input?.message).toBe("second input");
+    expect(answer.draining).toBeUndefined();
+  }, 60_000);
+
+  test("the long share is checked again under the reservation lock", async () => {
+    const s = await staged();
+    const waiting = await s.inLine("agent:w");
+    const open = await s.attached("agent:c", { ended: false });
+    expect((await s.store.inspectDemand({ limit: 10 })).longRunning).toBe(0);
+    // Between the read and the reservation the open turn grows long.
+    await s.openLong(open.sessionId);
+    const reserve = (slots: number) =>
+      s.store.reserveLaunch({
+        backend: "local_docker",
+        image: "sha256:worker",
+        now: new Date(),
+        queue: TEST_QUEUE,
+        resources: RESOURCES,
+        sessionId: waiting,
+        slotLimit: 10,
+        long: {
+          turnSec: SEAT_RULES.longTurnSec,
+          sessionSec: SEAT_RULES.longSessionSec,
+          slots,
+        },
+      });
+    expect(await reserve(1)).toBeNull();
+    expect(await reserve(2)).not.toBeNull();
   }, 60_000);
 }
 

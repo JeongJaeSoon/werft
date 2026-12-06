@@ -2,10 +2,16 @@
 export const sessionTaskKo = {
   "session.task.title": "닫는 조건",
   "session.task.closedTitle": "닫힌 이유",
-  "session.task.estimate": "마지막 활동 기준으로 {at}쯤 닫힙니다.",
-  "session.task.rule.idle": "활동 없이 {days}일이 지나면 닫힙니다.",
+  "session.task.estimate":
+    "마지막 활동 기준으로 {at}쯤 작업 공간을 내려 둡니다.",
+  "session.task.rule.idle":
+    "활동 없이 {days}일이 지나면 작업 공간을 내려 둡니다.",
   "session.task.rule.quiet":
-    "상한에 닿아서, 활동 없이 {days}일이 지나면 닫힙니다.",
+    "상한에 닿아서, 활동 없이 {days}일이 지나면 작업 공간을 내려 둡니다.",
+  "session.task.rule.revive":
+    "내려 둔 작업도 닫히지 않고, 다음 입력 때 몇 초 안에 작업 공간을 되살립니다. 다시 시작한 뒤 입력이 없으면 작업 공간은 다시 내려 둡니다.",
+  "session.task.estimate.recovery": "마지막 활동 기준으로 {at}쯤 닫힙니다.",
+  "session.task.rule.idle.recovery": "활동 없이 {days}일이 지나면 닫힙니다.",
   "session.task.limits": "상한 {turns}턴·{hours}시간 · 지금 {used}턴·{worked}",
   "session.task.rule.events":
     "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
@@ -25,10 +31,16 @@ export const sessionTaskKo = {
 export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.title": "終了条件",
   "session.task.closedTitle": "閉じた理由",
-  "session.task.estimate": "最後の活動から数えて {at} 頃に閉じます。",
-  "session.task.rule.idle": "動きがないまま {days} 日たつと閉じます。",
+  "session.task.estimate":
+    "最後の活動から数えて {at} 頃に作業スペースを寝かせておきます。",
+  "session.task.rule.idle":
+    "動きがないまま {days} 日たつと作業スペースを寝かせておきます。",
   "session.task.rule.quiet":
-    "上限に達したため、動きがないまま {days} 日たつと閉じます。",
+    "上限に達したため、動きがないまま {days} 日たつと作業スペースを寝かせておきます。",
+  "session.task.rule.revive":
+    "寝かせておいた作業も閉じず、次の入力のときに数秒で作業スペースを戻します。再開したあと入力がなければ、作業スペースはまた寝かせておきます。",
+  "session.task.estimate.recovery": "最後の活動から数えて {at} 頃に閉じます。",
+  "session.task.rule.idle.recovery": "動きがないまま {days} 日たつと閉じます。",
   "session.task.limits":
     "上限 {turns} ターン・{hours} 時間 ・ 現在 {used} ターン・{worked}",
   "session.task.rule.events":
@@ -51,10 +63,17 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.title": "Closing rules",
   "session.task.closedTitle": "Why it closed",
   "session.task.estimate":
-    "Closes around {at}, counted from its last activity.",
-  "session.task.rule.idle": "Closes after {days} days without activity.",
+    "Its workspace is set aside around {at}, counted from its last activity.",
+  "session.task.rule.idle":
+    "Its workspace is set aside after {days} days without activity.",
   "session.task.rule.quiet":
-    "It reached its limits, so it closes after {days} days without activity.",
+    "It reached its limits, so its workspace is set aside after {days} days without activity.",
+  "session.task.rule.revive":
+    "A task set aside stays open, and its next input brings its workspace back within seconds. Resumed with no input, its workspace is set aside again.",
+  "session.task.estimate.recovery":
+    "Closes around {at}, counted from its last activity.",
+  "session.task.rule.idle.recovery":
+    "Closes after {days} days without activity.",
   "session.task.limits":
     "Limits {turns} turns · {hours} h — now {used} turns · {worked}",
   "session.task.rule.events":

@@ -68,7 +68,7 @@ function show(session: Partial<SessionDetail>) {
 }
 
 describe("a task's closing rules and closed reason", () => {
-  test("an open task shows when it closes, from what, and its own rules", async () => {
+  test("an open task shows when its workspace is set aside, from what, and its own rules", async () => {
     show({
       task: {
         ...open,
@@ -81,10 +81,17 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫힙니다.",
+      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 작업 공간을 내려 둡니다.",
     );
     // The task's own days, not today's defaults.
-    expect(box.textContent).toContain("활동 없이 10일이 지나면 닫힙니다.");
+    expect(box.textContent).toContain(
+      "활동 없이 10일이 지나면 작업 공간을 내려 둡니다.",
+    );
+    // Set aside, it stays open; a resume with no input sets it aside again.
+    expect(box.textContent).toContain(
+      "내려 둔 작업도 닫히지 않고, 다음 입력 때 몇 초 안에 작업 공간을 되살립니다. 다시 시작한 뒤 입력이 없으면 작업 공간은 다시 내려 둡니다.",
+    );
+    expect(box.textContent).not.toContain("쯤 닫힙니다");
     expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
     expect(box.textContent).toContain(
       "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
@@ -105,18 +112,23 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "상한에 닿아서, 활동 없이 7일이 지나면 닫힙니다.",
+      "상한에 닿아서, 활동 없이 7일이 지나면 작업 공간을 내려 둡니다.",
     );
     expect(box.textContent).not.toContain("PR이");
   });
 
-  test("waiting on a recovery decision past its limits, the quiet rule is left out", async () => {
+  test("waiting on a recovery decision, it closes on its date, with no set-aside lines; past its limits the quiet rule is left out", async () => {
     show({
       admission_state: "recovery_required",
       task: { ...open, turns: 40, limits_reached: true },
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).toContain(
+      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫힙니다.",
+    );
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
+    expect(box.textContent).not.toContain("내려 둡니다");
+    expect(box.textContent).not.toContain("내려 둔 작업");
     expect(box.textContent).not.toContain("상한에 닿아서");
   });
 
@@ -130,7 +142,9 @@ describe("a task's closing rules and closed reason", () => {
       },
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).toContain("활동 없이 3일이 지나면 닫힙니다.");
+    expect(box.textContent).toContain(
+      "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
+    );
     expect(box.textContent).not.toContain("상한에 닿아서");
   });
 
@@ -154,6 +168,21 @@ describe("a task's closing rules and closed reason", () => {
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).not.toContain("쯤");
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
+  });
+
+  test("a task set aside, its estimate null, shows its rules and how it comes back, with no date", async () => {
+    show({
+      admission_state: "active",
+      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).not.toContain("쯤");
+    expect(box.textContent).toContain(
+      "활동 없이 14일이 지나면 작업 공간을 내려 둡니다.",
+    );
+    expect(box.textContent).toContain(
+      "다음 입력 때 몇 초 안에 작업 공간을 되살립니다.",
+    );
   });
 
   test.each([

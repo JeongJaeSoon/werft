@@ -233,6 +233,14 @@ Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/rec
 
 For `abandon` and `confirm_completed`, also send the target turn as `target_turn_id`. Other decisions do not accept it (400). If the `abandon` receipt's `result.resumable` is `true`, continue with resume.
 
+<a id="오래-쉬는-작업" />
+
+## Tasks left idle
+
+A task session (a task opened from Slack, or a session handed to a task from a DM) is not closed after 14 days without activity (7 days once it reached its limits): its workspace is set aside instead. The task stays open and keeps its thread. A task set aside does not count toward the open tasks of its conversation or agent. When a checkpoint covers its last turn, the scheduler reclaims the workspace volume. Its next input brings the workspace back from that checkpoint within seconds, and the same session goes on with the work. `task.dormant_since` on the session detail shows when it was set aside. "Closing rules" on the session screen of the web console shows when that comes and the rules.
+
+A resume does not count as activity. A paused task that is resumed with no input has its workspace set aside again once its worker goes idle and exits. Its next input brings it back within seconds. A task waiting on a recovery decision (`recovery_required`) is not set aside; it is closed under the rules above.
+
 ## Next steps
 
 - [receipt](/approvals/receipt): read the result of a control command

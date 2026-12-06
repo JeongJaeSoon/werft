@@ -8,6 +8,7 @@ import {
   type OwnerFacts,
   ownerShare,
   planLaunches,
+  SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
 import { returnsSlotAtTurnEnd } from "./turn-end-return.ts";
@@ -211,6 +212,7 @@ function search(scenario: Scenario) {
         source: CHAT,
         since: at(since),
         releasedAt: released === undefined ? null : at(released),
+        long: false,
       };
     });
 
@@ -244,6 +246,8 @@ function search(scenario: Scenario) {
       const handsBack = returnsSlotAtTurnEnd({
         slotLimit: scenario.slots,
         ownerSharePercent: 10,
+        longSharePercent: SEAT_RULES.longSharePercent,
+        longRunning: 0,
         free: scenario.slots - state.slots.length,
         returning: 0,
         owners,
@@ -252,6 +256,7 @@ function search(scenario: Scenario) {
           sessionId: idOf(slot.name),
           owner: ownerOf(slot.name),
           source: CHAT,
+          long: false,
         },
         heldMs,
         holdMs,
@@ -280,7 +285,7 @@ function search(scenario: Scenario) {
         `tick ${tick}: ${gaveBack.size} slots given back and ${freeBefore} free for ${othersWaiting} in line`,
       );
     }
-    const planned = planLaunches({
+    const { launches: planned } = planLaunches({
       seats: scenario.slots - state.slots.length,
       slotLimit: scenario.slots,
       owners: ownersOf(state),

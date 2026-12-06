@@ -1,4 +1,7 @@
 import {
+  QUEUE_LONG_SESSION_SEC_DEFAULT,
+  QUEUE_LONG_SHARE_PERCENT_DEFAULT,
+  QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
   type SessionId,
@@ -25,14 +28,33 @@ export const SEAT_RULES = {
   ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   /** How long a slot is kept before its session competes for it again. */
   slotHoldSec: QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  /** The part of the slots long work is newly given. */
+  longSharePercent: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
+  /** A turn open this long holds its slot as long work. */
+  longTurnSec: QUEUE_LONG_TURN_SEC_DEFAULT,
+  /** A session whose turns ran this long in the window is long work. */
+  longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
+  /** The window a session's run time is summed over. */
+  longSessionWindowSec: 86_400,
 } as const;
+
+const slotsOf = (slotLimit: number, percent: number) =>
+  Math.max(1, Math.floor((slotLimit * percent) / 100));
 
 /** The slots one owner runs before what it takes is borrowed. */
 export function ownerShare(
   slotLimit: number,
   sharePercent: number = SEAT_RULES.ownerSharePercent,
 ): number {
-  return Math.max(1, Math.floor((slotLimit * sharePercent) / 100));
+  return slotsOf(slotLimit, sharePercent);
+}
+
+/** The slots long work is newly given while it holds fewer. */
+export function longShare(
+  slotLimit: number,
+  sharePercent: number = SEAT_RULES.longSharePercent,
+): number {
+  return slotsOf(slotLimit, sharePercent);
 }
 
 /** A session waiting for a slot, as the line reads it. */
@@ -45,6 +67,8 @@ export type WaitingSession = {
   since: Date;
   /** When the session last gave a slot back; null when it never held one. */
   releasedAt: Date | null;
+  /** Its turns ran past the long-session time in the window. */
+  long: boolean;
 };
 
 /** What the line knows of one owner that waits or runs. */
@@ -63,7 +87,8 @@ export type OwnerFacts = {
  * its owner runs one fewer and is in line from `at`, and the session waits
  * from `at` behind every other. Within `holdMs` of `at` no seat is traded
  * between owners who would then run the same, and another session of the
- * same owner is a candidate only once it has waited `holdMs`.
+ * same owner is a candidate only once it has waited `holdMs`. A long
+ * session's slot is one fewer held by long work.
  */
 export type Vacate = {
   sessionId: SessionId;
@@ -71,6 +96,7 @@ export type Vacate = {
   source: QueueSourceKey;
   at: Date;
   holdMs: number;
+  long: boolean;
 };
 
 export type PlannedLaunch = {
@@ -79,6 +105,13 @@ export type PlannedLaunch = {
   source: QueueSourceKey;
   /** Its owner already ran its share when it was picked. */
   borrowed: boolean;
+  long: boolean;
+};
+
+export type LaunchPlan = {
+  launches: PlannedLaunch[];
+  /** Long work passed over because long work holds its share. */
+  heldBack: SessionId[];
 };
 
 const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
@@ -92,17 +125,25 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * by `SEAT_RULES.humanTieAdvanceMs` — then by key; within that owner the
  * source after the one it was last picked for, and in that source the
  * session in line longest. Every pick counts as one more run by its owner.
+ * While long work holds its share, long sessions are passed over and hold
+ * up no one behind them.
  */
 export function planLaunches(input: {
   seats: number;
   slotLimit: number;
   /** The installation's own share; left out, `SEAT_RULES`'s. */
   ownerSharePercent?: number;
+  /** As `ownerSharePercent`, for long work. */
+  longSharePercent?: number;
+  /** Held slots that are long work; left out, none. */
+  longRunning?: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
   vacate?: Vacate;
-}): PlannedLaunch[] {
+}): LaunchPlan {
   const share = ownerShare(input.slotLimit, input.ownerSharePercent);
+  const longSlots = longShare(input.slotLimit, input.longSharePercent);
+  let longRunning = input.longRunning ?? 0;
   const facts = new Map(
     input.owners.map((owner) => [owner.owner, { ...owner }]),
   );
@@ -123,6 +164,7 @@ export function planLaunches(input: {
     const mine = factsOf(vacate.owner);
     mine.running = Math.max(0, mine.running - 1);
     mine.releasedAt = later(vacate.at, mine.releasedAt);
+    if (vacate.long) longRunning = Math.max(0, longRunning - 1);
     const heldBack = vacate.at.getTime() - vacate.holdMs;
     waiting = waiting.filter((session) => {
       if (session.sessionId === vacate.sessionId) return false;
@@ -142,6 +184,7 @@ export function planLaunches(input: {
       source: vacate.source,
       since: vacate.at,
       releasedAt: vacate.at,
+      long: vacate.long,
       line: vacate.at,
     });
   }
@@ -170,7 +213,22 @@ export function planLaunches(input: {
     (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
 
   const planned: PlannedLaunch[] = [];
-  while (planned.length < input.seats && byOwner.size > 0) {
+  const passedOver: SessionId[] = [];
+  const holdBackLongWork = () => {
+    if (longRunning < longSlots) return;
+    for (const [key, sessions] of byOwner) {
+      const short = sessions.filter((session) => !session.long);
+      if (short.length === sessions.length) continue;
+      for (const session of sessions) {
+        if (session.long) passedOver.push(session.sessionId);
+      }
+      if (short.length === 0) byOwner.delete(key);
+      else byOwner.set(key, short);
+    }
+  };
+  while (planned.length < input.seats) {
+    holdBackLongWork();
+    if (byOwner.size === 0) break;
     let best: { owner: QueueOwnerKey; running: number; line: number } | null =
       null;
     for (const [owner, sessions] of byOwner) {
@@ -205,12 +263,14 @@ export function planLaunches(input: {
       owner: next.owner,
       source: next.source,
       borrowed: owner.running >= share,
+      long: next.long,
     });
+    if (next.long) longRunning += 1;
     owner.running += 1;
     owner.lastSource = next.source;
     const rest = sessions.filter((s) => s !== next);
     if (rest.length === 0) byOwner.delete(best.owner);
     else byOwner.set(best.owner, rest);
   }
-  return planned;
+  return { launches: planned, heldBack: passedOver };
 }
