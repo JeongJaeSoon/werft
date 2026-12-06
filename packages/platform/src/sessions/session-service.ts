@@ -465,7 +465,7 @@ export function createSessionService(deps: {
       case "connection_missing":
         return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session on another release`;
       case "model_removed":
-        return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait and run once an operator adds it back, or you start a new session on another model`;
+        return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait, and run once an operator adds it back and one more message is sent, or you start a new session on another model`;
       case "runtime_unshipped":
         return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session on the agent's current release`;
       case "repository_moved":

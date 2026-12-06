@@ -44,7 +44,7 @@ function agentRunning(
 }
 
 const TITLE =
-  "claude-opus-5-5이(가) 연결 anthropic-main의 모델 목록에서 빠졌습니다";
+  "claude-opus-5-5이(가) 연결 anthropic-main의 사용할 모델에서 빠졌습니다";
 
 describe("에이전트 상세의 빠진 모델 경고", () => {
   test("활성 릴리스의 모델이 연결의 모델 목록에서 빠졌으면 어느 모델인지와 할 일을 보인다", async () => {
@@ -55,7 +55,7 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
       "실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다",
     );
     expect(text).toContain(
-      "어드민이 설정 > 에이전트 연결 > 모델 연결에서 이 모델을 다시 켜면 멈춘 세션이 다음 메시지부터 이어집니다",
+      "관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 이 모델을 다시 켠 뒤, 멈춘 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다",
     );
     expect(text).toContain(
       "상세 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하면 새 세션부터 그 모델로 시작합니다",
@@ -79,11 +79,11 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
   test.each([
     [
       "en",
-      "Model claude-opus-5-5 was taken off the model list of connection anthropic-main",
+      "Model claude-opus-5-5 was taken off the models in use of connection anthropic-main",
     ],
     [
       "ja",
-      "モデル claude-opus-5-5 が接続 anthropic-main のモデル一覧から外れました",
+      "モデル claude-opus-5-5 が接続 anthropic-main の「使用するモデル」から外れました",
     ],
   ] as const)("%s 화면도 같은 모델 이름을 보인다", async (locale, title) => {
     renderAt(DETAIL, agentRunning("claude-opus-5-5"), locale);
@@ -101,7 +101,7 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
     );
     await waitFor(() => expect(answered).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText(/모델 목록에서 빠졌습니다/)).toBeNull();
+    expect(screen.queryByText(/사용할 모델에서 빠졌습니다/)).toBeNull();
   });
 
   test("연결 목록을 읽지 못하면 경고를 만들어 내지 않는다", async () => {
@@ -115,6 +115,6 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
     );
     await waitFor(() => expect(refused).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText(/모델 목록에서 빠졌습니다/)).toBeNull();
+    expect(screen.queryByText(/사용할 모델에서 빠졌습니다/)).toBeNull();
   });
 });

@@ -343,7 +343,7 @@ export const sessionsKo = {
   "session.event.error.modelNotAllowed":
     "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켜면, 다음 메시지를 보낼 때 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 바꿨다면 새 세션에서 시작하세요.",
+    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 바꿨다면 새 세션에서 시작하세요.",
   "session.event.error.budgetAccountUser":
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
@@ -773,7 +773,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. Once an admin turns the model back on under Settings > Agent connections > Model connections, your next message runs the session again, starting with the ones that waited. If the agent's model was changed instead, start a new session.",
+    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent's model was changed instead, start a new session.",
   "session.event.error.budgetAccountUser":
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
@@ -1194,7 +1194,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにすると、次のメッセージを送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを変更した場合は、新しいセッションで始めてください。",
+    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを変更した場合は、新しいセッションで始めてください。",
   "session.event.error.budgetAccountUser":
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":

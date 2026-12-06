@@ -17,6 +17,7 @@ import {
   launchSession,
   type TestLaunch,
 } from "../testing/launches.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   fixtureRelease,
   TEST_CONNECTION_ID,
@@ -207,6 +208,24 @@ async function state(sessionId: string) {
   };
 }
 
+/** The notices in the session's thread, by key, and its turns' row ids. */
+async function told(sessionId: string) {
+  const turns = await db
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, sessionId))
+    .orderBy(asc(schema.turns.sequence));
+  const notices = await db
+    .select({
+      kind: schema.slackOutbox.kind,
+      dedupeKey: schema.slackOutbox.dedupeKey,
+    })
+    .from(schema.slackOutbox)
+    .where(eq(schema.slackOutbox.sessionId, sessionId))
+    .orderBy(asc(schema.slackOutbox.createdAt));
+  return { turnIds: turns.map((turn) => turn.id), notices };
+}
+
 const STOP = {
   code: "MODEL_NOT_ALLOWED",
   model: TEST_MODEL,
@@ -231,6 +250,7 @@ describe("a session whose model left its connection's list", () => {
 
   test("meets the stop again at each message sent while the model is off the list, and keeps them all", async () => {
     const sessionId = await queuedSession();
+    const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
     await stoppedAtNextTurn(sessionId);
     await send(sessionId, "second input");
     expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
@@ -240,6 +260,13 @@ describe("a session whose model left its connection's list", () => {
       inLine: false,
       stops: [STOP, STOP],
     });
+    // Its thread is told once for each message that met the stop, not once.
+    const { turnIds, notices } = await told(sessionId);
+    const key = `model-not-allowed:${workspaceId}:${sessionId}:${linkId}`;
+    expect(notices).toEqual([
+      { kind: "model_notice", dedupeKey: `${key}:${turnIds[0]}` },
+      { kind: "model_notice", dedupeKey: `${key}:${turnIds[1]}` },
+    ]);
   });
 
   test("runs again once the model is listed: the next message runs the session from the message that waited", async () => {

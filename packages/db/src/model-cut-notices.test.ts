@@ -1084,9 +1084,8 @@ describe("a session stopped at a claim because its model left the list", () => {
       `모델 claude-sonnet-5이(가) 연결 ${TEST_CONNECTION_ID}의 사용할 모델에서 빠져 멈췄어요`,
     );
     expect(text).toContain(
-      "설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켜면",
+      "워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
     );
-    expect(text).toContain("기다리던 메시지부터 이어서 돌아요");
     expect(row?.dedupeKey).toBe(
       `model-not-allowed:${w.workspaceId}:${w.sessionId}:${link}:41`,
     );
