@@ -124,17 +124,19 @@ domains:
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
     shards: 2
-    # The files of 20s or more in a main push run's job logs (run 47630927646);
-    # every other file counts as 1s. A stale weight only unbalances the shards.
+    # The files whose median over ten CI runs' job logs is 20s or more; every
+    # other file counts as 1s. A stale weight only unbalances the shards. The
+    # two slack files swing between runs (115-265s, 142-250s), more than any
+    # weight can even out.
     weights:
-      apps/control-host/src/slack/outbox.integration.test.ts: 200
-      apps/control-host/src/slack/session-handler.integration.test.ts: 142
-      apps/web/src/routes/agent-detail/slack.test.tsx: 39
-      apps/web/src/routes/sessions.test.tsx: 33
-      apps/web/src/routes/settings-skill-repositories.test.tsx: 27
-      apps/web/src/routes/agents.test.tsx: 25
-      apps/web/src/routes/agent-detail/github.test.tsx: 23
+      apps/control-host/src/slack/outbox.integration.test.ts: 180
+      apps/control-host/src/slack/session-handler.integration.test.ts: 154
+      apps/web/src/routes/sessions.test.tsx: 37
+      apps/web/src/routes/agent-detail/slack.test.tsx: 36
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 30
+      apps/web/src/routes/agents.test.tsx: 27
       apps/web/src/routes/teams.test.tsx: 22
+      apps/web/src/routes/agent-detail/github.test.tsx: 21
     paths:
       - apps/control-host/src/slack/
       - packages/adapters/chat/
@@ -275,19 +277,19 @@ domains:
       - infra/
       - examples/
     shards: 2
-    # The files of 20s or more in a main push run's job logs (run 47630927646);
-    # every other file counts as 1s. A stale weight only unbalances the shards.
+    # The files whose median over ten CI runs' job logs is 20s or more; every
+    # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      tests/module-load.test.ts: 67
+      tests/module-load.test.ts: 69
+      tests/architecture.test.ts: 44
       tests/ci-services.test.ts: 43
-      tests/architecture.test.ts: 36
+      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31
       apps/worker/src/worker-host-outside-turn.test.ts: 30
-      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 30
       packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 27
-      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 24
+      packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
       apps/worker/src/worker-host.test.ts: 22
-      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 21
       tests/module-map.test.ts: 21
+      tests/dev/hot-restart.test.ts: 20
     paths:
       - apps/worker/
       - packages/adapters/execution/kubernetes/
