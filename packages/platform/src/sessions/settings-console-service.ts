@@ -29,8 +29,6 @@ import {
   type ConnectionNetwork,
   isRegisteredGitHubApp,
   MIN_CREDENTIAL_BYTES,
-  type ModelFamilies,
-  modelFamiliesSchema,
   resolveCredential,
 } from "../catalog/index.ts";
 import { rsaPrivateKey } from "../github/index.ts";
@@ -230,7 +228,6 @@ export function createSettingsConsoleService(deps: {
         created_at: string;
         disabled_at: string | null;
         models: readonly string[];
-        model_families: ModelFamilies | null;
       },
     ) => T | null,
   ): Promise<T[]> {
@@ -244,7 +241,6 @@ export function createSettingsConsoleService(deps: {
         created_at: row.createdAt.toISOString(),
         disabled_at: row.disabledAt?.toISOString() ?? null,
         models: row.models ?? [],
-        model_families: row.modelFamilies ?? null,
       });
       if (item !== null) items.push({ id: row.id, item });
     }
@@ -452,7 +448,7 @@ export function createSettingsConsoleService(deps: {
             billing: provider.billing === "none" ? "none" : "per_token",
             auth_kind: provider.auth.kind,
             models: [...meta.models],
-            model_families: meta.model_families,
+            model_families: null,
             credential: credentialOf(provider.auth, meta.last4),
             created_at: meta.created_at,
             disabled_at: meta.disabled_at,
@@ -696,7 +692,7 @@ export function createSettingsConsoleService(deps: {
     setConnectionModels(
       caller: Caller,
       id: string,
-      request: { models: string[]; model_families?: unknown },
+      request: { models: string[] },
     ) {
       const models = [...new Set(request.models)];
       if (models.length !== request.models.length) {
@@ -709,32 +705,8 @@ export function createSettingsConsoleService(deps: {
           ),
         );
       }
-      // Left out keeps the stored series; an explicit null clears them.
-      const families =
-        request.model_families === undefined || request.model_families === null
-          ? null
-          : modelFamiliesSchema.safeParse(request.model_families);
-      if (families !== null && !families.success) {
-        return Promise.reject(
-          new SessionServiceError(
-            "BAD_REQUEST",
-            `model_families: ${families.error.issues.map((issue) => issue.message).join("; ")}`,
-            undefined,
-            { reason_code: "invalid_entry" },
-          ),
-        );
-      }
       return onRow(caller, "connection", id, (actor) =>
-        store.setConnectionModels(
-          id,
-          {
-            models,
-            ...(request.model_families === undefined
-              ? {}
-              : { model_families: families === null ? null : families.data }),
-          },
-          actor,
-        ),
+        store.setConnectionModels(id, { models }, actor),
       );
     },
 

@@ -47,12 +47,6 @@ type Outranked = { outcome: "outranked" };
 /** Roles holding the right outright; anyone else must administer the agent. */
 type ManagerRoles = {
   managerRoles: readonly WorkspaceRole[];
-  /**
-   * Also required of the person, whatever team right they hold: a model
-   * migration acts for the person who activated the release and needs them
-   * to still be an admin.
-   */
-  requireRoles?: readonly WorkspaceRole[];
 };
 
 /**
@@ -108,33 +102,18 @@ export type InsertReleaseResult =
   | Outranked;
 
 /** Why a release is made, kept on its receipts. */
-export type ReleaseReason =
-  | "card_saved"
-  | "connection_changed"
-  | "model_migration"
-  | "direct";
+export type ReleaseReason = "card_saved" | "connection_changed" | "direct";
 
 /**
  * Who asks for an activation. A `save` carries the revision of the save it
  * finishes and clears that save's draft. A `direct` activation is a person's
- * new intent: it takes a new `behavior_revision` and leaves the draft. A
- * model migration changes neither the revision nor the draft.
+ * new intent: it takes a new `behavior_revision` and leaves the draft.
  */
 export type ActivationIntent =
   | {
       kind: "save";
       behaviorRevision: number;
       draftVersionId: string;
-    }
-  | {
-      kind: "model_migration";
-      expected: {
-        activeReleaseId: string;
-        activationRevision: number;
-        behaviorRevision: number;
-      };
-      from: string;
-      to: string;
     }
   | { kind: "direct" };
 
@@ -251,7 +230,6 @@ export interface AgentStore {
       name?: string;
       /** `null` clears it. */
       description?: string | null;
-      autoModelMigration?: boolean;
       packagesEnabled?: boolean;
       card?: { card: AgentCard; contentSha256: string };
       /**
@@ -327,36 +305,6 @@ export interface AgentStore {
   ): Promise<InsertReleaseResult>;
   /** Whether the agent has an `agent_github_settings` row. */
   hasGitHubSettings(agentId: string): Promise<boolean>;
-  modelMigrationCandidates(input: {
-    after: string | null;
-    limit: number;
-  }): Promise<
-    {
-      workspaceId: string;
-      agentId: string;
-      connectionId: string;
-      model: string;
-    }[]
-  >;
-  autoModelMigration(workspaceId: string, agentId: string): Promise<boolean>;
-  /** The user who last activated this release of the agent, if recorded. */
-  activationActor(
-    workspaceId: string,
-    agentId: string,
-    releaseId: string,
-  ): Promise<string | null>;
-  /**
-   * Keeps why the automatic move off `releaseId` failed, for the agent's
-   * screen. Writes nothing unless the agent is still on `releaseId` at
-   * `revision`.
-   */
-  recordModelMigrationFailure(input: {
-    workspaceId: string;
-    agentId: string;
-    reason: string;
-    releaseId: string;
-    revision: number;
-  }): Promise<boolean>;
   /**
    * `UPDATE agents … WHERE activation_revision = expected`, the release's
    * first approval, an `activated` event and a receipt in one transaction.

@@ -207,25 +207,6 @@ export function billingFitsEndpoint(provider: {
   );
 }
 
-export const modelFamiliesSchema = z
-  .record(
-    z.string().min(1),
-    z.object({ family: z.string().min(1), rank: z.number().int() }).strict(),
-  )
-  .refine(
-    (families) => {
-      const seen = new Set<string>();
-      for (const { family, rank } of Object.values(families)) {
-        const key = `${family}\u0000${rank}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-      }
-      return true;
-    },
-    { message: "two models of one family cannot share a rank" },
-  );
-export type ModelFamilies = z.infer<typeof modelFamiliesSchema>;
-
 // A GitHub App installation: the API signs a JWT with the App's private key
 // (the referenced value, a PEM) and trades it for an installation token
 // scoped to this one repository and the access a route needs. Written as
@@ -372,13 +353,12 @@ export type JudgeProvider = {
 };
 
 /**
- * A provider connection as the services hold it: where calls go, the models
- * an agent may name on it, and their series for a retired model's successor.
+ * A provider connection as the services hold it: where calls go and the
+ * models an agent may name on it.
  */
 export type CatalogConnection = {
   provider: CatalogProvider;
   models: readonly string[];
-  model_families?: ModelFamilies | undefined;
   network?: ConnectionNetwork | undefined;
 };
 
@@ -755,48 +735,6 @@ export function connectionModels(connection: {
   return [...new Set(connection.models)];
 }
 
-type ModelList = {
-  models: readonly string[];
-  model_families?: ModelFamilies | undefined;
-};
-
-/**
- * The listed model of the same series a session on `removed` moves to: the
- * next rank up. Null while `removed` is still listed, or when no listed
- * model is a later version of it.
- */
-export function modelSuccessor(
-  connection: ModelList,
-  removed: string,
-): string | null {
-  const families = connection.model_families;
-  const listed = connectionModels(connection);
-  const from = families?.[removed];
-  if (!families || !from || listed.includes(removed)) return null;
-  let best: { model: string; rank: number } | null = null;
-  for (const model of listed) {
-    const entry = families[model];
-    if (
-      entry?.family === from.family &&
-      entry.rank > from.rank &&
-      (best === null || entry.rank < best.rank)
-    ) {
-      best = { model, rank: entry.rank };
-    }
-  }
-  return best?.model ?? null;
-}
-
-/** Every retired model of the connection with the model its sessions move to. */
-export function modelMoves(
-  connection: ModelList,
-): Array<{ from: string; to: string }> {
-  return Object.keys(connection.model_families ?? {}).flatMap((from) => {
-    const to = modelSuccessor(connection, from);
-    return to === null ? [] : [{ from, to }];
-  });
-}
-
 /** A runtime kind at one version, as a release's runtime spec names it. */
 export type RuntimeAtVersion = {
   readonly kind: string;
@@ -867,8 +805,7 @@ export function runtimeKindOfProvider(kind: ProviderKind): RuntimeKind {
 
 /**
  * Why a session on `model` over `connectionId` cannot run here, or null when
- * it can: the connection is disabled or gone, or the model left its list
- * with no successor to move to.
+ * it can: the connection is disabled or gone, or the model left its list.
  */
 export function connectionRefusal(
   catalog: { connections: Readonly<Record<string, CatalogConnectionView>> },
@@ -877,8 +814,7 @@ export function connectionRefusal(
 ): "connection_missing" | "model_removed" | null {
   const connection = connectionOf(catalog, connectionId);
   if (connection === undefined) return "connection_missing";
-  if (connectionModels(connection).includes(model)) return null;
-  return modelSuccessor(connection, model) === null ? "model_removed" : null;
+  return connectionModels(connection).includes(model) ? null : "model_removed";
 }
 
 /**

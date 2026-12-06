@@ -5,10 +5,7 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  enqueueModelCutNotices,
-  enqueueSessionModelMoveNotices,
-} from "./access-control/model-cut-notices.ts";
+import { enqueueModelCutNotices } from "./access-control/model-cut-notices.ts";
 import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
@@ -35,10 +32,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import {
-  CHECKPOINT_RESTORE_FALLBACK,
-  moveSessionsToSuccessors,
-} from "./sessions/worker-unit-of-work.ts";
+import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -293,7 +287,7 @@ describe("enqueueModelCutNotices", () => {
     expect(row?.sessionId).toBe(w.sessionId);
     expect(row?.installationId).toBe(w.installationId);
     expect(row?.agentId).toBe(w.agentId);
-    expect(row?.body.text).toStartWith("セッションが止まりました。");
+    expect(row?.body.text).toStartWith("このセッションが使っていたモデル");
     expect(row?.body.text).toContain("claude-opus-5-5");
     expect(row?.body.locale).toBe("ja");
     expect(row?.dedupeKey).toBe(
@@ -1060,50 +1054,58 @@ describe("a launch that moves off a retracted worker image", () => {
   });
 });
 
-describe("enqueueSessionModelMoveNotices", () => {
-  const move = { from: "claude-sonnet-5", to: "claude-sonnet-5-1" };
+describe("a session stopped at a claim because its model left the list", () => {
+  const stop = {
+    model: "claude-sonnet-5",
+    cause: "model_removed" as const,
+    connectionId: TEST_CONNECTION_ID,
+  };
 
-  test("tells the session's thread, in the language of whoever started it", async () => {
+  test("tells its thread which model left which connection and where to list it again, in the language of whoever started it", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
     const link = await w.thread(creator);
 
     expect(
-      await enqueueSessionModelMoveNotices(db, {
+      await enqueueModelCutNotices(db, {
         sessionId: w.sessionId,
-        ...move,
+        ...stop,
+        turnId: "41",
       }),
     ).toBe(1);
 
-    const rows = await w.outbox();
-    expect(posts(rows)).toEqual([
-      {
-        kind: "model_notice",
-        channelId: CHANNEL,
-        threadTs: THREAD,
-        sessionLinkId: link,
-        slackUserId: null,
-      },
-    ]);
-    expect(rows[0]?.body.text).toContain("claude-sonnet-5-1(으)로 옮겼어요");
-    expect(rows[0]?.body.locale).toBe("ko");
+    const [row] = await w.outbox();
+    expect(row?.kind).toBe("model_notice");
+    expect(row?.sessionLinkId).toBe(link);
+    expect(row?.body.locale).toBe("ko");
+    const text = String(row?.body.text);
+    expect(text).toContain(
+      `모델 claude-sonnet-5이(가) 연결 ${TEST_CONNECTION_ID}의 사용할 모델에서 빠져 멈췄어요`,
+    );
+    expect(text).toContain(
+      "설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켜면",
+    );
+    expect(text).toContain("기다리던 메시지부터 이어서 돌아요");
+    expect(row?.dedupeKey).toBe(
+      `model-not-allowed:${w.workspaceId}:${w.sessionId}:${link}:41`,
+    );
   });
 
-  test("one move tells once; a later move of the same session tells again", async () => {
+  test("tells once for each message that met the stop, and not again for the same one", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "en" });
     await w.startSession(creator);
     await w.thread(creator);
-    const moved = (to: string) =>
-      enqueueSessionModelMoveNotices(db, {
-        sessionId: w.sessionId,
-        from: move.from,
-        to,
-      });
-    expect(await moved(move.to)).toBe(1);
-    expect(await moved(move.to)).toBe(0);
-    expect(await moved("claude-sonnet-5-2")).toBe(1);
+    const stoppedAt = (turnId: string) =>
+      enqueueModelCutNotices(db, { sessionId: w.sessionId, ...stop, turnId });
+    expect(await stoppedAt("41")).toBe(1);
+    expect(await stoppedAt("41")).toBe(0);
+    expect(await stoppedAt("42")).toBe(1);
+    expect((await w.outbox()).map((row) => row.channelId)).toEqual([
+      CHANNEL,
+      CHANNEL,
+    ]);
   });
 
   test("a notice written wakes the Slack role to post it; a repeat writes nothing and wakes no one", async () => {
@@ -1116,104 +1118,14 @@ describe("enqueueSessionModelMoveNotices", () => {
       woken.push(payload);
     });
     for (let i = 0; i < 2; i += 1) {
-      await enqueueSessionModelMoveNotices(db, {
+      await enqueueModelCutNotices(db, {
         sessionId: w.sessionId,
-        ...move,
+        ...stop,
+        turnId: "41",
       });
     }
     // PGlite hands notices over after the statement that committed them.
     await client.query("SELECT 1");
     expect(woken).toEqual(["outbox"]);
-  });
-
-  test("the claim's move writes the timeline event and the thread's notice together", async () => {
-    const w = await world();
-    const creator = await w.person("creator", { locale: "en" });
-    await w.startSession(creator);
-    await w.thread(creator);
-    await db.insert(unassignedSessions).values({ sessionId: w.sessionId });
-
-    expect(
-      await moveSessionsToSuccessors(
-        db,
-        { partition: "default", sessionId: w.sessionId },
-        {
-          modelMoves: [{ connectionId: TEST_CONNECTION_ID, ...move }],
-          now: NOW,
-        },
-      ),
-    ).toBe(1);
-
-    const [session] = await db
-      .select({ model: sessions.model })
-      .from(sessions)
-      .where(eq(sessions.id, w.sessionId));
-    expect(session?.model).toBe(move.to);
-    const timeline = await db
-      .select({ payload: events.payload })
-      .from(events)
-      .where(eq(events.sessionId, w.sessionId));
-    expect(timeline.map((row) => row.payload)).toContainEqual(
-      expect.objectContaining({ subtype: "model_migrated", ...move }),
-    );
-    const rows = await w.outbox();
-    expect(rows.map((row) => row.channelId)).toEqual([CHANNEL]);
-    expect(rows[0]?.body.text).toContain(`moved to ${move.to}`);
-  });
-
-  test("a session with no thread keeps the move on its timeline only", async () => {
-    const w = await world();
-    const creator = await w.person("creator");
-    await w.startSession(creator);
-    await db.insert(unassignedSessions).values({ sessionId: w.sessionId });
-    await moveSessionsToSuccessors(
-      db,
-      { partition: "default", sessionId: w.sessionId },
-      { modelMoves: [{ connectionId: TEST_CONNECTION_ID, ...move }], now: NOW },
-    );
-    const timeline = await db
-      .select({ payload: events.payload })
-      .from(events)
-      .where(eq(events.sessionId, w.sessionId));
-    expect(timeline.map((row) => row.payload)).toContainEqual(
-      expect.objectContaining({ subtype: "model_migrated", ...move }),
-    );
-    expect(await w.outbox()).toEqual([]);
-  });
-
-  test("a claim that rolls back after the move leaves no notice behind", async () => {
-    const w = await world();
-    const creator = await w.person("creator", { locale: "en" });
-    await w.startSession(creator);
-    await w.thread(creator);
-    await db.insert(unassignedSessions).values({ sessionId: w.sessionId });
-
-    const rolledBack = new Error("claim rolled back");
-    await expect(
-      db.transaction(async (tx) => {
-        await moveSessionsToSuccessors(
-          tx,
-          { partition: "default", sessionId: w.sessionId },
-          {
-            modelMoves: [{ connectionId: TEST_CONNECTION_ID, ...move }],
-            now: NOW,
-          },
-        );
-        expect(
-          (await tx.select().from(slackOutbox)).map((row) => row.channelId),
-        ).toEqual([CHANNEL]);
-        throw rolledBack;
-      }),
-    ).rejects.toBe(rolledBack);
-
-    const [session] = await db
-      .select({ model: sessions.model })
-      .from(sessions)
-      .where(eq(sessions.id, w.sessionId));
-    expect(session?.model).toBe(move.from);
-    expect(
-      await db.select().from(events).where(eq(events.sessionId, w.sessionId)),
-    ).toEqual([]);
-    expect(await w.outbox()).toEqual([]);
   });
 });

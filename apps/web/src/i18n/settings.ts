@@ -110,7 +110,7 @@ export const settingsKo = {
   "settings.models.setFor": "{id}의 모델 목록",
   "settings.models.title": "사용할 모델",
   "settings.models.description":
-    "공급자가 알려 준 모델 가운데 에이전트 카드가 이 연결에서 쓸 모델을 고릅니다. 저장해야 바뀌며, 뺀 모델로 도는 세션은 다음 모델 호출에서 멈춥니다.",
+    "공급자가 알려 준 모델 가운데 에이전트 카드가 이 연결에서 쓸 모델을 고릅니다. 저장해야 바뀌며, 뺀 모델로 도는 세션은 돌던 턴을 마친 뒤 다음 턴부터 멈춥니다. 보낸 메시지는 그 모델을 다시 켤 때까지 기다립니다.",
   "settings.models.connection": "연결",
   "settings.models.list": "모델",
   "settings.models.refresh": "목록 새로고침",
@@ -265,7 +265,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.setFor": "Models of {id}",
   "settings.models.title": "Models in use",
   "settings.models.description":
-    "Pick, from the models the provider lists, the ones an agent's card may use on this connection. Nothing changes until you save; a session on a model taken off stops at its next model call.",
+    "Pick, from the models the provider lists, the ones an agent's card may use on this connection. Nothing changes until you save; a session on a model taken off finishes the turn it is running and starts no other. Its messages wait until the model is turned back on.",
   "settings.models.connection": "Connection",
   "settings.models.list": "Models",
   "settings.models.refresh": "Refresh list",
@@ -420,7 +420,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.setFor": "{id} のモデル一覧",
   "settings.models.title": "使用するモデル",
   "settings.models.description":
-    "プロバイダーが示したモデルから、エージェントのカードがこの接続で使うモデルを選びます。保存するまで変わりません。外したモデルで動くセッションは、次のモデル呼び出しで止まります。",
+    "プロバイダーが示したモデルから、エージェントのカードがこの接続で使うモデルを選びます。保存するまで変わりません。外したモデルで動くセッションは、実行中のターンを終えたあと、次のターンから止まります。送ったメッセージは、そのモデルをもう一度オンにするまで待機します。",
   "settings.models.connection": "接続",
   "settings.models.list": "モデル",
   "settings.models.refresh": "一覧を更新",

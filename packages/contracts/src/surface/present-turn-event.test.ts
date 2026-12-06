@@ -435,6 +435,35 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "cut" }], error: true });
   });
 
+  test("a session stopped for a removed model names the model and the connection it left", () => {
+    const stopped = {
+      code: contracts.MODEL_NOT_ALLOWED_EVENT_CODE,
+      message: "stopped",
+      model: "claude-old",
+      cause: "model_removed",
+      connection_id: "anthropic-main",
+    };
+    expect(presentTurnEvent({ event: "error", data: stopped })).toEqual({
+      label: { key: "session.event.kind.error" },
+      summary: [
+        {
+          key: "session.event.error.modelRemoved",
+          params: { model: "claude-old", connection: "anthropic-main" },
+        },
+      ],
+      error: true,
+    });
+    // A connection that is gone keeps its own sentence, named or not.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: { ...stopped, cause: "connection_removed" },
+      }),
+    ).toMatchObject({
+      summary: [{ key: "session.event.error.modelConnectionRemoved" }],
+    });
+  });
+
   test("a request no one may answer says so, by the place it was asked", () => {
     const refused = (place: string) =>
       presentTurnEvent({

@@ -174,7 +174,6 @@ import {
   createLinkedAccountService,
   createMemberService,
   createMemoryService,
-  createModelMoveRunner,
   createOutcomeRefresher,
   createPendingRequestService,
   createPullRequestDrain,
@@ -1747,12 +1746,6 @@ const pushIntentRunner = createPushIntentRunner({
   createFromIntent: (job) => pushRequests.createFromIntent(job),
   logger,
 }).start();
-const modelMoveRunner = createModelMoveRunner({
-  store: agentStore,
-  catalog,
-  agents,
-  logger,
-}).start();
 // The pull request drain of the control-host's action-broker: a stage left
 // from before a restart is still finished.
 const pullRequestDrain = createPullRequestDrain({
@@ -2638,7 +2631,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
       [
         { name: "push-executor", close: () => pushExecutor.stop() },
         { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
-        { name: "model-move-runner", close: () => modelMoveRunner.stop() },
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

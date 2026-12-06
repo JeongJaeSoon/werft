@@ -70,7 +70,7 @@ const detail: AgentRecord = {
     status: "active",
     active_release_id: null,
     activation_revision: -1,
-    auto_model_migration: true,
+    auto_model_migration: false,
     packages_enabled: false,
     model_migration_failure: null,
     ownerless: false,
@@ -164,10 +164,6 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
     recordDraftFailure: async () => true,
     holdsSave: async () => true,
     hasGitHubSettings: async () => false,
-    autoModelMigration: async () => true,
-    modelMigrationCandidates: async () => [],
-    activationActor: async () => null,
-    recordModelMigrationFailure: async () => false,
     insertRelease: async ({ release: { spec: _spec, ...release } }) => ({
       outcome: "created",
       release: {
@@ -1096,6 +1092,30 @@ describe("PATCH /v1/agents/{id}", () => {
       (await send(keyOnly(), "PATCH", `/v1/agents/${AGENT}`, { name: "x" }))
         .status,
     ).toBe(403);
+  });
+
+  // Saving the rest would answer as if the switch were stored.
+  test("a patch that names the removed automatic model move switch is 400, and nothing is saved", async () => {
+    const updates: unknown[] = [];
+    const api = app(
+      store({
+        update: async (input) => {
+          updates.push(input);
+          return { outcome: "not_found" };
+        },
+      }),
+    );
+    for (const auto_model_migration of [true, false]) {
+      expect(
+        (
+          await send(api, "PATCH", `/v1/agents/${AGENT}`, {
+            name: "x",
+            auto_model_migration,
+          })
+        ).status,
+      ).toBe(400);
+    }
+    expect(updates).toEqual([]);
   });
 
   test("packages_enabled from a person the policy refuses agent.manage on the agent is 403, and nothing is saved", async () => {

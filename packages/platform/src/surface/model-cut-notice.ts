@@ -5,36 +5,40 @@ import {
 } from "@werft-ai/contracts";
 
 /**
- * One post in the session's thread, however many attempts the proxy cuts
- * after the model left the connection's list.
+ * One post in the session's thread per message that met the stop: `turnId`
+ * is the newest one waiting when a claim gave the session up, so the same
+ * message is told of once and the next one again. Without it (an attempt the
+ * proxy cut), one post however many attempts are cut.
  */
 export function modelCutDedupeKey(
   workspaceId: string,
   sessionId: string,
   sessionLinkId: string,
+  turnId?: string | null,
 ): string {
-  return `model-not-allowed:${workspaceId}:${sessionId}:${sessionLinkId}`;
+  const thread = `model-not-allowed:${workspaceId}:${sessionId}:${sessionLinkId}`;
+  return turnId ? `${thread}:${turnId}` : thread;
 }
 
-const COPY: Record<
-  UserLocale,
-  Record<ModelCutCause, (model: string) => string>
-> = {
+/** `connection` is the id the settings list it under; null when unknown. */
+type Copy = (model: string, connection: string | null) => string;
+
+const COPY: Record<UserLocale, Record<ModelCutCause, Copy>> = {
   ko: {
-    model_removed: (model) =>
-      `세션이 멈췄어요. 모델 ${model}이(가) 에이전트의 허용 목록에서 빠져 모델 요청이 막혔어요. 허용 목록에 다시 넣거나 다른 모델로 바꿔 주세요.`,
+    model_removed: (model, connection) =>
+      `이 세션이 쓰던 모델 ${model}이(가) ${connection === null ? "연결" : `연결 ${connection}`}의 사용할 모델에서 빠져 멈췄어요. 보낸 메시지는 지워지지 않고 기다려요. 관리자가 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켜면, 다음 메시지를 보낼 때 기다리던 메시지부터 이어서 돌아요. 에이전트의 모델을 바꿨다면 새 세션에서 시작해 주세요.`,
     connection_removed: (model) =>
       `세션이 멈췄어요. 모델 ${model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 모델 요청이 막혔어요. 연결을 되살리거나 다른 연결로 새 릴리스를 만들어 새 세션을 시작해 주세요.`,
   },
   ja: {
-    model_removed: (model) =>
-      `セッションが止まりました。モデル ${model} がエージェントの許可リストから外れたため、モデルへのリクエストがブロックされました。許可リストに戻すか、別のモデルに変更してください。`,
+    model_removed: (model, connection) =>
+      `このセッションが使っていたモデル ${model} が${connection === null ? "接続" : `接続 ${connection} `}の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにすると、次のメッセージを送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを変更した場合は、新しいセッションで始めてください。`,
     connection_removed: (model) =>
       `セッションが止まりました。モデル ${model} を使っていたモデル接続が無効になったかなくなったため、モデルへのリクエストがブロックされました。接続を戻すか、別の接続で新しいリリースを作って新しいセッションを始めてください。`,
   },
   en: {
-    model_removed: (model) =>
-      `The session stopped. Model ${model} was taken off the agent's allowed list, so its model requests were blocked. Add it back or switch the session to another model.`,
+    model_removed: (model, connection) =>
+      `This session stopped: its model ${model} was taken off the models in use of ${connection === null ? "its connection" : `connection ${connection}`}. The messages you sent are kept and wait. Once an admin turns the model back on under Settings > Agent connections > Model connections, your next message runs the session again, starting with the ones that waited. If the agent's model was changed instead, start a new session.`,
     connection_removed: (model) =>
       `The session stopped. The model connection that served ${model} was disabled or is gone, so its model requests were blocked. Restore the connection, or release the agent on another connection and start a new session.`,
   },
@@ -42,15 +46,16 @@ const COPY: Record<
 
 /**
  * The notice's words in the reader's language (English when unknown). `model`
- * is an id from the connection's list; the outbox escapes Slack controls anyway.
- * The session link goes in the row's `link_url`.
+ * and `connection` are ids from the settings; the outbox escapes Slack
+ * controls anyway. The session link goes in the row's `link_url`.
  */
 export function modelCutNoticeText(
   locale: UserLocale | null | undefined,
   model: string,
   cause: ModelCutCause = "model_removed",
+  connection: string | null = null,
 ): string {
-  return COPY[locale ?? DEFAULT_USER_LOCALE][cause](model);
+  return COPY[locale ?? DEFAULT_USER_LOCALE][cause](model, connection);
 }
 
 /** The `error` event's own message, in the language API errors use. */
@@ -59,6 +64,6 @@ export function modelCutEventMessage(
   cause: ModelCutCause,
 ): string {
   return cause === "model_removed"
-    ? `The model ${model} is no longer on its connection's model list, so its model requests were blocked`
+    ? `The model ${model} is no longer on its connection's model list, so the session takes no new turn; the messages sent wait until the model is listed again`
     : `The model connection that served ${model} is gone, so its model requests were blocked`;
 }

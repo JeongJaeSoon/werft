@@ -309,6 +309,21 @@ describe("POST /v1/installation/settings/connections/{id}/models/discover", () =
 });
 
 describe("settings console writes", () => {
+  // Saving the list without them would answer as if the series were stored.
+  test("a models save that still names model_families is refused, a null one too, and reaches no service", async () => {
+    const path = `${BASE}/connections/console/models`;
+    for (const model_families of [
+      { "claude-sonnet-5": { family: "sonnet", rank: 5 } },
+      null,
+    ]) {
+      const refused = await request({}, "POST", path, {
+        models: ["claude-sonnet-5"],
+        model_families,
+      });
+      expect(refused.status).toBe(400);
+    }
+  });
+
   for (const write of WRITES) {
     test(`${write.method} ${write.path} passes the request on and maps every refusal`, async () => {
       const asked: unknown[][] = [];

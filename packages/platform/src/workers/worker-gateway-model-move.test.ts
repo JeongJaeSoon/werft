@@ -29,13 +29,6 @@ import {
 
 const connection: CatalogConnection = testConnection({
   models: ["sonnet-5-1", "opus-5-0"],
-  model_families: {
-    "sonnet-5-0": { family: "sonnet", rank: 0 },
-    "sonnet-5-1": { family: "sonnet", rank: 1 },
-    "opus-5-0": { family: "opus", rank: 0 },
-    "opus-4-9": { family: "opus", rank: -1 },
-    "sonnet-6-0": { family: "sonnet-next", rank: 0 },
-  },
 });
 
 /** Every unit-of-work call these tests do not expect throws. */
@@ -283,24 +276,8 @@ describe("what a claim asks the store to match", () => {
   });
 });
 
-describe("a model that left the list, at claim", () => {
-  test("hands the claim every removed model's one-step successor on its connection", async () => {
-    const { claimed, seen } = claimWith(connection);
-    await claimed;
-    expect(seen[0]?.modelMoves).toEqual([
-      { connectionId: "conn-1", from: "sonnet-5-0", to: "sonnet-5-1" },
-      { connectionId: "conn-1", from: "opus-4-9", to: "opus-5-0" },
-    ]);
-  });
-
-  test("a connection with no family table hands over nothing", async () => {
-    const { model_families: _gone, ...plain } = connection;
-    const { claimed, seen } = claimWith(plain);
-    await claimed;
-    expect(seen[0]?.modelMoves).toEqual([]);
-  });
-
-  test("a session moved off sonnet-5-0 runs its new model and still restores the checkpoint it made there", async () => {
+describe("a session whose model moved before moves were removed", () => {
+  test("runs the model it was moved to and still restores the checkpoint it made on the earlier one", async () => {
     const before = (await claimWith(connection).claimed).runtime_config;
     const response = await claimWith(connection, {
       legacyRuntimeConfigs: [

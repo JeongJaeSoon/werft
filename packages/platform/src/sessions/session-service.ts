@@ -64,7 +64,6 @@ import {
   claimCatalogOf,
   connectionModels,
   connectionOf,
-  modelSuccessor,
   placementRefusal,
   repositoryInCeiling,
   runtimeVersionAccepted,
@@ -437,15 +436,13 @@ export function createSessionService(deps: {
 
   /**
    * Why no worker of this host would take the session, in words the reader
-   * can act on; null when one would. A session that follows its agent's
-   * model moves still runs once its model leaves for the next of its series.
+   * can act on; null when one would.
    */
   function catalogMismatch(record: SessionDetailRecord): string | null {
     const spec = record.spec;
     if (spec === null) {
       return "This session has no spec to run; start a new session on the agent's current release";
     }
-    const { runnable, modelMoves } = claimCatalogOf(catalog);
     const refusal = placementRefusal(
       {
         connectionId: spec.connection.id,
@@ -460,8 +457,7 @@ export function createSessionService(deps: {
                 branch: record.branch,
               },
       },
-      runnable,
-      record.auto_model_migration ? modelMoves : [],
+      claimCatalogOf(catalog).runnable,
     );
     switch (refusal) {
       case null:
@@ -469,7 +465,7 @@ export function createSessionService(deps: {
       case "connection_missing":
         return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session on another release`;
       case "model_removed":
-        return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; messages will not run until an operator adds it back, or you start a new session on another model`;
+        return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait and run once an operator adds it back, or you start a new session on another model`;
       case "runtime_unshipped":
         return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session on the agent's current release`;
       case "repository_moved":
@@ -1119,14 +1115,7 @@ export function createSessionService(deps: {
         connection !== undefined &&
         wantedModel !== undefined &&
         connectionModels(connection).includes(wantedModel);
-      const successor =
-        connection !== undefined &&
-        input.body.model === undefined &&
-        wantedModel !== undefined &&
-        !offered
-          ? modelSuccessor(connection, wantedModel)
-          : null;
-      const model = offered ? wantedModel : (successor ?? undefined);
+      const model = offered ? wantedModel : undefined;
       const runtime = release.runtime_config_snapshot.runtime as
         | { kind: SpecSource["runtime"]["kind"]; version: string }
         | undefined;
@@ -1225,12 +1214,8 @@ export function createSessionService(deps: {
         attachedRepositoryIds: attached,
         ...(runnable
           ? {
-              // A session asked for no model runs the release's own; one
-              // whose model left the list starts on the next of its series.
-              model:
-                successor === null || wantedModel === undefined
-                  ? model
-                  : wantedModel,
+              // A session asked for no model runs the release's own.
+              model,
               unmetered: connection.provider.billing === "none",
             }
           : {}),

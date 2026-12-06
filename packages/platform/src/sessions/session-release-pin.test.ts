@@ -579,96 +579,51 @@ describe("a session pinned to an agent release", () => {
     });
   });
 
-  describe("a model the connection dropped while a newer one of its series is listed", () => {
-    const families = {
-      "claude-opus-5-5": { family: "opus", rank: 5 },
-      "claude-opus-5-6": { family: "opus", rank: 6 },
-      "claude-haiku-5-5": { family: "haiku", rank: 5 },
-    };
-    const moved = (models: string[]) =>
+  describe("a model the connection dropped, with a newer one still listed", () => {
+    const listing = (models: string[]) =>
       testCatalog({
-        connections: {
-          "conn-1": testConnection({ models, model_families: families }),
-        },
+        connections: { "conn-1": testConnection({ models }) },
         repositories: { app: APP },
       });
 
-    test("a new session on the release starts on the successor's row, the release untouched", async () => {
-      const { service, caller, accepted } = setup({
-        catalog: moved(["claude-opus-5-6", "claude-haiku-5-5"]),
-      });
-      await service.createSession(caller, {
-        idempotencyKey: "k",
-        body,
-      });
-      expect(accepted[0]?.model).toBe("claude-opus-5-5");
-      expect(accepted[0]?.agentReleaseId).toBe("rel-1");
-    });
-
-    test("a model the request names is still its own choice and is refused", async () => {
+    test("a new session on the release is refused, naming the model: nothing starts it on the newer one", async () => {
       const { service, caller, accepted } = setup({
         accept: "unsupported",
-        catalog: moved(["claude-opus-5-6", "claude-haiku-5-5"]),
+        catalog: listing(["claude-opus-5-6"]),
       });
       const error = await service
-        .createSession(caller, {
-          idempotencyKey: "k",
-          body: {
-            ...body,
-            agent_release_id: "rel-1",
-            model: "claude-opus-5-5",
-          },
-        })
+        .createSession(caller, { idempotencyKey: "k", body })
         .catch((e: unknown) => e);
       expect(error).toMatchObject({
         code: "UNSUPPORTED_CAPABILITY",
         message: expect.stringContaining("claude-opus-5-5"),
       });
-      expect(accepted[0]?.repository).toBeNull();
+      expect(accepted[0]?.model).toBeUndefined();
     });
 
-    test("a newer model of another family is no successor: the release is refused as before", async () => {
-      const { service, caller } = setup({
-        accept: "unsupported",
-        catalog: moved(["claude-haiku-5-5"]),
-      });
-      const error = await service
-        .createSession(caller, {
-          idempotencyKey: "k",
-          body,
-        })
-        .catch((e: unknown) => e);
-      expect(error).toMatchObject({
-        code: "UNSUPPORTED_CAPABILITY",
-        message: expect.stringContaining("claude-opus-5-5"),
-      });
-    });
-
-    test("a waiting session shows no attention while one with no successor still does", async () => {
+    test("a waiting session shows attention naming the model, and none once the model is listed again", async () => {
       const row = {
         ...sessionOn(),
         model: "claude-opus-5-5",
         spec: testSpecSource({ model: "claude-opus-5-5" }),
       };
-      const withSuccessor = moved(["claude-opus-5-6"]);
-      const a = setup({ catalog: withSuccessor, session: row });
-      expect((await a.service.getSession(a.caller, SESSION)).attention).toBe(
-        null,
-      );
-      const optedOut = setup({
-        catalog: withSuccessor,
-        session: { ...row, auto_model_migration: false },
+      const stopped = setup({
+        catalog: listing(["claude-opus-5-6"]),
+        session: row,
       });
       expect(
-        (await optedOut.service.getSession(optedOut.caller, SESSION)).attention,
-      ).toMatchObject({ code: "CATALOG_MISMATCH" });
-      const b = setup({ catalog: moved(["claude-haiku-5-5"]), session: row });
-      expect(
-        (await b.service.getSession(b.caller, SESSION)).attention,
+        (await stopped.service.getSession(stopped.caller, SESSION)).attention,
       ).toMatchObject({
         code: "CATALOG_MISMATCH",
         reason: expect.stringContaining("claude-opus-5-5"),
       });
+      const listed = setup({
+        catalog: listing(["claude-opus-5-6", "claude-opus-5-5"]),
+        session: row,
+      });
+      expect(
+        (await listed.service.getSession(listed.caller, SESSION)).attention,
+      ).toBe(null);
     });
   });
 
@@ -1335,7 +1290,6 @@ function sessionOn(): SessionDetailRecord {
     branch: "main",
     repository_mode: "repository",
     github_policy_source: "release",
-    auto_model_migration: true,
     holds_execution: false,
     budget_account_refused: null,
     session_limit_refused: null,

@@ -1,0 +1,335 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { asc, eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import * as schema from "../schema.ts";
+import {
+  type TestWorker,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  type TestLaunch,
+} from "../testing/launches.ts";
+import {
+  fixtureRelease,
+  TEST_CONNECTION_ID,
+  TEST_MODEL,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+
+/**
+ * A model taken off its connection's list stops the sessions on it, and
+ * nothing moves them to another model. The turn a worker holds runs to its
+ * end; no turn starts after it. The stop says which model left, and what was
+ * sent waits in line: once the model is listed again, the next message runs
+ * the session from the oldest of them.
+ */
+
+const OWNER = testCaller(crypto.randomUUID());
+const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const NEWER = "claude-sonnet-5-5";
+// Past any generation the database holds: only a host that has read the
+// settings gives a session up.
+const READ = { settings_generation: Number.MAX_SAFE_INTEGER };
+const catalogOf = (models: string[]): SessionCatalog =>
+  testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: "provider-key",
+        ref: { stored: `connection:${TEST_CONNECTION_ID}` },
+      },
+    },
+    models,
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+    ...READ,
+  });
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+/** The model is on the list. */
+let listed: WorkerGateway;
+/** The model left the list; a newer one is still on it. */
+let removed: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  listed = testWorkerGateway(db, catalogOf([TEST_MODEL, NEWER]));
+  removed = testWorkerGateway(db, catalogOf([NEWER]));
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+async function queuedSession(): Promise<string> {
+  const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+    limits: LIMITS,
+    principal: OWNER,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    agentReleaseId: await fixtureRelease(db),
+    model: TEST_MODEL,
+    repository: {
+      id: "sample-app",
+      url: "https://example.invalid/app.git",
+      branch: "main",
+    },
+    message: "first input",
+  });
+  if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+  return accepted.response.session_id;
+}
+
+async function send(sessionId: string, message: string): Promise<void> {
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: OWNER,
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message,
+    limits: LIMITS,
+  });
+  if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+}
+
+const bootstrap = (gateway: WorkerGateway, launch: TestLaunch) =>
+  gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: launch.executionId,
+      execution_generation: launch.generation,
+      credential: { kind: "launch_nonce", nonce: launch.nonce },
+    },
+  );
+
+/** The scheduler's launch for the session, and its worker's claim. */
+async function claim(gateway: WorkerGateway, sessionId: string) {
+  const launch = await launchSession(db, { sessionId });
+  const claimed = await bootstrap(gateway, launch);
+  return { claimed, worker: workerOf(claimed, launch.executionId) };
+}
+
+/**
+ * The claim of `launch` refused, as the worker hears it, and the launch the
+ * claim gave up seen gone, as the scheduler's next pass leaves it.
+ */
+async function stopped(gateway: WorkerGateway, launch: TestLaunch) {
+  let refused: unknown;
+  try {
+    await bootstrap(gateway, launch);
+  } catch (error) {
+    refused = error;
+  }
+  if (refused === undefined) throw new Error("not refused");
+  await confirmExecutionGone(db, launch.executionId);
+  return refused as { status: number; code: string };
+}
+
+/** A launch for the session, its claim refused: its next turn did not start. */
+const stoppedAtNextTurn = async (sessionId: string) =>
+  stopped(removed, await launchSession(db, { sessionId }));
+
+const REFUSED = { status: 409, code: "CATALOG_MISMATCH" };
+
+/** The worker ends the turn it was handed. */
+async function finish(worker: TestWorker, turnId: string, sessionId: string) {
+  await listed.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `manifests/${sessionId}/0`,
+      manifest_sha256: createHash("sha256").update(sessionId).digest("hex"),
+    },
+  });
+}
+
+/** What the session's reader and the next launch find. */
+async function state(sessionId: string) {
+  const [session] = await db
+    .select({
+      model: schema.sessions.model,
+      status: schema.sessions.status,
+      admission: schema.sessions.admissionState,
+    })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const turns = await db
+    .select({ status: schema.turns.status })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, sessionId))
+    .orderBy(asc(schema.turns.sequence));
+  const signals = await db
+    .select({ sessionId: schema.unassignedSessions.sessionId })
+    .from(schema.unassignedSessions)
+    .where(eq(schema.unassignedSessions.sessionId, sessionId));
+  const stops = (
+    await db
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(eq(schema.events.sessionId, sessionId))
+      .orderBy(asc(schema.events.id))
+  )
+    .map((event) => event.payload as Record<string, unknown>)
+    .filter((payload) => payload.code === "MODEL_NOT_ALLOWED")
+    .map(({ code, model, cause, connection_id }) => ({
+      code,
+      model,
+      cause,
+      connection_id,
+    }));
+  return {
+    ...session,
+    turns: turns.map((turn) => turn.status),
+    inLine: signals.length === 1,
+    stops,
+  };
+}
+
+const STOP = {
+  code: "MODEL_NOT_ALLOWED",
+  model: TEST_MODEL,
+  cause: "model_removed",
+  connection_id: TEST_CONNECTION_ID,
+};
+
+describe("a session whose model left its connection's list", () => {
+  test("starts no next turn: the claim is refused, the stream says which model left which connection, and the session and its message stay", async () => {
+    const sessionId = await queuedSession();
+    expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
+    expect(await state(sessionId)).toEqual({
+      // Not moved to the newer model the connection still lists.
+      model: TEST_MODEL,
+      status: "failed",
+      admission: "active",
+      turns: ["queued"],
+      inLine: false,
+      stops: [STOP],
+    });
+  });
+
+  test("meets the stop again at each message sent while the model is off the list, and keeps them all", async () => {
+    const sessionId = await queuedSession();
+    await stoppedAtNextTurn(sessionId);
+    await send(sessionId, "second input");
+    expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
+    expect(await state(sessionId)).toMatchObject({
+      model: TEST_MODEL,
+      turns: ["queued", "queued"],
+      inLine: false,
+      stops: [STOP, STOP],
+    });
+  });
+
+  test("runs again once the model is listed: the next message runs the session from the message that waited", async () => {
+    const sessionId = await queuedSession();
+    await stoppedAtNextTurn(sessionId);
+    await send(sessionId, "second input");
+    const { claimed, worker } = await claim(listed, sessionId);
+    expect(claimed.session_id).toBe(sessionId);
+    expect(claimed.runtime_config.model).toBe(TEST_MODEL);
+    const first = await listed.nextInput(worker.principal, worker.scope);
+    expect(first.input?.message).toBe("first input");
+    await finish(worker, first.input?.turn_id ?? "", sessionId);
+    expect(
+      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+    ).toBe("second input");
+    expect((await state(sessionId)).turns).toEqual(["completed", "running"]);
+  });
+
+  test("lets the turn its worker holds run to its end, its model calls granted, and hands that worker no other turn", async () => {
+    const sessionId = await queuedSession();
+    const { claimed, worker } = await claim(listed, sessionId);
+    const held = await listed.nextInput(worker.principal, worker.scope);
+    expect(held.input?.message).toBe("first input");
+    await send(sessionId, "second input");
+    // The model leaves the list while the turn runs.
+    const { auth } = claimed.runtime_config.provider;
+    expect(
+      (
+        await removed.authorizeEgress({
+          token: auth.token,
+          purpose: "provider",
+        })
+      ).session_id,
+    ).toBe(sessionId);
+    // A worker that asks again mid-turn gets the turn it holds, no other.
+    expect(
+      (await removed.nextInput(worker.principal, worker.scope)).input?.turn_id,
+    ).toBe(held.input?.turn_id);
+    await finish(worker, held.input?.turn_id ?? "", sessionId);
+    expect(
+      await removed.nextInput(worker.principal, worker.scope),
+    ).toMatchObject({ input: null, draining: true });
+    expect(await state(sessionId)).toMatchObject({
+      model: TEST_MODEL,
+      turns: ["completed", "queued"],
+      // Nothing was cut, so nothing is said until the next turn would start.
+      stops: [],
+    });
+  });
+
+  test("hands a worker that holds no turn nothing, and tells it to go", async () => {
+    const sessionId = await queuedSession();
+    const { worker } = await claim(listed, sessionId);
+    expect(
+      await removed.nextInput(worker.principal, worker.scope),
+    ).toMatchObject({ input: null, draining: true });
+    expect((await state(sessionId)).turns).toEqual(["queued"]);
+    // The same poll on a host that lists the model hands the turn over.
+    expect(
+      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+    ).toBe("first input");
+  });
+
+  test("is stopped the same way while it awaits takeover, and after the takeover runs from the message that waited once the model is listed", async () => {
+    const sessionId = await queuedSession();
+    const launch = await launchSession(db, { sessionId });
+    // Its requester left between the launch and the worker's claim.
+    await db
+      .update(schema.sessions)
+      .set({ takeoverRequiredAt: new Date() })
+      .where(eq(schema.sessions.id, sessionId));
+    expect(await stopped(removed, launch)).toMatchObject(REFUSED);
+    expect(await state(sessionId)).toMatchObject({
+      model: TEST_MODEL,
+      turns: ["queued"],
+      inLine: false,
+      stops: [STOP],
+    });
+    // Taken over, with the model still off the list: the same stop.
+    await db
+      .update(schema.sessions)
+      .set({ takeoverRequiredAt: null })
+      .where(eq(schema.sessions.id, sessionId));
+    await send(sessionId, "second input");
+    await stoppedAtNextTurn(sessionId);
+    expect((await state(sessionId)).stops).toEqual([STOP, STOP]);
+    await send(sessionId, "third input");
+    const { worker } = await claim(listed, sessionId);
+    expect(
+      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+    ).toBe("first input");
+  });
+});
