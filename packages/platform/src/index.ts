@@ -173,6 +173,7 @@ export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
 export * from "./token-hash.ts";
+export { payloadHash } from "./payload-hash.ts";
 export { delay } from "./polling.ts";
 export * from "./scheduler/execution-urls.ts";
 export * from "./scheduler/launch-order.ts";
