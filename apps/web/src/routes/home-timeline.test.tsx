@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { TimelineItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, json, me, type Recorded } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -53,7 +53,16 @@ const page = (
   next_cursor: string | null = null,
 ) => json(200, { items, next_cursor, as_of: AS_OF });
 
-function routes(over: Record<string, (request: Request) => Response> = {}) {
+// A filtered read is answered at another as_of, so a mark tells which read it took.
+const FILTERED_AS_OF = "2026-12-07T09:00:05.000Z";
+const byOutcome = (request: Request) =>
+  new URL(request.url).searchParams.has("outcome")
+    ? json(200, { items: [failed], next_cursor: null, as_of: FILTERED_AS_OF })
+    : page(ALL);
+
+function routes(
+  over: Record<string, (request: Request) => Response | Promise<Response>> = {},
+) {
   return {
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${MARK}`]: () => json(200, { view: "home", seen_at: SEEN }),
@@ -68,6 +77,9 @@ function routes(over: Record<string, (request: Request) => Response> = {}) {
 }
 
 const region = (name: string) => screen.findByRole("region", { name });
+// A boolean: bun's runner dies printing a whole element in a failed expect.
+const sectionShown = () =>
+  screen.queryByRole("region", { name: "마지막으로 본 뒤" }) !== null;
 const params = (search: string) =>
   Object.fromEntries(new URLSearchParams(search));
 
@@ -142,6 +154,88 @@ describe("home timeline", () => {
       ).toBeTruthy(),
     );
     expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  // The filtered read is on screen with no mark; the mark waits for the unfiltered one.
+  async function markedOnceAtTheUnfilteredRead(
+    api: { readonly calls: readonly Recorded[] },
+    section: HTMLElement,
+    user: Awaited<ReturnType<typeof setupUser>>,
+  ) {
+    await waitFor(() =>
+      expect(
+        within(
+          within(section).getByRole("list", { name: "바뀐 것" }),
+        ).getAllByRole("listitem"),
+      ).toHaveLength(1),
+    );
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+    await user.selectOptions(
+      within(section).getByRole("combobox", { name: "결과" }),
+      "",
+    );
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.method === "PUT")).toBe(true),
+    );
+    const puts = api.calls.filter((call) => call.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toEqual({ seen_at: AS_OF });
+  }
+
+  test("a filter chosen before the first read is in moves the mark only with the unfiltered read", async () => {
+    const user = await setupUser();
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api } = renderAt(
+      "/",
+      routes({
+        [`GET ${MARK}`]: async () => {
+          await slow;
+          return json(200, { view: "home", seen_at: SEEN });
+        },
+        "GET /v1/timeline": byOutcome,
+      }),
+    );
+    const section = await region("마지막으로 본 뒤");
+    await user.selectOptions(
+      within(section).getByRole("combobox", { name: "결과" }),
+      "failed",
+    );
+    release();
+    await waitFor(() =>
+      expect(
+        params(
+          api.calls.find((call) => call.path === "/v1/timeline")?.search ?? "",
+        ),
+      ).toEqual({ since: SEEN, limit: "50", outcome: "failed" }),
+    );
+    await markedOnceAtTheUnfilteredRead(api, section, user);
+  });
+
+  test("a filter chosen after a failed first read moves the mark only with the unfiltered read", async () => {
+    const user = await setupUser();
+    let down = true;
+    const { api } = renderAt(
+      "/",
+      routes({
+        "GET /v1/timeline": (request) => {
+          if (down && !new URL(request.url).searchParams.has("outcome")) {
+            down = false;
+            return apiError(503, "UNAVAILABLE", "down", true);
+          }
+          return byOutcome(request);
+        },
+      }),
+    );
+    const section = await region("마지막으로 본 뒤");
+    await within(section).findByRole("button", { name: /다시/ });
+    await user.selectOptions(
+      within(section).getByRole("combobox", { name: "결과" }),
+      "failed",
+    );
+    await markedOnceAtTheUnfilteredRead(api, section, user);
   });
 
   test("one line per agent, and one row per event under them", async () => {
@@ -266,6 +360,51 @@ describe("home timeline", () => {
     );
   });
 
+  test("a filter chosen after more reads its first page with no cursor or until", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(
+      "/",
+      routes({
+        "GET /v1/timeline": (request) => {
+          const query = new URL(request.url).searchParams;
+          if (query.has("outcome")) return byOutcome(request);
+          return query.has("cursor")
+            ? page([asked, replied])
+            : page([started, failed], "next-page");
+        },
+      }),
+    );
+    const section = await region("마지막으로 본 뒤");
+    await user.click(
+      await within(section).findByRole("button", { name: "더 보기" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(
+          within(section).getByRole("list", { name: "바뀐 것" }),
+        ).getAllByRole("listitem"),
+      ).toHaveLength(4),
+    );
+    await user.selectOptions(
+      within(section).getByRole("combobox", { name: "결과" }),
+      "failed",
+    );
+    await waitFor(() =>
+      expect(
+        within(
+          within(section).getByRole("list", { name: "바뀐 것" }),
+        ).getAllByRole("listitem"),
+      ).toHaveLength(1),
+    );
+    const filtered = api.calls.filter(
+      (call) =>
+        call.path === "/v1/timeline" && call.search.includes("outcome="),
+    );
+    expect(filtered.map((call) => params(call.search))).toEqual([
+      { since: SEEN, limit: "50", outcome: "failed" },
+    ]);
+  });
+
   test("nothing changed reads as an empty state", async () => {
     renderAt("/", routes({ "GET /v1/timeline": () => page([]) }));
     const section = await region("마지막으로 본 뒤");
@@ -283,11 +422,7 @@ describe("home timeline", () => {
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === "/v1/timeline")).toBe(true),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "마지막으로 본 뒤" })).toBe(
-        null,
-      ),
-    );
+    await waitFor(() => expect(sectionShown()).toBe(false));
     expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
   }
 
@@ -296,4 +431,17 @@ describe("home timeline", () => {
 
   test("a timeline the api answers 403 leaves no section and the rest of home stands", () =>
     noSection(403, "FORBIDDEN"));
+
+  test("a view mark the api answers 403 leaves no section and the rest of home stands", async () => {
+    const { api } = renderAt(
+      "/",
+      routes({ [`GET ${MARK}`]: () => apiError(403, "FORBIDDEN", "no") }),
+    );
+    await screen.findByRole("region", { name: "최근 세션" });
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === MARK)).toBe(true),
+    );
+    await waitFor(() => expect(sectionShown()).toBe(false));
+    expect(api.calls.some((call) => call.path === "/v1/timeline")).toBe(false);
+  });
 });

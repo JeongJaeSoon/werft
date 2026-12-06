@@ -111,7 +111,7 @@ function lanesOf(items: readonly TimelineItem[]): Lane[] {
 /**
  * What changed since the reader last opened home, one line per agent and the
  * events under it. The window stays as it opened: the mark moves once the
- * first read is in, and a later read must not drop what is on screen.
+ * first unfiltered read is in, and a later read must not drop what is on screen.
  */
 export function HomeTimeline() {
   const { t, locale } = useI18n();
@@ -164,9 +164,11 @@ export function HomeTimeline() {
     retry: false,
   });
   const asOf = timeline.data?.pages[0]?.as_of;
+  const unfiltered = !agentId && !outcome;
 
   useEffect(() => {
-    if (asOf === undefined || marked.current) return;
+    // A filtered read leaves events out, and the mark would skip them for good.
+    if (asOf === undefined || !unfiltered || marked.current) return;
     marked.current = true;
     // A mark that fails leaves the same window for the next visit.
     client
@@ -175,9 +177,10 @@ export function HomeTimeline() {
         body: { seen_at: asOf },
       })
       .catch(() => undefined);
-  }, [client, asOf]);
+  }, [client, asOf, unfiltered]);
 
   if (
+    isApiError(mark.error, "FORBIDDEN") ||
     isApiError(timeline.error, "FORBIDDEN") ||
     isApiError(timeline.error, "NOT_FOUND")
   )
