@@ -279,6 +279,7 @@ export function createPostgresSchedulerStore(
     ): Promise<StoredLaunchIntent | null> {
       const budget = await budgetNow();
       return db.transaction(async (tx) => {
+        const heldLong = input.long ? await longWorkHeld(tx, input.long) : 0;
         // One advisory lock serializes every reservation so the capacity
         // check below cannot be raced by another scheduler pass; the session
         // row lock then covers the per-session checks.
@@ -290,8 +291,7 @@ export function createPostgresSchedulerStore(
           .from(workerLaunches)
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
-        const { long } = input;
-        if (long && (await longWorkHeld(tx, long)) >= long.slots) return null;
+        if (input.long && heldLong >= input.long.slots) return null;
         const [session] = await tx
           .select({
             admissionState: sessions.admissionState,
