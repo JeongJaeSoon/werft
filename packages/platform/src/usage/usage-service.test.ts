@@ -122,6 +122,8 @@ function service(
       installationUsage: async () => ({
         readAt,
         executionSlotsUsed: 0,
+        sessionsInLine: 0,
+        sessionsAfterSlotReturn: 0,
         queuedInputCount: 0,
         storageUsedBytes: 0,
         storageUpdatedAt: null,

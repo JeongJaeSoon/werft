@@ -7,6 +7,7 @@ import {
   type SessionOverviewRowMessages,
   type SessionOverviewRowProps,
   SessionOverviewTable,
+  sessionWaitMessage,
 } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
@@ -43,7 +44,10 @@ export function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
     status: (status) => t(`sessions.status.${status}`),
     admission: (state) => t(`sessions.admission.${state}`),
     statusAxis: t("sessions.column.status"),
-    capacityWait: t("sessions.capacityWait"),
+    wait: (reason) => {
+      const key = sessionWaitMessage(reason);
+      return key && t(key);
+    },
     cutOff: t("session.status.ownershipLost"),
     channel: (channel) => t(`session.channel.${channel}`),
     inProgress: t("sessionList.inProgress"),
