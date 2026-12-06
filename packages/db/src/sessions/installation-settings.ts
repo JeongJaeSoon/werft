@@ -4,8 +4,6 @@ import {
   catalogProviderSchema,
   catalogRepositorySchema,
   type InstallationSettingsStore,
-  type ModelFamilies,
-  modelFamiliesSchema,
   type SecretKey,
   type SecretOwnerRef,
   type StoredOwnerKind,
@@ -174,7 +172,6 @@ export function createPostgresInstallationSettingsStore(
             id: string;
             provider: CatalogProviderConfig;
             models: string[];
-            model_families?: ModelFamilies;
             network?: "public" | "private";
           }> = [];
           for (const row of await tx
@@ -203,15 +200,10 @@ export function createPostgresInstallationSettingsStore(
                     typeof model === "string" && model !== "",
                 )
               : [];
-            const families =
-              row.modelFamilies === null
-                ? undefined
-                : modelFamiliesSchema.safeParse(row.modelFamilies);
             connections.push({
               id: row.id,
               provider: parsed.data,
               models,
-              ...(families?.success ? { model_families: families.data } : {}),
               // A value a later image wrote in another spelling says nothing.
               ...(row.network === "public" || row.network === "private"
                 ? { network: row.network }

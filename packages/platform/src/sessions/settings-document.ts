@@ -14,8 +14,6 @@ import {
   catalogConnectionsSchema,
   describeConfigError,
   isRegisteredGitHubApp,
-  type ModelFamilies,
-  modelFamiliesSchema,
   REMOVED_CREDENTIAL_FIELDS,
   REMOVED_CREDENTIAL_MESSAGE,
   type StoredOwnerKind,
@@ -37,11 +35,8 @@ export type SettingsKind = Exclude<StoredOwnerKind, "mcp">;
 
 type Provider = CatalogProviderConfig;
 
-/** A connection's models and their series, kept beside its definition. */
-export type ConnectionModels = {
-  models: string[];
-  model_families?: ModelFamilies | undefined;
-};
+/** A connection's models, kept beside its definition. */
+export type ConnectionModels = { models: string[] };
 
 /** The entries as rows hold them: `stored` is `<kind>:<id>`. */
 export type SettingsEntries = {
@@ -168,15 +163,13 @@ function endpointOrDefault(id: string, entry: unknown): unknown {
 }
 
 const connectionModelsSchema = z
-  .object({
-    models: z.array(z.string().min(1).max(128)).max(64).optional(),
-    model_families: modelFamiliesSchema.optional(),
-  })
+  .object({ models: z.array(z.string().min(1).max(128)).max(64).optional() })
   .strict();
 
 /**
- * Each connection entry without its `models` and `model_families`, which a
- * row keeps beside its definition, and those two apart.
+ * Each connection entry without its `models`, which a row keeps beside its
+ * definition, and the models apart. A document an earlier version exported
+ * may still name `model_families`: it is read and dropped.
  */
 function splitModels(entries: Record<string, unknown>): {
   definitions: Record<string, unknown>;
@@ -189,13 +182,10 @@ function splitModels(entries: Record<string, unknown>): {
       definitions[id] = entry;
       continue;
     }
-    const { models: list, model_families: families, ...definition } = entry;
+    const { models: list, model_families: _dropped, ...definition } = entry;
     definitions[id] = definition;
-    if (list === undefined && families === undefined) continue;
-    const parsed = connectionModelsSchema.safeParse({
-      ...(list === undefined ? {} : { models: list }),
-      ...(families === undefined ? {} : { model_families: families }),
-    });
+    if (list === undefined) continue;
+    const parsed = connectionModelsSchema.safeParse({ models: list });
     if (!parsed.success) {
       throw new SettingsDocumentError(
         `The settings document is invalid: connections.${id}.${describeConfigError(parsed.error)}`,
@@ -207,12 +197,7 @@ function splitModels(entries: Record<string, unknown>): {
         `The settings document is invalid: connections.${id}.models: must not repeat a model`,
       );
     }
-    models[id] = {
-      models: unique,
-      ...(parsed.data.model_families === undefined
-        ? {}
-        : { model_families: parsed.data.model_families }),
-    };
+    models[id] = { models: unique };
   }
   return { definitions, models };
 }
@@ -317,13 +302,7 @@ export function settingsDocumentOf(
   for (const [id, models] of Object.entries(entries.connection_models ?? {})) {
     const entry = connections[id];
     if (!isObject(entry)) continue;
-    connections[id] = {
-      ...entry,
-      models: [...models.models],
-      ...(models.model_families === undefined
-        ? {}
-        : { model_families: models.model_families }),
-    };
+    connections[id] = { ...entry, models: [...models.models] };
   }
   return {
     version: SETTINGS_DOCUMENT_VERSION,

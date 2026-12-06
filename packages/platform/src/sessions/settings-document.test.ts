@@ -451,13 +451,32 @@ describe("a connection's models in the document", () => {
     },
   };
 
-  test("are kept beside the definition, not in it", () => {
+  // A document an earlier version exported still names `model_families`.
+  test("are kept beside the definition, not in it, and a series an earlier export wrote is read and dropped", () => {
     const entries = parseSettingsDocument(withModels);
     expect(entries.connections.main).not.toHaveProperty("models");
+    expect(entries.connections.main).not.toHaveProperty("model_families");
     expect(entries.connection_models?.main).toEqual({
       models: ["claude-sonnet-5", "claude-opus-5"],
-      model_families: { "claude-sonnet-5": { family: "sonnet", rank: 5 } },
     });
+    expect(settingsDocumentOf(entries).connections.main).not.toHaveProperty(
+      "model_families",
+    );
+  });
+
+  test("a series alone, on a connection that names no models, does not refuse the document", () => {
+    const entries = parseSettingsDocument({
+      ...DOCUMENT,
+      connections: {
+        ...DOCUMENT.connections,
+        main: {
+          ...DOCUMENT.connections.main,
+          model_families: { "claude-sonnet-5": { family: "sonnet", rank: 5 } },
+        },
+      },
+    });
+    expect(entries.connections.main).not.toHaveProperty("model_families");
+    expect(entries.connection_models?.main).toBeUndefined();
   });
 
   test("survive an export and a re-import", () => {

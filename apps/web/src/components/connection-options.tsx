@@ -8,15 +8,6 @@ export const runsModel = (
   model: string | undefined,
 ): boolean => model === undefined || connection.models.includes(model);
 
-/** The listed model a session on a dropped `model` moves to, if any. */
-export const successorOf = (
-  connection: ConnectionOption,
-  model: string,
-): string | undefined =>
-  connection.models.includes(model)
-    ? undefined
-    : connection.model_successors[model];
-
 /**
  * One option per connection: those that `fits` first. One that does not fit
  * is listed last, disabled, and says why, so a refused choice is never the

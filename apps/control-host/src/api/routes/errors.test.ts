@@ -55,7 +55,6 @@ describe("a start on a release this build cannot read", () => {
               unreadable: { id, reason_code: "policy_pins_unreadable" },
               agent_id: agentId,
             }),
-            autoModelMigration: async () => false,
           },
           catalog: { connections: {} },
         },
