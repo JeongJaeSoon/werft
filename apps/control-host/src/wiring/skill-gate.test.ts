@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
-import { gateSkillVersion, type SkillGateInput } from "@werft-ai/platform";
+import {
+  gateSkillVersion,
+  type ScheduledCheck,
+  type SkillGateInput,
+} from "@werft-ai/platform";
 import { SKILL_GATE_MAX_CONCURRENT, skillGateProcess } from "./skill-gate.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "skill-gate-test-"));
@@ -178,9 +182,10 @@ describe("the gate in a process of its own", () => {
     const counts = readFileSync(seen, "utf8").trim().split("\n").map(Number);
     expect(counts).toHaveLength(4);
     expect(Math.max(...counts)).toBeLessThanOrEqual(SKILL_GATE_MAX_CONCURRENT);
+    expect(SKILL_GATE_MAX_CONCURRENT).toBe(2);
   }, 30_000);
 
-  test("a run nobody waits on goes after the runs people wait on", async () => {
+  test("a run nobody waits on goes after the runs people wait on, the push's before the daily one's", async () => {
     const gate = skillGateProcess({
       maxConcurrent: 1,
       entry: entry(
@@ -188,16 +193,24 @@ describe("the gate in a process of its own", () => {
       ),
     });
     const ended: string[] = [];
-    const track = (name: string, scheduled: boolean) =>
+    const track = (name: string, scheduled?: ScheduledCheck) =>
       gate.run(input(), scheduled).then((run) => {
         ended.push(`${name}:${run.kind}`);
       });
     await Promise.all([
-      track("first", false),
-      track("daily", true),
-      track("upload", false),
+      track("first"),
+      track("daily", "daily"),
+      track("push-1", "push"),
+      track("push-2", "push"),
+      track("upload"),
     ]);
-    expect(ended).toEqual(["first:judged", "upload:judged", "daily:judged"]);
+    expect(ended).toEqual([
+      "first:judged",
+      "upload:judged",
+      "push-1:judged",
+      "push-2:judged",
+      "daily:judged",
+    ]);
   }, 30_000);
 
   test("a run still waiting when its deadline passes leaves without running", async () => {

@@ -85,7 +85,7 @@ export function gitleaksScanner(
   };
   const inTurn = boundedTurns(options.maxConcurrent ?? GITLEAKS_MAX_CONCURRENT);
   return {
-    scan(files, scheduled = false) {
+    scan(files, scheduled) {
       return inTurn(
         scheduled,
         () => failed("timeout", "the deadline passed while the scan waited"),
