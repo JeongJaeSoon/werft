@@ -9,6 +9,7 @@ import {
   type JudgmentBatch,
   type JudgmentBatchResult,
   M1_JUDGMENTS_PER_CHANNEL_WINDOW,
+  OVERHEARD_FRESH_MS,
   runJudgmentBatches,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -102,15 +103,50 @@ const at = (ms: number) => new Date(base + ms);
 let tsSeq = 0;
 
 /** Holds a message received `ms` after the start; returns its ts. */
-async function post(ms: number, body = "chatter"): Promise<string> {
+function post(ms: number, body = "chatter"): Promise<string> {
+  return postIn({ channelId: CHANNEL, topicId }, ms, body);
+}
+
+/** One more channel the agent listens to freely, and a thread's topic in it. */
+async function listenTo(channelId: string) {
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+      '{}', 'full', 'ready')`,
+    [randomUUID(), WORKSPACE, AGENT, randomUUID(), channelId],
+  );
+  const store = createPostgresConversationStore(db);
+  const conversation = await store.findOrCreateConversation({
+    kind: "channel",
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    teamId: TEAM,
+    channelId,
+  });
+  const topic = await store.findOrCreateThreadTopic(conversation.id, {
+    teamId: TEAM,
+    channelId,
+    threadTs: "100.000000",
+  });
+  return { channelId, topicId: topic.id as ConversationTopicId };
+}
+
+/** Holds a message of the channel received `ms` after the start. */
+async function postIn(
+  where: { channelId: string; topicId: ConversationTopicId },
+  ms: number,
+  body = "chatter",
+): Promise<string> {
   const ts = `200.${String(++tsSeq).padStart(6, "0")}`;
   const held = await db.transaction((tx) =>
     holdBufferedInput(
       tx,
       { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
       {
-        topicId,
-        channelId: CHANNEL,
+        topicId: where.topicId,
+        channelId: where.channelId,
         ts,
         buffered: { body, slackUserId: "U0PERSON" },
       },
@@ -190,6 +226,40 @@ const tally = async () =>
     rateLimited: Number(row.rate_limited_count),
     unjudged: Number(row.unjudged_count),
   }))[0] ?? { rateLimited: 0, unjudged: 0 };
+
+/** The channel's crowded-out count, by channel. */
+const crowded = async () =>
+  Object.fromEntries(
+    (
+      await client.query<{ slack_channel_id: string; crowded_count: string }>(
+        "SELECT slack_channel_id, crowded_count FROM judgment_channel_tallies WHERE agent_id = $1 ORDER BY 1",
+        [AGENT],
+      )
+    ).rows.map((row) => [row.slack_channel_id, Number(row.crowded_count)]),
+  );
+
+/** `count` judgments of the channel that called the model, closed at the start. */
+async function judgedBefore(channelId: string, count: number) {
+  for (let n = 0; n < count; n++) {
+    await client.query(
+      `INSERT INTO judgment_batches (id, workspace_id, agent_id,
+        conversation_id, slack_team_id, slack_channel_id, release_id, state,
+        model_called, closed_at, ended_at)
+       SELECT $1, $2, $3, c.id, $4, $5, $6, 'judged', true, $7, $7
+       FROM conversations c
+       WHERE c.agent_id = $3 AND c.kind = 'channel' AND c.channel_id = $5`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        TEAM,
+        channelId,
+        RELEASE,
+        at(0).toISOString(),
+      ],
+    );
+  }
+}
 
 describe("judgment batches", () => {
   test("a batch closes once the channel has been quiet 15 seconds, not at 14", async () => {
@@ -800,6 +870,91 @@ describe("judgment batches", () => {
 
       expect(closed?.outcome).toBe("rate_limited");
       expect(tsOf(closed?.batch)).toEqual([over]);
+    });
+
+    test("with every slot taken, a batch whose newest message is a second past 3 minutes goes unjudged, counted crowded out; one at 3 minutes waits on", async () => {
+      const later = await listenTo("C0LATER");
+      await post(0);
+      await post(1 * SEC);
+      const waits = await postIn(later, 2 * SEC);
+      for (let i = 0; i < 4; i += 1) await leased("called");
+
+      expect(await close(2 * SEC + OVERHEARD_FRESH_MS, 4)).toBeNull();
+      expect(await heldTs()).toEqual([waits]);
+      expect(await crowded()).toEqual({ [CHANNEL]: 2 });
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+    });
+  });
+
+  describe("which channel's batch first, and which goes unjudged", () => {
+    test("of two channels due, the one judged less in the last hour goes first, though the other has the newer message", async () => {
+      const calmChannel = await listenTo("C0CALM");
+      await judgedBefore(CHANNEL, 3);
+      const busy = await post(5 * SEC);
+      const calm = await postIn(calmChannel, 0);
+      const store = createPostgresJudgmentBatchStore(db);
+
+      const first = await store.closeNext({ now: at(20 * SEC) });
+      const second = await store.closeNext({ now: at(20 * SEC) });
+
+      expect([first?.batch.channelId, tsOf(first?.batch)]).toEqual([
+        "C0CALM",
+        [calm],
+      ]);
+      expect([second?.batch.channelId, tsOf(second?.batch)]).toEqual([
+        CHANNEL,
+        [busy],
+      ]);
+    });
+
+    test("of two channels judged as often, the one with the newer message goes first", async () => {
+      const newerChannel = await listenTo("C0NEWER");
+      const older = await post(0);
+      const newer = await postIn(newerChannel, 30 * SEC);
+      const store = createPostgresJudgmentBatchStore(db);
+
+      const first = await store.closeNext({ now: at(50 * SEC) });
+      const second = await store.closeNext({ now: at(50 * SEC) });
+
+      expect([first?.batch.channelId, tsOf(first?.batch)]).toEqual([
+        "C0NEWER",
+        [newer],
+      ]);
+      expect([second?.batch.channelId, tsOf(second?.batch)]).toEqual([
+        CHANNEL,
+        [older],
+      ]);
+    });
+
+    test("a message past the channel's hourly judgments stays past 3 minutes; once the window has room it goes with its batch unjudged, counted crowded out", async () => {
+      const judge = fakeJudge();
+      for (let n = 0; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
+        await post(n * 20 * SEC);
+        await pass(judge.judge, n * 20 * SEC + 15 * SEC);
+      }
+      const over = await post(240 * SEC);
+      expect((await pass(judge.judge, 255 * SEC)).rateLimited).toBe(1);
+      const late = 240 * SEC + OVERHEARD_FRESH_MS + 1 * SEC;
+
+      expect(await pass(judge.judge, late)).toEqual({
+        judged: 0,
+        rateLimited: 0,
+        failed: 0,
+      });
+      expect(await heldTs()).toContain(over);
+      expect(await crowded()).toEqual({ [CHANNEL]: 0 });
+
+      await client.query(
+        "UPDATE judgment_batches SET closed_at = closed_at - interval '61 minutes' WHERE id = (SELECT id FROM judgment_batches ORDER BY closed_at LIMIT 1)",
+      );
+      expect(await pass(judge.judge, late)).toEqual({
+        judged: 0,
+        rateLimited: 0,
+        failed: 0,
+      });
+      expect(await heldTs()).not.toContain(over);
+      expect(await crowded()).toEqual({ [CHANNEL]: 1 });
+      expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
     });
   });
 });

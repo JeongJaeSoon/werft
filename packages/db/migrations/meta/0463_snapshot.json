@@ -1,6 +1,6 @@
 {
-  "id": "7ae5d410-51a3-4d74-9e21-d336aa6e065c",
-  "prevId": "25ae5ba8-e9e8-45b7-9584-45b5b8966fb6",
+  "id": "70145845-7a60-42cb-8fb6-6144fe4b2c15",
+  "prevId": "5b08e839-7f7e-4847-81c8-7eb3726af632",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8026,28 +8026,6 @@
           "concurrently": false,
           "method": "gin",
           "with": {}
-        },
-        "conversation_turns_workspace_reply_idx": {
-          "name": "conversation_turns_workspace_reply_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ended_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_turns\".\"decision\" = 'reply'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -11346,6 +11324,13 @@
           "notNull": true,
           "default": 0
         },
+        "crowded_count": {
+          "name": "crowded_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -14474,21 +14459,6 @@
           ],
           "isUnique": false,
           "where": "\"pending_requests\".\"kind\" = 'permission' AND (\"pending_requests\".\"answer\" ->> 'decision') = 'deny' AND \"pending_requests\".\"tool_use_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pending_requests_created_at_idx": {
-          "name": "pending_requests_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23731,22 +23701,6 @@
           ],
           "isUnique": false,
           "where": "\"turns\".\"status\" IN ('queued', 'running', 'needs_input', 'outcome_unknown')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "turns_ended_at_idx": {
-          "name": "turns_ended_at_idx",
-          "columns": [
-            {
-              "expression": "ended_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"turns\".\"ended_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
