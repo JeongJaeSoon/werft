@@ -57,6 +57,7 @@ integration("repository attachments on PostgreSQL", () => {
     const ownerId = randomUUID();
     const sessionId = randomUUID();
     const attemptId = `att_${randomUUID()}`;
+    const requestId = randomUUID();
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [ownerId, `ws-${ownerId.slice(0, 8)}`],
@@ -81,10 +82,11 @@ integration("repository attachments on PostgreSQL", () => {
       repositoryId,
       branch: "main",
       actor,
+      requestId,
       result: { repository_id: repositoryId, attempt_id: attemptId },
     });
     const fence = await owning(sessionId, attemptId);
-    return { ownerId, sessionId, attemptId, request, fence };
+    return { ownerId, sessionId, attemptId, requestId, request, fence };
   }
 
   /** The fence of the session's open attempt, its epochs matched on the session. */
@@ -129,6 +131,14 @@ integration("repository attachments on PostgreSQL", () => {
     }>;
   }
 
+  async function requestIdOf(receiptId: string | undefined) {
+    const { rows } = await pool.query(
+      "SELECT request_id FROM receipts WHERE id = $1",
+      [receiptId],
+    );
+    return (rows[0] as { request_id: string | null } | undefined)?.request_id;
+  }
+
   test("a request writes the row, the accepted receipt and the attached list, which the gate reads at once", async () => {
     const store = createPostgresRepositoryAttachments(db);
     const gate = createPostgresGitHubGateStore(db);
@@ -149,6 +159,8 @@ integration("repository attachments on PostgreSQL", () => {
     ]);
     const [receipt] = await receipts(s.ownerId);
     expect(receipt?.status).toBe("accepted");
+    // The agent's tool call that asked; no decision row shares it.
+    expect(await requestIdOf(receipt?.id)).toBe(s.requestId);
     expect(
       (await store.pending(s.sessionId)).map((row) => row.repositoryId),
     ).toEqual(["docs"]);
@@ -545,6 +557,7 @@ integration("repository attachments on PostgreSQL", () => {
       ownerId: s.ownerId,
       sessionId: s.sessionId,
       actor,
+      requestId: s.requestId,
       result: {
         repository_id: "secret",
         reason_code: "repository_not_allowed",
@@ -568,6 +581,7 @@ integration("repository attachments on PostgreSQL", () => {
         },
       },
     ]);
+    expect(await requestIdOf(id)).toBe(s.requestId);
   });
 
   test("activeRelease reads the agent's active release, not the one the session keeps", async () => {

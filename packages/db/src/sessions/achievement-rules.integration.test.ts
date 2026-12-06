@@ -643,6 +643,7 @@ integration("built-in achievement types at bootstrap", () => {
       workspaceName: "First",
       setupTokenHash: await liveSetupLinkHash(db),
       receiptId: randomUUID(),
+      requestId: null,
       loginMethodId: randomUUID(),
     });
     const rows = await db

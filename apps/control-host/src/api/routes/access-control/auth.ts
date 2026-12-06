@@ -345,6 +345,7 @@ export function registerPublicAuthRoutes(
           workspaceName: body.workspace_name,
           setupTokenHash: tokenHash,
           receiptId: randomUUID(),
+          requestId: context.get("requestId"),
           loginMethodId: randomUUID(),
         }),
       );
@@ -392,6 +393,7 @@ export function registerPublicAuthRoutes(
           tokenHash: hashWebSessionToken(body.token),
           passwordHash,
           receiptId,
+          requestId: context.get("requestId"),
         }),
       );
     });

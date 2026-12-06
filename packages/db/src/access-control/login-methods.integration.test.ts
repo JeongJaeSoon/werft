@@ -109,6 +109,7 @@ integration("a person's ways to sign in", () => {
     subject: string,
     provider = providerA,
     vouchedEmail: string | null = null,
+    requestId: string = randomUUID(),
   ) =>
     store.signUpWithInvite({
       provider: flowOf(provider),
@@ -120,7 +121,7 @@ integration("a person's ways to sign in", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
-      requestId: randomUUID(),
+      requestId,
       session: {
         id: randomUUID(),
         tokenHash: newHash(),
@@ -151,6 +152,7 @@ integration("a person's ways to sign in", () => {
     sessionId: string,
     subject: string,
     provider = providerA,
+    requestId: string = randomUUID(),
   ) =>
     store.link({
       provider: flowOf(provider),
@@ -162,13 +164,14 @@ integration("a person's ways to sign in", () => {
       workspaceId,
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
-      requestId: randomUUID(),
+      requestId,
     });
   /** Asked from `asking`, or from a session the person has just made. */
   const unlink = async (
     userId: string,
     loginMethodId: string,
     asking?: string,
+    requestId: string = randomUUID(),
   ) =>
     store.unlink({
       userId,
@@ -177,7 +180,7 @@ integration("a person's ways to sign in", () => {
       loginMethodId,
       workspaceId,
       receiptId: randomUUID(),
-      requestId: randomUUID(),
+      requestId,
     });
   /** Resolves once `count` transactions of this database wait on a lock. */
   const lockWaiters = async (count: number) => {
@@ -249,7 +252,14 @@ integration("a person's ways to sign in", () => {
   describe("sign-up by invite", () => {
     test("the invite makes the account, with its own address and role and no password", async () => {
       const inviteId = await invite("bob@example.com");
-      const result = await signUp(inviteId, "sub-bob");
+      const callback = randomUUID();
+      const result = await signUp(
+        inviteId,
+        "sub-bob",
+        providerA,
+        null,
+        callback,
+      );
       expect(result).toMatchObject({
         outcome: "signed_in",
         workspaceId,
@@ -278,6 +288,7 @@ integration("a person's ways to sign in", () => {
         login_method: "oidc",
         issuer: ISSUER_A,
       });
+      expect(written[0]?.requestId).toBe(callback);
     });
 
     test("a dead invite signs nobody in, an account that is linked already included", async () => {
@@ -539,7 +550,14 @@ integration("a person's ways to sign in", () => {
     test("a link adds the account to the session's user and makes no session", async () => {
       const ivy = await person("ivy@example.com");
       const sessionId = await session(ivy.id, ivy.passwordMethodId);
-      const result = await link(ivy.id, sessionId, "sub-ivy");
+      const linking = randomUUID();
+      const result = await link(
+        ivy.id,
+        sessionId,
+        "sub-ivy",
+        providerA,
+        linking,
+      );
       expect(result).toMatchObject({ outcome: "linked" });
       const linked = (await methodsOf(ivy.id)).find(
         (row) => row.kind === "oidc",
@@ -565,6 +583,7 @@ integration("a person's ways to sign in", () => {
       );
       expect(written).toHaveLength(1);
       expect(written[0]?.actor).toMatchObject({ actor_user_id: ivy.id });
+      expect(written[0]?.requestId).toBe(linking);
       expect(written[0]?.result).toMatchObject({
         login_method_id: linked?.id,
         provider_id: providerA.id,
@@ -678,8 +697,11 @@ integration("a person's ways to sign in", () => {
       ].sort();
       const passwordSessions = await liveSessionsOf(password?.id ?? "");
       const wakes = await listenForWakes(database.url);
+      const unlinking = randomUUID();
       try {
-        expect(await unlink(ivy?.id ?? "", viaA?.id ?? "")).toEqual({
+        expect(
+          await unlink(ivy?.id ?? "", viaA?.id ?? "", undefined, unlinking),
+        ).toEqual({
           outcome: "unlinked",
           sessionsRevoked: 2,
         });
@@ -699,6 +721,7 @@ integration("a person's ways to sign in", () => {
         .where(eq(receipts.operation, "unlink_login_method"));
       expect(written).toHaveLength(1);
       expect(written[0]?.actor).toMatchObject({ actor_user_id: ivy?.id });
+      expect(written[0]?.requestId).toBe(unlinking);
       expect(written[0]?.result).toMatchObject({
         login_method_id: viaA?.id,
         kind: "oidc",

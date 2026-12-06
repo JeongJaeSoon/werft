@@ -153,8 +153,14 @@ export interface GitHubPinStore {
       (
         | {
             pinnedBy: "selection" | "first_mint";
-            /** A selection's actor and receipt; absent for a first mint. */
-            audit?: { ownerId: string; actor: ReceiptActor; receiptId: string };
+            /** A selection's actor, request and receipt; absent for a first mint. */
+            audit?: {
+              ownerId: string;
+              actor: ReceiptActor;
+              /** Null when the principal acts outside a request. */
+              requestId: string | null;
+              receiptId: string;
+            };
           }
         | { pinnedBy: "claim"; audit: ClaimPinAudit }
       ),
@@ -166,6 +172,8 @@ export interface GitHubPinStore {
     role: GitHubAppRole;
     connectionId: string;
     actor: ReceiptActor;
+    /** The request the change came in on, which its decision names too. */
+    requestId: string;
     receiptId: string;
   }): Promise<SetGitHubPinResult>;
 }

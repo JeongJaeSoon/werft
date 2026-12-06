@@ -392,6 +392,7 @@ export function createGitHubSettingsService(deps: {
         revision: body.revision,
         updatedBy: principal.id,
         actor,
+        requestId: caller.requestId,
       });
       switch (result.outcome) {
         case "stored":

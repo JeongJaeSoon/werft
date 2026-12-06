@@ -184,6 +184,8 @@ function memoryRepositories() {
 
 function memoryPins() {
   const rows: GitHubRepositoryPin[] = [];
+  /** The request each selection or admin write was handed, in order. */
+  const requests: (string | null | undefined)[] = [];
   const held = (repositoryId: string, role: string) =>
     rows.find((pin) => pin.repositoryId === repositoryId && pin.role === role);
   const store: GitHubPinStore = {
@@ -194,6 +196,9 @@ function memoryPins() {
       return [...rows];
     },
     async pinFirst(input) {
+      if (input.pinnedBy === "selection") {
+        requests.push(input.audit?.requestId);
+      }
       const before = held(input.repositoryId, input.role);
       if (before !== undefined) return { pin: before, created: false };
       const pin = { ...input, pinnedBy: input.pinnedBy };
@@ -207,6 +212,7 @@ function memoryPins() {
       return { pin: rows.at(-1) as GitHubRepositoryPin, created: true };
     },
     async set(input) {
+      requests.push(input.requestId);
       const before = held(input.repositoryId, input.role);
       if (before?.connectionId === input.connectionId) {
         return {
@@ -230,7 +236,7 @@ function memoryPins() {
       };
     },
   };
-  return { store, rows };
+  return { store, rows, requests };
 }
 
 const logs = new MemoryLogSink();
@@ -301,7 +307,11 @@ function appWith() {
         : { body: JSON.stringify(request.body) }),
     });
     const text = await response.text();
-    return { status: response.status, json: text ? JSON.parse(text) : null };
+    return {
+      status: response.status,
+      json: text ? JSON.parse(text) : null,
+      requestId: response.headers.get("X-Request-Id"),
+    };
   };
 }
 
@@ -429,6 +439,8 @@ describe("the GitHub repository API", () => {
     };
     const picked = await call("POST", agentPath(), { cookie: owner, body });
     expect(picked.status).toBe(200);
+    // The pin the pick makes names the pick's request.
+    expect(pins.requests.at(-1)).toBe(picked.requestId);
     const first = pickAgentGitHubRepositoryResponseSchema.parse(picked.json);
     expect(first.catalog_id).toBe("app");
     expect(first.receipt_id).not.toBeNull();
@@ -499,6 +511,7 @@ describe("the GitHub repository API", () => {
       body: { connection_id: APP_ROW },
     });
     expect(set.status).toBe(200);
+    expect(pins.requests.at(-1)).toBe(set.requestId);
     expect(set.json).toEqual({
       catalog_id: "app",
       role: "author",

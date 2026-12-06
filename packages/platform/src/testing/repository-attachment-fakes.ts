@@ -119,6 +119,8 @@ export function memoryAttachmentStore(
     result: Record<string, unknown>;
     error: RepositoryAttachmentRefusal["error"] | null;
   }> = [];
+  /** The request each receipt write was handed, in order. */
+  const requests: string[] = [];
   let next = 0;
   const list = attached === null ? null : [...attached];
   /** The agent's active release; null leaves none, as with no agent. */
@@ -132,6 +134,7 @@ export function memoryAttachmentStore(
       return agent.active;
     },
     async request(input) {
+      requests.push(input.requestId);
       if (!openAttempts.has(input.attemptId)) {
         return { outcome: "attempt_ended" };
       }
@@ -172,6 +175,7 @@ export function memoryAttachmentStore(
       return row === undefined ? null : { ...row };
     },
     async recordRefusal(input) {
+      requests.push(input.requestId);
       const id = `receipt-${++next}`;
       receipts.push({
         id,
@@ -218,5 +222,11 @@ export function memoryAttachmentStore(
       return { outcome: "ok" };
     },
   };
-  return Object.assign(store, { rows, receipts, agent, attached: () => list });
+  return Object.assign(store, {
+    rows,
+    receipts,
+    requests,
+    agent,
+    attached: () => list,
+  });
 }

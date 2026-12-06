@@ -445,6 +445,8 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
         const result = await createPostgresPushRequests(tx).create({
           ...input,
           origin: "intent",
+          // The runner, not a request, makes it.
+          requestId: null,
           // Copied in the same transaction and session row lock as the
           // request insert, so a later PR reservation sees both or neither.
           // The locked row, not the claim's copy: a reservation made after

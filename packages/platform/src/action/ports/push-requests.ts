@@ -167,6 +167,8 @@ export type PushRefusalRecord = {
   sessionId: string;
   /** Null: no one acted, the policy's approval lapsed. */
   actor: ReceiptActor | null;
+  /** The request its decision names; null when no request asked. */
+  requestId: string | null;
   operation: PushOperation;
   refusal: PushRefusal;
   result: PushReceiptResult;
@@ -176,6 +178,8 @@ export type CreatePushRequestInput = {
   ownerId: string;
   sessionId: string;
   actor: ReceiptActor;
+  /** The request its decision names; null from the intent runner. */
+  requestId: string | null;
   idempotencyKey: string;
   payloadHash: string;
   repositoryId: string;

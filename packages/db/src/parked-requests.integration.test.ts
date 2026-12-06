@@ -1902,6 +1902,8 @@ integration("parked pending requests on PostgreSQL", () => {
       actor_user_id: null,
       agent_id: null,
     });
+    // The answer that just came in resumed it: the receipt names its request.
+    expect(resumeReceipts[0]?.requestId).toBe(byKey.requestId);
     expect(
       await db
         .select({
@@ -2616,6 +2618,20 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toEqual([sessionId]);
     expect((await request(second)).settledOutcome).toBe("expired");
     expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
+    // The expiry resumed it, recorded for whoever answered last: that
+    // answer's request did not bring the resume, so none is named.
+    const resumed = await db
+      .select({ actor: receipts.actor, requestId: receipts.requestId })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "resume"),
+          sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+        ),
+      );
+    expect(resumed).toHaveLength(1);
+    expect(resumed[0]?.actor).not.toBeNull();
+    expect(resumed[0]?.requestId).toBeNull();
   });
 
   test("interrupting a parked turn while the workspace is reclaimed records nothing, and the same request lifts the pause after", async () => {

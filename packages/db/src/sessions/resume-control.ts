@@ -38,7 +38,6 @@ import {
   insertAcceptance,
   insertReceipt,
   principalReceipt,
-  unlinkedReceipt,
 } from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
@@ -356,7 +355,12 @@ export async function moveToResuming(
   session: SessionRow,
   input:
     | { now: Date; statusActor: { owner_id: string } }
-    | { now: Date; answeredBy: ReceiptActor | null },
+    | {
+        now: Date;
+        answeredBy: ReceiptActor | null;
+        /** The request the answer came in on; null when none brought it. */
+        requestId: string | null;
+      },
 ) {
   const { now } = input;
   // Every caller refuses or waits while GC holds a claim; a launch now would
@@ -413,11 +417,10 @@ export async function moveToResuming(
   };
   await insertReceipt(
     tx,
-    unlinkedReceipt({
+    principalReceipt(input, {
       id: randomUUID(),
       ownerId: session.ownerId,
       actor: input.answeredBy,
-      requestId: null,
       operation: RESUME,
       targetRef,
       status: "accepted",

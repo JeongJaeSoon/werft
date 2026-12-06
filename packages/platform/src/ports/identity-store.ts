@@ -45,6 +45,8 @@ export type BootstrapInput = {
    * `bootstrap_admin` when the first workspace is made.
    */
   receiptId: string;
+  /** The HTTP request that spent the link; null for the demo accounts. */
+  requestId: string | null;
   /** The admin's kind=password login method, unless it already has one. */
   loginMethodId: string;
 };
@@ -104,6 +106,8 @@ export type ConsumePasswordResetInput = {
   tokenHash: Uint8Array;
   passwordHash: string;
   receiptId: string;
+  /** The HTTP request that spent the link. */
+  requestId: string;
 };
 
 export type ConsumePasswordResetResult =
