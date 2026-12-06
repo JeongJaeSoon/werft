@@ -55,6 +55,9 @@ services:
     environment:
       # Empty: no added delay. A load run sets it (scripts/seat-load).
       FAKE_MESSAGES_LATENCY: ${FAKE_MESSAGES_LATENCY:-}
+      # Empty: no per-minute buckets, never a 429. A load run of a company
+      # scene sets <rpm>:<itpm>:<otpm>:<burst_sec> (packages/testkit/src/fake-bucket.ts).
+      FAKE_MESSAGES_BUCKET: ${FAKE_MESSAGES_BUCKET:-}
   # Its control port: tool calls that reached it, bearer hashes, and the
   # browser's step of a workspace server's OAuth sign-in.
   fake-mcp:
