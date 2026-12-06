@@ -429,4 +429,27 @@ describe("database schema", () => {
       ],
     ]);
   });
+
+  test("keeps the indexes the home timeline reads", async () => {
+    const { client } = await migratedDatabase();
+    const indexes = await client.query<{ indexname: string; indexdef: string }>(
+      "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('conversation_turns_workspace_reply_idx', 'pending_requests_created_at_idx', 'turns_ended_at_idx') ORDER BY indexname",
+    );
+    expect(
+      indexes.rows.map(({ indexname, indexdef }) => [
+        indexname,
+        indexdef.slice(indexdef.indexOf(" USING ")),
+      ]),
+    ).toEqual([
+      [
+        "conversation_turns_workspace_reply_idx",
+        " USING btree (workspace_id, ended_at) WHERE (decision = 'reply'::text)",
+      ],
+      ["pending_requests_created_at_idx", " USING btree (created_at)"],
+      [
+        "turns_ended_at_idx",
+        " USING btree (ended_at) WHERE (ended_at IS NOT NULL)",
+      ],
+    ]);
+  });
 });

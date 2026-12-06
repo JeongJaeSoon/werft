@@ -443,6 +443,7 @@ describe("OpenAPI document", () => {
         "/v1/receipts/{id}",
         "/v1/sessions",
         "/v1/sessions/counts",
+        "/v1/timeline",
         "/v1/sessions/{id}",
         "/v1/sessions/{id}/achievement-judgments",
         "/v1/sessions/{id}/achievements",

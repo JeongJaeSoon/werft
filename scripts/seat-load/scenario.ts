@@ -60,6 +60,46 @@ export type OwnerSpec = {
   long?: boolean;
   crash_per_min?: number;
   idle_sec?: number;
+  /** The company scenes' group name (ask, fix, plong, long, bg, bglong). */
+  tag?: string;
+  /** One model call of this group: its uncached input and output tokens, and its order class. */
+  model?: ModelCall;
+  /** A continuous owner's whole job, in seconds of turns; it ends once done. */
+  work?: {
+    p50_sec: number;
+    p90_sec?: number;
+    min_sec?: number;
+    max_sec?: number;
+  };
+};
+
+export type ModelCall = { in_tok: number; out_tok: number; class: number };
+
+/** The company scenes' conversation entrance (FORMAT.md "chat"). */
+export type ChatSpec = {
+  slots: number;
+  channels: number;
+  people: number;
+  reserve?: boolean;
+  requester_cap?: number | null;
+  turn_calls?: number;
+  warm_sec?: number;
+  low_hold?: boolean;
+  /** [t, person]: a person mentions the agent. */
+  mentions: [number, number][];
+  /** [t, channel]: a channel post that mentions no agent. */
+  posts: [number, number][];
+  /** [t, open]: a person's reply in a thread an agent is in. */
+  replies: [number, number][];
+};
+
+/** The provider's per-minute ceilings (FORMAT.md "provider"); null leaves one open. */
+export type ProviderSpec = {
+  rpm: number | null;
+  itpm: number | null;
+  otpm: number | null;
+  burst_sec?: number;
+  order?: string;
 };
 
 export type Scenario = {
@@ -77,6 +117,10 @@ export type Scenario = {
   sample_sec?: number;
   reattach?: { p50: number; p95?: number; sigma?: number };
   detach?: { p50: number; p95?: number; sigma?: number };
+  /** With owners' `model`: a turn is a model call, then this many seconds of tools, again. */
+  req_gap_sec?: number;
+  chat?: ChatSpec;
+  provider?: ProviderSpec;
   owners: OwnerSpec[];
 } & Record<string, unknown>;
 
@@ -95,6 +139,9 @@ export type Opening = {
   /** After the `turns` messages, another with this probability; every next one after this delay. */
   nextMessage: { prob: number; delay: Spread };
   humanWait: { prob: number; wait: Spread } | null;
+  tag: string | null;
+  model: ModelCall | null;
+  work: NonNullable<OwnerSpec["work"]> | null;
 };
 
 const MODEL_ONLY = ["long", "crash_per_min", "idle_sec"] as const;
@@ -236,8 +283,62 @@ export function parseScenario(value: unknown): Scenario {
         "wait_min_sec",
         "wait_max_sec",
       );
+    if (o.model !== undefined) {
+      const m = o.model as Record<string, unknown>;
+      num(m.in_tok, `${path}.model.in_tok`);
+      num(m.out_tok, `${path}.model.out_tok`);
+      if (![0, 1, 2].includes(m.class as number))
+        fail(`${path}.model.class`, "must be 0, 1 or 2");
+    }
+    if (o.work !== undefined) {
+      const w = o.work as Record<string, unknown>;
+      const p50 = num(w.p50_sec, `${path}.work.p50_sec`, 0.001);
+      if (w.p90_sec !== undefined) num(w.p90_sec, `${path}.work.p90_sec`, p50);
+      if (w.max_sec !== undefined)
+        num(
+          w.max_sec,
+          `${path}.work.max_sec`,
+          num(w.min_sec ?? 0, `${path}.work.min_sec`),
+        );
+    }
   }
+  if (s.req_gap_sec !== undefined) num(s.req_gap_sec, "req_gap_sec", 0.001);
+  if (s.provider !== undefined) {
+    const p = s.provider as Record<string, unknown>;
+    for (const key of ["rpm", "itpm", "otpm"])
+      if (p[key] !== null) num(p[key], `provider.${key}`, 1e-9);
+    if (p.burst_sec !== undefined) num(p.burst_sec, "provider.burst_sec", 1e-9);
+  }
+  if (s.chat !== undefined) checkChat(s.chat);
   return s as Scenario;
+}
+
+function checkChat(value: unknown) {
+  const c = (value ?? {}) as Record<string, unknown>;
+  num(c.slots, "chat.slots", 1);
+  const channels = num(c.channels, "chat.channels", 1);
+  const people = num(c.people, "chat.people", 1);
+  const pairs = (key: string, bound: number | null) => {
+    const list = c[key];
+    if (!Array.isArray(list)) fail(`chat.${key}`, "must be a list of [t, n]");
+    for (const [i, item] of list.entries()) {
+      if (!Array.isArray(item) || item.length !== 2)
+        fail(`chat.${key}[${i}]`, "must be [t, n]");
+      num(item[0], `chat.${key}[${i}][0]`);
+      const n = num(item[1], `chat.${key}[${i}][1]`);
+      if (bound !== null && (n >= bound || !Number.isInteger(n)))
+        fail(`chat.${key}[${i}][1]`, `must be an index below ${bound}`);
+    }
+  };
+  pairs("mentions", people);
+  pairs("posts", channels);
+  pairs("replies", null);
+}
+
+/** FAKE_MESSAGES_BUCKET for the scene's provider (packages/testkit/src/fake-bucket.ts). */
+export function bucketSpecOf(provider: ProviderSpec): string {
+  const rate = (value: number | null) => (value === null ? "-" : String(value));
+  return `${rate(provider.rpm)}:${rate(provider.itpm)}:${rate(provider.otpm)}:${provider.burst_sec ?? 60}`;
 }
 
 /** What the real run cannot do of a scene, one line each, for the result's notes. */
@@ -259,8 +360,46 @@ export function modelOnlyNotes(scenario: Scenario): string[] {
       );
     }
   }
+  for (const key of [
+    "reserve",
+    "park_lag_sec",
+    "answer_lag_sec",
+    "ask_counts_work",
+    "low_hold",
+    "guards",
+    "yield_after_sec",
+  ]) {
+    if (scenario[key] !== undefined)
+      notes.push(
+        `${key} is the model's alone; the real run has the product's own behaviour`,
+      );
+  }
+  const { chat, provider } = scenario;
+  if (provider?.order !== undefined && provider.order !== "raw")
+    notes.push(
+      `provider.order ${provider.order} has no counterpart in the product: each engine retries its own 429 (raw)`,
+    );
+  if (chat?.reserve === true)
+    notes.push(
+      "chat.reserve is the model's alone: the product keeps no slots for mentions",
+    );
+  if (chat?.low_hold === true)
+    notes.push(
+      "chat.low_hold is the model's alone: the product has no such hold",
+    );
+  if (chat?.requester_cap !== undefined && chat.requester_cap !== null)
+    notes.push(
+      "chat.requester_cap is the model's alone: the product counts no calls per person",
+    );
+  if (chat !== undefined && chat.slots < CONVERSATION_SLOTS_MIN)
+    notes.push(
+      `chat.slots ${chat.slots} is below the product's least conversation_slots: the run used ${CONVERSATION_SLOTS_MIN}`,
+    );
   return notes;
 }
+
+/** packages/contracts/src/api/installation-config.ts, conversation_slots. */
+export const CONVERSATION_SLOTS_MIN = 2;
 
 /** mulberry32: the scene's seed gives the same arrivals and turns each run. */
 export function rngOf(seed: number): () => number {
@@ -428,6 +567,9 @@ export function openingsOf(scenario: Scenario, until: number): Opening[] {
             }),
           }
         : null,
+      tag: spec.tag ?? null,
+      model: spec.model ?? null,
+      work: spec.work ?? null,
     };
     const arrivalRandom =
       spec.arrivals &&
@@ -480,22 +622,11 @@ export function scriptedTurn(
     delayMs,
   }));
   if (questionAt !== null) {
-    steps.splice(Math.min(calls - 1, Math.floor(questionAt * calls)), 0, {
-      tool: "AskUserQuestion",
-      input: {
-        questions: [
-          {
-            question: "Go on?",
-            header: "Load",
-            options: [
-              { label: "Yes", description: "go on" },
-              { label: "No", description: "stop" },
-            ],
-            multiSelect: false,
-          },
-        ],
-      },
-    });
+    steps.splice(
+      Math.min(calls - 1, Math.floor(questionAt * calls)),
+      0,
+      QUESTION_STEP,
+    );
   }
   const spec = {
     id: `seat-${crypto.randomUUID()}`,
@@ -505,3 +636,74 @@ export function scriptedTurn(
   };
   return `GATE-SPEC ${JSON.stringify(spec)}`;
 }
+
+/** A continuous owner's job size: log-normal from p50 and p90, kept within min and max. */
+export function workSeconds(
+  work: NonNullable<Opening["work"]>,
+  random: () => number,
+): number {
+  const sigma =
+    work.p90_sec !== undefined && work.p90_sec > work.p50_sec
+      ? Math.log(work.p90_sec / work.p50_sec) / Z90
+      : 0;
+  const drawn = work.p50_sec * Math.exp(sigma * normal(random));
+  return Math.min(
+    work.max_sec ?? Number.POSITIVE_INFINITY,
+    Math.max(work.min_sec ?? 0, drawn),
+  );
+}
+
+/**
+ * A company scene's turn (FORMAT.md, owners[].model): a model call, then
+ * `gapSec` of tool work (a Bash `sleep`), again, until the turn's `seconds`
+ * are spent, and a last call that answers. Every call declares the group's
+ * tokens and order class, which the fake model's bucket takes
+ * (FAKE_MESSAGES_BUCKET). The model's own delay (FAKE_MESSAGES_LATENCY) comes
+ * on top of each call. The id lets the run find the turn's calls in the fake
+ * model's request log.
+ */
+export function companyTurn(
+  seconds: number,
+  questionAt: number | null,
+  gapSec: number,
+  model: ModelCall,
+): { id: string; text: string } {
+  const tools = Math.max(0, Math.ceil(seconds / gapSec) - 1);
+  const sleep = tools === 0 ? 0 : seconds / tools;
+  const steps: unknown[] = Array.from({ length: tools }, () => ({
+    tool: "Bash",
+    input: {
+      command: `sleep ${sleep.toFixed(1)}`,
+      description: "load turn step",
+    },
+  }));
+  if (questionAt !== null) {
+    steps.splice(Math.floor(questionAt * (tools + 1)), 0, QUESTION_STEP);
+  }
+  const id = `seat-${crypto.randomUUID()}`;
+  const spec = {
+    id,
+    steps,
+    final: "load turn done",
+    usage: { input_tokens: model.in_tok, output_tokens: model.out_tok },
+    class: model.class,
+  };
+  return { id, text: `GATE-SPEC ${JSON.stringify(spec)}` };
+}
+
+const QUESTION_STEP = {
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        question: "Go on?",
+        header: "Load",
+        options: [
+          { label: "Yes", description: "go on" },
+          { label: "No", description: "stop" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  },
+};
