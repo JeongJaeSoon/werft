@@ -1,4 +1,8 @@
-import type { SessionId } from "@werft-ai/contracts";
+import {
+  QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
+  QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type SessionId,
+} from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -14,16 +18,21 @@ export const SEAT_RULES = {
    * same: a tie-break, not a rank, and bounded, so who it passes is finite.
    */
   humanTieAdvanceMs: 120_000,
-  /** One owner's share of the slots, before the floor of one slot. */
-  ownerSharePercent: 10,
+  /**
+   * One owner's share of the slots, before the floor of one slot: what
+   * applies until an installation saves its own.
+   */
+  ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
+  /** How long a slot is kept before its session competes for it again. */
+  slotHoldSec: QUEUE_SLOT_HOLD_SEC_DEFAULT,
 } as const;
 
 /** The slots one owner runs before what it takes is borrowed. */
-export function ownerShare(slotLimit: number): number {
-  return Math.max(
-    1,
-    Math.floor((slotLimit * SEAT_RULES.ownerSharePercent) / 100),
-  );
+export function ownerShare(
+  slotLimit: number,
+  sharePercent: number = SEAT_RULES.ownerSharePercent,
+): number {
+  return Math.max(1, Math.floor((slotLimit * sharePercent) / 100));
 }
 
 /** A session waiting for a slot, as the line reads it. */
@@ -87,11 +96,13 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
 export function planLaunches(input: {
   seats: number;
   slotLimit: number;
+  /** The installation's own share; left out, `SEAT_RULES`'s. */
+  ownerSharePercent?: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
   vacate?: Vacate;
 }): PlannedLaunch[] {
-  const share = ownerShare(input.slotLimit);
+  const share = ownerShare(input.slotLimit, input.ownerSharePercent);
   const facts = new Map(
     input.owners.map((owner) => [owner.owner, { ...owner }]),
   );
