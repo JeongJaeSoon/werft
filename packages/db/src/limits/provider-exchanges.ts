@@ -7,6 +7,7 @@ import type {
   BudgetChoice,
   BudgetReserveInput,
   HeldSpend,
+  ProviderExchangeCutResult,
   ProviderExchangeInput,
   ProviderExchangeLedger,
   ProviderExchangeOpenResult,
@@ -275,6 +276,18 @@ export function createProviderExchangeLedger(
      * next call; a failed read fails that open.
      */
     admits: () => Promise<(held: HeldSpend) => boolean | SessionRefusedLimit>;
+    /**
+     * Settles a cut call in `tx` as estimated: the sessions domain's
+     * settleEstimatedIn, handed in by @werft-ai/db because sessions imports
+     * this folder.
+     */
+    settleEstimated: (
+      tx: Database,
+      row: EndedAttemptExchange,
+    ) => Promise<
+      | { outcome: "recorded"; line: { costUsd: number } }
+      | { outcome: "replayed" | "conflict" | "unknown_attempt" }
+    >;
   },
 ): ProviderExchangeLedger {
   return {
@@ -489,6 +502,40 @@ export function createProviderExchangeLedger(
           releasedAt: sql`clock_timestamp()`,
         });
         return "released";
+      });
+    },
+
+    cut(input): Promise<ProviderExchangeCutResult> {
+      return db.transaction(async (tx) => {
+        // Under the exchange's lock, judged again: a report, a release, the
+        // reconciler or another cut that came first decides, and this one
+        // charges nothing.
+        await lockProviderExchange(tx, input.exchangeId);
+        const standing = await standingOf(tx, input);
+        if (standing.kind === "none") return { outcome: "gone" };
+        if (standing.kind !== "row") return { outcome: standing.kind };
+        if (!standing.sameOwner) return { outcome: "conflict" };
+        if (standing.released) return { outcome: "released" };
+        const [row] = await tx
+          .select({ reserve: providerExchanges.reserve })
+          .from(providerExchanges)
+          .where(eq(providerExchanges.exchangeId, input.exchangeId))
+          .for("update");
+        if (row === undefined) return { outcome: "gone" };
+        const settled = await options.settleEstimated(tx, {
+          exchangeId: input.exchangeId,
+          sessionId: input.sessionId,
+          attemptId: input.attemptId,
+          reserve: row.reserve,
+        });
+        switch (settled.outcome) {
+          case "recorded":
+            return { outcome: "estimated", costUsd: settled.line.costUsd };
+          case "replayed":
+            return { outcome: "settled" };
+          default:
+            return { outcome: settled.outcome };
+        }
       });
     },
   };

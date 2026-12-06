@@ -18,7 +18,6 @@ import type {
   PassLock,
   ReplaceReason,
   ReserveLaunchInput,
-  SchedulerDemand,
   SchedulerStore,
   SessionBudget,
   Setting,
@@ -47,7 +46,6 @@ import {
   isNull,
   lte,
   max,
-  notExists,
   notInArray,
   or,
   type SQL,
@@ -69,13 +67,20 @@ import {
 } from "../schema.ts";
 import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
+  awaitingLaunch,
   contextCoverage,
   contextGap,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
-  launchable,
+  keptWithoutClaim,
   launchRefusal,
+  longWorkHeld,
+  readLineFacts,
   recordEvent,
+  recordRoomWait,
+  setAsideReclaimable,
+  slotOnItsWayBack,
+  waitedSinceCapacityWait,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -148,11 +153,11 @@ const DESIRED_RUNNING = "running";
 
 /**
  * The one admission state a session never comes back from. Everything else
- * is resumed into the same session, and its workspace is kept — `stopped`
- * and `paused` only until their TTL runs out, and then only through
- * `claimWorkspaceReclaim`, which resume waits for. Such a session resumes
- * from its checkpoint, which the worker restores over whatever the volume
- * held, so its volume is a cache past that point, not the session's work.
+ * is resumed into the same session, and its workspace kept — `stopped`,
+ * `paused` and a task set aside only until their time is up, then only via
+ * `claimWorkspaceReclaim`, which resume and launch wait for. Such a session
+ * resumes from its checkpoint, restored over whatever the volume held, so
+ * its volume is a cache past that point, not the session's work.
  */
 const FINAL_ADMISSION_STATES: Array<
   (typeof sessions.admissionState.enumValues)[number]
@@ -194,31 +199,6 @@ function launchStillWanted(db: Database) {
         ),
       ),
   );
-}
-
-/**
- * The launch queue: the `unassigned_sessions` ⋈ `sessions` rows a scheduler
- * pass may launch, before its LIMIT. The platform metrics count the same
- * rows, so their queue is the one the scheduler drains.
- */
-export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
-  return and(
-    // Budget and restore backoff included: before the LIMIT, so a backlog
-    // of spent sessions cannot crowd out the ones that can still run, nor
-    // sessions waiting out a restore backoff.
-    launchable("queue", { budget }),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(workerLaunches)
-        .where(and(eq(workerLaunches.sessionId, sessions.id), holdsSlot())),
-    ),
-  ) as SQL;
-}
-
-/** How long the launch has waited for room, in ms on the database clock. */
-function waitedSinceCapacityWait() {
-  return sql<number>`(extract(epoch from (${DB_NOW} - ${workerLaunches.capacityWaitSince})) * 1000)::float8`;
 }
 
 /** The scheduler, with the surface's part its worker side reads sources through. */
@@ -297,39 +277,24 @@ export function createPostgresSchedulerStore(
       };
     },
 
-    async inspectDemand({ limit, excluding = [] }): Promise<SchedulerDemand> {
+    async inspectDemand({ limit, excluding = [], longWork }) {
       const [active] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(workerLaunches)
         .where(holdsSlot());
+      const activeExecutionCount = active?.count ?? 0;
       if (limit <= 0) {
         return {
-          activeExecutionCount: active?.count ?? 0,
-          eligibleSessionIds: [],
+          activeExecutionCount,
+          waiting: [],
+          owners: [],
+          truncated: false,
+          longRunning: 0,
         };
       }
-      const budget = await budgetNow();
-      const eligible = await db
-        .select({ sessionId: unassignedSessions.sessionId })
-        .from(unassignedSessions)
-        .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
-        .where(
-          and(
-            awaitingLaunch(db, budget),
-            excluding.length === 0
-              ? undefined
-              : notInArray(unassignedSessions.sessionId, [...excluding]),
-          ),
-        )
-        .orderBy(
-          asc(unassignedSessions.signaledAt),
-          asc(unassignedSessions.sessionId),
-        )
-        .limit(limit);
-      return {
-        activeExecutionCount: active?.count ?? 0,
-        eligibleSessionIds: eligible.map((row) => row.sessionId),
-      };
+      const eligible = awaitingLaunch(db, await budgetNow());
+      const line = { limit, excluding, eligible, longWork };
+      return { activeExecutionCount, ...(await readLineFacts(db, line)) };
     },
 
     async reserveLaunch(
@@ -348,6 +313,8 @@ export function createPostgresSchedulerStore(
           .from(workerLaunches)
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
+        const { long } = input;
+        if (long && (await longWorkHeld(tx, long)) >= long.slots) return null;
         const [session] = await tx
           .select({
             admissionState: sessions.admissionState,
@@ -358,6 +325,7 @@ export function createPostgresSchedulerStore(
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             partition: sessions.partition,
             restoreRetryAt: sessions.restoreRetryAt,
+            workspaceReclaimId: sessions.workspaceReclaimId,
           })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
@@ -438,6 +406,8 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          queueOwner: input.queue.owner,
+          queueSource: input.queue.source,
           resources: intent.resources,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
@@ -621,6 +591,9 @@ export function createPostgresSchedulerStore(
         };
       });
     },
+
+    recordRoomWait: (ref, message) =>
+      recordRoomWait(db, ref, message.slice(0, LAUNCH_ERROR_MAX_CHARS)),
 
     async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
       return db.transaction(async (tx) => {
@@ -980,12 +953,9 @@ export function createPostgresSchedulerStore(
           image: workerLaunches.image,
           sessionId: sessions.id,
           // A drained worker with a turn still open is not giving its room
-          // back soon; only one with none is on its way out.
-          stopping: sql<boolean>`${workerLaunches.drainRequestedAt} IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM ${turns}
-            WHERE ${turns.sessionId} = ${sessions.id}
-              AND ${inArray(turns.status, OPEN_TURN_STATUSES)}
-          )`,
+          // back soon; only one with none is on its way out, asked to go or
+          // going at its turn's end.
+          stopping: sql<boolean>`${slotOnItsWayBack()}`,
           drainRequested: sql<boolean>`${workerLaunches.drainRequestedAt} IS NOT NULL`,
           idle: sql<boolean>`${idleWorkerCondition()}`,
           idleSince: idleSince(),
@@ -1263,7 +1233,7 @@ export function createPostgresSchedulerStore(
               and(
                 notInArray(sessions.admissionState, FINAL_ADMISSION_STATES),
                 or(
-                  sql`${sessions.admissionState} NOT IN ('stopped', 'paused')`,
+                  keptWithoutClaim(),
                   and(
                     sql`${sessions.admissionState} = 'stopped'`,
                     options.stoppedTtlMs === undefined
@@ -1387,7 +1357,7 @@ export function createPostgresSchedulerStore(
           ) {
             return { kind: "retained" };
           }
-        } else {
+        } else if (!(await setAsideReclaimable(tx, sessionId))) {
           return { kind: "retained" };
         }
         const claim = randomUUID();

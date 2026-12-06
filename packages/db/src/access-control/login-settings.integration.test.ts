@@ -32,6 +32,7 @@ import {
 import { deletedBy } from "../soft-delete.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { allowFor, memberManageAllow } from "../testing/member-manage-allow.ts";
+import { listenForWakes } from "../testing/session-wakes.ts";
 import { liveSetupLinkHash } from "../testing/setup-link.ts";
 import {
   bootstrapAdmin,
@@ -83,6 +84,7 @@ integration("who may sign in with a password", () => {
     userId,
     workspaceId,
     receiptId: randomUUID(),
+    requestId: randomUUID(),
   });
   const acting = (userId: string) => ({
     principal: {
@@ -177,6 +179,14 @@ integration("who may sign in with a password", () => {
         .where(eq(receipts.operation, operation))
         .orderBy(receipts.createdAt)
     ).at(-1);
+  const requestOf = async (operation: string) =>
+    (
+      await db
+        .select({ requestId: receipts.requestId })
+        .from(receipts)
+        .where(eq(receipts.operation, operation))
+        .orderBy(receipts.createdAt)
+    ).at(-1)?.requestId;
   /** Passwords closed, with `admin` named and one provider on. */
   const closed = async (admin: string) => {
     const idp = await provider();
@@ -249,6 +259,7 @@ integration("who may sign in with a password", () => {
 
   test("bootstrap names the admin it makes the emergency admin", async () => {
     first = randomUUID();
+    const booting = randomUUID();
     await bootstrapAdmin(db, {
       userId: first,
       email: "first@example.com",
@@ -259,8 +270,11 @@ integration("who may sign in with a password", () => {
       workspaceName: "Acme",
       setupTokenHash: await liveSetupLinkHash(db),
       receiptId: randomUUID(),
+      requestId: booting,
       loginMethodId: randomUUID(),
     });
+    // POST /v1/auth/bootstrap spent the link: the receipt names that request.
+    expect(await requestOf("bootstrap_admin")).toBe(booting);
     expect(await store.read()).toEqual({
       passwordLogin: "on",
       emergencyAdmin: {
@@ -456,10 +470,18 @@ integration("who may sign in with a password", () => {
       await session(member.id, null),
     ];
     expect(await store.hasProviderAccount(owner.id)).toBe(true);
-    const result = await store.setPasswordLogin({
-      value: "emergency_only",
-      audit: audit(owner.id),
-    });
+    const wakes = await listenForWakes(database.url);
+    let result: Awaited<ReturnType<typeof store.setPasswordLogin>>;
+    try {
+      result = await store.setPasswordLogin({
+        value: "emergency_only",
+        audit: audit(owner.id),
+      });
+      // Their open streams close at once; the kept sessions' do not.
+      expect(await wakes.woken()).toEqual([...ended].sort());
+    } finally {
+      await wakes.stop();
+    }
     expect(result).toMatchObject({ outcome: "changed", sessionsRevoked: 3 });
     for (const id of kept) expect(await live(id)).toBe(true);
     for (const id of ended) expect(await live(id)).toBe(false);
@@ -498,6 +520,7 @@ integration("who may sign in with a password", () => {
           tokenHash: early,
           ttlMs: 60_000,
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         })
       ).outcome,
     ).toBe("issued");
@@ -527,6 +550,7 @@ integration("who may sign in with a password", () => {
         tokenHash: early,
         passwordHash: "argon2id$changed",
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toBeNull();
     const [link] = await db
@@ -544,6 +568,7 @@ integration("who may sign in with a password", () => {
         tokenHash: newHash(),
         ttlMs: 60_000,
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       });
     expect(await issue(member.id)).toEqual({ outcome: "password_closed" });
 
@@ -567,6 +592,7 @@ integration("who may sign in with a password", () => {
           maxLive: 5,
         },
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "password_closed" });
     const [invite] = await db
@@ -612,6 +638,7 @@ integration("who may sign in with a password", () => {
           maxLive: 5,
         },
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "password_closed" });
     expect(
@@ -627,6 +654,7 @@ integration("who may sign in with a password", () => {
     // The emergency admin still signs in with a password, so another
     // admin's link for them is issued and taken while passwords are closed.
     const forAdmin = newHash();
+    const issuing = randomUUID();
     expect(
       (
         await issuePasswordReset(db, {
@@ -638,16 +666,22 @@ integration("who may sign in with a password", () => {
           tokenHash: forAdmin,
           ttlMs: 60_000,
           receiptId: randomUUID(),
+          requestId: issuing,
         })
       ).outcome,
     ).toBe("issued");
+    expect(await requestOf("issue_password_reset")).toBe(issuing);
+    const resetting = randomUUID();
     expect(
       await consumePasswordReset(db, {
         tokenHash: forAdmin,
         passwordHash: "argon2id$changed",
         receiptId: randomUUID(),
+        requestId: resetting,
       }),
     ).not.toBeNull();
+    // The link is spent before sign-in, yet by a request, which it names.
+    expect(await requestOf("reset_password")).toBe(resetting);
     expect(
       await db.$count(
         users,
@@ -689,6 +723,7 @@ integration("who may sign in with a password", () => {
         loginMethodId: target.passwordMethodId,
         workspaceId,
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       });
     expect(await off("membership")).toEqual({ outcome: "emergency_admin" });
     expect(await off("account")).toEqual({ outcome: "emergency_admin" });
@@ -829,6 +864,7 @@ integration("who may sign in with a password", () => {
         tokenHash,
         passwordHash: "argon2id$operator",
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       });
     const hashOf = async (userId: string) =>
       (
@@ -861,6 +897,8 @@ integration("who may sign in with a password", () => {
         result: { issued_by: "operator_cli", target_role: "admin" },
         actor: null,
       });
+      // The operator's command is no request.
+      expect(await requestOf("issue_password_reset")).toBeNull();
     });
 
     test("used, gives an admin who had no password one, and names them in the same transaction, passwords closed or not", async () => {
@@ -1022,6 +1060,7 @@ integration("who may sign in with a password", () => {
           tokenHash: issued.tokenHash,
           passwordHash: HASH,
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         }),
       ).toBeNull();
       const [unused] = await db
@@ -1086,6 +1125,7 @@ integration("who may sign in with a password", () => {
             maxLive: 5,
           },
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         }),
       ).toEqual({ outcome: "emergency_admin" });
       const [invite] = await db

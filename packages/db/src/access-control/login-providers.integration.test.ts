@@ -18,6 +18,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
+import { listenForWakes } from "../testing/session-wakes.ts";
 import {
   createWebSession,
   resolveWebSession,
@@ -75,6 +76,7 @@ integration("login providers", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash,
@@ -332,6 +334,36 @@ integration("login providers", () => {
         { outcome: "provider_off" },
       );
       expect(await disableLoginProvider(db, randomUUID())).toBeNull();
+    });
+
+    test("wakes the open streams of the sessions it ends and no others", async () => {
+      const target = await seedLoginProvider(db, { issuer: newIssuer() });
+      const bystander = await seedLoginProvider(db, { issuer: newIssuer() });
+      await signIn(target, "sub-1", "one@example.com");
+      await signIn(target, "sub-2", "two@example.com");
+      await signIn(bystander, "sub-1", "other@example.com");
+      const ended = (
+        await db
+          .select({ id: webSessions.id })
+          .from(webSessions)
+          .innerJoin(
+            loginMethods,
+            eq(loginMethods.id, webSessions.loginMethodId),
+          )
+          .where(eq(loginMethods.issuer, target.issuer))
+      )
+        .map((row) => row.id)
+        .sort();
+      expect(ended).toHaveLength(2);
+      const wakes = await listenForWakes(database.url);
+      try {
+        expect(await disableLoginProvider(db, target.id)).toEqual({
+          sessionsRevoked: 2,
+        });
+        expect(await wakes.woken()).toEqual(ended);
+      } finally {
+        await wakes.stop();
+      }
     });
 
     test("waits for a sign-in already under way and ends the session it makes", async () => {

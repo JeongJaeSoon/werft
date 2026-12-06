@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
@@ -23,7 +24,11 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const now = new Date("2026-11-24T00:00:00.000Z");
-const lease = { now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+const lease = {
+  now,
+  leaseMs: CONVERSATION_TURN_LEASE_MS,
+  slots: CONVERSATION_SLOTS_DEFAULT,
+};
 const entry = (
   attempt = 1,
   inputId = conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -486,6 +491,101 @@ integration(
       ).rejects.toThrow(/conversation_turn_queue_priority_check/);
     }, 60_000);
 
+    test("a turn queued with no class and no requester, as an older API image queues it, is handed out as a called turn of nobody", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const caller = { kind: "user", id: "U0P3CALLER" } as const;
+      const [held, engaged, old, called] = [
+        await fixture.turn(),
+        await fixture.turn(),
+        await fixture.turn(),
+        await fixture.turn(),
+      ];
+      await queue.enqueue(held, { ...entry(), requester: caller });
+      const runtimeId = runtime();
+      // The caller has one turn out from here on.
+      expect((await queue.lease({ runtimeId, ...lease }))?.turn_id).toBe(
+        held.turn_id,
+      );
+      await queue.enqueue(engaged, {
+        ...entry(),
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-p3" },
+      });
+      await queue.enqueue(called, { ...entry(), requester: caller });
+      await queue.enqueue(old, entry());
+      await pool.query(
+        `UPDATE conversation_turn_queue
+         SET priority_class = NULL, requester_kind = NULL, requester_id = NULL
+         WHERE turn_id = $1`,
+        [old.turn_id],
+      );
+
+      const taken = [];
+      for (let i = 0; i < 3; i += 1) {
+        taken.push((await queue.lease({ runtimeId, ...lease }))?.turn_id);
+      }
+
+      expect(taken).toEqual([
+        // Queued last, and still before the engaged turn, as a called turn,
+        // and before the called turn of a requester with a turn out, as
+        // nobody's.
+        old.turn_id,
+        called.turn_id,
+        engaged.turn_id,
+      ]);
+    }, 60_000);
+
+    test("one runtime holds the turns of two topics at once, and the first topic's second turn stays queued until its first ends", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key);
+      const first = await fixture.turn();
+      const second = await fixture.turn(first);
+      const other = await fixture.turn();
+      for (const turn of [first, second, other]) {
+        await queue.enqueue(turn, entry());
+      }
+      const runtimeId = runtime();
+      const states = async () =>
+        (
+          await pool.query(
+            `SELECT turn_id, state, runtime_id FROM conversation_turn_queue ORDER BY seq`,
+          )
+        ).rows;
+
+      const a = await queue.lease({ runtimeId, ...lease });
+      const b = await queue.lease({ runtimeId, ...lease });
+
+      expect([a?.turn_id, b?.turn_id]).toEqual([first.turn_id, other.turn_id]);
+      expect(await queue.lease({ runtimeId, ...lease })).toBeNull();
+      expect(await states()).toEqual([
+        { turn_id: first.turn_id, state: "leased", runtime_id: runtimeId },
+        { turn_id: second.turn_id, state: "queued", runtime_id: null },
+        { turn_id: other.turn_id, state: "leased", runtime_id: runtimeId },
+      ]);
+
+      if (a === null) throw new Error("the first turn was not leased");
+      await queue.report({
+        turnId: a.turn_id,
+        leaseId: a.lease_id,
+        runtimeId,
+        result: { outcome: "completed", text: "answer" },
+        now,
+      });
+      expect((await queue.lease({ runtimeId, ...lease }))?.turn_id).toBe(
+        second.turn_id,
+      );
+      expect(await states()).toEqual([
+        { turn_id: first.turn_id, state: "ended", runtime_id: runtimeId },
+        { turn_id: second.turn_id, state: "leased", runtime_id: runtimeId },
+        { turn_id: other.turn_id, state: "leased", runtime_id: runtimeId },
+      ]);
+    }, 60_000);
+
     test("turns of three topics are handed out in the order they were queued", async () => {
       const a = await apiProcess();
       const b = await apiProcess();
@@ -531,8 +631,14 @@ integration(
         takeBy: new Date(now.getTime() + 60_000),
       });
       expect(
-        (await queue.lease({ runtimeId: runtime(), now, leaseMs: 1_000 }))
-          ?.turn_id,
+        (
+          await queue.lease({
+            runtimeId: runtime(),
+            now,
+            leaseMs: 1_000,
+            slots: CONVERSATION_SLOTS_DEFAULT,
+          })
+        )?.turn_id,
       ).toBe(expiring.turn_id);
       expect(
         (await queue.lease({ runtimeId: runtime(), ...lease }))?.turn_id,
@@ -557,6 +663,7 @@ integration(
             runtimeId: runtime(),
             now: later,
             leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots: CONVERSATION_SLOTS_DEFAULT,
           })
         )?.turn_id,
       ).toBe(next.turn_id);
@@ -577,3 +684,64 @@ integration(
     }, 60_000);
   },
 );
+
+integration("the installation's slots across API processes", () => {
+  test("two processes leasing at once hand turns no person called every slot and no more", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const queues = [
+      createPostgresConversationTurnQueue(a.db, key),
+      createPostgresConversationTurnQueue(b.db, key),
+    ];
+    for (let i = 0; i < 11; i += 1) {
+      await queues[i % 2]?.enqueue(await fixture.turn(), {
+        ...entry(),
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-slots" },
+      });
+    }
+
+    // Eight slots: more leases at once than turns to hand out.
+    await Promise.all(
+      Array.from({ length: 24 }, (_, index) =>
+        queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
+      ),
+    );
+    const { rows } = await a.pool.query<{ total: number }>(
+      `SELECT count(*)::int AS total
+       FROM conversation_turn_queue WHERE state = 'leased'`,
+    );
+
+    expect(rows).toEqual([{ total: 8 }]);
+  }, 60_000);
+
+  test("two processes leasing at once into the last slot hand it out once", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const queueA = createPostgresConversationTurnQueue(a.db, key);
+    const queueB = createPostgresConversationTurnQueue(b.db, key);
+    for (let round = 0; round < 10; round += 1) {
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      for (let i = 0; i < 4; i += 1) {
+        await queueA.enqueue(await fixture.turn(), {
+          ...entry(),
+          requester: { kind: "user", id: `U0LAST${round}x${i}` },
+        });
+      }
+      // One slot left of two: both processes ask for it at once.
+      await queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 });
+      const taken = await Promise.all([
+        queueA.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
+        queueB.lease({ runtimeId: runtime(), ...lease, slots: 2 }),
+      ]);
+      expect([round, taken.filter((turn) => turn !== null).length]).toEqual([
+        round,
+        1,
+      ]);
+    }
+  }, 120_000);
+});

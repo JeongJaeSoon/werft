@@ -601,6 +601,10 @@ const NOTICE_FOR: Record<
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
   listening_off: "noRight",
+  // A member's turn-on of a stopped channel: decided on the web only.
+  not_private_channel: "noRight",
+  not_channel_member: "noRight",
+  channel_member_unconfirmed: "noRight",
   // Access decisions: a person whose basis is missing or no longer valid
   // gets it back by linking again; the rest read as a missing right, and a
   // policy or membership that could not be read as a passing failure.

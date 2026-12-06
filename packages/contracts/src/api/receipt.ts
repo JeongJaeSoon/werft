@@ -215,6 +215,10 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // An agent's memory setting, or its workspace's ceiling, changed; the
+  // result holds the value before and after.
+  "set_agent_memory_access",
+  "set_memory_ceiling",
   // A workspace's audit retention changed; the result holds both values.
   "set_audit_retention",
   "rejudge_session",
@@ -320,6 +324,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",
+  // An earlier revision's text erased by a person: the file's id and the
+  // revision, nothing of what it said.
+  "erase_memory_revision",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

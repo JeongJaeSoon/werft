@@ -1008,7 +1008,7 @@ describe("secretsOf", () => {
 
 /** What the proxy sends the exchange ledger. */
 type LedgerRequest = {
-  op: "open" | "renew" | "release";
+  op: "open" | "renew" | "release" | "cut";
   exchange_id: string;
   session_id?: string;
   attempt_id?: string;
@@ -1948,17 +1948,127 @@ describe("startCredentialProxy", () => {
       expect(tls.seen).toEqual([]);
     }, 20_000);
 
-    test("a call cut once its request reached the upstream keeps its reservation", async () => {
+    /**
+     * A call whose request reached an upstream that never answers, cut by
+     * its deadline: what the worker got, and when, with the ledger answering
+     * the cut as `cutAnswer` does.
+     */
+    async function cutBeforeAnswer(
+      cutAnswer: () => Response | Promise<Response>,
+    ) {
       const up = upstream(() => new Promise<Response>(() => {}));
-      const auth = authorizer(provider(up));
-      const cut = new AbortController();
+      let asked = 0;
+      const auth = authorizer(provider(up), undefined, () =>
+        asked++ === 0
+          ? Response.json({ state: "open" }, { status: 201 })
+          : cutAnswer(),
+      );
+      const deadline = new AbortController();
       const server = proxy(auth.url, up.port, {
-        exchangeDeadline: () => cut.signal,
+        exchangeDeadline: () => deadline.signal,
       });
       const answering = messages(server.port);
       await until(() => up.seen.length === 1);
-      cut.abort(new Error("exchange deadline"));
-      await (await answering).body?.cancel();
+      const cutAt = performance.now();
+      deadline.abort(new Error("exchange deadline"));
+      const response = await answering;
+      return {
+        auth,
+        status: response.status,
+        body: await response.text(),
+        waitedMs: performance.now() - cutAt,
+      };
+    }
+
+    test("a call cut once its request reached the upstream, before any answer, is cut in the ledger before its worker is answered", async () => {
+      const { auth, status, body } = await cutBeforeAnswer(() =>
+        Response.json({ state: "estimated" }),
+      );
+      expect(status).toBe(502);
+      expect(body).toContain("upstream connection failed");
+      const [open, cut] = auth.ledgered;
+      expect(open?.op).toBe("open");
+      expect(cut).toEqual({ ...open, op: "cut" } as LedgerRequest);
+      expect(auth.ledgered).toHaveLength(2);
+      expect(auth.reported).toEqual([]);
+    });
+
+    test("a worker that hangs up before any answer has its call cut in the ledger", async () => {
+      const up = upstream(() => new Promise<Response>(() => {}));
+      const auth = authorizer(provider(up));
+      const server = proxy(auth.url, up.port);
+      const held = await rawRequest(
+        server.port,
+        `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${WORKER_TOKEN}\r\ncontent-length: 2`,
+        "{}",
+      );
+      await until(() => up.seen.length === 1);
+      held.socket.end();
+      await until(() => auth.ledgered.length === 2);
+      expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "cut"]);
+      expect(auth.reported).toEqual([]);
+    });
+
+    test("a cut the API refuses or does not answer within the ledger's wait changes nothing the worker gets", async () => {
+      const settled = await cutBeforeAnswer(() =>
+        Response.json({ state: "estimated" }),
+      );
+      const refused = await cutBeforeAnswer(() =>
+        Response.json({ code: "BAD_REQUEST" }, { status: 400 }),
+      );
+      const unanswered = await cutBeforeAnswer(
+        () => new Promise<Response>(() => {}),
+      );
+      for (const one of [refused, unanswered]) {
+        expect({ status: one.status, body: one.body }).toEqual({
+          status: settled.status,
+          body: settled.body,
+        });
+        expect(one.auth.ledgered.map((request) => request.op)).toEqual([
+          "open",
+          "cut",
+        ]);
+      }
+      // The wait for the cut is bounded by one ledger request's timeout.
+      expect(unanswered.waitedMs).toBeGreaterThan(4_500);
+      expect(unanswered.waitedMs).toBeLessThan(8_000);
+    }, 20_000);
+
+    test("a worker that hangs up once the answer began is reported as before, never cut", async () => {
+      const up = upstream(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    sseBody([
+                      {
+                        type: "message_start",
+                        message: {
+                          model: "claude-sonnet-4-5",
+                          usage: { input_tokens: 9 },
+                        },
+                      },
+                    ]),
+                  ),
+                );
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      );
+      const auth = authorizer(provider(up));
+      const server = proxy(auth.url, up.port);
+      const held = await rawRequest(
+        server.port,
+        `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${WORKER_TOKEN}\r\ncontent-length: 2`,
+        "{}",
+      );
+      expect(await held.answered()).toContain("message_start");
+      held.socket.end();
+      await until(() => auth.reported.length === 1);
+      expect(auth.reported[0]?.usage).toMatchObject({ input_tokens: 9 });
       await Bun.sleep(150);
       expect(auth.ledgered.map((one) => one.op)).toEqual(["open"]);
     });

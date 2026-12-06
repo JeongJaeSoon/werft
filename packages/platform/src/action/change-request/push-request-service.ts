@@ -46,6 +46,10 @@ export function createPushRequestService(deps: {
 }) {
   const { authorization, store, intents, source, catalog } = deps;
 
+  // The id requireSession's decision is recorded under.
+  const requestIdOf = (actor: PushActor) =>
+    actor.toolCallRequestId ?? actor.caller.requestId;
+
   // The session's share decides who may see or act on it, as for every other
   // session command; a session the caller cannot see is NOT_FOUND.
   const requireSession = (
@@ -132,6 +136,7 @@ export function createPushRequestService(deps: {
             ownerId: actor.ownerId,
             sessionId,
             actor: pushReceiptActor(actor),
+            requestId: requestIdOf(actor),
             operation: "request_push",
             refusal: judged.refusal,
             result: {
@@ -284,6 +289,7 @@ export function createPushRequestService(deps: {
             ownerId: actor.ownerId,
             sessionId,
             actor: pushReceiptActor(actor),
+            requestId: requestIdOf(actor),
             operation: "request_push",
             refusal,
             result: {
@@ -351,6 +357,7 @@ export function createPushRequestService(deps: {
           ownerId: actor.ownerId,
           sessionId,
           actor: pushReceiptActor(actor),
+          requestId: requestIdOf(actor),
           idempotencyKey: input.idempotencyKey,
           payloadHash: payloadHash(body),
           repositoryId,

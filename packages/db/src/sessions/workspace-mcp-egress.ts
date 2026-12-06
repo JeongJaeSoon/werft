@@ -396,6 +396,8 @@ export function createPostgresWorkspaceMcpEgressStore(
           unlinkedReceipt({
             id: record.id,
             ownerId: record.ownerId,
+            // Recorded by the egress proxy, which no request id reaches.
+            requestId: null,
             operation: "call_mcp",
             targetRef: {
               session_id: record.sessionId,

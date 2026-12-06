@@ -10,8 +10,9 @@ import {
   requirePermitted,
   SessionServiceError,
   type SurfaceAppActor,
+  type SurfaceAppLifecycle,
+  type SurfaceAppLookup,
   type SurfaceAppRecord,
-  type SurfaceAppStore,
 } from "@werft-ai/platform";
 import {
   SLACK_APP_CREATE_STALE_MS,
@@ -97,7 +98,13 @@ export type SlackLinkAppService = ReturnType<typeof createSlackLinkAppService>;
 export function createSlackLinkAppService(deps: {
   authorization: AuthorizationPolicy;
   /** Null when the API runs without a master key. */
-  apps: SurfaceAppStore | null;
+  apps:
+    | (Pick<
+        SurfaceAppLifecycle,
+        "beginLinkApp" | "finishCreate" | "failCreate"
+      > &
+        Pick<SurfaceAppLookup, "lastTokenUser" | "linkAppClient">)
+    | null;
   tokens: SlackConfigTokens | null;
   api: SlackConfigApi;
   consoleOrigin: string | null;
@@ -128,8 +135,8 @@ export function createSlackLinkAppService(deps: {
   }
 
   async function finish(
-    apps: SurfaceAppStore,
-    input: Parameters<SurfaceAppStore["finishCreate"]>[0],
+    apps: Pick<SurfaceAppLifecycle, "finishCreate">,
+    input: Parameters<SurfaceAppLifecycle["finishCreate"]>[0],
   ): Promise<SurfaceAppRecord> {
     for (let attempt = 1; ; attempt += 1) {
       try {

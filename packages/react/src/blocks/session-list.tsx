@@ -7,6 +7,7 @@ import {
   SessionRow,
   type SessionRowMessages,
   SessionTable,
+  sessionWaitMessage,
 } from "../components/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useSessions } from "../sessions.ts";
@@ -129,7 +130,10 @@ function Sessions({
     status: (status) => t(`sessions.status.${status}`),
     admission: (state) => t(`sessions.admission.${state}`),
     statusAxis: t("sessions.column.status"),
-    capacityWait: t("sessions.capacityWait"),
+    wait: (reason) => {
+      const key = sessionWaitMessage(reason);
+      return key && t(key);
+    },
     cutOff: t("session.status.ownershipLost"),
     admissionAxis: t("sessions.column.admission"),
     runtime: t("sessions.column.runtime"),

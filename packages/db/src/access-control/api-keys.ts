@@ -36,7 +36,7 @@ import {
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, apiKeys, memberships, users } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
@@ -160,11 +160,10 @@ async function writeReceipt(
     key: WorkspaceKey;
   },
 ) {
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id: input.id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),
-    requestId: principal.requestId ?? null,
     operation: input.operation,
     targetRef: {
       resource: { kind: "api_key", id: input.key.id },

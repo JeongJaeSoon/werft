@@ -290,6 +290,7 @@ integration("postgres session outcomes and the outcome refresher", () => {
       ownerId: OWNER,
       sessionId,
       actor: HUMAN,
+      requestId: null,
       idempotencyKey: `k-${randomUUID()}`,
       payloadHash: "h",
       repositoryId: repo,

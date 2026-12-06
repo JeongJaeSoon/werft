@@ -11,6 +11,7 @@ import {
   type GitHubPolicyStart,
   githubCeilingSchema,
   newSessionGitHubPolicy,
+  parseRequestId,
   type RepositoryCeiling,
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
@@ -37,7 +38,11 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { queueAchievementJudgment } from "../sessions/index.ts";
+import {
+  insertPrincipalReceipt,
+  insertRequestReceipt,
+  queueAchievementJudgment,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
@@ -486,7 +491,7 @@ export function createPostgresGitHubGateStore(
 
     async recordReceipt(input) {
       const id = randomUUID();
-      await db.insert(receipts).values({
+      await insertPrincipalReceipt(db, input, {
         id,
         ownerId: input.ownerId,
         operation: input.operation,
@@ -501,7 +506,6 @@ export function createPostgresGitHubGateStore(
         result: input.result,
         error: input.error,
         actor: input.actor,
-        requestId: input.requestId ?? null,
       });
       return id;
     },
@@ -509,7 +513,7 @@ export function createPostgresGitHubGateStore(
     recordDispatch(input) {
       return db.transaction(async (tx) => {
         const id = randomUUID();
-        await tx.insert(receipts).values({
+        await insertPrincipalReceipt(tx, input, {
           id,
           ownerId: input.context.ownerId,
           operation: "dispatch_workflow",
@@ -518,7 +522,6 @@ export function createPostgresGitHubGateStore(
           result: input.result,
           error: null,
           actor: input.actor,
-          requestId: input.requestId ?? null,
         });
         if (input.run !== null) {
           await tx.insert(githubWorkflowDispatches).values({
@@ -538,7 +541,7 @@ export function createPostgresGitHubGateStore(
     recordReview(input) {
       return db.transaction(async (tx) => {
         const id = randomUUID();
-        await tx.insert(receipts).values({
+        await insertPrincipalReceipt(tx, input, {
           id,
           ownerId: input.context.ownerId,
           operation: "review_pull_request",
@@ -547,7 +550,6 @@ export function createPostgresGitHubGateStore(
           result: input.result,
           error: null,
           actor: input.actor,
-          requestId: input.requestId ?? null,
         });
         const now = new Date();
         const inserted = await tx
@@ -730,10 +732,11 @@ export function createPostgresGitHubSettingsStore(
             })
             .where(eq(githubWorkspaceSettings.workspaceId, input.workspaceId));
         }
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id: randomUUID(),
           ownerId: input.workspaceId,
           actor: input.actor,
+          requestId: parseRequestId(input.requestId),
           operation: "set_github_ceiling",
           targetRef: {
             resource: { kind: "workspace", id: input.workspaceId },

@@ -37,7 +37,7 @@ import { cancelParkedRequests } from "./pending-requests.ts";
 import {
   insertIdempotencyKey,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
 } from "./receipt-writes.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
@@ -137,11 +137,10 @@ export function createPostgresTurnInterrupts(
         };
         await insertReceipt(
           tx,
-          requestReceipt({
+          principalReceipt(scope, {
             id: receiptId,
             ownerId: scope.principal,
             actor: scope.actor,
-            requestId: scope.requestId,
             operation: INTERRUPT,
             targetRef: {
               session_id: sessionId,

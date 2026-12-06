@@ -109,6 +109,8 @@ function service(
     recordJoin: async () => true,
     recordExternalShared: async () => false,
     unconfirmExternalShared: async () => {},
+    endEmergencyStop: async () => ({ outcome: "not_found" }),
+    findBinding: async () => null,
     ...overrides,
     list: async () => [],
     resolveSlackChannel: async () => null,
@@ -519,5 +521,83 @@ describe("a private channel waits for one of the agent's admins", () => {
         ),
       ).toBe(code);
     }
+  });
+});
+
+describe("a member of a stopped private channel turns it on (reenable)", () => {
+  test("asks binding.reenable, then ends the stop with the reason, re-reading only that the caller holds a role", async () => {
+    const ended: unknown[] = [];
+    const { bindings, actions } = service(async () => "private_channel", {
+      async endEmergencyStop(input) {
+        ended.push(input);
+        return { outcome: "ended", bindingId: "binding-1", receiptId: "r-2" };
+      },
+    });
+    expect(
+      await bindings.reenableSlackBinding(caller, AGENT, "binding-1", {
+        reason: "checked",
+      }),
+    ).toEqual({ surface_binding_id: "binding-1", receipt_id: "r-2" });
+    expect(actions).toEqual(["binding.reenable"]);
+    expect(ended).toEqual([
+      expect.objectContaining({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        bindingId: "binding-1",
+        reason: "checked",
+        managerRoles: ["admin", "member"],
+      }),
+    ]);
+  });
+
+  test("a channel already on answers 200 with no receipt; a missing binding and a person gone answer 404 and 403", async () => {
+    const answering = (
+      result: Awaited<ReturnType<SurfaceBindingStore["endEmergencyStop"]>>,
+    ) =>
+      service(async () => "private_channel", {
+        endEmergencyStop: async () => result,
+      }).bindings.reenableSlackBinding(caller, AGENT, "binding-1", {
+        reason: "checked",
+      });
+    expect(
+      await answering({ outcome: "not_stopped", bindingId: "binding-1" }),
+    ).toEqual({ surface_binding_id: "binding-1", receipt_id: null });
+    expect(await codeOf(answering({ outcome: "not_found" }))).toBe("NOT_FOUND");
+    expect(await codeOf(answering({ outcome: "actor_inactive" }))).toBe(
+      "FORBIDDEN",
+    );
+  });
+
+  test("a refusal of the policy keeps its reason code and never reaches the store", async () => {
+    let reached = false;
+    const bindings = createSurfaceBindingService({
+      authorization: {
+        authorize: async () =>
+          ({
+            outcome: "deny",
+            reason_code: "not_channel_member",
+            effective_scopes: [],
+          }) as unknown as AuthorizationDecision,
+      },
+      store: {
+        endEmergencyStop: async () => {
+          reached = true;
+          return { outcome: "not_found" };
+        },
+      } as unknown as SurfaceBindingStore,
+      channels: {
+        kindOf: async () => "private_channel",
+        sharingOf: async () => "internal",
+      },
+    });
+    const refused = await bindings
+      .reenableSlackBinding(caller, AGENT, "binding-1", { reason: "checked" })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "not_channel_member" },
+    });
+    expect(reached).toBe(false);
   });
 });

@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { ExecutionBackend } from "@werft-ai/contracts";
 import {
+  queueOwnerKeySchema,
+  queueSourceKeySchema,
+} from "@werft-ai/contracts/queue-keys";
+import {
   type ConfirmExecutionGoneResult,
   DEFAULT_NONCE_TTL_MS,
   generateLaunchNonce,
   hashWorkerToken,
   type ReserveLaunchInput,
+  type SchedulerDemand,
 } from "@werft-ai/platform";
 
 import { fromDbNow } from "../db-clock.ts";
@@ -22,8 +27,20 @@ export type TestLaunch = {
   nonce: string;
 };
 
+/** Whose share a test's reservation is for, where the test does not care. */
+export const TEST_QUEUE: ReserveLaunchInput["queue"] = {
+  owner: queueOwnerKeySchema.parse("agent:test-queue"),
+  source: queueSourceKeySchema.parse("chat"),
+};
+
+/** The sessions a pass would consider, in no particular order. */
+export function waitingIds(demand: SchedulerDemand): string[] {
+  return demand.waiting.map((session) => session.sessionId);
+}
+
 const SPEC = {
   image: "sha256:worker",
+  queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
 

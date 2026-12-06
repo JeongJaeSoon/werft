@@ -1,0 +1,276 @@
+import {
+  QUEUE_LONG_SESSION_SEC_DEFAULT,
+  QUEUE_LONG_SHARE_PERCENT_DEFAULT,
+  QUEUE_LONG_TURN_SEC_DEFAULT,
+  QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
+  QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type SessionId,
+} from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
+
+/**
+ * The numbers the seat rules are tuned with, in one place: a measurement
+ * that moves one changes its value here and nothing else.
+ */
+export const SEAT_RULES = {
+  /**
+   * How much earlier a person's line counts between owners who run the
+   * same: a tie-break, not a rank, and bounded, so who it passes is finite.
+   */
+  humanTieAdvanceMs: 120_000,
+  /**
+   * One owner's share of the slots, before the floor of one slot: what
+   * applies until an installation saves its own.
+   */
+  ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
+  /** How long a slot is kept before its session competes for it again. */
+  slotHoldSec: QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  /** The part of the slots long work is newly given. */
+  longSharePercent: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
+  /** A turn open this long holds its slot as long work. */
+  longTurnSec: QUEUE_LONG_TURN_SEC_DEFAULT,
+  /** A session whose turns ran this long in the window is long work. */
+  longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
+  /** The window a session's run time is summed over. */
+  longSessionWindowSec: 86_400,
+} as const;
+
+const slotsOf = (slotLimit: number, percent: number) =>
+  Math.max(1, Math.floor((slotLimit * percent) / 100));
+
+/** The slots one owner runs before what it takes is borrowed. */
+export function ownerShare(
+  slotLimit: number,
+  sharePercent: number = SEAT_RULES.ownerSharePercent,
+): number {
+  return slotsOf(slotLimit, sharePercent);
+}
+
+/** The slots long work is newly given while it holds fewer. */
+export function longShare(
+  slotLimit: number,
+  sharePercent: number = SEAT_RULES.longSharePercent,
+): number {
+  return slotsOf(slotLimit, sharePercent);
+}
+
+/** A session waiting for a slot, as the line reads it. */
+export type WaitingSession = {
+  sessionId: SessionId;
+  /** Its first queued turn's owner and source. */
+  owner: QueueOwnerKey;
+  source: QueueSourceKey;
+  /** Its first queued turn's place in line. */
+  since: Date;
+  /** When the session last gave a slot back; null when it never held one. */
+  releasedAt: Date | null;
+  /** Its turns ran past the long-session time in the window. */
+  long: boolean;
+};
+
+/** What the line knows of one owner that waits or runs. */
+export type OwnerFacts = {
+  owner: QueueOwnerKey;
+  /** Slots held for sessions whose first unfinished turn is this owner's. */
+  running: number;
+  /** When a launch reserved for this owner last gave its slot back. */
+  releasedAt: Date | null;
+  /** The source this owner's latest launch was reserved for. */
+  lastSource: QueueSourceKey | null;
+};
+
+/**
+ * A session that holds a slot, asked about as if it gave it back at `at`:
+ * its owner runs one fewer and is in line from `at`, and the session waits
+ * from `at` behind every other. Within `holdMs` of `at` no seat is traded
+ * between owners who would then run the same, and another session of the
+ * same owner is a candidate only once it has waited `holdMs`. A long
+ * session's slot is one fewer held by long work.
+ */
+export type Vacate = {
+  sessionId: SessionId;
+  owner: QueueOwnerKey;
+  source: QueueSourceKey;
+  at: Date;
+  holdMs: number;
+  long: boolean;
+};
+
+export type PlannedLaunch = {
+  sessionId: SessionId;
+  owner: QueueOwnerKey;
+  source: QueueSourceKey;
+  /** Its owner already ran its share when it was picked. */
+  borrowed: boolean;
+  long: boolean;
+};
+
+export type LaunchPlan = {
+  launches: PlannedLaunch[];
+  /** Long work passed over because long work holds its share. */
+  heldBack: SessionId[];
+};
+
+const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
+
+const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
+
+/**
+ * The order free slots go in, up to `seats` of them. Each pick is the owner
+ * running fewest, then the one in line longest — from its oldest wait or
+ * the last time it gave a slot back, whichever is later, a person's earlier
+ * by `SEAT_RULES.humanTieAdvanceMs` — then by key; within that owner the
+ * source after the one it was last picked for, and in that source the
+ * session in line longest. Every pick counts as one more run by its owner.
+ * While long work holds its share, long sessions are passed over and hold
+ * up no one behind them.
+ */
+export function planLaunches(input: {
+  seats: number;
+  slotLimit: number;
+  /** The installation's own share; left out, `SEAT_RULES`'s. */
+  ownerSharePercent?: number;
+  /** As `ownerSharePercent`, for long work. */
+  longSharePercent?: number;
+  /** Held slots that are long work; left out, none. */
+  longRunning?: number;
+  owners: readonly OwnerFacts[];
+  waiting: readonly WaitingSession[];
+  vacate?: Vacate;
+}): LaunchPlan {
+  const share = ownerShare(input.slotLimit, input.ownerSharePercent);
+  const longSlots = longShare(input.slotLimit, input.longSharePercent);
+  let longRunning = input.longRunning ?? 0;
+  const facts = new Map(
+    input.owners.map((owner) => [owner.owner, { ...owner }]),
+  );
+  const factsOf = (owner: QueueOwnerKey) => {
+    let found = facts.get(owner);
+    if (found === undefined) {
+      found = { owner, running: 0, releasedAt: null, lastSource: null };
+      facts.set(owner, found);
+    }
+    return found;
+  };
+  let waiting = input.waiting.map((session) => ({
+    ...session,
+    line: later(session.since, session.releasedAt),
+  }));
+  const { vacate } = input;
+  if (vacate !== undefined) {
+    const mine = factsOf(vacate.owner);
+    mine.running = Math.max(0, mine.running - 1);
+    mine.releasedAt = later(vacate.at, mine.releasedAt);
+    if (vacate.long) longRunning = Math.max(0, longRunning - 1);
+    const heldBack = vacate.at.getTime() - vacate.holdMs;
+    waiting = waiting.filter((session) => {
+      if (session.sessionId === vacate.sessionId) return false;
+      if (session.owner === vacate.owner) {
+        return session.line.getTime() <= heldBack;
+      }
+      const other = factsOf(session.owner);
+      return !(
+        other.running === mine.running &&
+        other.releasedAt !== null &&
+        other.releasedAt.getTime() > heldBack
+      );
+    });
+    waiting.push({
+      sessionId: vacate.sessionId,
+      owner: vacate.owner,
+      source: vacate.source,
+      since: vacate.at,
+      releasedAt: vacate.at,
+      long: vacate.long,
+      line: vacate.at,
+    });
+  }
+  const byOwner = new Map<QueueOwnerKey, typeof waiting>();
+  for (const session of waiting) {
+    const line = byOwner.get(session.owner) ?? [];
+    line.push(session);
+    byOwner.set(session.owner, line);
+  }
+  const ownerLine = (owner: QueueOwnerKey, sessions: typeof waiting) => {
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const session of sessions) {
+      oldest = Math.min(oldest, session.line.getTime());
+    }
+    const released = factsOf(owner).releasedAt?.getTime() ?? oldest;
+    return (
+      Math.max(oldest, released) -
+      (isPerson(owner) ? SEAT_RULES.humanTieAdvanceMs : 0)
+    );
+  };
+  const inLine = (
+    a: { line: Date; sessionId: string },
+    b: { line: Date; sessionId: string },
+  ) =>
+    a.line.getTime() - b.line.getTime() ||
+    (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
+
+  const planned: PlannedLaunch[] = [];
+  const passedOver: SessionId[] = [];
+  const holdBackLongWork = () => {
+    if (longRunning < longSlots) return;
+    for (const [key, sessions] of byOwner) {
+      const short = sessions.filter((session) => !session.long);
+      if (short.length === sessions.length) continue;
+      for (const session of sessions) {
+        if (session.long) passedOver.push(session.sessionId);
+      }
+      if (short.length === 0) byOwner.delete(key);
+      else byOwner.set(key, short);
+    }
+  };
+  while (planned.length < input.seats) {
+    holdBackLongWork();
+    if (byOwner.size === 0) break;
+    let best: { owner: QueueOwnerKey; running: number; line: number } | null =
+      null;
+    for (const [owner, sessions] of byOwner) {
+      const candidate = {
+        owner,
+        running: factsOf(owner).running,
+        line: ownerLine(owner, sessions),
+      };
+      if (
+        best === null ||
+        candidate.running < best.running ||
+        (candidate.running === best.running &&
+          (candidate.line < best.line ||
+            (candidate.line === best.line && candidate.owner < best.owner)))
+      ) {
+        best = candidate;
+      }
+    }
+    if (best === null) break;
+    const owner = factsOf(best.owner);
+    const sessions = byOwner.get(best.owner) ?? [];
+    const sources = [...new Set(sessions.map((s) => s.source))].sort();
+    const last = owner.lastSource;
+    const source =
+      last === null
+        ? ([...sessions].sort(inLine)[0]?.source ?? sources[0])
+        : (sources.find((s) => s > last) ?? sources[0]);
+    const [next] = sessions.filter((s) => s.source === source).sort(inLine);
+    if (next === undefined) break;
+    planned.push({
+      sessionId: next.sessionId,
+      owner: next.owner,
+      source: next.source,
+      borrowed: owner.running >= share,
+      long: next.long,
+    });
+    if (next.long) longRunning += 1;
+    owner.running += 1;
+    owner.lastSource = next.source;
+    const rest = sessions.filter((s) => s !== next);
+    if (rest.length === 0) byOwner.delete(best.owner);
+    else byOwner.set(best.owner, rest);
+  }
+  return { launches: planned, heldBack: passedOver };
+}

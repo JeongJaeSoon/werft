@@ -65,6 +65,12 @@ export type NumberLimit = {
     | "cost"
     | "tokens"
     | "queue"
+    | "share"
+    | "hold"
+    | "longShare"
+    | "longTurn"
+    | "longSession"
+    | "conversationSlots"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -142,6 +148,60 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 1,
     aboveMin: false,
     max: 100_000,
+    whole: true,
+  },
+  {
+    key: "queue_owner_share_percent",
+    name: "share",
+    env: undefined,
+    min: 1,
+    aboveMin: false,
+    max: 100,
+    whole: true,
+  },
+  {
+    key: "queue_slot_hold_sec",
+    name: "hold",
+    env: undefined,
+    min: 0,
+    aboveMin: false,
+    max: 86_400,
+    whole: true,
+  },
+  {
+    key: "queue_long_share_percent",
+    name: "longShare",
+    env: undefined,
+    min: 1,
+    aboveMin: false,
+    max: 100,
+    whole: true,
+  },
+  {
+    key: "queue_long_turn_sec",
+    name: "longTurn",
+    env: undefined,
+    min: 1,
+    aboveMin: false,
+    max: 604_800,
+    whole: true,
+  },
+  {
+    key: "queue_long_session_sec",
+    name: "longSession",
+    env: undefined,
+    min: 1,
+    aboveMin: false,
+    max: 86_400,
+    whole: true,
+  },
+  {
+    key: "conversation_slots",
+    name: "conversationSlots",
+    env: undefined,
+    min: 2,
+    aboveMin: false,
+    max: 1024,
     whole: true,
   },
   {

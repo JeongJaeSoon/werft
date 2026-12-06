@@ -29,6 +29,7 @@ import {
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
+import { slotsInUse } from "../conversations/conversation-slots.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -798,6 +799,30 @@ integration("M1 judgment records", () => {
     expect(await rowsOf(place.channelId)).toEqual([]);
   });
 
+  test("a thread being judged takes a slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+    const store = createPostgresM1JudgmentStore(db);
+    // Judgments the tests before left running count too: one slot past them.
+    const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
+    const slots = before.total + 1;
+    const first = await channel();
+    const second = await channel();
+    await hold(first, "520.000001", "first", "m1_engaged");
+    await hold(second, "521.000001", "second", "m1_engaged");
+
+    const [claimed = null] = await store.claimReplies({ slots });
+    const whileJudged = await store.claimReplies({ slots });
+    if (claimed === null) throw new Error("none");
+    await store.finishReply(claimed.id, null);
+    const after = await store.claimReplies({ slots });
+
+    expect(claimed.subject.channelId).toBe(first.channelId);
+    expect(whileJudged).toEqual([]);
+    expect(after.map((reply) => reply.subject.channelId)).toEqual([
+      second.channelId,
+    ]);
+    for (const reply of after) await store.finishReply(reply.id, null);
+  });
+
   test("a reply unjudged past the buffer's time is dropped", async () => {
     const place = await channel();
     const store = createPostgresM1JudgmentStore(db);
@@ -1020,6 +1045,39 @@ integration("M1 judgment records", () => {
     for (const claim of [busyClaim, laterClaim]) {
       if (claim !== undefined) await store.finishReply(claim.id, null);
     }
+  });
+
+  test("a thread's reply locked elsewhere ends the claim there: the replies after it wait, then go in order", async () => {
+    const store = createPostgresM1JudgmentStore(db);
+    const place = await channel();
+    const [one, two, three] = [
+      await hold(place, "3400.000001", "one", "m1_engaged"),
+      await hold(place, "3400.000002", "two", "m1_engaged"),
+      await hold(place, "3400.000003", "three", "m1_engaged"),
+    ];
+    const holder = await pool.connect();
+    let first: ClaimedReplyJudgment[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT 1 FROM conversation_judgments WHERE input_id = $1 FOR UPDATE",
+        [two],
+      );
+      first = await store.claimReplies();
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect(first.map((claim) => claim.subject.posts[0]?.inputId)).toEqual([
+      one,
+    ]);
+    for (const claim of first) await store.finishReply(claim.id, null);
+    const next = await store.claimReplies();
+    expect(next.map((claim) => claim.subject.posts[0]?.inputId)).toEqual([
+      two,
+      three,
+    ]);
+    for (const claim of next) await store.finishReply(claim.id, null);
   });
 
   describe("check spot ② (a1/J6)", () => {

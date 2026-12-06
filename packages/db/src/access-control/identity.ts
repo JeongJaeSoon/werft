@@ -1,5 +1,6 @@
 import {
   clampDisplayName,
+  parseRequestId,
   type UserLocale,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -227,7 +228,7 @@ export async function bootstrapAdmin(
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
       // Recovery writes recover_admin under the same id below instead.
       if (!recovered) {
-        await receiptWrites.insertSystemReceipt(tx, {
+        await receiptWrites.insertPrincipalReceipt(tx, input, {
           id: input.receiptId,
           ownerId: workspace.id,
           operation: "bootstrap_admin",
@@ -301,11 +302,8 @@ export async function bootstrapAdmin(
           ),
         )
         .returning({ id: webSessions.id });
-      await wakeRevokedWebSessions(
-        tx,
-        revoked.map((row) => row.id),
-      );
-      await receiptWrites.insertSystemReceipt(tx, {
+      await wakeRevokedWebSessions(tx, revoked);
+      await receiptWrites.insertPrincipalReceipt(tx, input, {
         id: input.receiptId,
         ownerId: workspace.id,
         operation: "recover_admin",
@@ -467,9 +465,10 @@ export async function issuePasswordReset(
     if (!row) {
       throw new Error("password reset insert returned no row");
     }
-    await receiptWrites.insertUnlinkedReceipt(tx, {
+    await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: input.workspaceId,
+      requestId: parseRequestId(input.requestId),
       operation: "issue_password_reset",
       targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
       status: "succeeded",
@@ -547,6 +546,7 @@ export async function issueOperatorPasswordReset(
     await receiptWrites.insertSystemReceipt(tx, {
       id: input.receiptId,
       ownerId: owned.workspaceId,
+      requestId: null,
       operation: "issue_password_reset",
       targetRef: { user_id: user.id, workspace_id: owned.workspaceId },
       status: "succeeded",
@@ -727,9 +727,10 @@ export async function consumePasswordReset(
         });
       }
     }
-    await receiptWrites.insertSystemReceipt(tx, {
+    await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,
+      requestId: parseRequestId(input.requestId),
       operation: "reset_password",
       targetRef: { user_id: reset.userId, workspace_id: reset.workspaceId },
       status: "succeeded",
@@ -782,10 +783,7 @@ async function revokeUserWebSessions(
     .set({ revokedAt: DB_NOW })
     .where(and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt)))
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(
-    db,
-    rows.map((row) => row.id),
-  );
+  await wakeRevokedWebSessions(db, rows);
   return rows.length;
 }
 
@@ -946,7 +944,7 @@ async function insertWebSession(
     )
     .orderBy(desc(webSessions.createdAt), desc(webSessions.id))
     .limit(Math.max(0, input.maxLive - 1));
-  await tx
+  const evicted = await tx
     .delete(webSessions)
     .where(
       and(
@@ -954,7 +952,9 @@ async function insertWebSession(
         ne(webSessions.id, input.id),
         notInArray(webSessions.id, keep),
       ),
-    );
+    )
+    .returning({ id: webSessions.id });
+  await wakeRevokedWebSessions(tx, evicted);
   return row;
 }
 
@@ -1015,13 +1015,12 @@ type VerifiedEmailLink =
  */
 async function linkByVerifiedEmail(
   tx: Database,
-  input: {
+  input: Pick<
+    ExternalSignInInput,
+    "issuer" | "subject" | "newLoginMethodId" | "receiptId" | "requestId"
+  > & {
     vouchedEmail: string;
-    issuer: string;
-    subject: string;
     providerId: string;
-    newLoginMethodId: string;
-    receiptId: string;
     session: Omit<WebSessionInput, "userId" | "loginMethodId">;
   },
 ): Promise<VerifiedEmailLink> {
@@ -1046,9 +1045,10 @@ async function linkByVerifiedEmail(
     lastLoginAt: DB_NOW,
   });
   // The receipt a link from a session writes, marked as made by address.
-  await receiptWrites.insertUnlinkedReceipt(tx, {
+  await receiptWrites.insertRequestReceipt(tx, {
     id: input.receiptId,
     ownerId: membership.workspaceId,
+    requestId: parseRequestId(input.requestId),
     operation: "link_login_method",
     targetRef: {
       resource: { kind: "workspace", id: membership.workspaceId },
@@ -1201,13 +1201,9 @@ export async function signInWithExternalIdentity(
         return { outcome: "rejected" };
       }
       const joined = await linkByVerifiedEmail(tx, {
+        ...input,
         vouchedEmail: email,
-        issuer: input.issuer,
-        subject: input.subject,
         providerId: input.provider.id,
-        newLoginMethodId: input.newLoginMethodId,
-        receiptId: input.receiptId,
-        session: input.session,
       });
       if (joined.outcome !== "signed_in") {
         // The account was read before its row lock; one removed meanwhile
@@ -1302,9 +1298,10 @@ export async function signInWithExternalIdentity(
         .set({ acceptedAt: DB_NOW })
         .where(eq(invites.id, invite.id));
       // The same receipt a password accept writes.
-      await receiptWrites.insertUnlinkedReceipt(tx, {
+      await receiptWrites.insertRequestReceipt(tx, {
         id: input.receiptId,
         ownerId: invite.workspaceId,
+        requestId: parseRequestId(input.requestId),
         actor: {
           principal: { kind: "user", id: input.newUserId },
           actor_user_id: input.newUserId,
@@ -1445,13 +1442,9 @@ export async function signUpWithInvite(
           .for("update");
         if (await expired()) return { outcome: "invite_gone" };
         const joined = await linkByVerifiedEmail(tx, {
+          ...input,
           vouchedEmail: invite.email,
-          issuer: input.issuer,
-          subject: input.subject,
           providerId: input.provider.id,
-          newLoginMethodId: input.newLoginMethodId,
-          receiptId: input.receiptId,
-          session: input.session,
         });
         // The insert above found the account, so it cannot be missing; a
         // disabled one stays as before, a refusal the token holder may see.
@@ -1480,9 +1473,10 @@ export async function signUpWithInvite(
         .returning({ id: invites.id });
       if (spent.length === 0) throw new InviteExpiredWhileWaiting();
       // The same receipt a password accept writes.
-      await receiptWrites.insertUnlinkedReceipt(tx, {
+      await receiptWrites.insertRequestReceipt(tx, {
         id: input.receiptId,
         ownerId: invite.workspaceId,
+        requestId: parseRequestId(input.requestId),
         actor: {
           principal: { kind: "user", id: input.newUserId },
           actor_user_id: input.newUserId,

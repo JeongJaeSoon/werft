@@ -72,10 +72,13 @@ const idleRun = () =>
 function harness(options: {
   script: Step[];
   run?: ConversationTurnRunner["run"];
-  report?: (attempt: number) => "recorded" | "refused" | Error;
+  /** Each report's answer, by its place among all reports and its turn. */
+  report?: (attempt: number, turnId: string) => "recorded" | "refused" | Error;
   /** Called at each poll, before the script's next step. */
   onPoll?: (poll: number) => void;
   exitDelayMs?: number;
+  /** How many turns run at once; the runtime's own when left out. */
+  concurrency?: number;
 }) {
   const lines: string[] = [];
   const reports: Array<{ turnId: string; result: ConversationTurnResult }> = [];
@@ -105,7 +108,7 @@ function harness(options: {
     },
     async report(turn, result) {
       attempts += 1;
-      const answer = options.report?.(attempts) ?? "recorded";
+      const answer = options.report?.(attempts, turn.turn_id) ?? "recorded";
       if (answer instanceof Error) throw answer;
       reports.push({ turnId: turn.turn_id, result });
       return answer;
@@ -137,6 +140,9 @@ function harness(options: {
     ...(options.exitDelayMs === undefined
       ? {}
       : { exitDelayMs: options.exitDelayMs }),
+    ...(options.concurrency === undefined
+      ? {}
+      : { concurrency: options.concurrency }),
   });
   return {
     host,
@@ -150,13 +156,32 @@ function harness(options: {
       clock += ms;
     },
     events: () => lines.map((line) => JSON.parse(line).event),
+    /** How many turns ran, by the log, as each started. */
+    inFlight: () =>
+      lines
+        .map((line) => JSON.parse(line))
+        .filter((line) => line.event === "conversation_turn.started")
+        .map((line) => line.in_flight),
   };
 }
+
+/** Settles once `met` holds, looked at each turn of the event loop. */
+async function until(met: () => boolean): Promise<void> {
+  while (!met()) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** A turn's result once the runtime stops, however early that was. */
+const interruptedAt = (stop: AbortSignal) =>
+  new Promise<ConversationTurnResult>((resolve) => {
+    const cut = () => resolve({ outcome: "failed", reason: "interrupted" });
+    if (stop.aborted) cut();
+    else stop.addEventListener("abort", cut, { once: true });
+  });
 
 describe("ConversationHost", () => {
   test("takes each turn in order, runs it, reports it, and drops its topic's directory", async () => {
     const [first, second] = [turnOf(), turnOf()];
-    const h = harness({ script: [first, null, second] });
+    const h = harness({ script: [first, null, second], concurrency: 1 });
 
     await h.host.run();
 
@@ -191,6 +216,8 @@ describe("ConversationHost", () => {
     // minutes idle, then to 10.
     h = harness({
       script: [turnOf(), null, null],
+      // One at a time: the turn has ended by the poll after it.
+      concurrency: 1,
       onPoll: (poll) => {
         if (poll === 2) h?.tick(9 * 60_000);
         if (poll === 3) {
@@ -424,7 +451,9 @@ describe("ConversationHost", () => {
     const [expired, next] = [turnOf(-1), turnOf()];
     const h = harness({
       script: [expired, next],
-      report: (attempt) => (attempt === 1 ? new Error("503") : "recorded"),
+      // By turn, not by order: the two run at once and either reports first.
+      report: (_attempt, turnId) =>
+        turnId === expired.turn_id ? new Error("503") : "recorded",
     });
 
     await h.host.run();
@@ -451,6 +480,8 @@ describe("ConversationHost", () => {
     let host: ConversationHost | undefined;
     const h = harness({
       script: [running, never],
+      // With room for one, the stop comes before another is asked for.
+      concurrency: 1,
       run: (_turn, stop) =>
         new Promise((resolve) => {
           stop.addEventListener("abort", () =>
@@ -470,6 +501,146 @@ describe("ConversationHost", () => {
         result: { outcome: "failed", reason: "interrupted" },
       },
     ]);
+  });
+
+  test("turns of two topics run at once: the second starts before the first ends, and both are reported", async () => {
+    const [first, second] = [turnOf(), turnOf()];
+    const marks: string[] = [];
+    const name = (turn: ConversationRuntimeTurn) =>
+      turn.turn_id === first.turn_id ? "first" : "second";
+    const h = harness({
+      script: [first, second],
+      run: async (turn) => {
+        marks.push(`start ${name(turn)}`);
+        // Neither ends until both have started.
+        await until(() => marks.length >= 2);
+        marks.push(`end ${name(turn)}`);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    // Both started before either ended, whichever engine was up first.
+    expect(marks.slice(0, 2).sort()).toEqual(["start first", "start second"]);
+    expect(marks.slice(2).sort()).toEqual(["end first", "end second"]);
+    expect(h.inFlight()).toEqual([1, 2]);
+    expect(h.reports.map((report) => report.turnId).sort()).toEqual(
+      [first.turn_id, second.turn_id].sort(),
+    );
+    expect(h.sessions.size).toBe(0);
+  });
+
+  test("two turns of one topic run one after the other, though both were handed out", async () => {
+    const first = turnOf();
+    const second = { ...turnOf(), scope: first.scope };
+    const marks: string[] = [];
+    const name = (turn: ConversationRuntimeTurn) =>
+      turn.turn_id === first.turn_id ? "first" : "second";
+    const h = harness({
+      script: [first, second],
+      run: async (turn) => {
+        marks.push(`start ${name(turn)}`);
+        // Long enough for the other to start, were it not made to wait.
+        await Bun.sleep(20);
+        marks.push(`end ${name(turn)}`);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(marks).toEqual([
+      "start first",
+      "end first",
+      "start second",
+      "end second",
+    ]);
+    expect(h.inFlight()).toEqual([1, 1]);
+    expect(h.reports.map((report) => report.turnId)).toEqual([
+      first.turn_id,
+      second.turn_id,
+    ]);
+  });
+
+  test("with two turns running and room for two, no third is asked for until one ends", async () => {
+    const [first, second, third] = [turnOf(), turnOf(), turnOf()];
+    const started: string[] = [];
+    let release = () => {};
+    const firstEnds = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const h = harness({
+      script: [first, second, third],
+      concurrency: 2,
+      run: async (turn, stop) => {
+        started.push(turn.turn_id);
+        if (turn.turn_id === first.turn_id) await firstEnds;
+        // The second runs until the script is spent and the host stops.
+        if (turn.turn_id === second.turn_id) return interruptedAt(stop);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+    const run = h.host.run();
+
+    await until(() => started.length === 2);
+    // Time enough for a poll, were one made.
+    await Bun.sleep(20);
+    expect(h.polls()).toBe(2);
+
+    release();
+    await run;
+    expect(started.slice(0, 2).sort()).toEqual(
+      [first.turn_id, second.turn_id].sort(),
+    );
+    expect(started[2]).toBe(third.turn_id);
+    expect(h.inFlight()).toEqual([1, 2, 2]);
+  });
+
+  test("stopping cuts every running turn: each is reported as interrupted before the sessions are dropped", async () => {
+    const [first, second] = [turnOf(), turnOf()];
+    const h = harness({
+      script: [first, second],
+      // The script spent, the harness stops the host with both running.
+      run: (_turn, stop) => interruptedAt(stop),
+    });
+
+    await h.host.run();
+
+    expect(h.reports.map((report) => report.result)).toEqual([
+      { outcome: "failed", reason: "interrupted" },
+      { outcome: "failed", reason: "interrupted" },
+    ]);
+    expect(h.reports.map((report) => report.turnId).sort()).toEqual(
+      [first.turn_id, second.turn_id].sort(),
+    );
+    expect(h.sessions.size).toBe(0);
+    expect(h.events().at(-1)).toBe("conversation_runtime.stopped");
+    expect(h.events().lastIndexOf("conversation_turn.reported")).toBeLessThan(
+      h.events().indexOf("conversation_runtime.stopped"),
+    );
+  });
+
+  test("a run that ends on a refused poll cuts the turns still running, and reports them", async () => {
+    const turn = turnOf();
+    const h = harness({
+      script: [
+        turn,
+        new WorkerGatewayRequestError(401, "UNAUTHORIZED", "refused", false),
+      ],
+      exitDelayMs: 5,
+      run: (_turn, stop) => interruptedAt(stop),
+    });
+
+    await expect(h.host.run()).rejects.toThrow("refused");
+
+    expect(h.reports).toEqual([
+      {
+        turnId: turn.turn_id,
+        result: { outcome: "failed", reason: "interrupted" },
+      },
+    ]);
+    expect(h.sessions.size).toBe(0);
   });
 
   test("writes when it last reached the control host, which the health check reads", async () => {

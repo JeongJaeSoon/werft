@@ -2,10 +2,17 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
+  useMutation,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   ListMemoryHarvestRefusalsResponse,
   ListMemoryHeldRevisionsResponse,
@@ -19,6 +26,7 @@ import {
   Alert,
   Button,
   CodeBlock,
+  ConfirmDialog,
   Dialog,
   DialogClose,
   DialogContent,
@@ -42,13 +50,16 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { refusalText, useRole } from "../../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { OutcomeLine } from "../../components/outcome.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { MemorySettings } from "./memory-settings.tsx";
 
 /** Rows on one page of the list. */
 export const REFUSAL_PAGE_SIZE = 50;
@@ -217,6 +228,7 @@ export function MemoryTab({
   const unavailable = isApiError(pages.error) && pages.error.status === 404;
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      {manages ? <MemorySettings agentId={agentId} enabled={mounted} /> : null}
       <Section
         className="min-w-0"
         title={t("agent.memory.title")}
@@ -430,12 +442,126 @@ function HeldTable({
               </Text>
             )}
           </GridTableCell>
-          <GridTableCell cardLabel={column.body}>
-            <HeldBody agentId={agentId} row={row} />
+          <GridTableCell cardLabel={column.body} className="min-w-0">
+            {row.erased_at ? (
+              <RowLines>
+                <Text
+                  as="span"
+                  variant="meta"
+                  className="whitespace-normal wrap-anywhere"
+                >
+                  {t("agent.memory.held.erasedBy", {
+                    name: row.erased_by?.name ?? "",
+                  })}
+                </Text>
+                <TableTime value={row.erased_at} locale={locale} />
+              </RowLines>
+            ) : (
+              <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal">
+                <HeldBody agentId={agentId} row={row} />
+                <EraseRevision agentId={agentId} row={row} />
+              </div>
+            )}
           </GridTableCell>
         </GridTableRow>
       ))}
     </GridTable>
+  );
+}
+
+/**
+ * Erasing one held revision's text for good, after a confirmation that says
+ * what stays: its place, who and when, and the records of sessions that read it.
+ */
+function EraseRevision({
+  agentId,
+  row,
+}: {
+  readonly agentId: string;
+  readonly row: Held;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const role = useRole();
+  const [confirming, setConfirming] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const path = shownPath(row.path);
+  const erase = useMutation<unknown, ApiError>({
+    mutationFn: () =>
+      unwrap(
+        client.POST(
+          "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
+          {
+            params: {
+              path: {
+                id: agentId,
+                document_id: row.document_id,
+                revision: row.revision,
+              },
+            },
+          },
+        ),
+      ),
+    onMutate: () => setRefused(null),
+    onSuccess: async () => {
+      setConfirming(false);
+      // The body read before must not stay in this tab's cache.
+      queryClient.removeQueries({
+        queryKey: scopedKey(
+          client,
+          "agent-memory-held-body",
+          agentId,
+          row.document_id,
+          String(row.revision),
+        ),
+      });
+      await queryClient.invalidateQueries({
+        queryKey: scopedKey(client, "agent-memory-held", agentId),
+      });
+    },
+    onError: (error) => {
+      setConfirming(false);
+      setRefused(refusalText(t, error, "agent.manage", role));
+    },
+  });
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={t("agent.memory.held.eraseOf", {
+          path,
+          revision: row.revision,
+        })}
+        disabled={erase.isPending}
+        onClick={() => setConfirming(true)}
+      >
+        {t("agent.memory.held.erase")}
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t("agent.memory.held.eraseTitle", { path })}
+        consequence={t("agent.memory.held.eraseConsequence", {
+          revision: row.revision,
+        })}
+        confirmLabel={t("agent.memory.held.erase")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        role="alertdialog"
+        busy={erase.isPending}
+        onConfirm={() => erase.mutate()}
+      />
+      {refused === null ? null : (
+        // Under the buttons, not beside them: a refusal is longer than a
+        // narrow cell has room for next to them.
+        <div className="basis-full">
+          <OutcomeLine outcome={{ kind: "error", text: refused }} />
+        </div>
+      )}
+    </>
   );
 }
 

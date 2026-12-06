@@ -24,6 +24,8 @@ import {
   type AuthorizationAction,
   BINDING_LISTEN_VALUES,
   BINDING_MODE_VALUES,
+  BOUNDARY_STOP_REASON_VALUES,
+  type BoundaryStopReason,
   BUDGET_LIMIT_SUBJECT_VALUES,
   BUDGET_OWNER_KIND_VALUES,
   BUDGET_RESERVATION_STATE_VALUES,
@@ -198,6 +200,10 @@ import {
   WAITING_PUSH_INTENT_STATUSES,
   WORKSPACE_ROLE_VALUES,
 } from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
 import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
@@ -1809,6 +1815,10 @@ export const sessions = pgTable(
     workspaceRetainedUntil: timestamp("workspace_retained_until", {
       withTimezone: true,
     }),
+    // When a task's time rules set it aside: open, its link kept, out of the
+    // open-task count, its volume reclaimable once a restore point covers it.
+    // Cleared when a turn is queued for it; a close leaves it as it was.
+    dormantSince: timestamp("dormant_since", { withTimezone: true }),
     // Set by a checkpoint collection pass that found the session closed for
     // a day with no open push request: nothing it could collect again, so
     // later passes leave it out (settleCollection).
@@ -2204,8 +2214,35 @@ export const turns = pgTable(
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    // Whose share of the slots the turn counts against and which of its
+    // lines it waits in (`queueKeysOf`), and when it joined the line. Null
+    // before 0456 and from a release that does not write them; read as the
+    // session's own, chat, and created_at.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
+    queueSince: timestamp("queue_since", { withTimezone: true }),
+    // The platform's ask that the running turn stop before its next tool
+    // (boundary-stop.ts), and when its worker said it will not. A declined
+    // ask keeps its time and reason; a turn that ends first just ends.
+    boundaryStopRequestedAt: timestamp("boundary_stop_requested_at", {
+      withTimezone: true,
+    }),
+    boundaryStopReason: text(
+      "boundary_stop_reason",
+    ).$type<BoundaryStopReason>(),
+    boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
+    check(
+      "turns_boundary_stop_check",
+      sql`(${table.boundaryStopRequestedAt} IS NULL) = (${table.boundaryStopReason} IS NULL) AND (${table.boundaryStopReason} IS NULL OR ${table.boundaryStopReason} IN (${sqlLiterals(BOUNDARY_STOP_REASON_VALUES)})) AND (${table.boundaryStopDeclinedAt} IS NULL OR ${table.boundaryStopRequestedAt} IS NOT NULL)`,
+    ),
+    // Queued turns per owner.
+    index("turns_queued_owner_idx")
+      .on(table.queueOwner)
+      .where(sql`${table.status} = 'queued'`),
     check(
       "turns_memory_access_check",
       sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
@@ -4442,8 +4479,21 @@ export const workerLaunches = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Whose share and which line the launch was reserved for; null on a
+    // launch reserved before it was kept.
+    queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
+    queueSource: text("queue_source").$type<QueueSourceKey>(),
   },
   (table) => [
+    // An owner's latest launch, and when the owner last gave a seat back.
+    index("worker_launches_owner_reserved_idx").on(
+      table.queueOwner,
+      table.slotReservedAt.desc(),
+    ),
+    index("worker_launches_owner_released_idx").on(
+      table.queueOwner,
+      table.slotReleasedAt.desc(),
+    ),
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
@@ -5744,15 +5794,14 @@ export const surfaceBindings = pgTable(
      */
     externalShared: boolean("external_shared").notNull().default(false),
     externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
-    /**
-     * An emergency stop the channel is under: when, by whom and why. Set with
-     * `mode` off by the stop; cleared when the channel is turned on again.
-     */
+    /** A stop over the channel, `mode` off: when, by whom, why; until on. */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
     }),
     emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
     emergencyStopReason: text("emergency_stop_reason"),
+    /** `mode` as the stop found it; a member's turn-on goes back only to on. */
+    emergencyStopPriorMode: text("emergency_stop_prior_mode"),
     revision: integer().notNull().default(1),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -5785,10 +5834,11 @@ export const surfaceBindings = pgTable(
       .on(table.agentId)
       .where(sql`${table.home} AND ${table.revokedAt} IS NULL`),
     index("surface_bindings_agent_idx").on(table.agentId),
-    // A stopped channel is off, and its stop says when and why.
+    // A stopped channel is off, its stop says when and why, and the mode it
+    // found is one a channel has (null on a row stopped before it was kept).
     check(
       "surface_bindings_emergency_stop_check",
-      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off')`,
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off') AND (${table.emergencyStopPriorMode} IS NULL OR ${table.emergencyStopPriorMode} IN ('off', 'on'))`,
     ),
     check(
       "surface_bindings_surface_check",
@@ -9095,7 +9145,7 @@ export const memoryDocuments = pgTable(
 
 // Immutable once written (trigger `memory_revisions_immutable`): an edit is
 // the next revision. Only the scan result and the adoption time are filled
-// in later.
+// in later, and an earlier revision's text is erased once (`erased_at/by`).
 export const memoryRevisions = pgTable(
   "memory_revisions",
   {
@@ -9127,6 +9177,8 @@ export const memoryRevisions = pgTable(
     // worker that lost the answer asks again and is answered the same, from
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    erasedBy: uuid("erased_by").references(() => users.id),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -9144,7 +9196,11 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_body_check",
-      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))}`,
+      sql`octet_length(${table.body}) BETWEEN 1 AND ${sql.raw(String(MEMORY_BODY_MAX_BYTES))} OR (${table.erasedAt} IS NOT NULL AND ${table.body} = '')`,
+    ),
+    check(
+      "memory_revisions_erased_check",
+      sql`(${table.erasedAt} IS NULL) = (${table.erasedBy} IS NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
     ),
     check(
       "memory_revisions_body_sha256_check",

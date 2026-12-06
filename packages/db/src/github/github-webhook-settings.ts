@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { parseRequestId } from "@werft-ai/contracts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { githubWebhookSettings, receipts } from "../schema.ts";
+import { githubWebhookSettings } from "../schema.ts";
+import {
+  insertRequestReceipt,
+  insertSystemReceipt,
+} from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /** The owner saving the address, and the receipt it leaves. */
@@ -9,6 +14,7 @@ export type GitHubWebhookSettingsAudit = {
   userId: string;
   workspaceId: string;
   receiptId: string;
+  requestId: string;
 };
 
 /**
@@ -60,9 +66,10 @@ export function createPostgresGitHubWebhookSettingsStore(
         await tx
           .update(githubWebhookSettings)
           .set({ publicUrl: value, updatedAt: DB_NOW });
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id: audit.receiptId,
           ownerId: audit.workspaceId,
+          requestId: parseRequestId(audit.requestId),
           operation: OPERATION,
           targetRef: {
             resource: { kind: "workspace", id: audit.workspaceId },
@@ -92,9 +99,10 @@ export function createPostgresGitHubWebhookSettingsStore(
         // Before the first workspace there is nothing to keep a receipt under.
         const workspaceId = await secretOwnerWorkspace(tx);
         if (workspaceId !== null) {
-          await tx.insert(receipts).values({
+          await insertSystemReceipt(tx, {
             id: randomUUID(),
             ownerId: workspaceId,
+            requestId: null,
             operation: OPERATION,
             targetRef: {
               resource: { kind: "workspace", id: workspaceId },

@@ -137,6 +137,26 @@ export const emergencyStopSlackBindingResponseSchema = z
   })
   .strict();
 
+/**
+ * Why a member of the emergency-stopped private channel turns it on again:
+ * required, kept in the receipt.
+ */
+export const reenableSlackBindingRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .strict();
+
+/**
+ * The channel is on again, or was already: then `receipt_id` is null and
+ * nothing was written. Ids only: a member may not read the binding's
+ * settings.
+ */
+export const reenableSlackBindingResponseSchema = z
+  .object({
+    surface_binding_id: surfaceBindingIdSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
 export const slackBindingParamsSchema = z
   .object({
     id: agentIdSchema,
@@ -208,6 +228,12 @@ export type EmergencyStopSlackBindingRequest = z.infer<
 >;
 export type EmergencyStopSlackBindingResponse = z.infer<
   typeof emergencyStopSlackBindingResponseSchema
+>;
+export type ReenableSlackBindingRequest = z.infer<
+  typeof reenableSlackBindingRequestSchema
+>;
+export type ReenableSlackBindingResponse = z.infer<
+  typeof reenableSlackBindingResponseSchema
 >;
 export type ListSlackBindingsResponse = z.infer<
   typeof listSlackBindingsResponseSchema

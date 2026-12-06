@@ -207,6 +207,7 @@ export function registerPublicInviteRoutes(
         account,
         session: webSessionInput(context, sessionToken),
         receiptId: randomUUID(),
+        requestId: context.get("requestId"),
       })
       .catch((error: unknown) => {
         // An outage is not a guess.

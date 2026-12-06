@@ -113,6 +113,7 @@ integration("web sessions and the login method that made them", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: sessionId,
         tokenHash,

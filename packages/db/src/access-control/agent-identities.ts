@@ -21,7 +21,7 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 import {
   bindCredentialRef,
@@ -76,11 +76,10 @@ async function writeReceipt(
   identity: AgentIdentityRecord,
 ): Promise<string> {
   const id = randomUUID();
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id,
     ownerId: identity.workspaceId,
     actor: receiptActorOf(principal),
-    requestId: principal.requestId ?? null,
     operation,
     targetRef: {
       resource: { kind: "agent", id: identity.agentId },

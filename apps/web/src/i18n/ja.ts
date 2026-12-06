@@ -20,6 +20,7 @@ import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { membersJa } from "./members.ts";
+import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
@@ -361,7 +362,7 @@ export const slackJa = {
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
   "slack.emergencyStop.title": "{channel} で緊急停止",
   "slack.emergencyStop.description":
-    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルには管理者がエージェントを止めたことを知らせます。",
+    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルには管理者がエージェントを止めたことを知らせます。管理者がオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
   "slack.emergencyStop.reasonHint": "監査ログに残ります。",
   "slack.emergencyStop.reasonRequired": "理由を入力してください。",
@@ -442,6 +443,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentMemoryJa,
+  ...memoryAccessJa,
   ...usageJa,
   ...achievementsJa,
   ...achievementRulesJa,

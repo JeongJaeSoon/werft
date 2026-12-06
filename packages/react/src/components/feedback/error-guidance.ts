@@ -60,6 +60,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
+  MEMORY_REVISION_CURRENT:
+    "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   INVITE_EXPIRED:
     "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 어드민에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
@@ -130,6 +132,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "아직 답하지 않은 승인·질문이 있습니다 — 모두 답하거나 만료된 뒤 재개하세요.",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "대기 시간이 설치 한도보다 깁니다 — 한도 이하로 줄이세요.",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 관리자에게 상한을 올려 달라고 하세요.",
   TEAM_MANAGES_AGENTS:
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   VARIABLE_NAME_INVALID:
@@ -232,6 +236,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
+  MEMORY_REVISION_CURRENT:
+    "The current revision can't be erased — only an earlier revision's text can.",
   INVITE_EXPIRED:
     "The invitation was revoked, replaced or has expired — ask an admin for a new one.",
   INVITE_USED:
@@ -304,6 +310,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "Approvals or questions are still unanswered — answer them all, or let them expire, then resume.",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "The wait is longer than the installation's limit — lower it to that value or less.",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "This is above the workspace's memory ceiling — pick that or less, or ask a workspace admin to raise the ceiling.",
   TEAM_MANAGES_AGENTS:
     "This team is still the managing team of some agents — move them to another team first.",
   VARIABLE_NAME_INVALID:
@@ -424,6 +432,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "依頼者が離れたため、アドミンが引き継ぐまで止まります — ワークスペースのアドミンに引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
+  MEMORY_REVISION_CURRENT:
+    "現在の版は消去できません — 現在の版ではない古い版の内容だけを消去できます。",
   INVITE_EXPIRED:
     "招待は取り消された、新しい招待に置き換わった、または期限切れです — アドミンに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
@@ -497,6 +507,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "まだ答えていない承認・質問があります — すべてに答えるか、期限が切れてから再開してください。",
   PERMISSION_WAIT_ABOVE_LIMIT:
     "待ち時間がインストールの上限より長いです — 上限以下にしてください。",
+  MEMORY_ACCESS_ABOVE_CEILING:
+    "ワークスペースの記憶の上限より高い設定です — 上限以下を選ぶか、ワークスペース管理者に上限を上げてもらってください。",
   TEAM_MANAGES_AGENTS:
     "このチームが担当チームのエージェントがあります — 先にそのエージェントの担当チームを移してください。",
   VARIABLE_NAME_INVALID:

@@ -173,6 +173,12 @@ export type SetSurfaceBindingResult =
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
+export type EndEmergencyStopResult =
+  | { outcome: "ended"; bindingId: string; receiptId: string }
+  | { outcome: "not_stopped"; bindingId: string }
+  | { outcome: "not_found" }
+  | { outcome: "actor_inactive" };
+
 export type ResolveSurfaceBindingInput = {
   principal: Principal;
   workspaceId: string;
@@ -224,6 +230,30 @@ export interface SurfaceBindingStore {
      */
     reason?: string;
   }): Promise<SetSurfaceBindingResult>;
+  /**
+   * Ends the stop on this one live binding and nothing else: it goes back
+   * on only when the stop found it on, its settings and the channel's
+   * bindings in other installs (whose stop still holds the channel) stay,
+   * and no binding is made. What the stop held back stays unsent, sessions
+   * it paused stay paused, and the `set_surface_binding` receipt keeps the
+   * reason, the stop it ended and `ended_by`. Who may is decided before;
+   * `managerRoles` only re-reads that the caller still holds one. A binding
+   * no stop holds is left as it is (`not_stopped`); a revoked one is
+   * `not_found`.
+   */
+  endEmergencyStop(input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    bindingId: string;
+    reason: string;
+    managerRoles: readonly WorkspaceRole[];
+  }): Promise<EndEmergencyStopResult>;
+  /** The binding, live or revoked with a stop it still marks; never cached. */
+  findBinding(
+    workspaceId: string,
+    bindingId: string,
+  ): Promise<SurfaceBindingRecord | null>;
   /**
    * Stops the agent in one of its channels at once, in one transaction that
    * re-reads the caller's right: the binding goes off and records who stopped
@@ -477,3 +507,52 @@ export interface SurfaceBindingStore {
     leaveNoted?: number | null,
   ): Promise<void>;
 }
+
+// The binding store as each of its users sees it. A user depends on the
+// narrow port it needs; only the store's implementation and the wiring name
+// the whole.
+
+/**
+ * A person's or an admin's settings for bindings: set, stop, turn on again,
+ * list and decide.
+ */
+export type SurfaceBindingAdmin = Pick<
+  SurfaceBindingStore,
+  "set" | "emergencyStop" | "endEmergencyStop" | "list" | "approve" | "reject"
+>;
+
+/**
+ * The binding a place resolves to, as a message or an event finds it, and
+ * the one an authorization decision reads by id.
+ */
+export type SurfaceBindingLookup = Pick<
+  SurfaceBindingStore,
+  | "findBinding"
+  | "resolveSlackChannel"
+  | "findLiveSlackChannel"
+  | "findPendingApproval"
+  | "wasRejected"
+  | "ensureDmBinding"
+>;
+
+/** A channel's life as the app sees it: joined, left, renamed in kind, gone. */
+export type SurfaceChannelLifecycle = Pick<
+  SurfaceBindingStore,
+  | "recordJoin"
+  | "botLeft"
+  | "channelDeleted"
+  | "channelKindChanged"
+  | "channelNotFound"
+  | "botRemovedFrom"
+  | "lastLeaveNoted"
+  | "setMembership"
+  | "observeLifecycle"
+  | "ensureInvitedChannel"
+  | "requireApproval"
+>;
+
+/** Whether a channel is shared outside its workspace. */
+export type SurfaceExternalShares = Pick<
+  SurfaceBindingStore,
+  "recordExternalShared" | "unconfirmExternalShared"
+>;

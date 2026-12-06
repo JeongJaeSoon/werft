@@ -12,17 +12,37 @@
 # port. Every file of the domain runs in exactly one shard.
 # `weights` (seconds per test file) deals a sharded domain's files by time
 # instead of by sorted position; name only the files that outweigh the rest.
+# `inputs` (path prefixes) and `shared` say which domains a pull request's
+# changed path runs (integration-jobs.ts select): a domain runs for its own
+# `paths` and its `inputs`, every domain for `shared`. They name what the
+# domain's test files reach, a whole workspace package at a time;
+# tests/ci-plan.test.ts follows those files and fails on a path they reach
+# that does not select the domain. A main push runs every domain.
+# What every domain's test files reach (testkit imports db, db imports
+# platform), and what bunfig.toml preloads into every test process.
+shared:
+  - packages/db/
+  - packages/observability/
+  - packages/platform/
+  - packages/runtime-core/
+  - packages/system/
+  - packages/testkit/
+  - packages/ui/
 domains:
   # The PostgreSQL stores and the queue: unit and integration suites.
   - domain: db
     postgres: true
     localstack: false
     docker: false
+    inputs:
+      - infra/compose.core.yml
+      - tests/fixtures/golden/db/
     # ~460s of tests in one job: the longest cell of a PR run.
     shards: 3
     paths:
       - packages/db/
       - packages/testkit/src/postgres.
+      - packages/testkit/src/pglite.
   # The session queue on PostgreSQL: sessions and their turns, the
   # scheduler's claims, worker leases and fencing, parked and pending
   # requests. Split from `db`, whose suite alone outran every other
@@ -31,6 +51,8 @@ domains:
     postgres: true
     localstack: false
     docker: false
+    inputs:
+      - tests/fixtures/golden/db/
     paths:
       - packages/db/src/session
       - packages/db/src/scheduler/
@@ -44,6 +66,27 @@ domains:
     postgres: true
     localstack: true
     docker: false
+    inputs:
+      - apps/control-host/
+      - apps/egress-proxy/
+      - apps/worker/
+      - packages/adapters/chat/
+      - packages/adapters/runtimes/
+      - packages/storage/
+      - docs/api/
+      - docs/openapi.json
+      - deploy/helm/werft/values-aws.example.yaml
+      - infra/compose.core.yml
+      - infra/compose.dev.yml
+      - infra/compose.local.yml
+      - scripts/d2-gate/settings.json
+      - scripts/slack-funnel.sh
+      - scripts/verify/github-sandbox/settings.json
+      - tests/e2e/run.sh
+      - tests/e2e/settings-fixture.
+      - tests/fixtures/settings/
+      - tests/flow-harness.
+      - tests/until.
     shards: 2
     paths:
       - apps/control-host/src/api/
@@ -57,6 +100,7 @@ domains:
       - tests/catalog-mismatch.
       - tests/context-gap-flow.
       - tests/conversation-call-flow.
+      - tests/conversation-runtime-queue.
       - tests/drain-park-flow.
       - tests/feature-gate-flow.
       - tests/interrupt-flow.
@@ -72,7 +116,27 @@ domains:
     postgres: true
     localstack: false
     docker: false
-    shards: 3
+    inputs:
+      - apps/control-host/
+      - docs/api/
+      - docs/openapi.json
+      - packages/adapters/runtimes/claude-codec/
+      - packages/adapters/runtimes/codec-kit/
+      - packages/adapters/runtimes/codecs/
+    shards: 2
+    # The files whose median over ten CI runs' job logs is 20s or more; every
+    # other file counts as 1s. A stale weight only unbalances the shards. The
+    # two slack files swing between runs (115-265s, 142-250s), more than any
+    # weight can even out.
+    weights:
+      apps/control-host/src/slack/outbox.integration.test.ts: 180
+      apps/control-host/src/slack/session-handler.integration.test.ts: 154
+      apps/web/src/routes/sessions.test.tsx: 37
+      apps/web/src/routes/agent-detail/slack.test.tsx: 36
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 30
+      apps/web/src/routes/agents.test.tsx: 27
+      apps/web/src/routes/teams.test.tsx: 22
+      apps/web/src/routes/agent-detail/github.test.tsx: 21
     paths:
       - apps/control-host/src/slack/
       - packages/adapters/chat/
@@ -91,6 +155,24 @@ domains:
     postgres: true
     localstack: true
     docker: false
+    inputs:
+      - apps/control-host/
+      - apps/egress-proxy/
+      - apps/worker/
+      - packages/adapters/runtimes/
+      - packages/react/
+      - docs/api/
+      - docs/openapi.json
+      - infra/
+      - scripts/lib/
+      - scripts/prepare-xfs.sh
+      - scripts/test-ops.sh
+      - scripts/verify-restore.sh
+      - tests/compose-layers.
+      - tests/fixtures/localstack-recreated.
+      - tests/fixtures/settings/
+      - tests/fixtures/test-ops-release-manifest.json
+      - tests/object-route-fixture.
     paths:
       - packages/storage/
       - packages/testkit/src/localstack.
@@ -114,6 +196,30 @@ domains:
     postgres: true
     localstack: false
     docker: true
+    inputs:
+      - apps/control-host/
+      - apps/egress-proxy/
+      - apps/worker/
+      - packages/adapters/execution/
+      - packages/adapters/runtimes/claude-codec/
+      - packages/adapters/runtimes/codec-kit/
+      - packages/adapters/runtimes/codecs/
+      - packages/adapters/runtimes/claude/src/image-verify.
+      - packages/storage/
+      - deploy/
+      - docs/api/
+      - docs/openapi.json
+      - infra/
+      - scripts/d2-gate/
+      - scripts/dev/
+      - scripts/lib/
+      - scripts/test-ops.sh
+      - scripts/third-party-notices.
+      - scripts/verify/github-sandbox/settings.json
+      - tests/compose-layers.
+      - tests/e2e/compose.
+      - tests/fixtures/settings/
+      - tests/fixtures/test-ops-release-manifest.json
     paths:
       - apps/control-host/src/scheduler/
       - packages/adapters/execution/local-docker/src/backend.
@@ -131,6 +237,19 @@ domains:
     postgres: false
     localstack: false
     docker: true
+    inputs:
+      - apps/control-host/
+      - apps/worker/
+      - packages/adapters/execution/local-docker/
+      - packages/adapters/runtimes/claude/
+      - packages/adapters/runtimes/claude-codec/
+      - packages/adapters/runtimes/codec-kit/
+      - packages/adapters/runtimes/codecs/
+      - packages/adapters/runtimes/registry/
+      - packages/storage/
+      - docs/api/
+      - tests/object-route-fixture.
+      - tests/until.
     paths:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
@@ -146,22 +265,31 @@ domains:
     postgres: false
     localstack: false
     docker: false
-    shards: 3
-    # The files of 20s or more in a PR run's job log (run 46927654495); every
+    # Its repository suites read every source file (architecture, module-load,
+    # comment-tags and the like) by paths no import names.
+    inputs:
+      - apps/
+      - packages/
+      - tests/
+      - scripts/
+      - docs/
+      - deploy/
+      - infra/
+      - examples/
+    shards: 2
+    # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 129
-      packages/adapters/runtimes/claude/src/workspace-permissions-accept-edits.integration.test.ts: 69
-      tests/module-load.test.ts: 62
-      packages/adapters/runtimes/claude/src/workspace-permissions-default.integration.test.ts: 50
+      tests/module-load.test.ts: 69
+      tests/architecture.test.ts: 44
       tests/ci-services.test.ts: 43
-      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 40
-      tests/architecture.test.ts: 38
-      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 28
+      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31
+      apps/worker/src/worker-host-outside-turn.test.ts: 30
+      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 27
       packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
-      apps/worker/src/worker-host-outside-turn.test.ts: 25
-      tests/module-map.test.ts: 23
-      apps/worker/src/worker-host.test.ts: 21
+      apps/worker/src/worker-host.test.ts: 22
+      tests/module-map.test.ts: 21
+      tests/dev/hot-restart.test.ts: 20
     paths:
       - apps/worker/
       - packages/adapters/execution/kubernetes/

@@ -7,6 +7,7 @@ import type {
   ExtensionBundleStore,
   RegisterExtensionBundleResult,
 } from "../ports/extension-bundle-store.ts";
+import type { SkillRepositoryTrigger } from "../ports/skill-repository-store.ts";
 import { plainTextHostExtractor } from "../skills/skill-checks.ts";
 import { gateSkillVersion } from "../skills/skill-gate.ts";
 import {
@@ -15,7 +16,7 @@ import {
   createExtensionBundleService,
 } from "./bundle-service.ts";
 import type { BundleInputFile } from "./bundle-validator.ts";
-import type { SecretFinding } from "./secret-scan.ts";
+import type { ScheduledCheck, SecretFinding } from "./secret-scan.ts";
 
 const WS_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const WS_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -366,6 +367,7 @@ describe("a version of a registered repository's skill", () => {
       runs: 0,
       findings: [] as SecretFinding[],
       answers: true,
+      scheduled: [] as Array<ScheduledCheck | undefined>,
     };
     const service = createExtensionBundleService({
       store,
@@ -373,22 +375,27 @@ describe("a version of a registered repository's skill", () => {
       hosts: plainTextHostExtractor,
       gate: {
         runner: {
-          async run(input) {
+          async run(input, scheduled) {
             state.runs += 1;
+            state.scheduled.push(scheduled);
             return state.answers
               ? { kind: "judged", result: gateSkillVersion(input) }
               : { kind: "failed", reason: "timeout" };
           },
         },
         secrets: {
-          async scan() {
+          async scan(_files, scheduled) {
+            state.scheduled.push(scheduled);
             return { kind: "scanned", findings: state.findings };
           },
         },
         allowedHosts: () => new Set(),
       },
     });
-    const check = (body = "Do it.") =>
+    const check = (
+      body = "Do it.",
+      trigger: SkillRepositoryTrigger = basis.trigger,
+    ) =>
       service.register({
         principal: principal(WS_A),
         slug: "research",
@@ -407,7 +414,7 @@ describe("a version of a registered repository's skill", () => {
           },
           trigger: { kind: "register", deliveryId: null, userId: null },
           checkedAt: new Date(0),
-          repository: basis,
+          repository: { ...basis, trigger },
         },
       });
     return { rows, objects, seen, state, check };
@@ -431,6 +438,22 @@ describe("a version of a registered repository's skill", () => {
     expect(objects.keys()).toEqual([]);
     expect(rows).toEqual([]);
     expect(seen).toEqual([]);
+  });
+
+  test("only the push's and the daily check wait behind the rest for the gate and the scan, each as its own", async () => {
+    const { state, check } = gated();
+    expect(
+      (await check("Daily.", { kind: "daily", userId: null })).outcome,
+    ).toBe("registered");
+    expect(state.scheduled).toEqual(["daily", "daily"]);
+    state.scheduled = [];
+    await check("By push.", { kind: "push", userId: null });
+    expect(state.scheduled).toEqual(["push", "push"]);
+    for (const kind of ["register", "manual", "enable", "ref"] as const) {
+      state.scheduled = [];
+      await check(`By ${kind}.`, { kind, userId: null });
+      expect(state.scheduled).toEqual([undefined, undefined]);
+    }
   });
 
   test("a gate with no answer is no pass, and nothing is stored", async () => {

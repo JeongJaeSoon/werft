@@ -58,13 +58,17 @@ import {
   agents,
   catalogRepositories,
   githubWorkspaceSettings,
-  idempotencyKeys,
   pullRequests,
   pushIntents,
   pushRequests,
-  receipts,
   sessions,
 } from "../schema.ts";
+import {
+  insertAcceptance,
+  insertPrincipalReceipt,
+  insertSystemReceipt,
+  principalReceipt,
+} from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
 
@@ -341,6 +345,7 @@ async function closeUnpushed(
     ownerId: row.ownerId,
     sessionId: row.sessionId,
     actor: null,
+    requestId: null,
     operation: "resolve_push",
     refusal,
     result: {
@@ -387,7 +392,7 @@ async function insertRefusal(
   input: PushRefusalRecord,
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
+  await insertPrincipalReceipt(tx, input, {
     id,
     ownerId: input.ownerId,
     operation: input.operation,
@@ -541,6 +546,7 @@ export function createPostgresPushRequests(
           ownerId: input.ownerId,
           sessionId,
           actor: input.actor,
+          requestId: input.requestId,
           operation: "request_push",
           refusal,
           result: resultOf(row, {
@@ -613,30 +619,32 @@ export function createPostgresPushRequests(
         }
         const id = randomUUID();
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: input.ownerId,
-          operation: "request_push",
-          targetRef: { session_id: sessionId, turn_id: null, request_id: id },
-          status: "succeeded",
-          result: {
-            push_request_id: id,
-            action: null,
-            verdict: "allow",
-            refusal: null,
-            repository_id: input.repositoryId,
-            checkpoint_revision: input.checkpointRevision,
-            git_commit: input.gitCommit,
-            target_branch: targetBranch,
-            ...input.policyFields,
-          } satisfies PushReceiptResult,
-          actor: input.actor,
-        });
-        await tx.insert(idempotencyKeys).values({
-          ...scope,
-          payloadHash: input.payloadHash,
-          receiptId,
-        });
+        await insertAcceptance(
+          tx,
+          principalReceipt(input, {
+            id: receiptId,
+            ownerId: input.ownerId,
+            operation: "request_push",
+            targetRef: { session_id: sessionId, turn_id: null, request_id: id },
+            status: "succeeded",
+            result: {
+              push_request_id: id,
+              action: null,
+              verdict: "allow",
+              refusal: null,
+              repository_id: input.repositoryId,
+              checkpoint_revision: input.checkpointRevision,
+              git_commit: input.gitCommit,
+              target_branch: targetBranch,
+              ...input.policyFields,
+            } satisfies PushReceiptResult,
+            actor: input.actor,
+          }),
+          {
+            ...scope,
+            payloadHash: input.payloadHash,
+          },
+        );
         // The policy that allows the push decides here, in the request's own
         // transaction; the executor judges it again before it pushes.
         const approval = input.policyApproval;
@@ -650,9 +658,10 @@ export function createPostgresPushRequests(
           receiptId: randomUUID(),
           settingsRevision: approval.settingsRevision,
         };
-        await tx.insert(receipts).values({
+        await insertSystemReceipt(tx, {
           id: policy.receiptId,
           ownerId: input.ownerId,
+          requestId: null,
           operation: "resolve_push",
           targetRef: { session_id: sessionId, turn_id: null, request_id: id },
           status: "succeeded",
@@ -979,9 +988,10 @@ export function createPostgresPushRequests(
         const pushed = outcome.state === "pushed";
         const error = pushed ? null : PUSH_REFUSAL_ERRORS[outcome.refusal];
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
+        await insertSystemReceipt(tx, {
           id: receiptId,
           ownerId: row.ownerId,
+          requestId: null,
           operation: "push",
           targetRef: {
             session_id: row.sessionId,

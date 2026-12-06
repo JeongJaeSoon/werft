@@ -94,6 +94,7 @@ integration("pull request drain, writers overlapped by a barrier", () => {
       ownerId: OWNER,
       sessionId,
       actor: HUMAN,
+      requestId: null,
       idempotencyKey: `k-${crypto.randomUUID()}`,
       payloadHash: "h",
       repositoryId: "app",

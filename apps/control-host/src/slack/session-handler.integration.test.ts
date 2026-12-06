@@ -26,6 +26,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -4214,6 +4215,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -6830,12 +6832,12 @@ describe.each(ENGINES)(
         schema.createPostgresSlackOutboxStore(db).enqueue({
           workspaceId: fixture.workspaceId,
           agentId: fixture.agentId,
-          slackAppId: fixture.slackAppId,
+          appId: fixture.slackAppId,
           installationId: installation?.id ?? "",
           kind: "conversation_reply",
           channelId: "D0OWNER",
           threadTs: "",
-          slackUserId: null,
+          surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
           body: { text: "at the top" },
@@ -7034,6 +7036,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -7078,12 +7081,11 @@ describe.each(ENGINES)(
 
     /**
      * Calls of other turns that fill the place a try's call needs: the
-     * try's topic (one call), its person (four), or its agent (eight).
-     * Each holds until let go.
+     * try's topic (one call) or its agent (eight). Each holds until let go.
      */
     const holdPlaces = async (
       turn: Awaited<ReturnType<typeof leased>>,
-      limit: "topic" | "requester" | "agent",
+      limit: "topic" | "agent",
     ) => {
       const [row] = await db
         .select({
@@ -7105,7 +7107,7 @@ describe.each(ENGINES)(
       if (row?.topicId == null || row.requesterUserId === null) {
         throw new Error("the try has no topic or person");
       }
-      const holds = { topic: 1, requester: 4, agent: 8 }[limit];
+      const holds = { topic: 1, agent: 8 }[limit];
       const calls = createPostgresConversationCalls(db);
       const held: { callId: ConversationCallId; exchangeId: string }[] = [];
       for (let n = 0; n < holds; n += 1) {
@@ -7129,15 +7131,9 @@ describe.each(ENGINES)(
           agentId: row.agentId,
           conversationId: row.conversationId,
           topicId,
-          requester:
-            limit === "requester"
-              ? { kind: "user", id: row.requesterUserId }
-              : { kind: "operator", id: "ops@host" },
+          requester: { kind: "operator", id: "ops@host" },
           releaseId: null,
-          root:
-            limit === "requester"
-              ? { kind: "user", userId: row.requesterUserId }
-              : { kind: "key", keyKind: "operator", createdByUserId: null },
+          root: { kind: "key", keyKind: "operator", createdByUserId: null },
           connectionId: "main",
           path: "/v1/messages",
           model: turn.model,
@@ -7191,7 +7187,7 @@ describe.each(ENGINES)(
       };
     };
 
-    test.each(["topic", "requester", "agent"] as const)(
+    test.each(["topic", "agent"] as const)(
       "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
       async (limit) => {
         const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7974,12 +7970,12 @@ describe.each(ENGINES)(
       await schema.createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: fixture.workspaceId,
         agentId: fixture.agentId,
-        slackAppId: app.id,
+        appId: app.id,
         installationId: installation.id,
         kind: "conversation_reply",
         channelId: CHANNEL,
         threadTs: "100.000100",
-        slackUserId: null,
+        surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
         body: { text: "partly said" },
@@ -8850,12 +8846,12 @@ describe.each(ENGINES)(
       await schema.createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: fixture.workspaceId,
         agentId: fixture.agentId,
-        slackAppId: app.id,
+        appId: app.id,
         installationId: installation.id,
         kind: "conversation_reply",
         channelId: CHANNEL,
         threadTs: "100.000100",
-        slackUserId: null,
+        surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
         body: { text: "partly said" },
@@ -8953,12 +8949,12 @@ describe.each(ENGINES)(
               await schema.createPostgresSlackOutboxStore(target).enqueue({
                 workspaceId: fixture.workspaceId,
                 agentId: fixture.agentId,
-                slackAppId: app.id,
+                appId: app.id,
                 installationId: installation.id,
                 kind: "conversation_reply",
                 channelId: CHANNEL,
                 threadTs: "100.000100",
-                slackUserId: null,
+                surfaceUserId: null,
                 sessionLinkId: null,
                 sessionId: null,
                 body: { text: SLACK_NOTICE_MESSAGES.en.mentionFailed },
@@ -10258,6 +10254,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.

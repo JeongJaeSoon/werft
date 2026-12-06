@@ -248,6 +248,8 @@ export interface SessionCountsMessages {
     limit: string,
   ) => readonly [string, string];
   readonly slotsMeter: string;
+  /** Sessions in line for a slot, and of them those that gave one back. */
+  readonly slotsLine: (inLine: string, afterReturn: string) => string;
   readonly loading: string;
 }
 
@@ -472,6 +474,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slots: "동시 실행 슬롯 · 설치 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
         slotsMeter: "동시 실행 슬롯 사용률, 설치 전체",
+        slotsLine: (inLine, afterReturn) =>
+          `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
         loading: "세션 수를 읽는 중",
       },
       findings: {
@@ -726,6 +730,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slots: "同時実行スロット · インストール全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
         slotsMeter: "同時実行スロット使用率、インストール全体",
+        slotsLine: (inLine, afterReturn) =>
+          `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
         loading: "セッション数を読み込み中",
       },
       findings: {
@@ -986,6 +992,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slots: "Concurrent slots · whole installation",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
         slotsMeter: "Concurrent slot use, whole installation",
+        slotsLine: (inLine, afterReturn) =>
+          `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
         loading: "Loading session counts",
       },
       findings: {

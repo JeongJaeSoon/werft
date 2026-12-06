@@ -321,7 +321,10 @@ describe("session event archiving", () => {
       ]);
     }
 
-    const usage = await createPostgresUsageReader(db).installationUsage();
+    const usage = await createPostgresUsageReader(db).installationUsage({
+      costUsd: Number.POSITIVE_INFINITY,
+      tokens: null,
+    });
     expect(usage.archivedEventsBytes).toBe(
       chunks.reduce((sum, chunk) => sum + Number(chunk.bytes), 0),
     );

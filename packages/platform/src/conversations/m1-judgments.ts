@@ -7,6 +7,8 @@ import type {
   JudgmentVoidedReason,
   M1SummaryOutcome,
 } from "@werft-ai/contracts";
+import { CONVERSATION_SLOTS_DEFAULT } from "@werft-ai/contracts";
+import { readSetting, type Setting } from "../limits/index.ts";
 import { startPolling } from "../polling.ts";
 import {
   batchChannelOf,
@@ -128,11 +130,14 @@ export interface M1JudgmentStore {
    * died, then takes the oldest waiting one with the other replies waiting
    * in its thread, oldest first: one judge takes a thread's replies, and
    * none of a thread whose earlier reply another judge holds. Empty when
-   * none waits. `skip`: channels not to take from.
+   * none waits, or when the installation's `slots` have no room for a
+   * thread (`slotFree`); unset, slots are not counted. `skip`: channels not
+   * to take from.
    */
   claimReplies(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
+    slots?: number;
   }): Promise<ClaimedReplyJudgment[]>;
   /**
    * Whether the work of a reply held for its judgment (`m1_to_task`) is closed
@@ -596,18 +601,18 @@ export async function runReplyJudgments(
 export const M1_POLL_INTERVAL_MS = 5_000;
 /** How long one look may go on judging. */
 export const M1_RUN_BUDGET_MS = 30_000;
-/**
- * How many judgments one process makes at once. A constant until the
- * installation's own place count replaces it.
- */
-export const M1_JUDGMENT_CONCURRENCY = 4;
 /** How long a place with nothing to take waits to look again. */
 export const M1_RECHECK_MS = 1_000;
 
 /**
- * Judges what is due on every replica, M1_JUDGMENT_CONCURRENCY at once. Each
+ * Judges what is due on every replica. A pass has as many places as the
+ * installation's slots, read at its start; how many judgments run at once
+ * over every replica is the
+ * stores' to hold, each taking a slot under the slots' lock. Each
  * time a place frees, a thread's waiting replies go before the buffer's
- * batches, so batches that fill the pass do not starve a reply. A channel
+ * batches, so batches that fill the pass do not starve a reply; but while a
+ * batch waits, threads take one place fewer, so replies do not starve it
+ * either. A channel
  * being judged is not taken again until its judgment ends: its M1 call has
  * one place. A place with nothing to take looks again while another still
  * judges, so a reply that comes meanwhile does not wait for the next pass.
@@ -624,11 +629,14 @@ export function createM1JudgmentRunner(deps: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
+  /** The installation's slots; left out, the setting's default. */
+  slots?: Setting<number>;
   clock?: () => number;
   recheckMs?: number;
 }) {
   const clock = deps.clock ?? Date.now;
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
+  const slotsSetting = deps.slots ?? CONVERSATION_SLOTS_DEFAULT;
   const batchJudge = createM1BatchJudge(deps);
   const replyDeps: ReplyJudgmentDeps = {
     store: deps.store,
@@ -642,6 +650,8 @@ export function createM1JudgmentRunner(deps: {
     logger: deps.logger,
   };
   async function runOnce(stopped: () => boolean = () => false) {
+    const slots = await readSetting(slotsSetting);
+    const places = slots;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
     const going = () => !stopped() && clock() < deadline;
@@ -649,32 +659,45 @@ export function createM1JudgmentRunner(deps: {
     const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
     const deferred: JudgmentBatchChannel[] = [];
     const busy: JudgmentBatchChannel[] = [];
+    let threads = 0;
+    type Work =
+      | { thread: ClaimedReplyJudgment[]; channel: JudgmentBatchChannel }
+      | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel };
+    const takeThread = async (): Promise<Work | null> => {
+      const thread = await deps.store.claimReplies({
+        skip: [...busy],
+        slots,
+      });
+      const [head] = thread;
+      if (head === undefined) return null;
+      const channel = batchChannelOf(head.subject);
+      busy.push(channel);
+      threads += 1;
+      return { thread, channel };
+    };
+    const takeBatch = async (): Promise<Work | null> => {
+      const closed = await deps.batches.closeNext({
+        skip: [...busy, ...deferred],
+        slots,
+      });
+      if (closed === null) return null;
+      const channel = batchChannelOf(closed.batch);
+      busy.push(channel);
+      return { closed, channel };
+    };
     // One pick at a time, so two places never take one channel.
     let picking: Promise<unknown> = Promise.resolve();
     const pick = () => {
-      const next = picking.then(
-        async (): Promise<
-          | { thread: ClaimedReplyJudgment[]; channel: JudgmentBatchChannel }
-          | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel }
-          | null
-        > => {
-          if (!going()) return null;
-          const thread = await deps.store.claimReplies({ skip: [...busy] });
-          const [head] = thread;
-          if (head !== undefined) {
-            const channel = batchChannelOf(head.subject);
-            busy.push(channel);
-            return { thread, channel };
-          }
-          const closed = await deps.batches.closeNext({
-            skip: [...busy, ...deferred],
-          });
-          if (closed === null) return null;
-          const channel = batchChannelOf(closed.batch);
-          busy.push(channel);
-          return { closed, channel };
-        },
-      );
+      const next = picking.then(async (): Promise<Work | null> => {
+        if (!going()) return null;
+        // Threads never hold the last place while a batch waits: replies
+        // coming faster than they are judged would keep a batch out until its
+        // buffer's time ran out. A pass of one place takes threads first.
+        if (places > 1 && threads >= places - 1) {
+          return (await takeBatch()) ?? (await takeThread());
+        }
+        return (await takeThread()) ?? (await takeBatch());
+      });
       picking = next.catch(() => {});
       return next;
     };
@@ -694,11 +717,12 @@ export function createM1JudgmentRunner(deps: {
           }
         } finally {
           busy.splice(busy.indexOf(work.channel), 1);
+          if ("thread" in work) threads -= 1;
         }
       }
     };
     const ended = await Promise.allSettled(
-      Array.from({ length: M1_JUDGMENT_CONCURRENCY }, place),
+      Array.from({ length: places }, place),
     );
     for (const each of ended) {
       if (each.status === "rejected") throw each.reason;

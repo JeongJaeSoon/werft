@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
   cutTurnsOf,
@@ -20,6 +21,8 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
+export { awaitingLaunch, longWorkHeld, readLineFacts } from "./line-facts.ts";
+export { lineCounts } from "./line-waits.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -54,16 +57,26 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { usageEstimated } from "./provider-usage.ts";
+export { newTurnQueue } from "./queue-keys.ts";
 export {
+  insertAcceptance,
+  insertPrincipalReceipt,
+  insertReceipt,
   insertRequestReceipt,
   insertSystemReceipt,
+  insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  principalReceipt,
+  requestIdOf,
+  unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
+export { recordRoomWait, waitedSinceCapacityWait } from "./room-wait.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -122,6 +135,10 @@ export type {
   SourceMessage,
 } from "./source-participation.ts";
 export {
+  SETTLED_TURN_STATUSES,
+  UNSETTLED_TURN_STATUSES,
+} from "./status-sets.ts";
+export {
   lastTurnOf,
   type StoppedWork,
   stoppedWork,
@@ -130,6 +147,7 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,

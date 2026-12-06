@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ReceiptOperation } from "@werft-ai/contracts";
+import { parseRequestId, type ReceiptOperation } from "@werft-ai/contracts";
 import type {
   LoginSettingsRecord,
   LoginSettingsStore,
@@ -29,8 +29,8 @@ import {
   webSessions,
 } from "../schema.ts";
 import {
+  insertRequestReceipt,
   insertSystemReceipt,
-  insertUnlinkedReceipt,
 } from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -223,10 +223,7 @@ export async function revokePasswordSessions(
       ),
     )
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(
-    tx,
-    revoked.map((row) => row.id),
-  );
+  await wakeRevokedWebSessions(tx, revoked);
   return revoked.length;
 }
 
@@ -237,13 +234,19 @@ export async function revokePasswordSessions(
  */
 export async function writeUserWorkspaceReceipt(
   tx: Database,
-  audit: { userId: string; workspaceId: string; receiptId: string },
+  audit: {
+    userId: string;
+    workspaceId: string;
+    receiptId: string;
+    requestId: string;
+  },
   operation: ReceiptOperation,
   result: Record<string, unknown>,
 ): Promise<void> {
-  await insertUnlinkedReceipt(tx, {
+  await insertRequestReceipt(tx, {
     id: audit.receiptId,
     ownerId: audit.workspaceId,
+    requestId: parseRequestId(audit.requestId),
     operation,
     targetRef: {
       resource: { kind: "workspace", id: audit.workspaceId },
@@ -304,6 +307,7 @@ export async function writeOperatorReceipt(
   await insertSystemReceipt(tx, {
     id: randomUUID(),
     ownerId: workspaceId,
+    requestId: null,
     operation,
     targetRef: {
       resource: { kind: "workspace", id: workspaceId },

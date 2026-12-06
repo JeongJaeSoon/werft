@@ -848,6 +848,7 @@ export function createGitHubRepositoryService(deps: {
         audit: {
           ownerId: write.workspaceId,
           actor: write.actor,
+          requestId: write.requestId,
           receiptId: newId(),
         },
       });
@@ -946,6 +947,7 @@ export function createGitHubRepositoryService(deps: {
         role,
         connectionId,
         actor: write.actor,
+        requestId: write.requestId,
         receiptId,
       });
       switch (result.outcome) {

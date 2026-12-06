@@ -536,6 +536,7 @@ describe("a person's own ways to sign in", () => {
         loginMethodId: methodId,
         workspaceId: h.session?.workspaceId as string,
         receiptId: body.receipt_id,
+        requestId: removed.headers.get("X-Request-Id") as string,
       },
     ]);
   });

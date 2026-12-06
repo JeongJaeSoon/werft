@@ -254,7 +254,8 @@ const usageReportSchema = z.union([
 
 // Open a provider call before calling upstream, with what its request alone
 // says it may use, where the session's budget is judged; renew one still
-// streaming; release one the provider never billed. A session's calls only.
+// streaming; release one the provider never billed; cut one sent and ended
+// before any answer, settled at once at an estimate. A session's calls only.
 const exchangeCall = {
   exchange_id: z.string().uuid(),
   session_id: z.string().uuid(),
@@ -265,6 +266,7 @@ const exchangeRequestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("open"), ...exchangeCall }).strict(),
   z.object({ op: z.literal("renew"), exchange_id: z.string().uuid() }).strict(),
   z.object({ op: z.literal("release"), ...exchangeCall }).strict(),
+  z.object({ op: z.literal("cut"), ...exchangeCall }).strict(),
 ]);
 
 /** The report's snake_case usage as the platform counts it. */
@@ -549,7 +551,7 @@ export function createEgressAuthorizer(deps: {
         return problem(
           400,
           "BAD_REQUEST",
-          "Expected {op: open | release, exchange_id, session_id, attempt_id, reserve} or {op: renew, exchange_id}",
+          "Expected {op: open | release | cut, exchange_id, session_id, attempt_id, reserve} or {op: renew, exchange_id}",
         );
       }
       const title =
@@ -873,6 +875,24 @@ export function createEgressAuthorizer(deps: {
       if (released === "unknown_attempt") throw unknownAttempt();
       if (released === "conflict") throw conflict();
       return Response.json({ state: released });
+    }
+    if (body.op === "cut") {
+      const cut = await ledger.cut(call);
+      if (cut.outcome === "unknown_attempt") throw unknownAttempt();
+      if (cut.outcome === "conflict") throw conflict();
+      if (cut.outcome === "estimated") {
+        // Money moved without a report, as the reconciler's settlement logs.
+        deps.logger.warn(
+          "Provider exchange cut before its answer settled as estimated",
+          {
+            exchange_id: body.exchange_id,
+            session_id: body.session_id,
+            attempt_id: body.attempt_id,
+            cost_usd: cut.costUsd,
+          },
+        );
+      }
+      return Response.json({ state: cut.outcome });
     }
     const chosen = await deps.budgetOf?.({
       exchangeId: call.exchangeId,

@@ -11,10 +11,12 @@ export {
 export {
   type ChannelWorkPlace,
   cancelChannelPosts,
+  endChannelStop,
   enqueueEmergencyStopNotice,
   lockStopScope,
   type StopScopeBinding,
   stopChannelWork,
 } from "./channel-stop.ts";
 export { conversationReplyDedupeKey } from "./conversation-replies.ts";
+export { judgedReplyThreads } from "./m1-judgments.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";

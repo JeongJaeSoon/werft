@@ -112,8 +112,8 @@ const MIGRATIONS_ONLY = [
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
   // Every workspace keeps a live admin; checked at commit.
   "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 98a88913d944f27eda0eae31094f2661",
-  // 0299, 0433: a memory revision's content never changes.
-  "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 b7f3c6c84eb15dc1b4a2019f83dfc227",
+  // 0299, 0433, 0455: a memory revision's content never changes, but once erased.
+  "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 0921fa2c9f677df04e178f83c138d771",
   // 0291: a decision model turned on with none other on starts the judging window.
   "function provider_connections_judging_since() trigger language plpgsql volatility=v parallel=u body md5 7e25c026fad58f740bc09a4cd195d22c",
   "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 51a5dbe75562562eb9d0788546a19357",

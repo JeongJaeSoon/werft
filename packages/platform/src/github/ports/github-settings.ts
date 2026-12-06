@@ -100,5 +100,7 @@ export interface GitHubSettingsStore {
     revision: number;
     updatedBy: string;
     actor: ReceiptActor;
+    /** The request the change came in on, which its decision names too. */
+    requestId: string;
   }): Promise<PutGitHubCeilingResult>;
 }

@@ -90,9 +90,14 @@ case "$*" in
     conf_files=(-f tests/conformance/compose.yml)
     # Low enough that one scripted reply with a large usage spends it
     # (tests/conformance/budget.conformance.ts), high enough that the other
-    # scenarios' replies never do, and above what one call reserves at its
-    # open: its whole cap of output, about a dollar on either engine.
-    export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-5}" ;;
+    # scenarios' replies never do, and above what two calls reserve at their
+    # opens. One call reserves its request's bytes as prompt tokens at the
+    # dearest cache write plus its whole cap of output: 2.74 dollars measured
+    # on claude_agent_sdk (463,621 bytes, 64,000 output tokens). A call cut
+    # before its answer began keeps that reserve while its attempt lives, so
+    # the turn after lifecycle's interrupt opens with two held, 5.49 dollars;
+    # 8 leaves room for a request half again as large.
+    export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-8}" ;;
   --real-model) real_model=1; model_overlay=infra/compose.real-model.yml; export E2E_MODEL_MODE=real
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-3}" ;;
   --local-model) local_model=1; model_overlay=infra/compose.local-model.yml; export E2E_MODEL_MODE=local

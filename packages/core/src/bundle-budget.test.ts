@@ -102,9 +102,35 @@ const BUDGET_BYTES: Record<string, number> = {
   // 20 bytes over that, so it takes 128 bytes more once more. The three
   // Slack events limits in the installation config put ./schemas 143 bytes
   // over main's 169,929 (88 over 166) and ./forms 139 bytes over main's
-  // 167,265 (108 over that), so each takes 128 bytes more.
-  "./schemas": 166 * 1024 + 128,
-  "./forms": 163 * 1024 + 512,
+  // 167,265 (108 over that), so each takes 128 bytes more. Erasing an
+  // earlier memory revision (its response, who erased a held revision and
+  // when, its error code and receipt operation) put ./schemas 42 bytes and
+  // ./forms 39 bytes over that, so each takes 128 bytes more again. A team's
+  // budget usage this month (spent, reserved, the agents' stop and the
+  // estimated calls) put ./schemas 135 bytes and ./forms 156 bytes over
+  // that, so each takes 256 bytes more. A channel member's turn-on of a
+  // stopped private channel (its action, refusal reasons and schemas) and the
+  // session detail's stop binding put ./schemas 16 bytes and ./forms 40 bytes
+  // over those, so each takes 128 bytes more. An agent's memory setting and
+  // the workspace's memory ceiling (their responses, request, error code and
+  // two receipt operations) put ./schemas 135 bytes over main's 170,583 (94
+  // over that) and ./forms 46 bytes over main's 167,927 (37 over that), so
+  // each takes 128 bytes more. The installation config's owner share and
+  // slot hold time put ./schemas 77 bytes over main's 170,718 (43 over
+  // that), so it takes 128 bytes more; ./forms takes its 81 bytes under that.
+  // The installation config's long work share, long turn time and long
+  // session time put ./schemas 119 bytes over main's 170,808 (47 over that)
+  // and ./forms 109 bytes over main's 168,057 (102 over that), so each takes
+  // 128 bytes more. The stop a worker is asked for before a turn's next tool
+  // (its control kind and reason, the capability, the decline on a poll and
+  // the turn's terminal reason) put ./forms 52 bytes over main's 168,166 (26
+  // over that), so it takes 128 bytes more; ./schemas takes its 2 bytes
+  // under that. The session's wait in the scheduler's line (its two reasons
+  // and its place) and the run queue's line counts put ./schemas 209 bytes
+  // over main's 170,929 (130 over that) and ./forms 193 bytes over main's
+  // 168,218 (91 over that), so each takes 256 bytes more.
+  "./schemas": 167 * 1024 + 256,
+  "./forms": 164 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

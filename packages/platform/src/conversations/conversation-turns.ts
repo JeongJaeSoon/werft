@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -17,6 +18,7 @@ import {
   conversationTurnLeaseIdSchema,
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
+import { readSetting, type Setting } from "../limits/index.ts";
 import type {
   ConversationTurnOutcome,
   ConversationTurnQueue,
@@ -31,6 +33,11 @@ import type {
 import { dataBlock } from "./m1-judge.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
+import {
+  type LeaseCandidate,
+  leaseChoices,
+  leaseRequester,
+} from "./turn-lease-order.ts";
 
 // A lease taken now would outlast the turn's permit.
 const tooLate = (usableUntil: Date | null, now: Date, leaseMs: number) =>
@@ -46,7 +53,11 @@ type Lease = {
   expiresAt: Date;
 };
 
-type Entry = { turn: QueuedConversationTurn } & (
+type Entry = {
+  turn: QueuedConversationTurn;
+  /** Who waits on it, who it is for and when it was queued. */
+  order: LeaseCandidate;
+} & (
   | {
       state: "queued";
       takeBy: Date;
@@ -76,6 +87,8 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     `${inputId}:${attempt}`;
   // When each topic's last turn out ended: a turn queued behind it waits from then.
   const topicFreedAt = new Map<string, number>();
+  // How many turns were queued: the next one's place in the order queued.
+  let queued = 0;
 
   const topicBusy = (topicId: string) =>
     [...entries.values()].some(
@@ -111,6 +124,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     ) {
       ended = {
         turn: entry.turn,
+        order: entry.order,
         state: "ended",
         lease: null,
         outcome: { outcome: "failed", reason: "not_taken" },
@@ -119,6 +133,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     } else if (entry.state === "leased" && now >= entry.lease.expiresAt) {
       ended = {
         turn: entry.turn,
+        order: entry.order,
         state: "ended",
         lease: entry.lease,
         outcome: { outcome: "failed", reason: "lease_expired" },
@@ -149,7 +164,15 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
 
     async enqueue(
       turn,
-      { inputId, attempt, takeBy, now = new Date(), usableUntil },
+      {
+        inputId,
+        attempt,
+        priorityClass,
+        requester,
+        takeBy,
+        now = new Date(),
+        usableUntil,
+      },
     ) {
       assertAttempt(attempt);
       if (entries.has(turn.turn_id)) {
@@ -158,8 +181,14 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       const key = attemptKey(inputId, attempt);
       if (attempts.has(key)) return "duplicate";
       attempts.add(key);
+      queued += 1;
       entries.set(turn.turn_id, {
         turn,
+        order: {
+          priorityClass,
+          requester: leaseRequester(requester.kind, requester.id),
+          seq: queued,
+        },
         state: "queued",
         takeBy,
         takeMs: Math.max(0, takeBy.getTime() - now.getTime()),
@@ -168,32 +197,54 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs }) {
+    async lease({ runtimeId, now, leaseMs, slots }) {
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
-      const busy = new Set(
-        [...entries.values()].flatMap((entry) =>
-          entry.state === "leased" ? [entry.turn.scope.topic_id] : [],
-        ),
-      );
-      // A Map keeps insertion order: the first queued entry is the oldest.
-      for (const [id, entry] of entries) {
-        if (entry.state !== "queued") continue;
-        if (busy.has(entry.turn.scope.topic_id)) continue;
-        if (tooLate(entry.usableUntil, now, leaseMs)) continue;
-        const lease: Lease = {
-          id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
-          runtimeId,
-          expiresAt: new Date(now.getTime() + leaseMs),
-        };
-        entries.set(id, { turn: entry.turn, state: "leased", lease });
-        return {
-          ...entry.turn,
-          lease_id: lease.id,
-          lease_expires_at: lease.expiresAt.toISOString(),
-        };
+      const busy = new Set<string>();
+      // Each requester's turns out now.
+      const out = new Map<string, number>();
+      // This queue's turns alone: its judgments, if any, are not in it.
+      const inUse = { total: 0 };
+      for (const entry of entries.values()) {
+        if (entry.state !== "leased") continue;
+        busy.add(entry.turn.scope.topic_id);
+        const { requester } = entry.order;
+        if (requester !== null)
+          out.set(requester, (out.get(requester) ?? 0) + 1);
+        inUse.total += 1;
       }
-      return null;
+      // Each free topic's first waiting turn a whole lease still fits. A Map
+      // keeps insertion order: a topic's first queued entry is its oldest.
+      const heads = new Map<
+        string,
+        LeaseCandidate & { id: ConversationTurnId }
+      >();
+      for (const [id, entry] of entries) {
+        const topicId = entry.turn.scope.topic_id;
+        if (entry.state !== "queued") continue;
+        if (busy.has(topicId) || heads.has(topicId)) continue;
+        if (tooLate(entry.usableUntil, now, leaseMs)) continue;
+        heads.set(topicId, { ...entry.order, id });
+      }
+      const [first] = leaseChoices([...heads.values()], out, inUse, slots);
+      const entry = first === undefined ? undefined : entries.get(first.id);
+      if (first === undefined || entry === undefined) return null;
+      const lease: Lease = {
+        id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+        runtimeId,
+        expiresAt: new Date(now.getTime() + leaseMs),
+      };
+      entries.set(first.id, {
+        turn: entry.turn,
+        order: entry.order,
+        state: "leased",
+        lease,
+      });
+      return {
+        ...entry.turn,
+        lease_id: lease.id,
+        lease_expires_at: lease.expiresAt.toISOString(),
+      };
     },
 
     async report({ turnId, leaseId, runtimeId, result, now }) {
@@ -208,6 +259,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         freed(entry, now);
         entries.set(turnId, {
           turn: entry.turn,
+          order: entry.order,
           state: "ended",
           lease: entry.lease,
           outcome: result,
@@ -1053,6 +1105,11 @@ export function createConversationRuntimeTurns(deps: {
   memory?: (
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
+  /**
+   * The installation's slots, read at each lease; left out, the setting's
+   * default. A read that fails hands out no turn.
+   */
+  slots?: Setting<number>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1148,6 +1205,7 @@ export function createConversationRuntimeTurns(deps: {
             runtimeId: input.runtimeId,
             now: lastPollAt,
             leaseMs,
+            slots: await readSetting(deps.slots ?? CONVERSATION_SLOTS_DEFAULT),
           });
           if (turn !== null) {
             const handed =

@@ -14,7 +14,10 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -22,16 +25,17 @@ import {
   budgetAccounts,
   budgetReservations,
   providerExchanges,
+  providerUsage,
   sessions,
   workspaces,
 } from "../schema.ts";
+import { settleEndedAttemptExchanges } from "../sessions/ended-attempt-exchanges.ts";
 import {
   BUDGET_CALL_LOCK_SPACE,
   createBudgetLedger,
   saveBudgetLimit,
 } from "./budget-accounts.ts";
 import {
-  createProviderExchangeLedger,
   LOCK_SPACE,
   lockProviderExchange,
   lockProviderExchangeSession,
@@ -197,6 +201,65 @@ integration("the provider exchange ledger under concurrent writers", () => {
       (row) => row.exchangeId === exchangeId,
     );
     expect(left).toEqual([]);
+  }, 20_000);
+
+  test("a cut, the reconciler's pass and a late report queued on one exchange's lock charge the call once", async () => {
+    const who = await owner();
+    const exchangeId = crypto.randomUUID();
+    expect(
+      await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE }),
+    ).toEqual({ outcome: "created" });
+    // Ended and past its lease, so the reconciler's pass picks it too.
+    await db
+      .update(attempts)
+      .set({ state: "exited" })
+      .where(eq(attempts.id, who.attemptId));
+    await db
+      .update(providerExchanges)
+      .set({ leaseExpiresAt: sql`clock_timestamp() - interval '1 second'` })
+      .where(eq(providerExchanges.exchangeId, exchangeId));
+    const holder = await held();
+    let writers: Promise<unknown>[] = [];
+    try {
+      await lockProviderExchange(holder.asDb, exchangeId);
+      writers = [
+        ledgerOf().cut({ exchangeId, ...who, reserve: RESERVE }),
+        settleEndedAttemptExchanges(db as unknown as Database, {
+          limit: 100,
+          dryRun: false,
+        }),
+        createPostgresWorkerUnitOfWork(
+          db as unknown as Database,
+        ).recordProviderUsageAtomic({
+          exchangeId,
+          ...who,
+          usage: { ...RESERVE, outputTokens: 80, estimated: false },
+          priceFor: () => ({ costUsd: 0.0084, pricedBy: "table" }),
+        }),
+        ledgerOf().cut({ exchangeId, ...who, reserve: RESERVE }),
+      ];
+      expect(await waitingOnLock(exchangeId, writers.length)).toBe(
+        writers.length,
+      );
+    } finally {
+      await holder.end();
+    }
+    await Promise.all(writers);
+    const charged = await db
+      .select({ costUsd: providerUsage.costUsd })
+      .from(providerUsage)
+      .where(eq(providerUsage.exchangeId, exchangeId));
+    expect(charged).toHaveLength(1);
+    const [session] = await db
+      .select({ costUsd: sessions.costUsd })
+      .from(sessions)
+      .where(eq(sessions.id, who.sessionId));
+    expect(session?.costUsd).toBe(charged[0]?.costUsd);
+    expect(
+      (await db.select().from(providerExchanges)).filter(
+        (row) => row.exchangeId === exchangeId,
+      ),
+    ).toEqual([]);
   }, 20_000);
 
   test("an open waits while a report holds the exchange, then sees it settled", async () => {

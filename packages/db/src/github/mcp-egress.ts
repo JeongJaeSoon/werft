@@ -7,6 +7,7 @@ import {
   githubMcpToolNames,
   githubMcpTools,
   githubPolicySourceOf,
+  parseRequestId,
   type ReceiptActor,
   retiredCatalogServerOf,
   storedAgentGitHubSchema,
@@ -36,7 +37,12 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { attemptStartedAt, holdAttemptFence } from "../sessions/index.ts";
+import {
+  attemptStartedAt,
+  holdAttemptFence,
+  insertRequestReceipt,
+  insertUnlinkedReceipt,
+} from "../sessions/index.ts";
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
@@ -252,7 +258,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         const rejected = await holdAttemptFence(tx, input);
         if (rejected) return rejected;
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
+        await insertRequestReceipt(tx, {
           id: receiptId,
           ownerId: input.ownerId,
           operation: "call_mcp",
@@ -269,7 +275,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           },
           actor: input.actor,
           // The service's receipts of the same call carry it too.
-          requestId: input.requestId,
+          requestId: parseRequestId(input.requestId),
         });
         return { outcome: "recorded", receiptId };
       });
@@ -300,23 +306,22 @@ export async function recordMcpRefusal(
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 async function insertRefusal(tx: Tx, record: RefusalRecord<unknown>) {
-  await tx
-    .insert(receipts)
-    .values({
-      id: record.id,
-      ownerId: record.ownerId,
-      operation: "call_mcp",
-      targetRef: {
-        session_id: record.sessionId,
-        turn_id: record.turnId,
-        request_id: null,
-      },
-      status: record.status,
-      result: record.result,
-      error: { code: record.code, message: record.message },
-      actor: record.actor,
-    })
-    .onConflictDoNothing({ target: receipts.id });
+  await insertUnlinkedReceipt(tx, {
+    id: record.id,
+    ownerId: record.ownerId,
+    // Refused at the egress proxy, before any request names the call.
+    requestId: null,
+    operation: "call_mcp",
+    targetRef: {
+      session_id: record.sessionId,
+      turn_id: record.turnId,
+      request_id: null,
+    },
+    status: record.status,
+    result: record.result,
+    error: { code: record.code, message: record.message },
+    actor: record.actor,
+  }).onConflictDoNothing({ target: receipts.id });
 }
 
 /**

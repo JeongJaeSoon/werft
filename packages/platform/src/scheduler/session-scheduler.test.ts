@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
+import { parseSessionId, WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
+import {
+  queueOwnerKeySchema,
+  queueSourceKeySchema,
+} from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
@@ -8,6 +12,7 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
+import { longShare, ownerShare } from "./launch-order.ts";
 import { CAPACITY_WAIT_LIMIT_MS, type ProxyRefusal } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -41,6 +46,7 @@ import type {
   PendingWorkspaceReclaim,
   ReplaceReason,
   ReserveLaunchInput,
+  SchedulerDemand,
   SchedulerStore,
   StoredLaunchIntent,
   WorkerImageRefusal,
@@ -88,7 +94,8 @@ class MemoryStore implements SchedulerStore {
   /** Models the store itself failing, distinct from one row's provider. */
   failList = false;
   private sequence = 0;
-  /** The storage clock, as far ahead of this process's as a test moves it. */
+  /** Where the storage clock stands before a test moves it; fixed, so it only moves by `elapse`. */
+  private readonly storageEpochMs = Date.now();
   clockOffsetMs = 0;
   /** Sessions a quarantine gave up on, with the error their input failed on. */
   readonly quarantined = new Map<string, string>();
@@ -134,7 +141,7 @@ class MemoryStore implements SchedulerStore {
   }
 
   private storageNow(): number {
-    return Date.now() + this.clockOffsetMs;
+    return this.storageEpochMs + this.clockOffsetMs;
   }
 
   /** Moves the storage clock past every backoff recorded so far. */
@@ -157,6 +164,9 @@ class MemoryStore implements SchedulerStore {
   loseLock(): void {
     this.lockLost.abort(new Error("Scheduler pass lock connection ended"));
   }
+
+  /** Sessions whose turns ran past the long-session time. */
+  readonly longSessions = new Set<string>();
 
   addUnassigned(count: number): string[] {
     const ids: string[] = [];
@@ -213,13 +223,29 @@ class MemoryStore implements SchedulerStore {
   }: {
     limit: number;
     excluding?: readonly string[];
-  }) {
+  }): Promise<SchedulerDemand> {
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
+    // Each session its own owner, in line in the order it was added.
+    const waiting = [...this.unassigned]
+      .map((id, place) => ({
+        sessionId: parseSessionId(id),
+        owner: queueOwnerKeySchema.parse(`session:${id}`),
+        source: queueSourceKeySchema.parse("chat"),
+        since: new Date(place),
+        releasedAt: null,
+        long: this.longSessions.has(id),
+      }))
+      .filter(
+        ({ sessionId }) =>
+          !liveSessions.has(sessionId) && !excluding.includes(sessionId),
+      );
     return {
       activeExecutionCount: this.live().length,
-      eligibleSessionIds: [...this.unassigned]
-        .filter((id) => !liveSessions.has(id) && !excluding.includes(id))
-        .slice(0, limit),
+      waiting: limit > 0 ? waiting : [],
+      owners: [],
+      truncated: false,
+      longRunning: this.live().filter((e) => this.longSessions.has(e.sessionId))
+        .length,
     };
   }
 
@@ -399,6 +425,33 @@ class MemoryStore implements SchedulerStore {
       Math.max(row.nonceExpiresAt?.getTime() ?? 0, now + NONCE_TTL_MS),
     );
     row.nonceExpired = false;
+    return {
+      since: row.capacityWaitSince,
+      waitedMs: now - row.capacityWaitSince.getTime(),
+      began,
+      previousMessage,
+    };
+  }
+
+  async recordRoomWait(
+    ref: ExecutionRef,
+    message: string,
+  ): Promise<CapacityWait | null> {
+    const row = this.executions.get(ref.executionId);
+    if (
+      !row ||
+      row.generation !== ref.generation ||
+      row.claimed ||
+      row.slotReleased ||
+      row.desiredState !== "running"
+    ) {
+      return null;
+    }
+    const began = row.capacityWaitSince === null;
+    const previousMessage = began ? null : (row.capacityWaitMessage ?? null);
+    const now = this.storageNow();
+    row.capacityWaitSince ??= new Date(now);
+    row.capacityWaitMessage = message;
     return {
       since: row.capacityWaitSince,
       waitedMs: now - row.capacityWaitSince.getTime(),
@@ -1095,6 +1148,7 @@ function harness(
     idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     olderImages?: { image: string; runtime: ImageRuntime }[];
+    ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
     resources?: ExecutionResources;
     retractedImages?: { image: string; runtime: ImageRuntime }[];
@@ -1146,6 +1200,9 @@ function harness(
       ...(options.proxyRefusalNotice === undefined
         ? {}
         : { proxyRefusalNotice: options.proxyRefusalNotice }),
+      ...(options.ownerSharePercent === undefined
+        ? {}
+        : { ownerSharePercent: options.ownerSharePercent }),
       store,
     });
   const reclaim = () =>
@@ -2424,7 +2481,6 @@ describe("runScheduler", () => {
       store.busySessions.add(sessionId);
       expect((await run()).draining).toEqual([ref]);
 
-      // The store's clock also runs on in real time between passes.
       store.elapse(60_000 + DRAIN_FINALIZE_GRACE_MS - 1_000);
       expect((await run()).draining).toEqual([ref]);
 
@@ -5105,6 +5161,10 @@ describe("reclaimWorkspaces", () => {
     if (live === undefined) throw new Error("fixture has no session");
     const intent = await store.reserveLaunch({
       backend: "local_docker",
+      queue: {
+        owner: queueOwnerKeySchema.parse(`session:${live}`),
+        source: queueSourceKeySchema.parse("chat"),
+      },
       image: "sha256:worker:test",
       now: new Date(),
       resources: RESOURCES,
@@ -5954,6 +6014,23 @@ describe("a launch waiting for room", () => {
     expect(row.nonceExpiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
+  test("ends when the resource it waited with has gone, as a Pod's wait always has", async () => {
+    const { backend, records, row, run } = await waiting();
+    await run();
+    expect(row.providerRef).not.toBeNull();
+    expect(row.capacityWaitSince).not.toBeNull();
+    backend.containers.clear();
+
+    await run();
+
+    expect(row.capacityWaitSince).toBeNull();
+    expect(
+      records.find(
+        (r) => r.message === "Execution waited for capacity and found it",
+      )?.fields,
+    ).toMatchObject({ found: false });
+  });
+
   test("ends once the resource finds room", async () => {
     const { backend, records, row, run, sessionId } = await waiting();
     await run();
@@ -6104,7 +6181,7 @@ describe("a launch without room on the host", () => {
     return { ...h, sessionIds };
   }
 
-  const roomLogs = (records: Array<{ message: string }>) =>
+  const roomLogs = <R extends { message: string }>(records: R[]) =>
     records.filter(
       (r) => r.message === "Execution waiting for room; nothing was built",
     );
@@ -6191,6 +6268,107 @@ describe("a launch without room on the host", () => {
     expect(idle.drainRequestedAt).toBeUndefined();
     expect(h.backend.terminateCalls).toEqual([]);
   });
+
+  /** One launch waits for room behind `ROOM` launched ones. */
+  async function oneWaiting() {
+    const h = crowded(ROOM + 1);
+    const first = await h.run();
+    const [ref] = first.waitingForRoom;
+    if (!ref) throw new Error("nothing waits");
+    const row = h.store.executions.get(ref.executionId);
+    if (!row) throw new Error("no row");
+    return { ...h, first, ref, row };
+  }
+
+  test("keeps waiting up to the capacity limit, from when room was first refused", async () => {
+    const { records, ref, row, run, store } = await oneWaiting();
+    const since = row.capacityWaitSince;
+    expect(since).not.toBeNull();
+
+    store.elapse(CAPACITY_WAIT_LIMIT_MS - 1);
+    const summary = await run();
+
+    expect(summary.waitingForRoom).toEqual([ref]);
+    expect(summary.launchesNoCapacity).toEqual([]);
+    expect(row.capacityWaitSince).toEqual(since);
+    expect(row.desiredState).toBe("running");
+    expect(roomLogs(records)).toHaveLength(1);
+    expect(roomLogs(records)[0]?.fields).toMatchObject({
+      waiting_since: since?.toISOString(),
+    });
+  });
+
+  test("past the capacity limit fails its queued input with NO_CAPACITY, as a launch waiting for a node does", async () => {
+    const { records, ref, row, run, sessionIds, store } = await oneWaiting();
+    store.elapse(CAPACITY_WAIT_LIMIT_MS);
+
+    const summary = await run();
+
+    expect(summary.launchesNoCapacity).toEqual([ref]);
+    expect(summary.waitingForRoom).toEqual([]);
+    expect(store.noCapacity.has(row.sessionId)).toBe(true);
+    expect(sessionIds).toContain(row.sessionId);
+    expect(row.desiredState).toBe("terminated");
+    expect(store.unassigned.has(row.sessionId)).toBe(false);
+    // Waiting was never a failure, not even at its end.
+    expect(summary.failedLaunches).toEqual([]);
+    expect(summary.launchesBackingOff).toEqual([]);
+    expect(store.launchFailures).toEqual([]);
+    expect(store.quarantined.size).toBe(0);
+    expect(row.launchFailureCount).toBe(0);
+    expect(
+      records.find((r) =>
+        r.message.startsWith("Execution found no capacity in time"),
+      ),
+    ).toMatchObject({
+      level: "error",
+      fields: { limit_ms: CAPACITY_WAIT_LIMIT_MS },
+    });
+    // The next pass carries the kill out and the slot comes back.
+    await run();
+    expect(store.confirmedGone).toContain(ref.executionId);
+  });
+
+  test("launches as usual once room comes back within the limit, and its wait ends", async () => {
+    const { backend, first, records, ref, row, run, store } =
+      await oneWaiting();
+    store.elapse(CAPACITY_WAIT_LIMIT_MS - 60_000);
+    const [done] = first.launched;
+    if (!done) throw new Error("nothing launched");
+    const doneRow = store.executions.get(done.executionId);
+    if (!doneRow) throw new Error("no row");
+    doneRow.claimed = true;
+    const container = backend.containers.get(`${done.executionId}#1`);
+    if (!container) throw new Error("no container");
+    container.exited = true;
+
+    const built = await run();
+    expect(built.reensured).toContainEqual(ref);
+    expect(backend.containers.has(`${ref.executionId}#1`)).toBe(true);
+
+    await run();
+    expect(row.capacityWaitSince).toBeNull();
+    expect(
+      records.some(
+        (r) => r.message === "Execution waited for capacity and found it",
+      ),
+    ).toBe(true);
+
+    store.elapse(CAPACITY_WAIT_LIMIT_MS);
+    const later = await run();
+    expect(later.launchesNoCapacity).not.toContainEqual(ref);
+    expect(row.desiredState).toBe("running");
+    expect(store.launchFailures).toEqual([]);
+  });
+
+  test("holds no credential open while it waits: there is none until something is built", async () => {
+    const { row, run, store } = await oneWaiting();
+    store.elapse(CAPACITY_WAIT_LIMIT_MS - 1);
+    await run();
+
+    expect(row.nonce).toBeNull();
+    expect(row.nonceExpiresAt).toBeNull();
+  });
 });
 
 describe("a full slot limit", () => {
@@ -6247,6 +6425,120 @@ describe("a full slot limit", () => {
         execution_id: middle.ref.executionId,
         reason: "slot_pressure",
       }),
+    ]);
+  });
+
+  test("with no slot free a session past its owner's share asks no idle worker to stop", async () => {
+    const h = harness(1);
+    const idle = idleWorker(h, "idle-a", 1_000);
+    h.store.addUnassigned(1);
+    // The owner of the session in line already runs its share elsewhere.
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      return {
+        ...demand,
+        owners: demand.waiting.map((session) => ({
+          owner: session.owner,
+          running: ownerShare(1),
+          releasedAt: null,
+          lastSource: null,
+        })),
+      };
+    };
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    // Under its owner's share the same session does ask for the slot.
+    h.store.inspectDemand = inspect;
+    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+  });
+
+  test("the installation's own share decides whose demand asks an idle worker to stop", async () => {
+    const pass = async (ownerSharePercent?: number) => {
+      const h = harness(
+        10,
+        ownerSharePercent === undefined ? {} : { ownerSharePercent },
+      );
+      for (let i = 0; i < 10; i += 1) idleWorker(h, `idle-${i}`, 1_000 + i);
+      h.store.addUnassigned(1);
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          owners: demand.waiting.map((session) => ({
+            owner: session.owner,
+            running: 1,
+            releasedAt: null,
+            lastSource: null,
+          })),
+        };
+      };
+      return (await h.run()).idleWorkersStopped.length;
+    };
+    // One slot is the default share of ten and two is 20%'s: the owner
+    // running one borrows only at the default.
+    expect(ownerShare(10)).toBe(1);
+    expect(ownerShare(10, 20)).toBe(2);
+    expect(await pass()).toBe(0);
+    expect(await pass(20)).toBe(1);
+  });
+
+  test("long work the share holds back asks no idle worker to stop", async () => {
+    const h = harness(1);
+    const idle = idleWorker(h, "idle-a", 1_000);
+    const [waiting] = h.store.addUnassigned(1);
+    // The idle worker's session is long work, and long work's share is one.
+    expect(longShare(1)).toBe(1);
+    h.store.longSessions.add(idle.row.sessionId);
+    h.store.longSessions.add(waiting as string);
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(idle.row.drainRequestedAt).toBeUndefined();
+    // Short work in its place does ask for the slot.
+    h.store.longSessions.delete(waiting as string);
+    expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
+  });
+
+  test("a pass that holds long work back reads the line once, launches what is behind it, and has the long launches counted again", async () => {
+    const h = harness(4);
+    const [long1, long2, long3, short1] = h.store.addUnassigned(4) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    for (const id of [long1, long2, long3]) h.store.longSessions.add(id);
+    const reads: number[] = [];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      if (input.limit > 0) reads.push(input.limit);
+      if (reads.length > 5) throw new Error("the line is read again and again");
+      return inspect(input);
+    };
+    const reserved: Array<[string, number | undefined]> = [];
+    const reserve = h.store.reserveLaunch.bind(h.store);
+    h.store.reserveLaunch = async (input) => {
+      reserved.push([input.sessionId, input.long?.slots]);
+      return reserve(input);
+    };
+
+    const summary = await h.run();
+
+    // Two slots of four are long work's: the third long session waits.
+    expect(longShare(4)).toBe(2);
+    expect(summary.launched).toHaveLength(3);
+    expect(reads).toHaveLength(1);
+    expect(reserved).toEqual([
+      [long1, longShare(4)],
+      [long2, longShare(4)],
+      [short1, undefined],
     ]);
   });
 

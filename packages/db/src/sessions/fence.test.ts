@@ -137,8 +137,14 @@ describe("attemptHolds answers as the comparison it replaced, for every pair", (
     expect(differingFromBefore("asker")).toEqual([]);
   });
 
-  test("egressDenial: the attempt an egress refusal is recorded for, auth revision unread", () => {
-    expect(differingFromBefore("egressDenial")).toEqual([]);
+  test("egressDenial: the attempt an egress refusal is recorded for, and its auth revision, which the comparison it replaced left unread", () => {
+    const passedOnAnotherAuth = PAIRS.filter(
+      ({ session, attempt }) =>
+        BEFORE.egressDenial(session, attempt, NOW) &&
+        session.authRevision !== attempt.authRevision,
+    );
+    expect(passedOnAnotherAuth.length).toBeGreaterThan(0);
+    expect(differingFromBefore("egressDenial")).toEqual(passedOnAnotherAuth);
   });
 
   test("timedPark: the attempt whose open turn a timed park takes over", () => {

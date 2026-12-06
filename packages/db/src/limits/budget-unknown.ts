@@ -5,7 +5,6 @@ import {
   type BudgetUnknownResolution,
   type ConversationCallId,
   conversationCallIdSchema,
-  UNFINISHED_TURN_STATUSES,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -19,9 +18,12 @@ import {
   providerExchanges,
   turns,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import {
+  insertUnlinkedReceipt,
+  UNSETTLED_TURN_STATUSES,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { lockBudgetCall } from "./budget-accounts.ts";
+import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
   lockProviderExchange,
   PROVIDER_EXCHANGE_LEASE_MS,
@@ -50,13 +52,6 @@ export type UnknownBudgetLine = {
   agentId: string | null;
   conversationTurnId: string | null;
 };
-
-const UUID =
-  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
-
-// A conversation call's id is a uuid and a session call's is its exchange id,
-// which need not be: the cast is guarded so a text id never reaches it.
-const conversationCallOf = sql`${conversationCalls.id} = CASE WHEN ${budgetReservations.callId} ~ ${UUID} THEN ${budgetReservations.callId}::uuid END`;
 
 const unknownHeld = and(
   eq(budgetReservations.state, "reserved"),
@@ -446,6 +441,8 @@ async function closeUnknownIn(
   await insertUnlinkedReceipt(tx, {
     id: receiptId,
     ownerId: row.workspaceId,
+    // The operator's command or the dead-reservation sweep: no request.
+    requestId: null,
     operation: "resolve_unknown_budget",
     targetRef: targetOf(row.workspaceId, account),
     status: "succeeded",
@@ -500,11 +497,6 @@ export const PROVIDER_CALL_MAX_MS = 3_600_000;
 // A session turn that ended without completing; a conversation turn has no
 // state past these.
 const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
-// A session turn that may still run or wait on a decision.
-const OPEN_SESSION_TURN = [
-  ...UNFINISHED_TURN_STATUSES,
-  "outcome_unknown",
-] as const;
 
 /**
  * How far a turn's times (the API's clock) may be from a call's open (the
@@ -544,7 +536,7 @@ function deadUnknownCandidates(limit: number, callId?: string) {
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}
         WHERE ${ofAttempt}
-          AND ${turns.status} IN (${listOf(OPEN_SESSION_TURN)}))
+          AND ${turns.status} IN (${listOf(UNSETTLED_TURN_STATUSES)}))
       AND EXISTS (SELECT 1 FROM ${turns} WHERE ${ofAttempt} AND ${aroundOpen})
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}

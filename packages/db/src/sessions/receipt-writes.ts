@@ -1,3 +1,5 @@
+import { parseRequestId, type RequestId } from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
@@ -27,20 +29,32 @@ type Without<T, K extends PropertyKey> = {
   [P in keyof T as P extends K ? never : P]: T[P];
 };
 
-type RequestValues = ReceiptValues & {
-  requestId: ReceiptValues["requestId"];
+// A request's receipt takes its id as given by the request, never a bare
+// string or null; the other kinds say null so that leaving it out is no kind.
+type RequestValues = Without<ReceiptValues, "requestId"> & {
+  requestId: RequestId;
 };
 type UnlinkedValues = Without<ReceiptValues, "requestId"> & {
-  requestId?: null;
+  requestId: null;
 };
 type SystemValues = Without<ReceiptValues, "requestId" | "actor"> & {
   actor?: null;
-  requestId?: null;
+  requestId: null;
 };
+type PrincipalValues = Without<ReceiptValues, "requestId">;
+
+/** The request id a principal carries; null when it acts outside a request. */
+export function requestIdOf(
+  principal: { requestId?: string | null } | null | undefined,
+): RequestId | null {
+  const requestId = principal?.requestId;
+  return requestId == null ? null : parseRequestId(requestId);
+}
 
 // The kind lives in the type only: the values go to the insert as given.
 export function requestReceipt(values: RequestValues): RequestReceipt {
-  return values as RequestReceipt;
+  const row: ReceiptValues = values;
+  return row as RequestReceipt;
 }
 
 export function unlinkedReceipt(values: UnlinkedValues): UnlinkedReceipt {
@@ -49,6 +63,20 @@ export function unlinkedReceipt(values: UnlinkedValues): UnlinkedReceipt {
 
 export function systemReceipt(values: SystemValues): SystemReceipt {
   return values as SystemReceipt;
+}
+
+/**
+ * For a store handed a principal: a request receipt when the principal
+ * carries its request's id, an unlinked one when it acts outside a request.
+ */
+export function principalReceipt(
+  principal: { requestId?: string | null } | null | undefined,
+  values: PrincipalValues,
+): RequestReceipt | UnlinkedReceipt {
+  const requestId = requestIdOf(principal);
+  return requestId === null
+    ? unlinkedReceipt({ ...values, requestId })
+    : requestReceipt({ ...values, requestId });
 }
 
 /** The insert of one receipt row, left open for onConflictDoNothing or returning. */
@@ -66,6 +94,24 @@ export function insertUnlinkedReceipt(tx: Database, values: UnlinkedValues) {
 
 export function insertSystemReceipt(tx: Database, values: SystemValues) {
   return insertReceipt(tx, systemReceipt(values));
+}
+
+export function insertPrincipalReceipt(
+  tx: Database,
+  principal: { requestId?: string | null } | null | undefined,
+  values: PrincipalValues,
+) {
+  return insertReceipt(tx, principalReceipt(principal, values));
+}
+
+/**
+ * System receipts, one per row `rows` selects as (id, owner_id, operation,
+ * target_ref, status, result), with any RETURNING after the SELECT.
+ */
+export function insertSystemReceiptsFrom(tx: Database, rows: SQL) {
+  return tx.execute(
+    sql`INSERT INTO ${receipts} (id, owner_id, operation, target_ref, status, result) ${rows}`,
+  );
 }
 
 /** The insert of one idempotency key row. */

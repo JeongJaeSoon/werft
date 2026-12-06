@@ -34,6 +34,8 @@ export type AttachRepositoryInput = {
   sessionId: string;
   attemptId: string;
   actor: ReceiptActor;
+  /** The agent's tool call that asked, which its receipt names. */
+  requestId: string;
   repositoryId: string;
   /**
    * How long this service may still wait for the fetch to end before
@@ -322,6 +324,7 @@ export function createRepositoryAttachmentService(deps: {
           ownerId: context.ownerId,
           sessionId,
           actor: input.actor,
+          requestId: input.requestId,
           result: {
             ...fields,
             branch: null,
@@ -358,6 +361,7 @@ export function createRepositoryAttachmentService(deps: {
         repositoryId,
         branch: allowed.branch,
         actor: input.actor,
+        requestId: input.requestId,
         result: {
           ...fields,
           branch: allowed.branch,

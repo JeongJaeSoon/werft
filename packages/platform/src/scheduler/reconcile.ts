@@ -2,6 +2,7 @@ import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import {
   capacityFound,
   capacityShortageOf,
+  stillWithoutRoom,
   waitForCapacity,
 } from "./capacity.ts";
 import { confirmGone, exitEndReason, kill, killRequested } from "./kill.ts";
@@ -158,7 +159,11 @@ async function reconcile(
     });
   }
   const shortage = capacityShortageOf(execution, observed);
-  if (execution.capacityWaitSince !== null && shortage === undefined) {
+  if (
+    execution.capacityWaitSince !== null &&
+    shortage === undefined &&
+    !stillWithoutRoom(execution, observed)
+  ) {
     await capacityFound(ctx, execution, observed);
   }
   const up = observed.found && observed.state !== "terminated";

@@ -65,8 +65,14 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
+import {
+  BOUNDARY_STOP_REASON_VALUES,
+  TURN_BUDGET_EXCEEDED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
+} from "./turn-reasons.ts";
 
 export * from "./tool-call-audit.ts";
+export * from "./turn-reasons.ts";
 
 // Every post-claim call carries the fenced identity the gateway verifies in
 // the same transaction as the write.
@@ -219,6 +225,12 @@ export const workerCapabilitiesSchema = z
      * no folder, and its engine's memory stays off.
      */
     agent_memory: z.literal(true).optional(),
+    /**
+     * A pending-control answer may carry a `boundary_stop`: the worker stops
+     * the turn before its next tool, or says on a later poll that it will
+     * not (`boundary_stop_declined`). A worker without the key is sent none.
+     */
+    boundary_stop: z.literal(true).optional(),
   })
   .strict();
 
@@ -1222,6 +1234,10 @@ export const pendingControlRequestSchema = workerScopeSchema
       .min(1)
       .max(PENDING_SETTLEMENTS_MAX)
       .optional(),
+    // The turn whose `boundary_stop` the worker will not act on: no
+    // checkpoint could cover it there. Resent until a poll succeeds; only a
+    // server that sent the stop is told.
+    boundary_stop_declined: turnIdSchema.optional(),
   })
   .strict();
 // `park` is a pause the platform asked for because the turn's requests went
@@ -1231,11 +1247,15 @@ export const pendingControlRequestSchema = workerScopeSchema
 // `pause_control_id: control_id`; or it declines (parkDeclinedRequest) before
 // it touches the turn. Only a server that parks sends it, and a worker older
 // than the kind refuses the whole response, so workers deploy first.
+// `boundary_stop` asks the turn it names to stop before its next tool, for
+// `reason`: the open model request is finished, never cut, and a turn that
+// ends first is left as it ended. Sent only to a worker that announced it.
 export const controlIntentSchema = z.object({
   control_id: z.string().min(1),
-  kind: z.enum(["interrupt", "pause", "park"]),
+  kind: z.enum(["interrupt", "pause", "park", "boundary_stop"]),
   target_turn_id: turnIdSchema.nullable(),
   issued_at: timestampSchema,
+  reason: z.enum(BOUNDARY_STOP_REASON_VALUES).optional(),
 });
 // In ascending sequence order.
 export const pendingControlResponseSchema = z.object({
@@ -1692,83 +1712,6 @@ export const restorePlanResponseSchema = z.discriminatedUnion("status", [
       .optional(),
   }),
 ]);
-
-/**
- * The terminal reason of a turn the budget ended mid-turn: the engine ran out
- * of what the claim gave it (`remaining_budget_usd`), or finalize found the
- * session already spent when the engine reported a provider failure. Its
- * receipt fails with BUDGET_EXCEEDED rather than INTERNAL_ERROR.
- */
-export const TURN_BUDGET_EXCEEDED_REASON = "budget_exceeded";
-
-export const TURN_WORKSPACE_QUOTA_EXCEEDED_REASON = "workspace_quota_exceeded";
-
-/**
- * The terminal reason of a turn its worker cut at the call one past
- * `WORKER_MAX_TURN_TOOL_CALLS`. Only the turn ends: the session takes its
- * next input as after any failed turn.
- */
-export const TURN_TOOL_CALL_LIMIT_REASON = "tool_call_limit";
-
-/**
- * The terminal reason of a turn its worker cut after `stall_after_sec` with
- * no model request and no tool output. Only the turn ends: the session takes
- * its next input as after any failed turn.
- */
-export const TURN_STALLED_REASON = "turn_stalled";
-
-/**
- * The terminal reason of a turn failed because its worker lost the lease
- * mid-turn: the session stays and goes on from its last checkpoint.
- */
-export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
-
-/**
- * The terminal reason of a turn an emergency stop of its Slack channel cut
- * off (POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop): the
- * session is paused and goes on from its last checkpoint only when a person
- * continues the turn. The next turn is never given its input on its own.
- */
-export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
-
-/** A turn that ended before its result: a person may go on from it. */
-export const CUT_OFF_TURN_REASONS = [
-  TURN_WORKER_OWNERSHIP_LOST_REASON,
-  TURN_EMERGENCY_STOPPED_REASON,
-] as const;
-
-export function isCutOffTurnReason(reason: string | null | undefined) {
-  return (CUT_OFF_TURN_REASONS as readonly unknown[]).includes(reason);
-}
-
-/** An interrupt that came before the turn's input reached the engine. */
-export const TURN_INTERRUPTED_BEFORE_INPUT_REASON = "interrupted_before_input";
-/** The turn's time ran out before its input reached the engine. */
-export const TURN_TIMEOUT_BEFORE_INPUT_REASON = "turn_timeout_before_input";
-
-/**
- * A turn that ended before its input reached the engine: nothing of it ran,
- * so it needs no checkpoint, and none has to cover it.
- */
-export const BEFORE_INPUT_TURN_REASONS = [
-  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-  TURN_TIMEOUT_BEFORE_INPUT_REASON,
-] as const;
-
-/**
- * The terminal reason of a turn interrupted to park it on unanswered
- * requests. Its requests stay open, and the checkpoint it commits is what an
- * answer resumes from, so it is only ever an `interrupted` turn with one.
- */
-export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
-
-/**
- * `details.reason_code` of the egress authorizer's refusal of an attempt's
- * call once the turn it was handed last was stopped, or a stop of it was
- * accepted: nothing more goes out for that turn. A person's stop, not a
- * failure of the worker or the platform.
- */
-export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
 
 // Not strict, as `terminal` is not: a key a newer worker adds is dropped
 // here, never a reason to refuse the turn's terminal.

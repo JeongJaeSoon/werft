@@ -5,6 +5,7 @@ import {
   listSlackBindingsResponseSchema,
   putSlackBindingResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  reenableSlackBindingResponseSchema,
   resolveSlackBindingResponseSchema,
   type SurfaceBinding,
 } from "@werft-ai/contracts";
@@ -444,6 +445,131 @@ describe("POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop", () =
       (
         await stop(app({ emergencyStopSlackBinding: outage }), {
           reason: "leak",
+        })
+      ).status,
+    ).toBe(503);
+  });
+});
+
+describe("POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable", () => {
+  const turnOn = (
+    api: ReturnType<typeof app>,
+    body: unknown,
+    path = `/v1/agents/${AGENT}/slack-bindings/${BINDING}/reenable`,
+  ) =>
+    api.request(path, {
+      method: "POST",
+      headers: owner,
+      body: JSON.stringify(body),
+    });
+
+  test("turns the channel on with the trimmed reason and answers ids only", async () => {
+    let asked: unknown;
+    const turnedOn = { surface_binding_id: BINDING, receipt_id: RECEIPT };
+    const response = await turnOn(
+      app({
+        reenableSlackBinding: async (_caller, agentId, bindingId, body) => {
+          asked = { agentId, bindingId, body };
+          return turnedOn;
+        },
+      }),
+      { reason: "  checked with the team  " },
+    );
+    expect(response.status).toBe(200);
+    expect(
+      reenableSlackBindingResponseSchema.parse(await response.json()),
+    ).toEqual(turnedOn);
+    expect(asked).toEqual({
+      agentId: AGENT,
+      bindingId: BINDING,
+      body: { reason: "checked with the team" },
+    });
+  });
+
+  test("a channel on already answers 200 with a null receipt", async () => {
+    const response = await turnOn(
+      app({
+        reenableSlackBinding: async () => ({
+          surface_binding_id: BINDING,
+          receipt_id: null,
+        }),
+      }),
+      { reason: "checked" },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      surface_binding_id: BINDING,
+      receipt_id: null,
+    });
+  });
+
+  test("no reason, an empty, blank or long one, or a bad id, never reaches the service", async () => {
+    const untouched = app({});
+    for (const body of [
+      {},
+      { reason: "" },
+      { reason: "   " },
+      { reason: "x".repeat(501) },
+      { reason: "checked", extra: true },
+    ]) {
+      expect((await turnOn(untouched, body)).status).toBe(400);
+    }
+    expect(
+      (
+        await turnOn(
+          untouched,
+          { reason: "checked" },
+          `/v1/agents/${AGENT}/slack-bindings/not-a-binding/reenable`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await turnOn(untouched, {
+          reason: "checked",
+          pad: "x".repeat(REQUEST_BODY_MAX_BYTES),
+        })
+      ).status,
+    ).toBe(413);
+  });
+
+  test("each refusal keeps its code, status and reason code", async () => {
+    const cases: [SessionServiceError, number][] = [
+      ...(
+        [
+          "not_channel_member",
+          "channel_member_unconfirmed",
+          "not_private_channel",
+          "role",
+        ] as const
+      ).map((reason_code): [SessionServiceError, number] => [
+        new SessionServiceError("FORBIDDEN", "no", undefined, {
+          reason_code,
+        }),
+        403,
+      ]),
+      [new SessionServiceError("NOT_FOUND", "Resource not found"), 404],
+    ];
+    for (const [error, status] of cases) {
+      const response = await turnOn(
+        app({
+          reenableSlackBinding: async () => {
+            throw error;
+          },
+        }),
+        { reason: "checked" },
+      );
+      expect(response.status).toBe(status);
+      expect(await errorOf(response)).toMatchObject({
+        code: error.code,
+        message: error.message,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      });
+    }
+    expect(
+      (
+        await turnOn(app({ reenableSlackBinding: outage }), {
+          reason: "checked",
         })
       ).status,
     ).toBe(503);

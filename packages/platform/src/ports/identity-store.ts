@@ -45,6 +45,8 @@ export type BootstrapInput = {
    * `bootstrap_admin` when the first workspace is made.
    */
   receiptId: string;
+  /** The HTTP request that spent the link; null for the demo accounts. */
+  requestId: string | null;
   /** The admin's kind=password login method, unless it already has one. */
   loginMethodId: string;
 };
@@ -82,6 +84,7 @@ export type IssuePasswordResetInput = {
   tokenHash: Uint8Array;
   ttlMs: number;
   receiptId: string;
+  requestId: string;
 };
 
 /**
@@ -103,6 +106,8 @@ export type ConsumePasswordResetInput = {
   tokenHash: Uint8Array;
   passwordHash: string;
   receiptId: string;
+  /** The HTTP request that spent the link. */
+  requestId: string;
 };
 
 export type ConsumePasswordResetResult =
@@ -179,6 +184,8 @@ export type ExternalSignInInput = {
    * admits them, link_login_method when a verified address joins an account.
    */
   receiptId: string;
+  /** The HTTP request of the provider's callback, for that receipt. */
+  requestId: string;
   session: {
     id: string;
     tokenHash: Uint8Array;
@@ -398,6 +405,8 @@ export type AcceptInviteInput = {
     maxLive: number;
   };
   receiptId: string;
+  /** The HTTP request the acceptance came in on; null from an operator's command. */
+  requestId: string | null;
 };
 
 export type AcceptInviteResult =

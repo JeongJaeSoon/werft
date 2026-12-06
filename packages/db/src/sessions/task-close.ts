@@ -13,10 +13,17 @@ import {
   sessionWorkClosed,
   type TaskCloseOutcome,
   type TaskCloses,
+  type TaskTimeRulesApplied,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  lockSessionForControl,
+  transactionWithBindingRetry,
+} from "../control-shared.ts";
+import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closeAtomic,
@@ -29,7 +36,18 @@ import {
   refuseCloseWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
+import {
+  activeRestorable,
+  type TimeRuleFacts,
+  timeRuleVerdict,
+} from "./dormant.ts";
+import { resumableFromStopped } from "./recovery-control.ts";
+import { recordEvent } from "./session-events.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
+
+/** The stream record of a task its time rules set aside. */
+const TASK_DORMANT_SUBTYPE = "task_dormant";
 
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
@@ -120,8 +138,9 @@ const TIME_RULE_DUE_AT = sql`least(a.at + ${IDLE_DAYS},
     THEN a.at + ${QUIET_DAYS} END)`;
 
 /**
- * The states a time rule closes a task from: closeAtomic's. One settling
- * (pausing, stopping, resuming) is taken once it is in one.
+ * The states a time rule judges a task in: the ones it sets one aside from,
+ * and recovery_required, which it closes from (closeAtomic's four). One
+ * settling (pausing, stopping, resuming) is taken once it is in one.
  */
 const TIME_RULE_STATES = sql`s.admission_state IN
   ('active', 'paused', 'stopped', 'recovery_required')`;
@@ -168,7 +187,10 @@ const turnClock = (close: SessionCloseParticipation) => sql`
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
     FROM turns t WHERE t.session_id = s.id) a`;
 
-/** A task its time rules, read under its lock, close as abandoned. */
+/**
+ * A task left to a recovery decision its time rules, read under its lock,
+ * close as abandoned. Any other they set aside (setAside).
+ */
 async function timeRuleReason(
   tx: Database,
   sessionId: string,
@@ -177,7 +199,8 @@ async function timeRuleReason(
   const due = rowsOf<{ id: string }>(
     await tx.execute(sql`
       SELECT s.id FROM ${sessions} s ${turnClock(close)}
-      WHERE s.id = ${sessionId}::uuid AND ${TIME_RULE_DUE}`),
+      WHERE s.id = ${sessionId}::uuid
+        AND s.admission_state = 'recovery_required' AND ${TIME_RULE_DUE}`),
   );
   if (due.length === 0) throw new NotDue();
   return "abandoned";
@@ -259,6 +282,88 @@ async function closeTask(
   }
 }
 
+type LockedSession = NonNullable<
+  Awaited<ReturnType<typeof lockSessionForControl>>
+>;
+
+/** Whether nothing is lost if the session's workspace goes (TimeRuleFacts). */
+async function restorable(
+  tx: Database,
+  session: LockedSession,
+): Promise<boolean> {
+  switch (session.admissionState) {
+    case "active":
+      return activeRestorable(tx, session);
+    case "stopped":
+      return resumableFromStopped(tx, session);
+    default:
+      return true;
+  }
+}
+
+/**
+ * Judges task `sessionId` on its time rules under its lock, on the same
+ * reckoning as the pass, and sets it aside when that is the verdict: the
+ * mark alone, on the database clock, and the system's record on its stream.
+ * Nothing else changes: not its admission, revision or updated_at (a
+ * stopped session's volume clock), its queued input, its links or its lease.
+ */
+async function setAside(
+  db: Database,
+  sessionId: string,
+  close: SessionCloseParticipation,
+) {
+  return transactionWithBindingRetry(db, async (tx, attempt) => {
+    const session = await lockSessionForControl(tx, { sessionId, attempt });
+    if (!session) return "hold";
+    const [clock] = rowsOf<Pick<TimeRuleFacts, "due" | "turn">>(
+      await tx.execute(sql`
+        SELECT
+          -- The rule that came due first, as the detail's estimate names it.
+          CASE WHEN a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}
+              AND ${QUIET_RULE_STATES}
+              AND (s.task_closing ->> 'quietAfterLimitDays')::int
+                < (s.task_closing ->> 'idleDays')::int THEN 'quiet'
+            WHEN a.at <= now() - ${IDLE_DAYS} THEN 'idle'
+            ELSE 'none' END AS due,
+          CASE WHEN EXISTS (SELECT 1 FROM turns q
+              WHERE q.session_id = s.id AND q.status = 'running') THEN 'running'
+            WHEN EXISTS (SELECT 1 FROM turns q
+              WHERE q.session_id = s.id AND q.status = 'queued') THEN 'queued'
+            ELSE 'none' END AS turn
+        FROM ${sessions} s ${turnClock(close)}
+        WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
+    );
+    const verdict = timeRuleVerdict({
+      task: clock !== undefined && session.taskClosedReason === null,
+      admissionState: session.admissionState,
+      due: clock?.due ?? "none",
+      turn: clock?.turn ?? "none",
+      bound: session.executionId !== null || session.podId !== null,
+      restorable: await restorable(tx, session),
+      dormant: session.dormantSince !== null,
+    });
+    if (verdict !== "set_aside") return verdict;
+    await tx
+      .update(sessions)
+      .set({ dormantSince: sql`now()` })
+      .where(eq(sessions.id, sessionId));
+    await recordEvent(tx, {
+      sessionId,
+      type: "system",
+      payload: {
+        type: "system",
+        subtype: TASK_DORMANT_SUBTYPE,
+        rule: clock?.due === "quiet" ? "quiet_after_limit" : "idle",
+        actor: { kind: "system", by: IDLE_RULE },
+      },
+      turnRowId: null,
+      now: await dbNow(tx),
+    });
+    return verdict;
+  });
+}
+
 /**
  * The task closes, with the part of the surface a task's threads are on.
  * Refused without it, before any statement.
@@ -323,36 +428,43 @@ export function createPostgresTaskCloses(
       return closed;
     },
 
-    async closeOnTimeRules(limit) {
+    async applyTimeRules(limit) {
       // The sweep is made anew each pass (reconcileOnce) and a pass child
       // can be replaced, so no cursor carries over: a random order keeps
-      // tasks the close keeps refusing from holding the others out of every
+      // tasks the rules keep leaving from holding the others out of every
       // pass.
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
           SELECT s.id FROM ${sessions} s ${turnClock(close)}
           WHERE ${TIME_RULE_STATES}
             AND ${TIME_RULE_DUE}
+            AND (s.dormant_since IS NULL
+              OR s.admission_state = 'recovery_required')
           ORDER BY random()
           LIMIT ${limit}`),
       );
-      let closed = 0;
+      const applied: TaskTimeRulesApplied = { dormant: 0, closed: 0, held: 0 };
       let failure: unknown;
       for (const row of due) {
         try {
+          const verdict = await setAside(db, row.id, close);
+          if (verdict === "set_aside") applied.dormant += 1;
+          if (verdict === "unrestorable") applied.held += 1;
+          if (verdict !== "close") continue;
           const outcome = await closeTask(db, {
             principal: null,
             sessionId: row.id,
             reason: (tx, id) => timeRuleReason(tx, id, close),
             by: IDLE_RULE,
           });
-          if (outcome === "closing" || outcome === "closed") closed += 1;
+          if (outcome === "closing" || outcome === "closed")
+            applied.closed += 1;
         } catch (error) {
           failure ??= error;
         }
       }
       if (failure !== undefined) throw failure;
-      return closed;
+      return applied;
     },
   };
 }
@@ -362,8 +474,8 @@ const asDate = (value: Date | string): Date =>
 
 /**
  * The session detail's `task`: its closing rules, how near its time rules
- * are on the close's own bounds (TIME_RULE_DUE_AT), and why and
- * by whom it closed. Null for a session that is no task, or none at all.
+ * are on the pass's own bounds (TIME_RULE_DUE_AT), since when they set it
+ * aside, and why and by whom it closed. Null for a session that is no task, or none at all.
  */
 export async function readSessionTask(
   db: Database,
@@ -380,6 +492,7 @@ export async function readSessionTask(
     reached: boolean;
     due_at: Date | string | null;
     quiet_first: boolean;
+    dormant_since: Date | string | null;
   }>(
     await db.execute(sql`
       SELECT s.task_closing AS closing,
@@ -389,7 +502,11 @@ export async function readSessionTask(
         greatest(0, floor(extract(epoch FROM a.worked) * 1000)) AS worked_ms,
         coalesce(${LIMITS_REACHED}, false) AS reached,
         CASE WHEN s.task_closed_reason IS NULL AND ${TIME_RULE_STATES}
+            AND (s.dormant_since IS NULL
+              OR s.admission_state = 'recovery_required')
           THEN ${TIME_RULE_DUE_AT} END AS due_at,
+        CASE WHEN s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+          THEN s.dormant_since END AS dormant_since,
         (s.task_closing ->> 'quietAfterLimitDays')::int
           < (s.task_closing ->> 'idleDays')::int
           AND ${QUIET_RULE_STATES} AS quiet_first
@@ -421,6 +538,10 @@ export async function readSessionTask(
         : row.reached && row.quiet_first
           ? "quiet_after_limit"
           : "idle",
+    dormant_since:
+      row.dormant_since === null
+        ? null
+        : asDate(row.dormant_since).toISOString(),
     closed_reason: reason,
     closed_by: reason === null ? null : await closedBy(db, sessionId),
   };
@@ -443,7 +564,7 @@ async function closedBy(
         eq(events.type, "status"),
         // Written by the server, not a worker's stream (source_sequence).
         isNull(events.sourceSequence),
-        sql`${events.payload} ->> 'admission_state' IN ('closing', 'closed')`,
+        sql`${events.payload} ->> 'admission_state' IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`,
         sql`(${events.payload} -> 'actor' ->> 'by' IN (${IDLE_RULE}, ${PULL_REQUEST_EVENT}, ${OPERATOR_CLI})
           OR jsonb_typeof(${events.payload} -> 'actor' -> 'owner_id') = 'string'
           OR ${events.payload} ->> 'closed_by' = ${STOP_BEFORE_START})`,

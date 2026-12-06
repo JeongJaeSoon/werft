@@ -1,4 +1,6 @@
+import type { SessionReader } from "@werft-ai/platform";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
@@ -6,6 +8,7 @@ import {
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { timedParksOn } from "./sessions/installation-config.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -26,6 +29,7 @@ import {
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
+import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
@@ -127,12 +131,12 @@ export {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 export {
-  createProviderExchangeLedger,
   type ExpiredProviderExchange,
   PROVIDER_EXCHANGE_KEEP_DAYS,
   PROVIDER_EXCHANGE_LEASE_MS,
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
+export * from "./memory/access-settings.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -234,20 +238,50 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
 
+/** The exchange ledger, settling a call cut before its answer as the reconciler does. */
+export const createProviderExchangeLedger = (
+  db: Database,
+  options: Omit<
+    Parameters<typeof createProviderExchangeLedgerWith>[1],
+    "settleEstimated"
+  >,
+) =>
+  createProviderExchangeLedgerWith(db, {
+    ...options,
+    settleEstimated: settleEstimatedIn,
+  });
+
 /**
- * The session reads: a deleted source withholds what it gave, and a task's
- * detail counts its threads' activity.
+ * The session reads: a deleted source withholds what it gave, a task's
+ * detail counts its threads' activity, and a session's detail names the
+ * binding whose emergency stop holds its channel.
  */
 export const createPostgresSessionReader = (
   db: Database,
   options?: Parameters<typeof createSessionReaderWith>[2],
-) =>
-  createSessionReaderWith(
+): SessionReader => {
+  const reader = createSessionReaderWith(
     db,
     sessionSources,
     options,
     slackSessionCloseParticipation,
   );
+  return {
+    ...reader,
+    async getSession(ownerId, sessionId, viewer) {
+      const session = await reader.getSession(ownerId, sessionId, viewer);
+      return (
+        session && {
+          ...session,
+          emergency_stop_binding_id: await emergencyStopBindingOf(
+            db,
+            session.id,
+          ),
+        }
+      );
+    },
+  };
+};
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and

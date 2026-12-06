@@ -1,6 +1,14 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
+import { readSetting } from "../limits/index.ts";
+import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
 import { makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
+import {
+  longShare,
+  type PlannedLaunch,
+  planLaunches,
+  SEAT_RULES,
+} from "./launch-order.ts";
 import {
   DEFAULT_IDLE_STOPS_PER_PASS,
   launchRetryDelayMs,
@@ -128,8 +136,7 @@ export async function reensure(
       return;
     }
     if (error instanceof ExecutionRoomError) {
-      // Already waiting when the last pass left it pending with nothing built.
-      waitForRoom(ctx, execution, error, execution.observedState !== "pending");
+      await waitForRoom(ctx, execution, error);
       return;
     }
     summary.failedLaunches.push(ref);
@@ -538,7 +545,23 @@ export async function launchFailed(
 /** Step 3: fill free slots. */
 export async function fillSlots(ctx: PassContext): Promise<void> {
   const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
-  const demand = await store.inspectDemand({ limit: options.slotLimit });
+  // Read once, before anything is reserved: a pass that cannot read it
+  // launches nothing rather than order the line by a share nobody chose.
+  const ownerSharePercent = await readSetting(
+    options.ownerSharePercent ?? SEAT_RULES.ownerSharePercent,
+  );
+  const long = await readSetting<LongWorkSettings>(
+    options.longWork ?? SEAT_RULES,
+  );
+  const longWork = {
+    turnSec: long.longTurnSec,
+    sessionSec: long.longSessionSec,
+  };
+  const longSlots = longShare(options.slotLimit, long.longSharePercent);
+  const demand = await store.inspectDemand({
+    limit: options.slotLimit,
+    longWork,
+  });
   // Pinned once per pass, and only when there is a session to admit. What a
   // tag names can move between passes; that is the point — each new launch
   // gets whatever it names when the launch is reserved, and keeps it.
@@ -698,26 +721,48 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     return perPassCap + workers.stopping.length - blocked;
   };
   // A session passed over (its image refused, held before launch, raced)
-  // leaves its slot to the next in line, so a full page reads on past it.
-  const eligible = async function* () {
+  // leaves its slot to the next in line, so the line is read on past what
+  // was planned, with what this pass reserved counted again.
+  const eligible = async function* (): AsyncGenerator<PlannedLaunch> {
     const seen: string[] = [];
-    let page = demand.eligibleSessionIds;
+    let page = demand;
     let limit = options.slotLimit;
     for (;;) {
-      for (const sessionId of page) {
-        seen.push(sessionId);
-        yield sessionId;
+      const { launches, heldBack } = planLaunches({
+        seats: limit,
+        slotLimit: options.slotLimit,
+        ownerSharePercent,
+        longSharePercent: long.longSharePercent,
+        longRunning: page.longRunning,
+        owners: page.owners,
+        waiting: page.waiting,
+      });
+      // Held back for this pass: read again, they would be held back again.
+      seen.push(...heldBack);
+      for (const launch of launches) {
+        seen.push(launch.sessionId);
+        yield launch;
       }
-      if (page.length < limit) return;
+      const judged = launches.length + heldBack.length;
+      if (judged === page.waiting.length && !page.truncated) return;
       limit = free > 0 ? free : await stillToCount();
       if (limit <= 0) return;
       lock.throwIfAborted();
-      page = (await store.inspectDemand({ limit, excluding: seen }))
-        .eligibleSessionIds;
+      page = await store.inspectDemand({ limit, excluding: seen, longWork });
     }
   };
-  for await (const sessionId of eligible()) {
+  for await (const {
+    sessionId,
+    owner,
+    source,
+    borrowed,
+    long: isLong,
+  } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
+    // Past its owner's share a session takes only a slot that is free: it
+    // asks no idle worker to stop, and neither does anyone after it, who
+    // runs at least as much.
+    if (free <= 0 && borrowed) break;
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
@@ -744,7 +789,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
           ? options.resources
           : { ...options.resources, workerLimits: ctx.workerLimits },
       sessionId,
+      queue: { owner, source },
       slotLimit: options.slotLimit,
+      ...(isLong ? { long: { ...longWork, slots: longSlots } } : {}),
     });
     if (stored === null) continue;
     free -= 1;
@@ -770,7 +817,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         continue;
       }
       if (error instanceof ExecutionRoomError) {
-        waitForRoom(ctx, { ...ref, sessionId }, error, true);
+        await waitForRoom(ctx, { ...ref, sessionId }, error);
         // Reserved as it would be with room: the slot is held while it
         // waits, as for a resource waiting on a node.
         continue;

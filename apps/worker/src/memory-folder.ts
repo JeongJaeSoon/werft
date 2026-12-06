@@ -34,6 +34,7 @@ import {
   memoryShownPath,
   REQUEST_BODY_MAX_BYTES,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_SLOT_YIELDED_REASON,
 } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
 
@@ -77,8 +78,9 @@ export function memoryFolderPath(home: string): string {
 
 /**
  * Whether a turn that ended so hands its changes in: one that reached its
- * own end, or was parked waiting for a person. Any other end leaves what it
- * wrote behind, as a turn that might not write does.
+ * own end, was parked waiting for a person, or was stopped between tools
+ * for a turn of its own to carry on. Any other end leaves what it wrote
+ * behind, as a turn that might not write does.
  */
 export function harvestsTurn(turn: {
   status: string;
@@ -87,7 +89,8 @@ export function harvestsTurn(turn: {
   return (
     turn.status === "completed" ||
     (turn.status === "interrupted" &&
-      turn.reason === TURN_INPUT_WAIT_PARKED_REASON)
+      (turn.reason === TURN_INPUT_WAIT_PARKED_REASON ||
+        turn.reason === TURN_SLOT_YIELDED_REASON))
   );
 }
 
@@ -275,6 +278,9 @@ export function openMemoryFolder(home: string): void {
  */
 export class MemoryFolder {
   readonly path: string;
+  // Out of the workspace since an off turn: nothing is laid out or read
+  // there until a turn that may read it, though the server's files stay.
+  private cleared = false;
   private readonly files = new Map<
     string,
     { body: string; revision: number | null }
@@ -296,6 +302,7 @@ export class MemoryFolder {
   /** Lays the files out afresh and closes the folder. */
   layOut(): void {
     this.discard();
+    if (this.cleared) return;
     mkdirSync(this.path, { mode: 0o700 });
     const root = realpathSync(this.path);
     if (!root.startsWith(`${realpathSync(this.home)}${sep}`)) {
@@ -309,8 +316,21 @@ export class MemoryFolder {
     this.close();
   }
 
-  /** Opens the folder to a turn that may write it; closed for any other. */
+  /**
+   * Opens the folder to a turn that may write it and closes it for one that
+   * may only read it. An off turn has no folder: it is taken out, and laid
+   * out again for a later turn that may read it.
+   */
   turnStarts(access: MemoryAccess | undefined): void {
+    if (access === "off") {
+      this.cleared = true;
+      this.discard();
+      return;
+    }
+    if (this.cleared) {
+      this.cleared = false;
+      this.layOut();
+    }
     if (access === "read_write") openMemoryFolder(this.home);
     else this.close();
   }
@@ -329,6 +349,8 @@ export class MemoryFolder {
    * listed at all is named as the turn, and none of its files as deleted.
    */
   changes(): MemoryChange[] {
+    // Taken out, its files are not gone: none is named deleted.
+    if (this.cleared) return [];
     const found = new Map<string, Buffer>();
     const refused = new Map<
       string,
@@ -675,6 +697,7 @@ export function sessionMemoryFolder(
   // The index body the engine was last told it loads only the start of.
   let toldIndex: string | undefined;
   let earlier: MemoryDropped | undefined;
+  let offTurn = false;
   return {
     /** Lays out what the server hands over; answers where the engine keeps its memory. */
     async mount(scope: MemoryFilesRequest): Promise<string> {
@@ -689,13 +712,17 @@ export function sessionMemoryFolder(
     },
     /** What the mount answered of files the session's earlier attempts could not tell. */
     earlierDropped: (): MemoryDropped | undefined => earlier,
-    turnStarts: (access: MemoryAccess | undefined) =>
-      folder?.turnStarts(access),
+    turnStarts: (access: MemoryAccess | undefined) => {
+      offTurn = access === "off";
+      folder?.turnStarts(access);
+    },
     /**
      * The line for a turn's input when the index file is longer than the
      * engine loads: once, and again only after it changed and still is.
      */
     indexNotice(): string | undefined {
+      // An off turn has no folder to read it in; a later turn is told.
+      if (offTurn) return undefined;
       const body = folder?.body(MEMORY_INDEX_FILE);
       const line = body === undefined ? undefined : indexInputLine(body);
       if (line === undefined) toldIndex = undefined;

@@ -1,6 +1,11 @@
 import type { ExecutionBackend as ExecutionBackendKind } from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../ports/worker-unit-of-work.ts";
+import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type {
   ExecutionObservation,
@@ -26,9 +31,24 @@ export type ReplaceReason =
 export type SchedulerDemand = {
   /** Reserved launch slots: rows that have not given their slot back. */
   activeExecutionCount: number;
-  /** Unassigned, admission-active sessions with no open launch. */
-  eligibleSessionIds: string[];
+  /**
+   * Unassigned, admission-active sessions with no open launch, the first
+   * `limit` of each owner's source in line.
+   */
+  waiting: WaitingSession[];
+  /** Every owner that waits or holds a slot. */
+  owners: OwnerFacts[];
+  /** Some owner's source had more sessions waiting than were read. */
+  truncated: boolean;
+  /** Held slots that are long work. */
+  longRunning: number;
 };
+
+/**
+ * What makes work long: a held slot whose first open turn has been open
+ * `turnSec`, or a session whose turns ran `sessionSec` in the last day.
+ */
+export type LongWorkTimes = { turnSec: number; sessionSec: number };
 
 export type ReserveLaunchInput = {
   backend: ExecutionBackendKind;
@@ -49,11 +69,18 @@ export type ReserveLaunchInput = {
    */
   retractedImages?: readonly string[];
   sessionId: string;
+  /** Whose share and which of its sources the launch is reserved for. */
+  queue: { owner: QueueOwnerKey; source: QueueSourceKey };
   /**
    * Global cap on reserved launch slots, enforced inside the reservation
    * transaction so concurrent scheduler passes cannot both take the last slot.
    */
   slotLimit: number;
+  /**
+   * Only for a long session: long work is counted again under the same
+   * lock, and the launch refused while it holds `slots`.
+   */
+  long?: LongWorkTimes & { slots: number };
 };
 
 /**
@@ -319,10 +346,15 @@ export interface SchedulerStore {
    * from different snapshots.
    */
   acquirePassLock(): Promise<PassLock | null>;
-  /** `excluding` pages past sessions this pass already passed over. */
+  /**
+   * The facts `planLaunches` orders the line by; the order is not the
+   * store's. `excluding` pages past sessions this pass already went through.
+   */
   inspectDemand(input: {
     limit: number;
     excluding?: readonly string[];
+    /** Left out, `SEAT_RULES`'s. */
+    longWork?: LongWorkTimes;
   }): Promise<SchedulerDemand>;
   /**
    * Commits the launch intent for a session that is still eligible and a slot
@@ -469,6 +501,17 @@ export interface SchedulerStore {
    * credential.
    */
   recordCapacityWait(
+    ref: ExecutionRef,
+    message: string,
+  ): Promise<CapacityWait | null>;
+  /**
+   * Records that the provider had no room to build the launch at all
+   * (`ExecutionRoomError`), on the same wait `recordCapacityWait` keeps, so
+   * `giveUpForCapacity` ends it alike. Nothing was built, so there is no
+   * credential to hold open and none is extended. Null when the launch is
+   * claimed, gave its slot back, or is no longer the running generation.
+   */
+  recordRoomWait(
     ref: ExecutionRef,
     message: string,
   ): Promise<CapacityWait | null>;

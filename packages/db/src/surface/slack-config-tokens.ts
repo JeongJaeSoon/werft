@@ -9,7 +9,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts, slackConfigTokens, workspaces } from "../schema.ts";
+import { slackConfigTokens, workspaces } from "../schema.ts";
 import {
   deleteSecretInTx,
   describeSecret,
@@ -18,6 +18,7 @@ import {
   secretReceiptRow,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { insertReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 
 type Row = typeof slackConfigTokens.$inferSelect;
@@ -221,16 +222,15 @@ export function createPostgresSlackConfigTokenStore(
           })
           .where(live(workspaceId));
         if (audit) {
-          await tx
-            .insert(receipts)
-            .values(
-              secretReceiptRow(
-                audit,
-                slotOf(workspaceId),
-                "set_slack_secret",
-                lastFour(value),
-              ),
-            );
+          await insertReceipt(
+            tx,
+            secretReceiptRow(
+              audit,
+              slotOf(workspaceId),
+              "set_slack_secret",
+              lastFour(value),
+            ),
+          );
         }
         return {
           outcome: "stored" as const,
@@ -279,16 +279,15 @@ export function createPostgresSlackConfigTokenStore(
           .where(live(workspaceId));
         const last4 = await deleteSecretInTx(tx, slotOf(workspaceId));
         if (last4 === null) return { outcome: "not_found" as const };
-        await tx
-          .insert(receipts)
-          .values(
-            secretReceiptRow(
-              audit,
-              slotOf(workspaceId),
-              "delete_slack_secret",
-              last4,
-            ),
-          );
+        await insertReceipt(
+          tx,
+          secretReceiptRow(
+            audit,
+            slotOf(workspaceId),
+            "delete_slack_secret",
+            last4,
+          ),
+        );
         return { outcome: "deleted" as const, last4 };
       });
     },

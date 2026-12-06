@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallKeySchema,
   conversationInputIdSchema,
@@ -54,7 +55,10 @@ import {
   workspaces,
 } from "../schema.ts";
 import { stopChannelWork } from "../surface/channel-stop.ts";
-import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
+import {
+  emergencyStopBindingOf,
+  emergencyStopHolds,
+} from "../surface/emergency-stop-hold.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -296,6 +300,19 @@ const turnOn = (s: Stage, principal: Caller, reason?: string) =>
     managerRoles: MANAGERS,
     ...(reason === undefined ? {} : { reason }),
   });
+
+// The stop of a version before the mode a stop found was kept: it writes the
+// mode and its marks, and leaves that column as it was.
+const olderVersionStop = (bindingId: string, stoppedBy: string) =>
+  db
+    .update(surfaceBindings)
+    .set({
+      mode: "off",
+      emergencyStoppedAt: new Date(),
+      emergencyStoppedBy: stoppedBy,
+      emergencyStopReason: "stopped by an older version",
+    })
+    .where(eq(surfaceBindings.id, bindingId));
 
 async function sessionOf(sessionId: string) {
   const [row] = await db
@@ -752,6 +769,7 @@ describe("what an emergency stop leaves the channel", () => {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(turn.turn_id);
     // The channel's install, in the team of the turn's conversation.
@@ -1769,6 +1787,114 @@ describe("two installs of one Slack team in the channel", () => {
       false,
     ]);
   });
+
+  test("a member's turn-on by the first install's binding ends its stop alone: the other keeps its narrowed ceiling, its off and its stop", async () => {
+    const s = await stage();
+    await secondInstall(s);
+    const narrowed = await store().set({
+      principal: s.owner,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      channelId: CHANNEL,
+      channelKind: "public_channel",
+      mode: "on",
+      home: false,
+      ceiling: {
+        ...DEFAULT_SURFACE_CEILING,
+        actions: DEFAULT_SURFACE_CEILING.actions.slice(0, 1),
+      },
+      managerRoles: MANAGERS,
+    });
+    if (narrowed.outcome !== "set") throw new Error(narrowed.outcome);
+    const other = narrowed.binding.id;
+    expect(other).not.toBe(s.bindingId);
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    const rowsOf = () =>
+      db
+        .select({
+          id: surfaceBindings.id,
+          mode: surfaceBindings.mode,
+          actions: surfaceBindings.ceilingActions,
+          home: surfaceBindings.home,
+          stopped: surfaceBindings.emergencyStoppedAt,
+        })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.workspaceId, s.workspaceId))
+        .orderBy(asc(surfaceBindings.id));
+    const receiptCount = async () =>
+      (
+        await db
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(eq(receipts.ownerId, s.workspaceId))
+      ).length;
+    const before = await rowsOf();
+    const receiptsBefore = await receiptCount();
+
+    const ended = await store().endEmergencyStop({
+      principal: s.member,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      bindingId: s.bindingId,
+      reason: "checked it",
+      managerRoles: ["admin", "member"],
+    });
+    if (ended.outcome !== "ended") throw new Error(ended.outcome);
+    expect(ended.bindingId).toBe(s.bindingId);
+    const after = await rowsOf();
+    expect(after).toHaveLength(before.length);
+    expect(after.find((row) => row.id === other)).toEqual(
+      before.find((row) => row.id === other),
+    );
+    expect(after.find((row) => row.id === other)).toMatchObject({
+      mode: "off",
+      actions: DEFAULT_SURFACE_CEILING.actions.slice(0, 1),
+    });
+    expect(after.find((row) => row.id === s.bindingId)).toMatchObject({
+      mode: "on",
+      actions: [...DEFAULT_SURFACE_CEILING.actions],
+      home: false,
+      stopped: null,
+    });
+    expect(await receiptCount()).toBe(receiptsBefore + 1);
+    // The other install's stop still holds the channel, until its own id.
+    expect(await emergencyStopHolds(db, s.worker.sessionId)).toBe(true);
+    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBe(other);
+  });
+
+  test("turned on through the other install, the first's binding keeps no mode an older version's stop of it could turn it on by", async () => {
+    const s = await stage();
+    await secondInstall(s);
+    const bound = await turnOn(s, s.owner);
+    if (bound.outcome !== "set") throw new Error(bound.outcome);
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    const on = await turnOn(s, s.owner, "checked it");
+    if (on.outcome !== "set") throw new Error(on.outcome);
+    expect(on.binding.id).toBe(bound.binding.id);
+    const first = async () => {
+      const [row] = await db
+        .select({
+          mode: surfaceBindings.mode,
+          stopped: surfaceBindings.emergencyStoppedAt,
+          prior: surfaceBindings.emergencyStopPriorMode,
+        })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.id, s.bindingId));
+      return row;
+    };
+    expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
+    await olderVersionStop(s.bindingId, s.admin.userId);
+    const ended = await store().endEmergencyStop({
+      principal: s.member,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      bindingId: s.bindingId,
+      reason: "checked it",
+      managerRoles: ["admin", "member"],
+    });
+    expect(ended.outcome).toBe("ended");
+    expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
+  });
 });
 
 describe("a stop of a session without its surface's part", () => {
@@ -1870,5 +1996,234 @@ describe("a stop of a session without its surface's part", () => {
     );
     expect(locked).toEqual(ascending);
     expect(told).toEqual(ascending);
+  });
+});
+
+describe("a member of the channel turns it on (reenable)", () => {
+  const memberTurnOn = (s: Stage, principal: Caller, reason = "checked it") =>
+    store().endEmergencyStop({
+      principal,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      bindingId: s.bindingId,
+      reason,
+      managerRoles: ["admin", "member"],
+    });
+
+  const bindingOf = async (bindingId: string) => {
+    const [row] = await db
+      .select({
+        mode: surfaceBindings.mode,
+        at: surfaceBindings.emergencyStoppedAt,
+        prior: surfaceBindings.emergencyStopPriorMode,
+        revision: surfaceBindings.revision,
+        actions: surfaceBindings.ceilingActions,
+        home: surfaceBindings.home,
+      })
+      .from(surfaceBindings)
+      .where(eq(surfaceBindings.id, bindingId));
+    return row;
+  };
+
+  const saveOff = (s: Stage) =>
+    store().set({
+      principal: s.owner,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      channelId: CHANNEL,
+      channelKind: "public_channel",
+      mode: "off",
+      home: false,
+      ceiling: DEFAULT_SURFACE_CEILING,
+      managerRoles: MANAGERS,
+    });
+
+  const counts = async (s: Stage) => ({
+    bindings: (
+      await db
+        .select({ id: surfaceBindings.id })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.workspaceId, s.workspaceId))
+    ).length,
+    receipts: (
+      await db
+        .select({ id: receipts.id })
+        .from(receipts)
+        .where(eq(receipts.ownerId, s.workspaceId))
+    ).length,
+  });
+
+  const turnOnReceipts = (s: Stage) =>
+    db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, s.workspaceId),
+          eq(receipts.operation, "set_surface_binding"),
+        ),
+      );
+
+  test("a member with no manager's right ends the stop, and the receipt says who, when and why", async () => {
+    const s = await stage();
+    await stop(s, s.admin);
+    const before = await counts(s);
+    const on = await memberTurnOn(s, s.member, "checked with the team");
+    if (on.outcome !== "ended") throw new Error(on.outcome);
+    expect(on.bindingId).toBe(s.bindingId);
+    // On when the stop came, so on again; its settings as they were.
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "on",
+      at: null,
+      prior: null,
+      actions: [...DEFAULT_SURFACE_CEILING.actions],
+      home: false,
+    });
+    expect(await counts(s)).toEqual({
+      bindings: before.bindings,
+      receipts: before.receipts + 1,
+    });
+    const [receipt] = await db
+      .select({
+        operation: receipts.operation,
+        actor: receipts.actor,
+        createdAt: receipts.createdAt,
+        result: receipts.result,
+      })
+      .from(receipts)
+      .where(eq(receipts.id, on.receiptId));
+    expect(receipt).toMatchObject({
+      operation: "set_surface_binding",
+      actor: { actor_user_id: s.member.userId },
+      result: {
+        reason: "checked with the team",
+        ended_by: "channel_member",
+        emergency_stop_ended: {
+          stopped_by_user_id: s.admin.userId,
+          reason: "a leak suspected",
+          surface_binding_ids: [s.bindingId],
+        },
+      },
+    });
+    expect(receipt?.createdAt).toBeInstanceOf(Date);
+  });
+
+  test("turned on twice: the second answers not_stopped, and the binding and its receipts change once", async () => {
+    const s = await stage();
+    await stop(s, s.admin);
+    const receiptsBefore = (await turnOnReceipts(s)).length;
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    const once = await bindingOf(s.bindingId);
+    expect(await memberTurnOn(s, s.member)).toEqual({
+      outcome: "not_stopped",
+      bindingId: s.bindingId,
+    });
+    expect(await bindingOf(s.bindingId)).toEqual(once);
+    expect(await turnOnReceipts(s)).toHaveLength(receiptsBefore + 1);
+  });
+
+  test("the session the stop paused stays paused once the channel is on, and no turn is added", async () => {
+    const s = await stage();
+    await stop(s, s.admin);
+    await executionGone(s.worker);
+    const turnsBefore = await turnsOf(s.worker.sessionId);
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+      admissionState: "paused",
+      pauseReason: "emergency_stopped",
+    });
+    expect(await turnsOf(s.worker.sessionId)).toEqual(turnsBefore);
+    // A person's resume is what takes it on now.
+    expect(await emergencyStopHolds(db, s.worker.sessionId)).toBe(false);
+  });
+
+  test("the session's detail names the binding while the stop holds, and none before or after", async () => {
+    const s = await stage();
+    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBeNull();
+    await stop(s, s.admin);
+    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBe(
+      s.bindingId,
+    );
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBeNull();
+  });
+
+  test("a channel its admin had off stays off when a member ends the stop", async () => {
+    const s = await stage();
+    expect((await saveOff(s)).outcome).toBe("set");
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      at: null,
+    });
+  });
+
+  test("a channel its admin saved off while it was stopped stays off when a member ends the stop", async () => {
+    const s = await stage();
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    expect((await saveOff(s)).outcome).toBe("set");
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      at: null,
+    });
+  });
+
+  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
+    const s = await stage();
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    expect((await turnOn(s, s.owner, "checked it")).outcome).toBe("set");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "on",
+      at: null,
+      prior: null,
+    });
+    expect((await saveOff(s)).outcome).toBe("set");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      prior: null,
+    });
+    await olderVersionStop(s.bindingId, s.admin.userId);
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      at: null,
+      prior: null,
+    });
+  });
+
+  test("a revoked binding whose stop still holds is not_found: no binding, receipt or end of the stop is written", async () => {
+    const s = await stage();
+    await stop(s, s.admin);
+    await db
+      .update(surfaceBindings)
+      .set({ revokedAt: new Date(), status: "revoked" })
+      .where(eq(surfaceBindings.id, s.bindingId));
+    const before = await counts(s);
+    expect(await memberTurnOn(s, s.member)).toEqual({ outcome: "not_found" });
+    expect(await counts(s)).toEqual(before);
+    expect((await bindingOf(s.bindingId))?.at).not.toBeNull();
+    expect(await emergencyStopHolds(db, s.worker.sessionId)).toBe(true);
+  });
+
+  test("a person gone from the workspace, or a binding of another agent, turns nothing on", async () => {
+    const s = await stage();
+    await stop(s, s.admin);
+    expect(
+      (
+        await store().endEmergencyStop({
+          principal: s.member,
+          workspaceId: s.workspaceId,
+          agentId: randomUUID(),
+          bindingId: s.bindingId,
+          reason: "checked it",
+          managerRoles: ["admin", "member"],
+        })
+      ).outcome,
+    ).toBe("not_found");
+    await db.delete(memberships).where(eq(memberships.userId, s.member.userId));
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("actor_inactive");
+    expect((await bindingOf(s.bindingId))?.at).not.toBeNull();
   });
 });

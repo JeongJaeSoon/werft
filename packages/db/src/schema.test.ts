@@ -402,4 +402,30 @@ describe("database schema", () => {
     );
     expect(index.rows[0]?.indexdef).toContain("WHERE (pod_id IS NOT NULL)");
   });
+
+  test("keeps the indexes an owner's line reads", async () => {
+    const { client } = await migratedDatabase();
+    const indexes = await client.query<{ indexname: string; indexdef: string }>(
+      "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('turns_queued_owner_idx', 'worker_launches_owner_reserved_idx', 'worker_launches_owner_released_idx') ORDER BY indexname",
+    );
+    expect(
+      indexes.rows.map(({ indexname, indexdef }) => [
+        indexname,
+        indexdef.slice(indexdef.indexOf(" USING ")),
+      ]),
+    ).toEqual([
+      [
+        "turns_queued_owner_idx",
+        " USING btree (queue_owner) WHERE (status = 'queued'::text)",
+      ],
+      [
+        "worker_launches_owner_released_idx",
+        " USING btree (queue_owner, slot_released_at DESC NULLS LAST)",
+      ],
+      [
+        "worker_launches_owner_reserved_idx",
+        " USING btree (queue_owner, slot_reserved_at DESC NULLS LAST)",
+      ],
+    ]);
+  });
 });

@@ -24,6 +24,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   approvalCheckpoints,
+  attempts,
   installationConfig,
   pendingRequests,
   permissionGrants,
@@ -298,6 +299,18 @@ describe("the pass over due requests", () => {
     expect((await admission(turn.sessionId))?.admission).toBe("active");
   });
 
+  test("a turn whose attempt's lease ran out is not parked: no worker is left to take the park", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, turn.scope.attempt_id));
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
   test("past its live wait nothing parks: the worker has given it up", async () => {
     const turn = await askingTurn();
     const { requestId } = await turn.register();
@@ -469,6 +482,41 @@ describe("a person resuming the platform's park", () => {
     expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
     expect(await parkDueRequests(db, PASS)).toEqual([]);
   });
+
+  // Only a worker that still holds the session can carry on as if no park
+  // had been asked for. The epoch is set by hand: whatever moves it on a
+  // bound session ends the pause another way.
+  test.each([
+    ["its lease ran out", { leaseExpiresAt: new Date(Date.now() - 1_000) }],
+    ["its epoch is not the session's", { leaseEpoch: -1 }],
+  ] as const)(
+    "is told the pause is finishing when the parked worker no longer holds the session: %s",
+    async (_name, lost) => {
+      const turn = await askingTurn();
+      const { requestId } = await turn.register();
+      await due(requestId);
+      await parkDueRequests(db, PASS);
+      await db
+        .update(attempts)
+        .set(lost)
+        .where(eq(attempts.id, turn.scope.attempt_id));
+      const [paused] = await db
+        .select({ revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, turn.sessionId));
+      if (!paused) throw new Error("no session");
+      const resumed = await createPostgresSessionControl(db).resumeAtomic({
+        principal: OWNER,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        now: new Date(),
+        sessionId: turn.sessionId,
+        expectedRevision: paused.revision,
+      });
+      expect(resumed.outcome).toBe("pause_committing");
+      expect((await admission(turn.sessionId))?.admission).toBe("pausing");
+    },
+  );
 });
 
 describe("a park the worker declines", () => {
