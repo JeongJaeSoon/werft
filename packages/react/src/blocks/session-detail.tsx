@@ -434,7 +434,7 @@ export function SessionDetail({
             ) : (
               <span className="font-mono">{shortSessionId(id)}</span>
             )}
-            <span className="flex items-center gap-2 font-normal text-body">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
               <SessionStatusLabel
                 status={cutOff && !reopening ? "failed" : detail.status}
                 label={
@@ -457,7 +457,9 @@ export function SessionDetail({
                   );
                 }}
                 axisLabel={t("sessions.column.status")}
-                className="shrink-0 whitespace-nowrap"
+                // A wait with its place in line runs wider than a 320px row:
+                // it wraps inside its pill rather than push the page wider.
+                className="min-w-0"
               />
               {/* A paused session otherwise reads the same as an idle one. */}
               {detail.admission_state === "active" ? null : (

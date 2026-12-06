@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ControlIntent } from "@werft-ai/contracts";
-import type { AgentInput, RuntimeEvent } from "@werft-ai/runtime-core";
+import {
+  type AgentInput,
+  approvalInputHash,
+  type RuntimeEvent,
+} from "@werft-ai/runtime-core";
 
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -8,7 +12,7 @@ import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
 import { waitFor } from "./testing/wait-for.ts";
-import { WorkerHost } from "./worker-host.ts";
+import { WorkerHost, type WorkerHostOptions } from "./worker-host.ts";
 
 const timeouts: WorkerTimeouts = {
   answerPollIntervalMs: 2,
@@ -79,8 +83,11 @@ function stoppableRun() {
 function host(
   run: ScriptedRun,
   checkpoints: Partial<WorkerCheckpointPort> = {},
+  memory?: WorkerHostOptions["memory"],
 ) {
-  const gateway = new FakeWorkerGateway();
+  const gateway = new FakeWorkerGateway(
+    memory === undefined ? {} : { agentMemory: true },
+  );
   const log: string[] = [];
   const worker = new WorkerHost({
     checkpoints: {
@@ -106,6 +113,7 @@ function host(
     runtimes: { launcherFor: () => ({ start: () => run }) },
     timeouts,
     workspace: noWorkspace,
+    ...(memory === undefined ? {} : { memory }),
   });
   return { gateway, log, worker };
 }
@@ -115,8 +123,9 @@ async function asked(
   run: ScriptedRun,
   gateway: FakeWorkerGateway,
   worker: WorkerHost,
+  input: Parameters<FakeWorkerGateway["enqueue"]>[1] = {},
 ) {
-  gateway.enqueue("go");
+  gateway.enqueue("go", input);
   const loop = worker.runLoop();
   await waitFor(() => run.inputs.length === 1, "the input");
   gateway.control = stopOf("1");
@@ -151,6 +160,44 @@ describe("WorkerHost boundary stop", () => {
     expect(log).toContain("worker.turn.stopping_at_boundary");
     // The turn is over: the gate holds no later turn's tools.
     expect(run.admissionGuard).toBeUndefined();
+  });
+
+  test("a turn stopped to give its slot up hands what it wrote to memory in after its finalize, and the folder is not put back over it", async () => {
+    const { run } = stoppableRun();
+    const seen: string[] = [];
+    const { gateway, worker } = host(
+      run,
+      {},
+      {
+        mount: async () => "/home/agent/.memory",
+        earlierDropped: () => undefined,
+        turnStarts: () => {},
+        harvest: async (scope) => {
+          const finalized = gateway.finalized.find(
+            (taken) => taken.turn_id === scope.turn_id,
+          );
+          seen.push(`harvest ${scope.turn_id} ${finalized?.terminal.reason}`);
+          return { changed: 1, taken: 1, unread: 0 };
+        },
+        turnEnded: () => {
+          seen.push("put back");
+          return [];
+        },
+        indexNotice: () => undefined,
+      },
+    );
+    const { loop } = await asked(run, gateway, worker, {
+      memoryAccess: "read_write",
+    });
+
+    expect(await run.admit("c1")).toBe(false);
+    gateway.control = null;
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "slot_yielded" },
+    ]);
+    expect(seen).toEqual(["harvest 1 slot_yielded"]);
   });
 
   test("a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input", async () => {
@@ -288,6 +335,63 @@ describe("WorkerHost boundary stop", () => {
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
     ]);
+  });
+
+  test("a checkpoint an approval wait took while the stop was being judged is voided before the tool is admitted", async () => {
+    const { run, state } = stoppableRun();
+    run.capabilities = {
+      ...run.capabilities,
+      effective: { ...run.capabilities.effective, approvalCheckpoint: true },
+    };
+    run.approvalWait = run.turnEnd;
+    let judging = false;
+    let judged = () => {};
+    const held = new Promise<void>((resolve) => {
+      judged = resolve;
+    });
+    const { gateway, worker } = host(run, {
+      parkBlocked: async () => {
+        judging = true;
+        await held;
+        return undefined;
+      },
+    });
+    const { loop } = await asked(run, gateway, worker);
+
+    const admitted = run.admit("c1");
+    await waitFor(() => judging, "the stop being judged");
+    // A call made in parallel asks a person, and its wait takes a checkpoint.
+    const input = { command: "run c2" };
+    run.push(
+      { type: "tool.called", toolCallId: "c2", tool: "shell" },
+      {
+        type: "approval.requested",
+        request: {
+          localId: "local-c2",
+          toolCallId: "c2",
+          tool: { name: "shell", input },
+          inputHash: approvalInputHash("shell", input),
+          askedAt: performance.now(),
+          kind: "permission",
+          display: input,
+        },
+      },
+    );
+    await waitFor(
+      () => gateway.registrations.length === 1 && run.heldApprovalLeases === 0,
+      "the checkpoint taken",
+    );
+    expect(gateway.invalidations).toEqual([]);
+    judged();
+
+    expect(await admitted).toBe(true);
+    expect(gateway.invalidations.map((entry) => entry.manifest_ref)).toEqual([
+      gateway.registrations[0]?.checkpoint?.manifest_ref ?? "none registered",
+    ]);
+    expect(state.interrupts).toBe(0);
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    await loop;
   });
 
   test("an ask for another turn than the one running is ignored", async () => {

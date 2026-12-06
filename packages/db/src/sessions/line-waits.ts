@@ -183,6 +183,7 @@ export async function linePlace(
     ownerSharePercent: seats.ownerSharePercent,
     longSharePercent: seats.longSharePercent,
     longRunning: line.longRunning,
+    longHeld: line.longHeld,
     owners: line.owners,
     waiting: line.waiting,
   });
