@@ -1224,7 +1224,18 @@ a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[
   {name:"a1-other", bot_member:true, user_ids:["U0MOCK"]},
   {name:"a1-shared", bot_member:true, user_ids:["U0MOCK"]},
   {name:"a1-capped", bot_member:true, user_ids:["U0MOCK"]},
-  {name:"a1-fold", bot_member:true, user_ids:["U0MOCK"]}]}')" | jq -r '.channels | to_entries[] | (["MAIN","OTHER","SHARED","CAPPED","FOLD"][.key]) + "=" + .value.id'
+  {name:"a1-fold", bot_member:true, user_ids:["U0MOCK"]}]}')" > "$VERIFY_RUN/a1-channels.json"
+```
+
+채널 id는 위 호출이 남긴 파일에서 별도 호출로 하나씩 읽는다(API 호출과 jq를 한 호출에 두지 않는다).
+
+```sh
+# Actor: stack operator.
+printf 'MAIN=%s\n' "$(jq -r --arg n a1-main '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/a1-channels.json")"
+printf 'OTHER=%s\n' "$(jq -r --arg n a1-other '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/a1-channels.json")"
+printf 'SHARED=%s\n' "$(jq -r --arg n a1-shared '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/a1-channels.json")"
+printf 'CAPPED=%s\n' "$(jq -r --arg n a1-capped '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/a1-channels.json")"
+printf 'FOLD=%s\n' "$(jq -r --arg n a1-fold '.channels[] | select(.name == $n) | .id' "$VERIFY_RUN/a1-channels.json")"
 ```
 
 기대: `a0_link` callback 201. 채널 다섯의 `MAIN=…` 줄들을 ids.sh에 적는다. `a1_probe`는 fake 모델의 `probe`를 쓴다: 대본에 base64로 준 글이 그 요청에 있으면 답 끝에 `[probe:found]`, 없으면 `[probe:missing]`이 붙는다. fake 모델은 요청 본문을 남기지 않으므로 이것이 모델에 간 본문을 보는 길이다.

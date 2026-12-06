@@ -191,8 +191,8 @@ export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
 
 /**
  * How many workspace servers a session's snapshot and claim may carry: a
- * guard on their size, not a limit on agents, and above the workspace's own
- * WORKSPACE_MCP_SERVERS_MAX. A reader older than it read a snapshot of more
+ * size guard, not a limit on agents; a workspace adds no server past it, as
+ * every server is on until turned off. A reader older than it read a snapshot of more
  * than AGENT_WORKSPACE_MCP_SERVERS_MAX as no servers, and its worker refuses a
  * claim with more, so a claim that holds more of them (what is left after the
  * release's denies) goes only to a worker that announced

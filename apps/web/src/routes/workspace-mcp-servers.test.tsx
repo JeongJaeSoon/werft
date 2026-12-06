@@ -118,7 +118,7 @@ const routes = (
   signedIn = me(),
 ): Record<string, () => Response> => ({
   "GET /v1/auth/me": () => json(200, signedIn),
-  [`GET ${LIST}`]: () => json(200, { items, limit: 20 }),
+  [`GET ${LIST}`]: () => json(200, { items }),
 });
 
 const list = async () =>
@@ -334,24 +334,18 @@ describe("워크스페이스 MCP 서버", () => {
     ]);
   });
 
-  test("at the server's limit register is withheld with the reason and opens nothing", async () => {
+  test("register opens whatever number of servers the workspace holds: the page counts none of its own", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
       [`GET ${LIST}`]: () =>
-        json(200, { items: [oauthServer(), bearerServer()], limit: 2 }),
+        json(200, { items: [oauthServer(), bearerServer()] }),
     });
     const user = await setupUser();
     await rowOf("tracker");
     const register = screen.getByRole("button", { name: "서버 등록" });
-    expect(register.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      (register.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent)
-        .join(" "),
-    ).toContain("워크스페이스가 등록할 수 있는 서버 수에 닿았습니다.");
+    expect(register.getAttribute("aria-disabled")).toBeNull();
     await user.click(register);
-    expect(screen.queryByRole("dialog") === null).toBe(true);
+    expect(await screen.findByRole("dialog")).toBeDefined();
     expect(writes(api.calls)).toEqual([]);
   });
 
