@@ -101,18 +101,6 @@ export const executionLimitsKo = {
   "limits.tokens.invalid":
     "0부터 {max}까지의 정수를 적으세요. 0이면 토큰 한도가 없습니다.",
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
-  "limits.queue.title": "대기 메시지",
-  "limits.queue.hint":
-    "세션 하나에 차례를 기다리며 쌓일 수 있는 메시지 수입니다.",
-  "limits.queue.detail": "넘으면 그 세션의 다음 메시지를 받지 않습니다.",
-  "limits.queue.label": "세션당 대기 메시지 수",
-  "limits.queue.unit": "개",
-  "limits.queue.value": "{value}개",
-  "limits.queue.refused": "새 세션과 메시지를 받지 않습니다.",
-  "limits.queue.applies":
-    "저장하면 10초 안에 다음 메시지부터 적용됩니다. 이미 쌓인 메시지는 그대로 둡니다.",
-  "limits.queue.invalid": "1부터 {max}까지의 정수를 적으세요.",
-  "limits.queue.saved": "대기 메시지 수를 저장했습니다.",
   "limits.share.title": "실행 몫",
   "limits.share.hint":
     "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 남으면 몫을 넘겨서도 쓰고, 몫은 아무리 작아도 한 자리입니다.",
@@ -390,19 +378,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "Enter a whole number from 0 to {max}. With 0 there is no token limit.",
     "limits.tokens.saved": "Saved the session token limit.",
-    "limits.queue.title": "Waiting messages",
-    "limits.queue.hint":
-      "How many messages may wait their turn in one session.",
-    "limits.queue.detail":
-      "Past that, the session's next message is not taken.",
-    "limits.queue.label": "Waiting messages per session",
-    "limits.queue.unit": "messages",
-    "limits.queue.value": "{value} messages",
-    "limits.queue.refused": "no session or message is taken.",
-    "limits.queue.applies":
-      "A save applies within 10 seconds, from the next message on. Messages already waiting stay.",
-    "limits.queue.invalid": "Enter a whole number from 1 to {max}.",
-    "limits.queue.saved": "Saved the waiting messages limit.",
     "limits.share.title": "Execution share",
     "limits.share.hint":
       "The part of the execution slots one person or one agent uses without giving way. With slots to spare it may use more, and a share is never under one slot.",
@@ -684,18 +659,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "0 から {max} までの整数を入力してください。0 ならトークンの上限はありません。",
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
-    "limits.queue.title": "待機メッセージ",
-    "limits.queue.hint": "1 つのセッションで順番を待てるメッセージの数です。",
-    "limits.queue.detail":
-      "超えると、そのセッションの次のメッセージを受け付けません。",
-    "limits.queue.label": "セッションごとの待機メッセージ数",
-    "limits.queue.unit": "件",
-    "limits.queue.value": "{value} 件",
-    "limits.queue.refused": "新しいセッションとメッセージを受け付けません。",
-    "limits.queue.applies":
-      "保存すると 10 秒以内に次のメッセージから適用されます。すでに待っているメッセージはそのままです。",
-    "limits.queue.invalid": "1 から {max} までの整数を入力してください。",
-    "limits.queue.saved": "待機メッセージ数を保存しました。",
     "limits.share.title": "実行枠の取り分",
     "limits.share.hint":
       "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が余っていれば取り分を超えて使えます。取り分は最低でも 1 枠です。",

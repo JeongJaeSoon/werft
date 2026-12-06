@@ -92,7 +92,7 @@ test("pages, walks and filters this run's sessions, then closes them", async () 
     "page 3: null",
     "for await, relation=started limit=1: 3 sessions",
     "status=idle: 3 sessions",
-    "usage: estimated $0.000042 (complete true), 5 tokens, 0/20 queued",
+    "usage: estimated $0.000042 (complete true), 5 tokens, 0 queued",
     "share: workspace, revision 0",
     "3 sessions: closed",
   ])

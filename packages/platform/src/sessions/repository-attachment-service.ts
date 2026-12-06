@@ -9,7 +9,7 @@ import {
   type RepositoryAttachment,
   type RepositoryAttachRefusal,
 } from "@werft-ai/contracts";
-import { SessionServiceError } from "../access-control/index.ts";
+import { NOT_FOUND, SessionServiceError } from "../access-control/index.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import type {
   GitHubGateStore,
@@ -150,7 +150,7 @@ export function createRepositoryAttachmentService(deps: {
       const sessionId = rawSessionId.toLowerCase();
       const context = await deps.context.context(sessionId);
       if (context === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       const nameOf = (id: string, url: string | undefined) =>
         (url === undefined ? null : pathNameOf(url)) ?? id;
@@ -287,7 +287,7 @@ export function createRepositoryAttachmentService(deps: {
       const { repositoryId } = input;
       const context = await deps.context.context(sessionId);
       if (context === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       if (repositoryId === context.repositoryId) {
         return {

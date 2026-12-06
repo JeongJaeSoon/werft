@@ -223,7 +223,7 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
-import { openTaskLimit, writeTaskRequest } from "./task-open.ts";
+import { writeTaskRequest } from "./task-open.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
 
@@ -736,22 +736,10 @@ export function createPostgresSessionUnitOfWork(
           return { outcome: "emergency_stopped" };
         }
         const refused = await admitInput(tx, {
-          sessionId: null,
           message: input.message,
           limits: input.limits,
         });
         if (refused) return refused;
-        // One task acceptance per agent at a time counts the tasks open.
-        if (input.task !== undefined) {
-          const limited = await openTaskLimit(tx, {
-            releaseId: input.agentReleaseId,
-            conversationId: input.parentConversationId ?? null,
-            limits: input.task.openLimits,
-          });
-          if (limited !== null) {
-            return { outcome: "task_limit", scope: limited };
-          }
-        }
         const sessionId = randomUUID();
         const actor = input.principal.actor;
         const repository =
@@ -1215,7 +1203,6 @@ export function createPostgresSessionUnitOfWork(
         if (carried.deleted) return { outcome: "source_deleted" };
         const sources = carried.sources;
         const refused = await admitInput(tx, {
-          sessionId,
           message,
           limits: input.limits,
         });

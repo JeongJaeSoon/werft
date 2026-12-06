@@ -83,6 +83,7 @@ integration("sessions API on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let tight: ReturnType<typeof createApiApp>;
+  let queuing: ReturnType<typeof createApiApp>;
   // Owners are workspaces: a session runs a release of its own workspace.
   const owner = crypto.randomUUID();
   const stranger = crypto.randomUUID();
@@ -157,6 +158,17 @@ integration("sessions API on PostgreSQL", () => {
     tight = createApiApp({
       authMode: "none",
       registerRoutes: (router) => registerSessionRoutes(router, tightService),
+    });
+    // The old queued-input setting at one, and room to store.
+    const queuingService = serviceWith({
+      queuedInputLimitPerSession: 1,
+      storageLimitBytes: 1e15,
+      sessionCostLimitUsd: 1_000,
+      sessionTokenLimit: null,
+    });
+    queuing = createApiApp({
+      authMode: "none",
+      registerRoutes: (router) => registerSessionRoutes(router, queuingService),
     });
     probePool = createProbePool(databaseUrl ?? "", createLogger(), 500);
     app = createApiApp({
@@ -1231,24 +1243,26 @@ integration("sessions API on PostgreSQL", () => {
     }
   }, 60_000);
 
-  test("answers 429 with Retry-After once the session holds its limit of queued input", async () => {
+  test("queues a message behind the one waiting whatever the queued-input setting, and only storage refuses it", async () => {
     const sessionId = await createdSession("limit-queue-1");
-    const response = await tight.request(`/v1/sessions/${sessionId}/messages`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Owner-Id": owner,
-        "Idempotency-Key": "limit-queue-2",
-      },
-      body: JSON.stringify({ message: "one more" }),
-    });
-    expect(response.status).toBe(429);
-    expect(response.headers.get("Retry-After")).toBe("5");
-    expect((await response.json()).error).toMatchObject({
-      code: "RATE_LIMITED",
-      retryable: true,
-    });
-    expect((await rowsFor(sessionId)).turns).toBe(1);
+    const send = (to: typeof app, key: string) =>
+      to.request(`/v1/sessions/${sessionId}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Owner-Id": owner,
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify({ message: "one more" }),
+      });
+    const queued = await send(queuing, "limit-queue-2");
+    expect(queued.status).toBe(202);
+    expect((await rowsFor(sessionId)).turns).toBe(2);
+    const full = await send(tight, "limit-queue-3");
+    expect(full.status).toBe(413);
+    expect(full.headers.get("Retry-After")).toBeNull();
+    expect((await full.json()).error.code).toBe("STORAGE_LIMIT_EXCEEDED");
+    expect((await rowsFor(sessionId)).turns).toBe(2);
   }, 60_000);
 
   test("answers 413 STORAGE_LIMIT_EXCEEDED past the installation's storage, and writes nothing", async () => {

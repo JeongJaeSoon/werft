@@ -23,8 +23,8 @@ export type InstallationLimits = {
  * next decision, not one under way.
  */
 export type SessionLimits = {
-  /** `queued` turns one session may hold; the next input answers 429. */
-  queuedInputLimitPerSession: number;
+  /** Read by nothing: a session queues every input it is given. */
+  queuedInputLimitPerSession?: number;
   /**
    * Retained content the installation may hold, in bytes. What counts is
    * listed at `STORAGE_ACCOUNTED_CONTENT`; the next input past it answers 413.

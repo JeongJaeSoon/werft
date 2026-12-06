@@ -190,7 +190,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
 
 `completed`는 engine이 turn을 정상 종료했다는 뜻이지, 요청한 일을 다 했다는 뜻이 아니다. 모델이 "먼저 파일 목록을 보겠다"며 도구 하나만 부르고 답을 끝내도, 도구가 오류 `tool_result`를 받았어도 turn은 `completed`가 된다. 플랫폼은 모델의 답을 해석해 과제 완료를 판정하지 않는다. 일이 끝났는지는 클라이언트가 [5절](#5-sse로-진행-보기와-last-event-id-재연결)의 `assistant`·`tool_use`·`tool_result` 이벤트로 확인하고, 덜 끝났으면 같은 세션에 다음 메시지를 보낸다. 5절의 첫 연결은 이전 turn의 이벤트도 재생하므로 `data.turn_id`가 이 turn인 이벤트만 본다.
 
-**흔한 오류.** 409 `SESSION_PAUSED`나 `RECOVERY_REQUIRED`면 입력을 더 보내지 말고 각각 resume 또는 복구 결정을 먼저 한다. 429면 세션별 queued input 상한을 확인한다.
+**흔한 오류.** 409 `SESSION_PAUSED`나 `RECOVERY_REQUIRED`면 입력을 더 보내지 말고 각각 resume 또는 복구 결정을 먼저 한다. 세션은 받은 입력을 몇 개든 차례로 줄에 세우므로, 쌓인 입력 수로는 거절하지 않는다. 설치의 입력 보관 한도를 넘으면 413 `STORAGE_LIMIT_EXCEEDED`다.
 
 **긴 세션의 transcript 상한.** checkpoint 하나가 실을 수 있는 transcript는 part 하나와 합계(root와 모든 subagent)에 상한이 있다. 세션이 이 상한에 다가가면 미리 알리고, 넘으면 새 turn을 받지 않는다.
 
