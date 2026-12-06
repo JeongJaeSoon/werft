@@ -805,8 +805,20 @@ describe("calls of unknown end take the installation's slots", () => {
   }, 60_000);
 });
 
+/** The id of the reply's judgment, by the input it was held with. */
+const judgmentOf = async (
+  client: PGlite,
+  input: string,
+): Promise<string | undefined> =>
+  (
+    await client.query<{ id: string }>(
+      "SELECT id FROM conversation_judgments WHERE input_id = $1",
+      [input],
+    )
+  ).rows[0]?.id;
+
 describe("M1 waiting out a 429 holds no slot and no thread", () => {
-  test("with one slot, while M1 waits out a 429 on a thread's reply, another topic's called turn is handed out, then the thread's own; after the wait it makes no call and the reply is recorded failed(provider_error)", async () => {
+  test("with one slot, while M1 waits out a 429 on a thread's reply, another topic's called turn is handed out, then the thread's own; after the wait it makes no call and the reply is recorded not called (concurrency_limited), not failed", async () => {
     // The thread's turn is read on the database's clock after the wait.
     const now = new Date();
     const at = (ms: number) => new Date(now.getTime() + ms);
@@ -889,6 +901,8 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
     });
 
     const store = createPostgresM1JudgmentStore(db);
+    // Read before the judgment: a held reply's input goes once it is judged.
+    const judgment = await judgmentOf(client, reply);
     const run = await runReplyJudgments({
       store: {
         ...store,
@@ -911,12 +925,13 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
     expect(
       (
         await client.query(
-          // A held reply's input goes once judged; its call key stays.
-          "SELECT outcome, reason, attempts FROM conversation_judgments WHERE call_key = $1",
-          [`${reply}:m1`],
+          "SELECT outcome, reason, attempts FROM conversation_judgments WHERE id = $1",
+          [judgment],
         )
       ).rows,
-    ).toEqual([{ outcome: "failed", reason: "provider_error", attempts: 1 }]);
+    ).toEqual([
+      { outcome: "not_called", reason: "concurrency_limited", attempts: 0 },
+    ]);
   }, 60_000);
 
   test("a judging batch waiting out a 429 takes no slot till its wait's end", async () => {
@@ -1206,6 +1221,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     now: Date,
     answer: { decision: "quiet" | "speak"; reason: string },
     whileAsleep: (ms: number, nth: number) => Promise<void>,
+    gate: Parameters<typeof createM1Judge>[0]["gate"] = async () => true,
   ) {
     let elapsed = 0;
     const calls: number[] = [];
@@ -1215,7 +1231,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     const said: string[] = [];
     let assembled = 0;
     const judge = createM1Judge({
-      gate: async () => true,
+      gate,
       release: async () => ({
         outcome: "ready",
         releaseId: "release-429",
@@ -1298,6 +1314,26 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       assembled: () => assembled,
     };
   }
+
+  /** The record of the judgment `id`, read before its reply's input went. */
+  const recordedAs = async (
+    s: Awaited<ReturnType<typeof scene>>,
+    id: string | undefined,
+  ) =>
+    (
+      await s.client.query(
+        "SELECT outcome, decision, reason, attempts FROM conversation_judgments WHERE id = $1",
+        [id],
+      )
+    ).rows;
+  // What a judgment whose thread went to a turn while it waited records: not
+  // called, with no call of its own counted.
+  const LEFT_TO_ITS_TURN = {
+    outcome: "not_called",
+    decision: "quiet",
+    reason: "concurrency_limited",
+    attempts: 0,
+  };
 
   /** The reply's judgment row made at `now`, so its two minutes end by the judge's clock. */
   const heldSince = (
@@ -1458,6 +1494,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         if (next !== null) await s.end(next, 9_000);
       },
     );
+    const judgment = await judgmentOf(s.client, input);
     await judged.run();
 
     expect(out).toEqual([thread.turn_id, null, second.turn_id]);
@@ -1472,17 +1509,10 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         )
       ).rows,
     ).toEqual([{ turns: 2 }]);
-    expect(await judged.recorded(input)).toEqual([
-      {
-        outcome: "failed",
-        decision: "quiet",
-        reason: "provider_error",
-        attempts: 1,
-      },
-    ]);
+    expect(await recordedAs(s, judgment)).toEqual([LEFT_TO_ITS_TURN]);
   }, 60_000);
 
-  test("a turn of the reply's thread handed out and ended while its judgment waited: back from the wait the judgment makes no call on the context it read before, speaks nothing, and the reply is recorded failed(provider_error)", async () => {
+  test("a turn of the reply's thread handed out and ended while its judgment waited: back from the wait the judgment makes no call on the context it read before, speaks nothing, and the reply is recorded not called (concurrency_limited), never failed(provider_error)", async () => {
     // The thread's turn is read on the database's clock after the wait.
     const now = new Date();
     const s = await scene(now);
@@ -1502,6 +1532,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         if (turn !== null) await s.end(turn, 2_000);
       },
     );
+    const judgment = await judgmentOf(s.client, input);
     const run = await judged.run();
 
     expect(handedOut).toBe(true);
@@ -1510,12 +1541,45 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     expect(judged.said).toEqual([]);
     expect(judged.sleeps).toEqual([10_000]);
     expect(run.judged).toBe(1);
-    expect(await judged.recorded(input)).toEqual([
+    expect(await recordedAs(s, judgment)).toEqual([LEFT_TO_ITS_TURN]);
+    // Its one call, the provider's 429, is on no record of a failure.
+    expect(await judged.recorded(input)).toEqual([]);
+  }, 60_000);
+
+  test("the switch lowered while a reply of work going on waits out a 429: back from the wait its judgment makes no call, and the reply's record, kept for its work, is not called (model_unavailable), not failed(provider_error)", async () => {
+    const now = new Date();
+    const s = await scene(now);
+    const { thread, input } = await s.repliedThread();
+    await s.client.query(
+      "UPDATE conversation_judgments SET grade = 'm1_to_task' WHERE input_id = $1",
+      [input],
+    );
+    const judgment = await judgmentOf(s.client, input);
+    const judged = judging(
+      s,
+      now,
+      { decision: "speak", reason: "needs_agent" },
+      async (_ms, nth) => {
+        if (nth !== 1) return;
+        await s.client.query(
+          "UPDATE agents SET conversation_rollout = 'off' WHERE id = $1",
+          [thread.scope.agent_id],
+        );
+      },
+      // The store's own gate: the switch as the database has it.
+      (subject) => s.store.gateOpen(subject),
+    );
+    const run = await judged.run();
+
+    expect(judged.calls).toEqual([1]);
+    expect(judged.said).toEqual([]);
+    expect(run).toEqual({ judged: 0, dropped: 1, voided: 0 });
+    expect(await recordedAs(s, judgment)).toEqual([
       {
-        outcome: "failed",
+        outcome: "not_called",
         decision: "quiet",
-        reason: "provider_error",
-        attempts: 1,
+        reason: "model_unavailable",
+        attempts: 0,
       },
     ]);
   }, 60_000);

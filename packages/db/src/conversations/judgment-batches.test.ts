@@ -1187,7 +1187,9 @@ describe("judgment batches", () => {
         const limit = { on: true };
         const calls: [string, number][] = [];
         const asleep: { till: number; wake: () => void }[] = [];
-        const judge = createM1Judge({
+        // The judgments begun and neither asleep nor ended.
+        let awake = 0;
+        const real = createM1Judge({
           gate: async () => true,
           release: async (subject) => ({
             outcome: "ready",
@@ -1222,10 +1224,27 @@ describe("judgment batches", () => {
           },
           clock: () => base + elapsed,
           sleep: (ms) =>
-            new Promise<void>((wake) => {
-              asleep.push({ till: elapsed + ms, wake });
+            new Promise<void>((resolve) => {
+              awake -= 1;
+              asleep.push({
+                till: elapsed + ms,
+                wake: () => {
+                  awake += 1;
+                  resolve();
+                },
+              });
             }),
         });
+        const judge: typeof real = {
+          judge: async (subject, options) => {
+            awake += 1;
+            try {
+              return await real.judge(subject, options);
+            } finally {
+              awake -= 1;
+            }
+          },
+        };
         const polling = createM1JudgmentRunner({
           batches: createPostgresJudgmentBatchStore(db),
           store: createPostgresM1JudgmentStore(db),
@@ -1238,18 +1257,15 @@ describe("judgment batches", () => {
         /** Goes on to `ms`, each sleep due by then ended in turn. */
         const advance = async (ms: number) => {
           for (;;) {
+            // Every judgment woken sleeps again, or has ended, first.
+            await until(() => awake === 0);
             const next = asleep
               .filter((sleep) => sleep.till <= ms)
               .sort((a, b) => a.till - b.till)[0];
             if (next === undefined) break;
             asleep.splice(asleep.indexOf(next), 1);
-            elapsed = next.till;
+            elapsed = Math.max(elapsed, next.till);
             next.wake();
-            // The first agent's judgment sleeps again, or has ended.
-            await until(
-              async () =>
-                asleep.length > 0 || (await states())[CHANNEL] !== "judging",
-            );
           }
           elapsed = ms;
         };
@@ -1314,6 +1330,68 @@ describe("judgment batches", () => {
         ]);
         expect(await heldTs()).toEqual([]);
         expect(await crowded()).toEqual({});
+      }, 60_000);
+
+      test("with two slots and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no slot, and go unjudged at three minutes", async () => {
+        const other = await otherAgent();
+        const second = await listenTo("C0SECOND");
+        // The limited connection's two channels are taken first, the newest.
+        await post(-16 * SEC);
+        await postIn(second, -17 * SEC);
+        await postIn(other, -18 * SEC);
+        const scene = replica();
+        let found = false;
+        let midway: unknown;
+        try {
+          found = await until(
+            async () => (await states())[other.channelId] === "judged",
+            3 * SEC,
+          );
+          await until(() => scene.asleep.length === 2);
+          midway = {
+            calls: [...scene.calls].sort(),
+            states: await states(),
+            inUse: (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+              .total,
+          };
+          await scene.advance(OVERHEARD_FRESH_MS - 16 * SEC);
+          await until(async () => {
+            const now = await states();
+            return (
+              now[CHANNEL] === "judged" && now[second.channelId] === "judged"
+            );
+          });
+        } finally {
+          await scene.end();
+        }
+
+        expect(found).toBe(true);
+        expect(midway).toEqual({
+          calls: [
+            [FREE, 0],
+            [LIMITED, 0],
+            [LIMITED, 0],
+          ],
+          states: {
+            [CHANNEL]: "judging",
+            [second.channelId]: "judging",
+            [other.channelId]: "judged",
+          },
+          inUse: 0,
+        });
+        // The other agent's one call; the two channels' seventeen each.
+        expect(
+          scene.calls.filter(([connection]) => connection === FREE),
+        ).toEqual([[FREE, 0]]);
+        expect(scene.calls).toHaveLength(1 + 2 * 17);
+        expect(await records()).toEqual([
+          { slack_channel_id: other.channelId, outcome: "judged", attempts: 1 },
+        ]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({
+          [CHANNEL]: 1,
+          [second.channelId]: 1,
+        });
       }, 60_000);
 
       test("left in the waiting line with 429 after 429, out of any pass, the batch still goes unjudged once its post is three minutes old: seventeen calls, its post out of the buffer and counted crowded out, no judgment recorded", async () => {

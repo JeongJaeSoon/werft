@@ -1030,10 +1030,11 @@ integration("the installation's slots across API processes", () => {
         handedOut ? [round, true, [1]] : [round, false, [1, 2]],
       );
       if (handedOut) {
+        // Left to the turn: not called, and no failure of the provider's.
         expect(judgment.record?.verdict).toEqual({
-          outcome: "failed",
+          outcome: "not_called",
           decision: "quiet",
-          reason: "provider_error",
+          reason: "concurrency_limited",
         });
       }
       await store.finishReply(on.reply, null);

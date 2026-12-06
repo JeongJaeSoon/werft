@@ -806,26 +806,57 @@ describe("M1 after a 429 from the provider", () => {
     expect(judged.record?.verdict.outcome).toBe("judged");
   });
 
-  test("when what it gave back went to another meanwhile (its thread's turn), it makes no retry and ends failed(provider_error)", async () => {
+  // A wait whose thread went to a turn meanwhile: nothing is taken back.
+  const lostWait = {
+    till: new Date(OVERHEARD_FRESH_MS),
+    start: async () => {},
+    resume: async () => false,
+  };
+
+  test("when what it gave back went to another meanwhile (its thread's turn), it makes no retry and is recorded not called (concurrency_limited): no failure, and none of the provider's", async () => {
     const time = virtualTime();
     const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
       clock: time.clock,
       sleep: time.sleep,
     });
     const judged = await judge.judge(subjectOf(post("a", "1.1")), {
-      wait: {
-        till: new Date(OVERHEARD_FRESH_MS),
-        start: async () => {},
-        resume: async () => false,
-      },
+      wait: lostWait,
     });
     expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "concurrency_limited",
+    });
+    expect(judged.record?.attempts).toBe(0);
+    expect(judged.record?.callKey).toBeNull();
+  });
+
+  test("a 5xx before the 429 whose wait it lost to its thread's turn is still the record: failed(provider_error), as a call stopped before the model keeps the failure before it", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "provider_error",
+          callId: callId(),
+          status: 529,
+          retryable: true,
+        },
+        rateLimited(),
+        quietAnswer(),
+      ],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: lostWait,
+    });
+    expect(runs).toHaveLength(2);
     expect(judged.record?.verdict).toEqual({
       outcome: "failed",
       decision: "quiet",
       reason: "provider_error",
     });
-    expect(judged.record?.attempts).toBe(1);
+    expect(judged.record?.attempts).toBe(2);
   });
 
   test("a failure that is not a 429 is still tried again at once", async () => {
@@ -847,7 +878,7 @@ describe("M1 after a 429 from the provider", () => {
     expect(time.sleeps).toEqual([]);
   });
 
-  test("the gate is asked again after the wait", async () => {
+  test("the gate is asked again after the wait: closed while it waited, it makes no call more and is recorded not called (model_unavailable), not failed", async () => {
     const time = virtualTime();
     let asked = 0;
     const { judge, runs } = judgeWith([rateLimited()], {
@@ -858,6 +889,36 @@ describe("M1 after a 429 from the provider", () => {
     const judged = await judge.judge(subjectOf(post("a", "1.1")));
     expect(time.sleeps).toEqual([MENTION_TURN_RETRY_DELAYS_MS[1]]);
     expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "model_unavailable",
+    });
+    expect(judged.record?.attempts).toBe(0);
+  });
+
+  test("the gate closed while it waited, after a 5xx before the 429: it stops unrecorded, as a gate closed before a failure's retry does", async () => {
+    const time = virtualTime();
+    let asked = 0;
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "provider_error",
+          callId: callId(),
+          status: 529,
+          retryable: true,
+        },
+        rateLimited(),
+      ],
+      {
+        clock: time.clock,
+        sleep: time.sleep,
+        // Open for its first call and the retry at once, closed after the wait.
+        gate: () => ++asked <= 2,
+      },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")));
+    expect(runs).toHaveLength(2);
     expect(judged.record).toBeNull();
   });
 });

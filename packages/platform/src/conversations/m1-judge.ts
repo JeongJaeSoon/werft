@@ -464,7 +464,14 @@ export function createM1Judge(deps: Deps) {
       let limited = 0;
       let faults = 0;
       for (let attempt = 1; ; attempt += 1) {
-        if (attempt > 1 && !(await deps.gate(subject))) return none;
+        if (attempt > 1 && !(await deps.gate(subject))) {
+          // Closed while it waited out the limit, no call of it having
+          // failed: stopped before the model, as its write records a gate
+          // found closed.
+          return limited > 0 && failed === null
+            ? { ...notCalled("model_unavailable", release.releaseId), left }
+            : none;
+        }
         const result: ConversationCallResult<M1Answer> =
           await deps.executor.run({
             workspaceId: subject.workspaceId,
@@ -535,7 +542,16 @@ export function createM1Judge(deps: Deps) {
                 return { record: null, left, modelCalled, waitedOut: true };
               }
               if (back) continue;
-              failed = "provider_error";
+              // Its thread's one call place went to a turn, which read the
+              // thread since: no failure of the provider's, and no call
+              // more. Stopped before the model, as a call the topic's
+              // limit refuses is, a failure before it kept alike.
+              if (failed === null) {
+                return {
+                  ...notCalled("concurrency_limited", release.releaseId),
+                  left,
+                };
+              }
               break;
             }
             failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
