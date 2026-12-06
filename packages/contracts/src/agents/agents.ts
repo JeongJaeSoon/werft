@@ -30,6 +30,7 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
+import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
@@ -289,9 +290,6 @@ export const agentCardSchema = z
     rules: z.array(agentRuleSchema).default([]),
   })
   .strict();
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isMcpTool = (name: unknown) =>
   typeof name === "string" && name.startsWith(MCP_TOOL_PREFIX);
