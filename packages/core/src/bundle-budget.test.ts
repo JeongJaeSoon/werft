@@ -115,8 +115,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // the workspace's memory ceiling (their responses, request, error code and
   // two receipt operations) put ./schemas 135 bytes over main's 170,583 (94
   // over that) and ./forms 46 bytes over main's 167,927 (37 over that), so
-  // each takes 128 bytes more.
-  "./schemas": 166 * 1024 + 768,
+  // each takes 128 bytes more. The installation config's owner share and
+  // slot hold time put ./schemas 77 bytes over main's 170,718 (43 over
+  // that), so it takes 128 bytes more; ./forms takes its 81 bytes under that.
+  "./schemas": 166 * 1024 + 896,
   "./forms": 164 * 1024 + 128,
 };
 

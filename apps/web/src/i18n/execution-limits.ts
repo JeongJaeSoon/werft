@@ -113,6 +113,33 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 메시지부터 적용됩니다. 이미 쌓인 메시지는 그대로 둡니다.",
   "limits.queue.invalid": "1부터 {max}까지의 정수를 적으세요.",
   "limits.queue.saved": "대기 메시지 수를 저장했습니다.",
+  "limits.share.title": "실행 몫",
+  "limits.share.hint":
+    "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 남으면 몫을 넘겨서도 쓰고, 몫은 아무리 작아도 한 자리입니다.",
+  "limits.share.detail":
+    "몫을 넘겨 쓴 자리는 몫 아래의 다른 사람이나 에이전트가 기다리면 턴이 끝날 때 바로 돌려줍니다.",
+  "limits.share.label": "한 주인의 실행 몫 (%)",
+  "limits.share.unit": "%",
+  "limits.share.value": "{value}%",
+  "limits.share.refused":
+    "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.share.applies":
+    "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
+  "limits.share.invalid": "1부터 {max}까지의 정수(%)를 적으세요.",
+  "limits.share.saved": "실행 몫을 저장했습니다.",
+  "limits.hold.title": "자리 지키는 시간",
+  "limits.hold.hint":
+    "실행 자리가 모두 찼을 때, 자리를 받은 세션이 턴이 끝나도 그 자리를 지키는 가장 긴 시간입니다. 0이면 턴이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룹니다.",
+  "limits.hold.detail":
+    "이 시간이 지난 뒤 턴이 끝났을 때 차례가 앞서는 일이 기다리면, 작업자를 내리고 자리를 넘깁니다. 넘긴 세션의 다음 턴은 차례를 기다렸다가 저장한 곳에서 이어 갑니다. 도는 턴은 끊지 않습니다.",
+  "limits.hold.label": "자리 지키는 시간 상한 (초)",
+  "limits.hold.unit": "초",
+  "limits.hold.value": "{value}초",
+  "limits.hold.refused": "작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.hold.applies":
+    "저장하면 10초 안에 다음에 끝나는 턴부터 적용됩니다. 작업자를 다시 띄우지 않습니다.",
+  "limits.hold.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.hold.saved": "자리 지키는 시간을 저장했습니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
   "limits.storage.detail": "넘으면 새 메시지를 받지 않습니다.",
@@ -320,6 +347,33 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next message on. Messages already waiting stay.",
     "limits.queue.invalid": "Enter a whole number from 1 to {max}.",
     "limits.queue.saved": "Saved the waiting messages limit.",
+    "limits.share.title": "Execution share",
+    "limits.share.hint":
+      "The part of the execution slots one person or one agent uses without giving way. With slots to spare it may use more, and a share is never under one slot.",
+    "limits.share.detail":
+      "A slot used past the share goes back at the end of its turn as soon as another person or agent under its share waits for one.",
+    "limits.share.label": "Execution share per owner (%)",
+    "limits.share.unit": "%",
+    "limits.share.value": "{value}%",
+    "limits.share.refused":
+      "no worker is started and no new turn is handed to a worker.",
+    "limits.share.applies":
+      "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
+    "limits.share.invalid": "Enter a whole number from 1 to {max}.",
+    "limits.share.saved": "Saved the execution share.",
+    "limits.hold.title": "Slot hold time",
+    "limits.hold.hint":
+      "While every execution slot is taken, the longest a session keeps the slot it was given after a turn ends. At 0 it competes for the slot again at the end of every turn.",
+    "limits.hold.detail":
+      "Past it, when a turn ends and work ahead of the session waits, its worker stops and the slot is handed on. The session's next turn waits its place and goes on from what was saved. A running turn is not cut.",
+    "limits.hold.label": "Longest slot hold time (seconds)",
+    "limits.hold.unit": "seconds",
+    "limits.hold.value": "{value} seconds",
+    "limits.hold.refused": "no new turn is handed to a worker.",
+    "limits.hold.applies":
+      "A save applies within 10 seconds, from the next turn that ends. No worker is restarted.",
+    "limits.hold.invalid": "Enter a whole number of seconds from 0 to {max}.",
+    "limits.hold.saved": "Saved the slot hold time.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
     "limits.storage.detail": "Past that, no new message is taken.",
@@ -528,6 +582,33 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると 10 秒以内に次のメッセージから適用されます。すでに待っているメッセージはそのままです。",
     "limits.queue.invalid": "1 から {max} までの整数を入力してください。",
     "limits.queue.saved": "待機メッセージ数を保存しました。",
+    "limits.share.title": "実行枠の取り分",
+    "limits.share.hint":
+      "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が余っていれば取り分を超えて使えます。取り分は最低でも 1 枠です。",
+    "limits.share.detail":
+      "取り分を超えて使った枠は、取り分に満たない他の人やエージェントが待っていると、ターンの終わりにすぐ返します。",
+    "limits.share.label": "所有者ごとの実行枠の取り分 (%)",
+    "limits.share.unit": "%",
+    "limits.share.value": "{value}%",
+    "limits.share.refused":
+      "新しい worker を起動せず、worker に新しいターンを渡しません。",
+    "limits.share.applies":
+      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
+    "limits.share.invalid": "1 から {max} までの整数を入力してください。",
+    "limits.share.saved": "実行枠の取り分を保存しました。",
+    "limits.hold.title": "枠を保つ時間",
+    "limits.hold.hint":
+      "実行枠がすべて埋まっているとき、枠を受け取ったセッションがターンの終わった後もその枠を保つ最長の時間です。0 にすると、ターンが終わるたびに待っている他の仕事と順番を争います。",
+    "limits.hold.detail":
+      "この時間を過ぎてターンが終わったとき、順番が先の仕事が待っていれば、worker を止めて枠を渡します。渡したセッションの次のターンは順番を待ち、保存したところから続けます。動いているターンは止めません。",
+    "limits.hold.label": "枠を保つ時間の上限 (秒)",
+    "limits.hold.unit": "秒",
+    "limits.hold.value": "{value} 秒",
+    "limits.hold.refused": "worker に新しいターンを渡しません。",
+    "limits.hold.applies":
+      "保存すると 10 秒以内に、次に終わるターンから適用されます。worker を起動し直しません。",
+    "limits.hold.invalid": "0 から {max} までの整数 (秒) を入力してください。",
+    "limits.hold.saved": "枠を保つ時間を保存しました。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
       "このインストール全体で保管する入力メッセージの合計です。",
