@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      # A job timeout ends `cancelled`; its check run's annotation tells.
+      checks: read
       contents: read
       issues: write
       pull-requests: read
@@ -71,6 +73,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       contents: read
       issues: write
       pull-requests: read

@@ -748,7 +748,7 @@ describe("check-agent-sdk-compat-job.sh", () => {
     // agent-sdk-compat job and call it absent.
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: completedRun,
-      [jobsQuery]: "jobs 5\\nagent-sdk-compat 1 completed cancelled",
+      [jobsQuery]: "jobs 5\\nagent-sdk-compat 1 completed cancelled 91",
       [issuesQuery]: "[]",
       [commentsQuery]: "[]",
     });
@@ -847,12 +847,15 @@ describe("check-agent-sdk-compat-job.sh", () => {
 
   const updated = "2026-09-22T05:09:41Z";
   const newerQuery = `api repos/octo/repo/actions/workflows/ci.yml/runs?event=push&branch=main&created=${created}..${updated}&per_page=10 --jq`;
+  const annotationsQuery =
+    "api repos/octo/repo/check-runs/91/annotations?per_page=100";
 
   test("a job a newer push's run cut short is superseded", async () => {
     // ci.yml's main group cancels a running push run for a newer push.
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} cancelled ${updated}`,
-      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled",
+      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
+      [annotationsQuery]: "",
       [newerQuery]: "1",
     });
 
@@ -860,19 +863,48 @@ describe("check-agent-sdk-compat-job.sh", () => {
     expect(outcome.stdout).toBe("ok superseded\n");
     const newer = outcome.calls.find((call) => call.startsWith(newerQuery));
     expect(newer).toContain("select(.id != 555)");
+    const annotations = outcome.calls.find((call) =>
+      call.startsWith(annotationsQuery),
+    );
+    expect(annotations).toContain("--paginate");
+    expect(annotations).toContain("exceeded the maximum execution time");
   });
 
   test("a job cut short with no newer push run is judged as cancelled", async () => {
-    // A timeout or a person, not the main group.
+    // A person, not the main group.
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} cancelled ${updated}`,
-      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled",
+      [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
+      [annotationsQuery]: "",
       [newerQuery]: "0",
       [issuesQuery]: "[]",
       [commentsQuery]: "[]",
     });
 
     expect(outcome.stdout).toBe(`unreported cancelled ${runUrl} abc1234def\n`);
+  });
+
+  test("a job that timed out before a newer push cancelled its run is not superseded", async () => {
+    // A job timeout ends `cancelled` as well (job 143992045641); its
+    // annotation tells. Annotations that cannot be read count as a timeout.
+    for (const annotations of ["timeout", "FAIL"]) {
+      const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+        [runQuery]: `${completedRun} cancelled ${updated}`,
+        [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
+        [annotationsQuery]: annotations,
+        [newerQuery]: "1",
+        [issuesQuery]: "[]",
+        [commentsQuery]: "[]",
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toBe(
+        `unreported cancelled ${runUrl} abc1234def\n`,
+      );
+      expect(outcome.calls.some((call) => call.startsWith(newerQuery))).toBe(
+        false,
+      );
+    }
   });
 
   test("a job that failed before its run was cancelled is still judged", async () => {
@@ -948,8 +980,11 @@ describe("main-failure-body.sh", () => {
       `2026-12-06T${completed}Z`,
       name,
       `${runUrl}/job/${id}`,
+      id,
     ].join("\\t");
   const jobs = (...rows: string[]) => rows.join("\\n");
+  /** Each cancelled job's annotations; no timeout among them. */
+  const annotations = "api repos/octo/repo/check-runs/";
 
   test("names the attempt that failed, its commit, the pull request and the failed jobs", async () => {
     const outcome = await run("main-failure-body.sh", ["7", "2"], {
@@ -958,7 +993,9 @@ describe("main-failure-body.sh", () => {
         job("success", "10:00:00", "10:01:00", "plan", 1),
         job("failure", "10:01:00", "10:05:00", "publish-main", 2),
         job("cancelled", "10:01:00", "10:05:01", "build (worker, arm64)", 3),
-        // A run that failed lists a failure after a cancelled job too.
+        // A run that failed lists a failure after a cancelled job too, and
+        // reads no annotations. GitHub documents `timed_out` for a job, though
+        // this repository's timeouts have ended `cancelled`.
         job("timed_out", "10:06:00", "10:16:00", "promote-main", 4),
       ),
       [pullsQuery]: "#41",
@@ -1035,11 +1072,23 @@ describe("main-failure-body.sh", () => {
         job("cancelled", "11:01:37", "11:01:39", "integration (db 1/3)", 2),
         job("cancelled", "11:01:37", "11:01:39", "e2e (scenario 1/3)", 3),
         job("cancelled", "11:01:39", "11:01:39", "agent-sdk-compat", 4),
+        // Started the second the first cancellation ended: past it.
+        job("failure", "11:01:39", "11:01:45", "e2e (gate)", 5),
         ...gates,
       ),
+      [annotations]: "",
     });
     expect(cut.exitCode).toBe(3);
     expect(cut.stdout).toBe("");
+    // Each cancelled job's annotations, every page: a timeout is one of them.
+    const read = cut.calls.filter((call) => call.startsWith(annotations));
+    expect(read.map((call) => call.split(" ")[1])).toEqual([
+      "repos/octo/repo/check-runs/2/annotations?per_page=100",
+      "repos/octo/repo/check-runs/3/annotations?per_page=100",
+      "repos/octo/repo/check-runs/4/annotations?per_page=100",
+    ]);
+    expect(read[0]).toContain("--paginate");
+    expect(read[0]).toContain("exceeded the maximum execution time");
 
     // A shard that failed before the cancellation: reported, the gates not.
     const failed = await run("main-failure-body.sh", ["7", "2"], {
@@ -1050,6 +1099,7 @@ describe("main-failure-body.sh", () => {
         job("cancelled", "11:00:10", "11:01:39", "e2e (scenario 1/3)", 3),
         ...gates,
       ),
+      [annotations]: "",
       [pullsQuery]: "#41",
     });
     expect(failed.exitCode).toBe(0);
@@ -1087,11 +1137,51 @@ describe("main-failure-body.sh", () => {
         job("cancelled", "11:00:10", "11:06:00", "conformance (claude)", 5),
         job("failure", "11:04:20", "11:04:25", "check", 4),
       ),
+      [annotations]: "",
       [pullsQuery]: "#41",
     });
     expect(outcome.exitCode).toBe(0);
     expect(outcome.stdout).toContain(
       `Failed jobs:\n- [e2e](${runUrl}/job/2)\n\n`,
+    );
+  });
+
+  test("a job that timed out before a newer push cancelled the run is reported", async () => {
+    // A job timeout ends `cancelled`, and only its check run's annotation
+    // says so (job 143992045641 of CI run 47029912037). It is not where the
+    // cancellation starts: the gates that failed after the real one still do
+    // not count.
+    const cancelled = `CI\\ncancelled\\nabc123\\n${runUrl}`;
+    const rows = jobs(
+      job("success", "03:44:30", "03:44:40", "changes", 1),
+      job("cancelled", "03:44:45", "03:53:45", "check (static)", 10),
+      job("cancelled", "03:44:45", "03:53:52", "integration (sessions)", 11),
+      job("failure", "03:54:10", "03:54:14", "check", 12),
+      job("failure", "03:54:10", "03:54:15", "integration", 13),
+    );
+    const outcome = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: rows,
+      [`${annotations}10/`]: "timeout",
+      [annotations]: "",
+      [pullsQuery]: "#41",
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toContain(
+      `Failed jobs:\n- [check (static)](${runUrl}/job/10)\n\n`,
+    );
+
+    // Annotations that cannot be read may hide a timeout: reported.
+    const unread = await run("main-failure-body.sh", ["7", "2"], {
+      [runQuery]: cancelled,
+      [jobsQuery]: rows,
+      [annotations]: "FAIL",
+      [pullsQuery]: "#41",
+    });
+    expect(unread.exitCode).toBe(0);
+    expect(unread.stdout).toContain(`- [check (static)](${runUrl}/job/10)\n`);
+    expect(unread.stdout).toContain(
+      `- [integration (sessions)](${runUrl}/job/11)\n`,
     );
   });
 

@@ -1060,6 +1060,18 @@ test("check:fast runs lint, the job assignment check and guard tests that exist"
   }
 });
 
+test("main-push-run.yml can read the annotation that tells a job timeout", () => {
+  // check-agent-sdk-compat-job.sh: without it every lookup fails and counts
+  // as a timeout, so no cancelled job would read as superseded.
+  const { permissions } = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/main-push-run.yml"),
+      "utf8",
+    ),
+  ) as { permissions: Record<string, string> };
+  expect(permissions.checks).toBe("read");
+});
+
 test("a failed push run of CI or Images on main is reported in an issue", () => {
   const { on, permissions, jobs } = Bun.YAML.parse(
     readFileSync(
@@ -1098,8 +1110,11 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(report?.if).toBe(
     `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
+  // checks: a job timeout ends `cancelled`, and only its check run's
+  // annotation tells; without the scope every lookup fails and counts as one.
   expect(report?.permissions).toEqual({
     actions: "read",
+    checks: "read",
     contents: "read",
     issues: "write",
     "pull-requests": "read",
