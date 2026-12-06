@@ -155,6 +155,7 @@ export function createPostgresRepositoryAttachments(
           unlinkedReceipt({
             id: receiptId,
             ownerId: input.ownerId,
+            requestId: null,
             operation: "attach_repository",
             targetRef: sessionTarget(input.sessionId),
             status: "accepted",
@@ -221,6 +222,7 @@ export function createPostgresRepositoryAttachments(
         unlinkedReceipt({
           id,
           ownerId: input.ownerId,
+          requestId: null,
           operation: "attach_repository",
           targetRef: sessionTarget(input.sessionId),
           status: "failed",

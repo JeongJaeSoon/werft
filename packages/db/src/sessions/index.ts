@@ -60,10 +60,14 @@ export { usageEstimated } from "./provider-usage.ts";
 export { newTurnQueue } from "./queue-keys.ts";
 export {
   insertAcceptance,
+  insertPrincipalReceipt,
+  insertReceipt,
   insertRequestReceipt,
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  principalReceipt,
+  requestIdOf,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";

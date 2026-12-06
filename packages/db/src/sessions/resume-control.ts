@@ -37,7 +37,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import {
   insertAcceptance,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
@@ -243,11 +243,10 @@ async function writeResumeReceipt(
   };
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(input.scope, {
       id: receiptId,
       ownerId: input.scope.principal,
       actor: input.scope.actor,
-      requestId: input.scope.requestId,
       operation: RESUME,
       targetRef,
       status: input.status,

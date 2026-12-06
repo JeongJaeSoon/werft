@@ -56,7 +56,7 @@ import {
   secretSummaryKey,
   writeSecretInTx,
 } from "../secrets/index.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
 
@@ -72,7 +72,7 @@ export async function writeAllowedBotsReceipt(
   input: {
     workspaceId: string;
     agentId: string;
-    by: "operator_cli" | { userId: string };
+    by: ReceiptBy;
     before: readonly string[];
     after: readonly string[];
   },
@@ -81,43 +81,47 @@ export async function writeAllowedBotsReceipt(
   const removed = input.before.filter((id) => !input.after.includes(id));
   if (added.length + removed.length === 0) return;
   const person = input.by === "operator_cli" ? null : input.by.userId;
-  await insertUnlinkedReceipt(tx, {
-    id: randomUUID(),
-    ownerId: input.workspaceId,
-    operation: "set_slack_allowed_bots",
-    targetRef: {
-      resource: { kind: "agent", id: input.agentId },
-      workspace_id: input.workspaceId,
+  await insertPrincipalReceipt(
+    tx,
+    input.by === "operator_cli" ? null : input.by,
+    {
+      id: randomUUID(),
+      ownerId: input.workspaceId,
+      operation: "set_slack_allowed_bots",
+      targetRef: {
+        resource: { kind: "agent", id: input.agentId },
+        workspace_id: input.workspaceId,
+      },
+      status: "succeeded",
+      result: {
+        agent_id: input.agentId,
+        added,
+        removed,
+        count_before: input.before.length,
+        count_after: input.after.length,
+        by: person === null ? "operator_cli" : "web",
+      },
+      ...(person === null
+        ? {}
+        : {
+            actor: {
+              principal: { kind: "user", id: person },
+              actor_user_id: person,
+              agent_id: null,
+            },
+          }),
     },
-    status: "succeeded",
-    result: {
-      agent_id: input.agentId,
-      added,
-      removed,
-      count_before: input.before.length,
-      count_after: input.after.length,
-      by: person === null ? "operator_cli" : "web",
-    },
-    ...(person === null
-      ? {}
-      : {
-          actor: {
-            principal: { kind: "user", id: person },
-            actor_user_id: person,
-            agent_id: null,
-          },
-        }),
-  });
+  );
 }
 
-function receiptBy(
-  actor: SurfaceAppActor,
-): "operator_cli" | { userId: string } {
+function receiptBy(actor: SurfaceAppActor): ReceiptBy {
   if (actor === null) return "operator_cli";
   const userId = actor.principal.actor?.userId;
   if (!userId) throw new Error("actor without a user passed actorRefusal");
-  return { userId };
+  return { userId, requestId: actor.principal.requestId ?? null };
 }
+
+type ReceiptBy = "operator_cli" | { userId: string; requestId: string | null };
 
 const LIVE_STATES = ["creating", "created", "deleting"] as const;
 
@@ -1195,7 +1199,7 @@ export function createPostgresSlackAppStore(
           .returning();
         if (!updated) throw new Error("slack_apps update returned no row");
         const receiptId = randomUUID();
-        await insertUnlinkedReceipt(tx, {
+        await insertPrincipalReceipt(tx, by === "operator_cli" ? null : by, {
           id: receiptId,
           ownerId: workspaceId,
           operation: "delete_slack_app",

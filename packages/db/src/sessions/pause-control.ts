@@ -36,7 +36,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import {
   insertAcceptance,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
   systemReceipt,
 } from "./receipt-writes.ts";
 import { recordStatus } from "./session-events.ts";
@@ -235,11 +235,10 @@ export function pauseAtomic(
     };
     await insertAcceptance(
       tx,
-      requestReceipt({
+      principalReceipt(scope, {
         id: receiptId,
         ownerId: scope.principal,
         actor: scope.actor,
-        requestId: scope.requestId,
         operation: PAUSE,
         targetRef: { session_id: sessionId, turn_id: null, request_id: null },
         status: response.receipt_status,
@@ -325,11 +324,10 @@ async function takeOverPark(
   };
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(scope, {
       id: receiptId,
       ownerId: scope.principal,
       actor: scope.actor,
-      requestId: scope.requestId,
       operation: PAUSE,
       targetRef: { session_id: session.id, turn_id: null, request_id: null },
       status: response.receipt_status,

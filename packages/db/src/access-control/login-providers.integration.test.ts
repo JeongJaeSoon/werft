@@ -76,6 +76,7 @@ integration("login providers", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash,

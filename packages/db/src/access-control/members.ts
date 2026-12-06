@@ -36,7 +36,7 @@ import {
   users,
   webSessions,
 } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
@@ -332,11 +332,10 @@ async function setAccess(
         ),
       );
     if (!member) throw new Error("membership vanished under its lock");
-    await insertRequestReceipt(tx, {
+    await insertPrincipalReceipt(tx, actor.principal, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),
-      requestId: actor.principal.requestId ?? null,
       operation: OPERATIONS[scope][`${disabled}`],
       targetRef: { user_id: userId, workspace_id: workspaceId },
       status: "succeeded",
@@ -457,11 +456,10 @@ export function createPostgresMemberStore(db: Database): MemberStore {
           })
           .where(eq(sessions.id, sessionId));
         const receiptId = randomUUID();
-        await insertRequestReceipt(tx, {
+        await insertPrincipalReceipt(tx, input.principal, {
           id: receiptId,
           ownerId: input.principal.ownerId,
           actor: receiptActorOf(input.principal),
-          requestId: input.principal.requestId ?? null,
           operation: TAKEOVER,
           targetRef: {
             session_id: sessionId,

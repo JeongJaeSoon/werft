@@ -20,6 +20,8 @@ export type LoginSettingsAudit = {
   userId: string;
   workspaceId: string;
   receiptId: string;
+  /** The request the change came in on, which its decision names too. */
+  requestId: string;
 };
 
 export type SetPasswordLoginResult =

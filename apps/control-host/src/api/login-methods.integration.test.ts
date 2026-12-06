@@ -528,7 +528,12 @@ integration(
           db,
         ).setEmergencyAdmin({
           userId: id,
-          audit: { userId: ownerId, workspaceId, receiptId: randomUUID() },
+          audit: {
+            userId: ownerId,
+            workspaceId,
+            receiptId: randomUUID(),
+            requestId: randomUUID(),
+          },
         });
         expect(handed.outcome).toBe("changed");
       });

@@ -375,6 +375,8 @@ export async function deleteConversationRecords(
           await insertUnlinkedReceipt(tx, {
             id: randomUUID(),
             ownerId: place.workspaceId,
+            // The operator's command: no request.
+            requestId: null,
             operation: "delete_conversation_records",
             targetRef: {
               resource: { kind: "conversation", id: conversation.id },

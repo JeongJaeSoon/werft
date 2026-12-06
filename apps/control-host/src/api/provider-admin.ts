@@ -110,7 +110,12 @@ export async function requireSignInAdmin(
       { reason_code: "role" },
     );
   }
-  return { userId, workspaceId, receiptId: randomUUID() };
+  return {
+    userId,
+    workspaceId,
+    receiptId: randomUUID(),
+    requestId: caller.requestId,
+  };
 }
 
 /**
