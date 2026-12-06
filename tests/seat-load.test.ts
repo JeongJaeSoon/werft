@@ -301,6 +301,7 @@ describe("seat-load result", () => {
         created: 50,
         answered: 55,
         settled: 56,
+        parked: null,
         reason: null,
       },
     ],
@@ -429,6 +430,103 @@ describe("seat-load result", () => {
       G8: [null, null, false],
       G9: null,
     });
+  });
+});
+
+describe("seat-load result with timed parks", () => {
+  // One slot, 100 s. gX's turn asks twice at 4 and 6; at 10 its turn parks
+  // with both questions and the worker gives the slot back at 11. The answer
+  // comes at 60 and resumes in a new turn on a new slot.
+  const scenario = parseScenario({
+    id: "p",
+    description: "p",
+    slots: 1,
+    duration_sec: 100,
+    seed: 1,
+    overflow: 1.5,
+    people_demand_pct: 10,
+    timed_park: true,
+    checks: ["G1"],
+    owners: [
+      {
+        id: "gX",
+        kind: "agent",
+        continuous: true,
+        start_attached: true,
+        turn: { p50_sec: 30, p90_sec: 140 },
+      },
+    ],
+  });
+  const question = (created: number) => ({
+    session_id: "X",
+    created,
+    answered: 60,
+    settled: 62,
+    parked: 10,
+    reason: null,
+  });
+  const input: RunInput = {
+    scenario,
+    slots: 1,
+    until: 100,
+    window: [0, 100],
+    sampleSec: 50,
+    idleTimeoutSec: 1800,
+    sessions: {
+      X: {
+        owner: "gX",
+        ownerKind: "agent",
+        kind: "agent",
+        continuous: true,
+        attached: true,
+      },
+    },
+    fairOwners: ["gX"],
+    turns: [
+      { session_id: "X", sequence: 1, created: -2, started: 0, ended: 10 },
+      { session_id: "X", sequence: 2, created: 60, started: 62, ended: 80 },
+    ],
+    launches: [
+      {
+        session_id: "X",
+        reserved: -5,
+        claimed: -1,
+        released: 11,
+        drain_requested: null,
+      },
+      {
+        session_id: "X",
+        reserved: 60.5,
+        claimed: 61.5,
+        released: null,
+        drain_requested: null,
+      },
+    ],
+    requests: [question(4), question(6)],
+  };
+
+  test("a parked question is slot time only while its turn runs; its park is counted once and its slot's release is release time", () => {
+    const run = buildRun(input);
+    expect(run.metrics).toMatchObject({
+      "run%": 22,
+      "att%": 2,
+      reatt: 1,
+      out_p50: 51.5,
+    });
+    expect(run.extra).toMatchObject({
+      "ask%": 6,
+      "release%": 1,
+      "held%": 50.5,
+      parks: 1,
+    });
+    expect(run.extra["idle%"]).toBeCloseTo(20.5, 3);
+    expect(run.samples.map((s) => s.parks)).toEqual([0, 1, 1]);
+    // Run and ask time together never exceed the slot time held.
+    expect(run.runPct).toBeGreaterThanOrEqual(0);
+    expect(run.runPct).toBeLessThanOrEqual(100);
+    expect(
+      (run.metrics["run%"] as number) + (run.extra["ask%"] as number),
+    ).toBeLessThanOrEqual(run.extra["held%"] as number);
   });
 });
 
