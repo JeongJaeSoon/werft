@@ -11,6 +11,7 @@ import {
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 /** A session's task fields; each null on a session that is not a task. */
 export type TaskFields = {
@@ -84,7 +85,7 @@ export async function recordTaskClosedReason(
       and(
         eq(sessions.id, sessionId),
         isNull(sessions.taskClosedReason),
-        inArray(sessions.admissionState, ["closing", "closed"]),
+        inArray(sessions.admissionState, CLOSING_ADMISSION_STATES),
       ),
     )
     .returning({ id: sessions.id });

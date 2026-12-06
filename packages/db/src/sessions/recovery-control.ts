@@ -49,6 +49,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
@@ -72,6 +73,7 @@ import {
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
+import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import {
   callerLimitedReceiptError,
   callerLimitedRefusal,
@@ -679,7 +681,7 @@ export async function startFreshAvailable(
  * takes no decision. The plan refuses more than this reads (a workspace
  * being reclaimed, a live execution, pins, the session's admission).
  */
-export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input

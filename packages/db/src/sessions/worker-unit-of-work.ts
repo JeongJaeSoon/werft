@@ -272,6 +272,7 @@ import {
 } from "./session-events.ts";
 import { movedSessionPin } from "./session-spec-pin.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
+import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -448,10 +449,6 @@ async function recordUnrestoredPaths(
   });
 }
 
-// Turns a checkpoint may be put on after they ended: the ones that ran.
-// `outcome_unknown` waits on a recovery decision, and `cancelled` never ran.
-const CHECKPOINTABLE_ENDED_STATUSES = ["completed", "failed", "interrupted"];
-
 /**
  * The turn an event for no turn belongs to: the last this attempt ended,
  * while it has none open. Never another attempt's turn: an attempt that has
@@ -543,7 +540,8 @@ async function outsideTurnTarget(
   if (!turn || turn.attemptId !== fence.attemptId) {
     return { outcome: "turn_not_found" };
   }
-  if (!CHECKPOINTABLE_ENDED_STATUSES.includes(turn.status)) {
+  // A checkpoint may be put on a turn after it ended only if it ran.
+  if (!RAN_TURN_STATUSES.includes(turn.status)) {
     return {
       outcome: "turn_refused",
       reason: OPEN_TURN_STATUSES.includes(turn.status)

@@ -5,7 +5,6 @@ import {
   type BudgetUnknownResolution,
   type ConversationCallId,
   conversationCallIdSchema,
-  UNFINISHED_TURN_STATUSES,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -19,7 +18,10 @@ import {
   providerExchanges,
   turns,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import {
+  insertUnlinkedReceipt,
+  UNSETTLED_TURN_STATUSES,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
@@ -495,11 +497,6 @@ export const PROVIDER_CALL_MAX_MS = 3_600_000;
 // A session turn that ended without completing; a conversation turn has no
 // state past these.
 const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
-// A session turn that may still run or wait on a decision.
-const OPEN_SESSION_TURN = [
-  ...UNFINISHED_TURN_STATUSES,
-  "outcome_unknown",
-] as const;
 
 /**
  * How far a turn's times (the API's clock) may be from a call's open (the
@@ -539,7 +536,7 @@ function deadUnknownCandidates(limit: number, callId?: string) {
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}
         WHERE ${ofAttempt}
-          AND ${turns.status} IN (${listOf(OPEN_SESSION_TURN)}))
+          AND ${turns.status} IN (${listOf(UNSETTLED_TURN_STATUSES)}))
       AND EXISTS (SELECT 1 FROM ${turns} WHERE ${ofAttempt} AND ${aroundOpen})
       AND NOT EXISTS (
         SELECT 1 FROM ${turns}
