@@ -41,6 +41,7 @@ export type TurnEventMessageKey =
   | "session.event.kind.result"
   | "session.event.kind.error"
   | "session.event.error.modelNotAllowed"
+  | "session.event.error.modelRemoved"
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
@@ -562,6 +563,22 @@ function present(
     case "error":
       // Kept as a literal: this file stays free of the zod-bearing event.ts.
       if (data.code === "MODEL_NOT_ALLOWED" && typeof data.model === "string") {
+        // A stop names its connection; a cut written before stops does not.
+        if (
+          data.cause !== "connection_removed" &&
+          typeof data.connection_id === "string"
+        ) {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [
+              message("session.event.error.modelRemoved", {
+                model: clip(data.model),
+                connection: clip(data.connection_id),
+              }),
+            ],
+            error: true,
+          };
+        }
         return {
           label: message("session.event.kind.error"),
           summary: [

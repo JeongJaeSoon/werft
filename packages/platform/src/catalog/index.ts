@@ -28,10 +28,6 @@ export {
   type JudgeProvider,
   judgeUpstreamOf,
   MIN_CREDENTIAL_BYTES,
-  type ModelFamilies,
-  modelFamiliesSchema,
-  modelMoves,
-  modelSuccessor,
   providerUpstreamOf,
   REMOVED_CREDENTIAL_FIELDS,
   REMOVED_CREDENTIAL_MESSAGE,
@@ -72,7 +68,6 @@ export {
   type ClaimCatalog,
   claimCatalogOf,
   type InstalledEngine,
-  type ModelMove,
   placementRefusal,
   storedRuntimeRuns,
 } from "./placement.ts";

@@ -1,7 +1,6 @@
 import {
   type CatalogConnectionView,
   connectionModels,
-  modelMoves,
   type RuntimeAtVersion,
   type RuntimeVersions,
   runtimeListed,
@@ -35,20 +34,13 @@ export type ClaimCatalog = {
   runtimeKinds?: readonly string[];
 };
 
-/** A session on `from` over the connection moves to `to` at its claim. */
-export type ModelMove = {
-  connectionId: string;
-  from: string;
-  to: string;
-};
-
 type CatalogSource = {
   connections: Readonly<Record<string, CatalogConnectionView>>;
   repositories: Readonly<Record<string, { url: string; branch: string }>>;
   runtime_versions?: RuntimeVersions | undefined;
 };
 
-type Projected = { runnable: ClaimCatalog; modelMoves: ModelMove[] };
+type Projected = { runnable: ClaimCatalog };
 
 // A settings reload replaces the catalog's fields, never edits them, so a
 // projection holds while the three fields it read are the same objects.
@@ -57,7 +49,7 @@ const projections = new WeakMap<
   { of: readonly unknown[]; projected: Projected }
 >();
 
-/** This host's catalog as a claim reads it, with the moves its series offer. */
+/** This host's catalog as a claim reads it. */
 export function claimCatalogOf(catalog: CatalogSource): Projected {
   const of = [
     catalog.connections,
@@ -88,13 +80,6 @@ function project(catalog: CatalogSource): Projected {
       ),
       runtimeVersions: catalog.runtime_versions?.accepted ?? null,
     },
-    modelMoves: connections.flatMap(([id, connection]) =>
-      modelMoves(connection).map(({ from, to }) => ({
-        connectionId: id,
-        from,
-        to,
-      })),
-    ),
   };
 }
 
@@ -184,28 +169,19 @@ export function runtimeShipped(
 }
 
 /**
- * Why this host does not run the session, or null when it does. A model
- * that left its connection's list still runs when the session follows a
- * move off it (`followed`). db's `runnableCondition` is its SQL form, held
- * to it by a test.
+ * Why this host does not run the session, or null when it does. db's
+ * `runnableCondition` is its SQL form, held to it by a test.
  */
 export function placementRefusal(
   session: SessionPlacement,
   runnable: ClaimCatalog,
-  followed: readonly ModelMove[] = [],
 ): PlacementRefusal | null {
   const connection = runnable.connections.find(
     (candidate) => candidate.id === session.connectionId,
   );
   if (connection === undefined) return "connection_missing";
   const { model, runtime, repository } = session;
-  if (
-    model === null ||
-    (!connection.models.includes(model) &&
-      !followed.some(
-        (move) => move.connectionId === connection.id && move.from === model,
-      ))
-  ) {
+  if (model === null || !connection.models.includes(model)) {
     return "model_removed";
   }
   if (runtime === null || !runtimeShipped(runnable, runtime)) {

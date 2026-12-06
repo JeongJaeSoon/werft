@@ -16,7 +16,8 @@
 #
 # usage: main-failure-body.sh <run-id> <attempt>
 # env:   GH_REPO (owner/name), GH_TOKEN with actions:read, checks:read and
-#        pull-requests:read
+#        pull-requests:read; GH_RETRY_DELAY (seconds before asking a failed
+#        annotation lookup again, default 5)
 
 set -euo pipefail
 
@@ -49,23 +50,35 @@ if rows=$(gh api "repos/${GH_REPO}/actions/runs/${run_id}/attempts/${attempt}/jo
   if [ "$conclusion" = cancelled ]; then
     # A job timeout ends `cancelled` too; only its check run's annotation
     # tells. It is a failure, not the cancellation, and one whose annotations
-    # cannot be read counts as one.
+    # cannot be read counts as one, named as such. A run has one lookup per
+    # cancelled job (18 on average), so a failed one is asked once more.
     timeouts=
+    unread=
     while IFS= read -r id; do
-      hit=$(gh api "repos/${GH_REPO}/check-runs/${id}/annotations?per_page=100" --paginate \
-        --jq '.[] | select(.message | test("exceeded the maximum execution time")) | "timeout"') ||
+      for try in 1 2; do
+        hit=$(gh api "repos/${GH_REPO}/check-runs/${id}/annotations?per_page=100" --paginate \
+          --jq '.[] | select(.message | test("exceeded the maximum execution time")) | "timeout"') && break
         hit=unread
+        [ "$try" = 2 ] || sleep "${GH_RETRY_DELAY:-5}"
+      done
+      [ "$hit" != unread ] || unread+=" ${id}"
       [ -z "$hit" ] || timeouts+=" ${id}"
     done < <(awk -F '\t' '$1 == "cancelled" { print $6 }' <<<"$rows")
-    rows=$(awk -F '\t' -v OFS='\t' -v ids="$timeouts" '
-      BEGIN { n = split(ids, list, " "); for (i = 1; i <= n; i++) timeout[list[i]] = 1 }
+    rows=$(awk -F '\t' -v OFS='\t' -v ids="$timeouts" -v lost="$unread" '
+      BEGIN {
+        n = split(ids, list, " "); for (i = 1; i <= n; i++) timeout[list[i]] = 1
+        n = split(lost, list, " "); for (i = 1; i <= n; i++) unread[list[i]] = 1
+      }
       $1 == "cancelled" && ($6 in timeout) { $1 = "timed_out" }
+      $6 in unread { $7 = "annotation could not be read" }
       { print }
     ' <<<"$rows")
     cut=$(awk -F '\t' '$1 == "cancelled" && (cut == "" || $3 < cut) { cut = $3 } END { print cut }' <<<"$rows")
   fi
   jobs=$(awk -F '\t' -v cut="$cut" '
-    ($1 == "failure" || $1 == "timed_out") && (cut == "" || $2 < cut) { printf "- [%s](%s)\n", $4, $5 }
+    ($1 == "failure" || $1 == "timed_out") && (cut == "" || $2 < cut) {
+      printf "- [%s](%s)%s\n", $4, $5, ($7 == "" ? "" : ": " $7)
+    }
   ' <<<"$rows")
 else
   jobs="- could not be read"

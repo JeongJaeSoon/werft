@@ -19,7 +19,6 @@ import {
   rememberRuleSchema,
   type SessionExtension,
   sha256HexSchema,
-  specSourceSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   terminalTurnStatusSchema,
@@ -56,7 +55,6 @@ import {
   type HeartbeatInput,
   type HeartbeatResult,
   type InstalledEngine,
-  LEGACY_CONFIG_TOKEN,
   launchNonceFingerprint,
   type NextInputInput,
   type NextInputPendingInput,
@@ -81,7 +79,6 @@ import {
   type RestoreBaseResult,
   reservationTokens,
   runnableOfEngine,
-  runtimeConfigOfSpec,
   runtimeShipped,
   type SessionBudget,
   type SessionPlacement,
@@ -96,8 +93,6 @@ import {
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
-  withEarlierConfig,
-  withoutDeniedTools,
 } from "@werft-ai/platform";
 import {
   and,
@@ -129,7 +124,6 @@ import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointUnrestoredNotices,
-  enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
@@ -162,13 +156,13 @@ import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogMismatchCause,
+  modelRemovedCause,
   quarantineLaunch,
   variablesRefusedCause,
 } from "../scheduler/launch-quarantine.ts";
 import {
   achievementJudgments,
   agentReleases,
-  agents,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -194,7 +188,6 @@ import {
   workspaces,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
@@ -270,7 +263,6 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
-import { movedSessionPin } from "./session-spec-pin.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -1513,6 +1505,14 @@ function budgetEnded(
     : terminal;
 }
 
+function versionUnknownHere(
+  session: RunnableFields,
+  runnable: ClaimCatalog,
+): boolean {
+  const runtime = specRuntime(session);
+  return runtime !== null && !runtimeShipped(runnable, runtime);
+}
+
 /**
  * A launch reserved for one session whose pair the catalog has since dropped
  * would wait out the worker's claim timeout, exit unclaimed, and be rebuilt
@@ -1528,169 +1528,11 @@ function budgetEnded(
  * generation gives up; any other answers "nothing to claim" and writes
  * nothing, leaving the existing failure count as the net. A blocked ceiling
  * is the exception: its row says the same to every replica.
+ *
+ * A model that left its connection's list is the one cause that keeps what
+ * was queued: listing it again is all the session needs, and its next input
+ * then runs the queue in order.
  */
-/**
- * A session with a pod keeps its model until its turn ends, and the proxy's
- * cut stays what it was. The config it ran is kept, so a checkpoint made on
- * it still restores. A locked row is left to its holder unless `wait`.
- * Returns how many moved.
- */
-export async function moveSessionsToSuccessors(
-  tx: Database,
-  launch: { partition: string; sessionId: string | null },
-  input: Pick<ClaimInput, "modelMoves" | "now" | "engines">,
-  wait = false,
-): Promise<number> {
-  let moved = 0;
-  // A session of a runtime no engine here runs (one an older replica made)
-  // is left as it is: no pin of this build could follow its model.
-  const runtimes = input.engines?.map((each) => each.runtime);
-  if (runtimes?.length === 0) return 0;
-  for (const move of input.modelMoves ?? []) {
-    const rows = await tx
-      .select({ id: sessions.id })
-      .from(sessions)
-      .innerJoin(
-        unassignedSessions,
-        eq(unassignedSessions.sessionId, sessions.id),
-      )
-      .where(
-        and(
-          eq(unassignedSessions.partition, launch.partition),
-          eq(sessions.partition, launch.partition),
-          sql`${sessions.runtimeSpec} -> 'connection' ->> 'id' = ${move.connectionId}`,
-          eq(sessions.model, move.from),
-          ...(runtimes === undefined
-            ? []
-            : [
-                sql`${sessions.runtimeSpec} -> 'runtime' ->> 'kind' IN (${sql.join(
-                  runtimes.map((kind) => sql`${kind}`),
-                  sql`, `,
-                )})`,
-              ]),
-          launchable("modelMove"),
-          sql`NOT EXISTS (
-            SELECT 1 FROM ${agentReleases} AS r
-            JOIN ${agents} AS a ON a.id = r.agent_id
-            WHERE r.id = ${sessions.agentReleaseId}
-              AND a.auto_model_migration = false
-          )`,
-          ...(launch.sessionId === null
-            ? []
-            : [eq(sessions.id, launch.sessionId)]),
-        ),
-      )
-      .orderBy(asc(sessions.id))
-      .for(
-        "update",
-        wait ? { of: sessions } : { of: sessions, skipLocked: true },
-      );
-    for (const { id } of rows) {
-      // A share lock on the agent row orders this move against the switch's
-      // update: a switch committed after the filter above is seen here.
-      const held = rowsOf<{ on: boolean }>(
-        await tx.execute(sql`
-        SELECT a.auto_model_migration AS "on"
-        FROM ${sessions} AS s
-        JOIN ${agentReleases} AS r ON r.id = s.agent_release_id
-        JOIN ${agents} AS a ON a.id = r.agent_id
-        WHERE s.id = ${id}
-        FOR SHARE OF a`),
-      );
-      if (held.some((row) => row.on === false)) continue;
-      // The spec pin follows the model in the same statement, so a replica
-      // that reads the pin never sees the old model next to the new one. A
-      // pin this build cannot build leaves the model where it is.
-      const pin = await movedSessionPin(tx, id, move.to);
-      if (pin === null) continue;
-      moved += 1;
-      await tx
-        .update(sessions)
-        .set({
-          model: move.to,
-          updatedAt: input.now,
-          ...pin,
-          legacyRuntimeConfigs: await earlierConfigs(tx, id),
-        })
-        .where(eq(sessions.id, id));
-      await recordEvent(tx, {
-        sessionId: id,
-        type: "system",
-        payload: {
-          type: "system",
-          subtype: "model_migrated",
-          from: move.from,
-          to: move.to,
-        },
-        turnRowId: null,
-        now: await dbNow(tx),
-      });
-      await enqueueSessionModelMoveNotices(tx, {
-        sessionId: id,
-        from: move.from,
-        to: move.to,
-      });
-    }
-  }
-  return moved;
-}
-
-/**
- * The session's configs before its model moves: the one it ran, then the
- * ones kept before, as a claim offers them for a restore (without the
- * credential, MCP servers and variables a claim sets itself).
- */
-async function earlierConfigs(tx: Database, sessionId: string) {
-  const [held] = await tx
-    .select({
-      specSource: sessions.specSource,
-      platformPrompt: sessions.platformPrompt,
-      repositoryMode: sessions.repositoryMode,
-      legacy: sessions.legacyRuntimeConfigs,
-      callerLimit: sessions.callerLimit,
-    })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  const source = specSourceSchema.safeParse(held?.specSource);
-  if (held === undefined || !source.success) return held?.legacy ?? null;
-  const config = runtimeConfigOfSpec(
-    source.data,
-    LEGACY_CONFIG_TOKEN,
-    held.repositoryMode === "repository",
-  );
-  // The limit is pinned when the session is made, so every checkpoint it
-  // wrote was digested over the list the limit left: keep that list, not the
-  // spec's whole one.
-  const limited = {
-    ...config,
-    tools: withoutDeniedTools(
-      config.tools,
-      builtinToolsDenyOf(held.callerLimit),
-    ),
-  };
-  const ran =
-    held.platformPrompt === null
-      ? limited
-      : { ...limited, platform_prompt: held.platformPrompt };
-  // A digest scheme 1 checkpoint hashed the mode the spec recorded, which a
-  // claim no longer runs; it is kept next to the one the session runs.
-  const recorded = source.data.permission_mode;
-  const kept =
-    recorded === ran.permission_mode
-      ? held.legacy
-      : withEarlierConfig(held.legacy, { ...ran, permission_mode: recorded });
-  return withEarlierConfig(kept, ran);
-}
-
-function versionUnknownHere(
-  session: RunnableFields,
-  runnable: ClaimCatalog,
-): boolean {
-  const runtime = specRuntime(session);
-  return runtime !== null && !runtimeShipped(runnable, runtime);
-}
-
 async function giveUpOnCatalogMismatch(
   tx: Database,
   launch: typeof workerLaunches.$inferSelect,
@@ -1806,17 +1648,28 @@ async function giveUpOnCatalogMismatch(
           ? `repository ${session.repositoryId ?? "(none)"} at the session's URL and branch is not in this host's catalog`
           : `runtime ${describeSpecRuntime(session)} of the session is not shipped by this host's worker images`;
   await countLaunchGiveUp(tx, launch.executionId, detail);
-  // The stream and the DMs say which model left, as they do for an attempt
-  // cut while running; the session's own lock is held.
-  if (removed !== null) {
-    await writeModelCut(tx, {
-      sessionId: session.id,
-      attemptId: null,
-      model: removed,
-      cause: "model_removed",
-    });
+  if (removed === null) {
+    await quarantineLaunch(tx, ref, session.id, catalogMismatchCause(detail));
+    return "catalog_mismatch";
   }
-  await quarantineLaunch(tx, ref, session.id, catalogMismatchCause(detail));
+  // The stream and the thread say which model left and where to list it
+  // again, once for the newest message waiting; the session's own lock is
+  // held. What waits stays in line for the launch after that.
+  const [waiting] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  await writeModelCut(tx, {
+    sessionId: session.id,
+    attemptId: null,
+    model: removed,
+    cause: "model_removed",
+    connectionId,
+    turnId: waiting === undefined ? null : String(waiting.id),
+  });
+  await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
   return "catalog_mismatch";
 }
 
@@ -2759,7 +2612,6 @@ export function createPostgresWorkerUnitOfWork(
             ),
           };
         }
-        await moveSessionsToSuccessors(tx, launch, input);
         const judgedAt = { budget: input.budget, now: () => dbNow(tx) };
         // Server-side selection: the worker never names a session. It is
         // either the one the launch reserved or the partition's head; SKIP
@@ -2788,18 +2640,7 @@ export function createPostgresWorkerUnitOfWork(
             .for("update", { of: unassignedSessions, skipLocked: true });
           return found;
         };
-        let candidate = await selectCandidate();
-        // The move above skips a row another transaction holds (an input
-        // being appended), and the candidate query then finds the dropped
-        // model unrunnable. The reserved session is waited for once, so a
-        // session that has a successor is not given up on for a lock.
-        if (
-          !candidate &&
-          launch.sessionId !== null &&
-          (await moveSessionsToSuccessors(tx, launch, input, true)) > 0
-        ) {
-          candidate = await selectCandidate();
-        }
+        const candidate = await selectCandidate();
         if (!candidate) {
           const givenUp =
             launch.sessionId === null
@@ -3103,12 +2944,13 @@ export function createPostgresWorkerUnitOfWork(
         const draining =
           fenced.attempt.state === "draining" ||
           (await drainRequested(tx, fenced.attempt));
-        // The session's model moved after this attempt claimed it: it
-        // finishes what it holds on its own model and goes, and the next
-        // claim runs the new one.
-        const modelMoved =
-          fenced.attempt.model !== null &&
-          fenced.attempt.model !== fenced.session.model;
+        // The session's model left its connection's list after this attempt
+        // claimed it: it finishes what it holds and goes, and the session's
+        // next claim stops it with the reason, its queue kept.
+        const modelGone =
+          input.runnable !== undefined &&
+          placementRefusal(placementOf(fenced.session), input.runnable) ===
+            "model_removed";
 
         const [head] = await tx
           .select({ message: queueMessages, turn: turns })
@@ -3145,7 +2987,7 @@ export function createPostgresWorkerUnitOfWork(
           outcome: "ok" as const,
           input: null,
           leaseExpiresAt,
-          ...(draining || modelMoved ? { draining: true as const } : {}),
+          ...(draining || modelGone ? { draining: true as const } : {}),
           ...(overBudget ? { blocked: "BUDGET_EXCEEDED" as const } : {}),
         };
         // An older replica bound this attempt to an engine this build does
@@ -3163,7 +3005,7 @@ export function createPostgresWorkerUnitOfWork(
           turn.attemptId === fence.attemptId &&
           OPEN_TURN_STATUSES.includes(turn.status);
         if (turn.status !== "queued" && !redelivery) return none;
-        if ((draining || modelMoved) && !redelivery) return none;
+        if ((draining || modelGone) && !redelivery) return none;
         // The turn carries a grant this attempt's claim never had: the
         // engine would ask again for what was already allowed. It goes, and
         // the next claim takes the grant.

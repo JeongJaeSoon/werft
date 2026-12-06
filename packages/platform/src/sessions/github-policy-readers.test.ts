@@ -330,17 +330,9 @@ describe("the repository ceiling", () => {
 });
 
 describe("connectionRefusal", () => {
-  const families = {
-    "sonnet-1": { family: "sonnet", rank: 1 },
-    "sonnet-2": { family: "sonnet", rank: 2 },
-    "opus-1": { family: "opus", rank: 1 },
-  };
   const catalog = testCatalog({
     connections: {
-      [TEST_CONNECTION_ID]: testConnection({
-        models: ["sonnet-2"],
-        model_families: families,
-      }),
+      [TEST_CONNECTION_ID]: testConnection({ models: ["sonnet-2"] }),
     },
   });
 
@@ -350,14 +342,8 @@ describe("connectionRefusal", () => {
     ).toBeNull();
   });
 
-  test("a retired model with a successor still runs: its session moves", () => {
-    expect(
-      connectionRefusal(catalog, TEST_CONNECTION_ID, "sonnet-1"),
-    ).toBeNull();
-  });
-
-  test("a retired model with no successor is refused", () => {
-    expect(connectionRefusal(catalog, TEST_CONNECTION_ID, "opus-1")).toBe(
+  test("a model off the list is refused, a newer one listed or not", () => {
+    expect(connectionRefusal(catalog, TEST_CONNECTION_ID, "sonnet-1")).toBe(
       "model_removed",
     );
     expect(connectionRefusal(catalog, TEST_CONNECTION_ID, "unknown")).toBe(

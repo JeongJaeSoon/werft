@@ -27,7 +27,7 @@ function restoreRetryDue() {
   );
 }
 
-/** One thing a place that launches for, binds or moves a session asks of it. */
+/** One thing a place that launches for or binds a session asks of it. */
 export type LaunchCheck =
   | "unbound"
   | "admission"
@@ -67,14 +67,6 @@ export const LAUNCH_GATES = {
     "restore_due",
     "within_budget",
     "not_reclaiming",
-  ],
-  /** The sessions a claim moves to their model's successor first. */
-  modelMove: [
-    "unbound",
-    "admission",
-    "not_revoked",
-    "source_kept",
-    "no_takeover",
   ],
   /** The session a claim picks. */
   claimCandidate: [
