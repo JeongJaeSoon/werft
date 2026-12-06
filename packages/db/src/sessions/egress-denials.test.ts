@@ -119,11 +119,11 @@ describe("a refusal the proxy reports", () => {
     expect(await report()).toBe("stale");
   });
 
-  test("is recorded still when only the attempt's auth revision is not its session's", async () => {
+  test("is stale once the attempt's auth revision is not its session's", async () => {
     const { attemptId, report } = await reporting();
     await set(attemptId, (attempt) => ({
       authRevision: attempt.authRevision + 1,
     }));
-    expect(await report()).toBe("recorded");
+    expect(await report()).toBe("stale");
   });
 });
