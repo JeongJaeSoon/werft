@@ -21,10 +21,13 @@ import {
   type JudgmentContexts,
   renderContext,
 } from "./context-assembler.ts";
-import type {
-  ConversationCallExecutor,
-  ConversationCallResult,
+import {
+  CONVERSATION_CALL_TIMEOUT_MS,
+  type ConversationCallExecutor,
+  type ConversationCallResult,
 } from "./conversation-call-executor.ts";
+import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
+import { JUDGMENT_BATCH_DEADLINE_MS } from "./judgment-batches.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import type { SourceKey } from "./source-sets.ts";
 
@@ -252,6 +255,8 @@ type Deps = {
   release(subject: M1Subject): Promise<M1Release>;
   context: JudgmentContexts;
   executor: Pick<ConversationCallExecutor, "run">;
+  clock?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -304,6 +309,10 @@ const RETRYABLE_FAILED: Record<string, JudgmentFailedReason> = {
  * a reservation could not be written.
  */
 export function createM1Judge(deps: Deps) {
+  const clock = deps.clock ?? Date.now;
+  const sleep =
+    deps.sleep ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   return {
     async judge(
       subject: M1Subject,
@@ -407,6 +416,7 @@ export function createM1Judge(deps: Deps) {
       let failed: JudgmentFailedReason | null = null;
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
+      const started = clock();
       for (let attempt = 1; attempt <= M1_ATTEMPTS; attempt += 1) {
         if (attempt > 1 && !(await deps.gate(subject))) return none;
         const result: ConversationCallResult<M1Answer> =
@@ -454,8 +464,29 @@ export function createM1Judge(deps: Deps) {
           case "unreachable":
           case "provider_error":
             failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
-            if (result.retryable) continue;
-            break;
+            if (!result.retryable) break;
+            if (
+              result.outcome === "provider_error" &&
+              result.status === 429 &&
+              attempt < M1_ATTEMPTS
+            ) {
+              // Nobody waits on M1: its retry does not take back at once the
+              // room a person's turn is waiting for. Wait as the provider
+              // asks, else as long as a mention turn waits before its third
+              // try; a wait that would leave the judgment no room for its
+              // next call before half its batch's deadline (a batch may be
+              // judged twice) is not waited, and the judgment ends failed.
+              const wait =
+                result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1];
+              if (
+                clock() - started + wait + CONVERSATION_CALL_TIMEOUT_MS >
+                JUDGMENT_BATCH_DEADLINE_MS / 2
+              ) {
+                break;
+              }
+              await sleep(wait);
+            }
+            continue;
           case "refused":
           case "concurrency_limited":
           case "unavailable":
