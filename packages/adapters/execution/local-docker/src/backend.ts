@@ -660,7 +660,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     // Before the volume, so a launch that has to wait leaves nothing behind.
     await assertNetworkRoom(this.client, intent, {
       name: networkNameFor(intent, this.config.installationId),
-      label: LABELS.workerNetwork,
+      installation: this.config.installationId,
       limit: this.config.networkLimit,
     });
     const volume = await this.ensureWorkspaceVolume(intent.sessionId);
