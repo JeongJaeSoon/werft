@@ -29,11 +29,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import {
-  findPgError,
-  transactionWithBindingRetry,
-  UUID,
-} from "../control-shared.ts";
+import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import {
   deleteChannelSummary,
   dropUnlistenedBuffer,
@@ -63,16 +59,46 @@ import {
 import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
-import { columns, recordOf, writeReceipt } from "./surface-binding-record.ts";
+import {
+  isLiveConflict,
+  recordOf,
+  writeReceipt,
+} from "./surface-binding-record.ts";
 
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
 
-const LIVE_UNIQUE_INDEXES = new Set([
-  "surface_bindings_channel_live_uniq",
-  "surface_bindings_dm_live_uniq",
-  "surface_bindings_home_live_uniq",
-]);
+const columns = {
+  id: surfaceBindings.id,
+  workspaceId: surfaceBindings.workspaceId,
+  agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  channelId: surfaceBindings.externalSurfaceId,
+  channelKind: surfaceBindings.surfaceKind,
+  mode: surfaceBindings.mode,
+  listen: surfaceBindings.listen,
+  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
+  reportMode: surfaceBindings.reportMode,
+  ceilingActions: surfaceBindings.ceilingActions,
+  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  home: surfaceBindings.home,
+  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  status: surfaceBindings.status,
+  approvedAt: surfaceBindings.approvedAt,
+  membershipState: surfaceBindings.membership,
+  membershipError: surfaceBindings.membershipError,
+  muted: surfaceBindings.muted,
+  sharingObservedAt: surfaceBindings.externalSharedAt,
+  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
+  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
+  emergencyStopReason: surfaceBindings.emergencyStopReason,
+  emergencyStoppedByName: sql<string | null>`(
+    SELECT u.display_name FROM users u
+    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
+  revision: surfaceBindings.revision,
+  createdAt: surfaceBindings.createdAt,
+  revokedAt: surfaceBindings.revokedAt,
+};
 
 function channelOf(installationId: string, channelId: string | null) {
   return and(
@@ -82,13 +108,6 @@ function channelOf(installationId: string, channelId: string | null) {
       : eq(surfaceBindings.externalSurfaceId, channelId),
     isNull(surfaceBindings.revokedAt),
   );
-}
-
-// Two writes racing to one channel, the DM row or the home: a live index
-// refuses the second.
-function isLiveConflict(error: unknown): boolean {
-  const constraint = findPgError(error, "23505")?.constraint;
-  return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
 
 async function set(
@@ -475,8 +494,8 @@ async function findBinding(
   return found ? recordOf(found) : null;
 }
 
-// A member's turn-on writes the one binding asked for, never its manager's
-// settings: the channel's live row in another install keeps its own stop.
+// A member's turn-on writes the one live binding asked for, never its
+// manager's settings: another install's binding keeps its own stop.
 // `managerRoles` only re-reads a role; the right was decided before.
 async function endEmergencyStop(
   db: Database,
@@ -504,7 +523,6 @@ async function endEmergencyStop(
       .limit(1)
       .for("key share");
     if (!agent || agent.status === "archived") return { outcome: "not_found" };
-    // Revoked or refused, a binding is its manager's to turn on, or not.
     const live = and(
       eq(surfaceBindings.id, bindingId),
       eq(surfaceBindings.workspaceId, workspaceId),
@@ -539,8 +557,7 @@ async function endEmergencyStop(
     await tx
       .update(surfaceBindings)
       .set({
-        // Only an on the stop found comes back; null is a stop from before
-        // it was kept.
+        // On only if the stop found it on; null: stopped before it was kept.
         mode: sql`coalesce(${surfaceBindings.emergencyStopPriorMode}, 'off')`,
         emergencyStoppedAt: null,
         emergencyStoppedBy: null,

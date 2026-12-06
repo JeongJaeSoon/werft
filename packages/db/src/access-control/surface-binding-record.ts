@@ -5,43 +5,22 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { surfaceBindings } from "../schema.ts";
 import { insertRequestReceipt } from "../sessions/index.ts";
 
-/** What a binding is selected as, read with `recordOf`. */
-export const columns = {
-  id: surfaceBindings.id,
-  workspaceId: surfaceBindings.workspaceId,
-  agentId: surfaceBindings.agentId,
-  installationId: surfaceBindings.installationId,
-  channelId: surfaceBindings.externalSurfaceId,
-  channelKind: surfaceBindings.surfaceKind,
-  mode: surfaceBindings.mode,
-  listen: surfaceBindings.listen,
-  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
-  reportMode: surfaceBindings.reportMode,
-  ceilingActions: surfaceBindings.ceilingActions,
-  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
-  home: surfaceBindings.home,
-  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
-  status: surfaceBindings.status,
-  approvedAt: surfaceBindings.approvedAt,
-  membershipState: surfaceBindings.membership,
-  membershipError: surfaceBindings.membershipError,
-  muted: surfaceBindings.muted,
-  sharingObservedAt: surfaceBindings.externalSharedAt,
-  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-  emergencyStopReason: surfaceBindings.emergencyStopReason,
-  emergencyStoppedByName: sql<string | null>`(
-    SELECT u.display_name FROM users u
-    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
-  revision: surfaceBindings.revision,
-  createdAt: surfaceBindings.createdAt,
-  revokedAt: surfaceBindings.revokedAt,
-};
+const LIVE_UNIQUE_INDEXES = new Set([
+  "surface_bindings_channel_live_uniq",
+  "surface_bindings_dm_live_uniq",
+  "surface_bindings_home_live_uniq",
+]);
+
+// Two writes racing to one channel, the DM row or the home: a live index
+// refuses the second.
+export function isLiveConflict(error: unknown): boolean {
+  const constraint = findPgError(error, "23505")?.constraint;
+  return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
+}
 
 type ReceiptOperation =
   | "set_surface_binding"
