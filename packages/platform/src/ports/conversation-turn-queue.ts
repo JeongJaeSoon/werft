@@ -88,7 +88,12 @@ export interface ConversationTurnQueue {
     turn: QueuedConversationTurn,
     entry: EnqueueConversationTurn,
   ): Promise<"queued" | "duplicate" | "ended">;
-  /** Leases the oldest waiting turn to `runtimeId`, or null when none waits. */
+  /**
+   * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
+   * has one turn out at a time, its own in the order queued; among topics
+   * the first by `leaseOrder` goes. A runtime may hold turns of several
+   * topics at once.
+   */
   lease(input: {
     runtimeId: ConversationRuntimeId;
     now: Date;
