@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { currentDeadline } from "@werft-ai/db/pool";
+import { createGate } from "@werft-ai/platform";
 import { killProcessGroup } from "@werft-ai/system";
 
 /** How much of stderr a run keeps. */
@@ -7,6 +9,38 @@ export const STDERR_KEPT_BYTES = 2048;
 const KILL_GRACE_MS = 1000;
 
 export type BoundedRunFailure = "timeout" | "output_limit" | "tool_failed";
+
+/**
+ * At most `concurrent` runs at once; the rest wait their turn, a `scheduled`
+ * one behind every other. A waiter leaves when the deadline it runs under
+ * passes, as its answer would come too late to be written, and gets
+ * `waitedOut` instead.
+ */
+export function boundedTurns(concurrent: number) {
+  const gate = createGate(concurrent);
+  return async function inTurn<T>(
+    scheduled: boolean,
+    waitedOut: () => T,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const deadline = currentDeadline();
+    const signal =
+      deadline === undefined
+        ? undefined
+        : AbortSignal.timeout(Math.max(0, deadline.remainingMs()));
+    try {
+      return await gate(
+        task,
+        signal === undefined
+          ? { later: scheduled }
+          : { later: scheduled, signal },
+      );
+    } catch (error) {
+      if (signal?.aborted && error === signal.reason) return waitedOut();
+      throw error;
+    }
+  };
+}
 
 export type BoundedRun =
   | {

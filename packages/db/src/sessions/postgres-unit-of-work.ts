@@ -194,6 +194,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
+import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -1621,7 +1622,8 @@ export function createPostgresSessionReader(
     neutralize?: NeutralizeEvent;
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
-    archivedEvents?: ArchivedEventSource;
+    archivedEvents?: ArchivedEventSource | undefined;
+    line?: LineRules;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
@@ -1909,27 +1911,7 @@ export function createPostgresSessionReader(
         ),
       );
 
-    // An open launch still meant to run whose resource waits for room.
-    const capacityWaits = new Map(
-      (
-        await executor
-          .select({
-            sessionId: workerLaunches.sessionId,
-            since: workerLaunches.capacityWaitSince,
-          })
-          .from(workerLaunches)
-          .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
-          .where(
-            and(
-              inArray(workerLaunches.sessionId, ids),
-              isNull(workerLaunches.slotReleasedAt),
-              isNotNull(workerLaunches.capacityWaitSince),
-              isNull(workerLaunches.claimedAttemptId),
-              eq(executions.desiredState, "running"),
-            ),
-          )
-      ).map((wait) => [wait.sessionId, wait.since]),
-    );
+    const waits = await sessionWaits(executor, ids, options.line);
 
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
@@ -1993,10 +1975,8 @@ export function createPostgresSessionReader(
         admission_state: row.admissionState,
         status: publicStatus(row.status, awaitingInput),
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
-        wait_reason: capacityWaits.has(row.id)
-          ? ("waiting_for_capacity" as const)
-          : null,
-        waiting_since: capacityWaits.get(row.id)?.toISOString() ?? null,
+        wait_reason: waits.get(row.id)?.reason ?? null,
+        waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
         spec: specOf(row.specSource),
         model: row.model,
         repository_id: row.repositoryId,
@@ -2346,6 +2326,7 @@ export function createPostgresSessionReader(
               PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
+            wait_position: await waitPosition(tx, summary, options.line),
             attention:
               (row.sourceDeletedAt === null
                 ? null

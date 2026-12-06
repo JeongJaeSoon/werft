@@ -207,6 +207,15 @@ export function useInstallationLimits(enabled: boolean) {
   });
 }
 
+/** The slot line's counts; none from a server older than them. */
+function lineOf(usage: InstallationLimitsResponse["usage"]) {
+  const waiting = usage.sessions_in_line;
+  const afterSlotReturn = usage.sessions_waiting_after_slot_return;
+  return waiting === undefined || afterSlotReturn === undefined
+    ? undefined
+    : { waiting, afterSlotReturn };
+}
+
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
   overview: "/operations",
   usage: "/operations/usage",
@@ -313,6 +322,7 @@ export function OperationsOverviewScreen() {
               ? {
                   used: limits.data.usage.execution_slots_used,
                   limit: limits.data.limits.execution_slot_limit,
+                  line: lineOf(limits.data.usage),
                 }
               : null
         }

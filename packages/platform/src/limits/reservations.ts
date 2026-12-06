@@ -1,4 +1,5 @@
 import type { SessionRefusedLimit } from "@werft-ai/contracts";
+import { microsOf } from "./budget-accounts.ts";
 import { budgetExceeded, type SessionBudget } from "./installation-limits.ts";
 import {
   type PriceSource,
@@ -66,7 +67,9 @@ export function reservationTokens(reserve: ProviderUsage): number {
  * Whether a session may open one more provider call: its stored spend with
  * every unreleased reserve added, the new one's included, is still under
  * both limits. An unmetered session's reserves cost nothing but still count
- * their tokens.
+ * their tokens. The cost is also judged in whole micro-USD, the ledger's
+ * scale, as the account's is (admitsBudgetReserve): a sum that reaches the
+ * limit there is refused even where float addition leaves it just under.
  *
  * A metered session never calls a model nothing prices: such a call would
  * have no amount for the cost limit to count. It is refused when a held
@@ -95,6 +98,10 @@ export function admitsReservations(
       providerTokens += reservationTokens(reserve);
     }
     if (unknownPrice && !held.unmetered) return "unknown_price_tokens";
+    // The sum is rounded once, not each reserve as the account's ledger
+    // stores them: reserves under half a micro-USD each would round to
+    // nothing and pass a limit they reach together.
+    if (microsOf(costUsd) >= microsOf(budget.costUsd)) return "spend";
     return budgetExceeded({ costUsd, providerTokens }, budget) ? "spend" : true;
   };
 }

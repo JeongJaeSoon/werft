@@ -779,7 +779,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           workspace_id: workspaceId,
           skill_repository_id: repository.id,
           skill: name,
-          // Which step, and why: "gate timeout", "secret scan busy".
+          // Which step, and why: "gate timeout", "secret scan tool_failed".
           detail: result.detail,
         });
         return record("gate_unavailable");

@@ -184,6 +184,9 @@ export {
   isSessionCutOff,
   SessionStatusLabel,
   type SessionStatusLabelProps,
+  type SessionWaitLabel,
+  sessionWaitMessage,
+  withWaitPlace,
 } from "./session/session-status-label.tsx";
 export {
   SessionTable,

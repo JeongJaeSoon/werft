@@ -829,7 +829,6 @@ const agents = createAgentService({
   }),
   extensions: extensionDeps,
 });
-const archivedEvents = archivedEventSource(checkpointStorage);
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
@@ -841,7 +840,8 @@ const sessions = createSessionService({
   reader: createPostgresSessionReader(db, {
     logger,
     neutralize,
-    ...(archivedEvents === undefined ? {} : { archivedEvents }),
+    archivedEvents: archivedEventSource(checkpointStorage),
+    line: installationConfig.lineRules(limits.executionSlotLimit),
   }),
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
