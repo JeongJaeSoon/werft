@@ -244,7 +244,7 @@ function stage({ db, connectForLock }: Opened) {
         slotReservedAt: sql`clock_timestamp() - ${state.heldS ?? 0} * interval '1 second'`,
       })
       .where(eq(workerLaunches.executionId, worker.executionId));
-    return worker;
+    return { ...worker, caller: principal };
   }
 
   /** A session in line with its first turn queued, for `waitedS` seconds. */
@@ -1060,6 +1060,62 @@ function turnEndReturn(open: () => Promise<Opened>) {
     // The session ran long, the turn that carries on ended or not.
     expect(carriedOn.longHeld).toBe(7);
   }, 120_000);
+
+  test("a slot whose first turn a person sent, with the turn that carries on a long yield queued behind it, is long work: the long work counted and held is one", async () => {
+    const s = await staged();
+    const a = await s.attached("agent:p", { ended: false });
+    // A person writes while the long turn runs; then it yields, and the turn
+    // that carries it on is queued behind the person's.
+    const appended = await createPostgresSessionUnitOfWork(
+      s.db,
+    ).appendInputAtomic({
+      principal: a.caller,
+      sessionId: a.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "a person writes",
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+    await s.db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(and(eq(turns.sessionId, a.sessionId), eq(turns.sequence, 2)));
+    await s.ranFor(a.sessionId, SEAT_RULES.longSessionSec + 60);
+    await s.gateway.finalize(a.principal, {
+      ...a.scope,
+      turn_id: "1",
+      finalize_key: `${a.scope.attempt_id}:1`,
+      final_source_sequence: 0,
+      ...stopped(a),
+    });
+    await s.gone(a);
+    const away = await s.store.inspectDemand({ limit: 20 });
+    expect(away.longRunning).toBe(1);
+    expect(away.longHeld).toBe(0);
+
+    await s.pass(10);
+    expect(s.backend.launched).toEqual([a.sessionId]);
+    // The worker takes the person's turn, which runs before the one that
+    // carries on: the session ran long, yet a person's turn runs first.
+    await s.db
+      .update(turns)
+      .set({ status: "running", startedAt: sql`clock_timestamp()` })
+      .where(and(eq(turns.sessionId, a.sessionId), eq(turns.sequence, 2)));
+    const order = await s.db
+      .select({ sequence: turns.sequence, status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, a.sessionId))
+      .orderBy(turns.sequence);
+    expect(order).toEqual([
+      { sequence: 1, status: "interrupted" },
+      { sequence: 2, status: "running" },
+      { sequence: 3, status: "queued" },
+    ]);
+    const held = await s.store.inspectDemand({ limit: 20 });
+    expect(held.longRunning).toBe(1);
+    expect(held.longHeld).toBe(1);
+  }, 60_000);
 
   test("every slot taken and the long share full: long work the share holds back asks no turn to yield; a long turn that yields for a short session gives the slot to it, comes back once a slot is free though the share is full, and the long work counted stays seven", async () => {
     const s = await staged();
