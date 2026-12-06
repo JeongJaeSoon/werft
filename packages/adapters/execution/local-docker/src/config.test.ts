@@ -214,6 +214,29 @@ describe("localDockerConfigFromEnv", () => {
     ).toThrow("EXECUTION_NETWORK_LIMIT must be a positive integer");
   });
 
+  test("the shared test network is off unless set to 1, and any other value is refused", () => {
+    expect("sharedNetwork" in localDockerConfigFromEnv(base)).toBe(false);
+    expect(
+      "sharedNetwork" in
+        localDockerConfigFromEnv({
+          ...base,
+          EXECUTION_TEST_SHARED_NETWORK: "",
+        }),
+    ).toBe(false);
+    expect(
+      localDockerConfigFromEnv({ ...base, EXECUTION_TEST_SHARED_NETWORK: "1" })
+        .sharedNetwork,
+    ).toBe(true);
+    for (const value of ["0", "true", "yes"]) {
+      expect(() =>
+        localDockerConfigFromEnv({
+          ...base,
+          EXECUTION_TEST_SHARED_NETWORK: value,
+        }),
+      ).toThrow("EXECUTION_TEST_SHARED_NETWORK must be 1 or empty");
+    }
+  });
+
   test("an entrypoint override is split on whitespace and omitted when empty", () => {
     expect(
       localDockerConfigFromEnv({

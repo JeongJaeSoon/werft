@@ -531,17 +531,18 @@ describe("seat-load result with timed parks", () => {
 });
 
 describe("the fake model's delay is off unless a load run sets it", () => {
-  test("no product compose file sets FAKE_MESSAGES_LATENCY; the e2e overlay passes it through empty", async () => {
+  test("no product compose file sets FAKE_MESSAGES_LATENCY or FAKE_MESSAGES_BUCKET; the e2e overlay passes them through empty", async () => {
     const infra = (await readdir(join(root, "infra"))).filter((f) =>
       f.endsWith(".yml"),
     );
     for (const file of infra) {
-      expect(await readFile(join(root, "infra", file), "utf8")).not.toContain(
-        "FAKE_MESSAGES_LATENCY",
-      );
+      const text = await readFile(join(root, "infra", file), "utf8");
+      expect(text).not.toContain("FAKE_MESSAGES_LATENCY");
+      expect(text).not.toContain("FAKE_MESSAGES_BUCKET");
     }
     const e2e = await readFile(join(root, "tests/e2e/compose.yml"), "utf8");
     expect(e2e).toMatch(/FAKE_MESSAGES_LATENCY: \$\{FAKE_MESSAGES_LATENCY:-\}/);
+    expect(e2e).toMatch(/FAKE_MESSAGES_BUCKET: \$\{FAKE_MESSAGES_BUCKET:-\}/);
     expect(
       e2e.match(/EXECUTION_SLOT_LIMIT: \$\{E2E_EXECUTION_SLOT_LIMIT:-18\}/g),
     ).toHaveLength(2);

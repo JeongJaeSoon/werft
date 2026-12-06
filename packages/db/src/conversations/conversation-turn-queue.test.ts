@@ -16,6 +16,7 @@ import {
   conversationCallReserve,
   createM1Judge,
   derivedSecretKey,
+  ENGAGED_REPLY_FRESH_MS,
   fitContext,
   hashConversationCallToken,
   JUDGMENT_BATCH_DEADLINE_MS,
@@ -953,5 +954,63 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
     expect(await taken(11_000)).toBe(1);
     expect(await store.waited({ batch: batchId as never })).toBe(true);
     expect(await taken(1_000)).toBe(1);
+  }, 60_000);
+});
+
+describe("how long a reply waits for its judgment", () => {
+  const now = new Date("2026-11-24T00:00:00.000Z");
+
+  test("a reply waits 2 minutes", () => {
+    expect(ENGAGED_REPLY_FRESH_MS).toBe(2 * 60_000);
+  });
+
+  /** A reply of the grade held `ageMs` before `now`; what a claim at `now` took. */
+  const claimAged = async (
+    grade: "m1" | "m1_engaged" | "m1_to_task",
+    ageMs: number,
+  ) => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const reply = await heldReply(db, await fixture.turn());
+    await client.query(
+      `UPDATE conversation_judgments SET grade = $1, created_at = $2,
+         rule_decision = CASE WHEN $1 = 'm1_engaged' THEN 'none' ELSE rule_decision END,
+         rule_reason = CASE WHEN $1 = 'm1_engaged' THEN 'stray_reply' ELSE rule_reason END
+       WHERE input_id = $3`,
+      [grade, new Date(now.getTime() - ageMs).toISOString(), reply],
+    );
+    const claimed = await createPostgresM1JudgmentStore(db).claimReplies({
+      now,
+    });
+    const left = await client.query(
+      "SELECT 1 FROM conversation_judgments WHERE input_id = $1",
+      [reply],
+    );
+    return { claimed: claimed.length, left: left.rows.length };
+  };
+
+  const judgedInsideDroppedPast = async (grade: "m1" | "m1_engaged") => {
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS - 1_000)).toEqual({
+      claimed: 1,
+      left: 1,
+    });
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS + 1_000)).toEqual({
+      claimed: 0,
+      left: 0,
+    });
+  };
+
+  test("a reply in a thread of work done (m1) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1");
+  }, 60_000);
+
+  test("a reply in a thread the agent took part in (m1_engaged) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1_engaged");
+  }, 60_000);
+
+  test("a reply of work going on (m1_to_task) is still judged past 2 minutes", async () => {
+    expect(
+      await claimAged("m1_to_task", ENGAGED_REPLY_FRESH_MS + 1_000),
+    ).toEqual({ claimed: 1, left: 1 });
   }, 60_000);
 });

@@ -300,6 +300,7 @@ domains:
       - packages/system/
       - packages/ui/
       - packages/testkit/src/fake-anthropic.
+      - packages/testkit/src/fake-bucket.
       - packages/testkit/src/fake-github.
       - packages/testkit/src/fake-latency.
       - packages/testkit/src/property.
@@ -349,6 +350,7 @@ domains:
       - tests/e2e/fetch-retry.
       - tests/e2e/local-model.
       - tests/e2e/real-model.
+      - tests/e2e/shared-network.
       - tests/execution-backend-env.
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
@@ -362,6 +364,7 @@ domains:
       - tests/property-daily.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
+      - tests/verify-slack-event-args.
       - tests/release-auto.
       - tests/release-versions.
       - tests/schema-subset.
