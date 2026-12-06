@@ -227,6 +227,8 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 | 他の組織と共有している Slack チャンネル、または Slack ゲストが依頼したターン | `mcp_place_external` |
 | チャンネルが他の組織と共有されているか、ターンを誰が依頼したかを Slack がまだ伝えていない場所 | `mcp_place_unconfirmed` |
 
+ワークスペース MCP サーバーとは別に、すべてのセッションにはプラットフォームに組み込まれた `werft` サーバーが付く。Claude エンジンのセッションは、このサーバーの resource(インストールされた版のドキュメントページ、`werft://docs/…`)をエンジンの resource ツール `ListMcpResourcesTool`・`ReadMcpResourceTool` で一覧にして読む。plan モード以外では人に尋ねない。他の MCP サーバーの resource はセッションに渡さないため、読めない。
+
 ## ツールを急いで止めるには
 
 ツールを急いで止める方法は二つある。呼び出し元の制限でそのツールを止めるか、セッションを **セッションを終了** で閉じる。

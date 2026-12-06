@@ -4,6 +4,7 @@ import {
   canonicalJsonOfJson,
   connectionKindSchema,
   ENDED_SESSION_STATUSES,
+  isRecord,
   type ReceiptActor,
   type ReceiptOperation,
   storedWorkspaceSettingsSchema,
@@ -559,10 +560,6 @@ function ownStoredOf(kind: SettingsKind, id: string, held: HeldRow): boolean {
     isRecord(auth) &&
     auth.stored === `${kind}:${id}`
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 async function consoleReceipt(

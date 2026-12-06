@@ -21,7 +21,11 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export { awaitingLaunch, longWorkHeld, readLineFacts } from "./line-facts.ts";
+export {
+  awaitingLaunch,
+  longSlotLeft,
+  readLineFacts,
+} from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
 export {
   lockSessionUnlessClosed,
@@ -129,6 +133,11 @@ export {
   titleSources,
   workspaceOfSession,
 } from "./session-projections.ts";
+export {
+  idleSince,
+  idleWorkerCondition,
+  turnYieldStore,
+} from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export type {
   SessionSourceParticipation,

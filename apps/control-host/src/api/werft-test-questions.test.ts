@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { werftMcpToolNames } from "@werft-ai/platform";
+import { docsPart, werftMcpToolNames } from "@werft-ai/platform";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { installedWerftDocs } from "./werft-docs.ts";
 import { WERFT_TEST_QUESTIONS } from "./werft-test-questions.ts";
@@ -41,5 +41,31 @@ describe("the test questions about Werft", () => {
       }
       expect(q.docs.length > 0 || !q.tools.includes("search_docs")).toBe(true);
     }
+  });
+
+  test("asked as they are, put a page that explains them in search_docs's first five", async () => {
+    const search = docsPart({ version: "test" }, installedWerftDocs())
+      .tools?.[0];
+    expect(search?.name).toBe("search_docs");
+    const missed: string[] = [];
+    for (const q of WERFT_TEST_QUESTIONS) {
+      if (q.docs.length === 0) continue;
+      const answer = await search?.call(
+        { query: q.question, language: q.language },
+        { sessionId: "s", attemptId: "a", requestId: "r" },
+      );
+      const found = (
+        answer?.structuredContent?.results as { resource: string }[]
+      ).map((result) => result.resource.split("#")[0]);
+      expect(found).toHaveLength(5);
+      if (
+        !q.docs.some((doc) =>
+          found.includes(`werft://docs/${q.language}/${doc}`),
+        )
+      ) {
+        missed.push(`${q.id}: ${found.join(", ")}`);
+      }
+    }
+    expect(missed).toEqual([]);
   });
 });

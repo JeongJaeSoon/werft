@@ -7,23 +7,23 @@ import {
   type PostSessionAnswerResponse,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   deciderKeyOf,
+  NOT_FOUND,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
+  WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
-import {
-  idempotencyConflict,
-  payloadHash,
-  selfApproval,
-} from "../sessions/index.ts";
+import { payloadHash } from "../payload-hash.ts";
 import type {
   PendingRequestOutcome,
   PendingRequestStore,
-} from "../sessions/ports/pending-requests.ts";
+} from "./ports/pending-requests.ts";
+import { idempotencyConflict, selfApproval } from "./session-service.ts";
 
 // Kept apart from the session service so the answer path owns its own
 // error vocabulary.
@@ -67,7 +67,7 @@ export function createPendingRequestService(deps: {
       });
       const items = await store.listOpen(actor.ownerId, sessionId);
       if (items === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       // The session's rule stays for clients that read only the list's
       // flag; each request is judged as its answer is, by where its turn was
@@ -181,7 +181,7 @@ export function createPendingRequestService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "expired":
           throw new SessionServiceError(
             "REQUEST_EXPIRED",
@@ -214,21 +214,14 @@ export function createPendingRequestService(deps: {
             "The session has no checkpoint the parked turn can resume from",
           );
         case "workspace_reclaiming":
-          throw new SessionServiceError(
-            "BACKEND_UNAVAILABLE",
-            "The session's workspace is being reclaimed; retry the same request shortly",
-            { afterSeconds: 10 },
-          );
+          throw WORKSPACE_RECLAIMING();
         case "source_deleted":
           throw new SessionServiceError(
             "SOURCE_DELETED",
             "A Slack message this session drew on was deleted; it takes no answers and cannot be resumed, only closed",
           );
         case "actor_inactive":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
+          throw ACTOR_INACTIVE();
         case "role":
           throw new SessionServiceError(
             "FORBIDDEN",

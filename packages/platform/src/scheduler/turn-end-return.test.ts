@@ -307,6 +307,31 @@ describe("returnsSlotAtTurnEnd", () => {
     });
   });
 
+  test("long work a free slot goes to fills the long share: a short session keeps its slot from the long work behind it, and a long session hands its own back", () => {
+    const held = (sessionLong: boolean) =>
+      returnsSlotAtTurnEnd(
+        asked({
+          // One long slot left, and the free slot's taker fills it.
+          longRunning: longShare(SLOTS) - 1,
+          free: 1,
+          owners: [runs("agent:me", 1)],
+          waiting: [
+            waits("agent:first", 2, true),
+            waits("agent:second", 1, true),
+          ],
+          session: {
+            sessionId: MINE,
+            owner: ME,
+            source: CHAT,
+            long: sessionLong,
+          },
+        }),
+      );
+
+    expect(held(false)).toBe(false);
+    expect(held(true)).toBe(true);
+  });
+
   test("returnsSlotAtTurnEnd answers every cell of the table and hands back in five", () => {
     const PICKED = ["no one", "its owner's other session", "another owner"];
     const HELD = ["under the hold time", "the hold time"];

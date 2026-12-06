@@ -1,3 +1,4 @@
+import { isRecord } from "@werft-ai/contracts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 
 export type UnidentifiedComponent = "mcp_server" | "plugin";
@@ -137,10 +138,6 @@ function declaredIdentity(
 }
 
 const CREDENTIAL_CONTAINERS = ["env", "headers"] as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function carriesCredentialContainer(server: unknown): boolean {
   if (!isRecord(server)) return false;

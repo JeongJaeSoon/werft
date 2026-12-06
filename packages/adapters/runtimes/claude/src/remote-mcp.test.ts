@@ -47,15 +47,17 @@ describe("remoteMcpRelay for a platform server", () => {
 
   async function engineOf(options: {
     platform: boolean;
+    name?: string;
     url?: string;
     handshakeWaitMs?: number;
   }) {
+    const name = options.name ?? "werft";
     platform = startFakePlatformMcp({ bearer: ROUTE });
     const relay = remoteMcpRelay({
-      name: "werft",
+      name,
       url: options.url ?? platform.url,
       token: ROUTE,
-      tools: ["mcp__werft__probe"],
+      tools: [`mcp__${name}__probe`],
       ...(options.platform ? { platform: true } : {}),
       ...(options.handshakeWaitMs === undefined
         ? {}
@@ -95,6 +97,19 @@ describe("remoteMcpRelay for a platform server", () => {
     ]);
     expect((await engine.listTools()).tools.map((t) => t.name)).toEqual([
       "probe",
+    ]);
+  });
+
+  test("another platform server passes its instructions and prompts, and no resource", async () => {
+    const engine = await engineOf({ platform: true, name: "docs" });
+    expect(engine.getInstructions()).toBe(FAKE_PLATFORM_INSTRUCTIONS);
+    expect(engine.getServerCapabilities()).toEqual({ tools: {}, prompts: {} });
+    await expect(engine.listResources()).rejects.toThrow();
+    await expect(
+      engine.readResource({ uri: FAKE_PLATFORM_RESOURCE }),
+    ).rejects.toThrow();
+    expect((await engine.listPrompts()).prompts.map((p) => p.name)).toEqual([
+      "check",
     ]);
   });
 

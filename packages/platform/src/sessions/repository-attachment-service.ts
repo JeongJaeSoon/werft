@@ -9,12 +9,13 @@ import {
   type RepositoryAttachment,
   type RepositoryAttachRefusal,
 } from "@werft-ai/contracts";
-import { SessionServiceError } from "../access-control/index.ts";
+import { NOT_FOUND, SessionServiceError } from "../access-control/index.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import type {
   GitHubGateStore,
   GitHubSessionContext,
 } from "../github/ports/github-gate.ts";
+import { delay } from "../polling.ts";
 import {
   additionalContextOf,
   additionalRepositoriesOf,
@@ -80,9 +81,7 @@ export function createRepositoryAttachmentService(deps: {
 }) {
   const { store, catalog } = deps;
   const pollMs = deps.pollMs ?? ATTACH_POLL_MS;
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
   const now = deps.now ?? (() => performance.now());
 
   async function settled(
@@ -151,7 +150,7 @@ export function createRepositoryAttachmentService(deps: {
       const sessionId = rawSessionId.toLowerCase();
       const context = await deps.context.context(sessionId);
       if (context === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       const nameOf = (id: string, url: string | undefined) =>
         (url === undefined ? null : pathNameOf(url)) ?? id;
@@ -288,7 +287,7 @@ export function createRepositoryAttachmentService(deps: {
       const { repositoryId } = input;
       const context = await deps.context.context(sessionId);
       if (context === null) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       if (repositoryId === context.repositoryId) {
         return {

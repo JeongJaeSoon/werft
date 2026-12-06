@@ -19,6 +19,7 @@ import {
   type SeatSettings,
   type SessionBudget,
   type SessionLimits,
+  type TurnYieldSettings,
   type WorkerLimits,
   type WorkspaceTtls,
 } from "@werft-ai/platform";
@@ -283,9 +284,16 @@ export function createInstallationConfigSource(options: {
 
     /** The limits a session is held to, all from one read. */
     async sessionLimits(): Promise<SessionLimits> {
-      const read = readOf(await saved());
+      const all = await saved();
+      const read = readOf(all);
+      // Echoed only for the response fields old clients still read. It
+      // enforces nothing, so a value its rule refuses never blocks the read.
+      const queued = entryOf(all, "queued_input_limit_per_session");
       return {
-        queuedInputLimitPerSession: read.get("queued_input_limit_per_session"),
+        queuedInputLimitPerSession:
+          queued.kind === "saved"
+            ? queued.value
+            : INSTALLATION_CONFIG.queued_input_limit_per_session.default,
         storageLimitBytes: read.get("storage_limit_bytes"),
         sessionCostLimitUsd: read.get("session_cost_limit_usd"),
         sessionTokenLimit: tokenLimitOf(read.get("session_token_limit")),
@@ -323,6 +331,16 @@ export function createInstallationConfigSource(options: {
     /** What a scheduler pass tells long work by, all from one read. */
     async longWork(): Promise<LongWorkSettings> {
       return longWorkOf(readOf(await saved()));
+    },
+
+    /** What a scheduler pass asks running turns to yield by, from one read. */
+    async turnYield(): Promise<TurnYieldSettings> {
+      const read = readOf(await saved());
+      return {
+        enabled: read.get("turn_yield_enabled"),
+        afterSec: read.get("turn_yield_after_sec"),
+        holdSec: read.get("queue_slot_hold_sec"),
+      };
     },
 
     /** What a scheduler pass reclaims workspaces by, both from one read. */

@@ -25,6 +25,13 @@ const CLASS_RANK: Record<ConversationTurnPriorityClass, number> = {
   overheard: 2,
 };
 
+/** Where a candidate's class goes in `leaseOrder`: the lower, the sooner. */
+export const leaseClassRank = (candidate: LeaseCandidate): number =>
+  candidate.priorityClass === null
+    ? CLASS_RANK.called
+    : // A class this image does not know goes last.
+      (CLASS_RANK[candidate.priorityClass] ?? Number.MAX_SAFE_INTEGER);
+
 /**
  * The candidates in the order a lease tries them: who waits on the turn
  * first (`called`, `engaged`, `overheard`), then the requester with the
@@ -36,15 +43,13 @@ export function leaseOrder<C extends LeaseCandidate>(
   candidates: readonly C[],
   out: ReadonlyMap<string, number>,
 ): C[] {
-  const rank = (candidate: C) =>
-    candidate.priorityClass === null
-      ? CLASS_RANK.called
-      : // A class this image does not know goes last.
-        (CLASS_RANK[candidate.priorityClass] ?? Number.MAX_SAFE_INTEGER);
   const turnsOut = (candidate: C) =>
     candidate.requester === null ? 0 : (out.get(candidate.requester) ?? 0);
   return [...candidates].sort(
-    (a, b) => rank(a) - rank(b) || turnsOut(a) - turnsOut(b) || a.seq - b.seq,
+    (a, b) =>
+      leaseClassRank(a) - leaseClassRank(b) ||
+      turnsOut(a) - turnsOut(b) ||
+      a.seq - b.seq,
   );
 }
 

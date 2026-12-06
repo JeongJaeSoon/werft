@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parseSessionId } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  TURN_YIELD_AFTER_SEC_DEFAULT,
+  TURN_YIELD_ENABLED_DEFAULT,
+} from "@werft-ai/contracts";
 import {
   type QueueSourceKey,
   queueOwnerKeySchema,
@@ -46,6 +50,7 @@ function line() {
         source?: QueueSourceKey;
         releasedS?: number;
         long?: boolean;
+        carriesYield?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -54,6 +59,7 @@ function line() {
       since: at(sinceS),
       releasedAt: extra.releasedS === undefined ? null : at(extra.releasedS),
       long: extra.long ?? false,
+      ...(extra.carriesYield ? { carriesYield: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -84,6 +90,9 @@ describe("planLaunches", () => {
       longTurnSec: 300,
       longSessionSec: 1_800,
       longSessionWindowSec: 86_400,
+      // Not settled yet: read by name, so a change of either moves no test.
+      turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
+      turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
     });
     expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
       [1, 1, 1, 1, 2, 200],
@@ -362,6 +371,195 @@ describe("planLaunches", () => {
         waiting: [l.waiting("long1", "agent:a", 0, { long: true })],
       });
       expect(l.names(plan)).toEqual(["long1"]);
+    });
+  });
+
+  describe("a turn that yielded keeps its place in the long share until it is back", () => {
+    const SLOTS = 10;
+    const FULL = longShare(SLOTS);
+    const carried = { long: true, carriesYield: true };
+
+    test("ten slots and a long share of seven: three sessions carrying yielded turns on take the three free slots though the share is full, and are not counted again", () => {
+      expect(FULL).toBe(7);
+      const l = line();
+      // Four long turns run and three wait to come back: seven counted.
+      const plan = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("y1", "agent:a", 0, carried),
+          l.waiting("y2", "agent:b", 1, carried),
+          l.waiting("y3", "agent:c", 2, carried),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["y1", "y2", "y3"]);
+      expect(l.heldBack(plan)).toEqual([]);
+      // Already counted while it waited: no reservation counts it anew.
+      expect(plan.launches.map((launch) => launch.long)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    test("sessions coming back take no more slots than are free: two free slots and three sessions carrying yielded turns on launch two", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 2,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("y1", "agent:a", 0, carried),
+          l.waiting("y2", "agent:b", 1, carried),
+          l.waiting("y3", "agent:c", 2, carried),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["y1", "y2"]);
+    });
+
+    test("back into a share that holds more than its slots, a session carrying a yielded turn on is long work like any other: held back while long work holds more than seven, it takes a free slot once long work holds seven with it", () => {
+      const l = line();
+      const waiting = [l.waiting("back", "agent:a", 0, carried)];
+      // New long work took its long slot while it was out of line.
+      const over = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        owners: [],
+        waiting,
+      });
+      expect(l.names(over)).toEqual([]);
+      expect(l.heldBack(over)).toEqual(["back"]);
+
+      const inPlace = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting,
+      });
+      expect(l.names(inPlace)).toEqual(["back"]);
+      expect(inPlace.launches.map((launch) => launch.long)).toEqual([false]);
+    });
+
+    test("a long session's slot given back makes room: with long work one past the share, a session carrying a yielded turn on takes the slot a long session gives back", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        owners: [],
+        waiting: [l.waiting("back", "agent:b", 0, carried)],
+        vacate: {
+          sessionId: l.id("mine"),
+          owner: owner("agent:a"),
+          source: CHAT,
+          at: at(1_000),
+          holdMs: 0,
+          long: true,
+        },
+      });
+      expect(l.names(plan)).toEqual(["back"]);
+    });
+
+    test("other long work is still held back while the share is full, behind a session that carries a yielded turn on", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 2,
+        slotLimit: SLOTS,
+        longRunning: FULL,
+        owners: [],
+        waiting: [
+          l.waiting("waited", "agent:a", 0, { long: true }),
+          l.waiting("back", "agent:b", 5, carried),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["back"]);
+      expect(l.heldBack(plan)).toEqual(["waited"]);
+    });
+
+    test("coming back takes none of the share: with one long slot left, the session coming back and one new long session launch, and the next long one waits", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        // The one away is among the six counted.
+        longRunning: FULL - 1,
+        owners: [],
+        waiting: [
+          l.waiting("back", "agent:a", 0, carried),
+          l.waiting("new1", "agent:b", 1, { long: true }),
+          l.waiting("new2", "agent:c", 2, { long: true }),
+        ],
+      });
+      expect(l.names(plan)).toEqual(["back", "new1"]);
+      expect(l.heldBack(plan)).toEqual(["new2"]);
+    });
+
+    test("more turns yielded than the long share has slots and no long slot held: seven come back, first in line first, and the eighth waits for a long slot", () => {
+      const l = line();
+      const waiting = Array.from({ length: 8 }, (_, index) =>
+        l.waiting(`y${index}`, `agent:y${index}`, index, carried),
+      );
+      const plan = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: 8,
+        longHeld: 0,
+        owners: [],
+        waiting,
+      });
+      expect(l.names(plan)).toEqual(["y0", "y1", "y2", "y3", "y4", "y5", "y6"]);
+      expect(plan.launches.every((launch) => !launch.long)).toBe(true);
+      expect(l.heldBack(plan)).toEqual(["y7"]);
+
+      // Back, the seven hold seven long slots: one ends, and the eighth
+      // takes the slot it leaves.
+      const next = planLaunches({
+        seats: SLOTS,
+        slotLimit: SLOTS,
+        longRunning: 7,
+        longHeld: 6,
+        owners: [],
+        waiting: [l.waiting("y7", "agent:y7", 7, carried)],
+      });
+      expect(l.names(next)).toEqual(["y7"]);
+    });
+
+    test("two back over the share at once with one long slot left: the one first in line comes back now, whichever is read first, and the other waits", () => {
+      const l = line();
+      const first = l.waiting("first", "agent:b", 0, carried);
+      const second = l.waiting("second", "agent:a", 5, carried);
+      const plan = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        longHeld: FULL - 1,
+        owners: [],
+        waiting: [second, first],
+      });
+      expect(l.names(plan)).toEqual(["first"]);
+      expect(plan.launches[0]?.carriesYield).toBe(true);
+      expect(l.heldBack(plan)).toEqual(["second"]);
+    });
+
+    test("a line read short of the sessions carrying yielded turns on still gives those it read the long slots nobody holds", () => {
+      const l = line();
+      // Twelve wait to come back and the read stopped at three.
+      const plan = planLaunches({
+        seats: 3,
+        slotLimit: SLOTS,
+        longRunning: 12,
+        longHeld: 0,
+        owners: [],
+        waiting: [0, 1, 2].map((index) =>
+          l.waiting(`y${index}`, `agent:y${index}`, index, carried),
+        ),
+      });
+      expect(l.names(plan)).toEqual(["y0", "y1", "y2"]);
     });
   });
 

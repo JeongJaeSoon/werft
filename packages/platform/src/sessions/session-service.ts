@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   AdmissionState,
   AgentGitHubSettingsRow,
@@ -45,14 +44,17 @@ import {
   startRepositoryOf,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
   callerLimitedMessage,
   isAgentPrivate,
+  NOT_FOUND,
   refusedUnlessUndecided,
   requirePermitted,
   SessionServiceError,
+  WORKSPACE_RECLAIMING,
   wouldAllow,
 } from "../access-control/index.ts";
 import type {
@@ -85,6 +87,7 @@ import {
   type Setting,
   sessionBudgetOf,
 } from "../limits/index.ts";
+import { payloadHash } from "../payload-hash.ts";
 import { additionalRepositoryAllowed } from "./additional-repositories.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
@@ -101,7 +104,6 @@ import type {
   AppendMessageResult,
   EventPage,
   InputAcceptance,
-  InputLimitRefusal,
   InputLimits,
   ReadEventsQuery,
   SessionDetailRecord,
@@ -172,21 +174,6 @@ export function idempotencyConflict(): never {
     "IDEMPOTENCY_CONFLICT",
     "Idempotency-Key was already used with a different payload",
   );
-}
-
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [
-          key,
-          canonicalize((value as Record<string, unknown>)[key]),
-        ]),
-    );
-  }
-  return value;
 }
 
 // Pausing/paused, resuming and closed each have their own code; stopped
@@ -270,28 +257,11 @@ const NOT_RUNNABLE_MESSAGES = {
     "This release was never approved; activate it before starting a session on it",
 } as const;
 
-// Not a prediction of when the queue drains — turns wait on approvals and run
-// for minutes — only a floor that keeps clients from retrying in a tight loop.
-export const QUEUE_FULL_RETRY_AFTER_SECONDS = 5;
-
-function limitError(refusal: InputLimitRefusal): SessionServiceError {
-  return refusal.outcome === "queue_full"
-    ? new SessionServiceError(
-        "RATE_LIMITED",
-        "The session already holds its limit of queued messages",
-        { afterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS },
-      )
-    : new SessionServiceError(
-        "STORAGE_LIMIT_EXCEEDED",
-        "The installation has no storage left for this message",
-      );
-}
-
-export function payloadHash(payload: unknown): string {
-  return createHash("sha256")
-    .update(JSON.stringify(canonicalize(payload)), "utf8")
-    .digest("hex");
-}
+const storageExhausted = (): SessionServiceError =>
+  new SessionServiceError(
+    "STORAGE_LIMIT_EXCEEDED",
+    "The installation has no storage left for this message",
+  );
 
 /**
  * The agent whose settings a receipt records: a change to the agent itself
@@ -311,7 +281,7 @@ export function settingsAgentOf(receipt: ReceiptRead): string | null {
   // Every binding receipt names its agent; one that does not is shown to
   // nobody rather than to everybody.
   if (typeof agentId !== "string") {
-    throw new SessionServiceError("NOT_FOUND", "Resource not found");
+    throw NOT_FOUND();
   }
   return agentId;
 }
@@ -400,7 +370,6 @@ export function createSessionService(deps: {
     try {
       const limits = await readSetting(deps.limits);
       const read: InputLimits = {
-        queuedInputLimitPerSession: limits.queuedInputLimitPerSession,
         storageLimitBytes: limits.storageLimitBytes,
       };
       return () => read;
@@ -614,7 +583,7 @@ export function createSessionService(deps: {
     }
     // A key from before workspaces has no agents to name.
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
-      throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     const seen = await authorization.usageOfRelease?.(
       actor.subject,
@@ -640,7 +609,7 @@ export function createSessionService(deps: {
     }
     // A key from before workspaces has no agents to name.
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
-      throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return deps.releases.resolveRelease(actor.ownerId, body.agent_release_id);
   }
@@ -694,7 +663,7 @@ export function createSessionService(deps: {
       viewerOf(actor),
     );
     if (!record) {
-      throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     const {
       spec,
@@ -803,7 +772,7 @@ export function createSessionService(deps: {
     // Whatever else the write found (a key reused for another body, a key
     // that does not reach this agent, a requester gone) is something a missing
     // release never reaches, so it says what a missing release says.
-    throw new SessionServiceError("NOT_FOUND", "Resource not found");
+    throw NOT_FOUND();
   }
 
   // What an input's write came to, as the service answers it; null for a
@@ -825,7 +794,7 @@ export function createSessionService(deps: {
       case "preview_refused":
         throw previewRefused();
       case "not_found":
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       case "superseded":
         throw new SessionServiceError(
           "CONTROL_SUPERSEDED",
@@ -851,10 +820,7 @@ export function createSessionService(deps: {
         if (result.sessionStopped) return sessionSourceDeleted();
         throw sourceDeleted();
       case "actor_inactive":
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "This principal is no longer a member of the workspace",
-        );
+        throw ACTOR_INACTIVE();
       case "credential_unbound":
         throw await credentialUnbound(
           ownerId,
@@ -866,9 +832,8 @@ export function createSessionService(deps: {
           "UNSUPPORTED_CAPABILITY",
           "This session has no runtime spec pinned on its own model, so it takes no more input; create a new session",
         );
-      case "queue_full":
       case "storage_exhausted":
-        throw limitError(result);
+        throw storageExhausted();
       default:
         return result.response;
     }
@@ -881,7 +846,7 @@ export function createSessionService(deps: {
       case "conflict":
         return idempotencyConflict();
       case "not_found":
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       case "revision_conflict":
         return revisionConflict(result.currentRevision);
       case "rejected": {
@@ -895,7 +860,7 @@ export function createSessionService(deps: {
         );
       case "turn_not_unknown":
         if (result.turnStatus === null) {
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         }
         throw new SessionServiceError(
           "REQUEST_STALE",
@@ -1251,18 +1216,11 @@ export function createSessionService(deps: {
       switch (result.outcome) {
         case "conflict":
           return idempotencyConflict();
-        case "task_limit":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            `The ${result.scope} already has its most open tasks`,
-            undefined,
-            { reason_code: `task_limit_${result.scope}` },
-          );
         // The agent turned private, or the requester left it, since the
         // policy decided: a start answers it as a release that is not there.
         case "agent_private":
         case "agent_use_refused":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "caller_limited":
           throw callerLimitedError(result.dimension);
         case "preview_refused":
@@ -1285,9 +1243,8 @@ export function createSessionService(deps: {
           throw sourceDeleted();
         case "emergency_stopped":
           throw sessionEmergencyStopped();
-        case "queue_full":
         case "storage_exhausted":
-          throw limitError(result);
+          throw storageExhausted();
         case "unsupported":
           throw (
             extensionRefusal ??
@@ -1303,10 +1260,7 @@ export function createSessionService(deps: {
             )
           );
         case "actor_inactive":
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
+          throw ACTOR_INACTIVE();
         default:
           return result.response;
       }
@@ -1531,7 +1485,7 @@ export function createSessionService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "revision_conflict":
           return revisionConflict(result.currentRevision);
         case "admission_conflict":
@@ -1575,7 +1529,7 @@ export function createSessionService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "revision_conflict":
           return revisionConflict(result.currentRevision);
         case "rejected":
@@ -1619,7 +1573,7 @@ export function createSessionService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "revision_conflict":
           return revisionConflict(result.currentRevision);
         case "rejected":
@@ -1666,14 +1620,9 @@ export function createSessionService(deps: {
         now: now(),
       });
       if (result.outcome === "not_found") {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
-      if (result.outcome === "actor_inactive") {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "This principal is no longer a member of the workspace",
-        );
-      }
+      if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
       return detailOf(actor, sessionId);
     },
 
@@ -1741,7 +1690,7 @@ export function createSessionService(deps: {
         case "conflict":
           return idempotencyConflict();
         case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
+          throw NOT_FOUND();
         case "revision_conflict":
           return revisionConflict(result.currentRevision);
         case "preview_refused":
@@ -1773,13 +1722,9 @@ export function createSessionService(deps: {
             "This session runs on a legacy pod binding that cannot be resumed",
           );
         case "workspace_reclaiming":
-          throw new SessionServiceError(
-            "BACKEND_UNAVAILABLE",
-            "The session's workspace is being reclaimed; retry the same request shortly",
-            // A claim settles within the pass that took it unless the daemon
-            // did not answer; then the next pass settles it.
-            { afterSeconds: 10 },
-          );
+          // A claim settles within the pass that took it unless the daemon
+          // did not answer; then the next pass settles it.
+          throw WORKSPACE_RECLAIMING();
         case "pin_required":
           throw new SessionServiceError(
             "UNSUPPORTED_CAPABILITY",
@@ -1871,7 +1816,7 @@ export function createSessionService(deps: {
       const session = await detailOf(actor, sessionId);
       const turns = await reader.listTurns(actor.ownerId, sessionId, query);
       if (!turns) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return { session, turns };
     },
@@ -1887,7 +1832,7 @@ export function createSessionService(deps: {
       });
       const page = await reader.listTurns(actor.ownerId, sessionId, query);
       if (!page) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return page;
     },
@@ -1903,7 +1848,7 @@ export function createSessionService(deps: {
       });
       const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
       if (!turn) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return turn;
     },
@@ -1919,7 +1864,7 @@ export function createSessionService(deps: {
       });
       const page = await reader.readEvents(actor.ownerId, sessionId, query);
       if (!page) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return page;
     },
@@ -1947,7 +1892,7 @@ export function createSessionService(deps: {
           kind: "session",
           id: null,
         });
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       };
       if (receipt !== null) {
         const refs = agentRefsOf(receipt);
@@ -1986,7 +1931,7 @@ export function createSessionService(deps: {
             id: agentId,
           }));
       if (!receipt) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return hidden === null ? receipt : maskAgentRefs(receipt, hidden);
     },
