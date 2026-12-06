@@ -330,17 +330,36 @@ async function closeChannel(
 
 /**
  * Until when a judging batch's judge waits out a 429, holding no slot
- * (`slotsInUse`); null: it holds its slot again.
+ * (`slotsInUse`); null: it holds its slot again; `its_end`: its judge's
+ * deadline, by when the batch has ended, so it holds none again.
  */
 export async function batchWaitingUntil(
   db: Database,
   id: string,
-  until: Date | null,
+  until: Date | "its_end" | null,
 ): Promise<void> {
+  const at =
+    until === "its_end"
+      ? sql`closed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`
+      : sql`${until === null ? null : until.toISOString()}::timestamptz`;
   await db.execute(sql`
-    UPDATE judgment_batches
-    SET waiting_until = ${until === null ? null : until.toISOString()}::timestamptz
+    UPDATE judgment_batches SET waiting_until = ${at}
     WHERE id = ${id}::uuid AND state = 'judging'`);
+}
+
+/**
+ * Locks a batch's row to the end of `tx`. Its judge takes it before the
+ * slots' lock, so what it writes of the batch under that lock waits on
+ * nothing: a close that fails the batch overdue holds the row, then asks
+ * for the slots' lock.
+ */
+export async function lockJudgingBatch(
+  tx: Database,
+  id: string,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT 1 FROM judgment_batches WHERE id = ${id}::uuid FOR UPDATE`,
+  );
 }
 
 /**

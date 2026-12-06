@@ -35,6 +35,11 @@ import type { SourceKey } from "./source-sets.ts";
 export const M1_MAX_TOKENS = 400;
 /** A call that failed in a way worth trying again is tried once more. */
 export const M1_ATTEMPTS = 2;
+/**
+ * How long a place with nothing to take, or a judgment back from a wait with
+ * no slot free, waits to look again.
+ */
+export const M1_RECHECK_MS = 1_000;
 
 const DATA_OPEN = "<<<DATA";
 const DATA_CLOSE = "DATA>>>";
@@ -252,8 +257,13 @@ export type M1Judgment = {
 /** What a judgment holds while it waits out a 429, given back meanwhile. */
 export type M1Wait = {
   start(until: Date): Promise<void>;
-  /** False: what it gave back went to another, and it ends without a retry. */
-  resume(): Promise<boolean>;
+  /**
+   * Asks for it back. True: taken, and the retry goes. `waiting`: the
+   * installation has no slot free, and it stays given back till `until`, to
+   * ask again. False: it went to another meanwhile, or no slot was free and
+   * it has no `until`; it ends without a retry.
+   */
+  resume(until?: Date | null): Promise<boolean | "waiting">;
 };
 
 type Deps = {
@@ -424,6 +434,24 @@ export function createM1Judge(deps: Deps) {
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
       const started = clock();
+      // Back from its wait, a judgment asks for what it gave back as a claim
+      // asks for it. With no slot free it waits in line, given back till the
+      // last moment its next call may start (half its batch's deadline less
+      // a call), and asks again; with no room to ask again it ends failed,
+      // like one whose wait had no room.
+      const takeBack = async (wait: M1Wait): Promise<boolean> => {
+        const last =
+          started +
+          JUDGMENT_BATCH_DEADLINE_MS / 2 -
+          CONVERSATION_CALL_TIMEOUT_MS;
+        for (;;) {
+          const again = clock() + M1_RECHECK_MS <= last;
+          const back = await wait.resume(again ? new Date(last) : null);
+          if (back !== "waiting") return back;
+          if (!again) return false;
+          await sleep(M1_RECHECK_MS);
+        }
+      };
       for (let attempt = 1; attempt <= M1_ATTEMPTS; attempt += 1) {
         if (attempt > 1 && !(await deps.gate(subject))) return none;
         const result: ConversationCallResult<M1Answer> =
@@ -496,7 +524,7 @@ export function createM1Judge(deps: Deps) {
               await sleep(wait);
               if (
                 options.wait !== undefined &&
-                !(await options.wait.resume())
+                !(await takeBack(options.wait))
               ) {
                 break;
               }

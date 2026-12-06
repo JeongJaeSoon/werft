@@ -11,6 +11,7 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_CALL_TIMEOUT_MS,
   CONVERSATION_CALL_UNKNOWN_WARN_AT,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
@@ -954,6 +955,437 @@ describe("M1 waiting out a 429 holds no slot and no thread", () => {
     expect(await taken(11_000)).toBe(1);
     expect(await store.waited({ batch: batchId as never })).toBe(true);
     expect(await taken(1_000)).toBe(1);
+  }, 60_000);
+});
+
+describe("M1 back from a 429 wait asks for its slot and its thread again", () => {
+  const SLOTS = 2;
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  // The last moment a judgment's next call may start, from its start.
+  const LAST_CALL_MS =
+    JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
+
+  /** A database, its queue and store, on a clock counted from `now`. */
+  async function scene(now: Date) {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const store = createPostgresM1JudgmentStore(db);
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    type Out = NonNullable<Awaited<ReturnType<typeof queue.lease>>>;
+    const enqueue = (turn: QueuedConversationTurn, ms: number) =>
+      queue.enqueue(turn, {
+        inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+        attempt: 1,
+        priorityClass: "called" as const,
+        requester: { kind: "user" as const, id: "U0MENTION" },
+        takeBy: at(ms + 30_000),
+        now: at(ms),
+      });
+    const lease = (ms: number) =>
+      queue.lease({
+        runtimeId,
+        now: at(ms),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: SLOTS,
+      });
+    return {
+      client,
+      db,
+      fixture,
+      store,
+      at,
+      enqueue,
+      lease,
+      end: (turn: Out, ms: number) =>
+        queue.report({
+          turnId: turn.turn_id,
+          leaseId: turn.lease_id,
+          runtimeId,
+          result: { outcome: "completed", text: "answer" },
+          now: at(ms),
+        }),
+      /** The slots in use at `ms`, or on the database's clock. */
+      inUse: (ms?: number) =>
+        db.transaction(async (tx) => {
+          const when =
+            ms === undefined
+              ? sql`now()`
+              : sql`${at(ms).toISOString()}::timestamptz`;
+          return (await slotsInUse(tx, when)).total;
+        }),
+      /** A thread with a reply held for its judgment. */
+      async repliedThread() {
+        const thread = await fixture.turn();
+        return { thread, input: await heldReply(db, thread) };
+      },
+      /** Two turns of other topics, handed out at `ms`. */
+      async twoTurnsOut(ms: number) {
+        const out: Out[] = [];
+        for (const turn of [await fixture.turn(), await fixture.turn()]) {
+          await enqueue(turn, ms);
+          const leased = await lease(ms);
+          if (leased === null) throw new Error("no turn handed out");
+          out.push(leased);
+        }
+        return out;
+      },
+    };
+  }
+
+  const fixed = new Date("2026-11-24T00:00:00.000Z");
+
+  test("with two slots, a reply's and a batch's judgment back from their waits while two turns are out take no slot: the slots in use stay at two, the third called turn is handed out as a turn ends, and each judgment takes a slot only once one is free", async () => {
+    const s = await scene(fixed);
+    const { thread } = await s.repliedThread();
+    const batch = crypto.randomUUID();
+    // The batch's release is not what is under test. Its row has no release
+    // to point at, so a write that made its key checks again would fail: an
+    // ask writes the row once in a transaction.
+    await s.client.exec("SET session_replication_role = replica");
+    await s.db.execute(sql`
+      INSERT INTO judgment_batches (
+        id, workspace_id, agent_id, conversation_id, slack_team_id,
+        slack_channel_id, release_id, state, closed_at
+      ) VALUES (
+        ${batch}::uuid, ${thread.scope.workspace_id}::uuid,
+        ${thread.scope.agent_id}::uuid, ${thread.scope.conversation_id}::uuid,
+        'T0QUEUE', 'C0QUEUE', 'rel-slots', 'judging',
+        ${fixed.toISOString()}::timestamptz
+      )`);
+    await s.client.exec("SET session_replication_role = origin");
+    const [claimed] = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    if (claimed === undefined) throw new Error("no reply claimed");
+    const reply = { reply: claimed.id };
+    expect(await s.inUse(1_000)).toBe(2);
+
+    // Both get a 429 and wait till 11 s: two turns take the slots given back.
+    await s.store.waiting(reply, s.at(11_000));
+    await s.store.waiting({ batch: batch as never }, s.at(11_000));
+    expect(await s.inUse(1_000)).toBe(0);
+    const [first, second] = await s.twoTurnsOut(1_000);
+    if (first === undefined || second === undefined) throw new Error("two");
+    const third = await s.fixture.turn();
+    await s.enqueue(third, 2_000);
+    expect(await s.lease(2_000)).toBeNull();
+
+    const seen: number[] = [];
+    const back = (on: Parameters<typeof s.store.waited>[0], ms: number) =>
+      s.store.waited(on, {
+        slots: SLOTS,
+        until: s.at(LAST_CALL_MS),
+        now: s.at(ms),
+      });
+    const bothBack = async (ms: number) => {
+      const answers = [
+        await back(reply, ms),
+        await back({ batch: batch as never }, ms),
+      ];
+      seen.push(await s.inUse(ms));
+      return answers;
+    };
+
+    // Back at 11 s with every slot out to a turn: neither takes one.
+    expect(await bothBack(11_000)).toEqual(["waiting", "waiting"]);
+    expect(await s.inUse(11_000)).toBe(2);
+    expect(await s.lease(11_000)).toBeNull();
+    // A turn ends: the slot is the waiting called turn's, before a judgment's.
+    await s.end(first, 12_000);
+    expect(await bothBack(12_000)).toEqual(["waiting", "waiting"]);
+    const leased = await s.lease(12_000);
+    expect(leased?.turn_id).toBe(third.turn_id);
+    expect(await bothBack(13_000)).toEqual(["waiting", "waiting"]);
+    // The next slot freed, with no called turn waiting, goes to one judgment.
+    await s.end(second, 14_000);
+    expect(await bothBack(14_000)).toEqual([true, "waiting"]);
+    if (leased === null) throw new Error("third");
+    await s.end(leased, 15_000);
+    expect(await back({ batch: batch as never }, 15_000)).toBe(true);
+    seen.push(await s.inUse(15_000));
+
+    // At 12 s a turn had ended and the third was not yet handed out.
+    expect(seen).toEqual([2, 1, 2, 2, 2]);
+  }, 60_000);
+
+  test("judgments of two replicas, each as many as the slots, all back from their waits while turns hold every slot: none takes one (two in use, not replicas x slots + slots), and when the turns end only as many take one as there are slots", async () => {
+    const s = await scene(fixed);
+    for (let n = 0; n < 4; n++) await s.repliedThread();
+    const claim = async (ms: number) => {
+      const [claimed] = await s.store.claimReplies({
+        now: s.at(ms),
+        slots: SLOTS,
+      });
+      return claimed === undefined ? null : { reply: claimed.id };
+    };
+    const waitOut = async (ms: number, until: number) => {
+      const taken = [await claim(ms), await claim(ms)];
+      // Its slots full, a replica claims no third.
+      expect(await claim(ms)).toBeNull();
+      for (const each of taken) {
+        if (each === null) throw new Error("no reply claimed");
+        await s.store.waiting(each, s.at(until));
+      }
+      return taken.flatMap((each) => (each === null ? [] : [each]));
+    };
+    // One replica's two judgments wait; the slots they gave back let a
+    // second replica claim two more, which wait too.
+    const waiting = [
+      ...(await waitOut(0, 11_000)),
+      ...(await waitOut(1_000, 12_000)),
+    ];
+    expect(waiting).toHaveLength(4);
+    const turns = await s.twoTurnsOut(2_000);
+
+    const allBack = async (ms: number) => {
+      const answers: (boolean | "waiting")[] = [];
+      for (const each of waiting) {
+        answers.push(
+          await s.store.waited(each, {
+            slots: SLOTS,
+            until: s.at(LAST_CALL_MS),
+            now: s.at(ms),
+          }),
+        );
+      }
+      return answers;
+    };
+    expect(await allBack(12_000)).toEqual(Array(4).fill("waiting"));
+    expect(await s.inUse(12_000)).toBe(2);
+    for (const turn of turns) await s.end(turn, 13_000);
+    expect(await allBack(13_000)).toEqual([true, true, "waiting", "waiting"]);
+    expect(await s.inUse(13_000)).toBe(2);
+  }, 60_000);
+
+  test("a thread's second claimed reply goes back unclaimed when the first lost its wait to the thread's turn, holding no slot, and is claimed again once that turn has ended", async () => {
+    const s = await scene(fixed);
+    const { thread } = await s.repliedThread();
+    await heldReply(s.db, thread);
+    const claimed = await s.store.claimReplies({ now: fixed, slots: SLOTS });
+    const [first, second] = claimed;
+    if (first === undefined || second === undefined) throw new Error("two");
+    await s.store.waiting({ reply: first.id }, s.at(11_000));
+    await s.enqueue(thread, 1_000);
+    const turn = await s.lease(1_000);
+    expect(turn?.turn_id).toBe(thread.turn_id);
+
+    expect(
+      await s.store.waited(
+        { reply: first.id },
+        { slots: SLOTS, until: s.at(LAST_CALL_MS), now: s.at(11_000) },
+      ),
+    ).toBe(false);
+    // The turn alone holds a slot, past the time the judgment asked till too.
+    expect([
+      await s.inUse(11_000),
+      await s.inUse(LAST_CALL_MS + 1_000),
+    ]).toEqual([1, 1]);
+    expect(
+      (
+        await s.client.query(
+          "SELECT claimed_at IS NOT NULL AS claimed FROM conversation_judgments WHERE id = ANY($1) ORDER BY created_at, id",
+          [[first.id, second.id]],
+        )
+      ).rows,
+    ).toEqual([{ claimed: true }, { claimed: false }]);
+
+    await s.store.finishReply(first.id, null);
+    const again = (ms: number) =>
+      s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+    expect(await again(12_000)).toEqual([]);
+    if (turn === null) throw new Error("turn");
+    await s.end(turn, 13_000);
+    expect((await again(13_000)).map((each) => each.id)).toEqual([second.id]);
+  }, 60_000);
+
+  /** M1's judge over the scene: a 429, then `answer`, on a clock of its own. */
+  function judging(
+    s: Awaited<ReturnType<typeof scene>>,
+    now: Date,
+    answer: { decision: "quiet" | "speak"; reason: string },
+    whileAsleep: (ms: number, nth: number) => Promise<void>,
+  ) {
+    let elapsed = 0;
+    const calls: number[] = [];
+    const sleeps: number[] = [];
+    const seen: number[] = [];
+    let assembled = 0;
+    const judge = createM1Judge({
+      gate: async () => true,
+      release: async () => ({
+        outcome: "ready",
+        releaseId: "release-429",
+        connectionId: "connection-429",
+        model: "model-429",
+        instructions: "",
+      }),
+      context: {
+        assemble: async (_ref, input) => {
+          assembled += 1;
+          return {
+            ...fitContext({ ...input, fragments: [] }),
+            unreadable: 0,
+            summaryVersion: 0,
+          };
+        },
+      },
+      executor: {
+        run: (async (input: { attempt: number }) => {
+          calls.push(input.attempt);
+          seen.push(await s.inUse());
+          return calls.length === 1
+            ? {
+                outcome: "provider_error",
+                callId: crypto.randomUUID(),
+                status: 429,
+                retryable: true,
+              }
+            : {
+                outcome: "answered",
+                callId: crypto.randomUUID(),
+                value: { ...answer, reply_to: null },
+              };
+        }) as never,
+      },
+      clock: () => now.getTime() + elapsed,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        await whileAsleep(ms, sleeps.length);
+        seen.push(await s.inUse());
+        elapsed += ms;
+      },
+    });
+    const run = () =>
+      runReplyJudgments({
+        store: {
+          ...s.store,
+          // The fixture's agent has no release row for the record to name.
+          finishReply: (id, record, options) =>
+            s.store.finishReply(
+              id,
+              record === null ? null : { ...record, releaseId: null as never },
+              options,
+            ),
+        },
+        judge,
+        logger: { warn: () => {}, info: () => {} },
+        deadline: Number.POSITIVE_INFINITY,
+        slots: SLOTS,
+      });
+    const recorded = async (input: string) =>
+      (
+        await s.client.query(
+          "SELECT outcome, decision, reason, attempts FROM conversation_judgments WHERE call_key = $1",
+          [`${input}:m1`],
+        )
+      ).rows;
+    return {
+      run,
+      recorded,
+      calls,
+      sleeps,
+      seen,
+      assembled: () => assembled,
+    };
+  }
+
+  test("through its judge: back from its wait with both slots out to turns, the judgment waits in line, asking each second, and calls again once a turn has ended; the slots in use never pass two", async () => {
+    // The slots are counted on the database's clock when it asks.
+    const now = new Date();
+    const s = await scene(now);
+    const { input } = await s.repliedThread();
+    let turns: Awaited<ReturnType<typeof s.twoTurnsOut>> = [];
+    const judged = judging(
+      s,
+      now,
+      { decision: "quiet", reason: "unclear" },
+      async (_ms, nth) => {
+        if (nth === 1) turns = await s.twoTurnsOut(1_000);
+        // Asked at the wait's end and a second later, no slot free; then a
+        // turn ends, and its third ask takes the slot.
+        const [first] = turns;
+        if (nth === 3 && first !== undefined) await s.end(first, 12_500);
+      },
+    );
+    const run = await judged.run();
+
+    expect(judged.sleeps).toEqual([10_000, 1_000, 1_000]);
+    expect(judged.calls).toEqual([1, 2]);
+    expect(Math.max(...judged.seen)).toBe(2);
+    // Its second call is made holding a slot: the turn left out, and it.
+    expect(judged.seen.at(-1)).toBe(2);
+    expect(run.judged).toBe(1);
+    expect(await judged.recorded(input)).toEqual([
+      { outcome: "judged", decision: "quiet", reason: "unclear", attempts: 2 },
+    ]);
+  }, 60_000);
+
+  test("through its judge: with no slot freed till its next call has no room, the judgment ends failed(provider_error) after one call, having waited in line that long and held no slot", async () => {
+    const now = new Date();
+    const s = await scene(now);
+    const { input } = await s.repliedThread();
+    const judged = judging(
+      s,
+      now,
+      { decision: "quiet", reason: "unclear" },
+      async (_ms, nth) => {
+        if (nth === 1) await s.twoTurnsOut(1_000);
+      },
+    );
+    const run = await judged.run();
+
+    expect(judged.sleeps).toEqual([
+      10_000,
+      ...Array((LAST_CALL_MS - 10_000) / 1_000).fill(1_000),
+    ]);
+    expect(judged.calls).toEqual([1]);
+    expect(Math.max(...judged.seen)).toBe(2);
+    expect(await s.inUse()).toBe(2);
+    expect(run.judged).toBe(1);
+    expect(await judged.recorded(input)).toEqual([
+      {
+        outcome: "failed",
+        decision: "quiet",
+        reason: "provider_error",
+        attempts: 1,
+      },
+    ]);
+  }, 60_000);
+
+  test("a turn of the reply's thread handed out and ended while its judgment waited: back from the wait the judgment makes no call on the context it read before, speaks nothing, and the reply is recorded failed(provider_error)", async () => {
+    // The thread's turn is read on the database's clock after the wait.
+    const now = new Date();
+    const s = await scene(now);
+    const { thread, input } = await s.repliedThread();
+    let handedOut = false;
+    const judged = judging(
+      s,
+      now,
+      // What a second call on the old context could answer.
+      { decision: "speak", reason: "needs_agent" },
+      async (_ms, nth) => {
+        if (nth !== 1) return;
+        // The agent answers in the thread, and that turn ends, in the wait.
+        await s.enqueue(thread, 1_000);
+        const turn = await s.lease(1_000);
+        handedOut = turn?.turn_id === thread.turn_id;
+        if (turn !== null) await s.end(turn, 2_000);
+      },
+    );
+    const run = await judged.run();
+
+    expect(handedOut).toBe(true);
+    expect(judged.assembled()).toBe(1);
+    expect(judged.calls).toEqual([1]);
+    expect(judged.sleeps).toEqual([10_000]);
+    expect(run.judged).toBe(1);
+    expect(await judged.recorded(input)).toEqual([
+      {
+        outcome: "failed",
+        decision: "quiet",
+        reason: "provider_error",
+        attempts: 1,
+      },
+    ]);
   }, 60_000);
 });
 

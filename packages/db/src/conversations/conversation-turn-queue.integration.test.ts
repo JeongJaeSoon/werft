@@ -13,6 +13,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
@@ -23,6 +24,7 @@ import {
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { slotsInUse } from "./conversation-slots.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -853,6 +855,56 @@ integration("the installation's slots across API processes", () => {
         round,
         1,
       ]);
+    }
+  }, 120_000);
+
+  test("two processes' judgments back from their 429 waits at once into the last slot: one takes it, the other waits in line", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const stores = [
+      createPostgresM1JudgmentStore(a.db),
+      createPostgresM1JudgmentStore(b.db),
+    ];
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    for (let round = 0; round < 10; round += 1) {
+      // Two threads' replies claimed, their judgments waiting out a 429.
+      const inputs = [
+        await heldReply(a.db, await fixture.turn()),
+        await heldReply(a.db, await fixture.turn()),
+      ];
+      const { rows } = await a.pool.query<{ id: string }>(
+        `UPDATE conversation_judgments SET claimed_at = $1
+         WHERE input_id = ANY($2::uuid[]) RETURNING id`,
+        [now, inputs],
+      );
+      const waiting = rows.map((row) => ({ reply: row.id as never }));
+      expect(waiting).toHaveLength(2);
+      for (const [index, on] of waiting.entries()) {
+        await stores[index]?.waiting(on, at(11_000));
+      }
+      // Whatever else holds a slot while they wait, and one slot more.
+      const held = await a.db.transaction(
+        async (tx) =>
+          (await slotsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
+            .total,
+      );
+      const back = await Promise.all(
+        waiting.map((on, index) =>
+          stores[index]?.waited(on, {
+            slots: held + 1,
+            until: at(35_000),
+            now: at(12_000),
+          }),
+        ),
+      );
+      expect([
+        round,
+        back.filter((each) => each === true).length,
+        back.filter((each) => each === "waiting").length,
+      ]).toEqual([round, 1, 1]);
+      for (const on of waiting) await stores[0]?.finishReply(on.reply, null);
     }
   }, 120_000);
 });

@@ -35,6 +35,7 @@ import {
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
+  lockJudgingBatch,
   lockTurnTopic,
   m1ChannelCap,
   type ReadChanges,
@@ -44,6 +45,7 @@ import {
   tellSlotFreed,
   threadWorkAdmission,
   turnOutOnTopic,
+  turnOutOnTopicSince,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, joinTurn } from "../sessions/index.ts";
@@ -393,34 +395,98 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    async waited(on) {
-      return db.transaction(async (tx) => {
+    async waited(on, line = {}) {
+      const at =
+        line.now === undefined
+          ? sql`now()`
+          : sql`${line.now.toISOString()}::timestamptz`;
+      // What it holds, given back till `until`; `its_end`: for good, till
+      // its judge's deadline, by when it has ended.
+      const giveBack = async (tx: Database, until: Date | "its_end" | null) => {
         if ("batch" in on) {
-          await batchWaitingUntil(tx, on.batch, null);
-          return true;
+          await batchWaitingUntil(tx, on.batch, until);
+          return;
         }
-        const [thread] = rowsOf<{ topic_id: string | null }>(
-          await tx.execute(sql`
-            SELECT i.topic_id::text AS topic_id
-            FROM conversation_judgments j
-            JOIN conversation_inputs i ON i.id = j.input_id
-            WHERE j.id = ${on.reply}::uuid`),
-        );
-        if (thread?.topic_id != null) {
-          // Under the topic's lock a lease takes: one handed out since is
-          // seen here, and the thread taken back is seen by the next lease.
-          await lockTurnTopic(tx, thread.topic_id);
-          const [turn] = rowsOf<{ out: boolean }>(
-            await tx.execute(sql`
-              SELECT ${turnOutOnTopic(sql`${thread.topic_id}::uuid`, sql`now()`)} AS out`),
-          );
-          if (turn?.out === true) return false;
-        }
+        const till =
+          until === "its_end"
+            ? sql`j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`
+            : sql`${until === null ? null : until.toISOString()}::timestamptz`;
         await tx.execute(sql`
-          UPDATE conversation_judgments j SET waiting_until = NULL
+          UPDATE conversation_judgments j SET waiting_until = ${till}
           WHERE ${claimedThreadOf(on.reply)}`);
+      };
+      // The thread's other claimed replies of one that ends without its
+      // retry wait unclaimed again: their claim asks for the slot and the
+      // thread anew, and reads what was said meanwhile.
+      const unclaimRest = async (tx: Database) => {
+        if ("batch" in on) return;
+        await tx.execute(sql`
+          UPDATE conversation_judgments j
+          SET claimed_at = NULL, waiting_until = NULL
+          WHERE ${claimedThreadOf(on.reply)} AND j.id <> ${on.reply}::uuid`);
+      };
+      // It asks not counted itself, as a claim does: given back before the
+      // ask, in a statement of its own. A row written twice in one
+      // transaction has its key checks made again, and those would wait
+      // under the slots' lock.
+      if (line.slots !== undefined) {
+        await giveBack(db, line.until ?? "its_end");
+      }
+      const back = await db.transaction(async (tx) => {
+        if ("reply" in on) {
+          const [thread] = rowsOf<{ topic_id: string | null }>(
+            await tx.execute(sql`
+              SELECT i.topic_id::text AS topic_id
+              FROM conversation_judgments j
+              JOIN conversation_inputs i ON i.id = j.input_id
+              WHERE j.id = ${on.reply}::uuid`),
+          );
+          if (thread?.topic_id != null) {
+            // Under the topic's lock a lease takes: one handed out since is
+            // seen here, and the thread taken back is seen by the next lease.
+            // Claimed, the thread had no turn out: one out still or ended
+            // since the claim was handed out while it waited, and read the
+            // thread as the judgment's context no longer does.
+            await lockTurnTopic(tx, thread.topic_id);
+            const [turn] = rowsOf<{ out: boolean }>(
+              await tx.execute(sql`
+                SELECT ${turnOutOnTopicSince(
+                  sql`${thread.topic_id}::uuid`,
+                  sql`(SELECT claimed_at FROM conversation_judgments
+                    WHERE id = ${on.reply}::uuid)`,
+                )} AS out`),
+            );
+            if (turn?.out === true) {
+              // It holds nothing more, and ends without its retry.
+              await unclaimRest(tx);
+              await giveBack(tx, "its_end");
+              await tellSlotFreed(tx);
+              return false;
+            }
+          }
+        }
+        if (line.slots !== undefined) {
+          // Its rows are locked before the slots' lock, which is taken last:
+          // the write that takes them back waits on nothing under it.
+          if ("batch" in on) await lockJudgingBatch(tx, on.batch);
+          else {
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_judgments j
+              WHERE ${claimedThreadOf(on.reply)} FOR UPDATE OF j`);
+          }
+          if (!(await judgmentSlotFree(tx, at, line.slots))) {
+            // A lease that counted it back in its slot meanwhile looks again.
+            await tellSlotFreed(tx);
+            return line.until == null ? ("none" as const) : "waiting";
+          }
+        }
+        await giveBack(tx, null);
         return true;
       });
+      if (back !== "none") return back;
+      // No slot and no time left to ask again: given back for good above.
+      await unclaimRest(db);
+      return false;
     },
 
     async writeSummaryLine(batch, line) {

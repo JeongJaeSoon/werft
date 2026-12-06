@@ -23,6 +23,7 @@ import {
 import {
   copiesMessage,
   createM1Judge,
+  M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
   type M1Subject,
@@ -895,5 +896,69 @@ describe("M1 after a 429 from the provider", () => {
     expect(time.sleeps).toEqual([MENTION_TURN_RETRY_DELAYS_MS[1]]);
     expect(runs).toHaveLength(1);
     expect(judged.record).toBeNull();
+  });
+});
+
+describe("M1 back from its 429 wait asks for its slot again", () => {
+  // The last moment a judgment started at 0 may start its next call.
+  const last = JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
+
+  test("with no slot free it waits in line: given back till the last moment its next call may start, it asks again each second and retries once one is free", async () => {
+    const time = virtualTime();
+    const asked: { at: number; until: number | null }[] = [];
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        start: async () => {},
+        resume: async (until) => {
+          asked.push({ at: time.clock(), until: until?.getTime() ?? null });
+          return asked.length < 4 ? "waiting" : true;
+        },
+      },
+    });
+    const back = MENTION_TURN_RETRY_DELAYS_MS[1];
+    expect(asked).toEqual(
+      [0, 1, 2, 3].map((n) => ({
+        at: back + n * M1_RECHECK_MS,
+        until: last,
+      })),
+    );
+    expect(time.sleeps).toEqual([back, ...Array(3).fill(M1_RECHECK_MS)]);
+    expect(runs).toHaveLength(2);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+    expect(judged.record?.attempts).toBe(2);
+  });
+
+  test("with no slot free till its next call has no room, it asks a last time with no wait left, makes no retry and ends failed(provider_error)", async () => {
+    const time = virtualTime();
+    const asked: (number | null)[] = [];
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        start: async () => {},
+        // A slot is never free: the last ask, with no `until`, ends it.
+        resume: async (until) => {
+          asked.push(until?.getTime() ?? null);
+          return until == null ? false : "waiting";
+        },
+      },
+    });
+    const asks = (last - MENTION_TURN_RETRY_DELAYS_MS[1]) / M1_RECHECK_MS;
+    expect(asked).toEqual([...Array(asks).fill(last), null]);
+    // It never waits past the last moment its next call may start.
+    expect(time.clock()).toBe(last);
+    expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "failed",
+      decision: "quiet",
+      reason: "provider_error",
+    });
+    expect(judged.record?.attempts).toBe(1);
   });
 });

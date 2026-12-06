@@ -32,6 +32,7 @@ export {
   releaseKeptTurnRequest,
   tellSlotFreed,
   turnOutOnTopic,
+  turnOutOnTopicSince,
 } from "./conversation-turn-queue.ts";
 export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
 export {
@@ -49,7 +50,7 @@ export {
 export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
-export { batchWaitingUntil } from "./judgment-batches.ts";
+export { batchWaitingUntil, lockJudgingBatch } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,

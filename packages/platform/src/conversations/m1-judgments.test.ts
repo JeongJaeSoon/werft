@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
@@ -246,6 +247,64 @@ describe("createM1BatchJudge", () => {
       ["waiting", { batch: batch.id }, 5_000],
       ["waited", { batch: batch.id }],
     ]);
+  });
+
+  test("a judgment back from its wait asks for the batch's slot under the installation's slots, till the time its judge gives", async () => {
+    const batch = batchOf("1.1");
+    const { store } = batchStore();
+    const answers: unknown[] = [];
+    const lines: unknown[] = [];
+    await createM1BatchJudge({
+      judge: judgeOf(async (subject, options) => {
+        answers.push(await options?.wait?.resume(new Date(7_000)));
+        answers.push(await options?.wait?.resume(null));
+        return judgedQuiet(subject);
+      }),
+      store: {
+        ...store,
+        waited: async (on, line) => {
+          lines.push([on, line]);
+          return lines.length === 1 ? "waiting" : true;
+        },
+      },
+      slots: async () => 3,
+    }).judge(batch);
+    expect(lines).toEqual([
+      [{ batch: batch.id }, { slots: 3, until: new Date(7_000) }],
+      [{ batch: batch.id }, { slots: 3, until: null }],
+    ]);
+    expect(answers).toEqual(["waiting", true]);
+  });
+
+  test("a judgment that lost its wait is not judged again: its voided result is final, and nothing is left to a later batch", async () => {
+    const batch = batchOf("1.1", "1.2");
+    const judge = judgeOf(async (subject, options) => {
+      await options?.wait?.resume(null);
+      return {
+        record: recordOf(
+          subject,
+          { outcome: "failed", decision: "quiet", reason: "provider_error" },
+          ["1.1"],
+        ),
+        left: subject.posts.slice(1),
+        modelCalled: true,
+      };
+    });
+    const { recorded, store } = batchStore([
+      {
+        outcome: "voided",
+        reason: "voided_by_edit",
+        remaining: [],
+        readAt: new Date(0).toISOString(),
+      },
+    ]);
+    const result = await createM1BatchJudge({
+      judge,
+      store: { ...store, waited: async () => false },
+    }).judge(batch);
+    expect(judge.subjects).toHaveLength(1);
+    expect(recorded.map((each) => each.final)).toEqual([true]);
+    expect(result).toEqual({ modelCalled: true, left: [] });
   });
 
   test("no record (gate closed) writes nothing", async () => {
@@ -699,6 +758,46 @@ describe("runReplyJudgments", () => {
     ]);
   });
 
+  test("a judgment that lost its wait ends its thread's pass: its record is final, and the replies claimed after it, taken back by the store, are not judged", async () => {
+    const thread = [claimOf(), claimOf()];
+    const [first] = thread;
+    if (first === undefined) throw new Error("two");
+    const { store, finished } = replyStore([]);
+    const lines: unknown[] = [];
+    const judge = judgeOf(async (subject, options) => {
+      await options?.wait?.resume(null);
+      return {
+        record: recordOf(subject, {
+          outcome: "failed",
+          decision: "quiet",
+          reason: "provider_error",
+        }),
+        left: [],
+        modelCalled: true,
+      };
+    });
+    const run = await runReplyJudgments({
+      store: {
+        ...store,
+        claimReplies: async () => thread.splice(0),
+        waited: async (_on, line) => {
+          lines.push(line);
+          return false;
+        },
+      },
+      judge,
+      logger: quietLogger,
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    // With no slots given, they are not counted: the thread alone is asked.
+    expect(lines).toEqual([{ until: null }]);
+    expect(judge.subjects).toEqual([first.subject]);
+    expect(finished.map((each) => [each.id, each.options?.final])).toEqual([
+      [first.id, true],
+    ]);
+    expect(run).toEqual({ judged: 1, dropped: 0, voided: 0 });
+  });
+
   test("a rate-limited reply is recorded quiet without a call", async () => {
     const { store, finished } = replyStore([claimOf(true)]);
     const judge = judgeOf(async () => {
@@ -940,6 +1039,33 @@ describe("createM1JudgmentRunner", () => {
 
     expect([...first]).toEqual([8]);
     expect([...new Set(given.map(([, slots]) => slots))]).toEqual([4]);
+  });
+
+  test("its judgments back from a wait ask for their slot under the installation's slots, the default when none is set", async () => {
+    const { store, batches } = storesOf([[replyIn("C1")]], [batchIn("C2")]);
+    const asked: [string, number | undefined][] = [];
+    const runner = createM1JudgmentRunner({
+      batches,
+      store: {
+        ...store,
+        waiting: async () => {},
+        waited: async (on, line) => {
+          asked.push(["batch" in on ? "batch" : "reply", line?.slots]);
+          return true;
+        },
+      },
+      judge: judgeOf(async (subject, options) => {
+        await options?.wait?.resume(null);
+        return judgedQuiet(subject);
+      }),
+      logger: quietLogger,
+      clock: () => 0,
+    });
+    await runner.runOnce();
+    expect(asked.sort()).toEqual([
+      ["batch", CONVERSATION_SLOTS_DEFAULT],
+      ["reply", CONVERSATION_SLOTS_DEFAULT],
+    ]);
   });
 
   test("judges as many at once as the installation has slots (4 of 4), the fifth once a place frees", async () => {

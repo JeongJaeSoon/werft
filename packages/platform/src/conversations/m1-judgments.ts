@@ -22,6 +22,7 @@ import {
 } from "./judgment-batches.ts";
 import {
   copiesMessage,
+  M1_RECHECK_MS,
   type M1Judge,
   type M1Post,
   type M1Record,
@@ -168,11 +169,19 @@ export interface M1JudgmentStore {
    */
   waiting(on: M1Waiting, until: Date): Promise<void>;
   /**
-   * Takes them back once the wait is over; false, taking nothing, when a
-   * turn of the reply's thread was handed out meanwhile: a thread takes one
-   * call at a time, and the turn goes first.
+   * Takes them back once the wait is over, as a claim takes them: under the
+   * slots' lock, when the installation's `slots` have one free (unset, slots
+   * are not counted). With none free it takes nothing and stays given back
+   * till `until`, to ask again (`waiting`). False, holding nothing more:
+   * none was free and it has no `until`, or a turn of the reply's thread was
+   * handed out since its claim (a thread takes one call at a time, the turn
+   * goes first, and it read the thread since). Then the thread's other
+   * claimed replies wait unclaimed again.
    */
-  waited(on: M1Waiting): Promise<boolean>;
+  waited(
+    on: M1Waiting,
+    line?: { slots?: number; until?: Date | null; now?: Date },
+  ): Promise<boolean | "waiting">;
 }
 
 /** The batch or the claimed reply a judgment waits on. */
@@ -180,13 +189,29 @@ export type M1Waiting =
   | { batch: JudgmentBatch["id"] }
   | { reply: ConversationJudgmentId };
 
-const waitOn = (
+/**
+ * A judgment's wait on the store. `lost`: it asked for what it gave back and
+ * got none, so it ended without its retry and holds no slot.
+ */
+function waitOn(
   store: Pick<M1JudgmentStore, "waiting" | "waited">,
   on: M1Waiting,
-): M1Wait => ({
-  start: (until) => store.waiting(on, until),
-  resume: () => store.waited(on),
-});
+  slots: Setting<number> | undefined,
+): M1Wait & { lost: boolean } {
+  const wait = {
+    lost: false,
+    start: (until: Date) => store.waiting(on, until),
+    async resume(until?: Date | null) {
+      const back = await store.waited(on, {
+        ...(slots === undefined ? {} : { slots: await readSetting(slots) }),
+        ...(until === undefined ? {} : { until }),
+      });
+      wait.lost = back === false;
+      return back;
+    },
+  };
+  return wait;
+}
 
 const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
   grade: "buffer_m1",
@@ -322,6 +347,8 @@ export function createM1BatchJudge(deps: {
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
   logger?: VoidLogger;
+  /** The installation's slots, which a judgment back from a wait asks for. */
+  slots?: Setting<number>;
 }): JudgmentBatchJudge {
   const fold = async (batch: JudgmentBatch) => {
     if (deps.folder === undefined) return;
@@ -378,10 +405,8 @@ export function createM1BatchJudge(deps: {
       let lineWritten = false;
       const left: M1Post[] = [];
       for (const rejudge of [false, true]) {
-        const judgment = await deps.judge.judge(subject, {
-          rejudge,
-          wait: waitOn(deps.store, { batch: batch.id }),
-        });
+        const wait = waitOn(deps.store, { batch: batch.id }, deps.slots);
+        const judgment = await deps.judge.judge(subject, { rejudge, wait });
         modelCalled ||= judgment.modelCalled;
         left.push(...judgment.left);
         let { record } = judgment;
@@ -415,7 +440,11 @@ export function createM1BatchJudge(deps: {
           batch,
           record,
           subject.posts.filter((post) => refs.has(post.ts)),
-          { final: rejudge, ...(readAt === undefined ? {} : { readAt }) },
+          {
+            // One that lost its wait holds no slot to be judged again with.
+            final: rejudge || wait.lost,
+            ...(readAt === undefined ? {} : { readAt }),
+          },
         );
         if (written.outcome === "written") {
           await speakOf(batch, subject.posts, record, written.judgmentId);
@@ -423,7 +452,7 @@ export function createM1BatchJudge(deps: {
         if (written.outcome !== "voided") break;
         logVoided(deps.logger, record, written.reason);
         // Voided again: the store dropped what the batch still held.
-        if (rejudge) {
+        if (rejudge || wait.lost) {
           if (lineWritten) await fold(batch);
           return { modelCalled, left: [] };
         }
@@ -512,29 +541,35 @@ type ReplyJudgmentDeps = {
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
+  /** The installation's slots, which a judgment back from a wait asks for. */
+  slots?: Setting<number>;
 };
 
-/** Judges one claimed reply and writes its record, counted in `run`. */
+/**
+ * Judges one claimed reply and writes its record, counted in `run`. False:
+ * its judgment lost its wait, and the thread's other claimed replies went
+ * back unclaimed.
+ */
 async function judgeReply(
   deps: ReplyJudgmentDeps,
   first: ClaimedReplyJudgment,
   run: ReplyJudgmentRun,
-): Promise<void> {
+): Promise<boolean> {
   let claimed = first;
+  let lost = false;
   const judge = async (claimed: ClaimedReplyJudgment, rejudge: boolean) => {
+    const wait = waitOn(deps.store, { reply: claimed.id }, deps.slots);
     try {
-      return (
-        await deps.judge.judge(claimed.subject, {
-          rejudge,
-          wait: waitOn(deps.store, { reply: claimed.id }),
-        })
-      ).record;
+      return (await deps.judge.judge(claimed.subject, { rejudge, wait }))
+        .record;
     } catch (error) {
       deps.logger.warn("Reply judgment failed", {
         judgment_id: claimed.id,
         error: error instanceof Error ? error.message : String(error),
       });
       return null;
+    } finally {
+      lost ||= wait.lost;
     }
   };
   {
@@ -547,6 +582,8 @@ async function judgeReply(
         ? {}
         : { read: { body: post.body, editMark: post.editMark } }),
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
+      // One that lost its wait holds no slot to be judged again with.
+      ...(lost ? { final: true } : {}),
     });
     if (typeof written === "object" && record !== null) {
       logVoided(deps.logger, record, written.voided);
@@ -605,18 +642,23 @@ async function judgeReply(
     } else if (written === "dropped") run.dropped += 1;
     else run.voided += 1;
   }
+  return !lost;
 }
 
 /**
  * Judges a thread's claimed replies in order. All of them, past any
  * deadline: a claimed reply left unjudged would wait for its claim to lapse.
+ * It ends at a judgment that lost its wait: the store took the replies after
+ * it back unclaimed, for a later claim.
  */
 async function judgeThread(
   deps: ReplyJudgmentDeps,
   thread: readonly ClaimedReplyJudgment[],
   run: ReplyJudgmentRun,
 ): Promise<void> {
-  for (const claimed of thread) await judgeReply(deps, claimed, run);
+  for (const claimed of thread) {
+    if (!(await judgeReply(deps, claimed, run))) return;
+  }
 }
 
 /** Judges waiting replies, a thread at a time, until none waits or `deadline` passes. */
@@ -641,9 +683,6 @@ export async function runReplyJudgments(
 export const M1_POLL_INTERVAL_MS = 5_000;
 /** How long one look may go on judging. */
 export const M1_RUN_BUDGET_MS = 30_000;
-/** How long a place with nothing to take waits to look again. */
-export const M1_RECHECK_MS = 1_000;
-
 /**
  * Judges what is due on every replica. A pass has as many places as the
  * installation's slots, read at its start; how many judgments run at once
@@ -677,12 +716,13 @@ export function createM1JudgmentRunner(deps: {
   const clock = deps.clock ?? Date.now;
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
   const slotsSetting = deps.slots ?? CONVERSATION_SLOTS_DEFAULT;
-  const batchJudge = createM1BatchJudge(deps);
+  const batchJudge = createM1BatchJudge({ ...deps, slots: slotsSetting });
   const replyDeps: ReplyJudgmentDeps = {
     store: deps.store,
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     logger: deps.logger,
+    slots: slotsSetting,
   };
   const batchDeps = {
     store: deps.batches,
