@@ -8,6 +8,7 @@ import {
 import {
   createM1BatchJudge,
   createM1Judge,
+  createM1JudgmentRunner,
   fitContext,
   type JudgmentBatch,
   type JudgmentBatchResult,
@@ -111,21 +112,24 @@ function post(ms: number, body = "chatter"): Promise<string> {
   return postIn({ channelId: CHANNEL, topicId }, ms, body);
 }
 
-/** One more channel the agent listens to freely, and a thread's topic in it. */
-async function listenTo(channelId: string) {
+/**
+ * One more channel the agent (or `agentId`) listens to freely, and a
+ * thread's topic in it.
+ */
+async function listenTo(channelId: string, agentId = AGENT) {
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
       installation_id, external_surface_id, surface_kind, mode, listen,
       ceiling_actions, ceiling_disclosure, status)
      VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
       '{}', 'full', 'ready')`,
-    [randomUUID(), WORKSPACE, AGENT, randomUUID(), channelId],
+    [randomUUID(), WORKSPACE, agentId, randomUUID(), channelId],
   );
   const store = createPostgresConversationStore(db);
   const conversation = await store.findOrCreateConversation({
     kind: "channel",
     workspaceId: WORKSPACE,
-    agentId: AGENT,
+    agentId,
     teamId: TEAM,
     channelId,
   });
@@ -139,7 +143,7 @@ async function listenTo(channelId: string) {
 
 /** Holds a message of the channel received `ms` after the start. */
 async function postIn(
-  where: { channelId: string; topicId: ConversationTopicId },
+  where: { channelId: string; topicId: ConversationTopicId; agentId?: string },
   ms: number,
   body = "chatter",
 ): Promise<string> {
@@ -147,7 +151,11 @@ async function postIn(
   const held = await db.transaction((tx) =>
     holdBufferedInput(
       tx,
-      { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+      {
+        workspaceId: WORKSPACE,
+        agentId: where.agentId ?? AGENT,
+        teamId: TEAM,
+      },
       {
         topicId: where.topicId,
         channelId: where.channelId,
@@ -1104,6 +1112,231 @@ describe("judgment batches", () => {
         expect([await state(), await inUse(289 * SEC)]).toEqual(["judging", 1]);
         await batches.closeNext({ now: at(291 * SEC) });
         expect([await state(), await inUse(291 * SEC)]).toEqual(["failed", 0]);
+      }, 60_000);
+    });
+
+    describe("a replica's passes while a batch's judgment waits on the provider's limit", () => {
+      const SLOTS = 2;
+      const LIMITED = "connection-limited";
+      const FREE = "connection-free";
+      const settle = (ms: number) =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+      /** Whether `found` came true within `withinMs` of real time. */
+      const until = async (
+        found: () => boolean | Promise<boolean>,
+        withinMs = 10 * SEC,
+      ) => {
+        const end = Date.now() + withinMs;
+        while (!(await found())) {
+          if (Date.now() >= end) return false;
+          await settle(5);
+        }
+        return true;
+      };
+      /** Each batch's state, by its channel. */
+      const states = async () =>
+        Object.fromEntries(
+          (
+            await client.query<{ slack_channel_id: string; state: string }>(
+              "SELECT slack_channel_id, state FROM judgment_batches",
+            )
+          ).rows.map((row) => [row.slack_channel_id, row.state]),
+        );
+      const records = async () =>
+        (
+          await client.query<{
+            slack_channel_id: string;
+            outcome: string;
+            attempts: number;
+          }>(
+            "SELECT slack_channel_id, outcome, attempts FROM conversation_judgments ORDER BY 1",
+          )
+        ).rows;
+
+      /** Another agent, on a release of its own, hearing a channel of its own. */
+      async function otherAgent() {
+        const agentId = randomUUID();
+        const release = `rel-${randomUUID()}`;
+        await client.query(
+          withAdminTeam(`INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status,
+            conversation_rollout, active_release_id, activation_revision)
+           VALUES ($1, $2, $3, 'other', 'other', 'active', 'shadow', $4, 1)`),
+          [agentId, WORKSPACE, randomUUID(), release],
+        );
+        await client.query(
+          `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+             repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+             ${RELEASE_SPEC_SQL_COLUMNS})
+           VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+          [release, agentId, randomUUID(), "b".repeat(64)],
+        );
+        return { agentId, ...(await listenTo("C0OTHER", agentId)) };
+      }
+
+      /**
+       * A replica's runner, polling as the API does, over the real stores
+       * and M1's real judge. The first agent's connection answers 429 while
+       * `limit.on`, any other call a quiet. The runner's and the judge's
+       * clock starts at the first pass and goes on by `advance` alone, which
+       * ends the judge's sleeps in turn; the database's clock stands at the
+       * start meanwhile, so a post due at a pass is dated back from it.
+       * `calls`: the connection of each call and when it was made.
+       */
+      function replica() {
+        let elapsed = 0;
+        const limit = { on: true };
+        const calls: [string, number][] = [];
+        const asleep: { till: number; wake: () => void }[] = [];
+        const judge = createM1Judge({
+          gate: async () => true,
+          release: async (subject) => ({
+            outcome: "ready",
+            releaseId: RELEASE,
+            connectionId: subject.agentId === AGENT ? LIMITED : FREE,
+            model: "model",
+            instructions: "",
+          }),
+          context: {
+            assemble: async (_ref, input) => ({
+              ...fitContext({ ...input, fragments: [] }),
+              unreadable: 0,
+              summaryVersion: 0,
+            }),
+          },
+          executor: {
+            run: (async (call: { connectionId: string }) => {
+              calls.push([call.connectionId, elapsed]);
+              return call.connectionId === LIMITED && limit.on
+                ? {
+                    outcome: "provider_error",
+                    callId: randomUUID(),
+                    status: 429,
+                    retryable: true,
+                  }
+                : {
+                    outcome: "answered",
+                    callId: randomUUID(),
+                    value: { decision: "quiet", reason: "unclear" },
+                  };
+            }) as never,
+          },
+          clock: () => base + elapsed,
+          sleep: (ms) =>
+            new Promise<void>((wake) => {
+              asleep.push({ till: elapsed + ms, wake });
+            }),
+        });
+        const polling = createM1JudgmentRunner({
+          batches: createPostgresJudgmentBatchStore(db),
+          store: createPostgresM1JudgmentStore(db),
+          judge,
+          logger: { info() {}, warn() {} },
+          slots: SLOTS,
+          clock: () => base + elapsed,
+          recheckMs: 5,
+        }).start(10);
+        /** Goes on to `ms`, each sleep due by then ended in turn. */
+        const advance = async (ms: number) => {
+          for (;;) {
+            const next = asleep
+              .filter((sleep) => sleep.till <= ms)
+              .sort((a, b) => a.till - b.till)[0];
+            if (next === undefined) break;
+            asleep.splice(asleep.indexOf(next), 1);
+            elapsed = next.till;
+            next.wake();
+            // The first agent's judgment sleeps again, or has ended.
+            await until(
+              async () =>
+                asleep.length > 0 || (await states())[CHANNEL] !== "judging",
+            );
+          }
+          elapsed = ms;
+        };
+        return {
+          limit,
+          calls,
+          asleep,
+          advance,
+          /** Lets the judgment still waiting end, then stops the replica. */
+          async end() {
+            limit.on = false;
+            await advance(10 * MIN);
+            await polling.stop();
+          },
+        };
+      }
+
+      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no slot; once the limit is gone that one is judged too, on its fifth call", async () => {
+        const other = await otherAgent();
+        await post(-15 * SEC);
+        const scene = replica();
+        let found = false;
+        let midway: unknown;
+        try {
+          // The first batch's first call, refused: its judgment waits.
+          await until(() => scene.asleep.length === 1);
+          await scene.advance(35 * SEC);
+          await postIn(other, -15 * SEC);
+          found = await until(
+            async () => (await states())[other.channelId] === "judged",
+            3 * SEC,
+          );
+          midway = {
+            calls: [...scene.calls],
+            states: await states(),
+            inUse: (await db.transaction((tx) => slotsInUse(tx, sql`now()`)))
+              .total,
+          };
+          scene.limit.on = false;
+          await scene.advance(40 * SEC);
+          await until(async () => (await states())[CHANNEL] === "judged");
+        } finally {
+          await scene.end();
+        }
+
+        expect(found).toBe(true);
+        expect(midway).toEqual({
+          calls: [
+            [LIMITED, 0],
+            [LIMITED, 10 * SEC],
+            [LIMITED, 20 * SEC],
+            [LIMITED, 30 * SEC],
+            [FREE, 35 * SEC],
+          ],
+          states: { [CHANNEL]: "judging", [other.channelId]: "judged" },
+          inUse: 0,
+        });
+        expect(scene.calls.slice(5)).toEqual([[LIMITED, 40 * SEC]]);
+        expect(await records()).toEqual([
+          { slack_channel_id: CHANNEL, outcome: "judged", attempts: 5 },
+          { slack_channel_id: other.channelId, outcome: "judged", attempts: 1 },
+        ]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({});
+      }, 60_000);
+
+      test("left in the waiting line with 429 after 429, out of any pass, the batch still goes unjudged once its post is three minutes old: seventeen calls, its post out of the buffer and counted crowded out, no judgment recorded", async () => {
+        await post(-15 * SEC);
+        const scene = replica();
+        let ended = false;
+        try {
+          await until(() => scene.asleep.length === 1);
+          await scene.advance(OVERHEARD_FRESH_MS - 15 * SEC);
+          ended = await until(
+            async () => (await states())[CHANNEL] === "judged",
+          );
+        } finally {
+          await scene.end();
+        }
+
+        expect(ended).toBe(true);
+        expect(scene.calls).toEqual(
+          Array.from({ length: 17 }, (_, n) => [LIMITED, 10 * n * SEC]),
+        );
+        expect(await records()).toEqual([]);
+        expect(await heldTs()).toEqual([]);
+        expect(await crowded()).toEqual({ [CHANNEL]: 1 });
       }, 60_000);
     });
   });

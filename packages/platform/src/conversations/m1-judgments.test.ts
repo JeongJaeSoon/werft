@@ -1395,4 +1395,181 @@ describe("createM1JudgmentRunner", () => {
     ]);
     expect(replies.judged).toBe(2);
   });
+
+  describe("a judgment that begins a wait, on the provider's limit or in line for a slot", () => {
+    const settle = (ms = 5) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+    /** What a pass a waiting judgment held on to is seen as, half a second on. */
+    const held = () => settle(500).then(() => "held by the wait" as const);
+    const none = { judged: 0, rateLimited: 0, failed: 0 };
+    const noReply = { judged: 0, dropped: 0, voided: 0 };
+
+    /**
+     * A judge whose first judgment in `channelId` gives back what it holds
+     * and waits till `end` is called; every other is judged at once.
+     */
+    function judgeWaitingIn(channelId: string) {
+      let end = () => {};
+      const over = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      let waits = 1;
+      const judge = judgeOf(async (subject, options) => {
+        if (subject.channelId === channelId && waits > 0) {
+          waits -= 1;
+          await options.wait.start(new Date(10_000));
+          await over;
+          await options.wait.resume(new Date(10_000));
+        }
+        return judgedQuiet(subject);
+      });
+      return { judge, end };
+    }
+
+    const waitingStore = (store: M1JudgmentStore): M1JudgmentStore => ({
+      ...store,
+      waiting: async () => {},
+      waited: async () => true,
+    });
+
+    test("with one place, the pass whose batch began a wait takes the next channel's batch and ends without it; the next pass passes its channel by, and the batch is judged once its wait is over, counted in the pass after", async () => {
+      const due = [batchIn("C1"), batchIn("C2")];
+      const { store, batches } = storesOf([], due);
+      const { judge, end } = judgeWaitingIn("C1");
+      const runner = createM1JudgmentRunner({
+        batches,
+        store: waitingStore(store),
+        judge,
+        logger: quietLogger,
+        clock: () => 0,
+        slots: 1,
+      });
+
+      const first = await Promise.race([runner.runOnce(), held()]);
+      due.push(batchIn("C1"), batchIn("C3"));
+      const second = await Promise.race([runner.runOnce(), held()]);
+      const taken = judge.subjects.map((subject) => subject.channelId);
+      end();
+      await settle();
+      const third = await runner.runOnce();
+
+      expect(first).toEqual({
+        batches: { ...none, judged: 1 },
+        replies: noReply,
+      });
+      expect(second).toEqual({
+        batches: { ...none, judged: 1 },
+        replies: noReply,
+      });
+      expect(taken).toEqual(["C1", "C2", "C3"]);
+      // The batch that waited, and its channel's next one.
+      expect(third.batches).toEqual({ ...none, judged: 2 });
+      expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
+        "C1",
+        "C2",
+        "C3",
+        "C1",
+      ]);
+    });
+
+    test("a thread whose first reply's judgment began a wait leaves the pass with its later reply unjudged: the place judges another channel's thread and passes by another thread of its channel, which a pass takes once the wait is over and the thread's replies are judged in order", async () => {
+      const thread = [replyIn("C1", "1.1"), replyIn("C1", "1.2")];
+      const { store, batches } = storesOf(
+        [thread, [replyIn("C2", "2.1")], [replyIn("C1", "3.1")]],
+        [],
+      );
+      const { judge, end } = judgeWaitingIn("C1");
+      const runner = createM1JudgmentRunner({
+        batches,
+        store: waitingStore(store),
+        judge,
+        logger: quietLogger,
+        clock: () => 0,
+        slots: 1,
+      });
+      const judgedTs = () =>
+        judge.subjects.map((subject) => subject.posts[0]?.ts);
+
+      const first = await Promise.race([runner.runOnce(), held()]);
+      const before = judgedTs();
+      end();
+      await settle();
+      const second = await runner.runOnce();
+
+      expect(first).toEqual({
+        batches: none,
+        replies: { ...noReply, judged: 1 },
+      });
+      expect(before).toEqual(["1.1", "2.1"]);
+      expect(judgedTs()).toEqual(["1.1", "2.1", "1.2", "3.1"]);
+      expect(second.replies).toEqual({ ...noReply, judged: 3 });
+    });
+
+    test("a judgment that fails after it left its pass is logged and thrown at no pass, and its channel is taken again", async () => {
+      const due = [batchIn("C1")];
+      const { store, batches } = storesOf([], due);
+      const { judge, end } = judgeWaitingIn("C1");
+      const warned: string[] = [];
+      let failing = true;
+      const runner = createM1JudgmentRunner({
+        batches: {
+          ...batches,
+          finish: async () => {
+            if (!failing) return "finished";
+            failing = false;
+            throw new Error("connection lost");
+          },
+        },
+        store: waitingStore(store),
+        judge,
+        logger: { info: () => {}, warn: (message) => warned.push(message) },
+        clock: () => 0,
+        slots: 1,
+      });
+
+      const first = await Promise.race([runner.runOnce(), held()]);
+      end();
+      await settle();
+      due.push(batchIn("C1"));
+      const next = await runner.runOnce();
+
+      expect(first).toEqual({ batches: none, replies: noReply });
+      expect(warned).toEqual(["M1 judgment failed after its wait"]);
+      expect(next.batches).toEqual({ ...none, judged: 1 });
+    });
+
+    test("a stop waits for a judgment in the waiting line, as for one in a pass", async () => {
+      const { store, batches } = storesOf([], [batchIn("C1")]);
+      const { judge, end } = judgeWaitingIn("C1");
+      let finished = 0;
+      const polling = createM1JudgmentRunner({
+        batches: {
+          ...batches,
+          finish: async () => {
+            finished += 1;
+            return "finished";
+          },
+        },
+        store: waitingStore(store),
+        judge,
+        logger: quietLogger,
+        slots: 1,
+      }).start(1);
+      while (judge.subjects.length === 0) await settle(1);
+      // Passes go on meanwhile, with nothing to take.
+      await settle(20);
+
+      let stopped = false;
+      const stopping = polling.stop().then(() => {
+        stopped = true;
+      });
+      await settle(20);
+      const before = [stopped, finished];
+      end();
+      await stopping;
+
+      expect(before).toEqual([false, 0]);
+      expect(finished).toBe(1);
+    });
+  });
 });

@@ -212,6 +212,12 @@ export type M1Waiting =
   | { reply: ConversationJudgmentId };
 
 /**
+ * Told once a judgment has given back what it holds and begun a wait: who
+ * runs it need keep no place for it meanwhile.
+ */
+type M1WaitBegun = (on: M1Waiting) => void;
+
+/**
  * A judgment's wait on the store, till `till`. `lost`: what it gave back
  * went to a turn of its thread, so it ended without another call and holds
  * no slot.
@@ -221,11 +227,15 @@ function waitOn(
   on: M1Waiting,
   slots: Setting<number> | undefined,
   till: Date,
+  begun: M1WaitBegun | undefined,
 ): M1Wait & { lost: boolean } {
   const wait = {
     lost: false,
     till,
-    start: (until: Date) => store.waiting(on, until),
+    async start(until: Date) {
+      await store.waiting(on, until);
+      begun?.(on);
+    },
     async resume(until: Date) {
       const back = await store.waited(
         on,
@@ -384,6 +394,7 @@ export function createM1BatchJudge(deps: {
   logger?: VoidLogger;
   /** The installation's slots, which a judgment back from a wait asks for. */
   slots?: Setting<number>;
+  onWait?: M1WaitBegun;
 }): JudgmentBatchJudge {
   const fold = async (batch: JudgmentBatch) => {
     if (deps.folder === undefined) return;
@@ -445,6 +456,7 @@ export function createM1BatchJudge(deps: {
           { batch: batch.id },
           deps.slots,
           batchFreshTill(batch),
+          deps.onWait,
         );
         const judgment = await deps.judge.judge(subject, { rejudge, wait });
         modelCalled ||= judgment.modelCalled;
@@ -591,6 +603,7 @@ type ReplyJudgmentDeps = {
   } & VoidLogger;
   /** The installation's slots, which a judgment back from a wait asks for. */
   slots?: Setting<number>;
+  onWait?: M1WaitBegun;
 };
 
 /**
@@ -612,6 +625,7 @@ async function judgeReply(
       { reply: claimed.id },
       deps.slots,
       claimed.freshTill,
+      deps.onWait,
     );
     try {
       const judgment = await deps.judge.judge(claimed.subject, {
@@ -756,6 +770,13 @@ export const M1_RUN_BUDGET_MS = 30_000;
  * one place. A place with nothing to take looks again while another still
  * judges, so a reply that comes meanwhile does not wait for the next pass.
  * Each batch and each reply is taken by one replica alone.
+ *
+ * A judgment that begins a wait, on the provider's limit or in line for a
+ * slot, leaves its pass for the runner's waiting line: its place takes other
+ * work, and the pass ends without it, so the next one is not put off. Having
+ * given its slot back, it takes one again under the slots' lock when its
+ * wait is over, and judges out of any pass. Its channel is not taken again
+ * meanwhile, and it is counted in the pass it ends in or before.
  */
 export function createM1JudgmentRunner(deps: {
   batches: JudgmentBatchStore;
@@ -776,27 +797,41 @@ export function createM1JudgmentRunner(deps: {
   const clock = deps.clock ?? Date.now;
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
   const slotsSetting = deps.slots ?? CONVERSATION_SLOTS_DEFAULT;
-  const batchJudge = createM1BatchJudge({ ...deps, slots: slotsSetting });
+  // By batch or reply: takes the work whose judgment began a wait out of its pass.
+  const leaves = new Map<string, () => void>();
+  const onWait: M1WaitBegun = (on) =>
+    leaves.get("batch" in on ? on.batch : on.reply)?.();
+  const batchJudge = createM1BatchJudge({
+    ...deps,
+    slots: slotsSetting,
+    onWait,
+  });
   const replyDeps: ReplyJudgmentDeps = {
     store: deps.store,
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     logger: deps.logger,
     slots: slotsSetting,
+    onWait,
   };
   const batchDeps = {
     store: deps.batches,
     judge: batchJudge,
     logger: deps.logger,
   };
+  // The waiting line, over passes: the judgments out of their pass, and
+  // their channels.
+  const waiting = new Set<Promise<void>>();
+  const waitingChannels: JudgmentBatchChannel[] = [];
+  // What ended since the last pass did.
+  const batches: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
+  const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
   async function runOnce(stopped: () => boolean = () => false) {
     const slots = await readSetting(slotsSetting);
     const places = slots;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
     const going = () => !stopped() && clock() < deadline;
-    const batches: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
-    const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
     const deferred: JudgmentBatchChannel[] = [];
     const busy: JudgmentBatchChannel[] = [];
     let threads = 0;
@@ -805,7 +840,7 @@ export function createM1JudgmentRunner(deps: {
       | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel };
     const takeThread = async (): Promise<Work | null> => {
       const thread = await deps.store.claimReplies({
-        skip: [...busy],
+        skip: [...busy, ...waitingChannels],
         slots,
       });
       const [head] = thread;
@@ -817,7 +852,7 @@ export function createM1JudgmentRunner(deps: {
     };
     const takeBatch = async (): Promise<Work | null> => {
       const closed = await deps.batches.closeNext({
-        skip: [...busy, ...deferred],
+        skip: [...busy, ...waitingChannels, ...deferred],
         slots,
       });
       if (closed === null) return null;
@@ -841,6 +876,49 @@ export function createM1JudgmentRunner(deps: {
       picking = next.catch(() => {});
       return next;
     };
+    /** Judges the work in a place, till it has ended or left the pass. */
+    const judging = (work: Work) =>
+      new Promise<void>((free, fail) => {
+        const ids =
+          "thread" in work
+            ? work.thread.map((claimed) => claimed.id)
+            : [work.closed.batch.id];
+        // Where its channel is kept from another take.
+        let held = busy;
+        const judged = async () => {
+          try {
+            if ("thread" in work) {
+              await judgeThread(replyDeps, work.thread, replies);
+            } else {
+              await judgeClosedBatch(batchDeps, work.closed, batches, deferred);
+            }
+          } finally {
+            for (const id of ids) leaves.delete(id);
+            if ("thread" in work && held === busy) threads -= 1;
+            held.splice(held.indexOf(work.channel), 1);
+          }
+        };
+        let end: Promise<void> | undefined;
+        const leave = () => {
+          if (held !== busy || end === undefined) return;
+          busy.splice(busy.indexOf(work.channel), 1);
+          if ("thread" in work) threads -= 1;
+          held = waitingChannels;
+          held.push(work.channel);
+          const line: Promise<void> = end
+            .catch((error) =>
+              deps.logger.warn("M1 judgment failed after its wait", {
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            )
+            .finally(() => waiting.delete(line));
+          waiting.add(line);
+          free();
+        };
+        for (const id of ids) leaves.set(id, leave);
+        end = judged();
+        end.then(free, fail);
+      });
     const place = async () => {
       for (;;) {
         const work = await pick();
@@ -849,16 +927,7 @@ export function createM1JudgmentRunner(deps: {
           await new Promise((resolve) => setTimeout(resolve, recheckMs));
           continue;
         }
-        try {
-          if ("thread" in work) {
-            await judgeThread(replyDeps, work.thread, replies);
-          } else {
-            await judgeClosedBatch(batchDeps, work.closed, batches, deferred);
-          }
-        } finally {
-          busy.splice(busy.indexOf(work.channel), 1);
-          if ("thread" in work) threads -= 1;
-        }
+        await judging(work);
       }
     };
     const ended = await Promise.allSettled(
@@ -867,24 +936,37 @@ export function createM1JudgmentRunner(deps: {
     for (const each of ended) {
       if (each.status === "rejected") throw each.reason;
     }
+    const run = { batches: { ...batches }, replies: { ...replies } };
+    Object.assign(batches, { judged: 0, rateLimited: 0, failed: 0 });
+    Object.assign(replies, { judged: 0, dropped: 0, voided: 0 });
     if (
-      batches.judged +
-        batches.rateLimited +
-        batches.failed +
-        replies.judged +
-        replies.voided >
+      run.batches.judged +
+        run.batches.rateLimited +
+        run.batches.failed +
+        run.replies.judged +
+        run.replies.voided >
       0
     ) {
-      deps.logger.info("M1 judgment pass", { ...batches, replies });
+      deps.logger.info("M1 judgment pass", {
+        ...run.batches,
+        replies: run.replies,
+      });
     }
-    return { batches, replies };
+    return run;
   }
   function start(intervalMs = M1_POLL_INTERVAL_MS) {
-    return startPolling(intervalMs, runOnce, (error) =>
+    const polling = startPolling(intervalMs, runOnce, (error) =>
       deps.logger.warn("M1 judgment pass failed", {
         error: error instanceof Error ? error.message : String(error),
       }),
     );
+    return {
+      /** Ends after the judgments in hand, those in the waiting line too. */
+      async stop() {
+        await polling.stop();
+        await Promise.all(waiting);
+      },
+    };
   }
   return { runOnce, start };
 }
