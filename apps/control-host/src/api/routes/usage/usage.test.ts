@@ -29,6 +29,8 @@ const app = createApiApp({
           installationUsage: async () => ({
             readAt: new Date("2026-09-26T00:00:00.000Z"),
             executionSlotsUsed: 0,
+            sessionsInLine: 0,
+            sessionsAfterSlotReturn: 0,
             queuedInputCount: 0,
             storageUsedBytes: 0,
             storageUpdatedAt: null,

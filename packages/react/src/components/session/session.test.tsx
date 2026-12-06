@@ -2,11 +2,14 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   presentTurnEvent,
   type SessionSummary,
+  type SessionWaitReason,
   type TurnEventMessage,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act } from "react";
+import { sessionsKo } from "../../messages/sessions.ts";
 import type { SessionRowMessages } from "./session-row.tsx";
+import type { SessionWaitLabel } from "./session-status-label.tsx";
 import type { TimelineEntry, TimelineMessages } from "./timeline.tsx";
 
 const { render } = await setupDom();
@@ -22,6 +25,9 @@ const {
   SessionOverviewTable,
 } = await import("./session-overview.tsx");
 const { StatusLabel } = await import("../status/status-label.tsx");
+const { sessionWaitMessage, withWaitPlace } = await import(
+  "./session-status-label.tsx"
+);
 const { StageIndicator } = await import("./stage-indicator.tsx");
 const { Timeline } = await import("./timeline.tsx");
 const { formatRelativeTime } = await import("@werft-ai/ui");
@@ -784,13 +790,16 @@ describe("a session whose worker waits for room", () => {
     waiting_since: at,
   };
 
+  const words: SessionWaitLabel = (reason) =>
+    reason === "waiting_for_capacity" ? "room" : undefined;
+
   test("목록 행은 30초를 기다린 뒤에야 대기 상태 대신 자리를 기다린다고 읽는다", () => {
     jest.useFakeTimers({ now: new Date(Date.parse(at) + 10_000) });
     const row = render(
       <SessionRow
         session={waiting}
         renderLink={(link) => <a href="/sessions/abc" {...link} />}
-        messages={{ ...ROW_MESSAGES, capacityWait: "room" }}
+        messages={{ ...ROW_MESSAGES, wait: words }}
       />,
     );
     const status = () =>
@@ -805,7 +814,7 @@ describe("a session whose worker waits for room", () => {
     jest.useFakeTimers({ now: new Date(at) });
     const props = {
       renderLink: (link: object) => <a href="/sessions/abc" {...link} />,
-      messages: { ...ROW_MESSAGES, capacityWait: "room" },
+      messages: { ...ROW_MESSAGES, wait: words },
     };
     const row = render(
       <SessionRow session={{ ...waiting, wait_reason: null }} {...props} />,
@@ -824,13 +833,69 @@ describe("a session whose worker waits for room", () => {
 
   test("개요 행은 기다림이 없으면 상태 그대로, 30초를 넘긴 기다림은 자리를 기다린다고 읽는다", () => {
     jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
-    const messages = { ...OVERVIEW_MESSAGES, capacityWait: "room" };
+    const messages = { ...OVERVIEW_MESSAGES, wait: words };
     const plain = overviewRow({ ...waiting, wait_reason: null }, { messages });
     expect(plain.container.textContent).toContain("status:queued");
     plain.unmount();
     const shown = overviewRow(waiting, { messages });
     expect(shown.container.textContent).toContain("room");
     expect(shown.container.textContent).not.toContain("status:queued");
+  });
+
+  test("a session that gave its slot back reads as waiting again, in its own words", () => {
+    jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
+    const own: SessionWaitLabel = (reason) => {
+      const key = sessionWaitMessage(reason);
+      return key && sessionsKo[key];
+    };
+    const row = (reason: SessionWaitReason) =>
+      render(
+        <SessionRow
+          session={{ ...waiting, wait_reason: reason }}
+          renderLink={(link) => <a href="/sessions/abc" {...link} />}
+          messages={{ ...ROW_MESSAGES, wait: own }}
+        />,
+      );
+    const status = (shown: ReturnType<typeof row>) =>
+      shown.container.querySelector('[data-axis="session"]')?.textContent;
+    const returned = row("waiting_after_slot_return");
+    expect(status(returned)).toContain("자리를 넘겨주고 다시 기다리는 중");
+    returned.unmount();
+    expect(status(row("waiting_for_slot"))).toContain("차례를 기다리는 중");
+  });
+
+  test("a wait reason the page does not know reads as its status", () => {
+    jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
+    const own: SessionWaitLabel = (reason) => {
+      const key = sessionWaitMessage(reason);
+      return key && sessionsKo[key];
+    };
+    const unknown = "waiting_for_a_newer_reason" as SessionWaitReason;
+    const shown = render(
+      <SessionRow
+        session={{ ...waiting, wait_reason: unknown }}
+        renderLink={(link) => <a href="/sessions/abc" {...link} />}
+        messages={{ ...ROW_MESSAGES, wait: own }}
+      />,
+    );
+    expect(
+      shown.container.querySelector('[data-axis="session"]')?.textContent,
+    ).toContain("status:queued");
+  });
+
+  test("the detail counts its place in line, and past the counted head says only that", () => {
+    const place = {
+      at: (n: number) => `줄 ${n}번째`,
+      past: (n: number) => `줄 ${n}번째 뒤`,
+    };
+    expect(withWaitPlace("차례", { place: 3, counted: 50 }, place)).toBe(
+      "차례 · 줄 3번째",
+    );
+    expect(withWaitPlace("차례", { place: null, counted: 50 }, place)).toBe(
+      "차례 · 줄 50번째 뒤",
+    );
+    expect(withWaitPlace("차례", null, place)).toBe("차례");
+    expect(withWaitPlace("차례", undefined, place)).toBe("차례");
   });
 });
 

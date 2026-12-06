@@ -72,6 +72,10 @@ A session whose worker is waiting for room to start has `wait_reason` set to `wa
 
 When room frees up, the worker starts and both fields return to `null`. If no room frees up within 15 minutes, the waiting turns end as `failed` and their receipts fail with `NO_CAPACITY`. The session itself does not fail. It returns to `idle` and takes the next message, which starts a new worker that continues the earlier conversation. A session that was resuming (`resuming`) goes back to `paused` with its checkpoint kept, and the resume's receipt fails with `NO_CAPACITY` too. Resume it again later and it continues from that checkpoint. Neither case goes to `recovery_required`.
 
+A session waiting its turn in the scheduler's line because the installation's execution slots are all in use has `wait_reason` set to `waiting_for_slot`. A session whose worker gave its slot back while work was still queued has `waiting_after_slot_return`: a worker does that when its turn ends, the slots are full, and another owner's session would be picked. For both, `waiting_since` is when the session joined the line, and after 30 seconds the web console shows "Waiting its turn" or "Gave its slot to other work, waiting again" in place of the status. A session that could not be launched anyway (its budget spent, or a restore being retried later) has neither. Slack threads are not told.
+
+In the session detail (`GET /v1/sessions/{id}`), `wait_position` is then the session's place in line. A `place` of 1 gets the next free slot. Places are counted in the order the scheduler hands free slots out: the session of the owner running fewest goes first, so the order can differ from the order sessions joined the line. Only the first `counted` (50) places are counted; further down, `place` is `null`. A long session passed over while long work holds its share of the slots has a `wait_position` of `null`. The session list carries no place.
+
 ## admission_state
 
 | Value | Meaning |

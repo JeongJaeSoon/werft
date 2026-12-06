@@ -2,8 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import { gateSkillVersion, type SkillGateInput } from "@werft-ai/platform";
-import { skillGateProcess } from "./skill-gate.ts";
+import { SKILL_GATE_MAX_CONCURRENT, skillGateProcess } from "./skill-gate.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "skill-gate-test-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -151,16 +152,78 @@ describe("the gate in a process of its own", () => {
     expect(run).toMatchObject({ kind: "failed", reason: "tool_failed" });
   }, 30_000);
 
-  test("past its concurrency a run is refused at once, and taken again once one ends", async () => {
+  test("a third and fourth run at once wait their turn and are judged, two at a time", async () => {
+    const running = join(dir, `running-${++made}`);
+    const seen = join(dir, `seen-${made}`);
+    const gate = skillGateProcess({
+      entry: entry(
+        [
+          `import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";`,
+          `const mine = ${JSON.stringify(running)} + "/" + process.pid;`,
+          `mkdirSync(mine, { recursive: true });`,
+          `appendFileSync(${JSON.stringify(seen)}, readdirSync(${JSON.stringify(running)}).length + "\\n");`,
+          `await new Promise((resolve) => setTimeout(resolve, 500));`,
+          `rmSync(mine, { recursive: true });`,
+          `process.stdout.write(${JSON.stringify(PASS)});`,
+        ].join("\n"),
+      ),
+    });
+    const runs = await Promise.all([1, 2, 3, 4].map(() => gate.run(input())));
+    expect(runs.map((run) => run.kind)).toEqual([
+      "judged",
+      "judged",
+      "judged",
+      "judged",
+    ]);
+    const counts = readFileSync(seen, "utf8").trim().split("\n").map(Number);
+    expect(counts).toHaveLength(4);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(SKILL_GATE_MAX_CONCURRENT);
+  }, 30_000);
+
+  test("a run nobody waits on goes after the runs people wait on", async () => {
     const gate = skillGateProcess({
       maxConcurrent: 1,
       entry: entry(
-        `await new Promise((resolve) => setTimeout(resolve, 700));\nprocess.stdout.write(${JSON.stringify(PASS)});`,
+        `await new Promise((resolve) => setTimeout(resolve, 300));\nprocess.stdout.write(${JSON.stringify(PASS)});`,
+      ),
+    });
+    const ended: string[] = [];
+    const track = (name: string, scheduled: boolean) =>
+      gate.run(input(), scheduled).then((run) => {
+        ended.push(`${name}:${run.kind}`);
+      });
+    await Promise.all([
+      track("first", false),
+      track("daily", true),
+      track("upload", false),
+    ]);
+    expect(ended).toEqual(["first:judged", "upload:judged", "daily:judged"]);
+  }, 30_000);
+
+  test("a run still waiting when its deadline passes leaves without running", async () => {
+    const started = join(dir, `started-${++made}`);
+    const gate = skillGateProcess({
+      maxConcurrent: 1,
+      entry: entry(
+        [
+          `import { appendFileSync } from "node:fs";`,
+          `appendFileSync(${JSON.stringify(started)}, "x");`,
+          `await new Promise((resolve) => setTimeout(resolve, 700));`,
+          `process.stdout.write(${JSON.stringify(PASS)});`,
+        ].join("\n"),
       ),
     });
     const first = gate.run(input());
-    expect(await gate.run(input())).toEqual({ kind: "failed", reason: "busy" });
+    const late = runWithDeadline(
+      new RequestDeadline(performance.now() + 100),
+      () => gate.run(input()),
+    );
+    expect(await late).toEqual({
+      kind: "failed",
+      reason: "timeout",
+      detail: "the deadline passed while the run waited",
+    });
     expect((await first).kind).toBe("judged");
-    expect((await gate.run(input())).kind).toBe("judged");
+    expect(readFileSync(started, "utf8")).toBe("x");
   }, 30_000);
 });

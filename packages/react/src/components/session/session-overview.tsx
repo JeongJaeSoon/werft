@@ -25,7 +25,8 @@ import type { JSX, ReactNode } from "react";
 import { type SessionRowLink, SessionRowOpener } from "./session-row.tsx";
 import {
   isSessionCutOff,
-  useWaitingForCapacity,
+  type SessionWaitLabel,
+  useShownWait,
 } from "./session-status-label.tsx";
 
 /**
@@ -138,8 +139,8 @@ export interface SessionOverviewRowMessages {
   readonly admission: (state: AdmissionState) => string;
   /** The axis name a screen reader hears before the status. */
   readonly statusAxis: string;
-  /** Read in place of the status once the worker has waited long for room. */
-  readonly capacityWait?: string | undefined;
+  /** Read in place of the status once the session has waited long. */
+  readonly wait?: SessionWaitLabel | undefined;
   /** In place of the status of an idle session cut off mid-turn: "중단됨". */
   readonly cutOff?: string | undefined;
   /** Names the channel icon: "Slack", "웹 콘솔", "API". */
@@ -250,7 +251,8 @@ export function SessionOverviewRow({
       ? messages.sourceDeleted
       : undefined;
   const name = session.title ?? withheld ?? session.id;
-  const waitingForCapacity = useWaitingForCapacity(session);
+  const shownWait = useShownWait(session);
+  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const admission = QUIET_ADMISSION.has(session.admission_state)
     ? null
     : session.admission_state;
@@ -334,9 +336,7 @@ export function SessionOverviewRow({
         <Badge variant={STATUS_VARIANT[cutOff ? "failed" : session.status]}>
           {cutOff && messages.cutOff
             ? messages.cutOff
-            : waitingForCapacity && messages.capacityWait
-              ? messages.capacityWait
-              : messages.status(session.status)}
+            : (waitWords ?? messages.status(session.status))}
         </Badge>
         {admission ? (
           <Badge variant={admission === "recovery_required" ? "red" : "gray"}>

@@ -2760,6 +2760,7 @@ export function createPostgresWorkerUnitOfWork(
           };
         }
         await moveSessionsToSuccessors(tx, launch, input);
+        const judgedAt = { budget: input.budget, now: () => dbNow(tx) };
         // Server-side selection: the worker never names a session. It is
         // either the one the launch reserved or the partition's head; SKIP
         // LOCKED lets concurrent claims in one partition pick different heads
@@ -2775,7 +2776,7 @@ export function createPostgresWorkerUnitOfWork(
                 // The signal carries a copy; the session's own partition is
                 // the one that says which pool may run it.
                 eq(sessions.partition, launch.partition),
-                launchable("claimCandidate", { budget: input.budget }),
+                launchable("claimCandidate", judgedAt),
                 runnableCondition(runnable),
                 ...(launch.sessionId === null
                   ? []
@@ -2823,13 +2824,12 @@ export function createPostgresWorkerUnitOfWork(
           .limit(1)
           .for("update");
         // A terminate can commit between the candidate read and this lock,
-        // and so can an exit that starts a restore backoff.
+        // and so can an exit that starts a restore backoff, or the usage
+        // report of an attempt that lost the session, which spends its budget.
         if (
           !locked ||
           !runsHere(locked, runnable) ||
-          (await launchRefusal("claimLocked", locked, {
-            now: () => dbNow(tx),
-          })) !== null
+          (await launchRefusal("claimLocked", locked, judgedAt)) !== null
         ) {
           return { outcome: "no_session" };
         }

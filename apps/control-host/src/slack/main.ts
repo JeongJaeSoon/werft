@@ -370,6 +370,7 @@ function slackSessionServices(deps: {
     reader: createPostgresSessionReader(db, {
       logger,
       neutralize: eventNeutralizer(logger),
+      line: installationConfigOf(db, logger).lineRules(),
     }),
     catalog,
     releases: {
