@@ -413,6 +413,12 @@ class MemoryIdentityStore implements IdentityStore {
   async revokeOtherLoginSessions() {
     return 0;
   }
+  async readViewMark() {
+    return null;
+  }
+  async markViewSeen(_owner: unknown, _view: unknown, seenAt: Date) {
+    return seenAt;
+  }
 }
 
 const SETUP_TOKEN = "t".repeat(40);
