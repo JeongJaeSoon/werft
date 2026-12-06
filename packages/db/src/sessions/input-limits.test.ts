@@ -147,6 +147,29 @@ async function limitsSeen(): Promise<
   return rows;
 }
 
+/**
+ * Counts turn inserts tried, refused at commit or not: a sequence is not undone
+ * by the rollback that takes a rows-in-a-table record with it.
+ */
+function countTurnWrites() {
+  return client.exec(`
+    CREATE SEQUENCE test_turn_writes;
+    CREATE FUNCTION test_count_turn_write() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM nextval('test_turn_writes');
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER test_count_turn_write BEFORE INSERT ON turns
+      FOR EACH ROW EXECUTE FUNCTION test_count_turn_write();`);
+}
+
+async function turnWritesTried(): Promise<number> {
+  const { rows } = await client.query<{ tried: number }>(
+    "SELECT CASE WHEN is_called THEN last_value ELSE 0 END::int AS tried FROM test_turn_writes",
+  );
+  return rows[0]?.tried ?? 0;
+}
+
 async function settingNow(): Promise<string | null> {
   const { rows } = await client.query<{ cap: string | null }>(
     `SELECT current_setting('${STORAGE_LIMIT_SETTING}', true) AS cap`,
@@ -203,11 +226,18 @@ describe("the storage limit at the commit of an acceptance", () => {
   test("a message that cannot fit is refused before its turn is written", async () => {
     const target = await session();
     const short = limitsAt((await kept()) + SIZE - 1);
-    await recordLimits();
+    await countTurnWrites();
 
     expect(await create(crypto.randomUUID(), short)).toEqual(REFUSED);
     expect(await append(target, short)).toEqual(REFUSED);
-    expect(await limitsSeen()).toEqual([]);
+    expect(await turnWritesTried()).toBe(0);
+
+    // The count is not undone by a refused commit: a message that fit when
+    // checked and not when charged is written, then rolled back.
+    await chargeAfterTheCheck(1);
+    const exact = limitsAt((await kept()) + SIZE);
+    expect(await append(target, exact)).toEqual(REFUSED);
+    expect(await turnWritesTried()).toBe(1);
   });
 
   test("another error at commit is thrown as it came", async () => {
