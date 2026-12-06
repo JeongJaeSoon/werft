@@ -117,7 +117,8 @@ export function decodeTimelineCursor(value: string): TimelineCursor {
     timelineEventKindSchema.safeParse(parsed.kind).success &&
     typeof parsed.id === "string" &&
     parsed.id.length > 0 &&
-    parsed.id.length <= TIMELINE_ID_MAX
+    parsed.id.length <= TIMELINE_ID_MAX &&
+    !parsed.id.includes("\0")
       ? { at: parsed.at, kind: parsed.kind as TimelineEventKind, id: parsed.id }
       : undefined,
   );
