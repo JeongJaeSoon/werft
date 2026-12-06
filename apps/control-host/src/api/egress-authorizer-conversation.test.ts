@@ -40,8 +40,11 @@ let issue: ReturnType<typeof createConversationCalls>["issue"];
 let agentId: string;
 let conversationId: string;
 let connectionId: string;
+// Every keep of a provider's 429 the authorizer started.
+let keeping: Promise<unknown>[];
 
 beforeEach(async () => {
+  keeping = [];
   client = await migratedPGlite();
   // The agent and its team alone; their other rows are not under test.
   await client.exec("SET session_replication_role = replica");
@@ -74,6 +77,11 @@ beforeEach(async () => {
   authorize = createEgressAuthorizer({
     gateway,
     logger: createLogger({ sinks: [] }),
+    recordThrottle: (throttle) => {
+      const kept = schema.recordProviderThrottle(db, throttle);
+      keeping.push(kept);
+      return kept;
+    },
     token: BEARER,
   });
   issue = createConversationCalls({ store, catalog }).issue;
@@ -224,6 +232,40 @@ test("a proxy that names no exchange gets no grant for a conversation call", asy
     .from(schema.conversationCalls)
     .where(eq(schema.conversationCalls.id, call.callId));
   expect(row?.state).toBe("reserved");
+});
+
+test("a conversation call's report after a provider's 429 keeps it on the call's connection and model, and is answered as one without it", async () => {
+  const reportOf = async (headers: Record<string, string>) => {
+    const call = await issued();
+    const exchange = crypto.randomUUID();
+    expect((await providerAsk(call.token, exchange)).status).toBe(200);
+    const reported = await post(
+      EGRESS_USAGE_PATH,
+      {
+        exchange_id: exchange,
+        conversation_call_id: call.callId,
+        usage: { ...usage, input_tokens: 0, output_tokens: 0 },
+      },
+      headers,
+    );
+    return { status: reported.status, answer: await reported.json() };
+  };
+  const plain = await reportOf({});
+  const limited = await reportOf({
+    "x-werft-provider-status": "429",
+    "x-werft-provider-retry-after": "30",
+  });
+  expect(limited).toEqual(plain);
+  await Promise.all(keeping);
+  expect(keeping).toHaveLength(1);
+  const rows = await db
+    .select({
+      connectionId: schema.providerThrottles.connectionId,
+      model: schema.providerThrottles.model,
+      count: schema.providerThrottles.throttledCount,
+    })
+    .from(schema.providerThrottles);
+  expect(rows).toEqual([{ connectionId, model: MODEL, count: 1 }]);
 });
 
 test("a usage report for no such call is 404", async () => {

@@ -36,6 +36,8 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_tool_calls` | gauge | `tool`, `outcome` | 도구 호출 수를 지금의 결과별로. `ok`, `failed`, `denied`, `unknown`(결과가 아직 없음) |
 | `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | provider 호출에서 잰 토큰 수. `kind`는 `input`·`output`·`cache_read`·`cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | provider 추정 비용(USD). Kubernetes 인프라 비용이 아니다 |
+| `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막 429에 적은 retry-after가 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수 |
+| `werft_provider_throttles_total` | counter | `connection`, `model` | provider가 호출에 retry-after(초)를 붙여 답한 429 수 |
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다 |
@@ -84,6 +86,13 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
   - summary에는 호출 단위 기록이 생기기 전(마이그레이션 0169 이전)의 세션 비용(`session_pre_metering_cost`)이 들어 있고 지표에는 없다.
 - 토큰은 `provider_usage`의 호출별 값을 더한다. `cache_creation`은 1시간 cache 쓰기를 포함한 전체 cache 쓰기다.
 
+### provider 429
+
+- egress-proxy가 provider의 status와 `retry-after`를 control-host에 넘기고, control-host가 호출의 연결과 모델별로 한 행에 남긴다. 세션 호출과 대화 호출을 함께 센다.
+- status가 429이고 `retry-after`가 초 단위 정수인 답만 센다. 날짜 형식의 `retry-after`나 `retry-after` 없는 429는 세지 않는다.
+- 기다릴 시각은 DB 시계로 잰다. 더 이른 시각으로 끝나는 429가 뒤에 와도 이미 남은 더 늦은 시각을 줄이지 않는다.
+- 남기기에 실패해도 호출과 그 답은 바뀌지 않는다. control-host 로그에 `Provider 429 not kept`(warn)가 남는다.
+
 ### 대기열
 
 - **launch 대기열**: scheduler가 다음 pass에 worker를 띄울 수 있는 세션이다. scheduler와 같은 SQL 조건으로 센다. launch 가능한 admission, 실행 회수·takeover 없음, 비용·토큰 상한 안, restore 재시도 시각 지남, 슬롯을 잡은 launch 없음. 상한은 scheduler와 같은 `config.limits`에서 읽는다. 대기 시간은 `unassigned_sessions.signaled_at`부터 잰다.
@@ -104,6 +113,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 - `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`le`는 정해진 값만 나온다.
 - `code`는 `200`·`400`·`401`·`408`·`413`·`429`·`500`·`503`·`other`만 나온다. 그 밖의 status는 `other`로 센다.
 - `image`는 설치 설정의 worker 이미지 참조다. 값 수는 아직 세션이 남아 있는 이미지 수로 묶인다.
+- `connection`은 설치 설정의 provider 연결 이름이다. 값 수는 설정한 연결 수로 묶인다.
 - `tool`과 `model`은 데이터에서 온다. MCP 도구 `mcp__<server>__<tool>`은 `mcp__<server>`로 접는다. 그다음 처음 나타난 순서로 `tool`은 100개, `model`은 50개까지만 이름을 두고 나머지는 `other`로 합친다. 행을 지우지 않으므로 이름을 얻은 값은 보통 그대로 남는다. 다만 상한이 찬 뒤 projection이 늦게 넣은 행(`tool`)이나 늦게 커밋된 행(`model`, `recorded_at`은 트랜잭션 시작 시각)이 더 이른 시각을 가지면 이름 하나가 `other`와 자리를 바꿀 수 있다. 그때 밀려난 이름의 series는 끊기고, 들어온 이름은 새 series로 시작하며, `other`는 한 번 튀거나 reset으로 읽힌다.
 - 테스트: cardinality 시험이 라벨 이름 목록, id 모양 값이 없음, 상한을 확인한다.
 

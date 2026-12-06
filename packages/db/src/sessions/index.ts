@@ -81,6 +81,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { recordRoomWait, waitedSinceCapacityWait } from "./room-wait.ts";
+export { sessionConnectionId } from "./session-connection.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,

@@ -137,6 +137,10 @@ export {
   PROVIDER_EXCHANGE_LEASE_MS,
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
+export {
+  type ProviderThrottleReport,
+  recordProviderThrottle,
+} from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";

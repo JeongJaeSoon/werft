@@ -24,3 +24,7 @@ export {
   endedAttemptExchanges,
   lockProviderExchange,
 } from "./provider-exchanges.ts";
+export {
+  type ProviderThrottleRow,
+  readProviderThrottles,
+} from "./provider-throttles.ts";
