@@ -3507,9 +3507,7 @@ export function startCredentialProxy(
   }
 
   function hasSlot(client: string): boolean {
-    return (
-      open < maxExchanges && (perClient.get(client) ?? 0) < maxPerClient
-    );
+    return open < maxExchanges && (perClient.get(client) ?? 0) < maxPerClient;
   }
 
   function take(client: string): () => void {

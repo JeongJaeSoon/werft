@@ -72,8 +72,8 @@ const DEFAULT_STALL_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_CONNECTIONS = 256;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /**
- * How long a connection past the counts above waits, unread, for one to
- * end before it is answered 503. A kept connection that goes quiet is
+ * How long a connection past the counts above waits, its head unjudged,
+ * for one to end before it is answered 503. A kept connection that goes quiet is
  * closed at the head deadline, so this outlasts it: a client whose own pool
  * holds all of its slots gets one back within it. Connections waiting are
  * held to the same counts again, so a client opening sockets in a loop gets
@@ -216,16 +216,10 @@ type ClientState = {
   /** Armed while a CONNECT client owes us its ClientHello. */
   helloTimer: ReturnType<typeof setTimeout> | undefined;
   /**
-   * "waiting": accepted past the counts and not yet read; nothing it sent
-   * is looked at until it is given a slot and its head is read afresh.
+   * "waiting": accepted past the counts; what it sends is held, and looked
+   * at only once it is given a slot and its head is read then.
    */
-  phase:
-    | "waiting"
-    | "head"
-    | "connecting"
-    | "inspecting"
-    | "piping"
-    | "closed";
+  phase: "waiting" | "head" | "connecting" | "inspecting" | "piping" | "closed";
   /** Armed while waiting for a slot; answers 503 when it fires. */
   waitTimer: ReturnType<typeof setTimeout> | undefined;
   waitingSince: number;
@@ -368,7 +362,6 @@ export async function startEgressProxy(
           refuse(socket);
           return;
         }
-        reader(socket).pause();
         queue.push(socket);
         waiting.set(remote, queue);
         waitingCount += 1;
@@ -382,9 +375,7 @@ export async function startEgressProxy(
   });
 
   function hasSlot(remote: string): boolean {
-    return (
-      open < maxConnections && (perClient.get(remote) ?? 0) < maxPerClient
-    );
+    return open < maxConnections && (perClient.get(remote) ?? 0) < maxPerClient;
   }
 
   /** The connection is counted from here, and its head is read afresh. */
@@ -396,7 +387,7 @@ export async function startEgressProxy(
     state.phase = "head";
     reader(socket).resume();
     armHeadTimer(socket);
-    // Bytes that arrived before the pause took hold are read as head now.
+    // What it sent while waiting is read as its head only now.
     if (state.buffer.byteLength > 0) readHead(socket);
   }
 
@@ -566,13 +557,10 @@ export async function startEgressProxy(
     }
     state.buffer = concat(state.buffer, chunk);
     if (state.phase === "waiting") {
-      // Held, not judged, and read no further; a client that sends past
-      // what a slow peer may queue is not waited for.
-      reader(socket).pause();
-      if (state.buffer.byteLength > maxBuffered) {
-        leaveQueue(socket);
-        refuse(socket);
-      }
+      // Held, not judged. Read up to a head's worth so a client that hangs
+      // up is seen to and gives its place back; a paused socket hears no
+      // close. Past that, reading stops until a slot comes.
+      if (state.buffer.byteLength > MAX_HEAD_BYTES) reader(socket).pause();
       return;
     }
     readHead(socket);

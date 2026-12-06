@@ -1709,15 +1709,18 @@ describe("egress proxy", () => {
     });
 
     test("a client that hangs up while waiting gives its place to the next", async () => {
-      const server = await waitingProxy({ maxConnections: 2 });
+      // One slot, so one may wait: the quitter's place must come free for
+      // the next to wait rather than be refused at once.
+      const server = await waitingProxy({ maxConnections: 1 });
       try {
         const holder = await connect(server.port);
-        const other = await connect(server.port);
         const quitter = await connect(server.port);
-        const next = await connect(server.port);
-        next.send(get("/next"));
         quitter.close();
         await Bun.sleep(50);
+        const next = await connect(server.port);
+        next.send(get("/next"));
+        await Bun.sleep(100);
+        expect(next.text()).toBe("");
         holder.close();
         expect(await next.waitFor("upstream /next")).toContain("HTTP/1.1 200");
         next.close();
@@ -1728,7 +1731,28 @@ describe("egress proxy", () => {
           "HTTP/1.1 200",
         );
         after.close();
-        other.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("a request sent whole while waiting, body past a head's worth and all, goes through once served", async () => {
+      const server = await waitingProxy({ maxConnections: 1 });
+      try {
+        const holder = await connect(server.port);
+        const waiter = await connect(server.port);
+        const body = `${"b".repeat(40 * 1024)}-end`;
+        waiter.send(
+          request(
+            `POST http://gateway.test:${upstreamPort}/upload HTTP/1.1`,
+            `content-length: ${body.length}`,
+          ) + body,
+        );
+        await Bun.sleep(100);
+        expect(waiter.text()).toBe("");
+        holder.close();
+        expect(await waiter.waitFor("-end")).toContain("upstream /upload b");
+        waiter.close();
       } finally {
         server.stop();
       }
