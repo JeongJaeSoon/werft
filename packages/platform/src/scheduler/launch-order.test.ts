@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parseSessionId } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  TURN_YIELD_AFTER_SEC_DEFAULT,
+  TURN_YIELD_ENABLED_DEFAULT,
+} from "@werft-ai/contracts";
 import {
   type QueueSourceKey,
   queueOwnerKeySchema,
@@ -84,6 +88,9 @@ describe("planLaunches", () => {
       longTurnSec: 300,
       longSessionSec: 1_800,
       longSessionWindowSec: 86_400,
+      // Not settled yet: read by name, so a change of either moves no test.
+      turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
+      turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
     });
     expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
       [1, 1, 1, 1, 2, 200],

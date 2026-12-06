@@ -5,6 +5,8 @@ import {
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
   type SessionId,
+  TURN_YIELD_AFTER_SEC_DEFAULT,
+  TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -36,6 +38,10 @@ export const SEAT_RULES = {
   longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
   /** The window a session's run time is summed over. */
   longSessionWindowSec: 86_400,
+  /** Whether a turn that ran long is asked to give its slot up. */
+  turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
+  /** How long a turn runs before it may be asked to. */
+  turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
 } as const;
 
 const slotsOf = (slotLimit: number, percent: number) =>

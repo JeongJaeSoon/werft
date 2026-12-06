@@ -7,6 +7,7 @@ import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../ports/worker-unit-of-work.ts";
 import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
+import type { RunningTurn } from "../yield.ts";
 import type {
   ExecutionObservation,
   ExecutionRef,
@@ -288,6 +289,24 @@ export type IdleStopOutcome =
   | "uncovered"
   | "moved_on";
 
+/**
+ * A turn that runs in a held slot of a worker nothing asked to go, with
+ * the launch and the turn row a yield is asked of.
+ */
+export type SlotTurn = ExecutionRef & RunningTurn & { turnRowId: number };
+
+/**
+ * What `requestTurnYield` found. `requested`: the ask is written.
+ * `moved_on`: the launch, its worker or the turn is no longer what was
+ * listed. `awaiting_input`: the turn waits on a person. `uncovered`: a turn
+ * before it has no checkpoint.
+ */
+export type TurnYieldOutcome =
+  | "requested"
+  | "moved_on"
+  | "awaiting_input"
+  | "uncovered";
+
 /** The scheduling pass lock, while this pass holds it. */
 export type PassLock = {
   /**
@@ -539,6 +558,28 @@ export interface SchedulerStore {
    * tells it to stop, the way an idle timeout ends it.
    */
   requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome>;
+  /**
+   * The running turns of `backend` a yield bears on: those that ran
+   * `afterSec` by the database's clock, and those asked already whatever
+   * they ran. One whose worker declined is in neither.
+   */
+  runningTurns(input: {
+    backend: ExecutionBackendKind;
+    afterSec: number;
+    /** Left out, `SEAT_RULES`'s. */
+    longWork?: LongWorkTimes;
+  }): Promise<SlotTurn[]>;
+  /**
+   * Asks the turn to stop before its next tool and go on in a turn of its
+   * own, judged again under the launch and session locks. Its worker reads
+   * the ask on a poll; nothing is cut here.
+   */
+  requestTurnYield(turn: SlotTurn): Promise<TurnYieldOutcome>;
+  /**
+   * Takes back an ask the turn has neither stopped for nor declined. False
+   * when there was none left to take back.
+   */
+  withdrawTurnYield(turn: SlotTurn): Promise<boolean>;
   /** Open launches for `backend` only; other backends' rows are theirs. */
   listActiveExecutions(
     backend: ExecutionBackendKind,

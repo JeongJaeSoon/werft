@@ -65,6 +65,8 @@ slot이 모두 찼을 때는 붙어 있는 세션도 turn이 끝날 때 차례�
 
 긴 일은 slot의 70%(최소 1, `queue_long_share_percent`)까지만 새로 받는다. turn 하나가 5분(`queue_long_turn_sec`) 넘게 열려 있으면 그 slot을 긴 일로 세고, 최근 24시간에 turn이 돈 시간을 더해 30분(`queue_long_session_sec`)이 넘은 세션도 긴 일이다. 긴 일이 칸을 채우고 있으면 새로 뜨는 것은 짧은 일뿐이다. 칸에 막힌 긴 세션은 뒤의 짧은 일을 막지 않고 기다리며, 쉬는 worker를 떼게 하지도 않는다. 이미 도는 긴 turn은 끊지 않는다. slot이 모두 찼을 때 긴 세션이 turn 끝에 다시 겨루면, 칸에 막혀 기다리던 긴 일도 그 slot의 후보가 된다. 짧은 세션이 내놓는 slot은 긴 일 칸을 비우지 않으므로 그 후보가 아니다. 세 값은 설정 > 워크스페이스 > 실행 한도에서 바꾼다.
 
+slot이 모두 찼을 때 다른 주인의 세션이 기다리고, slot이 비면 위의 차례에서 그 세션이 뽑힌다면, 30분(`turn_yield_after_sec`) 넘게 돈 turn에 양보를 요청한다(턴 양보, `turn_yield_enabled`, 기본 켜짐). 요청받은 turn은 도중에 끊기지 않는다. 보내던 모델 요청을 마친 뒤 다음 도구 호출 앞에서 멈추고 `interrupted`(`slot_yielded`)로 끝나며, checkpoint를 남기고 worker가 내려가 slot이 기다리던 세션으로 간다. 일은 slot이 다시 나면 같은 주인의 새 `queued` turn이 사람 없이 checkpoint에서 이어 간다. 이어 가는 turn은 새 turn이라 턴 시간 상한(기본 한 시간)을 처음부터 다시 세므로, 입력 하나로 시작한 일이 양보를 되풀이하면 모두 합쳐 한 시간 넘게 돌 수 있다. 양보를 요청하기까지의 시간은 자리 지키는 시간(`queue_slot_hold_sec`)보다 짧아지지 않는다. 도구를 부르지 않는 turn, background task가 있는 turn, checkpoint를 남길 수 없는 turn은 멈추지 않는다. slot이 남는 설치에서는 달라지는 것이 없고, 턴 양보를 끄면 어느 turn에도 요청하지 않는다. 두 값은 설정 > 워크스페이스 > 실행 한도에서 바꾼다.
+
 #### 작은 노드와 시험 설치
 
 worker Pod는 requests와 limits가 같아서 쉬는 동안에도 `worker.memoryMb` 전체를 예약한다. 그래서 대략 다음 수만큼만 동시에 뜬다.

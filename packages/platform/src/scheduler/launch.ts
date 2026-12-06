@@ -46,6 +46,7 @@ import {
   selectWorkerImage,
   type WorkerImageCandidate,
 } from "./worker-images.ts";
+import { requestYields } from "./yield-pass.ts";
 
 type PinnedImage = { image: string; runtime: ImageRuntime | undefined };
 type PinnedImages = {
@@ -881,4 +882,16 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       perPassCap,
     });
   }
+  // Last, after the cheap ways to a slot: what an idle worker was asked to
+  // give back counts as room on its way.
+  await requestYields(ctx, {
+    free,
+    ownerSharePercent,
+    long,
+    launchable: async (sessionId) => {
+      if (images === undefined) images = await pinnedImages();
+      if (images === null) return false;
+      return (await imageFor(sessionId, images, false)) !== null;
+    },
+  });
 }

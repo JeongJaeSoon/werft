@@ -1,6 +1,7 @@
 import {
   BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
+  carriedFromSchema,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
@@ -23,6 +24,11 @@ import {
   carryPushIntents,
 } from "./parked-group.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
+import { recordEvent } from "./session-events.ts";
+
+export const TURN_YIELDED = "turn_yielded";
+export const TURN_YIELD_RESUMED = "turn_yield_resumed";
+const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 /**
  * What the turn that carries a stopped turn on is told. The engine was cut
@@ -138,6 +144,33 @@ export function requestBoundaryStop(
 }
 
 /**
+ * Takes an ask for `reason` back while its turn still runs and its worker
+ * has not declined it. One statement on the turn's own row: a finalize that
+ * ended the turn first leaves nothing to take back, and one that comes after
+ * ends a turn nothing was asked of. A worker that already cut for the ask
+ * still ends its turn as stopped, and the turn is carried on all the same.
+ */
+export async function withdrawBoundaryStop(
+  db: Database,
+  turnRowId: number,
+  reason: BoundaryStopReason,
+): Promise<boolean> {
+  const taken = await db
+    .update(turns)
+    .set({ boundaryStopRequestedAt: null, boundaryStopReason: null })
+    .where(
+      and(
+        eq(turns.id, turnRowId),
+        eq(turns.status, "running"),
+        eq(turns.boundaryStopReason, reason),
+        isNull(turns.boundaryStopDeclinedAt),
+      ),
+    )
+    .returning({ id: turns.id });
+  return taken.length > 0;
+}
+
+/**
  * The ask this attempt's running turn still owes an answer to: handed out
  * on every poll until the turn ends or its worker declines, as an interrupt
  * is, so a poll lost on the way loses nothing.
@@ -221,6 +254,7 @@ export async function carryStoppedTurnOn(
   const [stopped] = await tx
     .select({
       sequence: turns.sequence,
+      terminalReason: turns.terminalReason,
       actorId: turns.actorId,
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
@@ -242,11 +276,12 @@ export async function carryStoppedTurnOn(
     .select({ sequence: max(turns.sequence) })
     .from(turns)
     .where(eq(turns.sessionId, session.id));
+  const sequence = (last?.sequence ?? stopped.sequence) + 1;
   const [turn] = await tx
     .insert(turns)
     .values({
       sessionId: session.id,
-      sequence: (last?.sequence ?? stopped.sequence) + 1,
+      sequence,
       message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
       status: "queued",
       createdAt: sql`clock_timestamp()`,
@@ -257,7 +292,7 @@ export async function carryStoppedTurnOn(
       callerChannel: stopped.callerChannel,
       requesterAuth: carriedAuth(stopped.requesterAuth, {
         turn: String(stopped.sequence),
-        reason: "boundary_stop",
+        reason: CARRIED_BY_BOUNDARY_STOP,
       }),
       sources: await input.sources.continuedSources(tx, session.id),
       ...(await carriedTurnQueue(tx, session.id, stopped)),
@@ -282,4 +317,55 @@ export async function carryStoppedTurnOn(
       .set({ state: "draining" })
       .where(fencedAttempt(input.fence, input.at));
   }
+  if (stopped.terminalReason === BOUNDARY_STOP_TURN_REASONS.yield) {
+    await recordEvent(tx, {
+      sessionId: session.id,
+      type: "system",
+      payload: {
+        type: "system",
+        subtype: TURN_YIELDED,
+        continued_by: String(sequence),
+      },
+      turnRowId: input.turnRowId,
+      now: input.at,
+    });
+  }
+}
+
+/**
+ * The `turn_yield_resumed` record of a turn that starts to carry a yielded
+ * turn on. Nothing for any other turn. Under the session lock of the
+ * next-input that starts it.
+ */
+export async function recordYieldResumed(
+  tx: Database,
+  sessionId: string,
+  turn: { id: number; requesterAuth: unknown },
+  now: Date,
+): Promise<void> {
+  const from = carriedFromSchema.safeParse(
+    (turn.requesterAuth as { carried_from?: unknown } | null)?.carried_from,
+  );
+  if (!from.success || from.data.reason !== CARRIED_BY_BOUNDARY_STOP) return;
+  const [stopped] = await tx
+    .select({ terminalReason: turns.terminalReason })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.sequence, Number(from.data.turn)),
+      ),
+    );
+  if (stopped?.terminalReason !== BOUNDARY_STOP_TURN_REASONS.yield) return;
+  await recordEvent(tx, {
+    sessionId,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype: TURN_YIELD_RESUMED,
+      yielded_turn: from.data.turn,
+    },
+    turnRowId: turn.id,
+    now,
+  });
 }

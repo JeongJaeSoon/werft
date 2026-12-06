@@ -18,9 +18,17 @@ import {
   Page,
   SettingsSection,
   Skeleton,
+  Switch,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, type Ref, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  Fragment,
+  type Ref,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { FormRow } from "../components/form-row.tsx";
@@ -38,6 +46,7 @@ type NumberKey = Exclude<
   | "session_archive_after_days"
   | "session_archive_dry_run"
   | "timed_park_enabled"
+  | "turn_yield_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
 /** Only the keys to change. */
@@ -47,10 +56,11 @@ type Drafts = Partial<
   Record<NumberKey | "session_archive_after_days", string> & {
     workspace_enforce: Enforce;
     session_archive_dry_run: boolean;
+    turn_yield_enabled: boolean;
   }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
-type Row = NumberLimit["name"] | "enforce" | "archive";
+type Row = NumberLimit["name"] | "yield" | "enforce" | "archive";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -70,6 +80,7 @@ export type NumberLimit = {
     | "longShare"
     | "longTurn"
     | "longSession"
+    | "yieldAfter"
     | "storage"
     | "checkpoint"
     | "stopped"
@@ -195,6 +206,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     whole: true,
   },
   {
+    key: "turn_yield_after_sec",
+    name: "yieldAfter",
+    env: undefined,
+    min: 60,
+    aboveMin: false,
+    max: 604_800,
+    whole: true,
+  },
+  {
     key: "storage_limit_bytes",
     name: "storage",
     env: "STORAGE_LIMIT_BYTES",
@@ -288,12 +308,16 @@ export function ExecutionLimitsScreen() {
 }
 
 const ROWS: readonly Row[] = [
-  ...NUMBER_LIMITS.map((limit) => limit.name),
+  // The yield switch sits right above the time it goes by.
+  ...NUMBER_LIMITS.flatMap((limit): Row[] =>
+    limit.name === "yieldAfter" ? ["yield", limit.name] : [limit.name],
+  ),
   "enforce",
   "archive",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
+  ["turn_yield_enabled", "yield"],
   ["workspace_enforce", "enforce"],
   ["session_archive_after_days", "archive"],
   ["session_archive_dry_run", "archive"],
@@ -341,6 +365,13 @@ function pendingOf(
     );
     if (value === null) invalid.push(limit.name);
     else if (differs(limit.key, value)) patch[limit.key] = value;
+  }
+  // An older API answers without it, as with the number limits above.
+  if (config.turn_yield_enabled !== undefined) {
+    const yields = drafts.turn_yield_enabled ?? config.turn_yield_enabled.value;
+    if (differs("turn_yield_enabled", yields)) {
+      patch.turn_yield_enabled = yields;
+    }
   }
   const enforce = drafts.workspace_enforce ?? config.workspace_enforce.value;
   if (differs("workspace_enforce", enforce)) patch.workspace_enforce = enforce;
@@ -400,8 +431,8 @@ function Limits({
         max: new Intl.NumberFormat(locale).format(ARCHIVE_DAYS.max),
       });
     }
-    // A choice from the list is never invalid here; only the server refuses.
-    if (row === "enforce" || row === "archiveMode") {
+    // A choice or a switch is never invalid here; only the server refuses.
+    if (row === "enforce" || row === "archiveMode" || row === "yield") {
       return error ? refusalText(t, error, PERMISSION, role) : "";
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
@@ -521,15 +552,27 @@ function Limits({
       {/* One block: the form's gap-4 would otherwise add to each row's rule. */}
       <div>
         {answeredOf(config).map((limit) => (
-          <NumberRow
-            key={limit.key}
-            limit={limit}
-            entry={config[limit.key]}
-            typed={drafts[limit.key] ?? `${config[limit.key].value}`}
-            error={errors[limit.name]}
-            controlRef={controlOf(limit.name)}
-            onChange={(text) => change({ [limit.key]: text } as Drafts)}
-          />
+          <Fragment key={limit.key}>
+            {limit.name === "yieldAfter" ? (
+              <YieldRow
+                entry={config.turn_yield_enabled}
+                enabled={
+                  drafts.turn_yield_enabled ?? config.turn_yield_enabled.value
+                }
+                error={errors.yield}
+                controlRef={controlOf("yield")}
+                onChange={(value) => change({ turn_yield_enabled: value })}
+              />
+            ) : null}
+            <NumberRow
+              limit={limit}
+              entry={config[limit.key]}
+              typed={drafts[limit.key] ?? `${config[limit.key].value}`}
+              error={errors[limit.name]}
+              controlRef={controlOf(limit.name)}
+              onChange={(text) => change({ [limit.key]: text } as Drafts)}
+            />
+          </Fragment>
         ))}
         <EnforceRow
           entry={config.workspace_enforce}
@@ -666,6 +709,70 @@ function NumberRow({
             { value: valueText(entry.default) },
           ),
           t(`limits.${name}.applies`),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/** Whether a turn that ran long is asked to give its slot up. */
+function YieldRow({
+  entry,
+  enabled,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: InstallationConfig["turn_yield_enabled"];
+  readonly enabled: boolean;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLButtonElement>;
+  readonly onChange: (value: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const stateText = (on: boolean) =>
+    t(on ? "limits.yield.on" : "limits.yield.off");
+
+  return (
+    <FormRow label={t("limits.yield.title")} hint={t("limits.yield.hint")}>
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={undefined}
+          refused={t("limits.yield.refused")}
+        />
+      ) : null}
+      <div className="flex items-center gap-2">
+        <Switch
+          ref={controlRef}
+          checked={enabled}
+          aria-label={t("limits.yield.label")}
+          aria-invalid={error !== undefined || undefined}
+          aria-describedby={describedBy(
+            entry.blocked && `${id}-blocked`,
+            `${id}-notes`,
+            error !== undefined && `${id}-error`,
+          )}
+          onCheckedChange={onChange}
+        />
+        {/* The switch already says its state; this is for sighted readers. */}
+        <Text as="span" variant="sub" aria-hidden="true">
+          {stateText(enabled)}
+        </Text>
+      </div>
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.yield.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: stateText(entry.default) },
+          ),
+          t("limits.yield.applies"),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>

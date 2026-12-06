@@ -62,6 +62,8 @@ const CONFIG: InstallationConfig = {
   queue_long_share_percent: unsaved(60),
   queue_long_turn_sec: unsaved(240),
   queue_long_session_sec: unsaved(1200),
+  turn_yield_enabled: unsaved(true),
+  turn_yield_after_sec: unsaved(900),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -109,6 +111,8 @@ describe("installation config routes", () => {
       { session_cost_limit_usd: 0.5, session_token_limit: 0 },
       { workspace_enforce: "fail" },
       { session_archive_after_days: 0, session_archive_dry_run: false },
+      { turn_yield_enabled: false, turn_yield_after_sec: 60 },
+      { turn_yield_enabled: true, turn_yield_after_sec: 604_800 },
       {},
     ]) {
       const asked: unknown[] = [];
@@ -162,6 +166,12 @@ describe("installation config routes", () => {
     [{ queue_long_turn_sec: 1.5 }, "queue_long_turn_sec"],
     [{ queue_long_session_sec: 86_401 }, "queue_long_session_sec"],
     [{ queue_long_session_sec: "1800" }, "queue_long_session_sec"],
+    [{ turn_yield_enabled: "true" }, "turn_yield_enabled"],
+    [{ turn_yield_enabled: 1 }, "turn_yield_enabled"],
+    [{ turn_yield_after_sec: 59 }, "turn_yield_after_sec"],
+    [{ turn_yield_after_sec: 604_801 }, "turn_yield_after_sec"],
+    [{ turn_yield_after_sec: 1.5 }, "turn_yield_after_sec"],
+    [{ turn_yield_after_sec: "1800" }, "turn_yield_after_sec"],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.

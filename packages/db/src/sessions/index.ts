@@ -128,6 +128,11 @@ export {
   titleSources,
   workspaceOfSession,
 } from "./session-projections.ts";
+export {
+  idleSince,
+  idleWorkerCondition,
+  turnYieldStore,
+} from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export type {
   SessionSourceParticipation,

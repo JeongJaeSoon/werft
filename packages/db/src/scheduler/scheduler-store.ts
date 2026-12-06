@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ExecutionBackend as ExecutionBackendKind,
   executionBackendSchema,
-  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -48,7 +47,6 @@ import {
   max,
   notInArray,
   or,
-  type SQL,
   sql,
 } from "drizzle-orm";
 import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
@@ -72,6 +70,8 @@ import {
   contextGap,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
+  idleSince,
+  idleWorkerCondition,
   keptWithoutClaim,
   launchRefusal,
   longWorkHeld,
@@ -80,6 +80,7 @@ import {
   recordRoomWait,
   setAsideReclaimable,
   slotOnItsWayBack,
+  turnYieldStore,
   waitedSinceCapacityWait,
 } from "../sessions/index.ts";
 import {
@@ -123,31 +124,6 @@ export type PostgresSchedulerStoreOptions = {
 };
 
 const PASS_LOCK_KEY = "scheduler:pass";
-
-/**
- * Over a launch row joined to the session bound to it: the worker is idle.
- * An active session, past its startup (a worker that has not polled yet is
- * still restoring), whose last checkpoint committed, with no turn open —
- * one awaiting a person's answer is open — or queued.
- */
-function idleWorkerCondition(): SQL {
-  return sql`${sessions.admissionState} = 'active'
-    AND ${sessions.restoreAttemptId} IS DISTINCT FROM ${workerLaunches.claimedAttemptId}
-    AND ${sessions.checkpointPendingReason} IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM ${turns}
-      WHERE ${turns.sessionId} = ${sessions.id}
-        AND ${inArray(turns.status, UNFINISHED_TURN_STATUSES)}
-    )`;
-}
-
-/** The later of its launch's reservation and the session's last turn end. */
-function idleSince(): SQL<string> {
-  return sql<string>`GREATEST(${workerLaunches.slotReservedAt}, (
-    SELECT max(${turns.endedAt}) FROM ${turns}
-    WHERE ${turns.sessionId} = ${sessions.id}
-  ))`;
-}
 
 const DESIRED_RUNNING = "running";
 
@@ -213,6 +189,7 @@ export function createPostgresSchedulerStore(
     ...(options.logger ? { logger: options.logger } : {}),
   });
   return {
+    ...turnYieldStore(db),
     async acquirePassLock(): Promise<PassLock | null> {
       const client = await options.connectForLock();
       // A session-level lock lives exactly as long as its connection: once

@@ -12,8 +12,12 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { longShare, ownerShare } from "./launch-order.ts";
-import { CAPACITY_WAIT_LIMIT_MS, type ProxyRefusal } from "./options.ts";
+import { longShare, ownerShare, SEAT_RULES } from "./launch-order.ts";
+import {
+  CAPACITY_WAIT_LIMIT_MS,
+  type ProxyRefusal,
+  type TurnYieldSettings,
+} from "./options.ts";
 import type {
   EnsureExecutionResult,
   ExecutionBackend,
@@ -48,7 +52,9 @@ import type {
   ReserveLaunchInput,
   SchedulerDemand,
   SchedulerStore,
+  SlotTurn,
   StoredLaunchIntent,
+  TurnYieldOutcome,
   WorkerImageRefusal,
   WorkspaceReclaimClaim,
   WorkspaceTtls,
@@ -618,6 +624,32 @@ class MemoryStore implements SchedulerStore {
     };
   }
 
+  /** Turns that run in held slots, as a test sets them. */
+  slotTurns: SlotTurn[] = [];
+  /** What asking a session's turn answers; unset, `requested`. */
+  readonly yieldOutcomes = new Map<string, TurnYieldOutcome>();
+  /** The `afterSec` each `runningTurns` was asked with. */
+  readonly yieldAfterSecs: number[] = [];
+
+  async runningTurns({ afterSec }: { afterSec: number }) {
+    this.yieldAfterSecs.push(afterSec);
+    return this.slotTurns.filter(
+      (turn) => turn.asked || turn.ranMs >= afterSec * 1_000,
+    );
+  }
+
+  async requestTurnYield(turn: SlotTurn): Promise<TurnYieldOutcome> {
+    const outcome = this.yieldOutcomes.get(turn.sessionId) ?? "requested";
+    if (outcome === "requested") turn.asked = true;
+    return outcome;
+  }
+
+  async withdrawTurnYield(turn: SlotTurn) {
+    if (!turn.asked) return false;
+    turn.asked = false;
+    return true;
+  }
+
   /** Idle sessions whose checkpoint does not cover every turn they ran. */
   readonly uncoveredSessions = new Set<string>();
 
@@ -1154,6 +1186,8 @@ function harness(
     retractedImages?: { image: string; runtime: ImageRuntime }[];
     stop?: AbortSignal;
     stopDeadlineMs?: number;
+    turnYield?: () => Promise<TurnYieldSettings>;
+    turnYieldsPerPass?: number;
     workerLimits?: () => Promise<WorkerLimits>;
     workspaceGc?: boolean;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
@@ -1203,6 +1237,12 @@ function harness(
       ...(options.ownerSharePercent === undefined
         ? {}
         : { ownerSharePercent: options.ownerSharePercent }),
+      ...(options.turnYield === undefined
+        ? {}
+        : { turnYield: options.turnYield }),
+      ...(options.turnYieldsPerPass === undefined
+        ? {}
+        : { turnYieldsPerPass: options.turnYieldsPerPass }),
       store,
     });
   const reclaim = () =>
@@ -6792,5 +6832,241 @@ describe("a full slot limit", () => {
       ),
       { runs: 100 },
     );
+  });
+});
+
+describe("turns asked to yield", () => {
+  const YIELD = {
+    enabled: true,
+    afterSec: SEAT_RULES.turnYieldAfterSec,
+    holdSec: SEAT_RULES.slotHoldSec,
+  };
+  const LONG_S = YIELD.afterSec * 2;
+
+  /** A claimed worker whose turn has run `ranS` seconds. */
+  function runningTurn(
+    h: ReturnType<typeof harness>,
+    executionId: string,
+    ranS: number,
+  ): SlotTurn {
+    const row = h.store.seedActive({
+      claimed: true,
+      executionId,
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set(`${executionId}#1`, {
+      exited: false,
+      generation: 1,
+      operationId: row.operationId ?? "op",
+      sessionId: row.sessionId,
+    });
+    h.store.busySessions.add(row.sessionId);
+    const turn: SlotTurn = {
+      executionId,
+      generation: 1,
+      sessionId: parseSessionId(row.sessionId),
+      turnRowId: h.store.slotTurns.length + 1,
+      owner: queueOwnerKeySchema.parse(`session:${row.sessionId}`),
+      source: queueSourceKeySchema.parse("chat"),
+      long: false,
+      ranMs: ranS * 1_000,
+      asked: false,
+    };
+    h.store.slotTurns.push(turn);
+    return turn;
+  }
+
+  const refsOf = (turns: SlotTurn[]) =>
+    turns.map(({ executionId, generation }) => ({ executionId, generation }));
+
+  test("a pass with every slot taken asks a turn that ran the yield time to stop for a session that waits, and asks it once", async () => {
+    const h = harness(2, { turnYield: async () => YIELD });
+    const long = runningTurn(h, "busy-long", YIELD.afterSec);
+    runningTurn(h, "busy-short", YIELD.afterSec - 1);
+    h.store.addUnassigned(1);
+
+    const first = await h.run();
+
+    expect(first.yieldsRequested).toEqual(refsOf([long]));
+    expect(first.launched).toEqual([]);
+    expect(long.asked).toBe(true);
+    expect(
+      h.records.filter((r) => r.message.startsWith("Turn asked to yield")),
+    ).toHaveLength(1);
+    // Asked already, and still wanted: the next pass leaves it as it is.
+    const second = await h.run();
+    expect(second.yieldsRequested).toEqual([]);
+    expect(second.yieldsWithdrawn).toEqual([]);
+    expect(long.asked).toBe(true);
+  });
+
+  test("a pass asks no turn while an idle worker can give its slot instead, and counts the slot it asked back", async () => {
+    const h = harness(2, { turnYield: async () => YIELD });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "idle-1",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("idle-1#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.idleWorkersStopped).toHaveLength(1);
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(long.asked).toBe(false);
+  });
+
+  test("no turn is asked for a session no image would launch", async () => {
+    const h = harness(1, {
+      turnYield: async () => YIELD,
+      imageRuntime: {
+        engine: "claude",
+        sdkVersion: "0.3.280",
+        cliVersion: "2.1.280",
+        profileDigestScheme: 1,
+      },
+      engineOfKind: (kind) =>
+        ({ claude_agent_sdk: "claude", codex_app_server: "codex" })[kind],
+    });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    const [waiting] = h.store.addUnassigned(1);
+    // No configured image runs its engine.
+    h.store.runtimeKinds.set(waiting as string, "codex_app_server");
+
+    const summary = await h.run();
+
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(long.asked).toBe(false);
+  });
+
+  test("a turn asked before is let off once nobody waits for its slot", async () => {
+    const h = harness(1, { turnYield: async () => YIELD });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    const [waiting] = h.store.addUnassigned(1);
+    expect((await h.run()).yieldsRequested).toEqual(refsOf([long]));
+
+    h.store.unassigned.delete(waiting as string);
+    const summary = await h.run();
+
+    expect(summary.yieldsWithdrawn).toEqual(refsOf([long]));
+    expect(long.asked).toBe(false);
+    expect(
+      h.records.filter((r) => r.message.startsWith("Turn let off its yield")),
+    ).toHaveLength(1);
+  });
+
+  test("switched off, a pass asks no turn and lets off the ones asked", async () => {
+    const settings = { ...YIELD };
+    const h = harness(1, { turnYield: async () => settings });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    h.store.addUnassigned(1);
+    expect((await h.run()).yieldsRequested).toEqual(refsOf([long]));
+
+    settings.enabled = false;
+    const summary = await h.run();
+
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(summary.yieldsWithdrawn).toEqual(refsOf([long]));
+  });
+
+  test("a turn is listed from the later of the yield time and the hold time", async () => {
+    const h = harness(1, {
+      turnYield: async () => ({ enabled: true, afterSec: 60, holdSec: 120 }),
+    });
+    runningTurn(h, "busy", 90);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(h.store.yieldAfterSecs).toEqual([120]);
+    expect(summary.yieldsRequested).toEqual([]);
+  });
+
+  test("a turn the store will not ask is logged and the pass goes on", async () => {
+    const h = harness(1, { turnYield: async () => YIELD });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    h.store.yieldOutcomes.set(long.sessionId, "awaiting_input");
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(
+      h.records.filter((r) => r.message === "Turn not asked to yield"),
+    ).toHaveLength(1);
+  });
+
+  test("a yield setting that cannot be read skips the asking and leaves the launches and what was asked", async () => {
+    let unreadable = false;
+    const h = harness(2, {
+      turnYield: async () => {
+        if (unreadable) {
+          throw new InstallationConfigUnavailableError("turn_yield_enabled");
+        }
+        return YIELD;
+      },
+    });
+    const long = runningTurn(h, "busy-long", LONG_S);
+    h.store.addUnassigned(2);
+    // One slot is free: the first waiting session launches, the second waits.
+    const first = await h.run();
+    expect(first.launched).toHaveLength(1);
+    expect(first.yieldsRequested).toEqual(refsOf([long]));
+
+    unreadable = true;
+    const second = await h.run();
+
+    expect(second.yieldsRequested).toEqual([]);
+    expect(second.yieldsWithdrawn).toEqual([]);
+    expect(long.asked).toBe(true);
+    expect(
+      h.records.filter(
+        (r) => r.message === "Turn yields skipped: the setting cannot be read",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("the per-pass cap of new asks is the scheduler's option, and must be a whole number", async () => {
+    const h = harness(3, {
+      turnYield: async () => YIELD,
+      turnYieldsPerPass: 1,
+    });
+    const turns = [1, 2, 3].map((n) => runningTurn(h, `busy-${n}`, LONG_S + n));
+    h.store.addUnassigned(3);
+
+    expect((await h.run()).yieldsRequested).toHaveLength(1);
+    expect((await h.run()).yieldsRequested).toHaveLength(1);
+    expect(turns.filter((turn) => turn.asked)).toHaveLength(2);
+
+    for (const turnYieldsPerPass of [-1, 1.5]) {
+      const bad = harness(1, { turnYieldsPerPass });
+      await expect(bad.run()).rejects.toThrow("turnYieldsPerPass");
+    }
+  });
+
+  test("with no turn that ran the yield time, the line is not read again", async () => {
+    const h = harness(1, { turnYield: async () => YIELD });
+    runningTurn(h, "busy", YIELD.afterSec - 1);
+    h.store.addUnassigned(1);
+    let reads = 0;
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      if (input.limit > 0) reads += 1;
+      return inspect(input);
+    };
+
+    await h.run();
+
+    // The pass's own read of the line, and none for yields.
+    expect(reads).toBe(1);
   });
 });

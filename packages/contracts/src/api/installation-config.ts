@@ -48,6 +48,10 @@ export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Seconds of turns in a day past which a session is long work. */
 export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
+/** Whether a turn that ran long is asked to give its slot up. */
+export const TURN_YIELD_ENABLED_DEFAULT = true;
+/** Seconds a turn runs before it may be asked to give its slot up. */
+export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
@@ -270,6 +274,24 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(86_400),
     default: QUEUE_LONG_SESSION_SEC_DEFAULT,
   },
+  /**
+   * Whether a turn that ran `turn_yield_after_sec` is asked to stop before
+   * its next tool when another owner's session would take its slot. The
+   * turn goes on by itself, in a turn of its own, once a slot is free again.
+   * Only while every slot is taken.
+   */
+  turn_yield_enabled: {
+    schema: z.boolean(),
+    default: TURN_YIELD_ENABLED_DEFAULT,
+  },
+  /**
+   * How long a turn runs before it may be asked to give its slot up; never
+   * sooner than `queue_slot_hold_sec`.
+   */
+  turn_yield_after_sec: {
+    schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),
+    default: TURN_YIELD_AFTER_SEC_DEFAULT,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -366,6 +388,8 @@ export const installationConfigEntriesSchema = z
     queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
+    turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
+    turn_yield_after_sec: entrySchema(rule("turn_yield_after_sec")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -414,6 +438,8 @@ export const updateInstallationConfigRequestSchema = z
     queue_long_share_percent: rule("queue_long_share_percent").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
+    turn_yield_enabled: rule("turn_yield_enabled").optional(),
+    turn_yield_after_sec: rule("turn_yield_after_sec").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
