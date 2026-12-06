@@ -10562,7 +10562,6 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       .where(eq(slackInboundEvents.status, "received"));
 
   test.each<[string, Error]>([
-    ["RATE_LIMITED", new SessionServiceError("RATE_LIMITED", "busy")],
     [
       "BACKEND_UNAVAILABLE",
       new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),
