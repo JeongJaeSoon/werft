@@ -553,7 +553,6 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
           return true;
         },
         takeMs: 1,
-        leaseMs: 1,
         claimMs: 60_000,
         limit: 10,
         deadline: Date.now() + 10_000,

@@ -1,6 +1,6 @@
 {
-  "id": "fe370150-07ce-4a7a-a6ab-5c9a06b7ecfe",
-  "prevId": "5947ac95-1ac2-4e68-a5d1-425a60cc7138",
+  "id": "e683f503-daef-4e06-8ef8-df785d5d81ed",
+  "prevId": "fe370150-07ce-4a7a-a6ab-5c9a06b7ecfe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11312,6 +11312,13 @@
         },
         "unjudged_count": {
           "name": "unjudged_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "stale_count": {
+          "name": "stale_count",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,

@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_TURN_LEASE_MS,
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
@@ -579,7 +578,6 @@ export function slackMentionTurnEndings(deps: {
         status,
       ),
     takeMs: OPERATOR_TURN_TAKE_MS,
-    leaseMs: CONVERSATION_TURN_LEASE_MS,
     claimMs: deps.claimMs,
     limit: deps.limit,
     deadline: deps.deadline,
