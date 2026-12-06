@@ -185,7 +185,7 @@ describe("로그인 세션", () => {
     expect(top.getByText(`만료: ${at(EXPIRES)}`)).toBeDefined();
     const next = within(second as HTMLElement);
     expect(next.getByText("Windows의 Edge")).toBeDefined();
-    expect(next.queryByText("지금 이 기기")).toBeNull();
+    expect(next.queryByText("지금 이 기기") === null).toBe(true);
     expect(next.getByText("로그인 방법: Okta")).toBeDefined();
     expect(
       next.getByText(`로그인: ${at("2026-11-20T01:00:00.000Z")}`),
@@ -202,8 +202,8 @@ describe("로그인 세션", () => {
     renderAt(PAGE, sessionServer([sessionOf({ current: true })]).routes);
     const [row] = await rows();
     const mark = within(row as HTMLElement).getByText("지금 이 기기");
-    expect(mark.closest('[data-slot="badge"]')).toBeNull();
-    expect(mark.closest('[data-slot="status-text"]')).not.toBeNull();
+    expect(mark.closest('[data-slot="badge"]') === null).toBe(true);
+    expect(mark.closest('[data-slot="status-text"]') === null).toBe(false);
   });
 
   test("이름 없는 공급자, 기록 없는 방법과 마지막 사용, 읽을 수 없는 브라우저는 그렇다고 보인다", async () => {
@@ -300,8 +300,8 @@ describe("로그인 세션", () => {
     expect(calls(api, "POST", OTHERS)).toHaveLength(1);
     await waitFor(async () => expect(await rows()).toHaveLength(1));
     expect(
-      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }),
-    ).toBeNull();
+      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }) === null,
+    ).toBe(true);
   });
 
   test("이미 끝난 세션을 끊어 404가 오면 목록을 다시 읽고 이미 끝났다고 알린다", async () => {
@@ -379,10 +379,12 @@ describe("로그인 세션", () => {
     expect((await screen.findByRole("status")).textContent).toBe(
       "불러오는 중입니다",
     );
-    expect(screen.queryByRole("list", { name: "로그인 세션 목록" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }),
-    ).toBeNull();
+      screen.queryByRole("list", { name: "로그인 세션 목록" }) === null,
+    ).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "다른 곳 모두 끊기" }) === null,
+    ).toBe(true);
   });
 
   test("세션이 없으면 빈 상태 문구를 보인다", async () => {
