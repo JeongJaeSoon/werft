@@ -43,7 +43,7 @@ Codex エンジン（種類 `openai_responses`）の接続はもう作れませ�
 
 - `v0.6.4` から `v0.6.7` までの api は、1 回の実行の件数のどれかが 0 でなければ、api ログに `Stored Codex rows deleted` の 1 行を件数とともに残します。すべて 0 なら行はありません。`failed` は失敗した段階の数です。0 でなければ残りがあるかもしれず、次の実行が再び試みます。
 - 監査記録（ツール呼び出しの監査、権限の判定）は保持期間まで残ります。保存済みの合計（予算の支出、ストレージ使用量、日ごとのツール呼び出し数、モデル別の使用量の集計）はそのままで、Codex の分も差し引きません。使用量の画面でセッションから数え直す値（セッション数とその費用、人・キー・エージェント別の表示）は削除したセッションの分だけ減ります。
-- Codex セッションの provider 使用量と checkpoint の合計は削除した分だけ減ります。`/metrics` で削除したセッションから数える counter（`werft_provider_tokens_total`、`werft_provider_cost_usd_total`、`werft_turns_total`、`werft_session_no_capacity_failures_total`）は reset に見えることがあります。
+- Codex セッションの provider 使用量と checkpoint の合計は削除した分だけ減ります。`/metrics` で削除したセッションから数える counter（`werft_provider_tokens_total`、`werft_provider_cost_usd_total`、`werft_turns_total`）は reset に見えることがあります。
 - まだ予算を確保している provider 呼び出しの記録は、セッションを削除した後も残ります。reconciler が結果を `unknown` と記録したら、運用者が保留額を解放します。
 - receipt は削除せず、ずっと残ります。削除したセッションが対象の receipt を読むと `404` です。ツール呼び出しの記録も残ります。
 

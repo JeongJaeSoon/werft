@@ -716,6 +716,11 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   let workers: IdleWorkers | undefined;
   let waits: PersonWaits | undefined;
   let blocked = 0;
+  // Its last launch waited out its time for room just now: it takes a free
+  // slot, but no idle worker is stopped and no park brought forward for one
+  // it would likely wait in again. Once that time passes again it is counted
+  // as anyone is.
+  const returnedForRoom = new Set<string>();
   const stillToCount = async (): Promise<number> => {
     if (options.slotLimit === 0) return 0;
     lock.throwIfAborted();
@@ -736,6 +741,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     // The seats yields keep for short sessions are the first page's.
     let entrusted: number | undefined;
     for (;;) {
+      for (const waiting of page.waiting) {
+        if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
+      }
       const { launches, heldBack } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
@@ -782,7 +790,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
     if (free <= 0) {
-      blocked += 1;
+      if (!returnedForRoom.has(sessionId)) blocked += 1;
       continue;
     }
     const retractedImages =

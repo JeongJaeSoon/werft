@@ -82,12 +82,18 @@ export type WaitingSession = {
   /** Its turns ran past the long-session time in the window. */
   long: boolean;
   /**
+   * Its last launch gave its slot back after waiting for room, less than
+   * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` ago.
+   */
+  returnedForRoom?: boolean;
+  /**
    * It waits to carry on a long turn that gave its slot up, and the line
    * counts it as long work while it waits. Such a turn keeps its place in
    * the long share until it is back: it is not held to the share and a pick
    * of it counts no new long work. Only as many keep a place as the long
    * slots held leave, first in line first: the rest, back into a share long
-   * work filled while they were away, are long work like any other.
+   * work filled while they were away, are long work like any other. Not
+   * while `returnedForRoom`.
    */
   carriesYield?: boolean;
   /**
@@ -119,8 +125,17 @@ export function entrustedSeats(
   return waiting.filter((session) => yieldedJustNow(session, now)).length;
 }
 
-const isShort = (session: { long: boolean; carriesYield?: boolean }) =>
-  !session.long && session.carriesYield !== true;
+// A session that gave its slot back for room just now asked no turn to
+// yield, so a slot a yield keeps is not its: in the long share's terms it
+// may carry a yielded turn on that the mark stopped counting as one.
+const isShort = (session: {
+  long: boolean;
+  carriesYield?: boolean;
+  returnedForRoom?: boolean;
+}) =>
+  !session.long &&
+  session.carriesYield !== true &&
+  session.returnedForRoom !== true;
 
 /** What the line knows of one owner that waits or runs. */
 export type OwnerFacts = {

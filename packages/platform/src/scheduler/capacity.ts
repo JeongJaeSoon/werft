@@ -1,13 +1,11 @@
-import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
+import { ROOM_WAIT_BEFORE_SLOT_RETURN_MS } from "./options.ts";
 import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
 import type {
   ExecutionObservation,
-  ExecutionRef,
   ExecutionRoomError,
 } from "./ports/execution-backend.ts";
 import type {
   ActiveExecution,
-  CapacityWait,
   IdleWorkers,
   PersonWaits,
 } from "./ports/scheduler-store.ts";
@@ -44,9 +42,14 @@ export function stillWithoutRoom(
 }
 
 /**
- * The resource waits for room: the wait is recorded and logged, room is
- * asked for, and past `CAPACITY_WAIT_LIMIT_MS` the launch is given up on.
- * Never replaced meanwhile: a rebuilt resource waits for the same room.
+ * The resource waits for room: the wait is recorded and logged and room is
+ * asked for. Never replaced meanwhile: a rebuilt resource waits for the same
+ * room. Its input is never failed for the wait, but past
+ * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` its slot goes back to the line: room
+ * may be missing for this resource alone, and another session could run in
+ * the slot. Once given back it asks nothing more of idle workers, and
+ * neither does the session's next launch while it waits for room, if it
+ * took its slot within that time again.
  */
 export async function waitForCapacity(
   ctx: PassContext,
@@ -71,31 +74,25 @@ export async function waitForCapacity(
   } else if (wait.previousMessage !== message) {
     logger.warn("Execution still waiting for capacity", fields);
   }
-  if (await waitedPastLimit(ctx, ref, wait, fields)) return;
-  summary.waitingForCapacity.push(ref);
-  await makeRoom(ctx, execution);
-}
-
-/**
- * Past `CAPACITY_WAIT_LIMIT_MS` the launch is given up on: true, and
- * nothing more is done for it this pass.
- */
-async function waitedPastLimit(
-  ctx: PassContext,
-  ref: ExecutionRef,
-  wait: CapacityWait,
-  fields: Record<string, unknown>,
-): Promise<boolean> {
-  if (wait.waitedMs < CAPACITY_WAIT_LIMIT_MS) return false;
-  ctx.lock.throwIfAborted();
-  if (await ctx.store.giveUpForCapacity(ref, CAPACITY_WAIT_LIMIT_MS)) {
-    ctx.summary.launchesNoCapacity.push(ref);
-    ctx.logger.error(
-      "Execution found no capacity in time; queued input failed with NO_CAPACITY",
-      { ...fields, limit_ms: CAPACITY_WAIT_LIMIT_MS },
-    );
+  if (wait.waitedMs >= ROOM_WAIT_BEFORE_SLOT_RETURN_MS) {
+    lock.throwIfAborted();
+    if (
+      await store.returnSlotAfterRoomWait(ref, ROOM_WAIT_BEFORE_SLOT_RETURN_MS)
+    ) {
+      summary.slotsReturnedForRoom.push(ref);
+      logger.warn(
+        "Execution waited long for a node with room; its slot goes back to the line",
+        { ...fields, slot_return_after_ms: ROOM_WAIT_BEFORE_SLOT_RETURN_MS },
+      );
+    }
+    return;
   }
-  return true;
+  summary.waitingForCapacity.push(ref);
+  // Its last launch already waited out its time for room. Room missing for
+  // it alone never comes from stopping someone's idle worker; room short for
+  // everyone comes anyway, as idle workers end on their own idle time.
+  if (execution.afterRoomReturn) return;
+  await makeRoom(ctx, execution);
 }
 
 /** The wait ended: the resource has room now, or is no longer pending. */
@@ -255,9 +252,8 @@ export async function hastenParks(
  * The provider had no room to build the launch and built nothing. Counted on
  * every pass it lasts and said once when it begins. Nothing is asked to make
  * room: it waits for a worker to end on its own. The slot stays held, so the
- * launch keeps its place ahead of sessions that have none yet — up to
- * `CAPACITY_WAIT_LIMIT_MS`, then it ends as a resource waiting for a node
- * does.
+ * launch keeps its place ahead of sessions that have none yet, for as long
+ * as the wait lasts.
  */
 export async function waitForRoom(
   ctx: PassContext,
@@ -279,7 +275,6 @@ export async function waitForRoom(
   if (wait.began) {
     ctx.logger.warn("Execution waiting for room; nothing was built", fields);
   }
-  if (await waitedPastLimit(ctx, ref, wait, fields)) return;
   ctx.summary.waitingForRoom.push(ref);
 }
 

@@ -67,7 +67,7 @@ describe("maskSecrets", () => {
       "att_123e4567-e89b-42d3-a456-426614174000",
       "req_123e4567-e89b-42d3-a456-426614174000",
       "max_concurrent_sessions_per_workspace_per_agent_limit",
-      "werft_session_no_capacity_failures_total",
+      "werft_sessions_waiting_for_capacity",
     ].join(" ");
     expect(maskSecrets(kept)).toBe(kept);
   });

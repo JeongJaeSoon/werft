@@ -170,7 +170,7 @@ worker는 claim 때 자기 이미지가 실제로 싣는 조합을 보낸다. �
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | HOME과 `/tmp` tmpfs 각각의 크기(MiB) |
 | `EXECUTION_DOCKER_STOP_TIMEOUT_SEC` | 120 | SIGTERM에서 SIGKILL까지의 유예. 30 미만이면 기동을 거부한다. worker에는 `WORKER_STOP_GRACE_SEC`로 가고, worker는 drain을 그 안에 맞춘다 |
 | `EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC` | 30 | Docker Engine API 요청 하나의 기한 |
-| `EXECUTION_NETWORK_LIMIT` | 없음 | Docker daemon 하나에 동시에 둘 worker 네트워크 수. 이 설치만이 아니라 daemon에 있는 모든 설치의 worker 네트워크를 센다. 다 차면 새 worker는 만들지 않고 다음 pass에서 다시 해 본다. 그동안 자리는 쥐고 있고 launch 실패로 세지 않는다. 쉬는 worker를 내리지 않으므로 앞선 worker가 끝나야 자리가 난다. 데몬 전체에서 센다(다른 설치·프로젝트의 worker 망 포함). 15분 기다려도 망이 나지 않으면 NO_CAPACITY로 끝난다. compose는 넘기지 않는다 |
+| `EXECUTION_NETWORK_LIMIT` | 없음 | Docker daemon 하나에 동시에 둘 worker 네트워크 수. 이 설치만이 아니라 daemon에 있는 모든 설치의 worker 네트워크를 센다. 다 차면 새 worker는 만들지 않고 다음 pass에서 다시 해 본다. 그동안 자리는 쥐고 있고 launch 실패로 세지 않는다. 쉬는 worker를 내리지 않으므로 앞선 worker가 끝나야 자리가 난다. 데몬 전체에서 센다(다른 설치·프로젝트의 worker 망 포함). 망이 날 때까지 기다리고, 기다리던 입력은 실패하지 않는다. compose는 넘기지 않는다 |
 | `EXECUTION_DOCKER_COMMAND` | 없음 | 이미지 entrypoint 대신 돌릴 명령(공백으로 나눈다). 테스트용이다 |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon 주소 |
 | `DOCKER_API_VERSION` | `v1.44` | 요청에 쓰는 Engine API 버전 |

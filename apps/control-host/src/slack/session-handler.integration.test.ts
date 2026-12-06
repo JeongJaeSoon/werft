@@ -13550,30 +13550,6 @@ describe.each(ENGINES)(
       });
     }
 
-    test("paused work resumed and paused again is told again: a resume that found no room went back to paused", async () => {
-      const { fixture, handle, sessionId } = await workThread();
-      await control(sessionId, "pause");
-      expect((await rowOf(sessionId)).admission).toBe("paused");
-      await deliver(fixture, reply(1, "and the next step"));
-      await drain(handle);
-      await control(sessionId, "resume");
-      expect((await rowOf(sessionId)).admission).toBe("resuming");
-      // As returnResumeToPaused leaves it: paused again, no event of its own.
-      await db
-        .update(sessions)
-        .set({ admissionState: "paused" })
-        .where(eq(sessions.id, sessionId));
-      await deliver(fixture, reply(2, "still there?"));
-      await drain(handle);
-      await deliver(fixture, reply(3, "hello?"));
-      await drain(handle);
-      expect(await told(fixture)).toEqual([
-        inThread(LINES.workPaused),
-        inThread(LINES.workPaused),
-      ]);
-      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
-    });
-
     test("a mention of stopped work by someone who may control it resumes the session and is its next turn", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
@@ -14282,46 +14258,6 @@ describe.each(ENGINES)(
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
         withHeld("carry on", [{ ts: at(3), body: "still there?" }]).text,
-      ]);
-    });
-
-    test("paused again after a resume that found no room: the replies of both pauses go with the first turn once it is resumed", async () => {
-      const { fixture, handle, sessionId } = await workThread();
-      await control(sessionId, "pause");
-      await deliver(fixture, reply(1, "the staging one is flaky"));
-      await drain(handle);
-      await control(sessionId, "resume");
-      // As returnResumeToPaused leaves it: paused again, no event of its own.
-      await db
-        .update(sessions)
-        .set({ admissionState: "paused" })
-        .where(eq(sessions.id, sessionId));
-      await deliver(fixture, reply(2, "ignore the lint job"));
-      await drain(handle);
-      expect(await told(fixture)).toEqual([
-        inThread(LINES.workPaused),
-        inThread(LINES.workPaused),
-      ]);
-      // Resumed again, and this time restored.
-      await control(sessionId, "resume");
-      await db
-        .update(sessions)
-        .set({ admissionState: "active" })
-        .where(eq(sessions.id, sessionId));
-      slack.threads.set(SLACK_THREAD, [
-        ROOT,
-        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
-        { ts: at(2), user: PERSON, text: "ignore the lint job" },
-        { ts: at(3), user: PERSON, text: `<@${BOT_USER}> carry on` },
-      ]);
-      await deliver(fixture, call(3, "carry on"));
-      await drain(handle);
-      expect(await messagesOf(sessionId)).toEqual([
-        "summarize the thread",
-        withHeld("carry on", [
-          { ts: at(1), body: "the staging one is flaky" },
-          { ts: at(2), body: "ignore the lint job" },
-        ]).text,
       ]);
     });
 
