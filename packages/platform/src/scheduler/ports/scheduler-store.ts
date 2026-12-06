@@ -507,7 +507,7 @@ export interface SchedulerStore {
   /**
    * Records that the provider had no room to build the launch at all
    * (`ExecutionRoomError`), on the same wait `recordCapacityWait` keeps, so
-   * `giveUpForCapacity` ends it alike. Nothing was built, so there is no
+   * the session shows it alike. Nothing was built, so there is no
    * credential to hold open and none is extended. Null when the launch is
    * claimed, gave its slot back, or is no longer the running generation.
    */
@@ -520,15 +520,6 @@ export interface SchedulerStore {
    * Returns how long it lasted, or null when the launch was not waiting.
    */
   clearCapacityWait(ref: ExecutionRef): Promise<number | null>;
-  /**
-   * Gives the launch up after it waited at least `limitMs` for room. Writes
-   * its kill intent, fails the input queued for its session with
-   * `NO_CAPACITY`, and leaves the session without a worker, waiting for its
-   * next input as after an idle worker ended. Counts no launch failure. False
-   * when the launch is claimed, gave its slot back, was asked to go, or has
-   * not waited that long.
-   */
-  giveUpForCapacity(ref: ExecutionRef, limitMs: number): Promise<boolean>;
   /** See `IdleWorkers`; claimed launches that hold a slot on `backend`. */
   idleWorkers(backend: ExecutionBackendKind): Promise<IdleWorkers>;
   /**

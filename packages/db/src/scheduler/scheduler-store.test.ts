@@ -1384,7 +1384,7 @@ describe("PostgresSchedulerStore", () => {
 
   describe("a launch waiting for room", () => {
     const NO_ROOM = "0/1 nodes are available: 1 Insufficient memory.";
-    const LIMIT_MS = 15 * 60_000;
+    const DAY_MS = 24 * 60 * 60_000;
 
     async function waitingLaunch() {
       const sessionId = await insertUnassigned({ status: "queued" });
@@ -1446,58 +1446,77 @@ describe("PostgresSchedulerStore", () => {
       expect(await store.recordCapacityWait(intent, NO_ROOM)).toBeNull();
     });
 
-    test("past the limit fails the queued input with NO_CAPACITY and leaves the session waiting for input", async () => {
-      const { intent, sessionId } = await waitingLaunch();
-      const first = await queueInput(sessionId, 1);
-      await store.recordCapacityWait(intent, NO_ROOM);
-
-      // Not yet: the wait began a moment ago.
-      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(false);
+    /** Moves the wait's start a day back, as if no room came all that time. */
+    async function waitedADay(executionId: string) {
+      const since = new Date(Date.now() - DAY_MS);
       await db
         .update(workerLaunches)
-        .set({ capacityWaitSince: new Date(Date.now() - LIMIT_MS - 1_000) })
-        .where(eq(workerLaunches.executionId, intent.executionId));
-      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(true);
-      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(false);
+        .set({ capacityWaitSince: since })
+        .where(eq(workerLaunches.executionId, executionId));
+      return since;
+    }
 
+    /**
+     * Nothing about the wait ended it: the launch still holds its slot and
+     * is meant to run, its input is still queued and accepted, and the
+     * session is shown waiting from when the wait began.
+     */
+    async function stillWaiting(
+      intent: { executionId: string; generation: number },
+      sessionId: string,
+      receiptId: string,
+      since: Date,
+    ) {
+      expect(await store.desiredStateOf(intent)).toBe("running");
       const launch = await launchOf(intent.executionId);
-      // No launch failure is counted, the door is shut, the wait is over.
+      expect(launch?.slotReleasedAt).toBeNull();
       expect(launch?.launchFailureCount).toBe(0);
-      expect(launch?.nonceHash).toBeNull();
-      expect(launch?.capacityWaitSince).toBeNull();
-      expect(await store.desiredStateOf(intent)).toBe("terminated");
+      expect(launch?.capacityWaitSince).toEqual(since);
+      expect(
+        (await store.inspectDemand({ limit: 10 })).activeExecutionCount,
+      ).toBe(1);
       expect(
         await db
           .select({ status: turns.status, reason: turns.terminalReason })
           .from(turns)
           .where(eq(turns.sessionId, sessionId)),
-      ).toEqual([{ status: "failed", reason: "no_capacity" }]);
+      ).toEqual([{ status: "queued", reason: null }]);
       const [receipt] = await db
         .select()
         .from(receipts)
-        .where(eq(receipts.id, first.receiptId));
-      expect(receipt?.status).toBe("failed");
-      expect(receipt?.error).toMatchObject({ code: "NO_CAPACITY" });
+        .where(eq(receipts.id, receiptId));
+      expect(receipt?.status).toBe("accepted");
+      expect(receipt?.error).toBeNull();
+      expect(
+        await db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(eq(events.sessionId, sessionId)),
+      ).toEqual([]);
+    }
+
+    test("long past fifteen minutes is still a wait: its input stays queued and the credential stays open", async () => {
+      const { intent, sessionId } = await waitingLaunch();
+      const first = await queueInput(sessionId, 1);
+      await store.recordCapacityWait(intent, NO_ROOM);
+      const since = await waitedADay(intent.executionId);
+
+      const wait = await store.recordCapacityWait(intent, NO_ROOM);
+
+      expect(wait).toMatchObject({ began: false, previousMessage: NO_ROOM });
+      expect(wait?.waitedMs).toBeGreaterThanOrEqual(DAY_MS);
+      expect(wait?.since).toEqual(since);
+      const launch = await launchOf(intent.executionId);
+      expect(launch?.nonceHash).not.toBeNull();
+      expect(launch?.nonceExpiresAt?.getTime()).toBeGreaterThan(
+        Date.now() + 9 * 60_000,
+      );
+      await stillWaiting(intent, sessionId, first.receiptId, since);
       const [session] = await db
         .select({ admission: sessions.admissionState, status: sessions.status })
         .from(sessions)
         .where(eq(sessions.id, sessionId));
-      expect(session).toEqual({ admission: "active", status: "idle" });
-      expect(
-        await db
-          .select()
-          .from(unassignedSessions)
-          .where(eq(unassignedSessions.sessionId, sessionId)),
-      ).toEqual([]);
-      const [event] = await db
-        .select({ payload: events.payload })
-        .from(events)
-        .where(eq(events.sessionId, sessionId));
-      expect(event?.payload).toMatchObject({
-        phase: "idle",
-        code: "NO_CAPACITY",
-        failed_turn_count: 1,
-      });
+      expect(session).toEqual({ admission: "active", status: "queued" });
     });
 
     /** Reserved, and refused for room before anything was built. */
@@ -1578,101 +1597,64 @@ describe("PostgresSchedulerStore", () => {
       }
     });
 
-    test("for a launch built nothing, past the limit fails the queued input with NO_CAPACITY", async () => {
+    test("for a launch built nothing, long past fifteen minutes is still a wait with its input queued", async () => {
       const { intent, sessionId } = await roomlessLaunch();
-      await queueInput(sessionId, 1);
+      const first = await queueInput(sessionId, 1);
       await store.recordRoomWait(intent, NO_NETWORK);
-      await db
-        .update(workerLaunches)
-        .set({ capacityWaitSince: new Date(Date.now() - LIMIT_MS - 1_000) })
-        .where(eq(workerLaunches.executionId, intent.executionId));
+      const since = await waitedADay(intent.executionId);
 
-      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(true);
+      const wait = await store.recordRoomWait(intent, NO_NETWORK);
 
-      expect((await launchOf(intent.executionId))?.launchFailureCount).toBe(0);
-      expect(
-        await db
-          .select({ status: turns.status, reason: turns.terminalReason })
-          .from(turns)
-          .where(eq(turns.sessionId, sessionId)),
-      ).toEqual([{ status: "failed", reason: "no_capacity" }]);
+      expect(wait).toMatchObject({ began: false });
+      expect(wait?.waitedMs).toBeGreaterThanOrEqual(DAY_MS);
+      await stillWaiting(intent, sessionId, first.receiptId, since);
     });
-  });
 
-  test("a resume that found no room in time goes back to paused with its checkpoint", async () => {
-    const sessionId = await insertUnassigned({
-      admissionState: "resuming",
-      checkpointRevision: 3,
-      status: "queued",
-    });
-    const intent = await store.reserveLaunch({
-      ...SPEC,
-      backend: "kubernetes",
-      now: NOW,
-      sessionId,
-      slotLimit: 10,
-    });
-    if (!intent) throw new Error("no intent");
-    await store.issueBootstrapNonce(intent);
-    const resumeReceipt = crypto.randomUUID();
-    await db.insert(receipts).values({
-      id: resumeReceipt,
-      ownerId: "owner-a",
-      operation: "resume",
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: "accepted",
-    });
-    const input = await queueInput(sessionId, 1);
-    await store.recordCapacityWait(intent, "0/1 nodes are available.");
-    await db
-      .update(workerLaunches)
-      .set({ capacityWaitSince: new Date(Date.now() - 16 * 60_000) })
-      .where(eq(workerLaunches.executionId, intent.executionId));
-    expect(await store.giveUpForCapacity(intent, 15 * 60_000)).toBe(true);
+    test("for a resume, long past fifteen minutes is still a wait: it stays resuming with its receipt open and its checkpoint", async () => {
+      const sessionId = await insertUnassigned({
+        admissionState: "resuming",
+        checkpointRevision: 3,
+        status: "queued",
+      });
+      const intent = await store.reserveLaunch({
+        ...SPEC,
+        backend: "kubernetes",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+      if (!intent) throw new Error("no intent");
+      await store.issueBootstrapNonce(intent);
+      const resumeReceipt = crypto.randomUUID();
+      await db.insert(receipts).values({
+        id: resumeReceipt,
+        ownerId: "owner-a",
+        operation: "resume",
+        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+        status: "accepted",
+      });
+      const input = await queueInput(sessionId, 1);
+      await store.recordCapacityWait(intent, NO_ROOM);
+      const since = await waitedADay(intent.executionId);
 
-    const [session] = await db
-      .select({
-        admission: sessions.admissionState,
-        checkpoint: sessions.checkpointRevision,
-        status: sessions.status,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    // Never recovery_required, and the checkpoint it would resume from stays.
-    expect(session).toEqual({
-      admission: "paused",
-      checkpoint: 3,
-      status: "idle",
-    });
-    const byId = async (id: string) =>
-      (await db.select().from(receipts).where(eq(receipts.id, id)))[0];
-    expect(await byId(resumeReceipt)).toMatchObject({
-      status: "failed",
-      error: { code: "NO_CAPACITY" },
-    });
-    expect(await byId(input.receiptId)).toMatchObject({
-      status: "failed",
-      error: { code: "NO_CAPACITY" },
-    });
-    expect(
-      await db
-        .select({ reason: turns.terminalReason })
-        .from(turns)
-        .where(eq(turns.sessionId, sessionId)),
-    ).toEqual([{ reason: "no_capacity" }]);
-    const [launch] = await db
-      .select({ failures: workerLaunches.launchFailureCount })
-      .from(workerLaunches)
-      .where(eq(workerLaunches.executionId, intent.executionId));
-    expect(launch?.failures).toBe(0);
-    const [event] = await db
-      .select({ payload: events.payload })
-      .from(events)
-      .where(eq(events.sessionId, sessionId));
-    expect(event?.payload).toMatchObject({
-      admission_state: "paused",
-      code: "NO_CAPACITY",
-      phase: "idle",
+      expect(await store.recordCapacityWait(intent, NO_ROOM)).toMatchObject({
+        began: false,
+      });
+
+      await stillWaiting(intent, sessionId, input.receiptId, since);
+      const [session] = await db
+        .select({
+          admission: sessions.admissionState,
+          checkpoint: sessions.checkpointRevision,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect(session).toEqual({ admission: "resuming", checkpoint: 3 });
+      const [resume] = await db
+        .select()
+        .from(receipts)
+        .where(eq(receipts.id, resumeReceipt));
+      expect(resume?.status).toBe("accepted");
     });
   });
 

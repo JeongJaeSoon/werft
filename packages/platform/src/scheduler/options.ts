@@ -44,13 +44,6 @@ export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
 
 /**
- * How long a launch may wait for room the provider does not have before its
- * queued input fails with `NO_CAPACITY`. Replacing the resource would only
- * wait for the same room again, so it is waited on instead, up to this.
- */
-export const CAPACITY_WAIT_LIMIT_MS = 15 * 60_000;
-
-/**
  * Idle workers one pass may ask to go when every slot is taken and sessions
  * that could launch wait for one. Each goes down and another comes up, so a
  * fault in the count cannot empty the host in one pass; the next pass asks
@@ -254,12 +247,6 @@ export type SchedulerRunSummary = {
    * have (`ExecutionObservation.unschedulable`). Each keeps its slot.
    */
   waitingForCapacity: ExecutionRef[];
-  /**
-   * Launches given up on this pass after waiting `CAPACITY_WAIT_LIMIT_MS`
-   * for room: their queued input failed with `NO_CAPACITY` and their kill
-   * was written. Their sessions wait for their next input.
-   */
-  launchesNoCapacity: ExecutionRef[];
   /**
    * Idle workers asked to go this pass so a launch waiting for room gets
    * theirs, or a session waiting for a slot gets one. Each stops at its next

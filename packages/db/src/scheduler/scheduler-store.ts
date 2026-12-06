@@ -86,12 +86,7 @@ import {
   createPostgresWorkerUnitOfWork,
   type WorkerSources,
 } from "../sessions/worker-unit-of-work.ts";
-import {
-  launchFailedCause,
-  noCapacityCause,
-  quarantineLaunch,
-  releaseForCapacity,
-} from "./launch-quarantine.ts";
+import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 
 /** A connection the pass lock can live on for as long as the pass runs. */
 export type PassLockClient = {
@@ -620,68 +615,6 @@ export function createPostgresSchedulerStore(
             ),
           );
         return Math.max(0, Math.round(Number(launch.waitedMs)));
-      });
-    },
-
-    async giveUpForCapacity(
-      ref: ExecutionRef,
-      limitMs: number,
-    ): Promise<boolean> {
-      return db.transaction(async (tx) => {
-        // Launch, session, then execution, as `recordLaunchFailure`.
-        const [launch] = await tx
-          .select({
-            sessionId: workerLaunches.sessionId,
-            waitedMs: waitedSinceCapacityWait(),
-          })
-          .from(workerLaunches)
-          .where(
-            and(
-              eq(workerLaunches.executionId, ref.executionId),
-              eq(workerLaunches.generation, ref.generation),
-              isNull(workerLaunches.claimedAttemptId),
-              isNotNull(workerLaunches.capacityWaitSince),
-              holdsSlot(),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!launch || Number(launch.waitedMs) < limitMs) return false;
-        const [execution] = await tx
-          .select({ desiredState: executions.desiredState })
-          .from(executions)
-          .where(
-            and(
-              eq(executions.id, ref.executionId),
-              eq(executions.generation, ref.generation),
-            ),
-          )
-          .limit(1);
-        if (execution?.desiredState !== DESIRED_RUNNING) return false;
-        // Shut the door: a resource that finds room now must not bind to a
-        // session whose input was just failed.
-        await tx
-          .update(workerLaunches)
-          .set({
-            nonceHash: null,
-            capacityWaitSince: null,
-            capacityWaitMessage: null,
-          })
-          .where(
-            and(
-              eq(workerLaunches.executionId, ref.executionId),
-              eq(workerLaunches.generation, ref.generation),
-            ),
-          );
-        await releaseForCapacity(
-          tx,
-          ref,
-          launch.sessionId,
-          noCapacityCause(
-            `waited ${Math.round(Number(launch.waitedMs) / 1_000)}s for a node with room`,
-          ),
-        );
-        return true;
       });
     },
 

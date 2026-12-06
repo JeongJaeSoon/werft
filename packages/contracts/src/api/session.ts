@@ -553,7 +553,7 @@ export const sessionSummarySchema = z.object({
   }),
   wait_reason: sessionWaitReasonSchema.nullable().optional().meta({
     description:
-      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable). After 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. Null when nothing holds it back this way. Absent from a server older than the field.",
+      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable). However long it lasts, the queued input waits for room and starts once there is some; it never fails for the wait. Null when nothing holds it back this way. Absent from a server older than the field.",
   }),
   waiting_since: timestampSchema.nullable().optional().meta({
     description:

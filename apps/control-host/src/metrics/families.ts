@@ -262,12 +262,6 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
-      name: "session_no_capacity_failures_total",
-      type: "counter",
-      help: "Times a session's queued input failed with NO_CAPACITY after its worker waited 15 minutes for room.",
-      samples: [{ labels: {}, value: snapshot.noCapacityFailures }],
-    },
-    {
       name: "held_replies_unanswered",
       type: "gauge",
       help: "Slack replies held for their work's judgment that M1 spoke to and nothing answers ten minutes on, by post: no unasked turn, no session turn.",

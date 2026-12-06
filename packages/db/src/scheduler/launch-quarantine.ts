@@ -13,10 +13,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { recordStatus } from "../sessions/index.ts";
-import {
-  failResume,
-  returnResumeToPaused,
-} from "../sessions/resume-control.ts";
+import { failResume } from "../sessions/resume-control.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
 /** Why a launch was given up on, as the session's reader will see it. */
@@ -24,14 +21,10 @@ export type LaunchGiveUpCause = {
   /** On the failed receipts and the status event. */
   code: Extract<
     ApiErrorCode,
-    "LAUNCH_FAILED" | "CATALOG_MISMATCH" | "VARIABLE_UNRESOLVED" | "NO_CAPACITY"
+    "LAUNCH_FAILED" | "CATALOG_MISMATCH" | "VARIABLE_UNRESOLVED"
   >;
   /** On the failed turns. */
-  terminalReason:
-    | "launch_failed"
-    | "catalog_mismatch"
-    | "variables_refused"
-    | "no_capacity";
+  terminalReason: "launch_failed" | "catalog_mismatch" | "variables_refused";
   /** The receipt's error message, before the detail. */
   receiptPrefix: string;
   /** The resume receipt's error message, before the detail. */
@@ -58,18 +51,6 @@ export function catalogMismatchCause(detail: string): LaunchGiveUpCause {
       "the catalog no longer holds this session's connection, model or repository",
     resumePrefix:
       "the catalog no longer holds this session's connection, model or repository, so no worker may restore it",
-    detail,
-  };
-}
-
-/** No node had room for the worker; `detail` is how long it waited. */
-export function noCapacityCause(detail: string): LaunchGiveUpCause {
-  return {
-    code: "NO_CAPACITY",
-    terminalReason: "no_capacity",
-    receiptPrefix: "no node had room to start a worker for this input",
-    resumePrefix:
-      "no node had room to start a worker to restore the checkpoint",
     detail,
   };
 }
@@ -148,73 +129,6 @@ export async function quarantineLaunch(
         phase: "failed",
         extra: {
           admission_state: session.admissionState,
-          code: cause.code,
-          message: cause.detail,
-          failed_turn_count: failed,
-        },
-        turnRowId: null,
-        now,
-      });
-    }
-  }
-  await killLaunch(tx, ref);
-}
-
-/**
- * Gives a launch up after it waited too long for room, inside the caller's
- * transaction and after its launch row lock. Unlike `quarantineLaunch` the
- * session is not failed: its queued input fails with `NO_CAPACITY` and it is
- * left without a worker, waiting for its next input as after an idle worker
- * ended. That input signals it again and gets a fresh launch. A resuming
- * session goes back to paused with its checkpoint, never to an operator.
- */
-export async function releaseForCapacity(
-  tx: Database,
-  ref: ExecutionRef,
-  sessionId: string | null,
-  cause: LaunchGiveUpCause,
-): Promise<void> {
-  const [session] =
-    sessionId === null
-      ? []
-      : await tx
-          .select({
-            admissionState: sessions.admissionState,
-            id: sessions.id,
-            status: sessions.status,
-          })
-          .from(sessions)
-          .where(eq(sessions.id, sessionId))
-          .limit(1)
-          .for("update");
-  if (session) {
-    const now = await dbNow(tx);
-    const failed = await failQueuedInput(tx, session.id, cause, now);
-    await tx
-      .delete(unassignedSessions)
-      .where(eq(unassignedSessions.sessionId, session.id));
-    const resuming = session.admissionState === "resuming";
-    if (resuming) {
-      await returnResumeToPaused(tx, {
-        sessionId: session.id,
-        error: {
-          code: cause.code,
-          message: `${cause.resumePrefix}: ${cause.detail}`,
-        },
-        now,
-      });
-    }
-    const status = session.status === "queued" ? "idle" : session.status;
-    if (resuming || status !== session.status) {
-      await tx
-        .update(sessions)
-        .set({ status, updatedAt: now })
-        .where(eq(sessions.id, session.id));
-      await recordStatus(tx, {
-        sessionId: session.id,
-        phase: status,
-        extra: {
-          admission_state: resuming ? "paused" : session.admissionState,
           code: cause.code,
           message: cause.detail,
           failed_turn_count: failed,
