@@ -116,7 +116,6 @@ export async function holdConversationCallLimitsIn<L extends string>(
   const c = conversationCalls;
   const ofAgent = eq(c.agentId, scope.agentId);
   const scoped: Record<string, SQL | null | undefined> = {
-    agent: ofAgent,
     channel:
       scope.conversationKind === "channel" &&
       scope.callClass === limits.channelClass
@@ -456,7 +455,16 @@ export type ConversationCallLedger = {
   }): Promise<{ workspaceId: string; agentId: string; unknown: number }[]>;
 };
 
-export function createPostgresCallLedger(db: Database): ConversationCallLedger {
+export function createPostgresCallLedger(
+  db: Database,
+  options: {
+    /**
+     * Run in the transaction that settles a call in flight of unknown end:
+     * it no longer holds a conversation slot.
+     */
+    unknownEnded?: (tx: Database) => Promise<void>;
+  } = {},
+): ConversationCallLedger {
   return {
     // A call a grant could still take, unbound or bound: which exchange it
     // is bound to is the grant's to judge.
@@ -641,6 +649,9 @@ export function createPostgresCallLedger(db: Database): ConversationCallLedger {
             unknownAt: null,
           })
           .where(eq(conversationCalls.id, input.callId));
+        if (call.state === "in_flight" && call.unknownAt !== null) {
+          await options.unknownEnded?.(tx);
+        }
         return {
           outcome: "settled",
           costUsd,
@@ -822,6 +833,20 @@ export function createPostgresCallLedger(db: Database): ConversationCallLedger {
     },
   };
 }
+
+/**
+ * How many holders of calls in flight whose end is unknown there are, a turn
+ * for all its calls and a call of no turn for itself, leaving out the turns
+ * `counted` is true of. Each holds a conversation slot until its calls are
+ * settled by a late report, resolved by an operator, or settled by the
+ * reconciler once a turn ended (settleDeadUnknownBudget).
+ */
+export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
+  SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int
+  FROM conversation_calls u
+  WHERE u.state = 'in_flight' AND u.unknown_at IS NOT NULL
+    AND (u.conversation_turn_id IS NULL
+      OR NOT ${counted(sql`u.conversation_turn_id`)}))`;
 
 /**
  * Each call under way for one of the conversation turns is regranted no

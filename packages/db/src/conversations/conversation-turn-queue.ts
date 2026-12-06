@@ -89,8 +89,9 @@ const told = (payload: unknown) =>
   sql<string>`pg_notify(${CONVERSATION_TURN_QUEUE_CHANNEL}, ${payload})`;
 
 /**
- * Tells a lease waiting on the installation's slots that a judgment ended, so
- * it looks again then and not at its fallback poll. Sent when `tx` commits.
+ * Tells a lease waiting on the installation's slots that one freed (a judgment
+ * ended, a call of unknown end was settled or resolved), so it looks again
+ * then and not at its fallback poll. Sent when `tx` commits.
  */
 export async function tellSlotFreed(tx: Database): Promise<void> {
   await tx.execute(sql`SELECT ${told("slot_freed")}`);

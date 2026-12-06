@@ -7083,10 +7083,8 @@ describe.each(ENGINES)(
      * Calls of other turns that fill the place a try's call needs: the
      * try's topic (one call) or its agent (eight). Each holds until let go.
      */
-    const holdPlaces = async (
-      turn: Awaited<ReturnType<typeof leased>>,
-      limit: "topic" | "agent",
-    ) => {
+    // Holds the topic's one place with a call of another turn of it.
+    const holdPlaces = async (turn: Awaited<ReturnType<typeof leased>>) => {
       const [row] = await db
         .select({
           workspaceId: schema.conversationTurns.workspaceId,
@@ -7107,21 +7105,9 @@ describe.each(ENGINES)(
       if (row?.topicId == null || row.requesterUserId === null) {
         throw new Error("the try has no topic or person");
       }
-      const holds = { topic: 1, agent: 8 }[limit];
       const calls = createPostgresConversationCalls(db);
       const held: { callId: ConversationCallId; exchangeId: string }[] = [];
-      for (let n = 0; n < holds; n += 1) {
-        let topicId = row.topicId;
-        if (limit !== "topic") {
-          topicId = conversationTopicIdSchema.parse(randomUUID());
-          await db.execute(sql`
-            INSERT INTO conversation_topics (id, workspace_id, agent_id,
-              conversation_id, conversation_kind, slack_team_id,
-              slack_channel_id, slack_thread_ts)
-            VALUES (${topicId}::uuid, ${row.workspaceId}::uuid,
-              ${row.agentId}::uuid, ${row.conversationId}::uuid, 'channel',
-              ${TEAM}, ${CHANNEL}, ${`900.${String(n).padStart(6, "0")}`})`);
-        }
+      for (const topicId of [row.topicId]) {
         const turnId = conversationTurnIdSchema.parse(randomUUID());
         const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
         const issued = await calls.issueTurnPermitAtomic({
@@ -7187,9 +7173,9 @@ describe.each(ENGINES)(
       };
     };
 
-    test.each(["topic", "agent"] as const)(
+    test.each(["topic"] as const)(
       "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
-      async (limit) => {
+      async () => {
         const fixture = await agentInSlack("main", { rollout: "on" });
         await deliver(fixture, mention("100.000100"));
         await drain(handler().handle);
@@ -7198,7 +7184,7 @@ describe.each(ENGINES)(
         const refusedTries = MENTION_TURN_ATTEMPTS + 1;
         for (let tried = 1; tried <= refusedTries; tried += 1) {
           const turn = await leased();
-          letGo ??= await holdPlaces(turn, limit);
+          letGo ??= await holdPlaces(turn);
           expect(await callOn(turn)).toMatchObject({
             outcome: "concurrency_limited",
           });
@@ -7245,7 +7231,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const first = await leased();
-      await holdPlaces(first, "topic");
+      await holdPlaces(first);
       expect(await callOn(first)).toMatchObject({
         outcome: "concurrency_limited",
       });
@@ -7862,7 +7848,7 @@ describe.each(ENGINES)(
       let turn = await leased();
       expect(turn.input.text).toBe(RELEASED_TEXT);
       // The M1 call of 25 seconds, as on VL's stack, holds the topic.
-      const letGo = await holdPlaces(turn, "topic");
+      const letGo = await holdPlaces(turn);
       for (
         let waited = 0;
         waited < 25_000;

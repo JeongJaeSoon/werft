@@ -27,6 +27,7 @@ import {
   settleDeadUnknownBudget,
   settleEndedAttemptExchanges,
   syncHandOffClosing,
+  tellSlotFreed,
   timedParksOn,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
@@ -128,7 +129,11 @@ export async function main(
             : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
         },
         logger,
-        settle: (options) => settleDeadUnknownBudget(db, options),
+        settle: (options) =>
+          settleDeadUnknownBudget(db, {
+            ...options,
+            unknownEnded: tellSlotFreed,
+          }),
       });
       await runUnknownBudgetReport({
         environment: {

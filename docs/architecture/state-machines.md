@@ -919,7 +919,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M5 | 다시 시도할 수 있는 시도(마지막 시도가 아님)가 끝났고 그 호출이 `in_flight` | 그대로(기다림) | 끝난 때부터 30초 안 | 턴 끝내기 pass |
 | M6 | M5의 기다림 | M1(호출이 보고됨) 또는 M4(30초가 지남) | — | 턴 끝내기 pass |
 | M7 | 시도가 `emergency_stopped`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 됨 | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
-| M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1, 요청자 4, 에이전트 8 가운데 하나에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번 | 첫 시도를 큐에 넣은 때부터 `MENTION_TURN_PLACE_WAIT_MS`(5분) 안. 나간 것이 없음 | 턴 끝내기 pass |
+| M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번 | 첫 시도를 큐에 넣은 때부터 `MENTION_TURN_PLACE_WAIT_MS`(5분) 안. 나간 것이 없음 | 턴 끝내기 pass |
 | M9 | M8의 기다림이 5분을 넘음 | 실패 문구 한 줄, 스레드 active | — | 턴 끝내기 pass |
 
 ### 멘션 턴의 시도: 값

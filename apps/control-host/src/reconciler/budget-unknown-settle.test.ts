@@ -482,9 +482,17 @@ describe("reservations of unknown end of an ended turn", () => {
           .where(eq(conversationCalls.id, callId))
       )[0]?.state;
 
-    test("an ended turn's call is settled as estimated and stops counting as in progress", async () => {
+    test("an ended turn's call is settled as estimated and stops counting as in progress, told in its transaction", async () => {
       const call = await turnCall("no_decision");
-      await settle();
+      let told = 0;
+      await settleDeadUnknownBudget(db, {
+        limit: 1_000,
+        dryRun: false,
+        unknownEnded: async () => {
+          told += 1;
+        },
+      });
+      expect(told).toBe(1);
       expect(await reservationOf(call.callId)).toMatchObject({
         state: "resolved",
         resolution: "estimated",

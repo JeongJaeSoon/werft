@@ -9,6 +9,7 @@ import * as schema from "@werft-ai/db";
 import {
   type Database,
   resolveUnknownBudget,
+  tellSlotFreed,
   UNKNOWN_BUDGET_RESOLVE_MAX,
   type UnknownBudgetResolveLine,
   unknownBudgetByAccount,
@@ -255,14 +256,18 @@ async function run(
         ).map((line) => line.callId);
   const runId = crypto.randomUUID();
   const resolution = command.refund ? "refunded" : "spent";
-  const result = await resolveUnknownBudget(db, {
-    callIds,
-    by: command.by,
-    resolution,
-    reason: command.reason,
-    dryRun: command.dryRun,
-    runId,
-  });
+  const result = await resolveUnknownBudget(
+    db,
+    {
+      callIds,
+      by: command.by,
+      resolution,
+      reason: command.reason,
+      dryRun: command.dryRun,
+      runId,
+    },
+    { unknownEnded: tellSlotFreed },
+  );
   if (result.outcome === "not_admin") {
     return {
       exit: refused,

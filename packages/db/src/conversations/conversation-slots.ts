@@ -5,6 +5,7 @@ import {
   slotFree,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { unknownCallHolders } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { judgedReplyThreads } from "../surface/index.ts";
@@ -25,21 +26,31 @@ const deadline = sql`make_interval(secs => ${JUDGMENT_BATCH_DEADLINE_MS / 1000})
 
 /**
  * The slots taken at `at`: turns leased and not run out, batches judging and
- * threads whose replies are being judged, before their judge's deadline. A
- * thread's replies are judged one after another, so a thread is one slot.
+ * threads whose replies are being judged, before their judge's deadline, and
+ * what holds calls of unknown end. A thread's replies are judged one after
+ * another, so a thread is one slot. A call is marked unknown only past the
+ * provider exchange lease (5 min), when no judgment counts it any more; a
+ * turn still leased is counted once, as leased.
  */
 export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
-  const [row] = rowsOf<{ leased: number; judging: number }>(
+  const stillLeased = (turnId: SQL) => sql`EXISTS (
+    SELECT 1 FROM conversation_turn_queue l
+    WHERE l.turn_id = ${turnId} AND l.state = 'leased'
+      AND l.lease_expires_at > ${at})`;
+  const [row] = rowsOf<{ leased: number; judging: number; unknown: number }>(
     await tx.execute(sql`
       SELECT
         count(*)::int AS leased,
         (SELECT count(*)::int FROM judgment_batches b
           WHERE b.state = 'judging' AND b.closed_at > ${at} - ${deadline})
-        + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging
+        + ${judgedReplyThreads(sql`${at} - ${deadline}`)} AS judging,
+        ${unknownCallHolders(stillLeased)} AS unknown
       FROM conversation_turn_queue q
       WHERE q.state = 'leased' AND q.lease_expires_at > ${at}`),
   );
-  return { total: (row?.leased ?? 0) + (row?.judging ?? 0) };
+  return {
+    total: (row?.leased ?? 0) + (row?.judging ?? 0) + (row?.unknown ?? 0),
+  };
 }
 
 /**
