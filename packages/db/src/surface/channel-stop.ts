@@ -287,10 +287,14 @@ export async function endChannelStop(
   },
 ): Promise<void> {
   if (scope.bindings.length > 0) {
+    // The mode a stop found is cleared with it: an older version's stop
+    // never writes it, and a value left over would turn the channel on when
+    // a member ends that stop.
     await tx.execute(sql`
       UPDATE surface_bindings
       SET emergency_stopped_at = NULL, emergency_stopped_by = NULL,
-        emergency_stop_reason = NULL, revision = revision + 1,
+        emergency_stop_reason = NULL, emergency_stop_prior_mode = NULL,
+        revision = revision + 1,
         updated_at = clock_timestamp()
       WHERE id IN (${installsOf(scope.bindings.map((binding) => binding.id))})`);
   }

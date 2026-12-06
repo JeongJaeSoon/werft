@@ -300,6 +300,19 @@ const turnOn = (s: Stage, principal: Caller, reason?: string) =>
     ...(reason === undefined ? {} : { reason }),
   });
 
+// The stop of a version before the mode a stop found was kept: it writes the
+// mode and its marks, and leaves that column as it was.
+const olderVersionStop = (bindingId: string, stoppedBy: string) =>
+  db
+    .update(surfaceBindings)
+    .set({
+      mode: "off",
+      emergencyStoppedAt: new Date(),
+      emergencyStoppedBy: stoppedBy,
+      emergencyStopReason: "stopped by an older version",
+    })
+    .where(eq(surfaceBindings.id, bindingId));
+
 async function sessionOf(sessionId: string) {
   const [row] = await db
     .select({
@@ -1846,6 +1859,40 @@ describe("two installs of one Slack team in the channel", () => {
     expect(await emergencyStopHolds(db, s.worker.sessionId)).toBe(true);
     expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBe(other);
   });
+
+  test("turned on through the other install, the first's binding keeps no mode an older version's stop of it could turn it on by", async () => {
+    const s = await stage();
+    await secondInstall(s);
+    const bound = await turnOn(s, s.owner);
+    if (bound.outcome !== "set") throw new Error(bound.outcome);
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    const on = await turnOn(s, s.owner, "checked it");
+    if (on.outcome !== "set") throw new Error(on.outcome);
+    expect(on.binding.id).toBe(bound.binding.id);
+    const first = async () => {
+      const [row] = await db
+        .select({
+          mode: surfaceBindings.mode,
+          stopped: surfaceBindings.emergencyStoppedAt,
+          prior: surfaceBindings.emergencyStopPriorMode,
+        })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.id, s.bindingId));
+      return row;
+    };
+    expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
+    await olderVersionStop(s.bindingId, s.admin.userId);
+    const ended = await store().endEmergencyStop({
+      principal: s.member,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      bindingId: s.bindingId,
+      reason: "checked it",
+      managerRoles: ["admin", "member"],
+    });
+    expect(ended.outcome).toBe("ended");
+    expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
+  });
 });
 
 describe("a stop of a session without its surface's part", () => {
@@ -1966,6 +2013,7 @@ describe("a member of the channel turns it on (reenable)", () => {
       .select({
         mode: surfaceBindings.mode,
         at: surfaceBindings.emergencyStoppedAt,
+        prior: surfaceBindings.emergencyStopPriorMode,
         revision: surfaceBindings.revision,
         actions: surfaceBindings.ceilingActions,
         home: surfaceBindings.home,
@@ -2025,6 +2073,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     expect(await bindingOf(s.bindingId)).toMatchObject({
       mode: "on",
       at: null,
+      prior: null,
       actions: [...DEFAULT_SURFACE_CEILING.actions],
       home: false,
     });
@@ -2116,6 +2165,29 @@ describe("a member of the channel turns it on (reenable)", () => {
     expect(await bindingOf(s.bindingId)).toMatchObject({
       mode: "off",
       at: null,
+    });
+  });
+
+  test("a channel its admin turned on and then saved off stays off when a member ends an older version's stop of it", async () => {
+    const s = await stage();
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    expect((await turnOn(s, s.owner, "checked it")).outcome).toBe("set");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "on",
+      at: null,
+      prior: null,
+    });
+    expect((await saveOff(s)).outcome).toBe("set");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      prior: null,
+    });
+    await olderVersionStop(s.bindingId, s.admin.userId);
+    expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");
+    expect(await bindingOf(s.bindingId)).toMatchObject({
+      mode: "off",
+      at: null,
+      prior: null,
     });
   });
 
