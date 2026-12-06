@@ -4,10 +4,13 @@ import {
   type AuditEventKind,
   auditEventKindSchema,
   TEAM_NAME_MAX,
+  type TimelineEventKind,
+  timelineEventKindSchema,
   userIdSchema,
   sessionIdSchema as uuidSchema,
 } from "@werft-ai/contracts";
 import { InvalidCursorError } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
 import { SEQUENCE_MAX } from "./control-shared.ts";
 
 // The public SSE `id:` and the worker's append cursor are the same value: the
@@ -92,6 +95,61 @@ export function decodeAuditCursor(value: string): AuditCursor {
       : undefined,
   );
 }
+
+// The timeline pages several tables on (at, kind, id), newest first, `at` as
+// the audit cursor writes it. Each table's id is its own kind of text (a
+// session's uuid, a turn's number, a request's id), compared byte-wise.
+export type TimelineCursor = {
+  at: string;
+  kind: TimelineEventKind;
+  id: string;
+};
+const TIMELINE_ID_MAX = 200;
+
+export function encodeTimelineCursor(cursor: TimelineCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeTimelineCursor(value: string): TimelineCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.at === "string" &&
+    AUDIT_AT_TEXT.test(parsed.at) &&
+    timelineEventKindSchema.safeParse(parsed.kind).success &&
+    typeof parsed.id === "string" &&
+    parsed.id.length > 0 &&
+    parsed.id.length <= TIMELINE_ID_MAX
+      ? { at: parsed.at, kind: parsed.kind as TimelineEventKind, id: parsed.id }
+      : undefined,
+  );
+}
+
+/**
+ * One timeline source's rows inside (since, until] and after `cursor`, for
+ * a source whose rows are all of `kind`: the triple's order worked out here,
+ * so each source's own time index serves it.
+ */
+export function timelineBound(
+  input: { since: string; until: string; cursor: TimelineCursor | null },
+  kind: TimelineEventKind,
+  at: SQL,
+  id: SQL,
+): SQL {
+  const window = sql`${at} > ${input.since}::timestamptz AND ${at} <= ${input.until}::timestamptz`;
+  const cursor = input.cursor;
+  if (cursor === null) return window;
+  const cursorAt = sql`${cursor.at}::timestamptz`;
+  const after =
+    kind === cursor.kind
+      ? sql`(${at} < ${cursorAt} OR (${at} = ${cursorAt} AND ${id} COLLATE "C" < ${cursor.id}::text COLLATE "C"))`
+      : kind < cursor.kind
+        ? sql`${at} <= ${cursorAt}`
+        : sql`${at} < ${cursorAt}`;
+  return sql`${window} AND ${after}`;
+}
+
+/** UTC to the microsecond, as the timeline and audit cursors carry it. */
+export const microsecondText = (at: SQL): SQL<string> =>
+  sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 // A well-formed but out-of-range timestamp (month 13) only fails at the
 // cast: SQLSTATE 22007/22008 mean the cursor, not the DB.

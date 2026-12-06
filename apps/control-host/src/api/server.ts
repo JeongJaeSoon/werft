@@ -88,6 +88,7 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTeamStore,
+  createPostgresTimelineStore,
   createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
@@ -196,6 +197,7 @@ import {
   createSurfaceBindingService,
   createTaskClose,
   createTeamService,
+  createTimelineService,
   createTopicSessionChecks,
   createUnsolicitedTurnSpeaker,
   createUsageService,
@@ -477,6 +479,7 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
+import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
@@ -2416,6 +2419,13 @@ const app = createApiApp({
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
     registerSessionShareRoutes(router, shares, sessions);
+    registerTimelineRoutes(
+      router,
+      createTimelineService({
+        authorization,
+        store: createPostgresTimelineStore(db),
+      }),
+    );
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
