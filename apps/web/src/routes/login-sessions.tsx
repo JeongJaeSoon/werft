@@ -129,10 +129,11 @@ function LoginSessions() {
     },
     onError: async (error) => {
       if (!isApiError(error, "NOT_FOUND")) return refusal(error);
-      // Ended elsewhere or expired since the list was read.
+      // Ended elsewhere or expired since the list was read. The notice says
+      // the list was read again, so it waits for that read.
       setConfirming(null);
-      notify(t("loginSessions.alreadyGone"));
       await queryClient.invalidateQueries({ queryKey: key });
+      notify(t("loginSessions.alreadyGone"));
     },
   });
 
@@ -144,8 +145,13 @@ function LoginSessions() {
       unwrap(client.POST("/v1/auth/me/login-sessions/revoke-others")),
     onSuccess: async (answer) => {
       setConfirming(null);
+      // None when the others ended elsewhere after the list was read.
       notify(
-        t("loginSessions.revokedOthers", { count: answer.sessions_revoked }),
+        answer.sessions_revoked === 0
+          ? t("loginSessions.revokedOthersNone")
+          : t("loginSessions.revokedOthers", {
+              count: answer.sessions_revoked,
+            }),
       );
       await queryClient.invalidateQueries({ queryKey: key });
     },
@@ -244,10 +250,16 @@ function LoginSessions() {
                         </Text>
                       ) : null}
                     </div>
-                    <Text as="span" variant="meta">
-                      {t("loginSessions.method", {
-                        method: methodName(session),
-                      })}
+                    {/* A provider's name can be one 64-letter word, or carry
+                        direction marks: it wraps anywhere and is isolated. */}
+                    <Text
+                      as="span"
+                      variant="meta"
+                      data-field="login-method"
+                      className="min-w-0 [overflow-wrap:anywhere]"
+                    >
+                      {t("loginSessions.methodLabel")}:{" "}
+                      <bdi>{methodName(session)}</bdi>
                     </Text>
                     <Text
                       as="div"

@@ -65,7 +65,7 @@ function sessionServer(
     revoke,
   }: {
     /** Undefined answers with the live sessions. */
-    read?: () => Response | undefined;
+    read?: () => Response | Promise<Response> | undefined;
     revoke?: (id: string) => Response | undefined;
   } = {},
 ) {
@@ -106,6 +106,9 @@ const list = () => screen.findByRole("list", { name: "로그인 세션 목록" }
 const rows = async () =>
   within(await list()).getAllByRole("listitem") as HTMLElement[];
 const at = (iso: string) => formatTimestamp(iso, "ko");
+// The name sits in its own <bdi>, so the line is read whole.
+const methodLine = (row: HTMLElement) =>
+  row.querySelector<HTMLElement>('[data-field="login-method"]') as HTMLElement;
 const calls = (
   api: { calls: { method: string; path: string }[] },
   method: string,
@@ -179,14 +182,18 @@ describe("로그인 세션", () => {
     const top = within(first as HTMLElement);
     expect(top.getByText("iOS의 Safari")).toBeDefined();
     expect(top.getByText("지금 이 기기")).toBeDefined();
-    expect(top.getByText("로그인 방법: 비밀번호")).toBeDefined();
+    expect(methodLine(first as HTMLElement).textContent).toBe(
+      "로그인 방법: 비밀번호",
+    );
     expect(top.getByText(`로그인: ${at(CREATED)}`)).toBeDefined();
     expect(top.getByText(`마지막 사용: ${at(SEEN)}`)).toBeDefined();
     expect(top.getByText(`만료: ${at(EXPIRES)}`)).toBeDefined();
     const next = within(second as HTMLElement);
     expect(next.getByText("Windows의 Edge")).toBeDefined();
     expect(next.queryByText("지금 이 기기") === null).toBe(true);
-    expect(next.getByText("로그인 방법: Okta")).toBeDefined();
+    expect(methodLine(second as HTMLElement).textContent).toBe(
+      "로그인 방법: Okta",
+    );
     expect(
       next.getByText(`로그인: ${at("2026-11-20T01:00:00.000Z")}`),
     ).toBeDefined();
@@ -218,12 +225,14 @@ describe("로그인 세션", () => {
       ]).routes,
     );
     const [first, second] = await rows();
-    expect(
-      within(first as HTMLElement).getByText("로그인 방법: OIDC 공급자"),
-    ).toBeDefined();
+    expect(methodLine(first as HTMLElement).textContent).toBe(
+      "로그인 방법: OIDC 공급자",
+    );
     const old = within(second as HTMLElement);
     expect(old.getByText("알 수 없는 브라우저")).toBeDefined();
-    expect(old.getByText("로그인 방법: 기록 없음")).toBeDefined();
+    expect(methodLine(second as HTMLElement).textContent).toBe(
+      "로그인 방법: 기록 없음",
+    );
     expect(old.getByText("마지막 사용: 기록 없음")).toBeDefined();
   });
 
@@ -321,6 +330,93 @@ describe("로그인 세션", () => {
       "이미 끝난 로그인입니다. 목록을 다시 읽었습니다.",
     );
     await waitFor(() => expect(calls(api, "GET", LIST)).toHaveLength(2));
+  });
+
+  test("404 알림은 목록을 다시 읽은 뒤에 뜬다", async () => {
+    const user = await setupUser();
+    const gone = sessionOf({ user_agent: UA.linuxFirefox });
+    let reads = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const server = sessionServer([sessionOf({ current: true }), gone], {
+      revoke: () => apiError(404, "NOT_FOUND", "No such sign-in"),
+      // The second read, the one after the 404, waits until released.
+      read: () => {
+        reads += 1;
+        return reads === 2
+          ? held.then(() => json(200, { sessions: server.live }))
+          : undefined;
+      },
+    });
+    const { api } = renderAt(PAGE, server.routes);
+    await list();
+    await user.click(
+      screen.getByRole("button", { name: "Linux의 Firefox 로그인 끊기" }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "끊기",
+      }),
+    );
+    await waitFor(() => expect(calls(api, "GET", LIST)).toHaveLength(2));
+    const toast = () =>
+      document.querySelector<HTMLElement>('[data-slot="toast"]')?.textContent ??
+      "";
+    expect(toast().includes("이미 끝난 로그인입니다")).toBe(false);
+    release();
+    expect(await toastSaid()).toBe(
+      "이미 끝난 로그인입니다. 목록을 다시 읽었습니다.",
+    );
+  });
+
+  test("다른 곳 모두 끊기가 0개를 끊으면 끊을 것이 없었다고 알린다", async () => {
+    const user = await setupUser();
+    const server = sessionServer([sessionOf({ current: true }), sessionOf()]);
+    // The other ended elsewhere after this page read the list.
+    server.routes[`POST ${OTHERS}`] = () => json(200, { sessions_revoked: 0 });
+    renderAt(PAGE, server.routes);
+    await list();
+    await user.click(screen.getByRole("button", { name: "다른 곳 모두 끊기" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "다른 곳 모두 끊기",
+      }),
+    );
+    expect(await toastSaid()).toBe(
+      "끊을 다른 로그인이 없었습니다. 목록을 다시 읽었습니다.",
+    );
+  });
+
+  test("공백 없는 64자 공급자 이름은 아무 데서나 줄을 바꾸고, 방향 문자가 든 이름은 그 줄의 방향을 바꾸지 못하게 따로 둔다", async () => {
+    const long = `${"AcmeCorporationInternationalHoldingsSingleSignOnIdentityProvider".slice(0, 64)}`;
+    const reversed = "‮Okta Login";
+    expect(long).toHaveLength(64);
+    renderAt(
+      PAGE,
+      sessionServer([
+        sessionOf({
+          current: true,
+          login_method: { kind: "oidc", provider_display_name: long },
+        }),
+        sessionOf({
+          login_method: { kind: "oidc", provider_display_name: reversed },
+        }),
+      ]).routes,
+    );
+    const [first, second] = await rows();
+    const wide = methodLine(first as HTMLElement);
+    expect(wide.textContent).toBe(`로그인 방법: ${long}`);
+    expect(wide.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-w-0", "[overflow-wrap:anywhere]"]),
+    );
+    const turned = methodLine(second as HTMLElement);
+    expect(turned.querySelector("bdi")?.textContent).toBe(reversed);
+    // The label stays outside the isolate.
+    expect(turned.firstChild?.textContent?.startsWith("로그인 방법")).toBe(
+      true,
+    );
   });
 
   test("끊기가 다른 까닭으로 거절되면 오류로 알리고 목록은 그대로다", async () => {

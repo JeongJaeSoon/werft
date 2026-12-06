@@ -8,7 +8,7 @@ export const loginSessionsKo = {
   "loginSessions.current": "지금 이 기기",
   "loginSessions.unknownBrowser": "알 수 없는 브라우저",
   "loginSessions.browserOn": "{os}의 {browser}",
-  "loginSessions.method": "로그인 방법: {method}",
+  "loginSessions.methodLabel": "로그인 방법",
   "loginSessions.method.password": "비밀번호",
   "loginSessions.method.oidc": "OIDC 공급자",
   "loginSessions.method.unknown": "기록 없음",
@@ -34,6 +34,8 @@ export const loginSessionsKo = {
   "loginSessions.revokeOthersConsequence":
     "지금 쓰는 이 브라우저만 로그인된 채로 남습니다. 다른 브라우저는 다음 요청부터 로그아웃됩니다.",
   "loginSessions.revokedOthers": "다른 로그인 {count}개를 끊었습니다.",
+  "loginSessions.revokedOthersNone":
+    "끊을 다른 로그인이 없었습니다. 목록을 다시 읽었습니다.",
 };
 
 export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
@@ -45,7 +47,7 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.current": "This device",
   "loginSessions.unknownBrowser": "Unknown browser",
   "loginSessions.browserOn": "{browser} on {os}",
-  "loginSessions.method": "Signed in with: {method}",
+  "loginSessions.methodLabel": "Signed in with",
   "loginSessions.method.password": "Password",
   "loginSessions.method.oidc": "OIDC provider",
   "loginSessions.method.unknown": "Not recorded",
@@ -71,6 +73,8 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.revokeOthersConsequence":
     "Only the browser you are using now stays signed in. Others are signed out from their next request.",
   "loginSessions.revokedOthers": "Ended {count} other sign-ins.",
+  "loginSessions.revokedOthersNone":
+    "There were no other sign-ins to end. The list has been read again.",
 };
 
 export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
@@ -82,7 +86,7 @@ export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.current": "このデバイス",
   "loginSessions.unknownBrowser": "不明なブラウザ",
   "loginSessions.browserOn": "{os} の {browser}",
-  "loginSessions.method": "ログイン方法: {method}",
+  "loginSessions.methodLabel": "ログイン方法",
   "loginSessions.method.password": "パスワード",
   "loginSessions.method.oidc": "OIDC プロバイダー",
   "loginSessions.method.unknown": "記録なし",
@@ -109,4 +113,6 @@ export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.revokeOthersConsequence":
     "いま使っているこのブラウザだけがログインしたまま残ります。ほかのブラウザは次のリクエストからログアウトされます。",
   "loginSessions.revokedOthers": "ほかのログインを {count} 件切断しました。",
+  "loginSessions.revokedOthersNone":
+    "切断するほかのログインはありませんでした。一覧を読み直しました。",
 };
