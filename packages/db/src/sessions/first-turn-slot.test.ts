@@ -10,7 +10,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { turns, workerLaunches } from "../schema.ts";
@@ -46,6 +49,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
 const BUDGET = { costUsd: 1_000, tokens: null };
 const HOLD_S = SEAT_RULES.slotHoldSec;
+const NO_ROOM = "0/1 nodes are available: 1 Insufficient memory.";
 
 type Worker = TestWorker & { sessionId: string };
 
@@ -115,11 +119,36 @@ describe("a worker's first turn on the slot it was launched for", () => {
       return worker;
     }
 
-    /** The scheduler's launch for a session in line, and its worker's claim. */
-    async function launched(sessionId: string, who: string): Promise<Worker> {
+    /**
+     * The scheduler's launch for a session in line, and its worker's claim.
+     * With `waitedForRoomS`, its resource first waited that long for a node
+     * with room, its slot held all along, as the scheduler records it.
+     */
+    async function launched(
+      sessionId: string,
+      who: string,
+      waitedForRoomS?: number,
+    ): Promise<Worker> {
       const { executionId, generation, nonce } = await launchSession(db, {
         sessionId,
       });
+      if (waitedForRoomS !== undefined) {
+        const ref = { executionId, generation };
+        const scheduler = createPostgresSchedulerStore(db, {
+          connectForLock: () => Promise.reject(new Error("no pass lock")),
+          sessionBudget: BUDGET,
+        });
+        await scheduler.recordCapacityWait(ref, NO_ROOM);
+        await db
+          .update(workerLaunches)
+          .set({
+            capacityWaitSince: sql`clock_timestamp() - ${waitedForRoomS} * interval '1 second'`,
+            slotReservedAt: sql`clock_timestamp() - ${waitedForRoomS} * interval '1 second'`,
+          })
+          .where(eq(workerLaunches.executionId, executionId));
+        const wait = await scheduler.recordCapacityWait(ref, NO_ROOM);
+        expect(wait?.waitedMs).toBeGreaterThanOrEqual(waitedForRoomS * 1_000);
+      }
       const claimed = await plain.bootstrapClaim(
         { kind: "bootstrap" },
         {
@@ -259,6 +288,16 @@ describe("a worker's first turn on the slot it was launched for", () => {
     const s = await staged();
     const worker = await s.fresh("user:a", HOLD_S + 1);
     await s.inLine("user:b");
+    const first = await s.poll(worker, 1);
+    expect(first.draining).toBeUndefined();
+    expect(first.input?.message).toBe("first input");
+  }, 60_000);
+
+  test("the default hold time: a worker whose launch waited a day for a node with room is handed its first turn, with another owner in line", async () => {
+    const s = await staged();
+    const waited = await s.inLine("user:a", 24 * 60 * 60);
+    await s.inLine("user:b");
+    const worker = await s.launched(waited, "user:a", 24 * 60 * 60);
     const first = await s.poll(worker, 1);
     expect(first.draining).toBeUndefined();
     expect(first.input?.message).toBe("first input");
