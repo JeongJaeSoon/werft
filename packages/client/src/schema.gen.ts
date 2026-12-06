@@ -7148,8 +7148,8 @@ export interface components {
                  */
                 state: "waiting" | "parking" | "parked" | "expired";
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable). After 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. Null when nothing holds it back this way. Absent from a server older than the field. */
-            wait_reason?: "waiting_for_capacity" | null;
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable); after 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back to another owner with input queued. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;
             runtime: {
@@ -7307,8 +7307,8 @@ export interface components {
                  */
                 expires_at: string;
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable). After 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. Null when nothing holds it back this way. Absent from a server older than the field. */
-            wait_reason?: "waiting_for_capacity" | null;
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable); after 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back to another owner with input queued. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;
             runtime: {
@@ -7426,6 +7426,12 @@ export interface components {
             pause_reason?: ("awaiting_input" | "emergency_stopped") | null;
             /** @description The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does. */
             emergency_stop_binding_id?: string | null;
+            /** @description Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise. Absent from a server older than the field. */
+            wait_position?: {
+                /** @description 1 for the next to get a slot, in the order the scheduler hands them out. Null past `counted`. */
+                place: number | null;
+                counted: number;
+            } | null;
             /** @description The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle. */
             pending_request_count: number;
             attention: ({
@@ -11188,6 +11194,8 @@ export interface components {
             };
             usage: {
                 execution_slots_used: number;
+                sessions_in_line?: number;
+                sessions_waiting_after_slot_return?: number;
                 queued_input_count: number;
                 storage: {
                     used_bytes: number;
@@ -57519,6 +57527,8 @@ export interface operations {
                      *       },
                      *       "usage": {
                      *         "execution_slots_used": 1,
+                     *         "sessions_in_line": 2,
+                     *         "sessions_waiting_after_slot_return": 1,
                      *         "queued_input_count": 3,
                      *         "storage": {
                      *           "used_bytes": 524288,

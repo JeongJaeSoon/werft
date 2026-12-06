@@ -72,6 +72,10 @@ worker가 들어갈 자리가 없어 시작을 기다리는 세션은 `wait_reas
 
 자리가 나면 worker가 시작하고 두 값은 `null`로 돌아간다. 15분 안에 자리가 나지 않으면 기다리던 turn이 `failed`로 끝나고, 그 입력의 접수는 `NO_CAPACITY`로 실패한다. 세션은 실패로 바뀌지 않는다. `idle`로 돌아가 다음 메시지를 받고, 다음 메시지가 새 worker를 띄워 이전 대화에서 이어 간다. resume 중(`resuming`)이던 세션은 checkpoint를 그대로 두고 `paused`로 돌아가며, resume의 접수도 `NO_CAPACITY`로 실패한다. 잠시 뒤 다시 resume하면 그 checkpoint에서 이어 간다. 어느 쪽도 `recovery_required`로 가지 않는다.
 
+설치의 실행 슬롯이 다 차서 scheduler의 줄에서 차례를 기다리는 세션은 `wait_reason`이 `waiting_for_slot`이다. 줄에 선 일이 남은 채 worker가 슬롯을 내놓은 세션은 `waiting_after_slot_return`이다. 슬롯이 다 찼고 다른 주인의 세션이 뽑힐 때 턴이 끝난 worker가 슬롯을 넘겨주는 경우가 그렇다. 두 값 모두 `waiting_since`는 줄에 선 시각이고, 웹 콘솔은 30초가 지나면 상태 자리에 "차례를 기다리는 중", "자리를 넘겨주고 다시 기다리는 중"을 보인다. 예산을 다 썼거나 복원을 미루는 중이라 띄울 수 없는 세션은 두 값을 갖지 않는다. Slack 스레드에는 알리지 않는다.
+
+세션 상세(`GET /v1/sessions/{id}`)의 `wait_position`은 이때 줄에서의 차례다. `place`가 1이면 다음 빈 슬롯을 받는다. 차례는 scheduler가 빈 슬롯을 나눠 주는 순서로 센다. 지금 가장 적게 돌리는 주인의 세션이 먼저이므로, 먼저 줄에 선 순서와 다를 수 있다. 줄 앞의 `counted`(50)번째까지만 세고, 그보다 뒤면 `place`가 `null`이다. 세션 목록에는 차례가 없다.
+
 ## admission_state
 
 | 값 | 뜻 |

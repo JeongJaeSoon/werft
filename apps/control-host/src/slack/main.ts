@@ -371,6 +371,7 @@ function slackSessionServices(deps: {
     reader: createPostgresSessionReader(db, {
       logger,
       neutralize: eventNeutralizer(logger),
+      lineBudget: installationConfigOf(db, logger).sessionBudget,
     }),
     catalog,
     releases: {

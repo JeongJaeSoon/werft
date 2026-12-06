@@ -55,6 +55,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import {
+  lineCounts,
   toolCallDays,
   toolCallPage,
   toolCallTotals,
@@ -866,7 +867,7 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
-    async installationUsage() {
+    async installationUsage(budget) {
       const [row] = await db
         .select({
           readAt: sql<Date>`now()`.mapWith((value) => new Date(value)),
@@ -876,6 +877,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             .select({ count: sql`count(*)` })
             .from(workerLaunches)
             .where(isNull(workerLaunches.slotReleasedAt))})`.mapWith(Number),
+          ...lineCounts(db, budget),
           // Queued turns, not queue rows: a delivered input keeps its row
           // until it settles.
           queuedInputCount: sql<number>`(${db

@@ -61,6 +61,45 @@ export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
 }
 
 /**
+ * Each waiting session as its first queued turn has it, and when it last
+ * gave a slot back; a session with no turn queued is its own owner, from
+ * chat, in line since it was signalled. Columns: session_id, owner_key,
+ * source_key, line_since, released_at. `eligible` is the condition on
+ * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch.
+ */
+export function lineEntries(eligible: SQL): SQL {
+  return sql`
+    SELECT ${unassignedSessions.sessionId} AS session_id,
+      COALESCE(head.owner_key, 'session:' || ${sessions.id}) AS owner_key,
+      COALESCE(head.source_key, 'chat') AS source_key,
+      COALESCE(head.line_since, ${unassignedSessions.signaledAt})
+        AS line_since,
+      gave_back.released_at
+    FROM ${unassignedSessions}
+    JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
+    LEFT JOIN LATERAL (
+      SELECT ${turnQueueRead.owner} AS owner_key,
+        ${turnQueueRead.source} AS source_key,
+        ${turnQueueRead.since} AS line_since
+      FROM ${turns}
+      WHERE ${turns.sessionId} = ${sessions.id}
+        AND ${turns.status} = 'queued'
+      ORDER BY ${turns.sequence}
+      LIMIT 1
+    ) head ON true
+    LEFT JOIN LATERAL (
+      SELECT ${workerLaunches.slotReleasedAt} AS released_at
+      FROM ${executions}
+      JOIN ${workerLaunches}
+        ON ${workerLaunches.executionId} = ${executions.id}
+      WHERE ${executions.sessionId} = ${sessions.id}
+      ORDER BY ${executions.generation} DESC
+      LIMIT 1
+    ) gave_back ON true
+    WHERE ${eligible}`;
+}
+
+/**
  * What the line is ordered by, read and not judged: the order is
  * `planLaunches`'s. `eligible` is the condition on `unassigned_sessions` ⋈
  * `sessions` that says which sessions may launch at all.
@@ -74,10 +113,8 @@ export async function readLineFacts(
   truncated: boolean;
 }> {
   const { limit, excluding } = input;
-  // Each waiting session as its first queued turn has it, and when it last
-  // gave a slot back; a session with no turn queued is its own owner, from
-  // chat, in line since it was signalled. Only the first `limit` of each
-  // owner's source are read, and one more to tell that there are more.
+  // Only the first `limit` of each owner's source are read, and one more to
+  // tell that there are more.
   const waitingRows = rowsOf<{
     session_id: string;
     owner_key: QueueOwnerKey;
@@ -94,42 +131,14 @@ export async function readLineFacts(
           PARTITION BY owner_key, source_key
           ORDER BY GREATEST(line_since, released_at), session_id
         ) AS line_rank
-        FROM (
-          SELECT ${unassignedSessions.sessionId} AS session_id,
-            COALESCE(head.owner_key, 'session:' || ${sessions.id})
-              AS owner_key,
-            COALESCE(head.source_key, 'chat') AS source_key,
-            COALESCE(head.line_since, ${unassignedSessions.signaledAt})
-              AS line_since,
-            gave_back.released_at
-          FROM ${unassignedSessions}
-          JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
-          LEFT JOIN LATERAL (
-            SELECT ${turnQueueRead.owner} AS owner_key,
-              ${turnQueueRead.source} AS source_key,
-              ${turnQueueRead.since} AS line_since
-            FROM ${turns}
-            WHERE ${turns.sessionId} = ${sessions.id}
-              AND ${turns.status} = 'queued'
-            ORDER BY ${turns.sequence}
-            LIMIT 1
-          ) head ON true
-          LEFT JOIN LATERAL (
-            SELECT ${workerLaunches.slotReleasedAt} AS released_at
-            FROM ${executions}
-            JOIN ${workerLaunches}
-              ON ${workerLaunches.executionId} = ${executions.id}
-            WHERE ${executions.sessionId} = ${sessions.id}
-            ORDER BY ${executions.generation} DESC
-            LIMIT 1
-          ) gave_back ON true
-          WHERE ${and(
+        FROM (${lineEntries(
+          and(
             input.eligible,
             excluding.length === 0
               ? undefined
               : notInArray(unassignedSessions.sessionId, [...excluding]),
-          )}
-        ) w_line
+          ) as SQL,
+        )}) w_line
       ) ranked_line
       WHERE line_rank <= ${limit + 1}
     `),

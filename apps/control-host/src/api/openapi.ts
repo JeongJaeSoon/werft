@@ -9996,6 +9996,8 @@ export const API_ROUTE_DECLARATIONS = [
         },
         usage: {
           execution_slots_used: 1,
+          sessions_in_line: 2,
+          sessions_waiting_after_slot_return: 1,
           queued_input_count: 3,
           storage: {
             used_bytes: 524288,

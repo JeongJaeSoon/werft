@@ -22,6 +22,7 @@ export {
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
+export { lineCounts } from "./line-waits.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,

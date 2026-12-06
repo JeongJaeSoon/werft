@@ -410,8 +410,24 @@ export const PAUSE_REASON_VALUES = [
 ] as const;
 export const pauseReasonSchema = z.enum(PAUSE_REASON_VALUES);
 /** Why a session's queued input has not started yet. */
-export const SESSION_WAIT_REASON_VALUES = ["waiting_for_capacity"] as const;
+export const SESSION_WAIT_REASON_VALUES = [
+  "waiting_for_capacity",
+  "waiting_for_slot",
+  "waiting_after_slot_return",
+] as const;
 export const sessionWaitReasonSchema = z.enum(SESSION_WAIT_REASON_VALUES);
+export type SessionWaitReason = z.infer<typeof sessionWaitReasonSchema>;
+/** How far down the line a session's place is counted, at most. */
+export const SESSION_WAIT_PLACE_COUNTED = 50;
+export const sessionWaitPositionSchema = z
+  .object({
+    place: z.number().int().min(1).nullable().meta({
+      description:
+        "1 for the next to get a slot, in the order the scheduler hands them out. Null past `counted`.",
+    }),
+    counted: z.number().int().min(1),
+  })
+  .strict();
 export const INPUT_WAIT_STATE_VALUES = [
   "waiting",
   "parking",
@@ -553,7 +569,7 @@ export const sessionSummarySchema = z.object({
   }),
   wait_reason: sessionWaitReasonSchema.nullable().optional().meta({
     description:
-      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable). After 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. Null when nothing holds it back this way. Absent from a server older than the field.",
+      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room no node has (on Kubernetes, a worker Pod the scheduler marked Unschedulable); after 15 minutes of it the queued input fails with `NO_CAPACITY` and the session waits for its next input. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back to another owner with input queued. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
   }),
   waiting_since: timestampSchema.nullable().optional().meta({
     description:
@@ -701,6 +717,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
+  }),
+  wait_position: sessionWaitPositionSchema.nullable().optional().meta({
+    description:
+      "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise. Absent from a server older than the field.",
   }),
   pending_request_count: z.number().int().nonnegative().meta({
     description:
