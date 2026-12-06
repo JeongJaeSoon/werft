@@ -50,6 +50,10 @@ export class ScriptedRun implements AgentRun {
   leases = 0;
   /** What an `approval_wait` lease is granted with; refused while unset. */
   approvalWait: CheckpointPreparation | undefined;
+  /** What a `turn_end` capture is prepared with; refused while unset. */
+  turnEnd: CheckpointPreparation | undefined;
+  /** What `parkable` answers. */
+  parkReadiness: ParkReadiness = { ok: false, reason: "not_supported" };
   /** Leases granted for `approval_wait` and not yet released. */
   heldApprovalLeases = 0;
   /** The guard `holdAdmission` installed, until released. */
@@ -108,7 +112,7 @@ export class ScriptedRun implements AgentRun {
   }
 
   parkable(): ParkReadiness {
-    return { ok: false, reason: "not_supported" };
+    return this.parkReadiness;
   }
 
   holdAdmission(guard: (toolCallId: string) => Promise<void>): AdmissionHold {
@@ -136,6 +140,9 @@ export class ScriptedRun implements AgentRun {
     if (point === "approval_wait" && this.approvalWait !== undefined) {
       return Promise.resolve(this.approvalWait);
     }
+    if (point === "turn_end" && this.turnEnd !== undefined) {
+      return Promise.resolve(this.turnEnd);
+    }
     return Promise.resolve(noCheckpoint);
   }
 
@@ -154,6 +161,12 @@ export class ScriptedRun implements AgentRun {
             this.heldApprovalLeases -= 1;
           },
         },
+      });
+    }
+    if (point === "turn_end" && this.turnEnd?.status === "ready") {
+      return Promise.resolve({
+        preparation: this.turnEnd,
+        lease: { release: () => {} },
       });
     }
     return Promise.resolve({ lease: null, preparation: noCheckpoint });

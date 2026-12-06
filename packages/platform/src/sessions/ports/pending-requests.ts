@@ -1,5 +1,6 @@
 import type {
   AuthorizationSubject,
+  BoundaryStopReason,
   DeciderKey,
   ParkDeclinedRequest,
   ParkedDelivery,
@@ -248,6 +249,9 @@ export type PendingControlInput = {
   settled: PendingSettlement[];
   // How parked answers reached the turn this attempt carries on with.
   delivered?: ParkedDelivery[];
+  // Present when the worker reads a boundary stop; `declined` is the public
+  // id of the turn it will not stop. Absent, an open ask is declined for it.
+  boundaryStop?: { declined?: string };
 };
 
 /**
@@ -255,11 +259,19 @@ export type PendingControlInput = {
  * turn (the public turn id); a pause names none: it asks the attempt to
  * finish the one it has and take no other, and its id is the pause receipt's.
  * A park is the platform's pause for a turn left waiting on its requests,
- * and stops that turn where it waits.
+ * and stops that turn where it waits. A boundary stop names the running turn
+ * it asks to stop before its next tool, and why.
  */
 export type DeliveredControl =
   | { controlId: string; kind: "interrupt"; turnId: string; issuedAt: Date }
-  | { controlId: string; kind: "pause" | "park"; turnId: null; issuedAt: Date };
+  | { controlId: string; kind: "pause" | "park"; turnId: null; issuedAt: Date }
+  | {
+      controlId: string;
+      kind: "boundary_stop";
+      turnId: string;
+      issuedAt: Date;
+      reason: BoundaryStopReason;
+    };
 
 export type ParkDeclinedInput = {
   fence: WorkerFence;

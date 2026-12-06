@@ -279,7 +279,17 @@ describe("checkpoint quiescence", () => {
       subtype: "background_tasks_changed",
       tasks: [{ task_id: "bash_1" }],
     });
+    // Marked: waiting for the next tool call would not end it.
+    expect(ledger.parkable()).toEqual({
+      ok: false,
+      reason: "tool_executing",
+      background: true,
+    });
+    // A tool call that runs passes on its own, whatever is in the background.
+    ledger.toolStarting("toolu_run");
     expect(ledger.parkable()).toEqual({ ok: false, reason: "tool_executing" });
+    ledger.toolSettled("toolu_run");
+    expect(ledger.parkable()).toMatchObject({ background: true });
   });
 
   test("a background task keeps writing after the turn's result", () => {
