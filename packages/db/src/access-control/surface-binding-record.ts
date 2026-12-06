@@ -7,7 +7,7 @@ import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 
 const LIVE_UNIQUE_INDEXES = new Set([
   "surface_bindings_channel_live_uniq",
@@ -42,14 +42,13 @@ export async function writeReceipt(
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const id = randomUUID();
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id,
     ownerId: binding.workspaceId,
     actor:
       principal === null
         ? installationActor(binding.installationId)
         : receiptActorOf(principal),
-    requestId: principal?.requestId ?? null,
     operation,
     targetRef: {
       resource: { kind: "surface_binding", id: binding.id },

@@ -20,7 +20,7 @@ import {
   memberships,
   users,
 } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
 import { RELEASE_CARD_REFS, SESSION_REFS } from "./release-card-refs.ts";
@@ -165,11 +165,10 @@ async function writeReceipt(
     binding: CredentialBinding;
   },
 ) {
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id: input.id,
     ownerId: principal.ownerId,
     actor: receiptActorOf(principal),
-    requestId: principal.requestId ?? null,
     operation: input.operation,
     targetRef: {
       resource: { kind: "agent", id: input.binding.agentId },
@@ -264,11 +263,10 @@ export async function recordUnboundRefusal(
     .limit(1);
   if (!release) throw new Error("A refused input names no stored release");
   const receiptId = randomUUID();
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, input, {
     id: receiptId,
     ownerId: input.ownerId,
     actor: input.actor,
-    requestId: input.requestId,
     operation: input.operation,
     targetRef:
       input.sessionId === null

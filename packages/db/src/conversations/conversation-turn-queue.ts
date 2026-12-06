@@ -3,6 +3,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTopicId,
   type ConversationTurnId,
+  type ConversationTurnPriorityClass,
   conversationRuntimeTurnSchema,
   conversationTurnLeaseIdSchema,
   conversationTurnResultSchema,
@@ -13,6 +14,8 @@ import {
   type ConversationTurnQueue,
   derivedSecretKey,
   ENDED_TURN_KEPT_MS,
+  leaseOrder,
+  leaseRequester,
   MENTION_TURN_ATTEMPTS,
   openWithKey,
   type SecretKey,
@@ -536,19 +539,61 @@ export function createPostgresConversationTurnQueue(
 
     async lease({ runtimeId, now, leaseMs }) {
       await sweep(now);
-      // Topics with a turn waiting and none out, the oldest waiting first.
+      // Each topic with none out, by its first waiting turn a whole lease
+      // still fits, and how many turns that turn's requester has out: one
+      // statement, so the counts are of the moment the turns were listed.
       // Which of a topic's turns goes is read under its lock: a list read
       // before it may name a turn that another queued before it still waits
       // in front of.
-      const topics = rowsOf<{ topic_id: ConversationTopicId }>(
+      const heads = rowsOf<{
+        topic_id: ConversationTopicId;
+        priority_class: ConversationTurnPriorityClass | null;
+        requester_kind: string | null;
+        requester_id: string | null;
+        turns_out: number;
+        seq: number | string;
+      }>(
         await db.execute(sql`
-          SELECT q.topic_id::text AS topic_id FROM ${queue} q
-          WHERE q.state = 'queued' AND NOT EXISTS (
-            SELECT 1 FROM ${queue} leased
-            WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
-          GROUP BY q.topic_id
-          ORDER BY min(q.seq)`),
-      ).map((row) => row.topic_id);
+          SELECT DISTINCT ON (q.topic_id)
+            q.topic_id::text AS topic_id,
+            q.priority_class,
+            q.requester_kind,
+            q.requester_id,
+            (SELECT count(*)::int FROM ${queue} theirs
+              WHERE theirs.state = 'leased'
+                AND theirs.requester_kind = q.requester_kind
+                AND theirs.requester_id = q.requester_id) AS turns_out,
+            q.seq
+          FROM ${queue} q
+          WHERE q.state = 'queued'
+            AND (q.usable_until IS NULL OR q.usable_until >=
+              ${now.toISOString()}::timestamptz + ${leaseMs}::int * interval '1 millisecond')
+            AND NOT EXISTS (
+              SELECT 1 FROM ${queue} leased
+              WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
+          ORDER BY q.topic_id, q.seq`),
+      ).map((row) => ({
+        topicId: row.topic_id,
+        priorityClass: row.priority_class,
+        // A row from before they were kept has neither.
+        requester:
+          row.requester_kind === null || row.requester_id === null
+            ? null
+            : leaseRequester(row.requester_kind, row.requester_id),
+        turnsOut: row.turns_out,
+        // An int8 comes back as text.
+        seq: Number(row.seq),
+      }));
+      const topics = leaseOrder(
+        heads,
+        new Map(
+          heads.flatMap((head) =>
+            head.requester === null
+              ? []
+              : [[head.requester, head.turnsOut] as const],
+          ),
+        ),
+      ).map((head) => head.topicId);
       return firstOnTopics(
         topics,
         (topicId) => topicId,

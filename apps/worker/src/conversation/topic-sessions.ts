@@ -54,13 +54,19 @@ export type TopicSession = {
  * for `idleMs`, when one more is opened past `limit` (the one idle longest),
  * or when its turn asks; dropping kills its engine and, once it has exited,
  * removes its directory. An engine whose exit is not seen keeps its topic
- * closed. Nothing is resumed from disk.
+ * closed. Nothing is resumed from disk. Turns of several topics run at once:
+ * a topic held by its running turn is dropped by that turn alone.
  */
 export class TopicSessions {
   private readonly live = new Map<ConversationTopicId, TopicSession>();
   // Engines dropped whose exit was not seen yet: their topic's directory is
   // neither removed nor opened again under them.
   private readonly ending = new Map<ConversationTopicId, TopicEngines>();
+  // Topics with a turn running: neither swept nor dropped for room.
+  private readonly held = new Set<ConversationTopicId>();
+  // Each topic's drop under way: the next waits for it, so a directory is
+  // never removed under a session opened since.
+  private readonly dropping = new Map<ConversationTopicId, Promise<void>>();
   private readonly idleMs: number;
   private readonly limit: number;
   private readonly watch: () => TopicEngines;
@@ -93,11 +99,24 @@ export class TopicSessions {
     await this.topics.reset();
   }
 
+  /**
+   * The topic is its running turn's until `release`: a sweep and another
+   * topic's need for room leave its session alone meanwhile. One turn of a
+   * topic runs at a time.
+   */
+  hold(topicId: ConversationTopicId): void {
+    this.held.add(topicId);
+  }
+
+  release(topicId: ConversationTopicId): void {
+    this.held.delete(topicId);
+  }
+
   /** The topic's session, when it is alive and its idle time is not up. */
   async get(topicId: ConversationTopicId): Promise<TopicSession | null> {
     // Another topic's engine that will not end is not this topic's failure;
     // its own, if it had one, is met again when the topic is opened.
-    await this.sweep().catch(() => undefined);
+    await this.sweep(topicId).catch(() => undefined);
     return this.live.get(topicId) ?? null;
   }
 
@@ -117,8 +136,15 @@ export class TopicSessions {
     startedFor = "",
   ): Promise<TopicSession> {
     await this.drop(topicId);
-    while (this.live.size >= this.limit) {
-      const oldest = [...this.live.values()].reduce((a, b) =>
+    // Room for this session beside one for every held topic, whose session
+    // is alive or about to be: the others go, the one idle longest first.
+    for (;;) {
+      const idle = [...this.live.values()].filter(
+        (session) => !this.held.has(session.topicId),
+      );
+      const wanted = this.held.size + (this.held.has(topicId) ? 0 : 1);
+      if (idle.length === 0 || idle.length + wanted <= this.limit) break;
+      const oldest = idle.reduce((a, b) =>
         b.lastUsedAt < a.lastUsedAt ? b : a,
       );
       // One that will not end does not fail this topic's turn.
@@ -165,6 +191,20 @@ export class TopicSessions {
    * seen; a later drop of the topic looks again, without a wait.
    */
   async drop(topicId: ConversationTopicId): Promise<void> {
+    const before = this.dropping.get(topicId);
+    const drop =
+      before === undefined
+        ? this.dropNow(topicId)
+        : before.catch(() => undefined).then(() => this.dropNow(topicId));
+    this.dropping.set(topicId, drop);
+    try {
+      await drop;
+    } finally {
+      if (this.dropping.get(topicId) === drop) this.dropping.delete(topicId);
+    }
+  }
+
+  private async dropNow(topicId: ConversationTopicId): Promise<void> {
     const session = this.live.get(topicId);
     this.live.delete(topicId);
     if (session !== undefined) {
@@ -203,16 +243,21 @@ export class TopicSessions {
 
   /**
    * Drops every session whose topic has been idle for its lifetime, and looks
-   * again at the engines still ending.
+   * again at the engines still ending. A held topic is left to its turn:
+   * `own` is the topic of the turn that sweeps, which it holds itself.
    */
-  async sweep(): Promise<void> {
+  async sweep(own?: ConversationTopicId): Promise<void> {
     const now = this.now();
-    await this.each([
-      ...[...this.ending.keys()].map((topicId) => this.drop(topicId)),
-      ...[...this.live.values()]
-        .filter((session) => now - session.lastUsedAt >= this.idleMs)
-        .map((session) => this.drop(session.topicId)),
-    ]);
+    await this.each(
+      [
+        ...this.ending.keys(),
+        ...[...this.live.values()]
+          .filter((session) => now - session.lastUsedAt >= this.idleMs)
+          .map((session) => session.topicId),
+      ]
+        .filter((topicId) => topicId === own || !this.held.has(topicId))
+        .map((topicId) => this.drop(topicId)),
+    );
   }
 
   async dropAll(): Promise<void> {

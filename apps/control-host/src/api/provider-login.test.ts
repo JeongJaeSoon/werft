@@ -527,6 +527,7 @@ const OWNER = {
   workspaceId: "00000000-0000-4000-8000-000000000002",
 };
 const RECEIPT_ID = "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c";
+const REQUEST_ID = crypto.randomUUID();
 
 type RecordedTest = Parameters<LoginProviderAdminStore["recordTest"]>[0];
 
@@ -603,6 +604,7 @@ describe("provider test sign-in", () => {
         responseIssuer: undefined,
         owner,
         receiptId: RECEIPT_ID,
+        requestId: REQUEST_ID,
       });
     };
     return { login, stored, recorded, start, run };
@@ -666,6 +668,7 @@ describe("provider test sign-in", () => {
           userId: OWNER.userId,
           workspaceId: OWNER.workspaceId,
           receiptId: RECEIPT_ID,
+          requestId: REQUEST_ID,
         },
       },
     ]);
@@ -719,7 +722,12 @@ describe("provider test sign-in", () => {
     const signIn = await flow(login, alice);
     expect(
       await refusal(
-        login.finishTest({ ...signIn, owner: OWNER, receiptId: RECEIPT_ID }),
+        login.finishTest({
+          ...signIn,
+          owner: OWNER,
+          receiptId: RECEIPT_ID,
+          requestId: REQUEST_ID,
+        }),
       ),
     ).toEqual({ kind: "rejected", reason: "flow_purpose" });
 

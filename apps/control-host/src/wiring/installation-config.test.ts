@@ -332,7 +332,7 @@ describe("createInstallationConfigSource", () => {
     // Saving the default itself unblocks it.
     await memory.store.setValues({
       values: { pending_request_ttl_sec: 1800 },
-      audit: { userId: "u", workspaceId: "w", receiptId: "r" },
+      audit: { userId: "u", workspaceId: "w", receiptId: "r", requestId: "q" },
     });
     expect((await source.view()).pending_request_ttl_sec).toEqual({
       value: 1800,
@@ -478,7 +478,7 @@ describe("createInstallationConfigSource", () => {
     expect(await source.get("pending_request_ttl_sec")).toBe(60);
     await memory.store.setValues({
       values: { pending_request_ttl_sec: 300 },
-      audit: { userId: "u", workspaceId: "w", receiptId: "r" },
+      audit: { userId: "u", workspaceId: "w", receiptId: "r", requestId: "q" },
     });
     expect((await source.view()).pending_request_ttl_sec.value).toBe(300);
     expect(await source.get("pending_request_ttl_sec")).toBe(300);

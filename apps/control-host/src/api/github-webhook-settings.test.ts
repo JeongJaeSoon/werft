@@ -275,6 +275,7 @@ describe("the GitHub webhook settings service", () => {
               userId: USERS.admin,
               workspaceId: WORKSPACE,
               receiptId: crypto.randomUUID(),
+              requestId: crypto.randomUUID(),
             },
           });
         }
@@ -338,6 +339,7 @@ describe("the GitHub webhook settings service", () => {
               userId: USERS.admin,
               workspaceId: WORKSPACE,
               receiptId: crypto.randomUUID(),
+              requestId: crypto.randomUUID(),
             },
           });
           return failure;
@@ -461,6 +463,7 @@ describe("the webhook URL Apps and the skill sync read", () => {
       userId: USERS.admin,
       workspaceId: WORKSPACE,
       receiptId: "r",
+      requestId: "q",
     };
     expect(await url()).toBe(null);
     await store.setPublicUrl({ value: BASE, audit });

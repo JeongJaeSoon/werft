@@ -147,6 +147,7 @@ integration("invite store on PostgreSQL", () => {
         maxLive: 10,
       },
       receiptId: randomUUID(),
+      requestId: randomUUID(),
     };
   }
 

@@ -762,7 +762,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         db,
       ).setEmergencyAdmin({
         userId: elsewhere.userId,
-        audit: { ...elsewhere, receiptId: crypto.randomUUID() },
+        audit: {
+          ...elsewhere,
+          receiptId: crypto.randomUUID(),
+          requestId: crypto.randomUUID(),
+        },
       });
       expect(parked.outcome).toBe("changed");
       const results = await Promise.all([

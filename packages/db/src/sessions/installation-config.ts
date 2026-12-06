@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseRequestId } from "@werft-ai/contracts";
 import { eq, inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -6,8 +7,8 @@ import { installationConfig } from "../schema.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 import {
   insertReceipt,
+  requestReceipt,
   systemReceipt,
-  unlinkedReceipt,
 } from "./receipt-writes.ts";
 
 /** The owner saving the settings, and the receipt it leaves. */
@@ -15,6 +16,7 @@ export type InstallationConfigAudit = {
   userId: string;
   workspaceId: string;
   receiptId: string;
+  requestId: string;
 };
 
 /**
@@ -99,9 +101,10 @@ export function createPostgresInstallationConfigStore(
         }
         await insertReceipt(
           tx,
-          unlinkedReceipt({
+          requestReceipt({
             id: audit.receiptId,
             ownerId: audit.workspaceId,
+            requestId: parseRequestId(audit.requestId),
             operation: OPERATION,
             targetRef: {
               resource: { kind: "workspace", id: audit.workspaceId },
@@ -149,6 +152,7 @@ export function createPostgresInstallationConfigStore(
             systemReceipt({
               id: randomUUID(),
               ownerId: workspaceId,
+              requestId: null,
               operation: OPERATION,
               targetRef: {
                 resource: { kind: "workspace", id: workspaceId },

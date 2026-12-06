@@ -279,12 +279,22 @@ describe("the events base Slack is sent", () => {
     expect(await base()).toBe(CONSOLE);
     await store.setEventsPublicUrl({
       value: EVENTS,
-      audit: { userId: USERS.admin, workspaceId: WORKSPACE, receiptId: "r" },
+      audit: {
+        userId: USERS.admin,
+        workspaceId: WORKSPACE,
+        receiptId: "r",
+        requestId: "q",
+      },
     });
     expect(await base()).toBe(EVENTS);
     await store.setEventsPublicUrl({
       value: null,
-      audit: { userId: USERS.admin, workspaceId: WORKSPACE, receiptId: "r" },
+      audit: {
+        userId: USERS.admin,
+        workspaceId: WORKSPACE,
+        receiptId: "r",
+        requestId: "q",
+      },
     });
     expect(await base()).toBe(CONSOLE);
   });

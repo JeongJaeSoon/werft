@@ -55,7 +55,7 @@ import {
   users,
   webSessions,
 } from "../schema.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
@@ -145,6 +145,7 @@ async function liveManagerRole(
 
 async function writeReceipt(
   tx: Database,
+  request: { requestId?: string | null },
   input: {
     id: string;
     ownerId: string;
@@ -158,7 +159,7 @@ async function writeReceipt(
     result: unknown;
   },
 ) {
-  await insertUnlinkedReceipt(tx, { ...input, status: "succeeded" });
+  await insertPrincipalReceipt(tx, request, { ...input, status: "succeeded" });
 }
 
 function inviteTarget(id: string, workspaceId: string) {
@@ -225,7 +226,7 @@ async function createInvite(
       })
       .returning();
     if (!row) throw new Error("invite insert returned no row");
-    await writeReceipt(tx, {
+    await writeReceipt(tx, actor.principal, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),
@@ -269,7 +270,7 @@ async function revokeInvite(
       .update(invites)
       .set({ revokedAt: DB_NOW })
       .where(eq(invites.id, id));
-    await writeReceipt(tx, {
+    await writeReceipt(tx, actor.principal, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),
@@ -466,7 +467,7 @@ async function acceptInviteOnce(
       verifiedPasswordHash,
     });
     if (!session) throw new Error("web session refused under the user lock");
-    await writeReceipt(tx, {
+    await writeReceipt(tx, input, {
       id: input.receiptId,
       ownerId: invite.workspaceId,
       actor: {
@@ -582,7 +583,7 @@ async function changeMemberRole(
           eq(memberships.userId, userId),
         ),
       );
-    await writeReceipt(tx, {
+    await writeReceipt(tx, actor.principal, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),

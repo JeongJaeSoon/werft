@@ -37,7 +37,7 @@ import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
+import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { cancelQueuedInput, resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
@@ -346,11 +346,10 @@ export function closeAtomic(
         : null;
     await insertAcceptance(
       tx,
-      requestReceipt({
+      principalReceipt(scope, {
         id: receiptId,
         ownerId: scope.principal,
         actor: scope.actor,
-        requestId: scope.requestId,
         operation: CLOSE,
         targetRef: { session_id: sessionId, turn_id: null, request_id: null },
         status: response.receipt_status,
