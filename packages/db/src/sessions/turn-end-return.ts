@@ -127,7 +127,10 @@ export async function handsSlotBack(
       "executionId" | "executionGeneration" | "leaseExpiresAt"
     >;
     /** The queued turn the attempt would be handed. */
-    turn: Pick<typeof turns.$inferSelect, "queueOwner" | "queueSource">;
+    turn: Pick<
+      typeof turns.$inferSelect,
+      "queueOwner" | "queueSource" | "sentByPerson"
+    >;
     seats: SeatSettings | undefined;
     budget: SessionBudget;
   },
@@ -229,7 +232,11 @@ export async function handsSlotBack(
       longHeld: line.longHeld,
       owners: line.owners,
       waiting: line.waiting,
-      session: { ...mine, long: seat.mine_long === true },
+      // As the line reads its slot: the turn it would run is its first.
+      session: {
+        ...mine,
+        long: seat.mine_long === true && !input.turn.sentByPerson,
+      },
       now: parseDbNow(seat.now_ms),
       // A session with a turn no checkpoint covers would go to an operator,
       // not to its next worker.

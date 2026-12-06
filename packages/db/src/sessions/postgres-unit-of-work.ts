@@ -203,7 +203,7 @@ import {
   READ_AT,
   sessionNeedsInput,
 } from "./pending-status.ts";
-import { newTurnQueue } from "./queue-keys.ts";
+import { newTurnQueue, personTurn } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
@@ -405,6 +405,7 @@ async function insertQueuedTurn(
     sources: TurnSources;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
+    handedOn: boolean;
   },
 ) {
   // now() is the transaction start, which can precede a competing append
@@ -437,6 +438,7 @@ async function insertQueuedTurn(
             prependSkipReason: "continuation" as const,
           }),
       sources: input.sources,
+      sentByPerson: personTurn(input),
       ...(await newTurnQueue(tx, input)),
     })
     .returning({ id: turns.id });
@@ -823,10 +825,8 @@ export function createPostgresSessionUnitOfWork(
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          sources: await participation.startSources(tx, {
-            sessionId,
-            from,
-          }),
+          sources: await participation.startSources(tx, { sessionId, from }),
+          handedOn: input.task !== undefined,
         });
         await participation.takeInput(tx, {
           workspaceId: actor?.workspaceId,
@@ -1202,10 +1202,7 @@ export function createPostgresSessionUnitOfWork(
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         const sources = carried.sources;
-        const refused = await admitInput(tx, {
-          message,
-          limits: input.limits,
-        });
+        const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const sequence = await inputSequence(tx, session);
         await insertQueuedTurn(tx, {
@@ -1214,6 +1211,7 @@ export function createPostgresSessionUnitOfWork(
           message,
           traceContext: input.traceContext ?? null,
           sources,
+          handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),

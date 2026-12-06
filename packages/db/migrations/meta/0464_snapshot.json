@@ -1,6 +1,6 @@
 {
-  "id": "962172cf-c744-4123-bf3f-6761f71ea7ec",
-  "prevId": "5b08e839-7f7e-4847-81c8-7eb3726af632",
+  "id": "b2c4c8dc-3ed3-4a4b-91c8-b34252b689a8",
+  "prevId": "962172cf-c744-4123-bf3f-6761f71ea7ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23588,6 +23588,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "sent_by_person": {
+          "name": "sent_by_person",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
