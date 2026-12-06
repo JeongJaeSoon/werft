@@ -23,6 +23,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closeAtomic,
@@ -42,6 +43,7 @@ import {
 } from "./dormant.ts";
 import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 /** The stream record of a task its time rules set aside. */
@@ -503,7 +505,7 @@ export async function readSessionTask(
             AND (s.dormant_since IS NULL
               OR s.admission_state = 'recovery_required')
           THEN ${TIME_RULE_DUE_AT} END AS due_at,
-        CASE WHEN s.admission_state NOT IN ('closing', 'closed')
+        CASE WHEN s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
           THEN s.dormant_since END AS dormant_since,
         (s.task_closing ->> 'quietAfterLimitDays')::int
           < (s.task_closing ->> 'idleDays')::int
@@ -562,7 +564,7 @@ async function closedBy(
         eq(events.type, "status"),
         // Written by the server, not a worker's stream (source_sequence).
         isNull(events.sourceSequence),
-        sql`${events.payload} ->> 'admission_state' IN ('closing', 'closed')`,
+        sql`${events.payload} ->> 'admission_state' IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`,
         sql`(${events.payload} -> 'actor' ->> 'by' IN (${IDLE_RULE}, ${PULL_REQUEST_EVENT}, ${OPERATOR_CLI})
           OR jsonb_typeof(${events.payload} -> 'actor' -> 'owner_id') = 'string'
           OR ${events.payload} ->> 'closed_by' = ${STOP_BEFORE_START})`,

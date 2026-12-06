@@ -11,6 +11,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { receipts, sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
@@ -20,6 +21,7 @@ import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 export const SOURCE_DELETED = "source_deleted";
 
@@ -49,7 +51,7 @@ export async function stopSessionsOnDeletedSource(
       SELECT s.id::text AS id FROM sessions s
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
-        AND s.admission_state NOT IN ('closing', 'closed')
+        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
         AND ${sources.sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );

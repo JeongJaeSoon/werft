@@ -1,8 +1,4 @@
-import type {
-  SessionScope,
-  TurnStatus,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import {
   and,
@@ -33,6 +29,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { wakeScheduler } from "./sessions/scheduler-wake.ts";
+import { SETTLED_TURN_STATUSES } from "./sessions/status-sets.ts";
 
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -256,12 +253,7 @@ const podLifecycleSession = isNull(sessions.executionId);
 
 // outcome_unknown is deliberately not terminal: its input must stay blocked
 // until an operator recovery decision.
-const TERMINAL_TURN_STATUSES = new Set<string>([
-  "completed",
-  "failed",
-  "interrupted",
-  "cancelled",
-] satisfies TurnStatus[]);
+const TERMINAL_TURN_STATUSES = new Set<string>(SETTLED_TURN_STATUSES);
 
 export type ReconciledOrphan = {
   action: "blocked" | "released" | "requeued";

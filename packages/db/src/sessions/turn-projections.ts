@@ -5,6 +5,7 @@ import {
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
+  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -225,7 +226,7 @@ export const unfinishedTurnMark = (session: Expression) =>
   sql`(SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
      FROM turns ot
      WHERE ot.session_id = ${session}
-       AND ot.status IN ('queued', 'running', 'needs_input')
+       AND ot.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
      ORDER BY ot.sequence
      LIMIT 1)`;
 
