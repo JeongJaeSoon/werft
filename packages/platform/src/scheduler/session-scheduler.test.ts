@@ -48,6 +48,8 @@ import type {
   LaunchFailureInput,
   LaunchFailureOutcome,
   PendingWorkspaceReclaim,
+  PersonWait,
+  PersonWaits,
   ReplaceReason,
   ReserveLaunchInput,
   SchedulerDemand,
@@ -649,6 +651,30 @@ class MemoryStore implements SchedulerStore {
   async withdrawTurnYield(turn: SlotTurn) {
     if (!turn.asked) return false;
     turn.asked = false;
+    return true;
+  }
+
+  /** Turns that hold a slot while they wait on a person, as a test sets them. */
+  personWaiting: PersonWaits = { parking: 0, later: [] };
+  /** Sessions whose park time moves no more (their worker put it off). */
+  readonly parkUnmoved = new Set<string>();
+  /** The sessions whose park was brought forward, in order. */
+  readonly parksHastened: string[] = [];
+
+  async personWaits() {
+    return this.personWaiting;
+  }
+
+  async hastenPark(wait: PersonWait) {
+    if (this.parkUnmoved.has(wait.sessionId)) return false;
+    this.parksHastened.push(wait.sessionId);
+    // Its park time is now: on its way back, as the next read finds it.
+    this.personWaiting = {
+      parking: this.personWaiting.parking + 1,
+      later: this.personWaiting.later.filter(
+        (later) => later.sessionId !== wait.sessionId,
+      ),
+    };
     return true;
   }
 
@@ -7099,5 +7125,232 @@ describe("turns asked to yield", () => {
 
     // The pass's own read of the line, and none for yields.
     expect(reads).toBe(1);
+  });
+});
+
+describe("turns that hold a slot while they wait on a person", () => {
+  /** A claimed worker whose turn asked a person at `askedAt`. */
+  function waitingTurn(
+    h: ReturnType<typeof harness>,
+    executionId: string,
+    askedAt: number,
+  ): PersonWait {
+    const row = h.store.seedActive({
+      claimed: true,
+      executionId,
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set(`${executionId}#1`, {
+      exited: false,
+      generation: 1,
+      operationId: row.operationId ?? "op",
+      sessionId: row.sessionId,
+    });
+    // Its turn is open: the worker is not idle.
+    h.store.busySessions.add(row.sessionId);
+    const wait = {
+      executionId,
+      generation: 1,
+      sessionId: row.sessionId,
+      askedAt: new Date(askedAt),
+    };
+    const later = [...h.store.personWaiting.later, wait].sort(
+      (a, b) => a.askedAt.getTime() - b.askedAt.getTime(),
+    );
+    h.store.personWaiting = { ...h.store.personWaiting, later };
+    return wait;
+  }
+
+  const refOf = ({ executionId, generation }: PersonWait) => ({
+    executionId,
+    generation,
+  });
+  const parkLogs = (h: ReturnType<typeof harness>) =>
+    h.records.filter((r) =>
+      r.message.startsWith("Turn waiting on a person parks now"),
+    );
+
+  test("with every slot taken, the turns that waited longest park now, one for each session that would launch", async () => {
+    const h = harness(3);
+    const newest = waitingTurn(h, "wait-a", 3_000);
+    const oldest = waitingTurn(h, "wait-b", 1_000);
+    const middle = waitingTurn(h, "wait-c", 2_000);
+    h.store.addUnassigned(2);
+
+    const summary = await h.run();
+
+    expect(summary.launched).toEqual([]);
+    expect(summary.parksHastened).toEqual([refOf(oldest), refOf(middle)]);
+    expect(h.store.parksHastened).toEqual([oldest.sessionId, middle.sessionId]);
+    expect(h.store.personWaiting.later).toEqual([newest]);
+    // Parked by its worker, not torn down by the scheduler.
+    expect(h.backend.terminateCalls).toEqual([]);
+    expect(parkLogs(h).map((r) => r.fields)).toEqual([
+      expect.objectContaining({
+        execution_id: oldest.executionId,
+        reason: "slot_pressure",
+        launchable_waiting: 2,
+        parking: 0,
+      }),
+      expect.objectContaining({ execution_id: middle.executionId }),
+    ]);
+    // Their room is on its way: the next pass asks for no more.
+    expect((await h.run()).parksHastened).toEqual([]);
+  });
+
+  test("a free slot or nobody in line brings no park forward", async () => {
+    const quiet = harness(1);
+    waitingTurn(quiet, "wait-a", 1_000);
+    expect((await quiet.run()).parksHastened).toEqual([]);
+
+    const roomy = harness(2);
+    waitingTurn(roomy, "wait-a", 1_000);
+    roomy.store.addUnassigned(1);
+    const summary = await roomy.run();
+    expect(summary.launched).toHaveLength(1);
+    expect(summary.parksHastened).toEqual([]);
+    expect(roomy.store.parksHastened).toEqual([]);
+  });
+
+  test("room already on its way is counted first: an idle worker asked this pass, a park already open", async () => {
+    const withIdle = harness(2);
+    const wait = waitingTurn(withIdle, "wait-a", 1_000);
+    const idle = withIdle.store.seedActive({
+      claimed: true,
+      executionId: "idle-1",
+      image: "worker:test",
+      observedState: "running",
+    });
+    withIdle.backend.containers.set("idle-1#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    withIdle.store.addUnassigned(1);
+    const first = await withIdle.run();
+    expect(first.idleWorkersStopped).toHaveLength(1);
+    expect(first.parksHastened).toEqual([]);
+    // A second session in line gets the waiting turn's slot too.
+    withIdle.store.addUnassigned(1);
+    expect((await withIdle.run()).parksHastened).toEqual([refOf(wait)]);
+
+    const parking = harness(2);
+    waitingTurn(parking, "wait-a", 1_000);
+    const other = waitingTurn(parking, "wait-b", 2_000);
+    // The first one's park is open already.
+    parking.store.personWaiting = { parking: 1, later: [other] };
+    parking.store.addUnassigned(1);
+    expect((await parking.run()).parksHastened).toEqual([]);
+    parking.store.addUnassigned(1);
+    expect((await parking.run()).parksHastened).toEqual([refOf(other)]);
+  });
+
+  test("a park time that does not move (its worker put the park off) is passed over for the next turn's", async () => {
+    const h = harness(2);
+    const putOff = waitingTurn(h, "wait-a", 1_000);
+    const next = waitingTurn(h, "wait-b", 2_000);
+    h.store.parkUnmoved.add(putOff.sessionId);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.parksHastened).toEqual([refOf(next)]);
+    expect(h.store.parksHastened).toEqual([next.sessionId]);
+  });
+
+  test("with no slot free a session past its owner's share brings no park forward", async () => {
+    const h = harness(1);
+    const wait = waitingTurn(h, "wait-a", 1_000);
+    h.store.addUnassigned(1);
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      return {
+        ...demand,
+        owners: demand.waiting.map((session) => ({
+          owner: session.owner,
+          running: ownerShare(1),
+          releasedAt: null,
+          lastSource: null,
+        })),
+      };
+    };
+
+    expect((await h.run()).parksHastened).toEqual([]);
+    // Under its owner's share the same session does ask for the slot.
+    h.store.inspectDemand = inspect;
+    expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
+  });
+
+  test("no running turn is asked to yield for a slot a parking turn is giving back", async () => {
+    const turnYield = {
+      enabled: true,
+      afterSec: SEAT_RULES.turnYieldAfterSec,
+      holdSec: SEAT_RULES.slotHoldSec,
+    };
+    const h = harness(2, { turnYield: async () => turnYield });
+    const wait = waitingTurn(h, "wait-a", 1_000);
+    const busy = h.store.seedActive({
+      claimed: true,
+      executionId: "busy-long",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("busy-long#1", {
+      exited: false,
+      generation: 1,
+      operationId: busy.operationId ?? "op",
+      sessionId: busy.sessionId,
+    });
+    h.store.busySessions.add(busy.sessionId);
+    const long: SlotTurn = {
+      executionId: "busy-long",
+      generation: 1,
+      sessionId: parseSessionId(busy.sessionId),
+      turnRowId: 1,
+      owner: queueOwnerKeySchema.parse(`session:${busy.sessionId}`),
+      source: queueSourceKeySchema.parse("chat"),
+      ranMs: turnYield.afterSec * 2_000,
+      asked: false,
+    };
+    h.store.slotTurns.push(long);
+    h.store.addUnassigned(1);
+
+    const summary = await h.run();
+
+    expect(summary.parksHastened).toEqual([refOf(wait)]);
+    expect(summary.yieldsRequested).toEqual([]);
+    expect(long.asked).toBe(false);
+    // A second session in line has no cheaper slot left: the long turn is asked.
+    h.store.addUnassigned(1);
+    expect((await h.run()).yieldsRequested).toHaveLength(1);
+  });
+
+  test("parks brought forward, with the slots already on their way back, never pass the sessions that would launch", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 0, max: 6 }),
+        fc.integer({ min: 0, max: 8 }),
+        async (slots, alreadyParking, inLine) => {
+          const h = harness(slots);
+          for (let i = 0; i < slots; i += 1) waitingTurn(h, `wait-${i}`, i);
+          const parking = Math.min(alreadyParking, slots);
+          h.store.personWaiting = {
+            parking,
+            later: h.store.personWaiting.later.slice(parking),
+          };
+          h.store.addUnassigned(inLine);
+
+          const hastened = (await h.run()).parksHastened.length;
+
+          expect(hastened).toBe(
+            Math.max(0, Math.min(inLine - parking, slots - parking)),
+          );
+        },
+      ),
+    );
   });
 });

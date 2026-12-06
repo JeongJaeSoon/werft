@@ -9,7 +9,6 @@ import {
 } from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
-import { timedParksOn } from "./sessions/installation-config.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -212,20 +211,11 @@ const approvalWaitDeps = (
   };
 };
 
-/**
- * The approval wait reminders. Unless `enabled` is given, on only while
- * timed parks are (`timedParksOn`): they go only for parks the clock made.
- */
-export const remindParkedGroups = async (
+/** The approval wait reminders. */
+export const remindParkedGroups = (
   db: Database,
-  options: Omit<Parameters<typeof remindParkedGroupsWith>[2], "enabled"> & {
-    enabled?: boolean;
-  },
-) =>
-  remindParkedGroupsWith(db, approvalWaitDeps(db), {
-    ...options,
-    enabled: options.enabled ?? (await timedParksOn(db)),
-  });
+  options: Parameters<typeof remindParkedGroupsWith>[2],
+) => remindParkedGroupsWith(db, approvalWaitDeps(db), options);
 
 /*
  * The session runtime's factories as the product runs them: with Slack's

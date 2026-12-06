@@ -293,6 +293,12 @@ export type SchedulerRunSummary = {
    */
   idleWorkersStopped: ExecutionRef[];
   /**
+   * Turns waiting on a person whose park time this pass brought to now, so
+   * a session waiting for a slot gets theirs. Each parks at the next pass
+   * over due requests and goes on once it is answered.
+   */
+  parksHastened: ExecutionRef[];
+  /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
    * turn of its own.

@@ -9,6 +9,7 @@ import type {
   ActiveExecution,
   CapacityWait,
   IdleWorkers,
+  PersonWaits,
 } from "./ports/scheduler-store.ts";
 
 /**
@@ -158,22 +159,22 @@ export function idleStopsWanted(pressure: SlotPressure): IdleStopVerdict {
  * Makes room for sessions that wait because every slot is taken: the
  * workers idle longest are asked to go, as many as `idleStopsWanted` says.
  * One that took input or owes a checkpoint since it was listed is refused
- * by the store and the next is asked instead.
+ * by the store and the next is asked instead. Returns how many were asked.
  */
 export async function makeSlotRoom(
   ctx: PassContext,
   workers: IdleWorkers,
   pressure: Omit<SlotPressure, "stopping">,
-): Promise<void> {
+): Promise<number> {
   const { lock, logger, store, summary } = ctx;
   const verdict = idleStopsWanted({
     ...pressure,
     stopping: workers.stopping.length,
   });
-  if (verdict.kind === "none") return;
+  if (verdict.kind === "none") return 0;
   let asked = 0;
   for (const worker of workers.idle) {
-    if (asked >= verdict.count) return;
+    if (asked >= verdict.count) break;
     const ref = refOf(worker);
     lock.throwIfAborted();
     const outcome = await store.requestIdleStop(ref);
@@ -198,6 +199,56 @@ export async function makeSlotRoom(
       stopping: workers.stopping.length,
     });
   }
+  return asked;
+}
+
+/**
+ * After idle workers were asked to go: turns that hold a slot while they
+ * wait on a person park now instead of at their park time, the longest
+ * waiting first, one for each session that would still launch in the room
+ * (`idleStopsWanted`, with the slots already on their way back counted as
+ * stopping). Only the park time moves here; the pass that parks due
+ * requests judges and opens the park. Returns the slots on their way back
+ * from person waits: parks open already and the ones brought forward.
+ */
+export async function hastenParks(
+  ctx: PassContext,
+  waits: PersonWaits,
+  pressure: SlotPressure,
+): Promise<number> {
+  const { lock, logger, store, summary } = ctx;
+  const verdict = idleStopsWanted({
+    ...pressure,
+    stopping: pressure.stopping + waits.parking,
+  });
+  if (verdict.kind === "none") return waits.parking;
+  let hastened = 0;
+  for (const wait of waits.later) {
+    if (hastened >= verdict.count) break;
+    const ref = refOf(wait);
+    lock.throwIfAborted();
+    const fields = {
+      ...fieldsOf(ref),
+      session_id: wait.sessionId,
+      asked_at: wait.askedAt.toISOString(),
+    };
+    if (!(await store.hastenPark(wait))) {
+      logger.info("Park time not brought forward; the next turn's is", fields);
+      continue;
+    }
+    hastened += 1;
+    summary.parksHastened.push(ref);
+    logger.info(
+      "Turn waiting on a person parks now; a session waits for its slot",
+      {
+        ...fields,
+        reason: "slot_pressure",
+        launchable_waiting: pressure.launchableBlocked,
+        parking: waits.parking,
+      },
+    );
+  }
+  return waits.parking + hastened;
 }
 
 /**

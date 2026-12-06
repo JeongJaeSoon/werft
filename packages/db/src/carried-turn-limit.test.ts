@@ -784,7 +784,7 @@ describe("a timed park, timed parks on", () => {
       .set({ parkAt: new Date(Date.now() - 1_000) })
       .where(eq(pendingRequests.requestId, asking.requestId));
     expect(
-      await parkDueRequests(db, { limit: 100, dryRun: false, enabled: true }),
+      await parkDueRequests(db, { limit: 100, dryRun: false }),
     ).toHaveLength(1);
     await parkTurnRequests(db, {
       sessionId: asking.sessionId,

@@ -36,7 +36,6 @@ import {
   turns,
 } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
-import { timedParksOn } from "./installation-config.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
@@ -89,25 +88,22 @@ export type ParkExpiryFacts = {
   // `waiting`: a request of the group can still be answered. `answered`:
   // none can and one was. `expired`: none can and none was.
   group: "waiting" | "answered" | "expired";
-  timedParks: boolean;
 };
 
 /**
  * What the platform closing its own park (an answer, an expiry, an
  * interrupt, the execution gone) does with one group: `carry_on` queues the
  * turn that goes on with its answers and denials, `hold` leaves it for a
- * person's resume. A drain park (the session stayed active) carries any
- * closed group on. A system park carries on an answered group and, while
- * timed parks are on, an all-expired one too: nobody answering is the
- * denial. A person's pause, or any other state, holds.
+ * person's resume. A drain park (the session stayed active) and a system
+ * park carry any closed group on, an all-expired one too: nobody answering
+ * is the denial. A person's pause, or any other state, holds.
  */
 export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
   if (facts.group === "waiting") return "hold";
   if (facts.admission === "active") return "carry_on";
-  if (facts.admission !== "paused" || facts.pauseReason !== "awaiting_input") {
-    return "hold";
-  }
-  return facts.group === "answered" || facts.timedParks ? "carry_on" : "hold";
+  return facts.admission === "paused" && facts.pauseReason === "awaiting_input"
+    ? "carry_on"
+    : "hold";
 }
 
 // A turn already carried on, or whose requests a close cancelled, is no
@@ -219,8 +215,8 @@ async function expireLapsedParked(
  * sequence order, which checkpoint coverage relies on), its allows become
  * grants, and a session the park paused goes `resuming` once no group is
  * left. A group that only expired under a system park carries on with the
- * denials while timed parks are on, and otherwise stays until a person
- * resumes it (parkExpiryOutcome). The caller holds the session row lock.
+ * denials; under a pause a person took over it stays until they resume it
+ * (parkExpiryOutcome). The caller holds the session row lock.
  */
 export async function closeParkedGroup(
   tx: Database,
@@ -290,7 +286,6 @@ export async function closeParkedGroup(
   if (!(parkedBySystem || session.admissionState === "active")) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
-  const timedParks = parkedBySystem && (await timedParksOn(tx));
   let continued = 0;
   let refused = 0;
   let refusedBy: CallerLimitDimension | undefined;
@@ -309,7 +304,6 @@ export async function closeParkedGroup(
           : answered.length > 0
             ? "answered"
             : "expired",
-      timedParks,
     });
     if (outcome === "hold") continue;
     const carried = await continueParkedTurn(

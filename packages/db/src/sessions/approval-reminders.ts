@@ -213,15 +213,14 @@ async function tell(
  * request where it was asked (`approversOf`), a private channel's members
  * as the cached list reads them (`members`); one it cannot say of yet gets
  * the direct message with the channels, for the sender to ask Slack before
- * it goes. Off while timed parks are.
+ * it goes.
  * Returns the sessions told anything (a dry run: those with a group due).
  */
 export async function remindParkedGroups(
   db: Database,
   deps: WaitDeps,
-  options: { limit: number; dryRun: boolean; enabled: boolean },
+  options: { limit: number; dryRun: boolean },
 ): Promise<SessionId[]> {
-  if (!options.enabled) return [];
   const groups = await db
     .select({
       sessionId: pendingRequests.sessionId,

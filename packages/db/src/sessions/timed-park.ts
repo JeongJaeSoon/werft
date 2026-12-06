@@ -28,8 +28,8 @@ export type TimedParkTerms = { parkAfterMs: number; parkedTtlMs: number };
 
 /**
  * The park time and parked lifetime a new request gets, or null for the
- * live wait alone it had before timed parks: off, a worker that cannot park
- * on a timer, or no approval-wait checkpoint to park on. A session's own
+ * live wait alone: a worker that cannot park on a timer, or no
+ * approval-wait checkpoint to park on. A session's own
  * waits only shorten the installation's; a turn no person asked parks at
  * once. Terms where the live wait would end first, or the parked lifetime
  * before it, are none.
@@ -66,7 +66,6 @@ export function personAsked(requesterKind: string | null): boolean {
 }
 
 export type TimedParkFacts = {
-  enabled: boolean;
   admission: (typeof ADMISSION_STATE_VALUES)[number];
   pauseReason: string | null;
   // The request's turn is open on the attempt that asked, and that attempt
@@ -90,7 +89,7 @@ export type TimedParkFacts = {
 export function timedParkDecision(
   facts: TimedParkFacts,
 ): "park" | "drop" | "wait" {
-  if (!facts.enabled || facts.parkAt !== "due") return "wait";
+  if (facts.parkAt !== "due") return "wait";
   if (!facts.checkpointValid) return "drop";
   if (
     facts.admission !== "active" ||
@@ -118,9 +117,8 @@ const openRow = and(
  */
 export async function parkDueRequests(
   db: Database,
-  options: { limit: number; dryRun: boolean; enabled: boolean },
+  options: { limit: number; dryRun: boolean },
 ): Promise<SessionId[]> {
-  if (!options.enabled) return [];
   const candidates = await db
     .selectDistinct({ sessionId: pendingRequests.sessionId })
     .from(pendingRequests)
@@ -150,7 +148,7 @@ export async function parkDueRequests(
  * Judges a session's due request again under the session's row lock and
  * opens the system park when it parks. The pass calls it, and so does the
  * registration of a request due at once, so a turn no person asked parks
- * without waiting for the pass. Whether timed parks are on is the caller's.
+ * without waiting for the pass.
  */
 export async function parkDueSession(
   tx: Database,
@@ -186,7 +184,6 @@ export async function parkDueSession(
   if (!due) return false;
   const facts = await turnFacts(tx, session, due, at);
   const decision = timedParkDecision({
-    enabled: true,
     admission: session.admissionState as TimedParkFacts["admission"],
     pauseReason: session.pauseReason,
     parkAt: "due",

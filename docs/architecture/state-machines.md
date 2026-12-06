@@ -59,7 +59,7 @@
 | active | pausing (묶인 execution 있음) 또는 paused (없음) | 사람의 pause다. 묶인 execution이 없으면 checkpoint가 마지막 turn을 덮을 때만 `paused`로 간다(아니면 `checkpoint_unavailable`). 레거시 pod 바인딩은 `unsupported`다. 시스템 park가 연 `awaiting_input` 세션의 pause는 이 행이 아니라 아래 `takeOverPark` 행들이다(`pauseAtomic`이 `active` 검사보다 먼저 그리로 보낸다). 상태를 쓰는 자리 `pause-control.ts:213-224`(`pauseAtomic`). 시험: `packages/db/src/pause-control.integration.test.ts`의 `a session with nothing running pauses at once onto its checkpoint, or is refused without one`, `drain → checkpointed finalize → pause release → gone: paused with the receipt settled at or after the observation` | 세션을 제어할 수 있는 사람(API, 웹) |
 | paused (`pause_reason = awaiting_input`) | paused (`pause_reason`이 null) | 사람의 pause가 시스템 park가 연 `paused`에 왔다. execution은 건드리지 않고 `pause_reason`만 지워 사람의 pause로 바꾼다. 이미 멈춰 있으므로 receipt는 그 자리에서 `succeeded`다. 묶인 요청은 그대로 남아 사람이 답한다. `active`가 아니어도 거절하지 않고, `pauseBlocker`나 레거시 pod 검사도 하지 않는다. 상태를 쓰는 자리 `pause-control.ts:306-313`(`takeOverPark`), 보내는 곳 `pause-control.ts:180-182`. 시험: `packages/db/src/parked-requests.integration.test.ts`의 `a person's pause takes over a park, paused or still pausing`(paused 쪽: `receipt_status`가 `succeeded`, `pause_reason`이 null, 묶인 요청이 그대로) | 세션을 제어할 수 있는 사람(API, 웹) |
 | pausing (`pause_reason = awaiting_input`) | pausing (`pause_reason`이 null) | 사람의 pause가 시스템 park의 drain 중에 왔다. park가 연 pause receipt는 `failed`(`CONTROL_SUPERSEDED`)로 닫히고(`pause-control.ts:293-305`) 사람의 pause receipt가 `accepted`로 새로 열린다. `pause_reason`은 지운다(`pause-control.ts:306-313`). worker는 다음 pendingControl에서 `park`가 아니라 `pause`를 받고 drain은 그 receipt 아래에서 끝난다. 끝나면 아래 `pausing → paused` 행이다. 시험: 위와 같은 `a person's pause takes over a park, paused or still pausing`(pausing 쪽: park receipt `CONTROL_SUPERSEDED`, worker가 사람의 receipt로 `pause` control을 받는다) | 같음 |
-| paused 또는 pausing (사람이 넘겨받아 `pause_reason`이 null) | 그대로 | 넘겨받은 뒤에는 묶음의 마지막 답이 와도, 모든 요청이 답 없이 만료돼도(시간 park가 켜져 있어도) 세션을 resume하지 않는다. 답은 쌓아 두기만 하고(`resumed: false`), 사람의 resume은 열린 요청이 남아 있으면 `pending_requests_open`으로 거절되다가 답이 다 오면 아래 `paused → resuming` 행으로 받는다. 답과 만료로 이어 가는 것은 사람이 넘겨받지 않은 시스템 park(`paused`이고 `awaiting_input`)와 `active`인 채 닫힌 drain park뿐이다(`parked-group.ts:103-110`의 `parkExpiryOutcome`, 답 쪽 `parked-group.ts:275-283`, resume 거절 `parked-group.ts:259`). 시험: `packages/db/src/parked-requests.integration.test.ts`의 `under a person's pause an answer is only stored, and their resume waits for every answer`, `packages/db/src/timed-park.test.ts`의 `on: a park a person took over stays paused when its requests expire`, `packages/db/src/sessions/parked-group.test.ts`의 `on: a pause a person took over (no pause reason) or an emergency stop holds an all-expired group`(`pausing`과 `paused` 둘). `pausing`인 채로 온 답의 갈래는 시험 없음 | 일으키는 이가 없다. 답한 사람(API, Slack)과 reconciler(`expireParkedGroups`)가 와도 세션은 그대로다 |
+| paused 또는 pausing (사람이 넘겨받아 `pause_reason`이 null) | 그대로 | 넘겨받은 뒤에는 묶음의 마지막 답이 와도, 모든 요청이 답 없이 만료돼도 세션을 resume하지 않는다. 답은 쌓아 두기만 하고(`resumed: false`), 사람의 resume은 열린 요청이 남아 있으면 `pending_requests_open`으로 거절되다가 답이 다 오면 아래 `paused → resuming` 행으로 받는다. 답과 만료로 이어 가는 것은 사람이 넘겨받지 않은 시스템 park(`paused`이고 `awaiting_input`)와 `active`인 채 닫힌 drain park뿐이다(`parked-group.ts:103-110`의 `parkExpiryOutcome`, 답 쪽 `parked-group.ts:275-283`, resume 거절 `parked-group.ts:259`). 시험: `packages/db/src/parked-requests.integration.test.ts`의 `under a person's pause an answer is only stored, and their resume waits for every answer`, `packages/db/src/timed-park.test.ts`의 `a park a person took over stays paused when its requests expire`, `packages/db/src/sessions/parked-group.test.ts`의 `a pause a person took over (no pause reason) or an emergency stop holds an all-expired group`(`pausing`과 `paused` 둘). `pausing`인 채로 온 답의 갈래는 시험 없음 | 일으키는 이가 없다. 답한 사람(API, Slack)과 reconciler(`expireParkedGroups`)가 와도 세션은 그대로다 |
 | pausing | paused | worker가 drain을 끝내고 release했고 실행이 사라진 것이 확인됐고 checkpoint가 마지막 turn을 덮는다. 상태를 쓰는 자리 `worker-unit-of-work.ts:5012-5013`(`confirmExecutionGone`). 시험: 위 `drain → checkpointed finalize → pause release → gone: paused with the receipt settled at or after the observation` | scheduler(실행 종료 확인) |
 | paused | resuming | 사람의 resume, 또는 park된 묶음의 마지막 답이다. 같은 트랜잭션에서 새 worker 요청을 신호한다. 상태를 쓰는 자리 `resume-control.ts:362-370`(`moveToResuming`). 시험: `packages/db/src/sessions/resume-control.integration.test.ts`의 `paused → resume 202 resuming → reserved claim → no input before ready → ready: active, receipt succeeded, queue resumes in order` | 세션을 제어할 수 있는 사람, 마지막으로 답한 사람 |
 | resuming | active (status `queued` 또는 `idle`). resume receipt는 `succeeded` | 새 worker가 checkpoint를 복원했고 engine이 로드했다고 ready를 알렸다. 상태를 쓰는 자리 `resume-control.ts:193-199`(`completeResume`), 부르는 곳 `worker-unit-of-work.ts:4555`. 시험: 위 `paused → resume 202 resuming → reserved claim → no input before ready → ready: active, receipt succeeded, queue resumes in order` | worker(ready 보고) |
@@ -100,15 +100,16 @@
 | pausing (`awaiting_input`) | active | worker가 park를 거절했다(`answer_applied`, `checkpoint_unavailable`, `not_now`). 그 park가 아직 열린 pause일 때만 | worker(`/park-declined`) |
 | pausing (`awaiting_input`) | paused | worker가 turn을 `input_wait_parked`로 끝내고 release했고 실행이 사라졌다 | worker(finalize), scheduler(실행 종료 확인) |
 | paused (`awaiting_input`) | resuming, 그다음 active | park된 요청 묶음의 마지막 답이 왔다. 이어 하는 turn이 queued로 생긴다(`packages/db/src/sessions/parked-group.ts`) | 답한 사람(API, Slack) |
-| paused (`awaiting_input`) | resuming, 그다음 active | 시간 park가 켜져 있고, park된 묶음의 요청이 모두 답 없이 만료됐다. 이어 하는 turn이 거절 글("nobody answered before it expired, so it is denied")로 queued로 생긴다. grant는 생기지 않는다(`parkExpiryOutcome`) | reconciler(`expireParkedGroups`), 같은 세션의 다른 묶음에 온 답 |
-| active, 요청 `waiting` | active, 요청 `expired`(거절) | park 시각이 없는 요청이 live 대기(`pending_request_ttl_sec`)를 넘겼다. 시간 park가 꺼졌거나, worker나 런타임이 park하지 못하는 경우의 바닥이다 | worker 타이머 |
+| paused (`awaiting_input`) | resuming, 그다음 active | park된 묶음의 요청이 모두 답 없이 만료됐다. 이어 하는 turn이 거절 글("nobody answered before it expired, so it is denied")로 queued로 생긴다. grant는 생기지 않는다(`parkExpiryOutcome`) | reconciler(`expireParkedGroups`), 같은 세션의 다른 묶음에 온 답 |
+| active, 요청 `waiting` | active, 요청 `expired`(거절) | park 시각이 없는 요청이 live 대기(`pending_request_ttl_sec`)를 넘겼다. worker나 런타임이 park하지 못하는 경우의 바닥이다(승인 대기 checkpoint가 없는 요청, `timed_park`를 보내지 않는 worker, worker가 끝내 거절한 park) | worker 타이머 |
 
 #### 시간 park
 
-설치 키 `timed_park_enabled`(기본 꺼짐)가 켜져 있을 때만 요청이 park 시각을 받는다. 꺼져 있으면 위 표의 마지막 행만 일어난다.
+park할 수 있는 요청은 늘 park 시각을 받는다. 끄는 설정은 없다. 옛 설치 키 `timed_park_enabled`는 API가 받아 저장하지만 어디에도 쓰지 않으며, 다음 릴리스에서 지운다.
 
 - 등록 때(`timedParkTerms`): worker가 `timed_park`를 알렸고 그 요청에 승인 대기 checkpoint가 있으면 `park_at` = 등록 시각 + `pending_request_park_after_sec`(기본 300초), `parked_expires_at` = 등록 시각 + `parked_request_ttl_sec`(기본 7일)이다. `expires_at`은 지금처럼 live 대기(`pending_request_ttl_sec`)의 끝이고, park되기 전의 답은 그때까지만 받는다. 세션의 `permission_wait`는 둘 다 줄이기만 한다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 `park_at` = 등록 시각이다. park 대기가 live 대기보다 짧지 않거나 park 뒤 수명이 live 대기보다 짧으면 둘 다 주지 않는다.
 - pass(`timedParkDecision`): park 시각이 지났고 live 대기는 아직 끝나지 않았고, 세션이 `active`이며 사람의 pause가 없고, 요청을 낸 attempt가 그 turn을 열어 둔 채 lease를 쥐고 있고, 그 turn에 정산되지 않은 답과 interrupt가 없고, 요청의 승인 대기 checkpoint가 무효가 되지 않았을 때만 park를 연다. checkpoint가 무효면 park 시각과 park 뒤 수명을 지운다.
+- 자리 압박(`hastenParks`, `packages/platform/src/scheduler/capacity.ts`): scheduler pass가 띄울 것을 다 띄운 뒤에도 자리가 없고 자리가 있었다면 떴을 세션이 줄에 있으면, 사람 답을 기다리며 자리를 쥔 turn의 `park_at`을 지금으로 당긴다(`hastenPark`, `packages/db/src/sessions/slot-room.ts`). 가장 오래 기다린 요청부터, 줄 선 세션 수에서 이미 돌아오는 자리(내려가는 worker, 이번 pass가 떼기를 청한 쉬는 worker, 이미 열린 park, park 시각이 60초 안인 turn)를 뺀 만큼만 당긴다. park를 여는 곳은 지금처럼 위의 pass 하나이고, 그 조건을 그대로 다시 본다. park 시각이 60초 안인 요청은 당기지 않는다. worker가 `not_now`로 미룬 park 시각이 그 안에 있어, 거절한 park를 scheduler pass가 바로 다시 열지 않는다. 자기 몫을 넘긴 주인의 세션은 쉬는 worker를 떼지 않는 것과 같이 park도 당기지 않는다(2절 W1). 자리가 남으면 당기지 않고, park 시각(기본 300초)에 park한다.
 - park 확정(`parkTurnRequests`): park 뒤 수명이 있는 요청은 `expires_at`을 그것으로 바꾸고, 묶음에 들지는 그 수명으로 정한다. 그래서 live 대기 끝 전에 받은 답은 확정이 그 뒤에 와도 turn을 잇는다. 묶음은 가장 이른 만료에 함께 끝난다.
 - park로 끝난 turn(시간 park, drain park, 장애 park)의 입력 receipt(`create_session`·`append_message`)는 `succeeded`(error 없음)로 정산한다. park는 사람의 답을 기다리는 것이지 실패가 아니다. 이어 하는 turn은 따로 센다. 다른 이유로 `interrupted`가 된 turn의 receipt는 지금처럼 `failed`다.
 - 시간 park가 연 `pausing(awaiting_input)`을 사람이 resume으로 취소하면(`cancelPause`) 그 세션의 열린 요청에서 park 시각과 park 뒤 수명을 지운다. 기다림은 live로 이어지고 시계가 다시 park하지 않는다.
@@ -122,8 +123,14 @@
 | --- | --- | --- |
 | 답이 오는 중인 turn을 시간 park | 열지 않는다 | `packages/db/src/timed-park.test.ts`의 `an answer already taken for the turn holds the park off` |
 | 사람이 pause한 세션을 시간 park | 열지 않는다 | 같은 파일의 `a session someone paused is not parked by the clock` |
-| 꺼진 동안 park 시각을 쓰거나 park를 연다 | 쓰지 않고 열지 않는다 | 같은 파일의 `off: no park time and no parked lifetime, the live expiry, as before`, `off, a due request is not parked` |
-| `timed_park`가 없는 worker나 checkpoint 없는 요청에 park 시각 | 쓰지 않는다 | 같은 파일의 `on, from a worker that does not park on a timer: as before`, `on, without an approval-wait checkpoint: as before` |
+| 저장된 `timed_park_enabled: false`가 park를 끈다 | 끄지 않는다. park 조건을 늘 넘기고, 시각이 된 요청을 park한다 | `apps/control-host/src/wiring/installation-config.test.ts`의 `a request that can park is always given its park terms: nothing saved, the retired switch saved false, or the waits saved`, `packages/db/src/timed-park.test.ts`의 `a false saved for the retired switch holds no park back: a due request parks` |
+| `timed_park`가 없는 worker나 checkpoint 없는 요청에 park 시각 | 쓰지 않는다 | `packages/db/src/timed-park.test.ts`의 `from a worker that does not park on a timer: the live wait alone`, `without an approval-wait checkpoint: the live wait alone` |
+| 자리가 남거나 줄 선 세션이 없는데 park 시각을 당긴다 | 당기지 않는다 | `packages/platform/src/scheduler/session-scheduler.test.ts`의 `a free slot or nobody in line brings no park forward` |
+| 이미 돌아오는 자리가 있는데 그만큼 더 당긴다 | 돌아오는 자리를 먼저 센다 | 같은 파일의 `room already on its way is counted first: an idle worker asked this pass, a park already open`, `parks brought forward, with the slots already on their way back, never pass the sessions that would launch` |
+| worker가 `not_now`로 미룬 park를 scheduler pass가 당긴다 | 당기지 않는다. 그 1분에 온다 | `packages/db/src/timed-park.test.ts`의 `a park its worker put off (not now) is not brought forward: it counts as room coming in its minute` |
+| park 시각만 당기는데 답을 받는 기간이 바뀐다 | 바뀌지 않는다 | 같은 파일의 `brought forward, the park time is now: the pass parks the turn, its worker is handed the park, and its slot is given back once it is gone` |
+| 자기 몫을 넘긴 주인의 세션이 남의 park를 당긴다 | 당기지 않는다 | `packages/platform/src/scheduler/session-scheduler.test.ts`의 `with no slot free a session past its owner's share brings no park forward` |
+| park가 돌려줄 자리를 두고 도는 turn에 양보를 청한다 | 청하지 않는다 | 같은 파일의 `no running turn is asked to yield for a slot a parking turn is giving back` |
 | worker가 거절한 park를 다음 pass가 바로 다시 연다 | 열지 않는다. `not_now`는 1분 뒤 | 같은 파일의 `for its checkpoint: active again, no park time or parked lifetime, the live expiry kept, and the pass does not open it again`, `not now: asked again a minute later, not at the next pass, with its parked lifetime` |
 | 무효가 된 checkpoint로 park | 열지 않고 park 시각을 지운다 | 같은 파일의 `a voided checkpoint takes the park time and the parked lifetime away and parks nothing` |
 | 두 pass가 같은 turn을 두 번 park | 하나만 연다 | 같은 파일의 `two passes at once open one park` |
@@ -132,12 +139,13 @@
 | live 대기가 끝난 요청을 park | 열지 않는다(worker가 이미 포기했다) | 같은 파일의 `past its live wait nothing parks: the worker has given it up` |
 | 사람이 연 pause 중 worker가 죽은 turn을 장애 park | 하지 않는다. 결과를 모르는 turn | `packages/db/src/crash-park.integration.test.ts`의 `a worker killed while a person's pause is open leaves the turn unknown, as before` |
 | 지나가는 막힘의 `not_now`를 끝없이 | 다섯 번 뒤 `checkpoint_unavailable` | `apps/worker/src/worker-host-park.test.ts`의 `is declined not_now to a server that took timed_park, five times, then for good` |
-| 사람이 넘겨받은 pause의 묶음이 만료로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다 | `packages/db/src/timed-park.test.ts`의 `on: a park a person took over stays paused when its requests expire` |
-| 꺼진 동안 답 없이 모두 만료된 시스템 park가 거절로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다(바뀌기 전과 같다) | 같은 파일의 `off (nothing saved): an all-expired system park stays paused for a person's resume, as before`, `off (saved false): an all-expired system park stays paused for a person's resume, as before` |
+| 사람이 넘겨받은 pause의 묶음이 만료로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다 | `packages/db/src/timed-park.test.ts`의 `a park a person took over stays paused when its requests expire` |
+| 답 없이 모두 만료된 시스템 park가 사람의 resume을 기다리며 멈춰 있다 | 멈춰 두지 않는다. 거절로 이어 간다. 저장된 `timed_park_enabled: false`도 바꾸지 못한다 | 같은 파일의 `carries the turn on with the denial, the pause lifts, and no grant is made`, `a false saved for the retired switch does not leave an all-expired system park paused: the turn is carried on` |
+| park된 요청을 live 대기의 30분에 거절한다 | 거절하지 않는다. park 뒤 수명까지 답을 받는다 | 같은 파일의 `is not denied: its answer is taken, the turn goes on with the grant, and the session resumes` |
 
 #### park된 묶음의 알림
 
-시간 park로 멈춘 turn의 요청 묶음(`park_at`과 `parked_at`이 있고 답이 없는 요청)이 답을 기다리는 동안 reconciler pass(`remindParkedGroups`, `packages/db/src/sessions/approval-reminders.ts`)가 승인자에게 알린다. 설치 키 `timed_park_enabled`가 꺼져 있으면 읽지도 쓰지도 않는다. 단계는 park 확정 시각(`parked_at`)과 묶음의 가장 이른 만료(`expires_at`)로 정한다(`reminderStage`, `packages/platform/src/sessions/approval-reminders.ts`).
+시간 park로 멈춘 turn의 요청 묶음(`park_at`과 `parked_at`이 있고 답이 없는 요청)이 답을 기다리는 동안 reconciler pass(`remindParkedGroups`, `packages/db/src/sessions/approval-reminders.ts`)가 승인자에게 알린다. 끄는 설정은 없다. 단계는 park 확정 시각(`parked_at`)과 묶음의 가장 이른 만료(`expires_at`)로 정한다(`reminderStage`, `packages/platform/src/sessions/approval-reminders.ts`).
 
 | 단계 | 시작 | 받는 사람 |
 | --- | --- | --- |
@@ -165,7 +173,7 @@
 | --- | --- | --- |
 | 같은 사람에게 같은 단계를 두 번 | 한 번만 보낸다 | `packages/db/src/approval-reminders.test.ts`의 `the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else` |
 | 놓친 단계를 몰아서 | 지금 단계와 park 줄만 보낸다 | 같은 파일의 `a pass after an outage sends the stage it finds and the park's line, not the stages it missed`, `packages/platform/src/sessions/approval-reminders.test.ts`의 `a late pass sends the stage it finds, not the ones it missed, and the park's line if it never went` |
-| 시간 park가 꺼진 동안 알림 | 읽지도 쓰지도 않는다 | `packages/db/src/approval-reminders.test.ts`의 `while timed parks are off nothing is read or written` |
+| 저장된 `timed_park_enabled: false`가 알림과 만료 줄을 끈다 | 끄지 않는다 | `packages/db/src/approval-reminders.test.ts`의 `a false saved for the retired switch stops no reminder`, `a false saved for the retired switch leaves no group held untold: the requester is told it expired` |
 | park 시각이 없는 묶음에 알림 | 보내지 않는다 | 같은 파일의 `a group the clock did not park (no park time) is not reminded` |
 | 모든 요청에 답한 뒤 다음 단계 | 쓰지 않고, 아직 보내지 않은 행은 `not_addressed`로 닫는다 | 같은 파일의 `an answer to every request: no later stage is told, and a row not yet sent is closed unsent` |
 | 사람이 resume했거나 직접 pause한 세션에 알림 | 쓰지 않고, 아직 보내지 않은 행은 닫는다 | 같은 파일의 `a person who took the pause over (resumed, or paused it themselves) stops the reminders` |
@@ -185,7 +193,7 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다.
-- 답 없이 모두 만료된 시스템 park는 시간 park가 켜져 있으면 거절로 이어진다. 꺼져 있거나 사람이 pause를 넘겨받았으면 사람의 resume이 있어야 이어진다. drain park(세션이 `active`)는 지금처럼 거절로 이어진다. 판정표 전체(2 × 9 × 3 × 3칸)를 `packages/db/src/sessions/parked-group.test.ts`의 `parkExpiryOutcome, every case`가 고정한다.
+- 답 없이 모두 만료된 시스템 park는 거절로 이어진다. 사람이 pause를 넘겨받았으면 사람의 resume이 있어야 이어진다. drain park(세션이 `active`)는 지금처럼 거절로 이어진다. 판정표 전체(9 × 3 × 3칸)를 `packages/db/src/sessions/parked-group.test.ts`의 `parkExpiryOutcome, every case`가 고정한다.
 - 만료로 이어 가는 turn은 grant를 받지 않는다. 답한 사람이 없으므로 도구는 돌지 않는다.
 - 만료로 이어 가도 작업은 닫지 않는다. 같은 트랜잭션에서 park 줄을 받은 사람(요청자, 요청자가 없는 자리면 에이전트 관리자)에게 묶음마다 한 번 줄이 간다(`tellParkExpired`, outbox 키 `approval_wait:<turn>:expired:<사람>`). 세션 스레드가 있으면 그 스레드에, 없으면 Slack DM으로 간다. 문구는 Slack에서 연 세션이면 같은 스레드에서, 아니면 웹의 세션에서 이어 말하라고 한다. 다른 대기 줄은 묶음이 아직 기다릴 때만 나가지만, 이 줄은 묶음이 끝난 뒤에 쓰이므로 발송 직전 판정이 대기를 묻지 않고 보낸다. 시험: `packages/db/src/approval-reminders.test.ts`의 `a parked group that lapses with no answer` 세 시험.
 - 시간 park는 승인 대기 checkpoint가 있는 요청에서만 열린다. 없으면 live 대기 뒤 거절이다.
@@ -193,7 +201,7 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 - park 뒤 수명은 등록 때 정해지고, park 확정 전에는 답을 live 대기 끝까지만 받는다. 거절, 무효 checkpoint, 사람의 resume은 그 수명을 지울 뿐 live 만료를 바꾸지 않는다.
 - park 거절은 세션을 `active`로 되돌릴 뿐 `recovery_required`로 보내지 않는다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`와 `on: carries the turn on with the denial, the pause lifts, and no grant is made`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`와 `carries the turn on with the denial, the pause lifts, and no grant is made`.
 
 ### 멈춤(stop)이 일으키는 전이
 
@@ -649,10 +657,12 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 | --- | --- | --- | --- | --- |
 | W1 | launch claimed, 슬롯을 쥠, worker가 쉼(열린 turn·queued turn·답 대기 없음, 시작이 끝남, pending 사유 없음), drain 요청 없음 | drain 요청됨(`drain_requested_at`), `session_events` NOTIFY | 이번 pass가 띄울 수 있는 것을 다 띄운 뒤 남은 자리가 0이다. 자리가 있었다면 떴을 대기 세션 k개(이미지·engine 판정을 통과한 세션, 상한 + s개까지만 센다)가 이미 내려가는 worker s개보다 많다. 오래 쉰 순으로, 이번 pass에 요청한 수가 min(k − s, pass당 상한)에 닿을 때까지. 요청은 session 잠금 아래에서 다시 판정해 덮이지 않은 turn이 없을 때만 적는다 | scheduler (`fillSlots` → `makeSlotRoom` → `requestIdleStop`) |
 | W2 | drain 요청됨 또는 attempt `draining`(T21), 열린 turn 없음, 슬롯을 쥠 | 슬롯 반납. 기다리는 입력이 있으면 그 세션을 `unassigned_sessions`에 다시 신호하고, `signaled_at`은 가장 이른 queued turn의 `created_at`이다. 줄의 순서는 그 세션의 가장 앞 queued turn의 줄 기준 시각과 그 세션이 슬롯을 반납한 때(`slot_released_at`) 가운데 늦은 쪽으로 읽는다. 그래서 자리를 내놓은 세션은 내놓은 때로 줄에 선다 | worker가 내려가고 컨테이너가 사라진 것을 pass가 확인함 | worker, scheduler (`confirmExecutionGone`) |
+| W5 | launch claimed, 슬롯을 쥠, 세션 `active`(pause 없음), 그 turn의 열린 요청에 park 시각이 60초보다 뒤에 있음 | 그 요청의 `park_at`이 지금이 됨. 세션과 turn은 그대로다. park는 1절 "시간 park"의 pass가 연다 | W1 다음에 본다. 남은 자리가 0이고, 자리가 있었다면 떴을 대기 세션 k개가 이미 돌아오는 자리 s개(W1의 s, 이번 pass가 W1로 요청한 worker, 이미 열린 park, park 시각이 60초 안인 turn)보다 많다. 가장 오래 기다린 요청 순으로 min(k − s, pass당 상한)개까지 | scheduler (`fillSlots` → `hastenParks` → `hastenPark`) |
 
-- pass당 상한은 `DEFAULT_IDLE_STOPS_PER_PASS`(10)이고 scheduler 옵션 `idleStopsPerPass`로 바꾼다. 남은 수요는 다음 pass가 요청한다.
+- pass당 상한은 `DEFAULT_IDLE_STOPS_PER_PASS`(10)이고 scheduler 옵션 `idleStopsPerPass`로 바꾼다. W1과 W5가 같은 수를 따로 쓴다. 남은 수요는 다음 pass가 요청한다.
 - 자리가 없는 세션은 판정만 한다. 맞는 이미지가 없어도 이때는 hold(`incompatible_checkpoint`·`runtime_retired`)를 쓰지 않고 `waitingForEngine`에도 넣지 않는다. 그런 세션은 수요로 세지 않는다.
-- 쉬는 worker가 하나도 없으면 더 세지 않는다.
+- 쉬는 worker도, 사람 답을 기다리며 자리를 쥔 turn(W5의 대상)도 없으면 더 세지 않는다.
+- 순서는 싼 것부터다: 쉬는 worker(W1), 사람 답을 기다리는 turn(W5), 오래 돈 turn의 양보(W3). 뒤 단계는 앞 단계가 돌려받는 자리를 센다. W5의 판정표와 시험은 1절 "시간 park"의 "막을 전이"에 있다.
 
 허용·거절 판정표:
 
