@@ -1,0 +1,80 @@
+{
+  "id": "S12-park-on-s4",
+  "description": "[자리 4로 줄임, 비율 0.40] 사람 답 대기: 자리 10, 연달아 도는 에이전트 10명 + 1분에 사람 1명(세 번 말함). 턴의 30%가 승인을 1~10분 기다림. 시간 park 켬",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3600,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": true,
+  "overflow": 1.3,
+  "people_demand_pct": 30,
+  "checks": ["G1", "G3", "G5", "G6"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 4,
+      "start_attached": true,
+      "human_wait": {
+        "prob": 0.3,
+        "wait_min_sec": 60,
+        "wait_max_sec": 600
+      }
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 24,
+      "sessions": 1,
+      "arrivals": {
+        "type": "fixed",
+        "at": 60,
+        "every_sec": 150.0
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "turns": 3,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 10,
+        "delay_max_sec": 60
+      },
+      "human_wait": {
+        "prob": 0.3,
+        "wait_min_sec": 60,
+        "wait_max_sec": 600
+      }
+    }
+  ],
+  "source_scenario": "S12-park-on"
+}

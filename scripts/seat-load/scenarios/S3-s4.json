@@ -1,0 +1,64 @@
+{
+  "id": "S3-s4",
+  "description": "[자리 4로 줄임, 비율 0.04] 짧은 턴만(p50 8초): 자리 100, 넘침 3, 연달아 도는 에이전트 300명",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 1800,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": 3,
+  "people_demand_pct": 0,
+  "checks": ["G1", "G3", "G5", "G6"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "count": 4,
+      "start_attached": true
+    },
+    {
+      "id": "w",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "count": 8,
+      "arrivals": {
+        "type": "fixed",
+        "at": 0
+      }
+    }
+  ],
+  "source_scenario": "S3"
+}

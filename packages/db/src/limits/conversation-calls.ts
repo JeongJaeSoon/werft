@@ -175,6 +175,18 @@ export async function holdConversationCallLimitsIn<L extends string>(
   return null;
 }
 
+/**
+ * Whether a call of the topic is in progress, as an issue counts one
+ * (holdConversationCallLimitsIn), in SQL: a topic takes one call at a time,
+ * so a turn of it handed out now would have its call refused.
+ */
+export const topicCallInProgress = (topicId: SQL) => sql`EXISTS (
+  SELECT 1 FROM conversation_calls topic_call
+  WHERE topic_call.topic_id = ${topicId}
+    AND topic_call.state IN ('reserved', 'in_flight')
+    AND (topic_call.state = 'in_flight'
+      OR topic_call.expires_at > clock_timestamp()))`;
+
 // The first instant of the month (UTC) `at` falls in, as budget accounts
 // cut months.
 const monthStartOf = (at: Date) =>

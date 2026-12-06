@@ -1,0 +1,72 @@
+{
+  "id": "S9-s4",
+  "description": "[자리 4로 줄임, 비율 0.00] 사람 몰림 반복: 자리 2,000을 에이전트 10개 x 200(몫 안)이 채움. 5분마다 사람 500명이 10초 안에 온다, 1시간(12번)",
+  "slots": 4,
+  "share_pct": 10,
+  "duration_sec": 3720,
+  "seed": 7,
+  "reattach": {
+    "p50": 2.95,
+    "p95": 4.9
+  },
+  "detach": {
+    "p50": 0.39,
+    "p95": 0.96
+  },
+  "timed_park": false,
+  "overflow": null,
+  "people_demand_pct": 25,
+  "checks": ["G1", "G3", "G5", "G6", "G2"],
+  "policies": [
+    "FIFO",
+    "A",
+    "B",
+    "C120",
+    "C300",
+    "C-auto",
+    "C120-tie",
+    "C120-keep",
+    "C120-b2",
+    "C-rec"
+  ],
+  "owners": [
+    {
+      "id": "a",
+      "kind": "agent",
+      "sessions": 1,
+      "continuous": true,
+      "turn": {
+        "p50_sec": 30,
+        "p90_sec": 140,
+        "max_sec": 3600
+      },
+      "count": 4,
+      "start_attached": true
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 12,
+      "sessions": 1,
+      "arrivals": {
+        "type": "burst",
+        "from": 60,
+        "every_sec": 300,
+        "count": 1,
+        "spread_sec": 10
+      },
+      "turn": {
+        "p50_sec": 8,
+        "p90_sec": 50,
+        "max_sec": 3600
+      },
+      "turns": 1,
+      "next_message": {
+        "prob": 0.196,
+        "delay_min_sec": 5,
+        "delay_max_sec": 300
+      }
+    }
+  ],
+  "source_scenario": "S9"
+}

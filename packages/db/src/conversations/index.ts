@@ -28,8 +28,10 @@ export {
 export {
   countedTries,
   keptTurnRequest,
+  lockTurnTopic,
   releaseKeptTurnRequest,
   tellSlotFreed,
+  turnOutOnTopic,
 } from "./conversation-turn-queue.ts";
 export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
 export {
@@ -55,6 +57,7 @@ export {
   editBufferedMessage,
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
+  tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { adoptSessionParent } from "./session-parents.ts";

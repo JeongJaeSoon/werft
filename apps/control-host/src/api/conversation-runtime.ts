@@ -31,6 +31,7 @@ import {
   type MentionTurnRetryStart,
   type MentionTurnStart,
   type MentionTurnStatusStore,
+  OVERHEARD_FRESH_MS,
   type SessionCatalog,
   storedRuntimeRuns,
   type UnsolicitedTurnRequest,
@@ -50,7 +51,8 @@ export const DEFAULT_CONVERSATION_TURN_SOCKET =
 // system prompt, with no tools) is about 16 KiB before the input.
 export const OPERATOR_TURN_MAX_TOKENS = 4_096;
 export const OPERATOR_TURN_MAX_REQUEST_BYTES = 96 * 1024;
-// How long a queued turn waits for a runtime to take it.
+// How long a queued turn waits with no runtime there to take it. While one
+// is, it waits for its place however long that is.
 export const OPERATOR_TURN_TAKE_MS = 30_000;
 
 export type ConversationRuntimeConfig = {
@@ -241,7 +243,8 @@ export function createOperatorConversationTurns(deps: {
         topicId: request.topic_id,
         turnId,
         operator: `${request.operator.user}@${request.operator.host}`,
-        // Valid for as long as the turn may wait and then run.
+        // For a short wait and a run. One that waits longer for its place
+        // has its permit set to its lease's end as it is handed out.
         ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
         releaseId: release.id,
         connectionId: release.connection_id,
@@ -262,12 +265,7 @@ export function createOperatorConversationTurns(deps: {
       }
       let turn: ConversationTurnOutcome | null;
       try {
-        const takeBy = new Date(
-          Math.min(
-            now().getTime() + OPERATOR_TURN_TAKE_MS,
-            issued.expiresAt.getTime(),
-          ),
-        );
+        const takeBy = new Date(now().getTime() + OPERATOR_TURN_TAKE_MS);
         // An operator's input is its own: in no conversation_inputs row,
         // and tried once.
         const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
@@ -306,7 +304,6 @@ export function createOperatorConversationTurns(deps: {
             },
             takeBy,
             now: now(),
-            usableUntil: issued.expiresAt,
           },
         );
         // Ended between its permit and the queue (a stop): it never runs.
@@ -446,14 +443,8 @@ export function createMentionConversationTurns(deps: {
           attempt: tried.attempt,
           priorityClass: "called",
           requester: { kind: "user", id: request.requesterUserId },
-          takeBy: new Date(
-            Math.min(
-              at.getTime() + OPERATOR_TURN_TAKE_MS,
-              issued.expiresAt.getTime(),
-            ),
-          ),
+          takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
           now: at,
-          usableUntil: issued.expiresAt,
         },
       );
       ended = queued === "ended";
@@ -609,14 +600,19 @@ export function createUnsolicitedConversationTurns(deps: {
             priorityClass: request.priorityClass,
             // No one asked: the agent's own turn.
             requester: { kind: "agent", id: request.agentId },
-            takeBy: new Date(
-              Math.min(
-                at.getTime() + OPERATOR_TURN_TAKE_MS,
-                issued.expiresAt.getTime(),
-              ),
-            ),
+            takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
             now: at,
-            usableUntil: issued.expiresAt,
+            // Nobody waits on an overheard post: an answer to it is worth
+            // saying only while the talk is still there. A reply in a
+            // thread the agent is in waits for its place as a mention does.
+            ...(request.priorityClass === "overheard"
+              ? {
+                  leaseBy: new Date(
+                    Math.floor(Number(request.target.ts) * 1000) +
+                      OVERHEARD_FRESH_MS,
+                  ),
+                }
+              : {}),
           },
         );
         // The post's turn was queued before: this permit is never used.
