@@ -19,6 +19,7 @@ import {
   LogOut,
   type LucideIcon,
   Monitor,
+  MonitorSmartphone,
   Moon,
   Sun,
   Trophy,
@@ -65,6 +66,7 @@ type NavPath =
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/skills"
   | "/settings/linked-accounts"
+  | "/settings/login-sessions"
   | "/settings/api-keys"
   | "/settings/preferences";
 
@@ -192,6 +194,11 @@ export const PERSONAL_SETTINGS_GROUP: NavGroup = {
       to: "/settings/linked-accounts",
       label: "nav.linkedAccounts",
       icon: LinkIcon,
+    },
+    {
+      to: "/settings/login-sessions",
+      label: "nav.loginSessions",
+      icon: MonitorSmartphone,
     },
     { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyRound },
   ],
