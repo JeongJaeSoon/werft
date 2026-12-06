@@ -27,6 +27,7 @@ import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
+import { CONVERSATION_TURN_QUEUE_CHANNEL } from "../conversations/conversation-turn-queue.ts";
 import { dropBufferedInputs } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -636,10 +637,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
           if (command.cls === "m1" && inProgress.some((c) => c.cls === "m1")) {
             return { outcome: "concurrency_limited", limit: "channel" };
           }
-          // One agent's calls: eight at once, however many are one person's.
-          if (inProgress.length >= 8) {
-            return { outcome: "concurrency_limited", limit: "agent" };
-          }
+          // How many of one agent's calls are at once is not counted.
           const sum = spent().tokens + held().tokens + HOLD.tokens;
           if (limit !== null && sum >= limit) return { outcome: "refused" };
           issuedBy.add(command);
@@ -1385,32 +1383,18 @@ describe("a conversation call's concurrency limits", () => {
     await issued(agentId, person(userId));
     await issued(agentId, person(userId));
     await issued(other.agentId, person(userId));
-    // Agent: eight, the person's two counted among them.
-    for (let i = 0; i < 3; i++) {
+    // Agent: not counted; a ninth call of one agent goes too.
+    for (let i = 0; i < 4; i++) {
       await issued(agentId, person(crypto.randomUUID()));
     }
-    expect(await issue(agentId, person(crypto.randomUUID()))).toEqual({
-      outcome: "concurrency_limited",
-      limit: "agent",
-      inProgress: 8,
-      unknown: 0,
-    });
   });
 
-  test("an expired token holds no place; one of unknown end holds it until settled", async () => {
+  test("eight calls of one agent of unknown end hold no place of the agent's: a ninth is issued, and the agent is warned of", async () => {
     const { agentId } = await agentOf();
-    const calls = [];
+    const inFlight = [];
     for (let i = 0; i < 8; i++) {
-      calls.push(await issued(agentId, person(crypto.randomUUID())));
+      inFlight.push(await issued(agentId, person(crypto.randomUUID())));
     }
-    const [expired, ...rest] = calls;
-    if (!expired) throw new Error("no call");
-    await db
-      .update(conversationCalls)
-      .set({ expiresAt: new Date(Date.now() - 60_000) })
-      .where(eq(conversationCalls.id, expired.callId));
-    const ninth = await issued(agentId, person(crypto.randomUUID()));
-    const inFlight = [...rest, ninth];
     const exchanges = inFlight.map(() => crypto.randomUUID());
     for (const [i, call] of inFlight.entries()) {
       expect((await grant(call.token, exchanges[i] as string)).outcome).toBe(
@@ -1429,22 +1413,51 @@ describe("a conversation call's concurrency limits", () => {
     expect(
       (await store().markUnknown({ limit: 100, dryRun: false })).unknown,
     ).toBe(8);
-    expect(await issue(agentId, person(crypto.randomUUID()))).toEqual({
-      outcome: "concurrency_limited",
-      limit: "agent",
-      inProgress: 8,
-      unknown: 8,
-    });
+    await issued(agentId, person(crypto.randomUUID()));
     expect(await store().unknownByAgent({ atLeast: 4, limit: 10 })).toEqual([
       { workspaceId: WORKSPACE, agentId, unknown: 8 },
     ]);
     expect(await store().unknownByAgent({ atLeast: 9, limit: 10 })).toEqual([]);
-    const [late] = inFlight;
-    if (!late) throw new Error("no call");
+  });
+
+  test("a late report of a call of unknown end tells a lease waiting on the slots; a report of a call in flight tells none", async () => {
+    const { agentId } = await agentOf();
+    const [known, late] = [
+      await issued(agentId, person(crypto.randomUUID())),
+      await issued(agentId, person(crypto.randomUUID())),
+    ];
+    const exchanges = [crypto.randomUUID(), crypto.randomUUID()] as const;
+    expect((await grant(known.token, exchanges[0])).outcome).toBe("ok");
+    expect((await grant(late.token, exchanges[1])).outcome).toBe("ok");
+    await db
+      .update(conversationCalls)
+      .set({ startedAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(conversationCalls.id, late.callId));
     expect(
-      (await settle(late.callId, exchanges[0] as string, USED)).outcome,
-    ).toBe("settled");
-    await issued(agentId, person(crypto.randomUUID()));
+      (await store().markUnknown({ limit: 100, dryRun: false })).unknown,
+    ).toBe(1);
+    const told: string[] = [];
+    const unlisten = await client.listen(
+      CONVERSATION_TURN_QUEUE_CHANNEL,
+      (payload) => {
+        told.push(payload);
+      },
+    );
+    try {
+      expect((await settle(known.callId, exchanges[0], USED)).outcome).toBe(
+        "settled",
+      );
+      await client.query("SELECT 1");
+      expect(told).toEqual([]);
+      expect((await settle(late.callId, exchanges[1], USED)).outcome).toBe(
+        "settled",
+      );
+      // PGlite hands notices over after the statement that committed them.
+      await client.query("SELECT 1");
+      expect(told).toEqual(["slot_freed"]);
+    } finally {
+      await unlisten();
+    }
   });
 });
 
