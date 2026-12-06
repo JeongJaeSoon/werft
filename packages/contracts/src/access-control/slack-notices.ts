@@ -169,6 +169,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 일시 정지되어 있어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedAwaitingInput:
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
+  workPausedInputHeld:
+    "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   taskRepository:
@@ -357,6 +359,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedAwaitingInput:
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
+    workPausedInputHeld:
+      "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     taskRepository:
@@ -517,6 +521,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedAwaitingInput:
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
+    workPausedInputHeld:
+      "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     taskRepository:

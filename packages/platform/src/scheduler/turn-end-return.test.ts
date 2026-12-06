@@ -332,6 +332,25 @@ describe("returnsSlotAtTurnEnd", () => {
     expect(held(true)).toBe(true);
   });
 
+  test("a turn carried back into the one long slot left by a free slot holds it: the next turn carried back is long work again and takes no short session's slot at its turn's end", () => {
+    const FULL = longShare(SLOTS);
+    const back = (who: string, waitedS: number): WaitingSession => ({
+      ...waits(who, waitedS, true),
+      carriesYield: true,
+    });
+    expect(
+      returnsSlotAtTurnEnd(
+        asked({
+          longRunning: FULL + 1,
+          longHeld: FULL - 1,
+          free: 1,
+          owners: [runs("agent:me", 1)],
+          waiting: [back("agent:first", 20), back("agent:second", 10)],
+        }),
+      ),
+    ).toBe(false);
+  });
+
   test("returnsSlotAtTurnEnd answers every cell of the table and hands back in five", () => {
     const PICKED = ["no one", "its owner's other session", "another owner"];
     const HELD = ["under the hold time", "the hold time"];

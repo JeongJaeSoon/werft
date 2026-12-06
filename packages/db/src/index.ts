@@ -1,5 +1,9 @@
 import type { SessionReader } from "@werft-ai/platform";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import {
+  conversationIsDm,
+  timelineReplies,
+} from "./conversations/timeline-replies.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
@@ -19,6 +23,7 @@ import {
 } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
+import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -29,6 +34,7 @@ import {
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
+import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
 import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -321,6 +327,14 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 export const createPostgresSessionPlaceChannels =
   (db: Database) => (of: Parameters<typeof sessionPlaceChannelsOf>[2]) =>
     sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, of);
+
+/** The home timeline: no event of a session asked for outside a public channel. */
+export const createPostgresTimelineStore = (db: Database) =>
+  createTimelineStoreWith(db, {
+    linkedOutsidePublicChannel,
+    conversationIsDm,
+    replies: timelineReplies,
+  });
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>

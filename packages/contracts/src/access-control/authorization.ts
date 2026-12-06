@@ -470,7 +470,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "usage.agent_read": new Set(["agent"]),
   "usage.people_read": new Set(["workspace", "agent"]),
   "judgment.read": new Set(["agent"]),
-  "conversation_turn.read": new Set(["agent"]),
+  "conversation_turn.read": new Set(["workspace", "agent"]),
   "installation.settings.manage": new Set(["workspace"]),
   "achievement_rule.manage": new Set(["workspace"]),
   "achievement.review": new Set(["agent"]),
