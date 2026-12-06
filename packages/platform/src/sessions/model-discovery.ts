@@ -1,3 +1,4 @@
+import { isRecord } from "@werft-ai/contracts";
 import { type CatalogProvider, providerUpstreamOf } from "../catalog/index.ts";
 import {
   type OutboundHttp,
@@ -130,9 +131,6 @@ const malformed = () =>
     "provider_failed",
     "The provider's model list is not one this server reads",
   );
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function pageOf(body: unknown, paged: boolean): Page {
   if (!isRecord(body) || !Array.isArray(body.data)) throw malformed();

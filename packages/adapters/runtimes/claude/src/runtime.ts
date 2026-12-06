@@ -10,6 +10,7 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
+import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
@@ -22,7 +23,11 @@ import {
 } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
-import { engineAllowedTools, modeSettings } from "./engine-settings.ts";
+import {
+  engineAllowedTools,
+  MCP_RESOURCE_TOOLS,
+  modeSettings,
+} from "./engine-settings.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
 import {
@@ -255,8 +260,15 @@ export function buildSdkOptions(
   const decisions = new ToolDecisions(toolDecisions);
   const trustedTools = new Set(config.trustedTools ?? []);
   const servedTools = new Set(config.servedTools ?? []);
+  // The built-in `werft` server's resources are the only ones a relay passes
+  // on, so these tools reach no other server's.
+  const werftResources = servedTools.size > 0 ? MCP_RESOURCE_TOOLS : [];
   // The built-in `werft` server's tools are in no release's list.
-  const permittedTools = new Set([...config.tools, ...servedTools]);
+  const permittedTools = new Set([
+    ...config.tools,
+    ...servedTools,
+    ...werftResources,
+  ]);
   // The platform's own tools pass the engine's permission stage by these
   // exact allow rules, never by a hook's allow. Plan mode gets none.
   const ruleAllowed = new Set(
@@ -288,6 +300,9 @@ export function buildSdkOptions(
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
       allowedTools: ruleAllowed,
+      ...(werftResources.length === 0
+        ? {}
+        : { resourceServer: WERFT_MCP_SERVER }),
     }),
   };
   const disallowed = [...(config.disallowedTools ?? [])];
@@ -661,7 +676,12 @@ export function buildSdkOptions(
     },
     // The built-in set only; an MCP server's tools come with the server and
     // stay in the allowlist above.
-    tools: config.tools.filter((tool) => !tool.startsWith("mcp__")),
+    tools: [
+      ...new Set([
+        ...config.tools.filter((tool) => !tool.startsWith("mcp__")),
+        ...werftResources,
+      ]),
+    ],
     spawnClaudeCodeProcess: (options) =>
       spawnEngine(options, engineApiKey(config.profile), processObserver),
   };

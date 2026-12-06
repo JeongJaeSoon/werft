@@ -174,7 +174,7 @@ export const executionLimitsKo = {
   "limits.conversationSlots.hint":
     "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
   "limits.conversationSlots.detail":
-    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 8보다 크게 올리면 한 에이전트의 동시 턴이 에이전트 상한 8에 걸려 거절될 수 있습니다.",
+    "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 끝을 모르는 호출도 정산되거나 풀릴 때까지 칸 하나를 차지합니다.",
   "limits.conversationSlots.label": "대화 칸 (개)",
   "limits.conversationSlots.unit": "칸",
   "limits.conversationSlots.value": "{value}칸",
@@ -453,7 +453,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.conversationSlots.hint":
       "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
     "limits.conversationSlots.detail":
-      "While every slot is taken, new turns and judgments wait for one. Raised above 8, one agent's turns at once may be refused at the agent's limit of 8.",
+      "While every slot is taken, new turns and judgments wait for one. A call of unknown end takes a slot too, until it is settled or resolved.",
     "limits.conversationSlots.label": "Conversation slots",
     "limits.conversationSlots.unit": "slots",
     "limits.conversationSlots.value": "{value} slots",
@@ -734,7 +734,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.conversationSlots.hint":
       "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
     "limits.conversationSlots.detail":
-      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。8 より大きくすると、1 つのエージェントの同時ターンがエージェント上限 8 で拒否されることがあります。",
+      "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。終わりのわからない呼び出しも、精算されるか解消されるまで枠を 1 つ取ります。",
     "limits.conversationSlots.label": "会話の枠",
     "limits.conversationSlots.unit": "枠",
     "limits.conversationSlots.value": "{value} 枠",

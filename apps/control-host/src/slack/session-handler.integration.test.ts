@@ -1506,43 +1506,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await engagementsOf(fixture)).toEqual([]);
   });
 
-  test("an engaged thread is one whose session the agent took part in, its link open, closed or revoked", async () => {
-    const fixture = await agentInSlack();
-    const other = await agentInSlack("main", {
-      appId: OTHER_APP_ID,
-      linkPerson: false,
-    });
-    const { handle } = handler();
-    await deliver(fixture, mention("100.000100"));
-    await drain(handle);
-    const [installation] = await db
-      .select()
-      .from(slackInstallations)
-      .where(eq(slackInstallations.workspaceId, fixture.workspaceId));
-    const engagements = schema.createPostgresEngagementStore(db);
-    const engaged = (
-      threadTs: string,
-      who: Fixture = fixture,
-      installationId = installation?.id ?? "",
-    ) =>
-      engagements.engagedThread({
-        agentId: who.agentId,
-        installationId,
-        channelId: CHANNEL,
-        threadTs,
-      });
-    expect(await engaged("100.000100")).toBe(true);
-    expect(await engaged("200.000100")).toBe(false);
-    // Another agent's engagement is not this one's.
-    expect(await engaged("100.000100", other)).toBe(false);
-    await db
-      .update(sessionLinks)
-      .set({ closedAt: new Date(), closedReason: "completed" });
-    expect(await engaged("100.000100")).toBe(true);
-    await db.update(sessionLinks).set({ revokedAt: new Date() });
-    expect(await engaged("100.000100")).toBe(true);
-  });
-
   test("an engagement keeps no text, thread or link, and names a session or a conversation turn, exactly one", async () => {
     const columns = await db.execute(
       sql`SELECT column_name FROM information_schema.columns
@@ -7080,14 +7043,8 @@ describe.each(ENGINES)(
       });
     });
 
-    /**
-     * Calls of other turns that fill the place a try's call needs: the
-     * try's topic (one call) or its agent (eight). Each holds until let go.
-     */
-    const holdPlaces = async (
-      turn: Awaited<ReturnType<typeof leased>>,
-      limit: "topic" | "agent",
-    ) => {
+    // Holds the topic's one place with a call of another turn of it.
+    const holdPlaces = async (turn: Awaited<ReturnType<typeof leased>>) => {
       const [row] = await db
         .select({
           workspaceId: schema.conversationTurns.workspaceId,
@@ -7108,21 +7065,9 @@ describe.each(ENGINES)(
       if (row?.topicId == null || row.requesterUserId === null) {
         throw new Error("the try has no topic or person");
       }
-      const holds = { topic: 1, agent: 8 }[limit];
       const calls = createPostgresConversationCalls(db);
       const held: { callId: ConversationCallId; exchangeId: string }[] = [];
-      for (let n = 0; n < holds; n += 1) {
-        let topicId = row.topicId;
-        if (limit !== "topic") {
-          topicId = conversationTopicIdSchema.parse(randomUUID());
-          await db.execute(sql`
-            INSERT INTO conversation_topics (id, workspace_id, agent_id,
-              conversation_id, conversation_kind, slack_team_id,
-              slack_channel_id, slack_thread_ts)
-            VALUES (${topicId}::uuid, ${row.workspaceId}::uuid,
-              ${row.agentId}::uuid, ${row.conversationId}::uuid, 'channel',
-              ${TEAM}, ${CHANNEL}, ${`900.${String(n).padStart(6, "0")}`})`);
-        }
+      for (const topicId of [row.topicId]) {
         const turnId = conversationTurnIdSchema.parse(randomUUID());
         const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
         const issued = await calls.issueTurnPermitAtomic({
@@ -7194,7 +7139,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       // Handed out before the place was taken, so its call is refused.
       const first = await leased();
-      const letGo = await holdPlaces(first, "topic");
+      const letGo = await holdPlaces(first);
       expect(await callOn(first)).toMatchObject({
         outcome: "concurrency_limited",
       });
@@ -7247,59 +7192,6 @@ describe.each(ENGINES)(
       expect(posts.at(-1)).toContain("Here it is.");
       expect(statusesOf("100.000100").at(-1)).toBe("active");
     });
-
-    test.each(["agent"] as const)(
-      "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
-      async (limit) => {
-        const fixture = await agentInSlack("main", { rollout: "on" });
-        await deliver(fixture, mention("100.000100"));
-        await drain(handler().handle);
-        let letGo: (() => Promise<void>) | undefined;
-        // More refused tries than a mention has.
-        const refusedTries = MENTION_TURN_ATTEMPTS + 1;
-        for (let tried = 1; tried <= refusedTries; tried += 1) {
-          const turn = await leased();
-          letGo ??= await holdPlaces(turn, limit);
-          expect(await callOn(turn)).toMatchObject({
-            outcome: "concurrency_limited",
-          });
-          await report(turn, { outcome: "failed", reason: "engine_failed" });
-          // Not before its wait for a place.
-          expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
-          expect(
-            await endings(
-              new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1),
-            ),
-          ).toMatchObject({ retried: 1, gaveUp: 0 });
-        }
-        await letGo?.();
-        const turn = await leased();
-        const call = await callOn(turn);
-        expect(call.outcome).toBe("ok");
-        await call.settle();
-        expect(await decide(turn, "Here it is.")).toMatchObject({
-          outcome: "recorded",
-        });
-        await report(turn, {
-          outcome: "completed",
-          text: "Here it is.",
-          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
-        });
-        await endingsPastWait();
-        expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual(
-          Array.from({ length: refusedTries + 1 }, (_, n) => n + 1),
-        );
-        expect((await mentionTurnsOf(fixture)).at(-1)?.state).toBe("decided");
-        slack.messages.length = 0;
-        await sendOutbox();
-        const posts = postsIn("100.000100").map((post) => post.text);
-        expect(posts).not.toContain(
-          line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
-        );
-        expect(posts.at(-1)).toContain("Here it is.");
-        expect(statusesOf("100.000100").at(-1)).toBe("active");
-      },
-    );
 
     // A second person of the workspace, linked to their Slack account.
     const linkSecond = async (
@@ -7883,7 +7775,7 @@ describe.each(ENGINES)(
       let turn = await leased();
       expect(turn.input.text).toBe(RELEASED_TEXT);
       // The M1 call of 25 seconds, as on VL's stack, holds the topic.
-      const letGo = await holdPlaces(turn, "topic");
+      const letGo = await holdPlaces(turn);
       // Handed out before the call began, so its own call is refused once.
       expect(await callOn(turn)).toMatchObject({
         outcome: "concurrency_limited",

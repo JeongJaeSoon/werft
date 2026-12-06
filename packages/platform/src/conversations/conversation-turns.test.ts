@@ -9,6 +9,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
+import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type {
   ConversationTurnQueue,
   QueuedConversationTurn,
@@ -210,6 +211,57 @@ describe("the limit a conversation turn ended on", () => {
     // A poll that finds nothing tells nothing.
     await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
     expect(told).toHaveLength(1);
+  });
+});
+
+describe("a poll while the slots setting cannot be read", () => {
+  test("while the slots setting cannot be read, a runtime that polls on keeps a waiting turn waiting: none ends untaken, and it goes out once the setting is read", async () => {
+    let clock = START.getTime();
+    let readable = false;
+    const turns = createConversationRuntimeTurns({
+      queue: createMemoryConversationTurnQueue(),
+      now: () => new Date(clock),
+      slots: async () => {
+        if (!readable) throw new InstallationConfigUnavailableError(null);
+        return 1;
+      },
+    });
+    const turn = queued();
+    await turns.queue.enqueue(turn, entryAt(START));
+    // Polls every ten seconds for two minutes, four times its take time.
+    for (let polled = 0; polled < 12; polled += 1) {
+      clock += 10_000;
+      await expect(
+        turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
+      expect(await turns.queue.outcome(turn.turn_id, new Date(clock))).toBe(
+        "pending",
+      );
+    }
+    readable = true;
+    clock += 10_000;
+    expect(
+      (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
+    ).toBe(turn.turn_id);
+  });
+
+  test("a queue that fails that ask too answers the setting's failure, not its own", async () => {
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue: {
+        ...queue,
+        lease: async () => {
+          throw new Error("the queue is away");
+        },
+      },
+      now: () => START,
+      slots: async () => {
+        throw new InstallationConfigUnavailableError(null);
+      },
+    });
+    await expect(
+      turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+    ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
   });
 });
 

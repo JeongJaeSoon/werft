@@ -126,7 +126,6 @@ describe("the reconciler's unknown ends", () => {
       ["release", { dryRun: true, limit: 100 }],
       ["time out", { dryRun: true, limit: 100 }],
       ["unknown", { dryRun: true, limit: 100 }],
-      // Half the agent's limit of eight.
       ["by agent", { atLeast: 4, limit: 100 }],
     ]);
     expect(sink.records).toEqual([

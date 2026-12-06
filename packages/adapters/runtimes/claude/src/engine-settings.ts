@@ -23,11 +23,26 @@ export function engineAllowedTools(names: Iterable<string>): string[] {
   return [...new Set(names)].filter((name) => EXACT_MCP_NAME.test(name));
 }
 
+/** The engine's tools that list and read an MCP server's resources. */
+export const MCP_RESOURCE_TOOLS = [
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool",
+] as const;
+
+/**
+ * Allow rules for those tools on one server: the engine matches a rule's
+ * `server:` content against the call's `server` input, so a call naming
+ * another server, or none, is judged as before.
+ */
+export function resourceAllowRules(server: string): string[] {
+  return MCP_RESOURCE_TOOLS.map((tool) => `${tool}(server:${server})`);
+}
+
 /**
  * The rules the engine gets for a permission mode, next to its attribution:
  * the shared workspace policy's rules for every mode but plan, with the
- * platform's own tools (`allowedTools`) as exact allow rules after them,
- * auto's classifier rules of `settings/auto.json` beside them in auto, and
+ * platform's own tools (`allowedTools`) as exact allow rules after them and
+ * then the resource tools on `resourceServer`, auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
  * In auto the shell allow narrows to the programs with no judged shape, so
@@ -46,6 +61,7 @@ export function modeSettings(input: {
   permissionMode: string | undefined;
   trusted: boolean;
   allowedTools: Iterable<string>;
+  resourceServer?: string;
 }) {
   if (input.permissionMode === "plan") return plan;
   const workspace = workspaceRules(input.cwd, {
@@ -53,7 +69,13 @@ export function modeSettings(input: {
   });
   const rules = {
     ...workspace,
-    allow: [...workspace.allow, ...engineAllowedTools(input.allowedTools)],
+    allow: [
+      ...workspace.allow,
+      ...engineAllowedTools(input.allowedTools),
+      ...(input.resourceServer === undefined
+        ? []
+        : resourceAllowRules(input.resourceServer)),
+    ],
   };
   const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
   if (input.permissionMode === "auto") {

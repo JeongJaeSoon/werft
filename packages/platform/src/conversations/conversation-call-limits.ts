@@ -4,13 +4,11 @@ import type { ConversationCallClass } from "@werft-ai/contracts";
  * The keys a conversation call is counted under while it is in progress:
  * a reserved call whose token has not expired, or an in-flight one, its end
  * unknown or not. An unknown call still holds its budget, so it holds its
- * place too, until it is settled or an operator releases it.
+ * place too, until it is settled or an operator releases it. How many calls
+ * an agent has at once is not counted: the installation's conversation
+ * slots hold its turns and judgments, and a call of unknown end there.
  */
-export const CONVERSATION_CALL_LIMIT_VALUES = [
-  "channel",
-  "topic",
-  "agent",
-] as const;
+export const CONVERSATION_CALL_LIMIT_VALUES = ["channel", "topic"] as const;
 export type ConversationCallLimit =
   (typeof CONVERSATION_CALL_LIMIT_VALUES)[number];
 
@@ -20,8 +18,6 @@ export const CONVERSATION_CALL_LIMITS = {
   channel: 1,
   // One topic's calls, whatever their class.
   topic: 1,
-  // Every call of the agent, an operator's included.
-  agent: 8,
 } as const satisfies Record<ConversationCallLimit, number>;
 
 /** The one class the channel limit counts and applies to. */
@@ -29,7 +25,7 @@ export const CHANNEL_LIMITED_CLASS: ConversationCallClass = "m1";
 
 /**
  * The reconciler warns of an agent once this many of its calls are of
- * unknown end; nothing releases them on its own.
+ * unknown end. A turn's is released only by a late report, an operator, or
+ * the reconciler once its turn ended and an hour passed since it began.
  */
-export const CONVERSATION_CALL_UNKNOWN_WARN_AT =
-  CONVERSATION_CALL_LIMITS.agent / 2;
+export const CONVERSATION_CALL_UNKNOWN_WARN_AT = 4;
