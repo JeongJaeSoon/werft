@@ -12,6 +12,7 @@ import {
   type GitHubMcpTool,
   type GitHubPolicySource,
   githubMcpTools,
+  isRecord,
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -19,7 +20,6 @@ import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
-  isRecord,
   type PersonRejection,
   refusalFromServiceError,
   refusalOf,

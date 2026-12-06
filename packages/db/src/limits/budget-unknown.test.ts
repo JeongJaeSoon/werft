@@ -5,8 +5,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import {
-  createBudgetLedger,
   markBudgetUnknownIn,
   unknownBudgetByAccount,
 } from "./budget-accounts.ts";

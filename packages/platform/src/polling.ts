@@ -1,5 +1,9 @@
 export type Polling = { stop(): Promise<void> };
 
+export function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Runs `pass` `intervalMs` after start and then `intervalMs` after each pass
  * ends, so passes never overlap. A pass that throws goes to `onError` and

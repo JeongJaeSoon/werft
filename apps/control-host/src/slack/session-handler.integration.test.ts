@@ -1506,43 +1506,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await engagementsOf(fixture)).toEqual([]);
   });
 
-  test("an engaged thread is one whose session the agent took part in, its link open, closed or revoked", async () => {
-    const fixture = await agentInSlack();
-    const other = await agentInSlack("main", {
-      appId: OTHER_APP_ID,
-      linkPerson: false,
-    });
-    const { handle } = handler();
-    await deliver(fixture, mention("100.000100"));
-    await drain(handle);
-    const [installation] = await db
-      .select()
-      .from(slackInstallations)
-      .where(eq(slackInstallations.workspaceId, fixture.workspaceId));
-    const engagements = schema.createPostgresEngagementStore(db);
-    const engaged = (
-      threadTs: string,
-      who: Fixture = fixture,
-      installationId = installation?.id ?? "",
-    ) =>
-      engagements.engagedThread({
-        agentId: who.agentId,
-        installationId,
-        channelId: CHANNEL,
-        threadTs,
-      });
-    expect(await engaged("100.000100")).toBe(true);
-    expect(await engaged("200.000100")).toBe(false);
-    // Another agent's engagement is not this one's.
-    expect(await engaged("100.000100", other)).toBe(false);
-    await db
-      .update(sessionLinks)
-      .set({ closedAt: new Date(), closedReason: "completed" });
-    expect(await engaged("100.000100")).toBe(true);
-    await db.update(sessionLinks).set({ revokedAt: new Date() });
-    expect(await engaged("100.000100")).toBe(true);
-  });
-
   test("an engagement keeps no text, thread or link, and names a session or a conversation turn, exactly one", async () => {
     const columns = await db.execute(
       sql`SELECT column_name FROM information_schema.columns

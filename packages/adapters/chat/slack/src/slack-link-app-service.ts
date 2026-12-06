@@ -4,6 +4,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type CreatedSurfaceApp,
+  delay,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -115,9 +116,7 @@ export function createSlackLinkAppService(deps: {
   const { authorization, api } = deps;
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => crypto.randomUUID());
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
 
   async function clientFor(
     workspaceId: string,
