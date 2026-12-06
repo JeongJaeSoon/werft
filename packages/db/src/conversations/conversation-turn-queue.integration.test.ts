@@ -17,7 +17,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import {
+  conversationTurnQueueFixture,
+  heldReply,
+} from "../testing/conversation-turn-queue.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -183,8 +187,12 @@ integration("the conversation turn queue across API processes (0355)", () => {
   }, 60_000);
 });
 
-/** Whether a backend of the database other than `except` waits on a lock, looked at for five seconds. */
-async function waitsOnLock(pool: Pool, except: number): Promise<boolean> {
+/** Whether `atLeast` backends of the database other than `except` wait on a lock, looked at for five seconds. */
+async function waitsOnLock(
+  pool: Pool,
+  except: number,
+  atLeast = 1,
+): Promise<boolean> {
   for (let tries = 0; tries < 100; tries += 1) {
     const { rows } = await pool.query<{ waiting: number }>(
       `SELECT count(*)::int AS waiting FROM pg_stat_activity
@@ -192,7 +200,7 @@ async function waitsOnLock(pool: Pool, except: number): Promise<boolean> {
          AND wait_event_type = 'Lock'`,
       [except],
     );
-    if ((rows[0]?.waiting ?? 0) > 0) return true;
+    if ((rows[0]?.waiting ?? 0) >= atLeast) return true;
     await Bun.sleep(50);
   }
   return false;
@@ -321,6 +329,48 @@ integration(
             (turn) => turn?.turn_id ?? null,
           ),
         ).toEqual([first.turn_id, null]);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
+    test("M1 that chose a thread's reply while a lease of the thread's turn was part way does not claim it: under the topic's lock it sees the turn out", async () => {
+      const a = await apiProcess();
+      const b = await apiProcess();
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(a.db);
+      const turn = await fixture.turn();
+      const queue = createPostgresConversationTurnQueue(a.db, key);
+      const judgments = createPostgresM1JudgmentStore(b.db);
+      await queue.enqueue(turn, entry());
+      const reply = await heldReply(a.db, turn);
+      const holder = await a.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        const { rows } = await holder.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+        const pid = rows[0]?.pid ?? 0;
+        // The lease stops part way: its topic's lock held, the turn not out.
+        await holder.query(
+          "SELECT 1 FROM conversation_turn_queue WHERE turn_id = $1 FOR UPDATE",
+          [turn.turn_id],
+        );
+        const leasing = queue.lease({ runtimeId: runtime(), ...lease });
+        expect(await waitsOnLock(a.pool, pid)).toBe(true);
+        // M1 reads no turn out, chooses the reply, and waits for the lock.
+        const claiming = judgments.claimReplies({ now });
+        expect(await waitsOnLock(a.pool, pid, 2)).toBe(true);
+        await holder.query("ROLLBACK");
+
+        expect((await leasing)?.turn_id).toBe(turn.turn_id);
+        await claiming;
+        const { rows: judgment } = await a.pool.query<{ claimed: boolean }>(
+          "SELECT claimed_at IS NOT NULL AS claimed FROM conversation_judgments WHERE input_id = $1",
+          [reply],
+        );
+        expect(judgment).toEqual([{ claimed: false }]);
       } finally {
         await holder.query("ROLLBACK").catch(() => {});
         holder.release();

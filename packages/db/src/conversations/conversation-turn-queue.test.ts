@@ -28,9 +28,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
-import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import {
+  conversationTurnQueueFixture,
+  heldReply,
+} from "../testing/conversation-turn-queue.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
-import { requestReplyJudgment } from "./conversation-judgments.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
@@ -523,41 +525,6 @@ describe("a turn that waits for a place another holds", () => {
     expect((await leaseAt(queue, 61_000))?.turn_id).toBe(waiting.turn_id);
   }, 60_000);
 
-  // A reply in the topic's thread, held for M1's judgment.
-  async function heldReply(db: Database, turn: QueuedConversationTurn) {
-    await db.execute(
-      sql`UPDATE agents SET conversation_rollout = 'shadow' WHERE id = ${turn.scope.agent_id}::uuid`,
-    );
-    const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
-    const ts = `1700000900.${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
-    await db.execute(sql`
-      INSERT INTO conversation_inputs (
-        id, workspace_id, agent_id, topic_id, seq, slack_team_id,
-        slack_channel_id, slack_ts, requester_kind, requester_id, body,
-        buffer_expires_at
-      )
-      SELECT ${inputId}::uuid, ${turn.scope.workspace_id}::uuid,
-        ${turn.scope.agent_id}::uuid, ${turn.scope.topic_id}::uuid,
-        COALESCE(MAX(i.seq), 0) + 1, 'T0QUEUE', 'C0QUEUE', ${ts},
-        'slack_user', 'U0REPLY', 'a reply', now() + interval '10 minutes'
-      FROM conversation_inputs i
-      WHERE i.topic_id = ${turn.scope.topic_id}::uuid`);
-    await db.transaction((tx) =>
-      requestReplyJudgment(tx, {
-        workspaceId: turn.scope.workspace_id,
-        agentId: turn.scope.agent_id,
-        teamId: "T0QUEUE",
-        channelId: "C0QUEUE",
-        ts,
-        topicId: turn.scope.topic_id,
-        inputId,
-        sessionId: null,
-        heldAs: "m1",
-        rule: { decision: "reply", reason: "default_reply" },
-      }),
-    );
-    return inputId;
-  }
   const claimedAt = async (client: PGlite, inputId: string) =>
     (
       await client.query<{ claimed: boolean }>(
@@ -587,7 +554,7 @@ describe("a turn that waits for a place another holds", () => {
     );
   }, 60_000);
 
-  test("while a thread's turn is out, M1 does not claim the thread's replies; it does once the turn has ended", async () => {
+  test("while a thread's turn is out, M1 does not claim the thread's replies, and claims another thread's behind them; it claims them once the turn has ended", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
     const queue = createPostgresConversationTurnQueue(db, key());
@@ -597,8 +564,15 @@ describe("a turn that waits for a place another holds", () => {
     const taken = await leaseAt(queue, 0);
     if (taken === null) throw new Error("not taken");
     const reply = await heldReply(db, turn);
+    // The older of the two, whatever the clock's grain.
+    await db.execute(sql`
+      UPDATE conversation_judgments
+      SET created_at = created_at - interval '1 second'
+      WHERE input_id = ${reply}::uuid`);
+    const elsewhere = await heldReply(db, await fixture.turn());
 
-    expect(await judgments.claimReplies({ now: at(1_000) })).toEqual([]);
+    expect(await judgments.claimReplies({ now: at(1_000) })).toHaveLength(1);
+    expect(await claimedAt(client, elsewhere)).toEqual([{ claimed: true }]);
     expect(await claimedAt(client, reply)).toEqual([{ claimed: false }]);
     expect(
       await queue.report({
