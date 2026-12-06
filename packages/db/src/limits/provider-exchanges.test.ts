@@ -14,7 +14,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -27,7 +30,6 @@ import {
 } from "../schema.ts";
 import { saveBudgetLimit } from "./budget-accounts.ts";
 import {
-  createProviderExchangeLedger,
   PROVIDER_EXCHANGE_KEEP_DAYS,
   reconcileProviderExchanges,
 } from "./provider-exchanges.ts";

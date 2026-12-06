@@ -13,7 +13,6 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
-export { settleEstimatedIn } from "./ended-attempt-exchanges.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export {
   attemptHolds,

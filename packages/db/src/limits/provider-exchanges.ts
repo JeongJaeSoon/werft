@@ -276,6 +276,18 @@ export function createProviderExchangeLedger(
      * next call; a failed read fails that open.
      */
     admits: () => Promise<(held: HeldSpend) => boolean | SessionRefusedLimit>;
+    /**
+     * Settles a cut call in `tx` as estimated: the sessions domain's
+     * settleEstimatedIn, handed in by @werft-ai/db because sessions imports
+     * this folder.
+     */
+    settleEstimated: (
+      tx: Database,
+      row: EndedAttemptExchange,
+    ) => Promise<
+      | { outcome: "recorded"; line: { costUsd: number } }
+      | { outcome: "replayed" | "conflict" | "unknown_attempt" }
+    >;
   },
 ): ProviderExchangeLedger {
   return {
@@ -510,10 +522,7 @@ export function createProviderExchangeLedger(
           .where(eq(providerExchanges.exchangeId, input.exchangeId))
           .for("update");
         if (row === undefined) return { outcome: "gone" };
-        // Loaded here, not at the top: sessions imports this folder back,
-        // and a module of it reads this file's constants as it loads.
-        const { settleEstimatedIn } = await import("../sessions/index.ts");
-        const settled = await settleEstimatedIn(tx, {
+        const settled = await options.settleEstimated(tx, {
           exchangeId: input.exchangeId,
           sessionId: input.sessionId,
           attemptId: input.attemptId,

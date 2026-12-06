@@ -14,7 +14,10 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -33,7 +36,6 @@ import {
   saveBudgetLimit,
 } from "./budget-accounts.ts";
 import {
-  createProviderExchangeLedger,
   LOCK_SPACE,
   lockProviderExchange,
   lockProviderExchangeSession,
