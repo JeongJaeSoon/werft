@@ -94,7 +94,8 @@ class MemoryStore implements SchedulerStore {
   /** Models the store itself failing, distinct from one row's provider. */
   failList = false;
   private sequence = 0;
-  /** The storage clock, as far ahead of this process's as a test moves it. */
+  /** Where the storage clock stands before a test moves it; fixed, so it only moves by `elapse`. */
+  private readonly storageEpochMs = Date.now();
   clockOffsetMs = 0;
   /** Sessions a quarantine gave up on, with the error their input failed on. */
   readonly quarantined = new Map<string, string>();
@@ -140,7 +141,7 @@ class MemoryStore implements SchedulerStore {
   }
 
   private storageNow(): number {
-    return Date.now() + this.clockOffsetMs;
+    return this.storageEpochMs + this.clockOffsetMs;
   }
 
   /** Moves the storage clock past every backoff recorded so far. */
@@ -2470,7 +2471,6 @@ describe("runScheduler", () => {
       store.busySessions.add(sessionId);
       expect((await run()).draining).toEqual([ref]);
 
-      // The store's clock also runs on in real time between passes.
       store.elapse(60_000 + DRAIN_FINALIZE_GRACE_MS - 1_000);
       expect((await run()).draining).toEqual([ref]);
 
