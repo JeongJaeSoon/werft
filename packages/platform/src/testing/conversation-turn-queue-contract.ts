@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -16,7 +17,7 @@ import {
 } from "../conversations/conversation-turns.ts";
 import {
   type LeaseCandidate,
-  leaseOrder,
+  leaseChoices,
   leaseRequester,
 } from "../conversations/turn-lease-order.ts";
 import type {
@@ -38,10 +39,14 @@ const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 const done: ConversationTurnResult = { outcome: "completed", text: "answer" };
 
 /** The runtime's side over the subject's queue, on a clock the test moves. */
-function harness(subject: ConversationTurnQueueSubject) {
+function harness(
+  subject: ConversationTurnQueueSubject,
+  slots = CONVERSATION_SLOTS_DEFAULT,
+) {
   let clock = START.getTime();
   const turns = createConversationRuntimeTurns({
     queue: subject.queue,
+    slots,
     now: () => new Date(clock),
     // A waiting poll moves the clock instead of the test's time.
     sleep: async (ms) => {
@@ -316,6 +321,120 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(fewFirst.turn_id);
     });
 
+    test("with every slot taken no turn is handed out, a called one neither, until a turn ends", async () => {
+      const h = harness(subject, 4);
+      const queued = [];
+      for (let i = 0; i < 5; i += 1) {
+        queued.push(
+          await h.enqueue({ requester: { kind: "user", id: `U0SLOT${i}` } }),
+        );
+      }
+
+      const taken = [];
+      for (let i = 0; i < 4; i += 1) taken.push(await h.take());
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(taken[0] as ConversationRuntimeTurn);
+
+      expect(whileFull).toBeNull();
+      expect<string | undefined>((await h.take()).turn_id).toBe(
+        queued[4]?.turn_id,
+      );
+    });
+
+    test("turns no person called fill only three quarters of the slots: the last quarter is kept for a called turn", async () => {
+      const h = harness(subject, 4);
+      const agent = { kind: "agent", id: "agent-share" } as const;
+      for (const priorityClass of [
+        "engaged",
+        "overheard",
+        "engaged",
+      ] as const) {
+        await h.enqueue({ priorityClass, requester: agent });
+      }
+      const fourth = await h.enqueue({
+        priorityClass: "overheard",
+        requester: agent,
+      });
+      const uncalledOut = [];
+      for (let i = 0; i < 3; i += 1) uncalledOut.push(await h.take());
+      const taken3 = uncalledOut[0];
+
+      const uncalledPast = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      const called = await h.enqueue({
+        requester: { kind: "user", id: "U0KEPT" },
+      });
+
+      expect(uncalledPast).toBeNull();
+      expect((await h.take()).turn_id).toBe(called.turn_id);
+      // All four slots taken now, the kept one too.
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).toBeNull();
+      await h.report(taken3 as ConversationRuntimeTurn);
+      expect((await h.take()).turn_id).toBe(fourth.turn_id);
+    });
+
+    test("a Werft user has at most four turns out: their fifth topic waits for one to end while another person's turn goes ahead", async () => {
+      const h = harness(subject);
+      const one = { kind: "user", id: "U0FIVE" } as const;
+      const topics = [];
+      for (let i = 0; i < 5; i += 1) {
+        topics.push(await h.enqueue({ requester: one }));
+      }
+      const other = await h.enqueue({
+        requester: { kind: "user", id: "U0OTHER" },
+      });
+
+      const taken = [];
+      for (let i = 0; i < 5; i += 1) taken.push(await h.take());
+      const fifthWhileFour = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(taken[0] as ConversationRuntimeTurn);
+
+      expect<(string | undefined)[]>(taken.map((turn) => turn.turn_id)).toEqual(
+        [
+          topics[0]?.turn_id,
+          other.turn_id,
+          topics[1]?.turn_id,
+          topics[2]?.turn_id,
+          topics[3]?.turn_id,
+        ],
+      );
+      expect(fifthWhileFour).toBeNull();
+      expect<string | undefined>((await h.take()).turn_id).toBe(
+        topics[4]?.turn_id,
+      );
+    });
+
+    test("an agent's, an operator's and a Slack member's turns are not held to four out", async () => {
+      for (const requester of [
+        { kind: "agent", id: "agent-many" },
+        { kind: "operator", id: "operator-many" },
+        { kind: "slack_user", id: "U0SLACKONLY" },
+      ] as const) {
+        subject = await subjectOf();
+        const fresh = harness(subject);
+        const queued = [];
+        for (let i = 0; i < 5; i += 1) {
+          queued.push(await fresh.enqueue({ requester }));
+        }
+        const taken = [];
+        for (let i = 0; i < 5; i += 1) taken.push((await fresh.take()).turn_id);
+        expect([requester.kind, taken]).toEqual([
+          requester.kind,
+          queued.map((turn) => turn.turn_id),
+        ]);
+      }
+    });
+
     test("over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends", async () => {
       for (const seed of [20261206, 7, 4620]) {
         // A fresh queue for each run.
@@ -358,7 +477,22 @@ export function conversationTurnQueueContract(
             const requester = entry.requester ?? "";
             counts.set(requester, (counts.get(requester) ?? 0) + 1);
           }
-          return leaseOrder([...heads.values()], counts)[0] ?? null;
+          const inUse = {
+            total: out().length,
+            uncalled: out().filter(
+              (entry) =>
+                entry.priorityClass !== null &&
+                entry.priorityClass !== "called",
+            ).length,
+          };
+          return (
+            leaseChoices(
+              [...heads.values()],
+              counts,
+              inUse,
+              CONVERSATION_SLOTS_DEFAULT,
+            )[0] ?? null
+          );
         };
         const lease = async (step: string) => {
           const expected = next();

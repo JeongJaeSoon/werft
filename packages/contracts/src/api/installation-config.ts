@@ -48,6 +48,8 @@ export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Seconds of turns in a day past which a session is long work. */
 export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
+/** The model calls conversations hold at once over the installation. */
+export const CONVERSATION_SLOTS_DEFAULT = 8;
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
@@ -270,6 +272,16 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(86_400),
     default: QUEUE_LONG_SESSION_SEC_DEFAULT,
   },
+  /**
+   * How many conversation turns and judgments run at once over the whole
+   * installation. A quarter of them, at least one, is kept for turns a
+   * person called; the rest is what replies, unasked turns and judgments
+   * may fill.
+   */
+  conversation_slots: {
+    schema: z.number().int().min(2).max(1024),
+    default: CONVERSATION_SLOTS_DEFAULT,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -366,6 +378,7 @@ export const installationConfigEntriesSchema = z
     queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
+    conversation_slots: entrySchema(rule("conversation_slots")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -414,6 +427,7 @@ export const updateInstallationConfigRequestSchema = z
     queue_long_share_percent: rule("queue_long_share_percent").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
+    conversation_slots: rule("conversation_slots").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

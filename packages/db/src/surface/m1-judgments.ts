@@ -31,11 +31,13 @@ import {
   dropTopicIfEmpty,
   engagedJudgmentsInWindow,
   JUDGMENT_BUFFER_TTL_MS,
+  judgmentSlotFree,
   lockedReadChanges,
   m1ChannelCap,
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
+  tellSlotFreed,
   threadWorkAdmission,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -558,6 +560,14 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               rest.push(row);
             }
           }
+          if (options.slots !== undefined) {
+            // A thread's replies are of one channel: its window's lock goes
+            // before the slots', which is taken last.
+            if ([head, ...rest].some((row) => row.grade === "m1_engaged")) {
+              await lockChannelWindow(tx, head);
+            }
+            if (!(await judgmentSlotFree(tx, at, options.slots))) return null;
+          }
           const thread: { row: WaitingRow; rateLimited: boolean }[] = [];
           for (const row of [head, ...rest]) {
             let rateLimited = false;
@@ -697,6 +707,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         channelId: row.slack_channel_id,
       };
       return db.transaction(async (tx) => {
+        // However it ends, the reply's judgment gives its slot back.
+        await tellSlotFreed(tx);
         const [ts] = row.refs;
         const { read } = options;
         // A held reply's text is in the buffer; a bound one's is kept

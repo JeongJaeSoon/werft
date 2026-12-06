@@ -6516,6 +6516,7 @@ export interface components {
             queue_long_share_percent?: number;
             queue_long_turn_sec?: number;
             queue_long_session_sec?: number;
+            conversation_slots?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -10173,6 +10174,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            conversation_slots: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10332,6 +10339,12 @@ export interface components {
                 blocked: boolean;
             };
             queue_long_session_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            conversation_slots: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -25590,6 +25603,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "conversation_slots": {
+                     *         "value": 8,
+                     *         "default": 8,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25832,6 +25851,12 @@ export interface operations {
                      *       "queue_long_session_sec": {
                      *         "value": 1800,
                      *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "conversation_slots": {
+                     *         "value": 8,
+                     *         "default": 8,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

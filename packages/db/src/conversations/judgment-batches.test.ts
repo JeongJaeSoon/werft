@@ -22,6 +22,7 @@ import {
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
 import { m1ChannelCap } from "./conversation-judgments.ts";
+import { slotsInUse } from "./conversation-slots.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
@@ -697,5 +698,110 @@ describe("judgment batches", () => {
       "SELECT state FROM judgment_batches",
     );
     expect(left.rows).toEqual([{ state: "judging" }]);
+  });
+
+  describe("the installation's slots", () => {
+    /** A turn of its own topic, leased until `untilMs` after the start. */
+    const leased = async (
+      priorityClass: "called" | "engaged",
+      untilMs = 10 * MIN,
+    ) => {
+      await client.query(
+        `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+           topic_id, state, take_by, take_ms, priority_class, requester_kind,
+           requester_id, lease_id, runtime_id, lease_expires_at)
+         VALUES ($1, $2, 1, $3, 'leased', $4, 0, $5, 'agent', 'agent-slot',
+           $6, $7, $8)`,
+        [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          at(0).toISOString(),
+          priorityClass,
+          randomUUID(),
+          randomUUID(),
+          at(untilMs).toISOString(),
+        ],
+      );
+    };
+    /** A called turn of its own topic, waiting to be leased. */
+    const waitingCalled = async () => {
+      await client.query(
+        `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+           topic_id, state, take_by, take_ms, priority_class, requester_kind,
+           requester_id, turn_nonce, turn_ciphertext)
+         VALUES ($1, $2, 1, $3, 'queued', $4, 30000, 'called', 'user',
+           'U0WAITS', '\\x00', '\\x00')`,
+        [randomUUID(), randomUUID(), randomUUID(), at(10 * MIN).toISOString()],
+      );
+    };
+    const close = (ms: number, slots: number) =>
+      createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), slots });
+
+    test("with every slot taken, by called turns too, no batch is closed: its messages wait buffered and go once a turn ends", async () => {
+      const ts = await post(0);
+      for (let i = 0; i < 3; i += 1) await leased("called");
+      await leased("called", 20 * SEC);
+
+      expect(await close(15 * SEC, 4)).toBeNull();
+      expect(await heldTs()).toEqual([ts]);
+      // The last turn's lease has run out: a slot is free.
+      expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
+    });
+
+    test("with the shared three quarters taken by turns no person called, no batch is closed though slots are free", async () => {
+      const ts = await post(0);
+      for (let i = 0; i < 2; i += 1) await leased("engaged");
+      await leased("engaged", 20 * SEC);
+
+      expect(await close(15 * SEC, 4)).toBeNull();
+      expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
+    });
+
+    test("a batch leaves the free slots to the called turns waiting for them, and closes once one is left over", async () => {
+      const ts = await post(0);
+      await leased("called");
+      await leased("called");
+      await waitingCalled();
+      await waitingCalled();
+
+      // Two taken and two waiting: four slots leave none for the batch.
+      expect(await close(15 * SEC, 4)).toBeNull();
+      expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
+    });
+
+    test("a judging batch is counted as a slot no person called, until it ends", async () => {
+      const inUse = (ms: number) =>
+        db.transaction((tx) =>
+          slotsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
+        );
+      await post(0);
+      const closed = await close(15 * SEC, 2);
+      if (closed === null) throw new Error("no batch");
+      const judging = await inUse(16 * SEC);
+      await createPostgresJudgmentBatchStore(db).finish(
+        closed.batch.id,
+        { modelCalled: true, left: [] },
+        { now: at(17 * SEC) },
+      );
+
+      expect(judging).toEqual({ total: 1, uncalled: 1 });
+      expect(await inUse(18 * SEC)).toEqual({ total: 0, uncalled: 0 });
+    });
+
+    test("a batch past the channel's cap is still closed as rate limited with every slot taken: it judges nothing", async () => {
+      const judge = fakeJudge();
+      for (let n = 0; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
+        await post(n * 20 * SEC);
+        await pass(judge.judge, n * 20 * SEC + 15 * SEC);
+      }
+      for (let i = 0; i < 4; i += 1) await leased("called");
+      const over = await post(240 * SEC);
+
+      const closed = await close(255 * SEC, 4);
+
+      expect(closed?.outcome).toBe("rate_limited");
+      expect(tsOf(closed?.batch)).toEqual([over]);
+    });
   });
 });

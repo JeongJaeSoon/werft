@@ -26,6 +26,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -4214,6 +4215,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -7034,6 +7036,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -10258,6 +10261,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.

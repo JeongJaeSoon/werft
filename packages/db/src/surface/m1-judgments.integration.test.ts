@@ -11,6 +11,7 @@ import {
   type JudgmentBatch,
   M1_SUMMARY_WRITE_ATTEMPTS,
   type M1Record,
+  uncalledSlots,
   writeM1SummaryLine,
 } from "@werft-ai/platform";
 import {
@@ -29,6 +30,7 @@ import {
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
+import { slotsInUse } from "../conversations/conversation-slots.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -796,6 +798,31 @@ integration("M1 judgment records", () => {
     if (claimed === null) throw new Error("none");
     expect(await store.finishReply(claimed.id, null)).toBe("dropped");
     expect(await rowsOf(place.channelId)).toEqual([]);
+  });
+
+  test("a thread being judged takes a shared slot: with none left the next thread is not claimed, and is once the first ends", async () => {
+    const store = createPostgresM1JudgmentStore(db);
+    // Judgments the tests before left running count too: one shared slot past them.
+    const before = await db.transaction((tx) => slotsInUse(tx, sql`now()`));
+    let slots = 2;
+    while (uncalledSlots(slots) !== before.uncalled + 1) slots += 1;
+    const first = await channel();
+    const second = await channel();
+    await hold(first, "520.000001", "first", "m1_engaged");
+    await hold(second, "521.000001", "second", "m1_engaged");
+
+    const [claimed = null] = await store.claimReplies({ slots });
+    const whileJudged = await store.claimReplies({ slots });
+    if (claimed === null) throw new Error("none");
+    await store.finishReply(claimed.id, null);
+    const after = await store.claimReplies({ slots });
+
+    expect(claimed.subject.channelId).toBe(first.channelId);
+    expect(whileJudged).toEqual([]);
+    expect(after.map((reply) => reply.subject.channelId)).toEqual([
+      second.channelId,
+    ]);
+    for (const reply of after) await store.finishReply(reply.id, null);
   });
 
   test("a reply unjudged past the buffer's time is dropped", async () => {
