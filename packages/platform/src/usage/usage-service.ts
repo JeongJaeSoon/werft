@@ -264,8 +264,8 @@ export function createUsageService(deps: {
       actor: Caller,
     ): Promise<InstallationLimitsResponse> {
       await requireInstallationReader(actor);
-      const usage = await reader.installationUsage();
       const limits = await limitsNow();
+      const usage = await reader.installationUsage(sessionBudgetOf(limits));
       return {
         scope: "installation",
         refreshed_at: usage.readAt.toISOString(),
@@ -280,6 +280,8 @@ export function createUsageService(deps: {
         },
         usage: {
           execution_slots_used: usage.executionSlotsUsed,
+          sessions_in_line: usage.sessionsInLine,
+          sessions_waiting_after_slot_return: usage.sessionsAfterSlotReturn,
           queued_input_count: usage.queuedInputCount,
           storage: {
             used_bytes: usage.storageUsedBytes,

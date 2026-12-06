@@ -26,6 +26,7 @@ export {
   longWorkCounted,
   readLineFacts,
 } from "./line-facts.ts";
+export { lineCounts } from "./line-waits.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,

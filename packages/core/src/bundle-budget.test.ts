@@ -125,9 +125,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // (its control kind and reason, the capability, the decline on a poll and
   // the turn's terminal reason) put ./forms 52 bytes over main's 168,166 (26
   // over that), so it takes 128 bytes more; ./schemas takes its 2 bytes
-  // under that.
-  "./schemas": 167 * 1024,
-  "./forms": 164 * 1024 + 384,
+  // under that. The session's wait in the scheduler's line (its two reasons
+  // and its place) and the run queue's line counts put ./schemas 209 bytes
+  // over main's 170,929 (130 over that) and ./forms 193 bytes over main's
+  // 168,218 (91 over that), so each takes 256 bytes more.
+  "./schemas": 167 * 1024 + 256,
+  "./forms": 164 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

@@ -65,6 +65,11 @@ export const installationLimitsResponseSchema = z
         // Launches holding a slot, reservations and workers still being
         // removed included: the count the scheduler compares to the limit.
         execution_slots_used: countSchema,
+        // Sessions waiting in the scheduler's line for a slot, and of them
+        // the ones that gave a slot back with work still queued (a turn's
+        // end while another owner waited). Absent from an older server.
+        sessions_in_line: countSchema.optional(),
+        sessions_waiting_after_slot_return: countSchema.optional(),
         queued_input_count: countSchema,
         storage: z
           .object({

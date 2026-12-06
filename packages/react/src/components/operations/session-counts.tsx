@@ -27,10 +27,17 @@ export interface SessionCountsProps {
    * GET /v1/limits `usage.execution_slots_used` and
    * `limits.execution_slot_limit`, for the installation operator only.
    * Without it there is no slot line; `null` keeps the line while it is
-   * first read.
+   * first read. `line` is `usage.sessions_in_line` and
+   * `usage.sessions_waiting_after_slot_return`, which an older server lacks.
    */
   readonly slots?:
-    | { readonly used: number; readonly limit: number }
+    | {
+        readonly used: number;
+        readonly limit: number;
+        readonly line?:
+          | { readonly waiting: number; readonly afterSlotReturn: number }
+          | undefined;
+      }
     | null
     | undefined;
   /** The session list filtered to one status, as the host's link. */
@@ -102,11 +109,21 @@ export function SessionCounts({
                 )}
               </div>
               {slots ? (
-                <Meter
-                  value={slots.used}
-                  max={slots.limit}
-                  label={messages.slotsMeter}
-                />
+                <>
+                  <Meter
+                    value={slots.used}
+                    max={slots.limit}
+                    label={messages.slotsMeter}
+                  />
+                  {slots.line ? (
+                    <span className="text-caption text-muted-foreground tabular-nums">
+                      {messages.slotsLine(
+                        format.count(slots.line.waiting),
+                        format.count(slots.line.afterSlotReturn),
+                      )}
+                    </span>
+                  ) : null}
+                </>
               ) : (
                 <span aria-hidden="true" className="block">
                   <Skeleton
