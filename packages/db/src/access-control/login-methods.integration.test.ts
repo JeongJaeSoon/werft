@@ -21,6 +21,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
+import { listenForWakes } from "../testing/session-wakes.ts";
 import { signInWithExternalIdentity } from "./identity.ts";
 import { createPostgresLoginMethodStore } from "./login-methods.ts";
 
@@ -667,13 +668,22 @@ integration("a person's ways to sign in", () => {
       const methods = await methodsOf(ivy?.id ?? "");
       const viaA = methods.find((row) => row.issuer === ISSUER_A);
       const password = methods.find((row) => row.kind === "password");
-      await session(ivy?.id ?? "", viaA?.id ?? "");
-      await session(ivy?.id ?? "", viaA?.id ?? "");
+      const ended = [
+        await session(ivy?.id ?? "", viaA?.id ?? ""),
+        await session(ivy?.id ?? "", viaA?.id ?? ""),
+      ].sort();
       const passwordSessions = await liveSessionsOf(password?.id ?? "");
-      expect(await unlink(ivy?.id ?? "", viaA?.id ?? "")).toEqual({
-        outcome: "unlinked",
-        sessionsRevoked: 2,
-      });
+      const wakes = await listenForWakes(database.url);
+      try {
+        expect(await unlink(ivy?.id ?? "", viaA?.id ?? "")).toEqual({
+          outcome: "unlinked",
+          sessionsRevoked: 2,
+        });
+        // Their open streams close at once, and the password's do not.
+        expect(await wakes.woken()).toEqual(ended);
+      } finally {
+        await wakes.stop();
+      }
       expect(await liveSessionsOf(viaA?.id ?? "")).toBe(0);
       expect(await liveSessionsOf(password?.id ?? "")).toBe(passwordSessions);
       expect(

@@ -661,10 +661,12 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     await fixture.activate(release.id);
     const [row] = await outboxRows();
     if (!row) throw new Error("no welcome");
+    const { slackAppId: appId, slackUserId: surfaceUserId, ...columns } = row;
+    const queued = { ...columns, appId, surfaceUserId };
     const outbox = createPostgresSlackOutboxStore(db);
     // Another channel: this one heard its welcome already.
     const entry = {
-      ...row,
+      ...queued,
       channelId: "C0PROBE",
       dedupeKey: "deployment-welcome:probe",
     };
@@ -689,7 +691,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const live = { bindingId: homeId, releaseId: release.id };
     expect(
       await outbox.enqueue(
-        { ...row, dedupeKey: "deployment-welcome:same" },
+        { ...queued, dedupeKey: "deployment-welcome:same" },
         live,
       ),
     ).toBe("duplicate");
@@ -702,7 +704,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     expect(
       await outbox.enqueue(
         {
-          ...row,
+          ...queued,
           installationId: elsewhereTeam.installation.id,
           dedupeKey: "deployment-welcome:other-team",
         },

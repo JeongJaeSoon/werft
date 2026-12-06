@@ -56,6 +56,7 @@ import {
   secretSummaryKey,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
 
@@ -80,7 +81,7 @@ export async function writeAllowedBotsReceipt(
   const removed = input.before.filter((id) => !input.after.includes(id));
   if (added.length + removed.length === 0) return;
   const person = input.by === "operator_cli" ? null : input.by.userId;
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id: randomUUID(),
     ownerId: input.workspaceId,
     operation: "set_slack_allowed_bots",
@@ -1194,7 +1195,7 @@ export function createPostgresSlackAppStore(
           .returning();
         if (!updated) throw new Error("slack_apps update returned no row");
         const receiptId = randomUUID();
-        await tx.insert(receipts).values({
+        await insertUnlinkedReceipt(tx, {
           id: receiptId,
           ownerId: workspaceId,
           operation: "delete_slack_app",

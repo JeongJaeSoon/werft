@@ -14,6 +14,7 @@ import {
   agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
+  agentMemoryAccessResponseSchema,
   agentPullRequestResponseSchema,
   agentSkillListSchema,
   agentUsageSchema,
@@ -53,6 +54,7 @@ import {
   dispatchWorkflowResponseSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
+  eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
   getGitHubAppResponseSchema,
   getGitHubRepositoryAppPinsResponseSchema,
@@ -127,6 +129,7 @@ import {
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
   memberViewSchema,
+  memoryCeilingSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
   openPullRequestResponseSchema,
@@ -161,6 +164,7 @@ import {
   receiptAcceptedResponseSchema,
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionResponseSchema,
+  reenableSlackBindingResponseSchema,
   registerSkillRepositoryResponseSchema,
   registerSkillResponseSchema,
   rejudgeSessionResponseSchema,
@@ -522,6 +526,12 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/held/{document_id}/{revision}":
     memoryHeldRevisionResponseSchema,
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
+  "GET /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "PUT /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
+  "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
+  "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":
+    eraseMemoryRevisionResponseSchema,
   "GET /v1/agents/{id}/slack/instructions-head":
     getSlackInstructionsHeadResponseSchema,
   "PUT /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,
@@ -531,6 +541,8 @@ export const responseSchemas = {
     resolveSlackBindingResponseSchema,
   "POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop":
     emergencyStopSlackBindingResponseSchema,
+  "POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable":
+    reenableSlackBindingResponseSchema,
   "GET /v1/agents/{id}/slack/channels": searchSlackChannelsResponseSchema,
   "GET /v1/api-keys": listApiKeysResponseSchema,
   "POST /v1/api-keys": createApiKeyResponseSchema,

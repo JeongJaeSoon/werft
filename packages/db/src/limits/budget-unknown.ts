@@ -16,12 +16,14 @@ import {
   conversationCalls,
   conversationTurns,
   providerExchanges,
-  receipts,
   turns,
 } from "../schema.ts";
-import { UNSETTLED_TURN_STATUSES } from "../sessions/index.ts";
+import {
+  insertUnlinkedReceipt,
+  UNSETTLED_TURN_STATUSES,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { lockBudgetCall } from "./budget-accounts.ts";
+import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
   lockProviderExchange,
   PROVIDER_EXCHANGE_LEASE_MS,
@@ -50,13 +52,6 @@ export type UnknownBudgetLine = {
   agentId: string | null;
   conversationTurnId: string | null;
 };
-
-const UUID =
-  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
-
-// A conversation call's id is a uuid and a session call's is its exchange id,
-// which need not be: the cast is guarded so a text id never reaches it.
-const conversationCallOf = sql`${conversationCalls.id} = CASE WHEN ${budgetReservations.callId} ~ ${UUID} THEN ${budgetReservations.callId}::uuid END`;
 
 const unknownHeld = and(
   eq(budgetReservations.state, "reserved"),
@@ -443,7 +438,7 @@ async function closeUnknownIn(
       ? "session"
       : "unlinked";
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id: receiptId,
     ownerId: row.workspaceId,
     operation: "resolve_unknown_budget",

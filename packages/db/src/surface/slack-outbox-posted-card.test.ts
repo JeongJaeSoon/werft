@@ -123,7 +123,7 @@ describe("the card a pressed message is", () => {
         sessionId,
         agentId: AGENT,
         channelId,
-        slackTs: TS,
+        messageTs: TS,
         card: { kind: "prompt", requestId: "toolu_1" },
       });
     expect(await at("C0ROOM")).toEqual({
@@ -176,14 +176,16 @@ describe("the card a pressed message is", () => {
       sessionId,
       agentId: AGENT,
       channelId: "C0ROOM",
-      slackTs: TS,
+      messageTs: TS,
       card: { kind: "prompt", requestId: "toolu_1" },
     } as const;
     expect(await found(prompt)).toBe(l);
     expect(await found({ ...prompt, sessionId: other })).toBeNull();
     expect(await found({ ...prompt, sessionId: "not-a-uuid" })).toBeNull();
     expect(await found({ ...prompt, channelId: "C0ELSE" })).toBeNull();
-    expect(await found({ ...prompt, slackTs: "1761300000.000999" })).toBeNull();
+    expect(
+      await found({ ...prompt, messageTs: "1761300000.000999" }),
+    ).toBeNull();
     expect(
       await found({
         ...prompt,
@@ -199,7 +201,7 @@ describe("the card a pressed message is", () => {
     ).toBeNull();
     const pushed = {
       ...prompt,
-      slackTs: "1761300000.000300",
+      messageTs: "1761300000.000300",
       card: { kind: "push", pushRequestId: push },
     } as const;
     expect(await found(pushed)).toBe(l);
@@ -208,7 +210,7 @@ describe("the card a pressed message is", () => {
     ).toBeNull();
     const turn = {
       ...prompt,
-      slackTs: "1761300000.000400",
+      messageTs: "1761300000.000400",
       card: { kind: "turn", turnId: 3 },
     } as const;
     expect(await found(turn)).toBe(l);
@@ -227,7 +229,7 @@ describe("the card a pressed message is", () => {
     expect(
       await found({
         ...turn,
-        slackTs: "1761300000.000500",
+        messageTs: "1761300000.000500",
         card: { kind: "turn", turnId: 5 },
       }),
     ).toBeNull();
@@ -263,7 +265,7 @@ describe("the card a pressed message is", () => {
         sessionId,
         agentId: AGENT,
         channelId: "C0ROOM",
-        slackTs,
+        messageTs: slackTs,
         card: { kind: "prompt", requestId },
       });
     expect(await at(TS, "q_1")).toBeNull();
@@ -301,7 +303,7 @@ describe("the card a pressed message is", () => {
       card: Parameters<ReturnType<typeof store>["postedCard"]>[0]["card"],
       over: {
         channelId?: string;
-        slackTs?: string;
+        messageTs?: string;
         sessionId?: string;
         agentId?: string;
       } = {},
@@ -310,14 +312,14 @@ describe("the card a pressed message is", () => {
         sessionId,
         agentId: AGENT,
         channelId: "C0ROOM",
-        slackTs: TS,
+        messageTs: TS,
         card,
         ...over,
       });
     const prompt = { kind: "prompt", requestId: "toolu_1" } as const;
     expect(await at(prompt)).toBe("earlier");
     // Without its link the ts still names the message.
-    expect(await at(prompt, { slackTs: "1761300000.000999" })).toBeNull();
+    expect(await at(prompt, { messageTs: "1761300000.000999" })).toBeNull();
     expect(await at(prompt, { channelId: "C0ELSE" })).toBeNull();
     expect(await at(prompt, { sessionId: crypto.randomUUID() })).toBeNull();
     expect(await at({ kind: "prompt", requestId: "toolu_11" })).toBeNull();

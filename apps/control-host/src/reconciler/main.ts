@@ -209,8 +209,8 @@ export function reconcileOnce(
         budgetMs: AUTH_ATTEMPT_PURGE_BUDGET_MS,
       }),
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
-    closeIdleTasks: (limit) =>
-      createPostgresTaskCloses(db).closeOnTimeRules(limit),
+    applyTaskTimeRules: (limit) =>
+      createPostgresTaskCloses(db).applyTimeRules(limit),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

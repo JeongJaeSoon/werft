@@ -35,6 +35,7 @@ import type {
   JudgmentReviewService,
   LinkedAccountService,
   MemberService,
+  MemoryAccessService,
   MemoryRefusalListService,
   PendingRequestService,
   PullRequestService,
@@ -64,7 +65,6 @@ import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import type { ProviderAdmin } from "./provider-admin.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { routeErrorTests } from "./route-error-coverage.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
@@ -114,6 +114,7 @@ import {
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
+import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
   registerAchievementRoutes,
@@ -175,15 +176,12 @@ function apiApp() {
       });
       registerSlackEventRoutes(router, {
         events: {} as SlackEventsService,
-        limiter: createSlackEventsLimiter(),
       });
       registerSlackInteractionRoutes(router, {
         interactions: {} as SlackInteractionService,
-        limiter: createSlackEventsLimiter(),
       });
       registerGitHubWebhookRoutes(router, {
         deliveries: {} as GitHubWebhookDeliveries,
-        limiter: createSlackEventsLimiter(),
       });
     },
     registerRoutes: (router) => {
@@ -214,6 +212,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
+      registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

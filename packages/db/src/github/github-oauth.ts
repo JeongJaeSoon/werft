@@ -7,11 +7,12 @@ import {
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { githubWorkspaceSettings, receipts, workspaces } from "../schema.ts";
+import { githubWorkspaceSettings, workspaces } from "../schema.ts";
 import {
   createPostgresSecretStore,
   secretAuditRefusal,
 } from "../secrets/index.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import {
   lockGitHubApps,
   oauthSecretSlot,
@@ -96,7 +97,7 @@ export function createPostgresGitHubOAuthStore(
           return { outcome: "client_changed" as const };
         }
         await writeOAuthSecret(tx, key, row, clientSecret, audit);
-        await tx.insert(receipts).values({
+        await insertUnlinkedReceipt(tx, {
           id: audit.receiptId,
           ownerId: workspaceId,
           actor: receiptActorOf(audit.principal),

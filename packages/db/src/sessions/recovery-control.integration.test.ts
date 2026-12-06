@@ -37,7 +37,11 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  waitingIds,
+} from "../testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -1282,7 +1286,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
     expect(signal?.partition).toBe(l.partition);
     // The scheduler now sees it as launchable.
     const demand = await store().inspectDemand({ limit: 100 });
-    expect(demand.eligibleSessionIds).toContain(session.session_id);
+    expect(waitingIds(demand)).toContain(session.session_id);
     expect((await receiptRow(result.response.receipt_id)).result).toEqual({
       resulting_admission_state: "active",
       checkpoint_revision: 3,

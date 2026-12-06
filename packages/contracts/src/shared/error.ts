@@ -20,6 +20,9 @@ export const API_ERROR_CODE_VALUES = [
   "INTERNAL_ERROR",
   "REVISION_CONFLICT",
   "IDEMPOTENCY_CONFLICT",
+  // An agent's memory file keeps its current revision's text: only an earlier
+  // revision's is erased.
+  "MEMORY_REVISION_CURRENT",
   "REQUEST_EXPIRED",
   "REQUEST_STALE",
   // A tool permission or question that no one may answer where its session
@@ -166,6 +169,9 @@ export const API_ERROR_CODE_VALUES = [
   "PENDING_REQUESTS_OPEN",
   // A session asked to wait on its requests longer than the installation allows.
   "PERMISSION_WAIT_ABOVE_LIMIT",
+  // An agent's memory setting above its workspace's ceiling;
+  // `details.ceiling` is the ceiling.
+  "MEMORY_ACCESS_ABOVE_CEILING",
   // Archiving a team that is still an agent's managing team;
   // `details.agent_ids` names those agents.
   "TEAM_MANAGES_AGENTS",

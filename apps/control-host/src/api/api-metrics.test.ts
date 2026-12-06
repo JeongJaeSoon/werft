@@ -12,7 +12,6 @@ import {
 } from "./api-metrics.ts";
 import { createApiApp } from "./app.ts";
 import { serveApiApp } from "./listeners.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -68,7 +67,6 @@ describe("the Slack events route counts what it answers", () => {
       registerPublicRoutes: (router) =>
         registerSlackEventRoutes(router, {
           events: { receive },
-          limiter: createSlackEventsLimiter(),
         }),
     });
     return {
@@ -111,7 +109,6 @@ describe("the Slack events route counts what it answers", () => {
       registerPublicRoutes: (router) =>
         registerSlackEventRoutes(router, {
           events: { receive: async () => ({ kind: "unauthorized" }) },
-          limiter: createSlackEventsLimiter(),
         }),
     });
     for (const method of ["GET", "HEAD", "PUT", "OPTIONS"]) {

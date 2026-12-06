@@ -11,6 +11,7 @@ export {
 export {
   type ChannelWorkPlace,
   cancelChannelPosts,
+  endChannelStop,
   enqueueEmergencyStopNotice,
   lockStopScope,
   type StopScopeBinding,

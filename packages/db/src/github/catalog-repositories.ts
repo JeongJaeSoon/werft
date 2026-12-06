@@ -8,12 +8,8 @@ import { MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  agents,
-  catalogRepositories,
-  receipts,
-} from "../schema.ts";
+import { agentReleases, agents, catalogRepositories } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { lockSettingsGeneration } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 
@@ -71,7 +67,7 @@ async function receipt(
     result: Record<string, unknown>;
   },
 ) {
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id: input.receiptId ?? randomUUID(),
     ownerId: input.workspaceId,
     actor: input.actor,

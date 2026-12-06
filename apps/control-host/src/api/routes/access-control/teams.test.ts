@@ -288,14 +288,22 @@ describe("PATCH /v1/teams/{team_id}", () => {
 describe("/v1/teams/{team_id}/budget-limit", () => {
   const path = `/v1/teams/${TEAM}/budget-limit`;
   const LIMIT = { cost_usd: 50, tokens: null };
+  const USAGE = {
+    period_start: "2026-12-01",
+    agent_stop_percent: 80,
+    estimated_call_count: 1,
+    cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+    tokens: { spent: 1200, reserved: 0, agent_stopped: null },
+  };
 
-  test("reads the limit, refuses and fails closed", async () => {
+  test("reads the limit and this month's usage, refuses and fails closed", async () => {
     const read = await call(
       app({
         getTeamBudgetLimit: async (_caller, teamId) => ({
           team_id: teamId,
           limit: LIMIT,
           revision: "1764892800123456",
+          usage: USAGE,
         }),
       }),
       "GET",
@@ -306,6 +314,7 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
       team_id: TEAM,
       limit: LIMIT,
       revision: "1764892800123456",
+      usage: USAGE,
     });
     for (const [fail, status] of [
       [forbidden, 403],

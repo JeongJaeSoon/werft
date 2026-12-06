@@ -37,7 +37,6 @@ import {
   githubInstallationSnapshots,
   githubInstallationStates,
   githubWorkspaceSettings,
-  receipts,
   sessions,
   workspaces,
 } from "../schema.ts";
@@ -48,6 +47,7 @@ import {
   secretAuditRefusal,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { workspaceReceiptRow } from "../succeeded-receipt.ts";
 import { ensureRepositoryCeilingWhenUnset } from "./github-settings.ts";
@@ -498,7 +498,8 @@ export function createPostgresGitHubAppStore(
         // Registering the console App is a workspace's first use of GitHub:
         // write the default repository ceiling if none is there.
         await ensureRepositoryCeilingWhenUnset(tx, workspaceId);
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, workspaceId, "set_github_app", {
             ...appResult(row, role, app.permissions),
             ...(target.kind === "connection" ? { purpose: "private_key" } : {}),
@@ -574,7 +575,8 @@ export function createPostgresGitHubAppStore(
         await deleteSecretInTx(tx, keySlot(row));
         await deleteSecretInTx(tx, oauthSecretSlot(row));
         await deleteSecretInTx(tx, webhookSlot(row));
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, workspaceId, "delete_github_app", {
             ...appResult(row, row.role),
             ...usage,
@@ -622,7 +624,8 @@ export function createPostgresGitHubAppStore(
         // A client secret is one App's; the new one's is entered again.
         if (link !== null) await dropOAuthSecret(tx, link);
         await chooseUserLink(tx, workspaceId, row.id, userId);
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, workspaceId, "set_github_app", {
             ...appResult(row, "author"),
             purpose: "user_link",
@@ -652,7 +655,8 @@ export function createPostgresGitHubAppStore(
           secret,
           audit.principal.actor?.userId ?? null,
         );
-        await tx.insert(receipts).values(
+        await insertUnlinkedReceipt(
+          tx,
           workspaceReceiptRow(audit, workspaceId, "set_github_app", {
             ...appResult(row, row.role),
             purpose: "webhook_secret",

@@ -1,6 +1,9 @@
 import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
 import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
-import type { ExecutionObservation } from "./ports/execution-backend.ts";
+import type {
+  ExecutionObservation,
+  ExecutionRoomError,
+} from "./ports/execution-backend.ts";
 import type { ActiveExecution, IdleWorkers } from "./ports/scheduler-store.ts";
 
 /**
@@ -159,6 +162,30 @@ export async function makeSlotRoom(
       reason: "slot_pressure",
       launchable_waiting: pressure.launchableBlocked,
       stopping: workers.stopping.length,
+    });
+  }
+}
+
+/**
+ * The provider had no room to build the launch and built nothing. Counted on
+ * every pass it lasts and said once when it begins (`began`). Nothing is
+ * asked to make room: it waits for a worker to end on its own. The slot
+ * stays held, so the launch keeps its place ahead of sessions that have none
+ * yet.
+ */
+export function waitForRoom(
+  ctx: PassContext,
+  execution: Pick<ActiveExecution, "executionId" | "generation" | "sessionId">,
+  error: ExecutionRoomError,
+  began: boolean,
+): void {
+  const ref = refOf(execution);
+  ctx.summary.waitingForRoom.push(ref);
+  if (began) {
+    ctx.logger.warn("Execution waiting for room; nothing was built", {
+      ...fieldsOf(ref),
+      reason: error.reason,
+      session_id: execution.sessionId,
     });
   }
 }

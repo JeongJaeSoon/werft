@@ -7,6 +7,7 @@ import {
   createPostgresDecisionLog,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
+  createPostgresSurfaceBindingStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -59,6 +60,7 @@ export function wireAuthorization(deps: {
       members,
       channelMembers,
     }),
+    bindings: createPostgresSurfaceBindingStore(db),
     decisions: createPostgresDecisionLog(db),
     storageUnavailable: isStorageUnavailable,
     logger,

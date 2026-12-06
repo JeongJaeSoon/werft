@@ -56,7 +56,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresMemoryRefusalListStore,
   createPostgresMemoryStore,
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
@@ -174,7 +173,6 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
-  createMemoryRefusalListService,
   createMemoryService,
   createModelMoveRunner,
   createOutcomeRefresher,
@@ -377,6 +375,7 @@ import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
+import { memoryConsoleRoutes } from "./memory-console.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
@@ -396,7 +395,7 @@ import {
   createProxyAddressReader,
   proxyAddressesDirect,
 } from "./proxy-addresses.ts";
-import { createSlackEventsLimiter } from "./rate-limit.ts";
+import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -463,7 +462,6 @@ import {
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
-import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -914,10 +912,10 @@ const conversationTurnList = createConversationTurnListService({
   agents: agentStore,
   store: createPostgresConversationTurnListStore(db),
 });
-const memoryRefusalList = createMemoryRefusalListService({
+const memoryConsole = memoryConsoleRoutes({
+  db,
   authorization,
   agents: agentStore,
-  store: createPostgresMemoryRefusalListStore(db),
 });
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
@@ -1008,6 +1006,7 @@ const {
   linkApps: slackLinkApps,
 } = wireSlackServices({
   authorization,
+  eventsGate: slackEventsGateOf(installationConfig),
   appStore: slackAppStore,
   secrets: slackSecretStore,
   config: { api: slackConfigApi, tokens: slackConfigTokens },
@@ -2331,6 +2330,7 @@ const auth = {
 const slackInteractions = wireSlackInteractions({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
+  gate: slackEventsGateOf(installationConfig),
   botApi: slackBotApi,
   authorization,
   agents: slackIdentityStore,
@@ -2356,14 +2356,9 @@ const app = createApiApp({
   slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
-    registerSlackEventRoutes(router, {
-      events: slackEvents,
-      limiter: createSlackEventsLimiter(),
-      logger,
-    });
+    registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
       interactions: slackInteractions,
-      limiter: createSlackEventsLimiter(),
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
@@ -2372,6 +2367,7 @@ const app = createApiApp({
       registerGitHubWebhookRoutes(router, {
         deliveries: createGitHubWebhookDeliveries({
           webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+          gate: githubWebhookGateOf(),
           pushed: async ({ deliveryId, connectionIds, ...push }) => {
             const woken = await skillRepositories.pushed({
               ...push,
@@ -2386,7 +2382,6 @@ const app = createApiApp({
             });
           },
         }),
-        limiter: createSlackEventsLimiter(),
         logger,
       });
     }
@@ -2494,7 +2489,7 @@ const app = createApiApp({
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
     registerConversationTurnRoutes(router, conversationTurnList);
-    registerMemoryRefusalRoutes(router, memoryRefusalList);
+    memoryConsole(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {

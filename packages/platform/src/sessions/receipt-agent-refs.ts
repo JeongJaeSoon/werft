@@ -78,6 +78,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     revoke_api_key: { agents: ["agent_id"] },
     // Settings of one agent or of the workspace; the target says which.
     set_agent_engine_settings: { target: "agent", agents: ["target_id"] },
+    set_agent_memory_access: { target: "agent" },
     set_env_variable: { target: "agent" },
     delete_env_variable: { target: "agent" },
     set_env_variable_grants: {
@@ -103,6 +104,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     revert_memory_file: { target: "agent" },
     purge_memory_file: { target: "agent" },
     release_memory_file: { target: "agent" },
+    erase_memory_revision: { target: "agent" },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },

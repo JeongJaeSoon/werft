@@ -7,8 +7,8 @@ import {
   agentForSlackEvent,
   type ChannelSharingReadable,
   type SecretStore,
-  type SurfaceAppStore,
-  type SurfaceBindingStore,
+  type SurfaceAppLookup,
+  type SurfaceExternalShares,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackAudience } from "./slack-audience.ts";
@@ -34,7 +34,7 @@ const sharingEventSchema = z.object({
 export function createSlackChannelSharingHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   audience: Pick<SlackAudience, "channelSharing">;
-  bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
+  bindings: Pick<SurfaceExternalShares, "recordExternalShared">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
@@ -77,10 +77,10 @@ export function createSlackChannelSharingHandler(deps: {
  * answer goes on the agent's binding of the channel, as a post's would.
  */
 export function createSlackChannelSharingReader(deps: {
-  apps: Pick<SurfaceAppStore, "findForAgent"> | null;
+  apps: Pick<SurfaceAppLookup, "findForAgent"> | null;
   secrets: Pick<SecretStore, "get"> | null;
   slack: SlackChannelSharingApi;
-  bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
+  bindings: Pick<SurfaceExternalShares, "recordExternalShared">;
 }): ChannelSharingReadable {
   return {
     async sharingOf(workspaceId, agentId, channelId) {

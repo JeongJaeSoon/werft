@@ -33,9 +33,9 @@ import {
   agents,
   envVariableGrants,
   envVariables,
-  receipts,
   sessions,
 } from "../schema.ts";
+import { insertRequestReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -726,13 +726,17 @@ export async function recordEnvResolution(
   },
 ): Promise<string> {
   const id = randomUUID();
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id,
     ownerId: input.ownerId,
     actor: input.actor,
     requestId: input.requestId,
     operation: "resolve_session_env",
-    targetRef: { session_id: input.sessionId, turn_id: null, request_id: null },
+    targetRef: {
+      session_id: input.sessionId,
+      turn_id: null,
+      request_id: null,
+    },
     status: "succeeded",
     result: {
       entries: input.envStart.entries.map(({ name, scope, kind, version }) => ({
@@ -793,7 +797,7 @@ export async function recordEnvRefusal(
     };
   }
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
+  await insertRequestReceipt(tx, {
     id: receiptId,
     ownerId: input.ownerId,
     actor: input.actor,

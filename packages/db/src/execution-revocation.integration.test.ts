@@ -42,7 +42,12 @@ import {
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  TEST_QUEUE,
+  waitingIds,
+} from "./testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -549,10 +554,11 @@ integration("execution Grant revocation on PostgreSQL", () => {
       })
       .onConflictDoNothing();
     const demand = await store().inspectDemand({ limit: 1_000 });
-    expect(demand.eligibleSessionIds).not.toContain(session.session_id);
+    expect(waitingIds(demand)).not.toContain(session.session_id);
     expect(
       await store().reserveLaunch({
         backend: "local_docker",
+        queue: TEST_QUEUE,
         image: "worker:test",
         now: clock,
         resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },

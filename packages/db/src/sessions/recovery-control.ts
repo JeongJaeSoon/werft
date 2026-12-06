@@ -57,6 +57,7 @@ import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
@@ -765,6 +766,7 @@ async function rerunUnknownTurn(
       // What the first delivery put in front of the input is put there again.
       prependedTurn: old.prependedTurn,
       prependSkipReason: old.prependSkipReason,
+      ...(await carriedTurnQueue(tx, sessionId, old)),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");

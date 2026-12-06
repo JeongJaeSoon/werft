@@ -1,6 +1,6 @@
 {
-  "id": "b8de3ee3-d872-488b-b823-67b9e188596f",
-  "prevId": "a52d3247-3a39-4c58-8768-b0ba615f450b",
+  "id": "b2f44990-248d-4d6f-b442-3c6ebedbf606",
+  "prevId": "35e9f29c-0b29-467f-9706-a67997b36263",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13570,6 +13570,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "erased_at": {
+          "name": "erased_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "erased_by": {
+          "name": "erased_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "adopted_at": {
           "name": "adopted_at",
           "type": "timestamp with time zone",
@@ -13622,6 +13634,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "memory_revisions_erased_by_users_id_fk": {
+          "name": "memory_revisions_erased_by_users_id_fk",
+          "tableFrom": "memory_revisions",
+          "tableTo": "users",
+          "columnsFrom": ["erased_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "memory_revisions_reverted_to_fk": {
           "name": "memory_revisions_reverted_to_fk",
           "tableFrom": "memory_revisions",
@@ -13651,7 +13672,11 @@
         },
         "memory_revisions_body_check": {
           "name": "memory_revisions_body_check",
-          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768"
+          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768 OR (\"memory_revisions\".\"erased_at\" IS NOT NULL AND \"memory_revisions\".\"body\" = '')"
+        },
+        "memory_revisions_erased_check": {
+          "name": "memory_revisions_erased_check",
+          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
@@ -18527,6 +18552,12 @@
         },
         "workspace_retained_until": {
           "name": "workspace_retained_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dormant_since": {
+          "name": "dormant_since",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -23523,9 +23554,43 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_since": {
+          "name": "queue_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "turns_queued_owner_idx": {
+          "name": "turns_queued_owner_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"turns\".\"status\" = 'queued'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "turns_sources_idx": {
           "name": "turns_sources_idx",
           "columns": [
@@ -24241,9 +24306,63 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "queue_owner": {
+          "name": "queue_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queue_source": {
+          "name": "queue_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "worker_launches_owner_reserved_idx": {
+          "name": "worker_launches_owner_reserved_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_reserved_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_owner_released_idx": {
+          "name": "worker_launches_owner_released_idx",
+          "columns": [
+            {
+              "expression": "queue_owner",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "worker_launches_open_slot_idx": {
           "name": "worker_launches_open_slot_idx",
           "columns": [

@@ -30,6 +30,7 @@ import {
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
   agentIdParamsSchema,
+  agentMemoryAccessResponseSchema,
   agentPullRequestResponseSchema,
   agentSkillListSchema,
   agentSkillParamsSchema,
@@ -107,6 +108,8 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
+  eraseMemoryRevisionParamsSchema,
+  eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
   GITHUB_APP_MANIFEST_STATE_TTL_SECONDS,
   GITHUB_INSTALLATION_STATE_TTL_SECONDS,
@@ -220,6 +223,7 @@ import {
   memberParamsSchema,
   memberUserParamsSchema,
   memberViewSchema,
+  memoryCeilingSchema,
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
@@ -251,6 +255,7 @@ import {
   putAgentGitHubRepositoryAccessResponseSchema,
   putAgentGitHubSettingsRequestSchema,
   putAgentGitHubSettingsResponseSchema,
+  putAgentMemoryAccessRequestSchema,
   putAgentUsageRequestSchema,
   putAgentUsageResponseSchema,
   putAgentWorkspaceMcpServersRequestSchema,
@@ -298,6 +303,8 @@ import {
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
+  reenableSlackBindingRequestSchema,
+  reenableSlackBindingResponseSchema,
   registerSkillRepositoryRequestSchema,
   registerSkillRepositoryResponseSchema,
   registerSkillRequestSchema,
@@ -593,6 +600,7 @@ const requestComponents = {
   PutSlackBindingRequest: putSlackBindingRequestSchema,
   ResolveSlackBindingRequest: resolveSlackBindingRequestSchema,
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
+  ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -866,10 +874,15 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
+  AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
+  PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
+  MemoryCeiling: memoryCeilingSchema,
+  EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
   PutSlackBindingResponse: putSlackBindingResponseSchema,
   ResolveSlackBindingResponse: resolveSlackBindingResponseSchema,
   EmergencyStopSlackBindingResponse: emergencyStopSlackBindingResponseSchema,
+  ReenableSlackBindingResponse: reenableSlackBindingResponseSchema,
   SearchSlackChannelsResponse: searchSlackChannelsResponseSchema,
   LookupSlackChannelsResponse: lookupSlackChannelsResponseSchema,
   OpenApiDocument: openApiDocumentResponseSchema,
@@ -7594,6 +7607,108 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
+    operationId: "eraseMemoryRevision",
+    tag: "Agents",
+    summary: "Erase the text of an earlier revision of an agent's memory file",
+    description:
+      "Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    success: {
+      status: 200,
+      schema: "EraseMemoryRevisionResponse",
+      description: "The revision, with when and by whom its text was erased.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        revision: 4,
+        erased_at: "2026-12-05T00:00:09.000Z",
+        erased_by: {
+          id: "019a0000-0000-7000-8000-0000000000a1",
+          name: "Dana Kim",
+        },
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["MEMORY_REVISION_CURRENT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory-access",
+    operationId: "getAgentMemoryAccess",
+    tag: "Agents",
+    summary: "The agent's memory setting and the workspace's ceiling",
+    description:
+      "`memory_access` is the agent's own setting (`off` by default, `read_only` or `read_write`), `workspace_ceiling` the workspace's ceiling over every agent's (`read_write` by default). A turn gets no more than the lower of the two, and each turn is then judged by where it is asked. The setting may sit above the ceiling when the ceiling was lowered after it was saved: it is left as it was, and comes back into force when the ceiling is raised again. Admins and the agent's admins, signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentMemoryAccessResponse",
+      description: "The setting and the ceiling.",
+      example: { memory_access: "read_write", workspace_ceiling: "read_write" },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/memory-access",
+    operationId: "putAgentMemoryAccess",
+    tag: "Agents",
+    summary: "Turn the agent's memory off, to read only, or to read and write",
+    description:
+      "Saves the agent's own memory setting on the agent; it makes no release. A value above the workspace's ceiling is 400 `MEMORY_ACCESS_ABOVE_CEILING`, the value already stored included; `off` is always taken. Turning memory off keeps the folder's files: a session started afterwards does not mount it. A change writes a `set_agent_memory_access` receipt with `memory_access_before` and `memory_access_after` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.",
+    auth: "session",
+    body: "PutAgentMemoryAccessRequest",
+    requestExample: { memory_access: "read_write" },
+    success: {
+      status: 200,
+      schema: "AgentMemoryAccessResponse",
+      description: "Saved; the setting and the ceiling as they are now.",
+      example: { memory_access: "read_write", workspace_ceiling: "read_write" },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    errorCodes: { 400: ["BAD_REQUEST", "MEMORY_ACCESS_ABOVE_CEILING"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspaces/{id}/memory-ceiling",
+    operationId: "getMemoryCeiling",
+    tag: "Workspace settings",
+    summary: "The workspace's ceiling on its agents' memory",
+    description:
+      "`read_write` until an admin lowers it. Members of the workspace, signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryCeiling",
+      description: "The ceiling.",
+      example: { access_ceiling: "read_write" },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/workspaces/{id}/memory-ceiling",
+    operationId: "putMemoryCeiling",
+    tag: "Workspace settings",
+    summary: "Set the ceiling on every agent's memory (admin)",
+    description:
+      "Caps every agent's memory setting: an agent's turns get no more than the lower of its setting and this, from the next turn handed out, and a harvest reads both again. Lowering it leaves each agent's setting as it was, so raising it again gives those settings back; an agent setting above the ceiling cannot be saved meanwhile. A change writes a `set_memory_ceiling` receipt with `access_ceiling_before` (`read_write` when none had been stored) and `access_ceiling_after` in its result; saving the value already stored writes none. Workspace admins, signed in; API keys are refused, and the caller is refused before the body is read.",
+    auth: "session",
+    body: "MemoryCeiling",
+    requestExample: { access_ceiling: "read_only" },
+    success: {
+      status: 200,
+      schema: "MemoryCeiling",
+      description: "Saved; the ceiling as it is now.",
+      example: { access_ceiling: "read_only" },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/slack/instructions-head",
     operationId: "getSlackInstructionsHead",
@@ -7667,7 +7782,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop the agent in one Slack channel at once",
     description:
-      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
+      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
     auth: "session",
     body: "EmergencyStopSlackBindingRequest",
     requestExample: { reason: "A customer's data may be leaking here" },
@@ -7712,6 +7827,32 @@ export const API_ROUTE_DECLARATIONS = [
         },
         stopped: { sessions: 2, turns: 3, posts: 1 },
         receipt_id: "019a0000-0000-7000-8000-0000000000e1",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/slack-bindings/{binding_id}/reenable",
+    operationId: "reenableSlackBinding",
+    tag: "Agents",
+    summary:
+      "Turn an emergency-stopped private Slack channel on again as its member",
+    description:
+      "For a person who is a member of the binding's private channel now, as the channel's member list from Slack says: the list that shows the channel's sessions, read again on a member event and at most five minutes old, and read while the caller waits when none is kept. the channel's emergency stop ends as a save that sets it `on` with a reason does (PUT /v1/agents/{id}/slack-bindings): the binding goes `on`, the stop ends on every binding of the channel it covered, and what it held back stays unsent. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. The binding id is the session's `emergency_stop_binding_id`; a binding revoked while its stop holds still answers. A channel no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Refused with 403 FORBIDDEN and `details.reason_code`: `not_channel_member` for a person Slack says is not in the channel (one who left it, a member of another channel), `channel_member_unconfirmed` when Slack cannot say now (no Slack link, Slack failing; ask again), `not_private_channel` for a public channel or the DM binding (an admin turns those on with PUT), and `role` for an API key. No role and no use of the agent is asked; admins and the agent's admins keep PUT. Writes a `set_surface_binding` receipt with the person, the reason, `ended_by` `channel_member` and the stop it ended.",
+    auth: "session",
+    body: "ReenableSlackBindingRequest",
+    requestExample: { reason: "Checked with the team: nothing leaked" },
+    success: {
+      status: 200,
+      schema: "ReenableSlackBindingResponse",
+      description:
+        "The binding turned on, and the receipt; a null receipt when the channel was on already.",
+      example: {
+        surface_binding_id: "019a0000-0000-7000-8000-0000000000d1",
+        receipt_id: "019a0000-0000-7000-8000-0000000000e2",
       },
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
@@ -8479,7 +8620,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Slack callbacks",
     summary: "Slack's Events API request URL for one agent's app",
     description:
-      "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Rate limited per agent and overall before any database read (429).",
+      "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Counted only once the signature holds, so a request that fails it takes no room: per agent (installation config `slack_events_agent_per_minute`), other bots' posts to an agent apart from people's (`slack_events_bot_per_minute`), and overall (`slack_events_global_per_minute`), each per api process and minute; past one, 429 with `Retry-After`. Reads of the signing secret of an agent this process has not found before, as for an unknown agent id, are bounded at 1,000 a minute per process (429); a known agent's secret is read again past its cache time without counting. While the installation config cannot be read, 503.",
     auth: "public",
     body: "SlackEventEnvelope",
     requestExample: {
@@ -8833,16 +8974,23 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.",
     auth: "session",
     success: {
       status: 200,
       schema: "TeamBudgetLimitResponse",
-      description: "The team's limit.",
+      description: "The team's limit and its account this month.",
       example: {
         team_id: EXAMPLE_TEAM_ID,
         limit: { cost_usd: 50, tokens: null },
         revision: "1764892800123456",
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+          tokens: { spent: 1250000, reserved: 8000, agent_stopped: null },
+        },
       },
     },
     errors: [401, 403, 404, 503],
@@ -10519,6 +10667,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The repository's id in the workspace's repository catalog.",
   "held/{document_id}":
     "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
+  "revisions/{document_id}":
+    "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
   "identities/{identity_id}": "The agent identity's id.",
   "interactions/{agent_id}":
     "The agent whose Slack app sends the interactions.",
@@ -10553,7 +10703,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
-  "{document_id}/{revision}": "The held revision's number.",
+  "{document_id}/{revision}": "The revision's number.",
   "{kind}/{subject_id}": "The member's user id or the team's id, by `kind`.",
 };
 
@@ -10653,6 +10803,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentIdentityParamsSchema;
   if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")
     return memoryHeldRevisionParamsSchema;
+  if (
+    path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
+  )
+    return eraseMemoryRevisionParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))

@@ -4,7 +4,7 @@ import {
   type AgentWelcomable,
   agentForSlackEvent,
   type ChannelJoinable,
-  type SurfaceBindingStore,
+  type SurfaceChannelLifecycle,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -95,7 +95,7 @@ const memberJoinedSchema = z.object({
 export function createSlackMemberJoinedHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   bindings: Pick<
-    SurfaceBindingStore,
+    SurfaceChannelLifecycle,
     | "ensureInvitedChannel"
     | "observeLifecycle"
     | "recordJoin"
@@ -220,7 +220,7 @@ export function lifecycleTime(claim: SurfaceInboundClaim): number | null {
  */
 export function createSlackMemberLeftHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  bindings: Pick<SurfaceBindingStore, "botLeft">;
+  bindings: Pick<SurfaceChannelLifecycle, "botLeft">;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
   return async (claim) => {
@@ -255,7 +255,7 @@ export function createSlackMemberLeftHandler(deps: {
  */
 export function createSlackChannelJoiner(deps: {
   bindings: Pick<
-    SurfaceBindingStore,
+    SurfaceChannelLifecycle,
     "setMembership" | "botRemovedFrom" | "lastLeaveNoted" | "channelNotFound"
   >;
   slack: Pick<SlackBotApi, "channelMembership" | "joinChannel">;

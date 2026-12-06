@@ -11,7 +11,7 @@
       "authorUnconfirmed": "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
       "botTurnLimit": "Bots went back and forth 5 times with no person in between, so this stops here. A person needs to take it from here",
       "budgetAccountTeam": "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
-      "budgetAccountTeamAndUnknownPrice": "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
+      "budgetAccountTeamAndUnknownPrice": "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
       "budgetAccountUser": "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
       "budgetAccountUserAndUnknownPrice": "The requester's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
       "callerLimitedCredential": "A limit set on the people who use this agent doesn't allow this agent's credential settings",
@@ -63,8 +63,8 @@
       "routeMirror": "Continuing in the original thread ↗",
       "routeNoRight": "This request doesn't have permission to add to that task",
       "routeStandalone": "Started this as a task",
-      "sessionLimitSpend": "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
-      "sessionLimitUnknownPrice": "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
+      "sessionLimitSpend": "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
+      "sessionLimitUnknownPrice": "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
       "sessionStopped": "Stopped the task as you asked. Write in this thread again to carry on.",
       "sessionStoppedQueued": "Stopped the task as you asked. {count} waiting messages were not processed either. Write in this thread again to carry on.",
       "startFresh": "The work was cut off partway. This conversation has no save point yet.",
@@ -90,7 +90,7 @@
       "taskStoppedBeforeStartQueued": "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
       "toolCallLimit": "This turn called tools too many times, so it was stopped. Reply to continue",
       "turnStalled": "This turn made no progress for too long, so it was stopped. Reply to continue",
-      "unknownPriceTokens": "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace owner. The second case lifts on the 1st of next month (UTC)",
+      "unknownPriceTokens": "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace admin. The second case lifts on the 1st of next month (UTC)",
       "workPaused": "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workPausedAwaitingInput": "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
       "workPausedEmergencyStop": "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
@@ -111,7 +111,7 @@
       "authorUnconfirmed": "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
       "botTurnLimit": "人を挟まずにボット同士で5回やり取りしたため、ここで止まります。続きは人が進めてください",
       "budgetAccountTeam": "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
-      "budgetAccountTeamAndUnknownPrice": "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください",
+      "budgetAccountTeamAndUnknownPrice": "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースのアドミンに問い合わせてください",
       "budgetAccountUser": "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
       "budgetAccountUserAndUnknownPrice": "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
       "callerLimitedCredential": "このエージェントを使う人に設定された制限のため、このエージェントの認証情報設定は使えません",
@@ -163,8 +163,8 @@
       "routeMirror": "元のスレッドで続けます ↗",
       "routeNoRight": "この作業に続けて任せる権限がありません",
       "routeStandalone": "作業として始めました",
-      "sessionLimitSpend": "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
-      "sessionLimitUnknownPrice": "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのオーナーに問い合わせてください",
+      "sessionLimitSpend": "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのアドミンが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "sessionLimitUnknownPrice": "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのアドミンに問い合わせてください",
       "sessionStopped": "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
       "sessionStoppedQueued": "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるにはこのスレッドにもう一度書いてください。",
       "startFresh": "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
@@ -190,7 +190,7 @@
       "taskStoppedBeforeStartQueued": "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
       "toolCallLimit": "ツールを呼び出しすぎたため、このターンを止めました。続けるには返信してください",
       "turnStalled": "このターンは長い間進みがなかったため、止めました。続けるには返信してください",
-      "unknownPriceTokens": "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください。後者は来月1日（UTC）に解除されます",
+      "unknownPriceTokens": "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースのアドミンに問い合わせてください。後者は来月1日（UTC）に解除されます",
       "workPaused": "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workPausedAwaitingInput": "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
       "workPausedEmergencyStop": "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
@@ -211,7 +211,7 @@
       "authorUnconfirmed": "Slack에서 보낸 사람을 확인하지 못해 이 메시지를 처리하지 못했어요. 잠시 뒤 다시 멘션해 주세요",
       "botTurnLimit": "사람 없이 봇끼리 5번 주고받아 여기서 멈춰요. 사람이 이어 가야 해요",
       "budgetAccountTeam": "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
-      "budgetAccountTeamAndUnknownPrice": "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
+      "budgetAccountTeamAndUnknownPrice": "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
       "budgetAccountUser": "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
       "budgetAccountUserAndUnknownPrice": "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
       "callerLimitedCredential": "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없어요",
@@ -263,8 +263,8 @@
       "routeMirror": "원래 스레드에서 이어서 할게요 ↗",
       "routeNoRight": "이 작업에 이어서 맡길 권한이 없어요",
       "routeStandalone": "작업으로 시작했어요",
-      "sessionLimitSpend": "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
-      "sessionLimitUnknownPrice": "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
+      "sessionLimitSpend": "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+      "sessionLimitUnknownPrice": "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
       "sessionStopped": "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
       "sessionStoppedQueued": "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
       "startFresh": "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
@@ -290,7 +290,7 @@
       "taskStoppedBeforeStartQueued": "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
       "toolCallLimit": "도구를 너무 많이 불러 이번 턴을 멈췄어요. 이어서 하려면 답글을 주세요",
       "turnStalled": "이번 턴은 오래 아무 진행이 없어 멈췄어요. 이어서 하려면 답글을 주세요",
-      "unknownPriceTokens": "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
+      "unknownPriceTokens": "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
       "workPaused": "이 작업은 일시 정지되어 있어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
       "workPausedAwaitingInput": "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
       "workPausedEmergencyStop": "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
@@ -304,6 +304,7 @@
   "notices": [
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "link_url": "https://console.example/settings/slack",
         "locale": "ko",
@@ -315,13 +316,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0KO",
+      "surfaceUserId": "U0KO",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "ja",
         "text": "このリクエストを承認する権限がありません"
@@ -332,13 +333,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0JA",
+      "surfaceUserId": "U0JA",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "en",
         "text": "Only members of this workspace can use this agent"
@@ -349,13 +350,13 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0EN",
+      "surfaceUserId": "U0EN",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     },
     {
       "agentId": "agent-1",
+      "appId": "app-1",
       "body": {
         "locale": "en",
         "text": "We couldn't process the request right now. Try again shortly"
@@ -366,14 +367,14 @@
       "kind": "notice",
       "sessionId": null,
       "sessionLinkId": null,
-      "slackAppId": "app-1",
-      "slackUserId": "U0NONE",
+      "surfaceUserId": "U0NONE",
       "threadTs": "100.000100",
       "workspaceId": "workspace-1"
     }
   ],
   "welcome": {
     "agentId": "agent-1",
+    "appId": "app-1",
     "body": {
       "text": "안녕하세요, Werft <!channel>입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"
     },
@@ -383,8 +384,7 @@
     "kind": "welcome",
     "sessionId": null,
     "sessionLinkId": null,
-    "slackAppId": "app-1",
-    "slackUserId": null,
+    "surfaceUserId": null,
     "threadTs": "",
     "workspaceId": "workspace-1"
   }

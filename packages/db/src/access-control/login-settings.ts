@@ -25,10 +25,13 @@ import {
   loginProviders,
   loginSettings,
   memberships,
-  receipts,
   users,
   webSessions,
 } from "../schema.ts";
+import {
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
@@ -220,10 +223,7 @@ export async function revokePasswordSessions(
       ),
     )
     .returning({ id: webSessions.id });
-  await wakeRevokedWebSessions(
-    tx,
-    revoked.map((row) => row.id),
-  );
+  await wakeRevokedWebSessions(tx, revoked);
   return revoked.length;
 }
 
@@ -238,7 +238,7 @@ export async function writeUserWorkspaceReceipt(
   operation: ReceiptOperation,
   result: Record<string, unknown>,
 ): Promise<void> {
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id: audit.receiptId,
     ownerId: audit.workspaceId,
     operation,
@@ -298,7 +298,7 @@ export async function writeOperatorReceipt(
   if (workspaceId === null) {
     throw new Error("no workspace to keep the receipt under");
   }
-  await tx.insert(receipts).values({
+  await insertSystemReceipt(tx, {
     id: randomUUID(),
     ownerId: workspaceId,
     operation,

@@ -32,6 +32,7 @@ import {
 import { deletedBy } from "../soft-delete.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { allowFor, memberManageAllow } from "../testing/member-manage-allow.ts";
+import { listenForWakes } from "../testing/session-wakes.ts";
 import { liveSetupLinkHash } from "../testing/setup-link.ts";
 import {
   bootstrapAdmin,
@@ -456,10 +457,18 @@ integration("who may sign in with a password", () => {
       await session(member.id, null),
     ];
     expect(await store.hasProviderAccount(owner.id)).toBe(true);
-    const result = await store.setPasswordLogin({
-      value: "emergency_only",
-      audit: audit(owner.id),
-    });
+    const wakes = await listenForWakes(database.url);
+    let result: Awaited<ReturnType<typeof store.setPasswordLogin>>;
+    try {
+      result = await store.setPasswordLogin({
+        value: "emergency_only",
+        audit: audit(owner.id),
+      });
+      // Their open streams close at once; the kept sessions' do not.
+      expect(await wakes.woken()).toEqual([...ended].sort());
+    } finally {
+      await wakes.stop();
+    }
     expect(result).toMatchObject({ outcome: "changed", sessionsRevoked: 3 });
     for (const id of kept) expect(await live(id)).toBe(true);
     for (const id of ended) expect(await live(id)).toBe(false);

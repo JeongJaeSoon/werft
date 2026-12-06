@@ -10,11 +10,11 @@ import type { Database } from "../queries.ts";
  */
 export async function wakeRevokedWebSessions(
   tx: Database,
-  ids: readonly string[],
+  sessions: readonly { id: string }[],
 ): Promise<void> {
-  if (ids.length === 0) return;
+  if (sessions.length === 0) return;
   const list = sql.join(
-    ids.map((id) => sql`${id}`),
+    sessions.map(({ id }) => sql`${id}`),
     sql`, `,
   );
   await tx.execute(

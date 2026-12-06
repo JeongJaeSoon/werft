@@ -113,10 +113,10 @@ describe("the agent's memory folder on a worker", () => {
     expect(engineWrite(join(folder.path, "notes/deep/b.md"), "x")).toBe(false);
   });
 
-  test("only a read-write turn opens it; read-only, off and a turn that says nothing keep it closed", () => {
+  test("only a read-write turn opens it; read-only and a turn that says nothing keep it closed", () => {
     const folder = new MemoryFolder(home(), FILES);
     folder.layOut();
-    for (const access of ["read_only", "off", undefined] as const) {
+    for (const access of ["read_only", undefined] as const) {
       folder.turnStarts(access);
       expect(engineWrite(join(folder.path, "fresh.md"), "x")).toBe(false);
       expect(engineWrite(join(folder.path, "MEMORY.md"), "x")).toBe(false);
@@ -134,6 +134,28 @@ describe("the agent's memory folder on a worker", () => {
     // The next turn may not write: the folder is closed.
     folder.turnStarts("read_only");
     expect(engineWrite(join(folder.path, "fresh.md"), "z")).toBe(false);
+  });
+
+  test("an off turn has no folder, and none is put back after it; nothing it had is named deleted, and a later turn that may read it gets it again", () => {
+    const folder = new MemoryFolder(home(), FILES);
+    folder.layOut();
+    folder.turnStarts("off");
+    expect(existsSync(folder.path)).toBe(false);
+    // Whatever the turn leaves in the folder's place goes too.
+    mkdirSync(folder.path);
+    writeFileSync(join(folder.path, "planted.md"), "planted\n");
+    folder.turnEnded();
+    expect(existsSync(folder.path)).toBe(false);
+    expect(folder.changes()).toEqual([]);
+    expect(folder.body("MEMORY.md")).toBe(FILES[0]?.body ?? "");
+    folder.turnStarts("read_only");
+    expect(readdirSync(folder.path).sort()).toEqual([
+      "MEMORY.md",
+      "notes",
+      "project_deploys.md",
+    ]);
+    expect(mode(folder.path)).toBe(0o555);
+    expect(engineWrite(join(folder.path, "fresh.md"), "x")).toBe(false);
   });
 
   test("after a turn that might not write it, it is as it was laid out, whatever the turn did", () => {
@@ -1607,6 +1629,52 @@ describe("what the next turn is told of its memory folder", () => {
     expect(readFileSync(index, "utf8")).toBe(`${long}- b\n`);
     expect(port.indexNotice()).toBe(
       "Your memory index file MEMORY.md is 202 lines and 807 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+  });
+
+  test("an off turn after a harvest finds no folder, hands nothing in and is not told of the index; the next turn that may read gets what was taken, and the notice", async () => {
+    const at = home();
+    const long = "- a\n".repeat(201);
+    const asked: MemoryHarvestRequest[] = [];
+    const port = sessionMemoryFolder(at, {
+      memoryFiles: async () => ({
+        files: [
+          {
+            path: "MEMORY.md",
+            body: "- short\n",
+            revision: 1,
+            body_sha256: "0".repeat(64),
+          },
+        ],
+      }),
+      memoryHarvest: async (request) => {
+        asked.push(request);
+        return {
+          files: [
+            { path: "MEMORY.md", outcome: "accepted", revision: 2, body: null },
+          ],
+        };
+      },
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    const index = join(path, "MEMORY.md");
+    port.turnStarts("read_write");
+    writeFileSync(index, long);
+    await port.harvest(SCOPE as never);
+    expect(asked).toHaveLength(1);
+
+    port.turnStarts("off");
+    expect(existsSync(path)).toBe(false);
+    expect(port.indexNotice()).toBeUndefined();
+    expect(port.turnEnded()).toEqual([]);
+    expect(existsSync(path)).toBe(false);
+    expect(asked).toHaveLength(1);
+
+    port.turnStarts("read_only");
+    expect(readFileSync(index, "utf8")).toBe(long);
+    expect(mode(path)).toBe(0o555);
+    expect(port.indexNotice()).toBe(
+      "Your memory index file MEMORY.md is 201 lines and 803 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
   });
 

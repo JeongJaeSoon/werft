@@ -2,7 +2,8 @@
 export const teamBudgetKo = {
   "teamBudget.title": "월 예산 한도",
   "teamBudget.description":
-    "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 UTC 기준으로 나눕니다. 그런 작업은 한도의 80%에 이르면 멈춥니다.",
+    "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 UTC 기준으로 나눕니다.",
+  "teamBudget.stopAt": "그런 작업은 한도의 {percent}%에 이르면 멈춥니다.",
   "teamBudget.state.label": "한도 상태",
   "teamBudget.state.none": "한도 없음",
   "teamBudget.state.cost": "비용 한도만",
@@ -29,12 +30,21 @@ export const teamBudgetKo = {
     "팀 월 예산 한도를 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
   "teamBudget.unchanged": "한도가 이미 같은 값이라 바꾸지 않았습니다.",
   "teamBudget.conflict": "다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.",
+  "teamBudget.usage.period": "쓴 양은 {date}(UTC)부터 이번 달에 쓴 것입니다.",
+  "teamBudget.usage.estimated":
+    "추정 {count}건 포함: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다.",
+  "teamBudget.usage.spent": "이번 달 쓴 양: {amount}",
+  "teamBudget.usage.percent": "한도의 {percent}%",
+  "teamBudget.usage.stopped":
+    "한도의 {percent}%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
+  "teamBudget.usage.reserved": "멈춤 판정에 진행 중 예약 {amount} 포함",
 } as const;
 
 export const teamBudgetEn: Record<keyof typeof teamBudgetKo, string> = {
   "teamBudget.title": "Monthly budget limit",
   "teamBudget.description":
-    "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in UTC. Such work stops at 80% of the limit.",
+    "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in UTC.",
+  "teamBudget.stopAt": "Such work stops at {percent}% of the limit.",
   "teamBudget.state.label": "Limit",
   "teamBudget.state.none": "No limit",
   "teamBudget.state.cost": "Cost limit only",
@@ -63,12 +73,22 @@ export const teamBudgetEn: Record<keyof typeof teamBudgetKo, string> = {
     "The limit already had these values; nothing changed.",
   "teamBudget.conflict":
     "This was changed elsewhere. The new values are loaded.",
+  "teamBudget.usage.period": "Usage is this month's, from {date} (UTC).",
+  "teamBudget.usage.estimated":
+    "Estimated calls included: {count}, whose answer did not say what they used.",
+  "teamBudget.usage.spent": "Used this month: {amount}",
+  "teamBudget.usage.percent": "{percent}% of the limit",
+  "teamBudget.usage.stopped":
+    "Reached {percent}% of the limit: the work the agents do on their own has stopped",
+  "teamBudget.usage.reserved":
+    "The stop also counts {amount} held by running calls",
 };
 
 export const teamBudgetJa: Record<keyof typeof teamBudgetKo, string> = {
   "teamBudget.title": "月間予算上限",
   "teamBudget.description":
-    "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は UTC で区切ります。そうした作業は上限の80%に達すると止まります。",
+    "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は UTC で区切ります。",
+  "teamBudget.stopAt": "そうした作業は上限の{percent}%に達すると止まります。",
   "teamBudget.state.label": "上限の状態",
   "teamBudget.state.none": "上限なし",
   "teamBudget.state.cost": "費用の上限のみ",
@@ -95,4 +115,12 @@ export const teamBudgetJa: Record<keyof typeof teamBudgetKo, string> = {
     "チームの月間予算上限を保存しました。変更は記録(レシート)に残りました。",
   "teamBudget.unchanged": "上限はすでに同じ値のため、変更していません。",
   "teamBudget.conflict": "別の場所で変更されました。新しい値を読み込みました。",
+  "teamBudget.usage.period": "使用量は {date}(UTC)からの今月分です。",
+  "teamBudget.usage.estimated":
+    "推定 {count}件を含みます: 応答が使用量を示さなかったため推定で数えた呼び出しです。",
+  "teamBudget.usage.spent": "今月の使用量: {amount}",
+  "teamBudget.usage.percent": "上限の{percent}%",
+  "teamBudget.usage.stopped":
+    "上限の{percent}%に達したため、エージェントが自ら行う作業は止まっています",
+  "teamBudget.usage.reserved": "停止の判定には実行中の予約 {amount} を含みます",
 };
