@@ -250,6 +250,7 @@ describe("PostgresSchedulerStore", () => {
       source: "chat",
       since: signaled,
       releasedAt: null,
+      long: false,
     });
     expect(demand.truncated).toBe(false);
 
@@ -267,6 +268,7 @@ describe("PostgresSchedulerStore", () => {
       waiting: [],
       owners: [],
       truncated: false,
+      longRunning: 0,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.

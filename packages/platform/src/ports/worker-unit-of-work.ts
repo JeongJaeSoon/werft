@@ -340,6 +340,13 @@ export type SeatSettings = {
   slotLimit: number;
   ownerSharePercent: number;
   slotHoldSec: number;
+} & LongWorkSettings;
+
+/** What makes work long, and the part of the slots it is newly given. */
+export type LongWorkSettings = {
+  longSharePercent: number;
+  longTurnSec: number;
+  longSessionSec: number;
 };
 export type NextInputInput = {
   fence: WorkerFence;

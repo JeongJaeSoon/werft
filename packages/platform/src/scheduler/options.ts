@@ -1,5 +1,6 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { Setting } from "../limits/index.ts";
+import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
 import type {
   ExecutionBackend,
   ExecutionRef,
@@ -173,6 +174,11 @@ export type SchedulerOptions = {
    * launched.
    */
   ownerSharePercent?: Setting<number>;
+  /**
+   * What makes work long and its share of the slots, read once per pass;
+   * left out, `SEAT_RULES`'s. While a read fails nothing is launched.
+   */
+  longWork?: Setting<LongWorkSettings>;
   /**
    * How long stopped and paused sessions keep their workspaces, read once
    * per reclaim; left out, the defaults (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`,

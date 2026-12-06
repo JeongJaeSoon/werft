@@ -18,7 +18,6 @@ import type {
   PassLock,
   ReplaceReason,
   ReserveLaunchInput,
-  SchedulerDemand,
   SchedulerStore,
   SessionBudget,
   Setting,
@@ -75,6 +74,7 @@ import {
   holdIncompatibleBeforeLaunch,
   keptWithoutClaim,
   launchRefusal,
+  longWorkHeld,
   readLineFacts,
   recordEvent,
   recordRoomWait,
@@ -277,28 +277,24 @@ export function createPostgresSchedulerStore(
       };
     },
 
-    async inspectDemand({ limit, excluding = [] }): Promise<SchedulerDemand> {
+    async inspectDemand({ limit, excluding = [], longWork }) {
       const [active] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(workerLaunches)
         .where(holdsSlot());
+      const activeExecutionCount = active?.count ?? 0;
       if (limit <= 0) {
         return {
-          activeExecutionCount: active?.count ?? 0,
+          activeExecutionCount,
           waiting: [],
           owners: [],
           truncated: false,
+          longRunning: 0,
         };
       }
-      const budget = await budgetNow();
-      return {
-        activeExecutionCount: active?.count ?? 0,
-        ...(await readLineFacts(db, {
-          limit,
-          excluding,
-          eligible: awaitingLaunch(db, budget),
-        })),
-      };
+      const eligible = awaitingLaunch(db, await budgetNow());
+      const line = { limit, excluding, eligible, longWork };
+      return { activeExecutionCount, ...(await readLineFacts(db, line)) };
     },
 
     async reserveLaunch(
@@ -317,6 +313,8 @@ export function createPostgresSchedulerStore(
           .from(workerLaunches)
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
+        const { long } = input;
+        if (long && (await longWorkHeld(tx, long)) >= long.slots) return null;
         const [session] = await tx
           .select({
             admissionState: sessions.admissionState,

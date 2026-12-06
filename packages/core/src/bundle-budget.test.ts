@@ -118,8 +118,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // each takes 128 bytes more. The installation config's owner share and
   // slot hold time put ./schemas 77 bytes over main's 170,718 (43 over
   // that), so it takes 128 bytes more; ./forms takes its 81 bytes under that.
-  "./schemas": 166 * 1024 + 896,
-  "./forms": 164 * 1024 + 128,
+  // The installation config's long work share, long turn time and long
+  // session time put ./schemas 119 bytes over main's 170,808 (47 over that)
+  // and ./forms 109 bytes over main's 168,057 (102 over that), so each takes
+  // 128 bytes more.
+  "./schemas": 167 * 1024,
+  "./forms": 164 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

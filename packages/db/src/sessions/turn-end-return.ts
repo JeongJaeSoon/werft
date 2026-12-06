@@ -35,7 +35,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
-import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
+import { awaitingLaunch, readLineFacts, sessionRanLong } from "./line-facts.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 /**
@@ -142,6 +142,10 @@ export async function handsSlotBack(
     source: input.turn.queueSource ?? queueSourceKeySchema.parse("chat"),
   };
   const inLine = awaitingLaunch(tx, input.budget);
+  const longWork = {
+    turnSec: seats.longTurnSec,
+    sessionSec: seats.longSessionSec,
+  };
   const judged = async (): Promise<boolean> => {
     const [someone] = await tx
       .select({ sessionId: unassignedSessions.sessionId })
@@ -158,6 +162,7 @@ export async function handsSlotBack(
       running: number;
       held_ms: number | null;
       now_ms: string;
+      mine_long: boolean;
     }>(
       await tx.execute(sql`
         SELECT count(*)::int AS held,
@@ -174,7 +179,8 @@ export async function handsSlotBack(
           (extract(epoch from (clock_timestamp() - max(
             ${workerLaunches.slotReservedAt}
           ) FILTER (WHERE ${isMine}))) * 1000)::float8 AS held_ms,
-          ${DB_NOW_EPOCH_MS} AS now_ms
+          ${DB_NOW_EPOCH_MS} AS now_ms,
+          ${sessionRanLong(session.id, longWork)} AS mine_long
         FROM ${workerLaunches}
         WHERE ${workerLaunches.slotReleasedAt} IS NULL
       `),
@@ -186,6 +192,7 @@ export async function handsSlotBack(
     const settings = {
       slotLimit: seats.slotLimit,
       ownerSharePercent: seats.ownerSharePercent,
+      longSharePercent: seats.longSharePercent,
       heldMs,
       holdMs,
     };
@@ -197,14 +204,16 @@ export async function handsSlotBack(
       limit: free + seat.coming_back + 1,
       excluding: [],
       eligible: inLine,
+      longWork,
     });
     return returnsSlotAtTurnEnd({
       ...settings,
       free,
       returning: seat.coming_back,
+      longRunning: line.longRunning,
       owners: line.owners,
       waiting: line.waiting,
-      session: mine,
+      session: { ...mine, long: seat.mine_long === true },
       now: parseDbNow(seat.now_ms),
       // A session with a turn no checkpoint covers would go to an operator,
       // not to its next worker.

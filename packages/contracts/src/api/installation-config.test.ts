@@ -38,6 +38,9 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
   queue_owner_share_percent: [0, 1.5, 101, "10"],
   queue_slot_hold_sec: [-1, 1.5, 86_401, "120"],
+  queue_long_share_percent: [0, 1.5, 101, "70"],
+  queue_long_turn_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
+  queue_long_session_sec: [0, 1.5, 86_401, "1800"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -68,6 +71,9 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
   queue_owner_share_percent: [1, 50, 100],
   queue_slot_hold_sec: [0, 300, 86_400],
+  queue_long_share_percent: [1, 70, 100],
+  queue_long_turn_sec: [1, 300, 7 * 24 * 60 * 60],
+  queue_long_session_sec: [1, 1800, 86_400],
 };
 
 test("each key holds the range its env variable held", () => {
