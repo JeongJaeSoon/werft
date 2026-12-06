@@ -13,6 +13,23 @@ import type { SchedulerStore, WorkspaceTtls } from "./ports/scheduler-store.ts";
 export const TERMINATE_DEADLINE_MS = 30_000;
 
 /**
+ * When a running turn is asked to give its slot up: once it ran `afterSec`,
+ * and never sooner than a session keeps its slot (`holdSec`).
+ */
+export type TurnYieldSettings = {
+  enabled: boolean;
+  afterSec: number;
+  holdSec: number;
+};
+
+/**
+ * Turns one pass newly asks to give their slot up. A turn stops only at its
+ * next tool, so what one pass asked comes back over the passes after it;
+ * ten at a time keeps a wave of long turns from being cut together.
+ */
+export const DEFAULT_TURN_YIELDS_PER_PASS = 10;
+
+/**
  * How many times one launch may be rebuilt before the scheduler gives up on
  * it. Three covers a teardown that needed a retry and a create that failed
  * once; a launch that needs more is being judged replaceable by something
@@ -180,6 +197,15 @@ export type SchedulerOptions = {
    */
   longWork?: Setting<LongWorkSettings>;
   /**
+   * Whether a turn that ran long is asked to give its slot to another
+   * owner's waiting session, and how long it runs first; read once per
+   * pass; left out, `SEAT_RULES`'s. While a read fails no turn is asked and
+   * none asked is let off; launches go on.
+   */
+  turnYield?: Setting<TurnYieldSettings>;
+  /** Turns one pass newly asks; see `DEFAULT_TURN_YIELDS_PER_PASS`. */
+  turnYieldsPerPass?: number;
+  /**
    * How long stopped and paused sessions keep their workspaces, read once
    * per reclaim; left out, the defaults (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`,
    * `DEFAULT_PAUSED_WORKSPACE_TTL_MS`). While a read fails no stopped or
@@ -266,6 +292,14 @@ export type SchedulerRunSummary = {
    * poll; its session waits for its next input, as after an idle timeout.
    */
   idleWorkersStopped: ExecutionRef[];
+  /**
+   * Running turns asked this pass to stop before their next tool, so a
+   * session of another owner gets their slot. Each goes on by itself in a
+   * turn of its own.
+   */
+  yieldsRequested: ExecutionRef[];
+  /** Turns asked on an earlier pass and let off on this one. */
+  yieldsWithdrawn: ExecutionRef[];
   /**
    * Launches the provider had no room to build this pass
    * (`ExecutionRoomError`): nothing was built, nothing counted, the slot is
