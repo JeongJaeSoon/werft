@@ -519,7 +519,7 @@ async function continueParkedTurn(
  * turn runs first, that checkpoint would hold work the push never asked
  * for, so they end as superseded, visible in the intent list.
  */
-async function carryPushIntents(
+export async function carryPushIntents(
   tx: Database,
   input: {
     parkedTurnRowId: number;
@@ -567,7 +567,7 @@ type StoredPayload =
  * not know is kept too, with `carried_from` written anew. A parked turn with
  * none leaves only `carried_from`, which reads as no record.
  */
-function carriedAuth(stored: unknown, from: CarriedFrom): object {
+export function carriedAuth(stored: unknown, from: CarriedFrom): object {
   const base =
     stored !== null && typeof stored === "object" && !Array.isArray(stored)
       ? stored

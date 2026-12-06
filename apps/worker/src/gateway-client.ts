@@ -85,6 +85,7 @@ const REFUSABLE_CAPABILITIES = [
   "grant_policy",
   "repository_instructions",
   "agent_memory",
+  "boundary_stop",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

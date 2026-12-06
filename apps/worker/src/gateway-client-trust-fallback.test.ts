@@ -117,6 +117,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       renamed_extension_plugins: true,
       repository_instructions: true,
       agent_memory: true,
+      boundary_stop: true,
       werft_mcp: true,
       session_allow_check: true,
     });
@@ -148,6 +149,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -167,6 +169,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -210,6 +213,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -229,6 +233,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -248,6 +253,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -329,6 +335,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -348,6 +355,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -379,6 +387,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -397,6 +406,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -446,6 +456,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -465,6 +476,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -484,6 +496,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -502,6 +515,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -533,6 +547,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -552,6 +567,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        boundary_stop: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -686,6 +702,22 @@ describe("claim against a control-host older than user_env", () => {
     expect(second).toEqual(rest);
     // An old control host names no folder: the worker lays none out.
     expect(claimed).not.toHaveProperty("agent_memory");
+  });
+
+  test("a control-host that does not know boundary_stop is claimed again without it only", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "boundary_stop")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("boundary_stop")),
+    );
+    await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { boundary_stop, ...rest } = first ?? {};
+    expect(boundary_stop).toBe(true);
+    expect(second).toEqual(rest);
   });
 
   test("a control-host that does not know repository_instructions is claimed again without it only", async () => {

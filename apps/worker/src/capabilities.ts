@@ -49,4 +49,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts lays the claim's memory folder out (memory-folder.ts)
   // before the engine starts, and closes it to a turn that may not write it.
   agent_memory: true,
+  // worker-host.ts judges a `boundary_stop` before each tool of the turn it
+  // names (boundary-stop.ts), and declines it on a later poll.
+  boundary_stop: true,
 };

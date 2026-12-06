@@ -27,6 +27,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
+  BOUNDARY_STOP_TURN_REASONS,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
@@ -55,7 +56,6 @@ import {
   isOwnershipLost,
   isRetryable,
   type ParkedApproval,
-  type ParkReadiness,
   type RememberRule,
   type RuntimeEvent,
   runtimeRequirementsOf,
@@ -69,6 +69,13 @@ import {
 } from "@werft-ai/runtime-core";
 
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
+import {
+  askAfterPoll,
+  atToolBoundary,
+  type BoundaryGateHost,
+  type BoundaryStopAsk,
+  boundaryGateOf,
+} from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
   CaptureRefusal,
@@ -87,6 +94,12 @@ import {
   releasedDropped,
 } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import {
+  NOTHING_WAITING,
+  PARKED_STATE_MAX_BYTES,
+  parkBlockedNow,
+  parkReadinessOf,
+} from "./park-readiness.ts";
 import {
   type ApprovalCheckpointer,
   PendingRequestRegistry,
@@ -111,6 +124,7 @@ import {
   type TurnSpans,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, type StallWatch, watchStall } from "./turn-stall.ts";
 import { unrestoredInputLine } from "./unrestored-input.ts";
@@ -381,6 +395,8 @@ type Turn = {
    * kept for the checkpoint, and the park control that asked, if one did.
    */
   parking?: { approvals: ParkedApproval[]; controlId?: string };
+  /** The platform asked the turn to stop before its next tool. */
+  boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
   sent: boolean;
   /**
@@ -405,41 +421,6 @@ type Turn = {
   spans: TurnSpans;
   phases: TurnPhases;
 };
-
-type TurnLimit =
-  | typeof TURN_WORKSPACE_QUOTA_EXCEEDED_REASON
-  | typeof TURN_TOOL_CALL_LIMIT_REASON
-  | typeof TURN_STALLED_REASON;
-
-/** What a limit's cut says to the requests it voids, and when it goes unanswered. */
-const LIMIT_CUTS: Record<
-  TurnLimit,
-  { pending: string; unanswered: string; unknown: string }
-> = {
-  [TURN_WORKSPACE_QUOTA_EXCEEDED_REASON]: {
-    pending: "The workspace exceeded its quota",
-    unanswered:
-      "The engine did not settle after the workspace exceeded its quota",
-    unknown: "workspace_quota_interrupt_unanswered",
-  },
-  [TURN_TOOL_CALL_LIMIT_REASON]: {
-    pending: "The turn reached its tool call limit",
-    unanswered:
-      "The engine did not settle after the turn reached its tool call limit",
-    unknown: "tool_call_limit_interrupt_unanswered",
-  },
-  [TURN_STALLED_REASON]: {
-    pending: "The turn went too long with no activity",
-    unanswered:
-      "The engine did not settle after the turn went too long with no activity",
-    unknown: "turn_stalled_interrupt_unanswered",
-  },
-};
-
-/** A run without `parkable` cannot be cut where it waits on a person. */
-function parkReadinessOf(run: AgentRun): ParkReadiness {
-  return run.parkable?.() ?? { ok: false, reason: "not_supported" };
-}
 
 const TELEMETRY_SHUTDOWN_MS = 1_500;
 const CLAIM_RETRY_MS = 1_000;
@@ -561,14 +542,6 @@ const ENGINE_EXIT_GRACE_MS = 5_000;
 const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */
 const TOOL_USE_FRAME_WAIT_MS = 10_000;
-/**
- * The most a park keeps of what its turn waited on: it rides in the
- * manifest, whose own limit is far above it.
- */
-const PARKED_STATE_MAX_BYTES = 1024 * 1024;
-const NOTHING_WAITING = "The turn is no longer waiting on a person alone";
-const REFUSED_CALL_WAITING =
-  "A call auto mode refused waits on a person, which a park cannot keep";
 // A park blocked by something that passes (a tool still running) is asked
 // again a minute later, this many times; then the turn waits live.
 const PARK_NOT_NOW_MAX = 5;
@@ -893,6 +866,15 @@ export class WorkerHost {
       pollIntervalMs: this.options.timeouts.answerPollIntervalMs,
       onOwnershipLost: (error) => this.lose(describe(error), error),
       onControl: (control, poll) => this.onControl(control, poll),
+      onPolled: (control) => {
+        const turn = this.turn;
+        if (turn === undefined) return;
+        turn.boundaryStop = askAfterPoll(
+          turn.boundaryStop,
+          control,
+          turn.turnId,
+        );
+      },
       onAttachments: (orders) => this.onAttachments(claim, orders),
       onDecided: (decided) => {
         this.turn?.spans.decided(decided);
@@ -2696,9 +2678,14 @@ export class WorkerHost {
     // own end first keeps that end, and what it held is settled after all.
     const parked = parking !== undefined && reported.status === "interrupted";
     if (parking !== undefined && !parked) this.pending?.unpark();
+    // Likewise stopped at a boundary only when that cut is what ended it.
+    const ask = interruptTurn?.boundaryStop;
+    const stopped = ask?.cut === true && reported.status === "interrupted";
     const settlement: Settlement = parked
       ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : reported;
+      : stopped
+        ? { ...reported, reason: BOUNDARY_STOP_TURN_REASONS[ask.reason] }
+        : reported;
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
     // stream is still arriving. Both waits end with the drain budget, so a
@@ -2832,8 +2819,10 @@ export class WorkerHost {
       // checkpoint to be consistent with: the engine never had it.
       const beforeInput =
         settlement.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON;
+      // Nor does a turn stopped at a boundary whose capture failed: this
+      // worker keeps the engine, and carries the turn on in the next one.
       let terminal: Settlement =
-        interrupted && checkpoint === null && !beforeInput
+        interrupted && checkpoint === null && !beforeInput && !stopped
           ? unconfirm()
           : settlement;
       // Taken once: a retry has to send the very body the first try did.
@@ -2954,7 +2943,8 @@ export class WorkerHost {
           ...this.scope,
         });
         // An interrupted turn is `interrupted` only with its checkpoint.
-        terminal = interrupted || unsent ? unconfirm() : settlement;
+        terminal =
+          (interrupted && !stopped) || unsent ? unconfirm() : settlement;
         finalized = await finalize(terminal, null);
       }
       if (finalized === undefined) return;
@@ -3115,6 +3105,20 @@ export class WorkerHost {
     }
     const turn = this.turn;
     const run = this.engine;
+    if (control.kind === "boundary_stop") {
+      const open = turn?.closed === false && run !== undefined;
+      if (!open || turn.turnId !== control.target_turn_id) return;
+      if (turn.boundaryStop !== undefined || this.stopping !== undefined)
+        return;
+      turn.boundaryStop = { reason: control.reason ?? "yield" };
+      // A runtime with no gate a host can hold has no place to stop at.
+      try {
+        this.guardAdmissions(run);
+      } catch {
+        this.boundaryGate(run).decline("The runtime has no gate to stop at");
+      }
+      return;
+    }
     if (control.kind !== "interrupt") return;
     if (turn === undefined || run === undefined || this.stopKind === "lost") {
       return;
@@ -3321,56 +3325,9 @@ export class WorkerHost {
     }
   }
 
-  /**
-   * Why the turn cannot be parked at this instant, judged in one step with
-   * nothing awaited, so the cut that follows it finds the same. `lasting`
-   * says waiting will not change it.
-   */
-  private parkBlockedNow(
-    run: AgentRun,
-    turn: Turn,
-  ): { lasting: boolean; reason: string } | undefined {
-    if (this.mirrorError !== undefined) {
-      return { lasting: true, reason: this.mirrorError };
-    }
-    const pending = this.pending;
-    if (
-      turn.closed ||
-      turn.interrupting ||
-      turn.askingForStop === true ||
-      turn.timedOut ||
-      !turn.sent ||
-      pending === undefined ||
-      pending.outstanding === 0
-    ) {
-      return { lasting: true, reason: NOTHING_WAITING };
-    }
-    if (pending.holdsRefusedCall) {
-      return { lasting: true, reason: REFUSED_CALL_WAITING };
-    }
-    const readiness = parkReadinessOf(run);
-    if (!readiness.ok) {
-      return readiness.reason === "checkpoint_unavailable"
-        ? { lasting: true, reason: readiness.detail }
-        : {
-            lasting: readiness.reason === "not_supported",
-            reason: `The runtime cannot park now (${readiness.reason})`,
-          };
-    }
-    if (!pending.parkReady) {
-      return {
-        lasting: false,
-        reason: "A request or its outcome has not reached the gateway yet",
-      };
-    }
-    const bytes = Buffer.byteLength(JSON.stringify(pending.peekParked()));
-    if (bytes > PARKED_STATE_MAX_BYTES) {
-      return {
-        lasting: true,
-        reason: `What the turn waits on is ${bytes} bytes, over the ${PARKED_STATE_MAX_BYTES} a park keeps`,
-      };
-    }
-    return undefined;
+  private parkBlockedNow(run: AgentRun, turn: Turn) {
+    const { pending, mirrorError } = this;
+    return parkBlockedNow({ run, turn, pending, mirrorError });
   }
 
   /** parkBlockedNow, then what the checkpoint port knows about the transcript. */
@@ -4225,9 +4182,12 @@ export class WorkerHost {
     };
   }
 
-  /** Voids `manifestRef` before the run admits its next tool. */
-  private guardAdmissions(run: AgentRun, manifestRef: string): void {
-    this.approvalCheckpoints.push(manifestRef);
+  /**
+   * Before the run admits its next tool: voids `manifestRef`, and judges a
+   * boundary stop asked of the turn (boundary-stop.ts).
+   */
+  private guardAdmissions(run: AgentRun, manifestRef?: string): void {
+    if (manifestRef !== undefined) this.approvalCheckpoints.push(manifestRef);
     if (this.admissionHold !== undefined) return;
     if (run.holdAdmission === undefined) {
       throw new Error(
@@ -4246,12 +4206,39 @@ export class WorkerHost {
           (ref) => ref !== next,
         );
       }
-      if (this.admissionHold === hold) {
+      await atToolBoundary(this.boundaryGate(run));
+      if (
+        this.admissionHold === hold &&
+        this.turn?.boundaryStop === undefined
+      ) {
         this.admissionHold = undefined;
         hold.release();
       }
     });
     this.admissionHold = hold;
+  }
+
+  private boundaryGate(run: AgentRun): BoundaryGateHost {
+    return boundaryGateOf<Turn>({
+      logger: this.logger,
+      turn: () => this.turn,
+      stopping: () => this.stopping !== undefined,
+      waitingOnPerson: () => this.pending?.outstanding ?? 0,
+      readiness: () => parkReadinessOf(run, this.mirrorError),
+      uncovered: async (resume) =>
+        (await run.ready()).effective.checkpoint
+          ? this.checkpoints.parkBlocked?.(resume)
+          : "The run takes no checkpoints",
+      refresh: async () =>
+        this.pending?.refresh(this.options.timeouts.requestTimeoutMs),
+      declined: (turn) => this.pending?.declineBoundaryStop(turn.turnId),
+      interrupt: (turn) => {
+        turn.interrupting = true;
+        turn.interruptStartedAt = performance.now();
+        this.armInterruptGrace(turn);
+        this.sendInterrupt(run, turn);
+      },
+    });
   }
 
   /** The turn is over: what it waited on can no longer be resumed from. */
