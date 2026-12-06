@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
@@ -23,8 +23,10 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
+import { lineEntries } from "./sessions/line-facts.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
+import { rowsOf } from "./statement-rows.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -270,6 +272,24 @@ describe("input sent to a session a park holds for a person's answer", () => {
       await worker.runNext(),
       await worker.runNext(),
     ]).toEqual(["2", "3", "4", null]);
+  });
+
+  test("the resumed session stands in line from when the held input came, not from when the answer did", async () => {
+    const turn = await parked();
+    await send(turn.sessionId, "and one more thing");
+    await send(turn.sessionId, "and another");
+    const came = new Date(Date.now() - 600_000);
+    await db
+      .update(turns)
+      .set({ queueSince: came })
+      .where(and(eq(turns.sessionId, turn.sessionId), eq(turns.sequence, 3)));
+
+    await allow(turn.sessionId, turn.requestId);
+
+    const entries = rowsOf<{ line_since: Date | string }>(
+      await db.execute(lineEntries(sql`${sessions.id} = ${turn.sessionId}`)),
+    );
+    expect(entries.map((entry) => new Date(entry.line_since))).toEqual([came]);
   });
 
   test("a park nobody answered carries on with the denial first, then the held input", async () => {

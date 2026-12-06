@@ -9,6 +9,7 @@ import {
   ne,
   notExists,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -19,6 +20,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { turnQueueRead } from "./queue-keys.ts";
 
 // A turn already carried on, or whose requests a close cancelled, is no
 // group any more.
@@ -73,6 +75,21 @@ export async function carryingSequence(
     next += 1;
   }
   return next;
+}
+
+/**
+ * When the carrying turn at `sequence` joins the line: when the first input
+ * held behind it did, else now. It runs ahead of that input, and a waiting
+ * session stands in line as its first queued turn does, so without this the
+ * input would lose the place it has waited in since it was sent.
+ */
+export function carryingSince(sessionId: string, sequence: number): SQL<Date> {
+  return sql<Date>`COALESCE((
+    SELECT min(${turnQueueRead.since}) FROM ${turns}
+    WHERE ${turns.sessionId} = ${sessionId}
+      AND ${turns.status} = 'queued'
+      AND ${turns.sequence} > ${sequence}
+  ), clock_timestamp())`;
 }
 
 /**

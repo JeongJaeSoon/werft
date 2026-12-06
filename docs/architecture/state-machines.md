@@ -153,7 +153,7 @@
 - park 전에 이미 queued였던 입력은 지금처럼 이어 가는 턴보다 먼저 돈다. 빈 자리가 그 뒤에 있기 때문이다.
 - drain park(세션이 `active`)는 바뀌지 않는다. 입력은 다음 sequence를 받고, 이어 가는 턴은 그 뒤다.
 - 비워 둔 자리가 쓰이지 않고 남을 수 있다(park가 거절됨, 묶음이 취소됨). turn 번호가 하나 건너뛸 뿐이고, 이미 시작한 턴보다 낮은 빈 자리는 다시 쓰지 않는다.
-- 다시 도는 세션은 가장 앞 queued 턴의 줄 기준 시각과 슬롯을 반납한 때 가운데 늦은 쪽으로 줄에 선다(W2). 가장 앞 턴은 답을 실은 턴이고 그 기준 시각은 답이 온 때이므로, 받아 둔 입력이 있어도 세션은 답이 온 때로 줄에 선다. 받아 둔 턴 자신의 기준 시각은 입력이 온 때다.
+- 다시 도는 세션은 가장 앞 queued 턴의 줄 기준 시각과 슬롯을 반납한 때 가운데 늦은 쪽으로 줄에 선다(W2). 가장 앞 턴은 답을 실은 턴이다. 그 턴의 기준 시각은 뒤에 받아 둔 입력 가운데 가장 이른 것의 기준 시각이고, 받아 둔 입력이 없으면 답이 온 때다(`carryingSince`). 그래서 받아 둔 입력이 있는 세션은 답이 먼저 돌아도 입력이 온 때로 줄에 선다.
 
 막을 전이와 지킬 성질(시험은 `packages/db/src/parked-input.test.ts`):
 
@@ -161,6 +161,7 @@
 | --- | --- | --- |
 | 답을 기다리다 멈춘 세션의 입력을 `SESSION_PAUSED`로 거절 | 받는다. 세션은 멈춘 채다 | `is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused` |
 | 받아 둔 입력이 답을 실은 턴보다 먼저 돎 | 답을 실은 턴이 먼저, 받아 둔 입력이 그 뒤에 한 번씩 | `the answer's turn runs first and the held input after it, each once, on the worker the answer resumes` |
+| 답이 먼저 돌아 받아 둔 입력이 기다린 줄 자리를 잃음 | 세션은 입력이 온 때로 줄에 선다 | `the resumed session stands in line from when the held input came, not from when the answer did` |
 | 답 없이 만료된 park에서 받아 둔 입력을 잃음 | 거절을 실은 턴 뒤에 돈다 | `a park nobody answered carries on with the denial first, then the held input` |
 | park 전에 queued였던 입력의 순서가 바뀜 | 바뀌지 않는다 | `input queued before the park still runs before the turn that carries the answer, and input the park held after it` |
 | drain 중인 park가 입력을 거절 | 받고, 자리 하나를 비운다 | `a park still draining takes it too, and leaves one place for the turn it will park` |

@@ -37,7 +37,12 @@ import {
 } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { timedParksOn } from "./installation-config.ts";
-import { carryingSequence, queueBehind, uncontinued } from "./park-order.ts";
+import {
+  carryingSequence,
+  carryingSince,
+  queueBehind,
+  uncontinued,
+} from "./park-order.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
@@ -478,6 +483,7 @@ async function continueParkedTurn(
         session.id,
         parkedTurn ?? { queueOwner: null, queueSource: null },
       )),
+      queueSince: carryingSince(session.id, sequence),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the continuing turn");
