@@ -1,4 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { MemoryDropped, MemoryFilesRequest } from "@werft-ai/contracts";
 import {
   type AgentInput,
@@ -6,6 +15,7 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
+import { sessionMemoryFolder } from "./memory-folder.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
@@ -54,6 +64,10 @@ function setup(
     indexNotice?: () => string | undefined;
     /** What the engine answers to whether it already holds an input. */
     holds?: () => Promise<boolean>;
+    /** A real memory port in place of the recording one. */
+    memory?: WorkerHostOptions["memory"];
+    /** What the engine does with each input before it ends the turn. */
+    onInput?: (message: string) => void;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -119,6 +133,7 @@ function setup(
   };
   run.onSend = (sent: AgentInput) => {
     seen.push(`input ${sent.message}`);
+    options.onInput?.(sent.message);
     if (options.hangs !== undefined && sent.message.endsWith(options.hangs)) {
       hung = sent;
       return;
@@ -167,7 +182,7 @@ function setup(
         : { maxTurnMs: options.maxTurnMs }),
     },
     workspace: noWorkspace,
-    ...(options.port === false ? {} : { memory }),
+    ...(options.port === false ? {} : { memory: options.memory ?? memory }),
   });
   return { gateway, worker, seen, scopes, harvests, warned };
 }
@@ -431,6 +446,54 @@ describe("the agent's memory folder through the worker host", () => {
     expect(
       warned.filter((event) => event === "worker.memory.not_opened"),
     ).toHaveLength(1);
+  });
+
+  test("an off turn whose folder cannot be taken out is not started: the engine never gets its input, and the attempt stops", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    try {
+      const { gateway, worker, seen, warned } = setup({
+        agentMemory: true,
+        memory: sessionMemoryFolder(home, {
+          memoryFiles: async () => ({
+            files: [
+              {
+                path: "notes.md",
+                body: "favorite color: teal\n",
+                revision: 1,
+                body_sha256: "0".repeat(64),
+              },
+            ],
+          }),
+          memoryHarvest: async () => {
+            throw new Error("a read-only turn hands nothing in");
+          },
+        }),
+        // The engine locks its home in a turn that may only read.
+        onInput: (message) => {
+          if (message === "one") chmodSync(home, 0o555);
+        },
+      });
+      gateway.enqueue("one", { memoryAccess: "read_only" });
+      gateway.enqueue("two", { memoryAccess: "off" });
+      const summary = await worker.runLoop();
+
+      expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+        "input one",
+      ]);
+      expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
+      expect(summary.outcome).toBe("failed");
+      expect(warned).toContain("worker.memory.not_cleared");
+      // The folder could not be taken out, and no turn without memory ran beside it.
+      expect(readFileSync(join(home, ".memory", "notes.md"), "utf8")).toBe(
+        "favorite color: teal\n",
+      );
+    } finally {
+      chmodSync(home, 0o700);
+      chmodSync(join(home, ".memory"), 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("a turn that failed hands nothing in, though it might write: what it left is put back", async () => {

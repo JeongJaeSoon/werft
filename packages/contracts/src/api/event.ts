@@ -97,6 +97,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
+  // A task its time rules set aside, open, by the rule that came due.
+  "task_dormant",
 ] as const;
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
