@@ -1139,7 +1139,10 @@ function turnEndReturn(open: () => Promise<Opened>) {
   /**
    * One short session of a new owner arrives per round: every turn asked is
    * stopped, and the next pass hands the slots out. Long work never holds
-   * more than seven of ten slots.
+   * more than seven of ten slots. Each short session waited longer than any
+   * turn here yielded, so it is ahead in line of every turn carried on: a
+   * turn carried on ahead of it would take the slot asked for it, and the
+   * pass would ask another turn for it.
    */
   async function shortWorkAsks(
     s: Staged,
@@ -1150,7 +1153,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
     const persons: string[] = [];
     let asked = 0;
     for (let round = 0; round < rounds; round += 1) {
-      persons.push(await s.inLine(`agent:q${round}`));
+      persons.push(await s.inLine(`agent:q${round}`, 600));
       const pass = await s.pass(10, YIELD);
       for (const request of pass.yieldsRequested) {
         const worker = longTurns.find(
