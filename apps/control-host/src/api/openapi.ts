@@ -6515,8 +6515,8 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "WorkspaceMcpServerList",
-      description: "The servers, by name, and how many the workspace may hold.",
-      example: { items: [EXAMPLE_WORKSPACE_MCP_SERVER], limit: 20 },
+      description: "The servers, by name.",
+      example: { items: [EXAMPLE_WORKSPACE_MCP_SERVER] },
     },
     errors: [401, 403, 503],
   },
@@ -8350,10 +8350,9 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "AgentWorkspaceMcpServerList",
-      description: "The servers and how many the agent may turn on.",
+      description: "The servers, by name.",
       example: {
         items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER],
-        limit: 8,
       },
     },
     errors: [401, 403, 404, 503],
@@ -8365,7 +8364,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn workspace MCP servers on or off for the agent",
     description:
-      "`server_ids` is the servers the agent uses afterwards, up to 20 (a workspace's server limit). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
+      "`server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentWorkspaceMcpServersRequest",
     requestExample: { server_ids: [EXAMPLE_WORKSPACE_MCP_SERVER_ID] },
@@ -8374,7 +8373,7 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "PutAgentWorkspaceMcpServersResponse",
       description: "Saved; the servers as they are now.",
       example: {
-        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER], limit: 8 },
+        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] },
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
@@ -8397,7 +8396,7 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "PutAgentWorkspaceMcpToolsResponse",
       description: "Saved; the servers as they are now.",
       example: {
-        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER], limit: 8 },
+        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] },
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
