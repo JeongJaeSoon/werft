@@ -380,6 +380,21 @@ describe("a turn stopped at a boundary", () => {
     expect(await attemptState(worker)).toBe("draining");
   });
 
+  test("a person's turn that yields comes back as no person's turn", async () => {
+    const worker = await runningTurn();
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.id, worker.turnRowId));
+    expect(await worker.ask()).toBe("requested");
+
+    await finalizeStopped(worker, true);
+
+    const [stopped, carried] = await turnsOf(worker.sessionId);
+    expect(stopped?.sentByPerson).toBe(true);
+    expect(carried?.sentByPerson).toBe(false);
+  });
+
   test("its worker is handed nothing more and told to go, and the turn that carries on runs on the next worker without a person", async () => {
     const worker = await runningTurn();
     expect(await worker.ask()).toBe("requested");

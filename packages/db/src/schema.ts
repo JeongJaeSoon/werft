@@ -2233,6 +2233,11 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
+    // A person sent this turn's input themselves (personTurn): it waits in
+    // line as short work however long its session ran. False for what the
+    // platform, a bot, an agent or a hand-off queues, and from a release
+    // that does not write it.
+    sentByPerson: boolean("sent_by_person").notNull().default(false),
   },
   (table) => [
     check(

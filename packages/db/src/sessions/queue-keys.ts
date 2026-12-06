@@ -42,6 +42,34 @@ export async function newTurnQueue(
   };
 }
 
+const PERSON_METHODS: ReadonlySet<unknown> = new Set([
+  "web_session",
+  "personal_key",
+  "slack_link",
+]);
+
+/**
+ * Whether a person sent the input themselves, as its requester reads: a
+ * person on the web, on their own key or on Slack, and not a turn carried
+ * on from another. A personal key may be a script of theirs; it is taken as
+ * the person, since a turn that then runs long counts as long work anyway.
+ * The caller rules out what a person's credential carries but they did not
+ * send: a hand-off from a conversation turn and a task it opens.
+ */
+export function personTurn(input: {
+  requesterKind?: string | null;
+  requesterAuth?: unknown;
+}): boolean {
+  const auth = input.requesterAuth;
+  if (input.requesterKind !== "user") return false;
+  if (typeof auth !== "object" || auth === null) return false;
+  const { method, carried_from: carried } = auth as {
+    method?: unknown;
+    carried_from?: unknown;
+  };
+  return PERSON_METHODS.has(method) && carried === undefined;
+}
+
 /**
  * A turn that goes on with another's work keeps that turn's owner and
  * source, and joins the line now. One stored before they were kept has them

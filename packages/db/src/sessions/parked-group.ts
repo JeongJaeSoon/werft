@@ -489,6 +489,9 @@ async function continueParkedTurn(
               reason: "continuation",
             }),
       sources: await sources.continuedSources(tx, session.id),
+      // Back from a person's answer, someone waits on it as on a message of
+      // theirs; back from requests that only lapsed, no one does.
+      sentByPerson: group.rows.some(answeredByPerson),
       ...(await carriedTurnQueue(
         tx,
         session.id,
@@ -563,6 +566,11 @@ export async function carryPushIntents(
       rows.map((row) => row.id),
     );
   }
+}
+
+function answeredByPerson(row: GroupRow): boolean {
+  const by = row.answeredBy as { actor_user_id?: unknown } | null;
+  return row.answeredAt !== null && typeof by?.actor_user_id === "string";
 }
 
 function isAllow(answer: unknown): boolean {

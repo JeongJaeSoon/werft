@@ -202,7 +202,7 @@ import {
   READ_AT,
   sessionNeedsInput,
 } from "./pending-status.ts";
-import { newTurnQueue } from "./queue-keys.ts";
+import { newTurnQueue, personTurn } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
@@ -404,6 +404,11 @@ async function insertQueuedTurn(
     sources: TurnSources;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
+    /**
+     * A conversation turn hands the input on, or opens the task it starts:
+     * the person wrote it, but not to this session.
+     */
+    handedOn: boolean;
   },
 ) {
   // now() is the transaction start, which can precede a competing append
@@ -436,6 +441,7 @@ async function insertQueuedTurn(
             prependSkipReason: "continuation" as const,
           }),
       sources: input.sources,
+      sentByPerson: !input.handedOn && personTurn(input),
       ...(await newTurnQueue(tx, input)),
     })
     .returning({ id: turns.id });
@@ -826,6 +832,7 @@ export function createPostgresSessionUnitOfWork(
             sessionId,
             from,
           }),
+          handedOn: input.task !== undefined,
         });
         await participation.takeInput(tx, {
           workspaceId: actor?.workspaceId,
@@ -1216,6 +1223,7 @@ export function createPostgresSessionUnitOfWork(
           message,
           traceContext: input.traceContext ?? null,
           sources,
+          handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),
