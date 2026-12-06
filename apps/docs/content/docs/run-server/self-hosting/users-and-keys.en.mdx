@@ -226,6 +226,7 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 - `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
 - `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
 - An ended sign-in gets `401` from its next request. From this release, a session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+- Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past ten.
 
 <a id="확인" />
 ## Verify

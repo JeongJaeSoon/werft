@@ -447,7 +447,7 @@ export async function a2Statements(
     startedAt: longAgo,
     endedAt: longAgo,
   });
-  await path("taskCloses.closeOnTimeRules", () => closes.closeOnTimeRules(10));
+  await path("taskCloses.applyTimeRules", () => closes.applyTimeRules(10));
 
   // A channel's scope and its emergency stop.
   // Shared with the workspace: a private channel's link narrows it.

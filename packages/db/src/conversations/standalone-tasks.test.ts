@@ -878,12 +878,12 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     );
   });
 
-  test("a handed session is a task the time rules and its pull request close", async () => {
+  test("a handed session is a task the time rules set aside and its pull request closes", async () => {
     const idle = await session();
     expect(await routes().bindStandalone(route(idle))).toBe("bound");
     const merged = await session();
     expect(await routes().bindStandalone(route(merged))).toBe("bound");
-    // Paused: closeAtomic closes it with no drain. Idle past the 14 days.
+    // Paused, idle past the 14 days.
     await db.execute(sql`
       UPDATE sessions SET admission_state = 'paused',
         created_at = now() - interval '15 days'
@@ -900,15 +900,32 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         'https://github.com/acme/app/pull/1', '1', 'merged', now())`);
     const closes = createPostgresTaskCloses(db);
     expect(await closes.closeOnPullRequests(100)).toBe(1);
-    expect(await closes.closeOnTimeRules(100)).toBe(1);
-    const reasons = rowsOf<{ id: string; reason: string | null }>(
+    expect(await closes.applyTimeRules(100)).toEqual({
+      dormant: 1,
+      closed: 0,
+      held: 0,
+    });
+    const reasons = rowsOf<{
+      id: string;
+      reason: string | null;
+      dormant: boolean;
+    }>(
       await db.execute(sql`
-        SELECT id, task_closed_reason AS reason FROM sessions
-        WHERE id IN (${idle}::uuid, ${merged}::uuid)`),
+        SELECT id, task_closed_reason AS reason,
+          dormant_since IS NOT NULL AS dormant
+        FROM sessions WHERE id IN (${idle}::uuid, ${merged}::uuid)`),
     );
     expect(
-      Object.fromEntries(reasons.map((row) => [row.id, row.reason])),
-    ).toEqual({ [idle]: "abandoned", [merged]: "completed" });
+      Object.fromEntries(
+        reasons.map((row) => [
+          row.id,
+          { reason: row.reason, dormant: row.dormant },
+        ]),
+      ),
+    ).toEqual({
+      [idle]: { reason: null, dormant: true },
+      [merged]: { reason: "completed", dormant: false },
+    });
     // Its requester's close is a task's too.
     const asked = await session();
     expect(await routes().bindStandalone(route(asked))).toBe("bound");

@@ -607,7 +607,9 @@ export const M1_RECHECK_MS = 1_000;
 /**
  * Judges what is due on every replica, M1_JUDGMENT_CONCURRENCY at once. Each
  * time a place frees, a thread's waiting replies go before the buffer's
- * batches, so batches that fill the pass do not starve a reply. A channel
+ * batches, so batches that fill the pass do not starve a reply; but while a
+ * batch waits, threads take one place fewer, so replies do not starve it
+ * either. A channel
  * being judged is not taken again until its judgment ends: its M1 call has
  * one place. A place with nothing to take looks again while another still
  * judges, so a reply that comes meanwhile does not wait for the next pass.
@@ -649,32 +651,41 @@ export function createM1JudgmentRunner(deps: {
     const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
     const deferred: JudgmentBatchChannel[] = [];
     const busy: JudgmentBatchChannel[] = [];
+    let threads = 0;
+    type Work =
+      | { thread: ClaimedReplyJudgment[]; channel: JudgmentBatchChannel }
+      | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel };
+    const takeThread = async (): Promise<Work | null> => {
+      const thread = await deps.store.claimReplies({ skip: [...busy] });
+      const [head] = thread;
+      if (head === undefined) return null;
+      const channel = batchChannelOf(head.subject);
+      busy.push(channel);
+      threads += 1;
+      return { thread, channel };
+    };
+    const takeBatch = async (): Promise<Work | null> => {
+      const closed = await deps.batches.closeNext({
+        skip: [...busy, ...deferred],
+      });
+      if (closed === null) return null;
+      const channel = batchChannelOf(closed.batch);
+      busy.push(channel);
+      return { closed, channel };
+    };
     // One pick at a time, so two places never take one channel.
     let picking: Promise<unknown> = Promise.resolve();
     const pick = () => {
-      const next = picking.then(
-        async (): Promise<
-          | { thread: ClaimedReplyJudgment[]; channel: JudgmentBatchChannel }
-          | { closed: ClosedJudgmentBatch; channel: JudgmentBatchChannel }
-          | null
-        > => {
-          if (!going()) return null;
-          const thread = await deps.store.claimReplies({ skip: [...busy] });
-          const [head] = thread;
-          if (head !== undefined) {
-            const channel = batchChannelOf(head.subject);
-            busy.push(channel);
-            return { thread, channel };
-          }
-          const closed = await deps.batches.closeNext({
-            skip: [...busy, ...deferred],
-          });
-          if (closed === null) return null;
-          const channel = batchChannelOf(closed.batch);
-          busy.push(channel);
-          return { closed, channel };
-        },
-      );
+      const next = picking.then(async (): Promise<Work | null> => {
+        if (!going()) return null;
+        // Threads never hold the last place while a batch waits: replies
+        // coming faster than they are judged would keep a batch out until its
+        // buffer's time ran out.
+        if (threads >= M1_JUDGMENT_CONCURRENCY - 1) {
+          return (await takeBatch()) ?? (await takeThread());
+        }
+        return (await takeThread()) ?? (await takeBatch());
+      });
       picking = next.catch(() => {});
       return next;
     };
@@ -694,6 +705,7 @@ export function createM1JudgmentRunner(deps: {
           }
         } finally {
           busy.splice(busy.indexOf(work.channel), 1);
+          if ("thread" in work) threads -= 1;
         }
       }
     };

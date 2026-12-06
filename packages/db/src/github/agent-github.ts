@@ -27,6 +27,7 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { receiptFromRow } from "../sessions/postgres-unit-of-work.ts";
 import {
   createPostgresCatalogRepositoryStore,
@@ -262,7 +263,7 @@ async function writeAgentReceipt(
   result: Record<string, unknown>,
 ): Promise<string> {
   const receiptId = randomUUID();
-  await tx.insert(receipts).values({
+  await insertUnlinkedReceipt(tx, {
     id: receiptId,
     ownerId: input.principal.ownerId,
     actor: receiptActorOf(input.principal),
