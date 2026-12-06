@@ -1,0 +1,328 @@
+import { describe, expect, test } from "bun:test";
+import type { ControlIntent } from "@werft-ai/contracts";
+import type { AgentInput, RuntimeEvent } from "@werft-ai/runtime-core";
+
+import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import type { WorkerTimeouts } from "./config.ts";
+import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
+import { noWorkspace } from "./testing/no-workspace.ts";
+import { ScriptedRun } from "./testing/scripted-run.ts";
+import { waitFor } from "./testing/wait-for.ts";
+import { WorkerHost } from "./worker-host.ts";
+
+const timeouts: WorkerTimeouts = {
+  answerPollIntervalMs: 2,
+  claimTimeoutMs: 200,
+  drainTimeoutMs: 2_000,
+  heartbeatIntervalMs: 10_000,
+  idleTimeoutMs: 60,
+  maxTurnMs: 60_000,
+  nextInputRetryTimeoutMs: 60_000,
+  nextInputWaitMs: 15,
+  questionTimeoutMs: 2_000,
+  requestTimeoutMs: 1_000,
+  startupTimeoutMs: 60_000,
+};
+
+function stopOf(turnId: string): ControlIntent {
+  return {
+    control_id: `boundary_stop:${turnId}`,
+    kind: "boundary_stop",
+    target_turn_id: turnId,
+    issued_at: new Date().toISOString(),
+    reason: "yield",
+  };
+}
+
+function ended(input: AgentInput, abortedByStop: boolean): RuntimeEvent {
+  return {
+    type: "turn.ended",
+    turn: {
+      isError: false,
+      abortedByStop,
+      budgetExceeded: false,
+      engineResult: { outcome: "done" },
+      cost: { countRestarted: false, unknown: true },
+      inputs: [input.uuid],
+    },
+  };
+}
+
+/**
+ * A run that could stop where it stands: nothing running, a transcript a
+ * checkpoint holds, and an interrupt that ends the turn as the engine's does.
+ */
+function stoppableRun() {
+  const run = new ScriptedRun();
+  run.capabilities = {
+    ...run.capabilities,
+    effective: { ...run.capabilities.effective, checkpoint: true },
+  };
+  run.parkReadiness = { ok: true, resume: "s-1" };
+  run.turnEnd = {
+    status: "ready",
+    checkpoint: { engine: "scripted", resume: "s-1", sdkVersion: "0" },
+  };
+  const state = { interrupts: 0, sent: [] as AgentInput[] };
+  run.onSend = (input) => {
+    state.sent.push(input);
+  };
+  run.interrupt = async () => {
+    state.interrupts += 1;
+    const last = state.sent.at(-1);
+    if (last !== undefined) run.push(ended(last, true));
+    return { stillQueued: [] };
+  };
+  return { run, state };
+}
+
+function host(
+  run: ScriptedRun,
+  checkpoints: Partial<WorkerCheckpointPort> = {},
+) {
+  const gateway = new FakeWorkerGateway();
+  const log: string[] = [];
+  const worker = new WorkerHost({
+    checkpoints: {
+      restorePlan: async () => ({ mode: "new" }),
+      capture: async (preparation) =>
+        preparation.status === "ready"
+          ? {
+              revision: (gateway.checkpointRevision ?? -1) + 1,
+              manifest_ref: "checkpoints/next.json",
+              manifest_sha256: "a".repeat(64),
+            }
+          : null,
+      parkBlocked: async () => undefined,
+      ...checkpoints,
+    },
+    execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+    gateway,
+    logger: {
+      info: (event) => log.push(event),
+      warn: (event) => log.push(event),
+      error: (event) => log.push(event),
+    },
+    runtimes: { launcherFor: () => ({ start: () => run }) },
+    timeouts,
+    workspace: noWorkspace,
+  });
+  return { gateway, log, worker };
+}
+
+/** Starts turn 1 and returns once its ask reached the worker's gate. */
+async function asked(
+  run: ScriptedRun,
+  gateway: FakeWorkerGateway,
+  worker: WorkerHost,
+) {
+  gateway.enqueue("go");
+  const loop = worker.runLoop();
+  await waitFor(() => run.inputs.length === 1, "the input");
+  gateway.control = stopOf("1");
+  await waitFor(() => run.admissionGuard !== undefined, "the gate");
+  // Wrapped: an async function that returned the loop would wait for it.
+  return { loop };
+}
+
+const declines = (gateway: FakeWorkerGateway) =>
+  gateway.pollRequests.flatMap((poll) =>
+    poll.boundary_stop_declined === undefined
+      ? []
+      : [poll.boundary_stop_declined],
+  );
+
+describe("WorkerHost boundary stop", () => {
+  test("stops the asked turn before its next tool: the call is refused, and the turn ends interrupted as slot_yielded with its checkpoint", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, log, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(false);
+    gateway.control = null;
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(1);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "slot_yielded" },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    expect(declines(gateway)).toEqual([]);
+    expect(log).toContain("worker.turn.stopping_at_boundary");
+    // The turn is over: the gate holds no later turn's tools.
+    expect(run.admissionGuard).toBeUndefined();
+  });
+
+  test("a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run, { capture: async () => null });
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(false);
+    gateway.control = null;
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    gateway.enqueue("carry on");
+    await waitFor(() => run.inputs.length === 2, "the next input");
+    const [, next] = state.sent;
+    if (next !== undefined) run.push(ended(next, false));
+    const summary = await loop;
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "interrupted",
+      reason: "slot_yielded",
+    });
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    // Not a turn for a recovery decision: the same worker ran the next one.
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+  });
+
+  test("admits a call made while another tool runs, and stops the turn at the next one", async () => {
+    const { run, state } = stoppableRun();
+    run.parkReadiness = { ok: false, reason: "tool_executing" };
+    const { gateway, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(true);
+    expect(state.interrupts).toBe(0);
+
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c2")).toBe(false);
+    gateway.control = null;
+    const summary = await loop;
+
+    expect(summary.turns[0]?.reason).toBe("slot_yielded");
+    expect(declines(gateway)).toEqual([]);
+  });
+
+  test("declines a turn that left tasks in the background: the gateway is told, and the turn runs to its own end", async () => {
+    const { run, state } = stoppableRun();
+    run.parkReadiness = {
+      ok: false,
+      reason: "tool_executing",
+      background: true,
+    };
+    const { gateway, log, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(true);
+    await waitFor(() => declines(gateway).length > 0, "the decline");
+    // The gateway repeats the ask until the decline lands; none is acted on.
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c2")).toBe(true);
+    gateway.control = null;
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(declines(gateway)).toEqual(["1"]);
+    expect(state.interrupts).toBe(0);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(log).toContain("worker.boundary_stop.declined");
+  });
+
+  test("declines a turn whose transcript no checkpoint would cover", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run, {
+      parkBlocked: async () => "the transcript is over its limit",
+    });
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(true);
+    await waitFor(() => declines(gateway).length > 0, "the decline");
+    gateway.control = null;
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    await loop;
+
+    expect(declines(gateway)).toEqual(["1"]);
+    expect(state.interrupts).toBe(0);
+  });
+
+  test("declines at once on a runtime with no gate a host can hold", async () => {
+    const { run, state } = stoppableRun();
+    run.holdAdmission = () => {
+      throw new Error("This runtime admits tools through no gate");
+    };
+    const { gateway, worker } = host(run);
+    gateway.enqueue("go");
+    const loop = worker.runLoop();
+    await waitFor(() => run.inputs.length === 1, "the input");
+
+    gateway.control = stopOf("1");
+    await waitFor(() => declines(gateway).length > 0, "the decline");
+    gateway.control = null;
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(declines(gateway)).toEqual(["1"]);
+    expect(state.interrupts).toBe(0);
+    expect(summary.turns[0]?.status).toBe("completed");
+  });
+
+  test("an ask the gateway withdrew before any tool leaves the turn alone, and the gate is given back at the next call", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+
+    gateway.control = null;
+    const polls = gateway.pollRequests.length;
+    await waitFor(
+      () => gateway.pollRequests.length > polls + 1,
+      "a poll without the ask",
+    );
+    expect(await run.admit("c1")).toBe(true);
+    expect(run.admissionGuard).toBeUndefined();
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(0);
+    expect(declines(gateway)).toEqual([]);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
+  test("an ask for another turn than the one running is ignored", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run);
+    gateway.enqueue("go");
+    const loop = worker.runLoop();
+    await waitFor(() => run.inputs.length === 1, "the input");
+
+    gateway.control = stopOf("7");
+    const polls = gateway.pollRequests.length;
+    await waitFor(
+      () => gateway.pollRequests.length > polls + 1,
+      "a poll with the ask",
+    );
+    expect(run.admissionGuard).toBeUndefined();
+    gateway.control = null;
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    await loop;
+
+    expect(state.interrupts).toBe(0);
+    expect(declines(gateway)).toEqual([]);
+  });
+
+  test("a person's interrupt that reaches the turn first ends it as the person's stop, not as slot_yielded", async () => {
+    const { run } = stoppableRun();
+    const { gateway, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+
+    gateway.control = null;
+    gateway.interrupt("1");
+    const summary = await loop;
+
+    expect(summary.turns[0]?.status).toBe("interrupted");
+    expect(summary.turns[0]?.reason).not.toBe("slot_yielded");
+  });
+});

@@ -1976,24 +1976,21 @@ export function startCredentialProxy(
     return "failed";
   }
 
-  // A renewal or a release: nothing waits for it, and no answer or failure
-  // reaches the call. A release lost leaves the row counted, never fewer.
-  function toLedger(body: Readonly<Record<string, unknown>>): void {
-    void (async () => {
-      try {
-        const response = await fetch(exchangesUrl, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${options.authorizer.token}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(body),
-          redirect: "error",
-          signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
-        });
-        await response.body?.cancel();
-      } catch {}
-    })();
+  // Never rejects; only a cut waits for it. A lost release keeps the row counted.
+  async function toLedger(body: Readonly<Record<string, unknown>>) {
+    try {
+      const response = await fetch(exchangesUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.authorizer.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+        redirect: "error",
+        signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
+      });
+      await response.body?.cancel();
+    } catch {}
   }
 
   async function authorizerDestination(host: string): Promise<EgressDecision> {
@@ -3137,7 +3134,7 @@ export function startCredentialProxy(
         }
       }
     } catch (error) {
-      if (wroteNothing(error)) ledger?.release();
+      await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
       if (error instanceof BodyTooLargeError) {
         return reply(413, "request body too large", route.purpose);
       }
@@ -3896,6 +3893,7 @@ export function startCredentialProxy(
               release() {
                 if (entry !== null) toLedger({ op: "release", ...entry });
               },
+              cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
           : undefined;
         const response = await exchange(
@@ -4002,6 +4000,8 @@ type LedgerCall = {
   open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
   /** Says the provider cannot have billed a call that was opened. */
   release(): void;
+  /** Says an opened call was sent and no answer came: the API settles it now. */
+  cut(): Promise<unknown>;
 };
 
 type PrivateVerdict = { status: 403 | 502; reason: string };

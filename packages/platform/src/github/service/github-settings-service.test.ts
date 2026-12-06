@@ -240,7 +240,11 @@ function harness(
     ceiling: GITHUB_CEILING_NONE,
     revision: 0,
   };
-  const puts: Array<{ updatedBy: string; ceiling: GitHubCeiling }> = [];
+  const puts: Array<{
+    updatedBy: string;
+    ceiling: GitHubCeiling;
+    requestId: string;
+  }> = [];
   const fake = fakeApps(options.connections ?? []);
   if (options.failPermissionsWrite) {
     fake.apps.recordPermissions = () => Promise.reject(new Error("db down"));
@@ -262,7 +266,11 @@ function harness(
       if (input.revision !== settings.revision) {
         return { outcome: "revision_conflict" };
       }
-      puts.push({ updatedBy: input.updatedBy, ceiling: input.ceiling });
+      puts.push({
+        updatedBy: input.updatedBy,
+        ceiling: input.ceiling,
+        requestId: input.requestId,
+      });
       settings = { ceiling: input.ceiling, revision: settings.revision + 1 };
       return { outcome: "stored", settings };
     },
@@ -724,6 +732,11 @@ describe("GitHub settings service", () => {
     expect(puts.map((put): string | undefined => put.updatedBy)).toEqual([
       first.subject.principal?.id,
       second.subject.principal?.id,
+    ]);
+    // Each receipt names the request its policy decision was recorded under.
+    expect(puts.map((put) => put.requestId)).toEqual([
+      first.requestId,
+      second.requestId,
     ]);
   });
 

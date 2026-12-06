@@ -517,6 +517,7 @@ describe("PendingRequestRegistry", () => {
           session_allow_check: true,
           repository_instructions: true,
           agent_memory: true,
+          boundary_stop: true,
         });
       }
     });

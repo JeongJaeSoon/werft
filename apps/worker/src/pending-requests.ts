@@ -56,6 +56,8 @@ export type PendingRequestsOptions = {
    * first, which is what changes a park's premise.
    */
   onControl?: (control: ControlIntent, poll: { answered: boolean }) => void;
+  /** Every poll that was answered, with the control it carried, if any. */
+  onPolled?: (control: ControlIntent | null) => void;
   /**
    * Repositories the agent attached for this worker to fetch; repeated each
    * poll until `reportAttached` has reported them.
@@ -203,6 +205,8 @@ export class PendingRequestRegistry {
   // the field; one it took says the server also takes a `not_now` decline.
   private offersTimedPark = true;
   private timedParkTaken = false;
+  // The turn whose boundary stop this worker declined, until a poll says so.
+  private stopDeclined: string | undefined;
 
   constructor(options: PendingRequestsOptions) {
     this.options = options;
@@ -374,6 +378,12 @@ export class PendingRequestRegistry {
   reportAttached(result: RepositoryAttachResult): void {
     this.attachResults.set(result.receipt_id, result);
     this.poll();
+  }
+
+  /** The turn's boundary stop will not be acted on; resent until a poll lands. */
+  declineBoundaryStop(turnId: string): void {
+    this.stopDeclined = turnId;
+    this.poll(true);
   }
 
   /** One poll now, answers applied, settled once it has answered or `timeoutMs` has passed. */
@@ -803,6 +813,7 @@ export class PendingRequestRegistry {
         0,
         PENDING_SETTLEMENTS_MAX,
       );
+      const declined = this.stopDeclined;
       try {
         const response = await this.options.gateway.pendingControl({
           ...this.options.scope(),
@@ -811,7 +822,11 @@ export class PendingRequestRegistry {
           ...(batch.length > 0 ? { settled: batch } : {}),
           ...(delivered.length > 0 ? { delivered } : {}),
           ...(attached.length > 0 ? { attached } : {}),
+          ...(declined === undefined
+            ? {}
+            : { boundary_stop_declined: declined }),
         });
+        if (this.stopDeclined === declined) this.stopDeclined = undefined;
         this.forget(carried);
         this.forgetDelivered(delivered);
         this.forgetAttached(attached);
@@ -838,6 +853,7 @@ export class PendingRequestRegistry {
           this.answersAfter = sequence;
           if (this.apply(answer, input_hash, answer_surface)) answered = true;
         }
+        this.options.onPolled?.(response.control);
         if (response.control !== null) {
           this.options.onControl?.(response.control, { answered });
         }
@@ -857,6 +873,7 @@ export class PendingRequestRegistry {
           this.forget(carried);
           this.forgetDelivered(delivered);
           this.forgetAttached(attached);
+          if (this.stopDeclined === declined) this.stopDeclined = undefined;
         }
       }
       this.roundWaiters = this.roundWaiters.filter((waiter) => {

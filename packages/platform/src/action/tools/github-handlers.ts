@@ -10,13 +10,14 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
     done(await services.attachments.list(sessionId, args)),
 
   attach_repository: async (
-    { services, sessionId, attemptId, receiptActor, waitLeft },
+    { services, actor, sessionId, attemptId, receiptActor, waitLeft },
     { repository_id, wait_seconds },
   ) => {
     const attachment = await services.attachments.attach({
       sessionId,
       attemptId,
       actor: receiptActor,
+      requestId: actor.toolCallRequestId ?? actor.caller.requestId,
       repositoryId: repository_id,
       ...waitLeft(wait_seconds),
     });

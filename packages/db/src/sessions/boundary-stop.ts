@@ -1,0 +1,285 @@
+import {
+  BOUNDARY_STOP_TURN_REASONS,
+  type BoundaryStopReason,
+} from "@werft-ai/contracts";
+import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
+import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  attempts,
+  executions,
+  pendingRequests,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
+import { contextCoverage, contextGap } from "./context-gap.ts";
+import { enqueueWithin } from "./enqueue.ts";
+import { fencedAttempt, type SessionRow } from "./fence.ts";
+import {
+  type ContinuationSources,
+  carriedAuth,
+  carryPushIntents,
+} from "./parked-group.ts";
+import { carriedTurnQueue } from "./queue-keys.ts";
+
+/**
+ * What the turn that carries a stopped turn on is told. The engine was cut
+ * before a tool it had asked for, so it reads this and asks again.
+ */
+export const BOUNDARY_STOP_CONTINUATION_MESSAGE =
+  "This work was paused so that other work could run. Nothing is wrong and " +
+  "nothing was lost. Continue from where you stopped.";
+
+/**
+ * `requested`: the ask is written. `moved_on`: the launch, its worker or the
+ * turn is no longer what was judged (released, draining, ended, asked or
+ * declined already). `awaiting_input`: the turn waits on a person, whose
+ * answer a park keeps. `uncovered`: a turn before it has no checkpoint, so a
+ * worker gone with it would leave the session to an operator.
+ */
+export type BoundaryStopOutcome =
+  | "requested"
+  | "moved_on"
+  | "awaiting_input"
+  | "uncovered";
+
+/**
+ * Asks the turn running on `ref` to stop before its next tool. The launch
+ * row first and then its session, as `requestDrain` and `requestIdleStop`
+ * lock them, and the turn is judged again under both: a next-input, a
+ * finalize or a poll of its worker holds the session lock, so either it ran
+ * first and is seen here, or it reads the ask. Nothing is written but the
+ * turn's own columns.
+ */
+export function requestBoundaryStop(
+  db: Database,
+  input: { ref: ExecutionRef; turnRowId: number; reason: BoundaryStopReason },
+): Promise<BoundaryStopOutcome> {
+  const { ref } = input;
+  return db.transaction(async (tx) => {
+    const [launch] = await tx
+      .select({ claimedAttemptId: workerLaunches.claimedAttemptId })
+      .from(workerLaunches)
+      .where(
+        and(
+          eq(workerLaunches.executionId, ref.executionId),
+          eq(workerLaunches.generation, ref.generation),
+          isNotNull(workerLaunches.claimedAttemptId),
+          isNull(workerLaunches.drainRequestedAt),
+          isNull(workerLaunches.slotReleasedAt),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    if (!launch || launch.claimedAttemptId === null) return "moved_on";
+    const [execution] = await tx
+      .select({ desiredState: executions.desiredState })
+      .from(executions)
+      .where(
+        and(
+          eq(executions.id, ref.executionId),
+          eq(executions.generation, ref.generation),
+        ),
+      )
+      .limit(1);
+    if (execution?.desiredState !== "running") return "moved_on";
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.executionId, ref.executionId))
+      .limit(1)
+      .for("update");
+    if (!session || session.admissionState !== "active") return "moved_on";
+    const [turn] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+      .where(
+        and(
+          eq(turns.id, input.turnRowId),
+          eq(turns.sessionId, session.id),
+          eq(turns.attemptId, launch.claimedAttemptId),
+          eq(turns.status, "running"),
+          isNull(turns.boundaryStopRequestedAt),
+          eq(attempts.state, "running"),
+        ),
+      )
+      .limit(1);
+    if (!turn) return "moved_on";
+    const [waiting] = await tx
+      .select({ requestId: pendingRequests.requestId })
+      .from(pendingRequests)
+      .where(
+        and(
+          eq(pendingRequests.turnId, turn.id),
+          isNull(pendingRequests.settledAt),
+          isNull(pendingRequests.parkedAt),
+        ),
+      )
+      .limit(1);
+    if (waiting) return "awaiting_input";
+    if (
+      session.checkpointPendingReason !== null ||
+      contextGap(session, await contextCoverage(tx, session))
+    ) {
+      return "uncovered";
+    }
+    await tx
+      .update(turns)
+      .set({
+        boundaryStopRequestedAt: DB_NOW,
+        boundaryStopReason: input.reason,
+      })
+      .where(eq(turns.id, turn.id));
+    return "requested";
+  });
+}
+
+/**
+ * The ask this attempt's running turn still owes an answer to: handed out
+ * on every poll until the turn ends or its worker declines, as an interrupt
+ * is, so a poll lost on the way loses nothing.
+ */
+export async function openBoundaryStopFor(
+  tx: Database,
+  input: Pick<WorkerFence, "sessionId" | "attemptId">,
+) {
+  const [row] = await tx
+    .select({
+      turnRowId: turns.id,
+      turnSequence: turns.sequence,
+      requestedAt: turns.boundaryStopRequestedAt,
+      reason: turns.boundaryStopReason,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        eq(turns.attemptId, input.attemptId),
+        eq(turns.status, "running"),
+        isNotNull(turns.boundaryStopRequestedAt),
+        isNull(turns.boundaryStopDeclinedAt),
+      ),
+    )
+    .limit(1);
+  if (!row || row.requestedAt === null || row.reason === null) return null;
+  return { ...row, requestedAt: row.requestedAt, reason: row.reason };
+}
+
+/**
+ * The worker will not stop the turn there, or cannot read the ask at all:
+ * the turn runs on and is not asked again. Under the session lock the
+ * caller's fence holds.
+ */
+export async function declineBoundaryStop(
+  tx: Database,
+  turnRowId: number,
+): Promise<void> {
+  await tx
+    .update(turns)
+    .set({ boundaryStopDeclinedAt: DB_NOW })
+    .where(
+      and(
+        eq(turns.id, turnRowId),
+        isNotNull(turns.boundaryStopRequestedAt),
+        isNull(turns.boundaryStopDeclinedAt),
+      ),
+    );
+}
+
+/** Whether `reason` is the terminal reason of a turn a boundary stop ended. */
+export function endedAtBoundary(reason: string | null): boolean {
+  return (
+    Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]
+  ).includes(reason);
+}
+
+/**
+ * A turn stopped at a boundary goes on by itself: a queued turn of the same
+ * requester, owner and source, in line from now, told to continue, after
+ * whatever its session already had queued. With the stopped turn's
+ * checkpoint committed its worker is `draining` and goes, its slot with it,
+ * and the session waits its place again; without one the same worker takes
+ * the turn that carries on, and the slot stays. The launch row is another
+ * lock order's and is not written. Under the session lock of the finalize
+ * that ended the turn.
+ */
+export async function carryStoppedTurnOn(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    session: SessionRow;
+    turnRowId: number;
+    checkpointed: boolean;
+    sources: ContinuationSources;
+    at: Date;
+  },
+): Promise<void> {
+  const { session } = input;
+  const [stopped] = await tx
+    .select({
+      sequence: turns.sequence,
+      actorId: turns.actorId,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+      channel: turns.channel,
+      callerChannel: turns.callerChannel,
+      queueOwner: turns.queueOwner,
+      queueSource: turns.queueSource,
+    })
+    .from(turns)
+    .where(eq(turns.id, input.turnRowId));
+  if (!stopped) throw new Error("The stopped turn is gone");
+  const [queuedAhead] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
+    .limit(1);
+  const [last] = await tx
+    .select({ sequence: max(turns.sequence) })
+    .from(turns)
+    .where(eq(turns.sessionId, session.id));
+  const [turn] = await tx
+    .insert(turns)
+    .values({
+      sessionId: session.id,
+      sequence: (last?.sequence ?? stopped.sequence) + 1,
+      message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
+      status: "queued",
+      createdAt: sql`clock_timestamp()`,
+      actorId: stopped.actorId,
+      requesterKind: stopped.requesterKind,
+      requesterId: stopped.requesterId,
+      channel: stopped.channel,
+      callerChannel: stopped.callerChannel,
+      requesterAuth: carriedAuth(stopped.requesterAuth, {
+        turn: String(stopped.sequence),
+        reason: "boundary_stop",
+      }),
+      sources: await input.sources.continuedSources(tx, session.id),
+      ...(await carriedTurnQueue(tx, session.id, stopped)),
+    })
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("Failed to insert the turn that carries on");
+  // A turn already queued runs first, and the checkpoint the pushes would be
+  // pinned at then holds work they never asked for.
+  await carryPushIntents(tx, {
+    parkedTurnRowId: input.turnRowId,
+    continuationRowId: turn.id,
+    intervened: queuedAhead !== undefined,
+  });
+  await enqueueWithin(tx, {
+    sessionId: session.id,
+    turnId: turn.id,
+    payload: { message: BOUNDARY_STOP_CONTINUATION_MESSAGE },
+  });
+  if (input.checkpointed) {
+    await tx
+      .update(attempts)
+      .set({ state: "draining" })
+      .where(fencedAttempt(input.fence, input.at));
+  }
+}

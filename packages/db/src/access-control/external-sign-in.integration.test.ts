@@ -64,7 +64,9 @@ integration("external sign-in first-entry rules", () => {
   const signIn = (
     subject: string,
     email: string,
-    options: Partial<Pick<ExternalSignInInput, "jitRole" | "ownsEmail">> = {},
+    options: Partial<
+      Pick<ExternalSignInInput, "jitRole" | "ownsEmail" | "requestId">
+    > = {},
   ) =>
     signInWithExternalIdentity(db, {
       kind: "oidc",
@@ -75,11 +77,11 @@ integration("external sign-in first-entry rules", () => {
       displayName: subject,
       jitRole: null,
       ownsEmail: true,
+      requestId: randomUUID(),
       ...options,
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
-      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash: createHash("sha256").update(randomUUID()).digest(),
@@ -106,7 +108,10 @@ integration("external sign-in first-entry rules", () => {
 
   test("an invite admits a new address as a passwordless user and is accepted", async () => {
     const inviteId = await invite("bob@example.com");
-    const result = await signIn("sub-bob", "bob@example.com");
+    const callback = randomUUID();
+    const result = await signIn("sub-bob", "bob@example.com", {
+      requestId: callback,
+    });
     expect(result).toMatchObject({
       outcome: "signed_in",
       via: "invite",
@@ -132,6 +137,8 @@ integration("external sign-in first-entry rules", () => {
     expect(written[0]?.actor).toMatchObject({
       actor_user_id: result.outcome === "signed_in" ? result.userId : "",
     });
+    // The provider's callback is the request that accepted it.
+    expect(written[0]?.requestId).toBe(callback);
   });
 
   test("a linked subject signs in as its user whatever address it now reports", async () => {
@@ -174,7 +181,10 @@ integration("external sign-in first-entry rules", () => {
 
   test("a verified address links its account, signs it in with a receipt, and the next sign-in uses the link", async () => {
     const pat = (await userByEmail("pat@example.com"))?.id as string;
-    const result = await signIn("sub-pat", "pat@example.com");
+    const callback = randomUUID();
+    const result = await signIn("sub-pat", "pat@example.com", {
+      requestId: callback,
+    });
     expect(result).toMatchObject({
       outcome: "signed_in",
       via: "verified_email",
@@ -221,6 +231,7 @@ integration("external sign-in first-entry rules", () => {
       issuer: ISSUER,
       via: "verified_email",
     });
+    expect(receipt?.requestId).toBe(callback);
     expect(JSON.stringify(receipt)).not.toContain("sub-pat");
     expect(JSON.stringify(receipt)).not.toContain("pat@example.com");
 

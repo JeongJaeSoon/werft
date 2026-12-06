@@ -281,6 +281,8 @@ describe("push request routes", () => {
           actor_user_id: null,
           agent_id: null,
         },
+        // The request whose decision the session check recorded.
+        requestId: response.headers.get("X-Request-Id"),
         idempotencyKey: "key-1",
         payloadHash: expect.any(String),
         repositoryId: "sample-app",
@@ -410,8 +412,11 @@ describe("push request routes", () => {
     };
     expect(target.seen.created.map((input) => input.actor)).toEqual([actor]);
     const refused = app({ source: { status: "none" } });
-    await post(refused, "", {}, AGENT_KEY);
+    const refusal = await post(refused, "", {}, AGENT_KEY);
     expect(refused.seen.refusals.map((input) => input.actor)).toEqual([actor]);
+    expect(refused.seen.refusals.map((input) => input.requestId)).toEqual([
+      refusal.headers.get("X-Request-Id"),
+    ]);
   });
 
   test("POST takes no say over the commit, repository or branch", async () => {

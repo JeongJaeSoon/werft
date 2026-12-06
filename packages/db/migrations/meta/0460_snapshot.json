@@ -1,6 +1,6 @@
 {
-  "id": "5947ac95-1ac2-4e68-a5d1-425a60cc7138",
-  "prevId": "b2f44990-248d-4d6f-b442-3c6ebedbf606",
+  "id": "fe370150-07ce-4a7a-a6ab-5c9a06b7ecfe",
+  "prevId": "5947ac95-1ac2-4e68-a5d1-425a60cc7138",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23578,6 +23578,24 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "boundary_stop_requested_at": {
+          "name": "boundary_stop_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "boundary_stop_reason": {
+          "name": "boundary_stop_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "boundary_stop_declined_at": {
+          "name": "boundary_stop_declined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -23698,6 +23716,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "turns_boundary_stop_check": {
+          "name": "turns_boundary_stop_check",
+          "value": "(\"turns\".\"boundary_stop_requested_at\" IS NULL) = (\"turns\".\"boundary_stop_reason\" IS NULL) AND (\"turns\".\"boundary_stop_reason\" IS NULL OR \"turns\".\"boundary_stop_reason\" IN ('yield')) AND (\"turns\".\"boundary_stop_declined_at\" IS NULL OR \"turns\".\"boundary_stop_requested_at\" IS NOT NULL)"
+        },
         "turns_memory_access_check": {
           "name": "turns_memory_access_check",
           "value": "\"turns\".\"memory_access\" IN ('off', 'read_only', 'read_write')"

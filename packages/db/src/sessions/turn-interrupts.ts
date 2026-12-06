@@ -228,6 +228,24 @@ export async function openInterruptFor(
   return row ?? null;
 }
 
+/** Whether a person asked the turn to stop at all, settled or not. */
+export async function turnStopAccepted(
+  tx: Database,
+  turnRowId: number,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ one: sql<number>`1` })
+    .from(controlIntents)
+    .where(
+      and(
+        eq(controlIntents.targetTurnId, turnRowId),
+        eq(controlIntents.kind, INTERRUPT),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Whether a turn has an interrupt waiting on it: it takes no new callbacks then. */
 export async function turnInterruptPending(
   tx: Database,

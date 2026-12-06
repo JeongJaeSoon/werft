@@ -846,6 +846,7 @@ integration("the GitHub App on PostgreSQL", () => {
           actor_user_id: null,
           agent_id: null,
         },
+        requestId: randomUUID(),
         receiptId: randomUUID(),
       },
     });
@@ -946,6 +947,7 @@ integration("the GitHub App on PostgreSQL", () => {
         role: "reviewer",
         connectionId: a.id,
         actor,
+        requestId: randomUUID(),
         receiptId: randomUUID(),
       }),
     ).toEqual({ outcome: "role_mismatch" });
@@ -956,10 +958,12 @@ integration("the GitHub App on PostgreSQL", () => {
         role: "author",
         connectionId: a.id,
         actor,
+        requestId: randomUUID(),
         receiptId: randomUUID(),
       }),
     ).toEqual({ outcome: "not_found" });
     const pinReceipt = randomUUID();
+    const pinRequest = randomUUID();
     expect(
       await pins.set({
         workspaceId: ws,
@@ -967,6 +971,7 @@ integration("the GitHub App on PostgreSQL", () => {
         role: "author",
         connectionId: a.id,
         actor,
+        requestId: pinRequest,
         receiptId: pinReceipt,
       }),
     ).toEqual({ outcome: "stored", before: null, changed: true });
@@ -976,6 +981,7 @@ integration("the GitHub App on PostgreSQL", () => {
       .where(eq(receipts.id, pinReceipt));
     expect(written).toMatchObject({
       operation: "set_repository_github_app",
+      requestId: pinRequest,
       result: {
         repository_id: repo("one"),
         role: "author",

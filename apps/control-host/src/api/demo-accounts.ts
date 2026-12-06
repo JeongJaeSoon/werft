@@ -195,6 +195,8 @@ export async function seedDemoAccounts(
           workspaceName: "Demo",
           setupTokenHash,
           receiptId: randomUUID(),
+          // Made at startup, not in a request.
+          requestId: null,
           loginMethodId: randomUUID(),
         });
         return true;

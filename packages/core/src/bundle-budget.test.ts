@@ -121,12 +121,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // The installation config's long work share, long turn time and long
   // session time put ./schemas 119 bytes over main's 170,808 (47 over that)
   // and ./forms 109 bytes over main's 168,057 (102 over that), so each takes
-  // 128 bytes more. The session's wait in the scheduler's line (its two
-  // reasons and its place) and the run queue's line counts put ./schemas 195
-  // bytes over main's 170,927 (114 over that) and ./forms 192 bytes over
-  // main's 168,166 (166 over that), so each takes 256 bytes more.
+  // 128 bytes more. The stop a worker is asked for before a turn's next tool
+  // (its control kind and reason, the capability, the decline on a poll and
+  // the turn's terminal reason) put ./forms 52 bytes over main's 168,166 (26
+  // over that), so it takes 128 bytes more; ./schemas takes its 2 bytes
+  // under that. The session's wait in the scheduler's line (its two reasons
+  // and its place) and the run queue's line counts put ./schemas 209 bytes
+  // over main's 170,929 (130 over that) and ./forms 193 bytes over main's
+  // 168,218 (91 over that), so each takes 256 bytes more.
   "./schemas": 167 * 1024 + 256,
-  "./forms": 164 * 1024 + 512,
+  "./forms": 164 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

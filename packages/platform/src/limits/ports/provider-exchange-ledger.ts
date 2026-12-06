@@ -20,6 +20,12 @@ export interface ProviderExchangeLedger {
   renew(exchangeId: string): Promise<"open" | "gone">;
   /** A call the provider did not bill: its reserve stops counting. */
   release(input: ProviderExchangeInput): Promise<ProviderExchangeReleaseResult>;
+  /**
+   * A call cut off after its request was sent and before any answer came:
+   * settled at once at the estimate endedAttemptSettlement makes of the
+   * reserve the open stored, never of the one sent here.
+   */
+  cut(input: ProviderExchangeInput): Promise<ProviderExchangeCutResult>;
 }
 
 export type ProviderExchangeInput = {
@@ -75,6 +81,20 @@ export type ProviderExchangeOpenResult =
   | { outcome: "unknown_attempt" }
   // The id is another owner's, or the same id came with another reserve or
   // another account.
+  | { outcome: "conflict" };
+
+export type ProviderExchangeCutResult =
+  // Settled now at the estimate.
+  | { outcome: "estimated"; costUsd: number }
+  // Already reported or settled: what came first decides what it cost.
+  | { outcome: "settled" }
+  // Released first: the provider never billed it.
+  | { outcome: "released" }
+  // No open row of this exchange: nothing was held, nothing is charged.
+  | { outcome: "gone" }
+  // No such attempt of that session.
+  | { outcome: "unknown_attempt" }
+  // The row or the report is another owner's.
   | { outcome: "conflict" };
 
 export type ProviderExchangeReleaseResult =

@@ -558,6 +558,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
                 audit: {
                   ownerId: input.workspaceId,
                   actor: pinActor,
+                  requestId: input.principal.requestId ?? null,
                   receiptId: pick.pin.receiptId,
                 },
               },
