@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { MemoryAccess, WorkspaceRole } from "@werft-ai/contracts";
-import { MANAGEMENT_ROLES, type Principal } from "@werft-ai/platform";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createMemoryAccessService,
+  MANAGEMENT_ROLES,
+  type Principal,
+} from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -294,5 +301,46 @@ describe(`memory settings (${ENGINE})`, () => {
     });
     expect(await store().ceiling(ws)).toBe("read_write");
     expect(await receiptsOf("set_memory_ceiling", ws)).toEqual([]);
+  });
+
+  test("an admin of another workspace reading this agent's setting is not found", async () => {
+    const ws = await workspace();
+    const agentId = await agent(ws);
+    expect(
+      (await setAgent(ws, agentId, await person(ws, "admin"), "read_only"))
+        .outcome,
+    ).toBe("saved");
+    const service = createMemoryAccessService({
+      authorization: createAuthorizationPolicy({
+        identity: {
+          reread: async (subject) => ({
+            status: "ok",
+            principal: subject.principal,
+          }),
+        },
+      }),
+      store: store(),
+    });
+    const adminOf = async (workspaceId: string) =>
+      callerFor(
+        userPrincipal(await person(workspaceId, "admin"), workspaceId, "admin"),
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+    const read = async (workspaceId: string) => {
+      try {
+        return await service.getAgentMemoryAccess(
+          await adminOf(workspaceId),
+          agentId,
+        );
+      } catch (error) {
+        return (error as { code: string }).code;
+      }
+    };
+    expect(await read(ws)).toEqual({
+      memory_access: "read_only",
+      workspace_ceiling: "read_write",
+    });
+    expect(await read(await workspace())).toBe("NOT_FOUND");
   });
 });
