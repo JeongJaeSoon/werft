@@ -10,6 +10,10 @@ import {
   lte,
   sql,
 } from "drizzle-orm";
+import {
+  type ProviderThrottleRow,
+  readProviderThrottles,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
@@ -96,6 +100,8 @@ export type PlatformMetricsSnapshot = {
    * to; the limit is null while the installation config cannot be read.
    */
   inputStorage: { usedBytes: number; limitBytes: number | null };
+  /** Each connection and model a provider answered 429 with a retry-after. */
+  providerThrottles: ProviderThrottleRow[];
 };
 
 export type PlatformMetricsOptions = {
@@ -131,6 +137,7 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     sessionWorkerImages,
     storageUsedBytes,
+    providerThrottles,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -143,6 +150,7 @@ export async function readPlatformMetrics(
     readInputQueueOldestAge(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
+    readProviderThrottles(db),
   ]);
   return {
     sessions: sessionRows,
@@ -159,6 +167,7 @@ export async function readPlatformMetrics(
       usedBytes: storageUsedBytes,
       limitBytes: options.storageLimitBytes,
     },
+    providerThrottles,
   };
 }
 

@@ -115,6 +115,7 @@ import {
   recordEgressDenial,
   recordInstallationHostsHeld,
   recordPackageHold,
+  recordProviderThrottle,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -2212,8 +2213,7 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
-                  // Asked by a proxy whose connection to a private upstream
-                  // stands, before it writes the request.
+                  // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
                   exchanges: createProviderExchangeLedger(db, {
                     admits: async () =>
@@ -2224,8 +2224,8 @@ const authorizerListener =
                   budgetOf: (call) => budgetChoiceOfCall(db, call),
                   recordAccountRefusal: (refusal) =>
                     recordBudgetAccountRefusal(db, refusal),
-                  recordSessionRefusal: (refusal) =>
-                    recordSessionLimitRefusal(db, refusal),
+                  recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
+                  recordThrottle: (call) => recordProviderThrottle(db, call),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {

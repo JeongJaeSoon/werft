@@ -53,6 +53,7 @@ import {
   normalizeHost,
   refusedAddress,
 } from "./policy.ts";
+import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
@@ -1623,6 +1624,7 @@ export function startCredentialProxy(
   const usageUrl = new URL("/usage", options.authorizer.url);
   const exchangesUrl = new URL("/exchanges", options.authorizer.url);
   const privateDenyUrl = new URL("/private-deny", options.authorizer.url);
+  const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
   const maxBodyBytes =
@@ -1770,8 +1772,7 @@ export function startCredentialProxy(
     /** What is left of a hold; the ask is cut there if that comes first. */
     withinMs = Number.POSITIVE_INFINITY,
   ): Promise<Authorized> {
-    const timeoutMs =
-      options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
+    const timeoutMs = askMs;
     let response: Response;
     try {
       response = await fetch(authorizeUrl, {
@@ -1869,9 +1870,7 @@ export function startCredentialProxy(
         },
         body: "{}",
         redirect: "error",
-        signal: AbortSignal.timeout(
-          options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS,
-        ),
+        signal: AbortSignal.timeout(askMs),
       });
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -1894,6 +1893,7 @@ export function startCredentialProxy(
     grant: EgressGrant,
     exchangeId: string,
     usage: MessagesUsage,
+    provider?: Response,
   ): Promise<void> {
     const charged = chargedOf(grant);
     const fields = { ...charged, exchange_id: exchangeId, model: usage.model };
@@ -1906,12 +1906,11 @@ export function startCredentialProxy(
           headers: {
             authorization: `Bearer ${options.authorizer.token}`,
             "content-type": "application/json",
+            ...providerStatusHeaders(provider),
           },
           body,
           redirect: "error",
-          signal: AbortSignal.timeout(
-            options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS,
-          ),
+          signal: AbortSignal.timeout(askMs),
         });
         status = response.status;
         await response.body?.cancel();
@@ -1980,13 +1979,14 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: Readonly<Record<string, unknown>>) {
+  async function toLedger(body: object, provider?: Response) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
+          ...providerStatusHeaders(provider),
         },
         body: JSON.stringify(body),
         redirect: "error",
@@ -3164,11 +3164,11 @@ export function startCredentialProxy(
     }
     logger.info("Credential route", { ...fields, status: response.status });
     // A provider bills no call it answered with an error.
-    if (!response.ok) ledger?.release();
+    if (!response.ok) ledger?.release(response);
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.conversationCallId !== null) {
-      await reportUsage(grant, exchangeId, unbilledUsage(sent));
+      await reportUsage(grant, exchangeId, unbilledUsage(sent), response);
     }
     let presigned: string[] = [];
     if (route.lfs !== undefined && response.ok) {
@@ -3884,8 +3884,8 @@ export function startCredentialProxy(
                   route.purpose,
                 );
               },
-              release() {
-                if (entry !== null) toLedger({ op: "release", ...entry });
+              release(provider) {
+                if (entry) toLedger({ op: "release", ...entry }, provider);
               },
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
@@ -3992,8 +3992,8 @@ async function arrivingWithin<T>(read: Promise<T>, ms: number): Promise<T> {
 type LedgerCall = {
   /** Null lets the call go upstream; a response answers it instead. */
   open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
-  /** Says the provider cannot have billed a call that was opened. */
-  release(): void;
+  /** Says the provider never billed an opened call; `provider`: its error answer. */
+  release(provider?: Response): void;
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };

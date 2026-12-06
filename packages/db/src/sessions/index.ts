@@ -86,6 +86,10 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
+export {
+  sessionCallTarget,
+  sessionConnectionId,
+} from "./session-connection.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,

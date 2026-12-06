@@ -68,6 +68,25 @@ export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
 // and `registered-public-deny`, `upstream.deny` on a public grant.
 // A header for the reason above; a proxy from before sends none.
 export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
+// On a release, and on a conversation call's usage report, after the
+// provider answered an error: its status and its retry-after as sent.
+// Headers for the reason above; a proxy from before sends none.
+export const EGRESS_PROVIDER_STATUS_HEADER = "x-werft-provider-status";
+export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
+  "x-werft-provider-retry-after";
+
+/**
+ * The seconds a provider's 429 said to wait, from the headers the proxy
+ * passed on; null for any other answer and for a 429 that names no wait in
+ * seconds (a spend limit's, or a date), which says nothing about load.
+ */
+export function throttleSecondsOf(headers: Headers): number | null {
+  if (headers.get(EGRESS_PROVIDER_STATUS_HEADER) !== "429") return null;
+  const retryAfter = headers.get(EGRESS_PROVIDER_RETRY_AFTER_HEADER);
+  return retryAfter !== null && /^\d{1,6}$/.test(retryAfter)
+    ? Number(retryAfter)
+    : null;
+}
 // A token, a purpose and, for the object store, one S3 request line and its
 // headers; anything bigger is not a request from the proxy.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -403,6 +422,15 @@ export function createEgressAuthorizer(deps: {
     turnId: string | null;
     limit: SessionRefusedLimit;
   }) => Promise<string>;
+  /**
+   * Keeps a provider's 429 on the connection and model of the call it
+   * answered. Absent, the 429 is not kept; a report's answer is the same.
+   */
+  recordThrottle?: (throttle: {
+    call: { sessionId: string } | { conversationCallId: string };
+    model: string;
+    retryAfterSeconds: number;
+  }) => Promise<unknown>;
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
   /**
@@ -541,6 +569,13 @@ export function createEgressAuthorizer(deps: {
           "Expected {exchange_id, session_id, attempt_id, usage}, {exchange_id, judgment_id, usage} or {exchange_id, conversation_call_id, usage}",
         );
       }
+      if ("conversation_call_id" in report) {
+        noteThrottle(
+          request.headers,
+          { conversationCallId: report.conversation_call_id },
+          report.usage.model,
+        );
+      }
       return answerWithin(() => recordUsage(report), { purpose: "usage" });
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
@@ -552,6 +587,13 @@ export function createEgressAuthorizer(deps: {
           400,
           "BAD_REQUEST",
           "Expected {op: open | release | cut, exchange_id, session_id, attempt_id, reserve} or {op: renew, exchange_id}",
+        );
+      }
+      if (body.op === "release") {
+        noteThrottle(
+          request.headers,
+          { sessionId: body.session_id },
+          body.reserve.model,
         );
       }
       const title =
@@ -776,6 +818,27 @@ export function createEgressAuthorizer(deps: {
       });
       return problem(503, "BACKEND_UNAVAILABLE", `${label} MCP unavailable`);
     }
+  }
+
+  // Beside the report, never in its way: a 429 that cannot be kept is
+  // logged, and the report is answered the same either way.
+  function noteThrottle(
+    headers: Headers,
+    call: { sessionId: string } | { conversationCallId: string },
+    model: string,
+  ): void {
+    const retryAfterSeconds = throttleSecondsOf(headers);
+    if (retryAfterSeconds === null || deps.recordThrottle === undefined) {
+      return;
+    }
+    deps
+      .recordThrottle({ call, model, retryAfterSeconds })
+      .catch((error: unknown) =>
+        deps.logger.warn("Provider 429 not kept", {
+          model,
+          error: error instanceof Error ? error.name : "error",
+        }),
+      );
   }
 
   async function recordUsage(report: z.infer<typeof usageReportSchema>) {
