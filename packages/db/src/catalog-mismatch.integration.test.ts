@@ -39,7 +39,7 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { insertUnreservedLaunch } from "./testing/launches.ts";
+import { insertUnreservedLaunch, TEST_QUEUE } from "./testing/launches.ts";
 import {
   fixtureRelease,
   TEST_CONNECTION_ID,
@@ -369,6 +369,7 @@ integration("claim against a catalog that dropped the pair", () => {
     const session = await queuedSession(MOVED_TO);
     const intent = await store().reserveLaunch({
       backend: "local_docker",
+      queue: TEST_QUEUE,
       image: "worker:test",
       now: new Date(),
       resources: RESOURCES,
@@ -450,6 +451,7 @@ integration("claim against a catalog that dropped the pair", () => {
     if (appended.outcome !== "accepted") throw new Error(appended.outcome);
     const intent = await store().reserveLaunch({
       backend: "local_docker",
+      queue: TEST_QUEUE,
       image: "worker:test",
       now: new Date(),
       resources: RESOURCES,
@@ -516,6 +518,7 @@ integration("claim against a catalog that dropped the pair", () => {
     async function reserved(sessionId: string, imageRuntime?: ImageRuntime) {
       const intent = await store().reserveLaunch({
         backend: "local_docker",
+        queue: TEST_QUEUE,
         image: "worker:test",
         ...(imageRuntime === undefined ? {} : { imageRuntime }),
         now: new Date(),

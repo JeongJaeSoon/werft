@@ -66,6 +66,8 @@ Compute CPU the same way (`worker.cpus`, default 1). Memory usually fills first.
 
 On local Docker, `EXECUTION_SLOT_LIMIT` workers (default 10) share one machine's memory. Limits are cgroup ceilings rather than reservations, so overcommit can run if workers do not all fill them simultaneously. OOM still occurs if slots × 4608MiB greatly exceeds machine memory.
 
+When slots run short, waiting sessions start in a fixed order. The owner (a person, an agent or an API key) holding the fewest slots goes first. On a tie, the owner that got in line first goes first. An owner gets in line at the later of its oldest waiting turn and the last time it gave a slot back, and a person's time counts 120 seconds earlier. Within one owner, sources such as chat and an API key take turns. Within one source, the session that got in line first goes first. One owner's share is 10% of the slots (at least 1). An owner past its share borrows only slots that are left over.
+
 <a id="작은-노드와-시험-설치" />
 #### Small nodes and trial installs
 

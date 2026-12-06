@@ -175,6 +175,7 @@ export * from "./access-control/ports/workspace-settings.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
 export * from "./token-hash.ts";
 export * from "./scheduler/execution-urls.ts";
+export * from "./scheduler/launch-order.ts";
 export * from "./scheduler/session-scheduler.ts";
 export * from "./scheduler/upgrade-check.ts";
 export * from "./scheduler/worker-images.ts";
