@@ -9,7 +9,7 @@ import type {
 import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
-} from "../ports/catalog-repository-store.ts";
+} from "../catalog/ports/catalog-repository-store.ts";
 import type { SettingsSnapshot } from "./installation-settings.ts";
 
 /** How often a process reads the installation's settings again. */
