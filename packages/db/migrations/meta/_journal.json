@@ -2570,6 +2570,13 @@
       "when": 1796548337752,
       "tag": "0461_judgment_tallies_stale_count",
       "breakpoints": true
+    },
+    {
+      "idx": 462,
+      "version": "7",
+      "when": 1796570696829,
+      "tag": "0462_judgment_tallies_crowded_count",
+      "breakpoints": true
     }
   ]
 }
