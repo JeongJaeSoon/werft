@@ -457,7 +457,9 @@ export function SessionDetail({
                   );
                 }}
                 axisLabel={t("sessions.column.status")}
-                className="shrink-0 whitespace-nowrap"
+                // A wait with its place in line runs wider than a 320px row:
+                // it wraps inside its pill rather than push the page wider.
+                className="min-w-0"
               />
               {/* A paused session otherwise reads the same as an idle one. */}
               {detail.admission_state === "active" ? null : (
