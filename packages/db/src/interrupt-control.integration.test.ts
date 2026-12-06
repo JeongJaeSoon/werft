@@ -51,6 +51,7 @@ import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts"
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import { waitsOn } from "./testing/lock-wait.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -688,6 +689,49 @@ integration("turn interrupts on PostgreSQL", () => {
         .where(eq(sessions.id, first.sessionId));
       expect(session?.leaseEpoch).toBe(first.worker.scope.lease_epoch);
     });
+
+    // The sweep picks its attempts with no lock, then locks the session row
+    // and judges the binding again. The holder keeps that row until the
+    // sweep waits on it, so the binding moves between the two reads; it is
+    // set by hand, since whatever moves it moves the epoch too.
+    test("an attempt whose session named another execution after the sweep picked it and before it locked the row is left alone", async () => {
+      const { owner, sessionId, worker } = await runningSession();
+      const accepted = await interrupt(owner, sessionId, "1");
+      await overdue(accepted.receipt_id);
+      const holder = await pool.connect();
+      let settled = false;
+      let committed = false;
+      try {
+        await holder.query("BEGIN");
+        const held = await holder.query(
+          "SELECT pg_backend_pid() AS pid FROM sessions WHERE id = $1 FOR UPDATE",
+          [sessionId],
+        );
+        const swept = sweep(sessionId).finally(() => {
+          settled = true;
+        });
+        const waited = await waitsOn(db, held.rows[0].pid, () => settled);
+        await holder.query(
+          "UPDATE sessions SET execution_id = $2 WHERE id = $1",
+          [sessionId, `exec-${crypto.randomUUID()}`],
+        );
+        await holder.query("COMMIT");
+        committed = true;
+        expect({ waited, swept: await swept }).toEqual({
+          waited: true,
+          swept: [],
+        });
+      } finally {
+        if (!committed) await holder.query("ROLLBACK");
+        holder.release();
+      }
+      expect(await desiredState(worker.executionId)).toBe("running");
+      const [session] = await db
+        .select({ leaseEpoch: sessions.leaseEpoch })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect(session?.leaseEpoch).toBe(worker.scope.lease_epoch);
+    }, 30_000);
 
     test("a kill nobody confirms leaves the receipt unknown past the later deadline, and the confirmed exit still settles it", async () => {
       const { owner, sessionId, worker } = await runningSession();
