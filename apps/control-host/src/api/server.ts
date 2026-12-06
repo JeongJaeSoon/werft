@@ -842,7 +842,7 @@ const sessions = createSessionService({
     logger,
     neutralize,
     archivedEvents: archivedEventSource(checkpointStorage),
-    lineBudget: installationConfig.sessionBudget,
+    line: installationConfig.lineRules(limits.executionSlotLimit),
   }),
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },

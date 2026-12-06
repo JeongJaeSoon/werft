@@ -720,7 +720,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
-      "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise. Absent from a server older than the field.",
+      "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field.",
   }),
   pending_request_count: z.number().int().nonnegative().meta({
     description:

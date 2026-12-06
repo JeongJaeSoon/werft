@@ -3,10 +3,12 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type {
-  OwnerFacts,
-  SessionBudget,
-  WaitingSession,
+import {
+  type LongWorkTimes,
+  type OwnerFacts,
+  SEAT_RULES,
+  type SessionBudget,
+  type WaitingSession,
 } from "@werft-ai/platform";
 import {
   and,
@@ -19,6 +21,8 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   executions,
@@ -61,20 +65,76 @@ export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
 }
 
 /**
+ * Whether the session's turns ran `sessionSec` in the window: from
+ * `started_at` to `ended_at`, an unfinished turn up to now, each cut at the
+ * window's start.
+ */
+export function sessionRanLong(
+  sessionId: AnyPgColumn | string,
+  times: LongWorkTimes,
+): SQL<boolean> {
+  const since = sql`${DB_NOW} - ${SEAT_RULES.longSessionWindowSec}::double precision * interval '1 second'`;
+  const until = sql`COALESCE(${turns.endedAt}, ${DB_NOW})`;
+  return sql<boolean>`(
+    SELECT COALESCE(sum(extract(epoch FROM
+      ${until} - GREATEST(${turns.startedAt}, ${since}))), 0)
+    FROM ${turns}
+    WHERE ${turns.sessionId} = ${sessionId}
+      AND ${turns.startedAt} IS NOT NULL
+      AND (${turns.endedAt} IS NOT NULL
+        OR ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])})
+      AND ${until} > ${since}
+  ) >= ${times.sessionSec}::double precision`;
+}
+
+/**
+ * Held slots that are long work: a turn of the session open `turnSec`, or
+ * the session ran long. A scheduler pass reads it and a reservation counts
+ * it again under its lock.
+ */
+export async function longWorkHeld(
+  db: Database,
+  times: LongWorkTimes,
+): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workerLaunches)
+    .where(
+      and(
+        isNull(workerLaunches.slotReleasedAt),
+        sql`(EXISTS (
+          SELECT 1 FROM ${turns}
+          WHERE ${turns.sessionId} = ${workerLaunches.sessionId}
+            AND ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])}
+            AND ${turns.startedAt}
+              <= ${DB_NOW} - ${times.turnSec}::double precision * interval '1 second'
+        ) OR ${sessionRanLong(workerLaunches.sessionId, times)})`,
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/**
  * Each waiting session as its first queued turn has it, and when it last
  * gave a slot back; a session with no turn queued is its own owner, from
  * chat, in line since it was signalled. Columns: session_id, owner_key,
- * source_key, line_since, released_at. `eligible` is the condition on
- * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch.
+ * source_key, line_since, released_at, and long_work when `longWork` is
+ * given. `eligible` is the condition on `unassigned_sessions` ⋈ `sessions`
+ * that says which sessions may launch.
  */
-export function lineEntries(eligible: SQL): SQL {
+export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
     SELECT ${unassignedSessions.sessionId} AS session_id,
       COALESCE(head.owner_key, 'session:' || ${sessions.id}) AS owner_key,
       COALESCE(head.source_key, 'chat') AS source_key,
       COALESCE(head.line_since, ${unassignedSessions.signaledAt})
         AS line_since,
-      gave_back.released_at
+      gave_back.released_at${
+        longWork === undefined
+          ? sql``
+          : sql`,
+      ${sessionRanLong(sessions.id, longWork)} AS long_work`
+      }
     FROM ${unassignedSessions}
     JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
     LEFT JOIN LATERAL (
@@ -106,13 +166,24 @@ export function lineEntries(eligible: SQL): SQL {
  */
 export async function readLineFacts(
   db: Database,
-  input: { limit: number; excluding: readonly string[]; eligible: SQL },
+  input: {
+    limit: number;
+    excluding: readonly string[];
+    eligible: SQL;
+    /** Left out, `SEAT_RULES`'s. */
+    longWork?: LongWorkTimes | undefined;
+  },
 ): Promise<{
   waiting: WaitingSession[];
   owners: OwnerFacts[];
   truncated: boolean;
+  longRunning: number;
 }> {
   const { limit, excluding } = input;
+  const longWork = input.longWork ?? {
+    turnSec: SEAT_RULES.longTurnSec,
+    sessionSec: SEAT_RULES.longSessionSec,
+  };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more.
   const waitingRows = rowsOf<{
@@ -121,11 +192,12 @@ export async function readLineFacts(
     source_key: QueueSourceKey;
     line_since: Date | string;
     released_at: Date | string | null;
+    long_work: boolean;
     line_rank: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
-        line_rank
+        long_work, line_rank
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
@@ -138,6 +210,7 @@ export async function readLineFacts(
               ? undefined
               : notInArray(unassignedSessions.sessionId, [...excluding]),
           ) as SQL,
+          longWork,
         )}) w_line
       ) ranked_line
       WHERE line_rank <= ${limit + 1}
@@ -151,6 +224,7 @@ export async function readLineFacts(
       source: row.source_key,
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
+      long: row.long_work === true,
     }));
   // Who runs what: a held slot is the owner's whose turn comes first on its
   // session. A worker with no turn left counts for no one.
@@ -217,5 +291,6 @@ export async function readLineFacts(
       lastSource: row.last_source,
     })),
     truncated: waitingRows.length > waiting.length,
+    longRunning: await longWorkHeld(db, longWork),
   };
 }

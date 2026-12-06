@@ -2,7 +2,11 @@ import {
   SESSION_WAIT_PLACE_COUNTED,
   type SessionWaitReason,
 } from "@werft-ai/contracts";
-import { planLaunches, type SessionBudget } from "@werft-ai/platform";
+import {
+  planLaunches,
+  type SeatSettings,
+  type SessionBudget,
+} from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -18,10 +22,14 @@ import { rowsOf } from "../statement-rows.ts";
 import { awaitingLaunch, lineEntries, readLineFacts } from "./line-facts.ts";
 
 /**
- * The budget the scheduler's line is judged with. Without it a session
- * waiting in line says nothing of it, only a worker waiting for room.
+ * What the scheduler judges its line by. Without them a session waiting in
+ * line says nothing of it, only a worker waiting for room; without `seats`
+ * its place is not counted.
  */
-export type LineBudget = () => Promise<SessionBudget>;
+export type LineRules = () => Promise<{
+  budget: SessionBudget;
+  seats: SeatSettings | undefined;
+}>;
 
 type SessionWait = { reason: SessionWaitReason; since: Date };
 
@@ -32,9 +40,9 @@ type SessionWait = { reason: SessionWaitReason; since: Date };
 export async function sessionWaits(
   db: Database,
   ids: readonly string[],
-  lineBudget: LineBudget | undefined,
+  line: LineRules | undefined,
 ): Promise<Map<string, SessionWait>> {
-  const budget = await lineBudget?.();
+  const budget = (await line?.())?.budget;
   const waits = new Map<string, SessionWait>(
     budget === undefined ? [] : await lineWaits(db, ids, budget),
   );
@@ -67,7 +75,7 @@ export async function sessionWaits(
 export async function waitPosition(
   db: Database,
   session: { id: string; wait_reason?: SessionWaitReason | null | undefined },
-  lineBudget: LineBudget | undefined,
+  line: LineRules | undefined,
 ) {
   if (
     session.wait_reason !== "waiting_for_slot" &&
@@ -75,8 +83,10 @@ export async function waitPosition(
   ) {
     return null;
   }
-  const budget = await lineBudget?.();
-  return budget === undefined ? null : await linePlace(db, session.id, budget);
+  const rules = await line?.();
+  return rules?.seats === undefined
+    ? null
+    : await linePlace(db, session.id, rules.budget, rules.seats);
 }
 
 export type LineWait = {
@@ -151,26 +161,32 @@ export function lineCounts(
  * The session's place in line, in the order free slots are handed out.
  * Only the first `SESSION_WAIT_PLACE_COUNTED` of each owner's source are
  * read, and that many picks are exact: every session ahead of one within
- * them is among them. Further down, the place is not counted.
+ * them is among them. Further down, the place is not counted. Long work
+ * passed over while long work holds its share has no place: null.
  */
 export async function linePlace(
   db: Database,
   sessionId: string,
   budget: SessionBudget,
-): Promise<{ place: number | null; counted: number }> {
+  seats: SeatSettings,
+): Promise<{ place: number | null; counted: number } | null> {
   const counted = SESSION_WAIT_PLACE_COUNTED;
   const line = await readLineFacts(db, {
     limit: counted,
     excluding: [],
     eligible: awaitingLaunch(db, budget),
+    longWork: { turnSec: seats.longTurnSec, sessionSec: seats.longSessionSec },
   });
-  const order = planLaunches({
+  const { launches, heldBack } = planLaunches({
     seats: counted,
-    // The order does not depend on the share: only `borrowed` does.
-    slotLimit: 1,
+    slotLimit: seats.slotLimit,
+    ownerSharePercent: seats.ownerSharePercent,
+    longSharePercent: seats.longSharePercent,
+    longRunning: line.longRunning,
     owners: line.owners,
     waiting: line.waiting,
   });
-  const index = order.findIndex((pick) => pick.sessionId === sessionId);
+  if (heldBack.some((held) => held === sessionId)) return null;
+  const index = launches.findIndex((pick) => pick.sessionId === sessionId);
   return { place: index === -1 ? null : index + 1, counted };
 }

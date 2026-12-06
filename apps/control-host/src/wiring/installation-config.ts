@@ -15,6 +15,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   InstallationConfigUnavailableError,
+  type LongWorkSettings,
   type SeatSettings,
   type SessionBudget,
   type SessionLimits,
@@ -151,6 +152,29 @@ function entryOf<K extends InstallationConfigKey>(
 const tokenLimitOf = (saved: number): number | null =>
   saved === 0 ? null : saved;
 
+/** The scheduler and the api judge long work by the same read. */
+const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
+  longSharePercent: read.get("queue_long_share_percent"),
+  longTurnSec: read.get("queue_long_turn_sec"),
+  longSessionSec: read.get("queue_long_session_sec"),
+});
+
+const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
+  costUsd: read.get("session_cost_limit_usd"),
+  tokens: tokenLimitOf(read.get("session_token_limit")),
+});
+
+/** How the slots are shared is one read; how many there are is env's. */
+const seatsOf = (
+  read: InstallationConfigRead,
+  slotLimit: number,
+): SeatSettings => ({
+  slotLimit,
+  ownerSharePercent: read.get("queue_owner_share_percent"),
+  slotHoldSec: read.get("queue_slot_hold_sec"),
+  ...longWorkOf(read),
+});
+
 function readOf(all: Record<string, unknown>): InstallationConfigRead {
   return {
     get(key) {
@@ -270,10 +294,20 @@ export function createInstallationConfigSource(options: {
 
     /** Only the spend limits: an exchange or a launch needs no other key. */
     async sessionBudget(): Promise<SessionBudget> {
-      const read = readOf(await saved());
-      return {
-        costUsd: read.get("session_cost_limit_usd"),
-        tokens: tokenLimitOf(read.get("session_token_limit")),
+      return budgetOf(readOf(await saved()));
+    },
+
+    /**
+     * What the session reader tells the scheduler's line by, from one read.
+     * Without the slot count a session's place in line is not counted.
+     */
+    lineRules(slotLimit?: number) {
+      return async () => {
+        const read = readOf(await saved());
+        return {
+          budget: budgetOf(read),
+          seats: slotLimit === undefined ? undefined : seatsOf(read, slotLimit),
+        };
       };
     },
 
@@ -284,6 +318,11 @@ export function createInstallationConfigSource(options: {
         maxTurnSeconds: read.get("max_turn_seconds"),
         providerMaxRetries: read.get("provider_max_retries"),
       };
+    },
+
+    /** What a scheduler pass tells long work by, all from one read. */
+    async longWork(): Promise<LongWorkSettings> {
+      return longWorkOf(readOf(await saved()));
     },
 
     /** What a scheduler pass reclaims workspaces by, both from one read. */
@@ -303,14 +342,8 @@ export function createInstallationConfigSource(options: {
       return {
         turnStallAfterSec: async () =>
           readOf(await saved()).get("turn_stall_after_sec"),
-        seats: async (): Promise<SeatSettings> => {
-          const read = readOf(await saved());
-          return {
-            slotLimit,
-            ownerSharePercent: read.get("queue_owner_share_percent"),
-            slotHoldSec: read.get("queue_slot_hold_sec"),
-          };
-        },
+        seats: async (): Promise<SeatSettings> =>
+          seatsOf(readOf(await saved()), slotLimit),
       };
     },
 

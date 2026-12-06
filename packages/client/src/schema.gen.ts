@@ -6513,6 +6513,9 @@ export interface components {
             turn_stall_after_sec?: number;
             queue_owner_share_percent?: number;
             queue_slot_hold_sec?: number;
+            queue_long_share_percent?: number;
+            queue_long_turn_sec?: number;
+            queue_long_session_sec?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -7426,7 +7429,7 @@ export interface components {
             pause_reason?: ("awaiting_input" | "emergency_stopped") | null;
             /** @description The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does. */
             emergency_stop_binding_id?: string | null;
-            /** @description Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise. Absent from a server older than the field. */
+            /** @description Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field. */
             wait_position?: {
                 /** @description 1 for the next to get a slot, in the order the scheduler hands them out. Null past `counted`. */
                 place: number | null;
@@ -10158,6 +10161,24 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            queue_long_share_percent: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_long_turn_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_long_session_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -10299,6 +10320,24 @@ export interface components {
                 blocked: boolean;
             };
             queue_slot_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_long_share_percent: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_long_turn_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            queue_long_session_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -25541,6 +25580,24 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "queue_long_share_percent": {
+                     *         "value": 70,
+                     *         "default": 70,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_long_turn_sec": {
+                     *         "value": 300,
+                     *         "default": 300,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_long_session_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -25765,6 +25822,24 @@ export interface operations {
                      *       "queue_slot_hold_sec": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_long_share_percent": {
+                     *         "value": 70,
+                     *         "default": 70,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_long_turn_sec": {
+                     *         "value": 300,
+                     *         "default": 300,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "queue_long_session_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

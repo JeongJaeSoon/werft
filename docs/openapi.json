@@ -2629,6 +2629,21 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 86400
+          },
+          "queue_long_share_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "queue_long_turn_sec": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          },
+          "queue_long_session_sec": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400
           }
         },
         "additionalProperties": false
@@ -6422,7 +6437,7 @@
             ]
           },
           "wait_position": {
-            "description": "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise. Absent from a server older than the field.",
+            "description": "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -19853,6 +19868,90 @@
             ],
             "additionalProperties": false
           },
+          "queue_long_share_percent": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_long_turn_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 604800
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 604800
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_long_session_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19905,6 +20004,9 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "queue_long_share_percent",
+          "queue_long_turn_sec",
+          "queue_long_session_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -20570,6 +20672,90 @@
             ],
             "additionalProperties": false
           },
+          "queue_long_share_percent": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_long_turn_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 604800
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 604800
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "queue_long_session_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20627,6 +20813,9 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "queue_long_share_percent",
+          "queue_long_turn_sec",
+          "queue_long_session_sec",
           "session_archive"
         ],
         "additionalProperties": false
@@ -68927,6 +69116,24 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "queue_long_share_percent": {
+                    "value": 70,
+                    "default": 70,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_long_turn_sec": {
+                    "value": 300,
+                    "default": 300,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_long_session_sec": {
+                    "value": 1800,
+                    "default": 1800,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -69237,6 +69444,24 @@
                   "queue_slot_hold_sec": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_long_share_percent": {
+                    "value": 70,
+                    "default": 70,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_long_turn_sec": {
+                    "value": 300,
+                    "default": 300,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "queue_long_session_sec": {
+                    "value": 1800,
+                    "default": 1800,
                     "saved": false,
                     "blocked": false
                   },

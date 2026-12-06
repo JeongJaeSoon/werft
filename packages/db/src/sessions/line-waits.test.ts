@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
-import type { SessionBudget } from "@werft-ai/platform";
+import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -16,6 +16,16 @@ import { linePlace, lineWaits } from "./line-waits.ts";
 const ANY_SPEND: SessionBudget = {
   costUsd: Number.POSITIVE_INFINITY,
   tokens: null,
+};
+
+/** Two slots, half for long work; a turn or session is long past a minute. */
+const SEATS: SeatSettings = {
+  slotLimit: 2,
+  ownerSharePercent: 50,
+  slotHoldSec: 0,
+  longSharePercent: 50,
+  longTurnSec: 60,
+  longSessionSec: 60,
 };
 
 let client: PGlite;
@@ -130,7 +140,7 @@ describe("a session's place in line", () => {
     const b1 = await waiting("agent:b", 10);
 
     const places = await Promise.all(
-      [b1, a1, a2].map((s) => linePlace(db, s.sessionId, ANY_SPEND)),
+      [b1, a1, a2].map((s) => linePlace(db, s.sessionId, ANY_SPEND, SEATS)),
     );
 
     expect(places).toEqual([
@@ -144,8 +154,18 @@ describe("a session's place in line", () => {
     const line: Awaited<ReturnType<typeof waiting>>[] = [];
     for (let i = 0; i < 51; i++) line.push(await waiting("agent:a", 200 - i));
 
-    const fiftieth = await linePlace(db, line[49]?.sessionId ?? "", ANY_SPEND);
-    const past = await linePlace(db, line[50]?.sessionId ?? "", ANY_SPEND);
+    const fiftieth = await linePlace(
+      db,
+      line[49]?.sessionId ?? "",
+      ANY_SPEND,
+      SEATS,
+    );
+    const past = await linePlace(
+      db,
+      line[50]?.sessionId ?? "",
+      ANY_SPEND,
+      SEATS,
+    );
 
     expect(fiftieth).toEqual({ place: 50, counted: 50 });
     expect(past).toEqual({ place: null, counted: 50 });
@@ -156,7 +176,7 @@ describe("a session's place in line", () => {
     await gaveSlotBack(back.sessionId);
     const plain = await waiting("agent:b", 30);
     const reader = createPostgresSessionReader(db, {
-      lineBudget: async () => ANY_SPEND,
+      line: async () => ({ budget: ANY_SPEND, seats: SEATS }),
     });
 
     const detail = await reader.getSession(back.ownerId, back.sessionId);
@@ -175,6 +195,41 @@ describe("a session's place in line", () => {
     expect(blind?.wait_position).toBeNull();
   });
 
+  test("a reader not told the slots reads the reason and counts no place", async () => {
+    const plain = await waiting("agent:a", 30);
+    const reader = createPostgresSessionReader(db, {
+      line: async () => ({ budget: ANY_SPEND, seats: undefined }),
+    });
+
+    const detail = await reader.getSession(plain.ownerId, plain.sessionId);
+
+    expect(detail?.wait_reason).toBe("waiting_for_slot");
+    expect(detail?.wait_position).toBeNull();
+  });
+
+  test("long work passed over while long work holds its share has no place", async () => {
+    // One of the two slots runs a turn open two minutes: long work holds
+    // its one slot, so the long session waiting is passed over.
+    const running = await waiting("agent:a", 300);
+    await launchSession(db, { sessionId: running.sessionId });
+    const long = await waiting("agent:b", 200);
+    const short = await waiting("agent:c", 10);
+    await db
+      .update(turns)
+      .set({ startedAt: sql`clock_timestamp() - interval '2 minutes'` })
+      .where(inArray(turns.sessionId, [running.sessionId, long.sessionId]));
+    const reader = createPostgresSessionReader(db, {
+      line: async () => ({ budget: ANY_SPEND, seats: SEATS }),
+    });
+
+    const passed = await reader.getSession(long.ownerId, long.sessionId);
+    const next = await reader.getSession(short.ownerId, short.sessionId);
+
+    expect(passed?.wait_reason).toBe("waiting_for_slot");
+    expect(passed?.wait_position).toBeNull();
+    expect(next?.wait_position).toEqual({ place: 1, counted: 50 });
+  });
+
   test("a session whose worker waits for room says so, with no place in line", async () => {
     const roomless = await waiting("agent:a", 60);
     const launch = await launchSession(db, { sessionId: roomless.sessionId });
@@ -184,7 +239,7 @@ describe("a session's place in line", () => {
       .set({ capacityWaitSince: since })
       .where(eq(workerLaunches.executionId, launch.executionId));
     const reader = createPostgresSessionReader(db, {
-      lineBudget: async () => ANY_SPEND,
+      line: async () => ({ budget: ANY_SPEND, seats: SEATS }),
     });
 
     const detail = await reader.getSession(

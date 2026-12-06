@@ -194,7 +194,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
-import { type LineBudget, sessionWaits, waitPosition } from "./line-waits.ts";
+import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -1623,7 +1623,7 @@ export function createPostgresSessionReader(
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
     archivedEvents?: ArchivedEventSource | undefined;
-    lineBudget?: LineBudget;
+    line?: LineRules;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
@@ -1911,7 +1911,7 @@ export function createPostgresSessionReader(
         ),
       );
 
-    const waits = await sessionWaits(executor, ids, options.lineBudget);
+    const waits = await sessionWaits(executor, ids, options.line);
 
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
@@ -2342,7 +2342,7 @@ export function createPostgresSessionReader(
               PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
-            wait_position: await waitPosition(tx, summary, options.lineBudget),
+            wait_position: await waitPosition(tx, summary, options.line),
             attention:
               (row.sourceDeletedAt === null
                 ? null
