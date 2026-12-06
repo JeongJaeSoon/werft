@@ -82,9 +82,10 @@ export interface ConversationTurnQueue {
   /**
    * Queues a turn, which waits until a runtime has a place for it. Its wait
    * ends untaken at `takeBy` only when no runtime is there: `takeBy` starts
-   * again, a turn's take time from then, each time a runtime asks for a turn
-   * or reports one, and each time the queue is looked at while a turn is
-   * out, for a waiting turn with less than half its take time left. Queued
+   * again, a turn's take time from then, each time a runtime asks for a
+   * turn, and each time the queue is looked at while a turn is out (a
+   * report is such a time), for a waiting turn with less than half its take
+   * time left. Queued
    * behind another turn of its topic, it waits as long again from that
    * turn's end. Past `leaseBy` it ends `stale`. `duplicate`: that input's
    * attempt is queued already, and this turn is not. `ended`: the turn was

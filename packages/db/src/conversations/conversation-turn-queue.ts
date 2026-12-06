@@ -449,11 +449,12 @@ export function createPostgresConversationTurnQueue(
     return open.filter((row) => !ended.has(row.turnId));
   }
 
-  // A runtime that asks or reports is there, and so is one that holds a turn
-  // (one with no room asks for none): a waiting turn with less than half its
-  // take time left waits a take time from now. A row another call holds is
-  // left to that call, so this waits on none.
-  async function restartWaits(now: Date, runtimeShown: boolean) {
+  // A runtime that asks for a turn (`asked`) is there, and so is one that
+  // holds a turn (one with no room asks for none; one that reports still
+  // holds its turn): a waiting turn with less than half its take time left
+  // waits a take time from now. A row another call holds is left to that
+  // call, so this waits on none.
+  async function restartWaits(now: Date, asked: boolean) {
     const at = sql`${now.toISOString()}::timestamptz`;
     const out = sql`EXISTS (SELECT 1 FROM ${queue} leased
       WHERE leased.state = 'leased' AND leased.lease_expires_at > ${at})`;
@@ -464,7 +465,7 @@ export function createPostgresConversationTurnQueue(
           SELECT waiting.turn_id FROM ${queue} waiting
           WHERE waiting.state = 'queued'
             AND waiting.take_by < ${at} + waiting.take_ms * interval '1 millisecond' / 2
-            AND ${runtimeShown ? sql`true` : out}
+            AND ${asked ? sql`true` : out}
           FOR UPDATE SKIP LOCKED)`),
     );
   }
@@ -483,16 +484,16 @@ export function createPostgresConversationTurnQueue(
   }
 
   // What every lease, report and outcome does first: the waiting turns'
-  // take time starts again while a runtime is there (`runtimeShown`: this
-  // call is one's); a turn ended long enough ago is forgotten, as the memory
+  // take time starts again while a runtime is there (`asked`: this call is
+  // one's lease); a turn ended long enough ago is forgotten, as the memory
   // queue forgets it, but its row stays; each topic where a lease ran out
   // or a waiting turn's time is up is settled under its own lock, found by
   // settleTopic's rules as times (those of nextTimedChange) rather than by
   // reading every open turn; and a kept request its task's effect never took
   // is let go at its deadline.
-  async function sweep(now: Date, runtimeShown: boolean) {
+  async function sweep(now: Date, asked: boolean) {
     const at = sql`${now.toISOString()}::timestamptz`;
-    await restartWaits(now, runtimeShown);
+    await restartWaits(now, asked);
     await housekeep((tx) =>
       tx
         .update(queue)
@@ -545,13 +546,12 @@ export function createPostgresConversationTurnQueue(
   async function onSettledRow<T>(
     turnId: ConversationTurnId,
     now: Date,
-    runtimeShown: boolean,
     work: (
       tx: Database,
       row: typeof queue.$inferSelect | undefined,
     ) => Promise<T>,
   ): Promise<T> {
-    await sweep(now, runtimeShown);
+    await sweep(now, false);
     const [found] = await db
       .select({ topicId: queue.topicId })
       .from(queue)
@@ -840,7 +840,7 @@ export function createPostgresConversationTurnQueue(
     },
 
     report: ({ turnId, leaseId, runtimeId, result, now }) =>
-      onSettledRow(turnId, now, true, async (tx, row) => {
+      onSettledRow(turnId, now, async (tx, row) => {
         if (row === undefined || row.state === "forgotten") {
           return "unknown_turn";
         }
@@ -860,7 +860,7 @@ export function createPostgresConversationTurnQueue(
       }),
 
     outcome: (turnId, now) =>
-      onSettledRow(turnId, now, false, async (_tx, row) => {
+      onSettledRow(turnId, now, async (_tx, row) => {
         if (row === undefined || row.state === "forgotten") return null;
         return row.state === "ended" ? outcomeOf(row.outcome) : "pending";
       }),

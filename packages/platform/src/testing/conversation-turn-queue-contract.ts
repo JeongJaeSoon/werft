@@ -343,7 +343,7 @@ export function conversationTurnQueueContract(
       });
     });
 
-    test("a runtime's report shows it is there: a waiting turn's take time starts again from it", async () => {
+    test("a runtime that reports held its turn till then: a waiting turn's take time starts again from the report", async () => {
       const h = harness(subject, 2);
       await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } });
       await h.enqueue({ requester: { kind: "user", id: "U0OUT2" } });

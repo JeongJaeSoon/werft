@@ -107,14 +107,15 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     else topicFreedAt.delete(topicId);
   };
 
-  // A runtime that asks or reports is there, and so is one that holds a turn
-  // (one with no room asks for none): a waiting turn with less than half its
-  // take time left waits a take time from now.
-  function restartWaits(now: Date, runtimeShown: boolean): void {
+  // A runtime that asks for a turn (`asked`) is there, and so is one that
+  // holds a turn (one with no room asks for none; one that reports still
+  // holds its turn): a waiting turn with less than half its take time left
+  // waits a take time from now.
+  function restartWaits(now: Date, asked: boolean): void {
     const out = [...entries.values()].some(
       (entry) => entry.state === "leased" && now < entry.lease.expiresAt,
     );
-    if (!runtimeShown && !out) return;
+    if (!asked && !out) return;
     for (const [id, entry] of entries) {
       if (
         entry.state === "queued" &&
@@ -272,7 +273,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     },
 
     async report({ turnId, leaseId, runtimeId, result, now }) {
-      restartWaits(now, true);
+      restartWaits(now, false);
       const found = entries.get(turnId);
       if (found === undefined) return "unknown_turn";
       const entry = settle(turnId, found, now);
