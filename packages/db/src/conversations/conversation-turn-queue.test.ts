@@ -834,18 +834,24 @@ describe("how long a reply waits for its judgment", () => {
     return { claimed: claimed.length, left: left.rows.length };
   };
 
-  for (const grade of ["m1", "m1_engaged"] as const) {
-    test(`a reply in a thread the agent took part in (${grade}) is judged a second inside 2 minutes, and dropped unjudged a second past them`, async () => {
-      expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS - 1_000)).toEqual({
-        claimed: 1,
-        left: 1,
-      });
-      expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS + 1_000)).toEqual({
-        claimed: 0,
-        left: 0,
-      });
-    }, 60_000);
-  }
+  const judgedInsideDroppedPast = async (grade: "m1" | "m1_engaged") => {
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS - 1_000)).toEqual({
+      claimed: 1,
+      left: 1,
+    });
+    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS + 1_000)).toEqual({
+      claimed: 0,
+      left: 0,
+    });
+  };
+
+  test("a reply in a thread of work done (m1) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1");
+  }, 60_000);
+
+  test("a reply in a thread the agent took part in (m1_engaged) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
+    await judgedInsideDroppedPast("m1_engaged");
+  }, 60_000);
 
   test("a reply of work going on (m1_to_task) is still judged past 2 minutes", async () => {
     expect(
