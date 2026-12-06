@@ -154,6 +154,15 @@ describe("a person's view marks", () => {
     expect(h.calls).toEqual([]);
   });
 
+  test("a seen_at in year 0000 is a validation error, not a storage failure", async () => {
+    const h = harness();
+    const marked = await h.mine("PUT", HOME, {
+      seen_at: "0000-01-01T00:00:00Z",
+    });
+    expect(marked.status).toBe(400);
+    expect(h.calls).toEqual([]);
+  });
+
   test("an oversized body is 413", async () => {
     const h = harness();
     const marked = await h.mine("PUT", HOME, {
