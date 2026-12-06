@@ -111,9 +111,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // that, so each takes 256 bytes more. A channel member's turn-on of a
   // stopped private channel (its action, refusal reasons and schemas) and the
   // session detail's stop binding put ./schemas 16 bytes and ./forms 40 bytes
-  // over those, so each takes 128 bytes more.
-  "./schemas": 166 * 1024 + 640,
-  "./forms": 164 * 1024,
+  // over those, so each takes 128 bytes more. The installation config's
+  // owner share and slot hold time put ./schemas 54 bytes and ./forms 69
+  // bytes over those, so each takes 128 bytes more again.
+  "./schemas": 166 * 1024 + 768,
+  "./forms": 164 * 1024 + 128,
 };
 
 test("every entry has a budget", () => {
