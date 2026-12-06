@@ -11,7 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
-import { readJobs } from "../.github/scripts/integration-jobs.ts";
+import {
+  assign,
+  readJobs,
+  selectDomains,
+  WORKSPACE_QUOTA_SUITES,
+} from "../.github/scripts/integration-jobs.ts";
+import { suiteFiles } from "../.github/scripts/test-files.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ci-plan-"));
 const script = join(import.meta.dir, "../.github/scripts/ci-plan.sh");
@@ -1103,10 +1109,11 @@ function accepted(fn: string, paths: string[]) {
 /**
  * What a job's files reach: relative imports, CSS @import and @source, the
  * workspace packages they import (as each package.json), and relative path
- * strings such as "../../docs/openapi.json". Not followed: paths built from
- * pieces, which a reviewer of the job's own files has to catch.
+ * strings such as "../../docs/openapi.json" (and with `rootStrings`, ones from
+ * the repository root such as "infra/compose.yml"). Not followed: paths built
+ * from pieces, which a reviewer of the job's own files has to catch.
  */
-function reach(entries: string[]) {
+function reach(entries: string[], { rootStrings = false } = {}) {
   const repo = join(import.meta.dir, "..");
   const isFile = (p: string) =>
     statSync(join(repo, p), { throwIfNoEntry: false })?.isFile() ?? false;
@@ -1138,19 +1145,35 @@ function reach(entries: string[]) {
   const seen = new Set<string>();
   const reached = new Set<string>();
   const stack = [...entries];
+  // A compose file a test names starts containers whose commands run files.
+  const leaf = (path: string) => {
+    if (rootStrings && /\.ya?ml$/.test(path)) stack.push(path);
+    else reached.add(path);
+  };
   while (stack.length > 0) {
     const file = stack.pop() ?? "";
     if (seen.has(file)) continue;
     seen.add(file);
     reached.add(file);
+    if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) continue;
+    const text = readFileSync(join(repo, file), "utf8");
+    // A container that mounts the repository at /app imports or runs a file
+    // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
+    if (rootStrings)
+      for (const [, path = ""] of text.matchAll(
+        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
+      )) {
+        const stat = statSync(join(repo, path), { throwIfNoEntry: false });
+        if (stat?.isFile()) stack.push(path);
+        else if (stat?.isDirectory())
+          reached.add(`${path.replace(/\/$/, "")}/`);
+      }
     if (/\.(sh|bash)$/.test(file)) {
       // A script names what it reads from the repository root.
-      for (const path of repoPaths(readFileSync(join(repo, file), "utf8")))
-        reached.add(path);
+      for (const path of repoPaths(text)) reached.add(path);
       continue;
     }
     if (!/\.(m?[jt]sx?|css)$/.test(file)) continue;
-    const text = readFileSync(join(repo, file), "utf8");
     const resolve = (spec: string) => normalize(join(dirname(file), spec));
     for (const [, spec = ""] of text.matchAll(
       /(?:\bfrom\s*|\bimport\s*\(?\s*|@source\s+|@import\s+)["']([^"']+)["']/g,
@@ -1193,7 +1216,20 @@ function reach(entries: string[]) {
         readings.push(normalize(join(dir, spec)));
       const existing = readings.filter((path) => existsSync(join(repo, path)));
       for (const path of existing.length > 0 ? existing : [resolve(spec)])
-        reached.add(isFile(path) ? path : `${path.replace(/\/$/, "")}/`);
+        if (isFile(path)) leaf(path);
+        else reached.add(`${path.replace(/\/$/, "")}/`);
+    }
+    // Test code reads repository files by such strings; elsewhere they are
+    // mostly names in messages.
+    if (!rootStrings || !(entries.includes(file) || file.startsWith("tests/")))
+      continue;
+    for (const [, spec = ""] of text.matchAll(
+      /["']((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^"'$\s]*)["']/g,
+    )) {
+      const path = spec.replace(/\/$/, "");
+      const stat = statSync(join(repo, path), { throwIfNoEntry: false });
+      if (stat?.isFile()) leaf(path);
+      else if (stat?.isDirectory()) reached.add(`${path}/`);
     }
   }
   return [...reached].filter((path) => !path.startsWith(".."));
@@ -1312,5 +1348,266 @@ test("a pull request of a path no conditional job builds from leaves them all ou
     helm: "true",
     demo: "true",
     ui_pack: "true",
+  });
+});
+
+describe("a pull request runs the integration domains its changed paths reach", () => {
+  const declaration = readFileSync(
+    join(import.meta.dir, "../.github/integration-domains.yml"),
+    "utf8",
+  );
+  // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request.
+  const selected = (paths: string[], event = "pull_request") =>
+    plan(fixture(undefined, paths), event, undefined, "main", "tagged", "", {
+      PLAN_DOMAINS: "true",
+    });
+  const ALL = JSON.stringify(allDomains);
+
+  // [changed paths, domains, e2e and the guides run, why everything runs]
+  test.each([
+    [
+      ["apps/worker/src/a.ts"],
+      '["api","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [
+      ["apps/control-host/src/a.ts"],
+      '["api","surface","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [
+      ["packages/storage/src/a.ts"],
+      '["api","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [["packages/client/src/a.ts"], '["surface","worker"]', "true", ""],
+    // egress's container imports /app/tests/object-route-fixture.ts, which
+    // reaches the codecs.
+    [
+      ["tests/object-route-fixture.ts"],
+      '["storage","egress","worker"]',
+      "false",
+      "",
+    ],
+    [
+      ["packages/adapters/runtimes/codecs/src/index.ts"],
+      '["api","surface","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    // Only the workspace-quota job runs their quota branch.
+    [
+      [
+        "packages/adapters/execution/local-docker/src/workspace.integration.test.ts",
+      ],
+      '["docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [
+      [
+        "packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts",
+      ],
+      '["docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    [
+      ["packages/adapters/execution/kubernetes/src/a.ts"],
+      '["docker","worker"]',
+      "true",
+      "",
+    ],
+    [["deploy/helm/werft/values.yaml"], '["docker","worker"]', "true", ""],
+    // Another suite's test file, examples/ and tests/ outside the stacks'
+    // own files reach neither the images nor the guides.
+    [["tests/architecture.test.ts"], '["worker"]', "false", ""],
+    [["tests/checkpoint-flow.test.ts"], '["storage","worker"]', "false", ""],
+    [["examples/sdk-push/a.ts"], '["surface","worker"]', "false", ""],
+    [
+      ["apps/worker/src/a.test.ts"],
+      '["api","storage","docker","egress","worker"]',
+      "false",
+      "",
+    ],
+    [["tests/e2e/client.ts"], '["worker"]', "true", ""],
+    [
+      ["tests/architecture.test.ts", "apps/worker/src/a.ts"],
+      '["api","storage","docker","egress","worker"]',
+      "true",
+      "",
+    ],
+    // What every domain's test files reach.
+    [
+      ["packages/db/src/a.ts"],
+      ALL,
+      "true",
+      "packages/db/src/a.ts: every domain reaches it",
+    ],
+    [["packages/db/src/a.test.ts"], ALL, "false", "every domain reaches it"],
+    [["packages/testkit/src/a.ts"], ALL, "true", "every domain reaches it"],
+    // bunfig.toml preloads @werft-ai/ui into every test process.
+    [
+      ["packages/ui/src/test-support/preload-dom-libraries.ts"],
+      ALL,
+      "true",
+      "every domain reaches it",
+    ],
+    [["packages/ui/src/a.tsx"], ALL, "true", "every domain reaches it"],
+    // Run everything, e2e and the guides too.
+    [
+      ["packages/contracts/src/a.ts"],
+      ALL,
+      "true",
+      "packages/contracts/src/a.ts: contracts",
+    ],
+    [["packages/db/migrations/0999_a.sql"], ALL, "true", ": migrations"],
+    [
+      ["apps/worker/src/a.test.ts", "packages/db/migrations/0999_a.sql"],
+      ALL,
+      "true",
+      ": migrations",
+    ],
+    [
+      [".github/workflows/ci.yml"],
+      ALL,
+      "true",
+      ": CI workflows, scripts and actions",
+    ],
+    [
+      [".github/scripts/unit-part.ts"],
+      ALL,
+      "true",
+      ": CI workflows, scripts and actions",
+    ],
+    [["bun.lock"], ALL, "true", ": dependencies"],
+    [["scripts/bun-install.sh"], ALL, "true", ": dependencies"],
+    [["apps/worker/package.json"], ALL, "true", ": dependencies"],
+    [["tsconfig.base.json"], ALL, "true", ": a root file"],
+    [["new-directory/a.ts"], ALL, "true", ": a directory no list sorts"],
+  ] as const)("%j runs %s, e2e %s", (paths, domains, product, why) => {
+    const result = selected([...paths]);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toMatchObject({
+      tests: "true",
+      domains,
+      product,
+      // Neither executable guide changed: they follow e2e.
+      quickstart: product,
+    });
+    if (why) expect(result.stderr).toContain(why);
+    else expect(result.stderr).toContain("the domains the changed paths reach");
+  });
+
+  test("prose, the web console alone, a main push and images.yml keep their plans", () => {
+    expect(selected(["docs/guide.md"]).output).toMatchObject({
+      domains: "[]",
+      product: "false",
+    });
+    expect(selected(["apps/web/src/a.tsx"]).output).toMatchObject({
+      domains: '["surface"]',
+      product: "true",
+    });
+    expect(selected(["apps/worker/src/a.ts"], "push").output).toMatchObject({
+      domains: ALL,
+      product: "true",
+      quickstart: "true",
+    });
+    // images.yml: no PLAN_DOMAINS, no bun needed.
+    expect(
+      plan(fixture(undefined, ["apps/worker/src/a.ts"])).output,
+    ).toMatchObject({
+      domains: ALL,
+      product: "true",
+    });
+  });
+
+  test("a guide changed next to a test file still runs the guides", () => {
+    expect(
+      selected(["tests/architecture.test.ts", "docs/quickstart.md"]).output,
+    ).toMatchObject({
+      domains: '["worker"]',
+      product: "false",
+      quickstart: "true",
+    });
+  });
+
+  test.each(readJobs(declaration).map(({ domain }) => domain))(
+    "every path the %s domain's test files reach selects it",
+    (domain) => {
+      const repo = join(import.meta.dir, "..");
+      const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
+      expect(owned?.length).toBeGreaterThan(0);
+      // bun test loads the root bunfig's preload before every file of a job.
+      const { preload } = Bun.TOML.parse(
+        readFileSync(join(repo, "bunfig.toml"), "utf8"),
+      ).test as { preload: string[] };
+      expect(preload.length).toBeGreaterThan(0);
+      const entries = [...preload.map((p) => normalize(p)), ...(owned ?? [])];
+      // Not reads: a whole top-level directory is a root a test joins paths
+      // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
+      const missing = reach(entries, { rootStrings: true }).filter(
+        (path) =>
+          !/^[^/]+\/$/.test(path) &&
+          path !== "apps/docs/" &&
+          !selectDomains(declaration, [path]).domains.includes(domain),
+      );
+      expect(missing).toEqual([]);
+    },
+  );
+
+  test("a malformed or empty selection fails instead of running less", () => {
+    expect(() => selectDomains(declaration, [])).toThrow("no changed paths");
+    expect(() =>
+      selectDomains(declaration.replace(/^shared:/m, "unshared:"), ["a/b"]),
+    ).toThrow("shared");
+    expect(() =>
+      selectDomains(
+        declaration.replace("      - tests/flow-harness.\n", "      - 7\n"),
+        ["apps/worker/src/a.ts"],
+      ),
+    ).toThrow("api: inputs");
+  });
+
+  test("select fails without printing a selection when it cannot judge", () => {
+    const script = join(
+      import.meta.dir,
+      "../.github/scripts/integration-jobs.ts",
+    );
+    const dir = mkdtempSync(join(tmpdir(), "ci-select-"));
+    try {
+      const empty = join(dir, "paths");
+      writeFileSync(empty, "");
+      for (const file of [empty, join(dir, "missing")]) {
+        const out = Bun.spawnSync(["bun", script, "select", file]);
+        expect(out.exitCode).not.toBe(0);
+        expect(out.stdout.toString()).toBe("");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the quota suites are the files the workspace-quota job runs", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { if: string; steps: { run?: string }[] }> };
+    const job = workflow.jobs["workspace-quota"];
+    const run = job?.steps.find((step) => step.run?.includes("bun test"))?.run;
+    expect(run?.split(/\s+/).filter((word) => word.endsWith(".ts"))).toEqual(
+      WORKSPACE_QUOTA_SUITES,
+    );
+    expect(job?.if).toContain("needs.changes.outputs.product == 'true'");
+    for (const path of WORKSPACE_QUOTA_SUITES) {
+      const { domains, product } = selectDomains(declaration, [path]);
+      expect(product).toBe(true);
+      expect(domains).toContain("docker");
+    }
   });
 });

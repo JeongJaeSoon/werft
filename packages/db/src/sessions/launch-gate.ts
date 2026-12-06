@@ -93,6 +93,7 @@ export const LAUNCH_GATES = {
     "not_revoked",
     "source_kept",
     "no_takeover",
+    "within_budget",
     "restore_due",
   ],
   /** A reserved session given up on because the catalog dropped its pair. */

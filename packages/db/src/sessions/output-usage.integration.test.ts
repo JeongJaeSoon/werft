@@ -89,7 +89,11 @@ integration("installation output usage on PostgreSQL", () => {
     return { sessionId, commit, key };
   }
 
-  const usage = () => createPostgresUsageReader(db).installationUsage();
+  const usage = () =>
+    createPostgresUsageReader(db).installationUsage({
+      costUsd: Number.POSITIVE_INFINITY,
+      tokens: null,
+    });
 
   test("counts each kept output object once and gives back what collection released", async () => {
     const empty = await usage();
