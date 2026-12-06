@@ -7,8 +7,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  NOT_FOUND,
   requirePermitted,
-  SessionServiceError,
 } from "../access-control/index.ts";
 import type {
   SessionAttributionRecord,
@@ -111,7 +111,7 @@ export function createSessionAttributionService(deps: {
       });
       const record = await deps.store.attribution(sessionId);
       if (record === null || record.ownerId !== caller.ownerId) {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return attributionView(
         record,

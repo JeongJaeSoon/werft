@@ -1,5 +1,6 @@
 import {
   type ConfigTokenSummary,
+  delay,
   type RotatedConfigToken,
   type SecretAudit,
   SessionServiceError,
@@ -97,9 +98,7 @@ export function createSlackConfigTokens(deps: {
 }) {
   const { store, api } = deps;
   const now = deps.now ?? (() => new Date());
-  const sleep =
-    deps.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = deps.sleep ?? delay;
 
   async function persist(
     workspaceId: string,

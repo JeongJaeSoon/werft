@@ -89,6 +89,7 @@ export {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
   tellConversationTurnQueue,
+  tellSlotFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export * from "./conversations/engagements.ts";

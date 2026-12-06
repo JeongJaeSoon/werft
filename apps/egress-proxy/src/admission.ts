@@ -1,4 +1,14 @@
 /**
+ * How long work past the counts waits for a slot before it is refused: the
+ * undecided hold's span. A conversation runtime call has no retry of its
+ * own, and an engine's two come within seconds; a burst is ridden out here.
+ * A kept connection that goes quiet is closed at the head deadline, which
+ * this outlasts: a client whose own pool holds all of its slots gets one
+ * back within it.
+ */
+export const DEFAULT_ADMISSION_WAIT_MS = 20_000;
+
+/**
  * Slots for work arriving from many clients: so many at once in all, and so
  * many from one client. Work past either waits rather than being refused,
  * each client's in arrival order and the clients in turn: a client served
@@ -18,6 +28,8 @@ export type Admission = {
   admit(client: string, gone: AbortSignal): Promise<(() => void) | null>;
   /** Whether `client` holds all the slots one client may. */
   full(client: string): boolean;
+  /** Whether every slot in all is taken. */
+  taken(): boolean;
 };
 
 type Waiter = { client: string; settle: (release: () => void) => void };
@@ -79,6 +91,7 @@ export function createAdmission(options: {
 
   return {
     full,
+    taken: () => open >= total,
     admit(client, gone) {
       if (open < total && !full(client)) return Promise.resolve(take(client));
       const queue = waiting.get(client) ?? [];

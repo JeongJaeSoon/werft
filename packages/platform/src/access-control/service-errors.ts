@@ -48,6 +48,13 @@ export const ACTOR_INACTIVE = () =>
     "This principal is no longer a member of the workspace",
   );
 
+export const WORKSPACE_RECLAIMING = () =>
+  new SessionServiceError(
+    "BACKEND_UNAVAILABLE",
+    "The session's workspace is being reclaimed; retry the same request shortly",
+    { afterSeconds: 10 },
+  );
+
 export const TEAM_NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "No team in this workspace has that id");
 

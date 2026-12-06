@@ -1,4 +1,10 @@
-import type { EstimatedBudgetLine, UnknownBudgetHeld } from "@werft-ai/db";
+import {
+  type Database,
+  type EstimatedBudgetLine,
+  settleDeadUnknownBudget,
+  tellSlotFreed,
+  type UnknownBudgetHeld,
+} from "@werft-ai/db";
 import {
   type ReconcilerEnvironment,
   type ReconcilerLogger,
@@ -51,6 +57,18 @@ export async function runDeadUnknownBudgetSettle(input: {
         },
       ),
   });
+}
+
+/**
+ * The settle the reconciler's pass runs over `db`: each call it takes out of
+ * flight frees the installation slot it held, and a lease waiting on the
+ * slots is told so in that call's transaction.
+ */
+export function settleDeadUnknownIn(
+  db: Database,
+): Parameters<typeof runDeadUnknownBudgetSettle>[0]["settle"] {
+  return (options) =>
+    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellSlotFreed });
 }
 
 /**

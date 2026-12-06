@@ -1,6 +1,10 @@
 import type { ListSessionOutputsResponse } from "@werft-ai/contracts";
 import type { StoredOutput } from "@werft-ai/runtime-core";
-import { type Caller, SessionServiceError } from "../access-control/index.ts";
+import {
+  type Caller,
+  NOT_FOUND,
+  SessionServiceError,
+} from "../access-control/index.ts";
 import type {
   SessionOutputBodyResult,
   SessionOutputsResult,
@@ -75,7 +79,7 @@ export function createSessionOutputService(deps: {
       const opened = await source.openOutput(sessionId, path);
       if (opened.status === "unavailable") unavailable(opened.reason);
       if (opened.status === "missing") {
-        throw new SessionServiceError("NOT_FOUND", "Resource not found");
+        throw NOT_FOUND();
       }
       return { body: opened.body, output: opened.output };
     },

@@ -3,7 +3,6 @@ import {
   admitsBudgetReserve,
   assertBudgetAmount,
   type BudgetAmount,
-  type BudgetLedger,
   type BudgetLimit,
   type BudgetOwner,
   type BudgetReleaseResult,
@@ -697,13 +696,5 @@ export async function budgetUsageOf(
       (amount) => amount.tokens,
       limit.tokens === null ? null : { costUsd: null, tokens: limit.tokens },
     ),
-  };
-}
-
-export function createBudgetLedger(db: Database): BudgetLedger {
-  return {
-    reserve: (input) => db.transaction((tx) => reserveBudgetIn(tx, input)),
-    settle: (input) => db.transaction((tx) => settleBudgetIn(tx, input)),
-    release: (callId) => db.transaction((tx) => releaseBudgetIn(tx, callId)),
   };
 }
