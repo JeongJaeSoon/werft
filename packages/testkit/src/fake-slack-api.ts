@@ -1217,8 +1217,16 @@ export function createFakeSlackWebApi(
       if (url.pathname === "/fake/statuses" && request.method === "GET") {
         return Response.json({ ok: true, statuses });
       }
+      // `after`: skip that many, so a poller reads only what is new.
       if (url.pathname === "/fake/messages" && request.method === "GET") {
-        return Response.json({ ok: true, messages });
+        const after = Number(url.searchParams.get("after") ?? "0");
+        if (!Number.isSafeInteger(after) || after < 0) {
+          return Response.json(
+            { ok: false, error: "invalid_request" },
+            { status: 400 },
+          );
+        }
+        return Response.json({ ok: true, messages: messages.slice(after) });
       }
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
         return Response.json({ ok: true, reactions });
