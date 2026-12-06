@@ -19,6 +19,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   pendingRequests,
+  queueMessages,
   sessions,
   turnContinuations,
   turns,
@@ -186,6 +187,17 @@ async function line(sessionId: string) {
   ]);
 }
 
+/** The turn of each queue row of the session, oldest first: a worker's order. */
+async function queueRows(sessionId: string) {
+  const rows = await db
+    .select({ sequence: turns.sequence })
+    .from(queueMessages)
+    .innerJoin(turns, eq(turns.id, queueMessages.turnId))
+    .where(eq(queueMessages.sessionId, sessionId))
+    .orderBy(asc(queueMessages.id));
+  return rows.map((row) => row.sequence);
+}
+
 /** The worker a resume launches, restored, and what it is handed in turn. */
 async function resumed(sessionId: string) {
   const launch = await launchSession(db, { sessionId });
@@ -264,6 +276,8 @@ describe("input sent to a session a park holds for a person's answer", () => {
       [3, "queued", "and one more thing"],
       [4, "queued", "and another"],
     ]);
+    // One queue row a turn, in sequence order: none written twice or left out.
+    expect(await queueRows(turn.sessionId)).toEqual([2, 3, 4]);
     expect((await admission(turn.sessionId))?.admission).toBe("resuming");
     const worker = await resumed(turn.sessionId);
     expect([
@@ -311,6 +325,7 @@ describe("input sent to a session a park holds for a person's answer", () => {
       [2, "queued", "carries the answer"],
       [3, "queued", "and one more thing"],
     ]);
+    expect(await queueRows(turn.sessionId)).toEqual([2, 3]);
     const worker = await resumed(turn.sessionId);
     expect([await worker.runNext(), await worker.runNext()]).toEqual([
       "2",
@@ -336,6 +351,7 @@ describe("input sent to a session a park holds for a person's answer", () => {
       [3, "queued", "carries the answer"],
       [4, "queued", "said while it was parked"],
     ]);
+    expect(await queueRows(turn.sessionId)).toEqual([2, 3, 4]);
   });
 
   test("a park still draining takes it too, and leaves one place for the turn it will park", async () => {
