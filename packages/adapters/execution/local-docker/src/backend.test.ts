@@ -2766,7 +2766,7 @@ describe("LocalDockerBackend worker network limit", () => {
   const limited = (networkLimit: number) =>
     new LocalDockerBackend({ ...configFor(docker.host), networkLimit });
 
-  test("counts every installation's worker networks on the daemon, and builds nothing past the limit", async () => {
+  test("counts every installation's worker networks on the daemon, builds nothing past the limit, and says how many are its own", async () => {
     docker.addNetwork("werft-net-test-b-exec-other-g1", {
       labels: {
         [LABELS.installation]: "test-b",
@@ -2781,7 +2781,7 @@ describe("LocalDockerBackend worker network limit", () => {
 
     await expect(refused).rejects.toBeInstanceOf(ExecutionRoomError);
     await expect(refused).rejects.toThrow(
-      "the Docker daemon holds 2 worker networks, at EXECUTION_NETWORK_LIMIT 2",
+      "the Docker daemon holds 2 worker networks (1 of this installation), at EXECUTION_NETWORK_LIMIT 2",
     );
     expect(workerNetworks()).toBe(2);
     expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
@@ -2791,6 +2791,20 @@ describe("LocalDockerBackend worker network limit", () => {
     expect(
       workspaceNameOf(docker, second().sessionId, "test-a"),
     ).toBeUndefined();
+  });
+
+  test("counts no other Docker network, an installation's own included, without the worker network label", async () => {
+    docker.addNetwork("compose_default", { labels: {} });
+    docker.addNetwork("werft-test-a-egress", {
+      labels: { [LABELS.installation]: "test-a" },
+    });
+    const backend = limited(2);
+    await backend.ensureExecution(intentFor());
+
+    const ensured = await backend.ensureExecution(second());
+
+    expect(ensured.created).toBe(true);
+    expect(workerNetworks()).toBe(2);
   });
 
   test("a launch refused for room is built once one before it is terminated", async () => {

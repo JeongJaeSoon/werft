@@ -56,7 +56,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresMemoryRefusalListStore,
   createPostgresMemoryStore,
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
@@ -174,7 +173,6 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
-  createMemoryRefusalListService,
   createMemoryService,
   createModelMoveRunner,
   createOutcomeRefresher,
@@ -377,6 +375,7 @@ import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
+import { memoryConsoleRoutes } from "./memory-console.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
@@ -463,7 +462,6 @@ import {
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
-import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -914,10 +912,10 @@ const conversationTurnList = createConversationTurnListService({
   agents: agentStore,
   store: createPostgresConversationTurnListStore(db),
 });
-const memoryRefusalList = createMemoryRefusalListService({
+const memoryConsole = memoryConsoleRoutes({
+  db,
   authorization,
   agents: agentStore,
-  store: createPostgresMemoryRefusalListStore(db),
 });
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
@@ -2172,7 +2170,7 @@ const workers = createWorkerGateway({
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
-    turnStallAfterSec: () => installationConfig.get("turn_stall_after_sec"),
+    ...installationConfig.turnSettings(limits.executionSlotLimit),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
@@ -2491,7 +2489,7 @@ const app = createApiApp({
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
     registerConversationTurnRoutes(router, conversationTurnList);
-    registerMemoryRefusalRoutes(router, memoryRefusalList);
+    memoryConsole(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {

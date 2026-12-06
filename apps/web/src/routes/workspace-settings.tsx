@@ -33,6 +33,10 @@ import { ReasonButton } from "../auth/reason-button.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import {
+  MemoryCeilingSetting,
+  MemoryCeilingValue,
+} from "./workspace-memory-ceiling.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -77,6 +81,7 @@ export function WorkspaceSettingsScreen() {
         <>
           <AuditRetention onOutcome={setOutcome} />
           <WebFetchPreflight onOutcome={setOutcome} />
+          <MemoryCeilingSetting onOutcome={setOutcome} />
         </>
       ) : (
         <ReadOnlySettings />
@@ -183,6 +188,7 @@ function ReadOnlySettings() {
           )}
         </div>
       </SettingsSection>
+      <MemoryCeilingValue />
     </>
   );
 }

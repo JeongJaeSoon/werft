@@ -39,7 +39,12 @@ import {
 } from "./schema.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./sessions/input-limits.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  TEST_QUEUE,
+  waitingIds,
+} from "./testing/launches.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
 import {
   fixtureRelease,
@@ -1041,14 +1046,15 @@ integration("installation limits on PostgreSQL", () => {
       const under = await queuedSession();
       await spend(under.session_id, COST_LIMIT_USD - 0.01);
       const demand = await store().inspectDemand({ limit: 1_000 });
-      expect(demand.eligibleSessionIds).not.toContain(spent.session_id);
-      expect(demand.eligibleSessionIds).toContain(under.session_id);
+      expect(waitingIds(demand)).not.toContain(spent.session_id);
+      expect(waitingIds(demand)).toContain(under.session_id);
 
       const other = await queuedSession();
       await spend(other.session_id, COST_LIMIT_USD);
       expect(
         await store().reserveLaunch({
           backend: "local_docker",
+          queue: TEST_QUEUE,
           image: "sha256:worker",
           now: new Date(),
           resources: {
@@ -1233,17 +1239,16 @@ integration("installation limits on PostgreSQL", () => {
       const under = await queuedSession();
       await spendTokens(under.session_id, TOKEN_LIMIT - 1);
       const demand = await store(TOKEN_LIMIT).inspectDemand({ limit: 1_000 });
-      expect(demand.eligibleSessionIds).not.toContain(spent.session_id);
-      expect(demand.eligibleSessionIds).toContain(under.session_id);
+      expect(waitingIds(demand)).not.toContain(spent.session_id);
+      expect(waitingIds(demand)).toContain(under.session_id);
       // The same count with no token limit set is demanded as before.
       const unlimited = await queuedSession();
       await spendTokens(unlimited.session_id, TOKEN_LIMIT);
       expect(
-        (await store().inspectDemand({ limit: 1_000 })).eligibleSessionIds,
+        waitingIds(await store().inspectDemand({ limit: 1_000 })),
       ).toContain(unlimited.session_id);
       expect(
-        (await store(TOKEN_LIMIT).inspectDemand({ limit: 1_000 }))
-          .eligibleSessionIds,
+        waitingIds(await store(TOKEN_LIMIT).inspectDemand({ limit: 1_000 })),
       ).not.toContain(unlimited.session_id);
 
       const other = await queuedSession();
@@ -1251,6 +1256,7 @@ integration("installation limits on PostgreSQL", () => {
       expect(
         await store(TOKEN_LIMIT).reserveLaunch({
           backend: "local_docker",
+          queue: TEST_QUEUE,
           image: "sha256:worker",
           now: new Date(),
           resources: {

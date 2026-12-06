@@ -335,11 +335,23 @@ export type ResolvedCredential =
   | { kind: "bootstrap" }
   | null;
 
+/** What a session's hold on its slot is judged with, from one read. */
+export type SeatSettings = {
+  slotLimit: number;
+  ownerSharePercent: number;
+  slotHoldSec: number;
+};
 export type NextInputInput = {
   fence: WorkerFence;
   now: Date;
   // A session that has spent this much is handed no new turn.
   budget: SessionBudget;
+  /**
+   * With them, a session whose turn ended competes for its slot again
+   * (`returnsSlotAtTurnEnd`): one that would lose it is handed nothing and
+   * told to drain, its next turn left queued. Absent, it keeps the slot.
+   */
+  seats?: SeatSettings;
   /**
    * The engines this build installs. An attempt whose launch or session
    * names another, or whose session's runtime none of them runs (an older

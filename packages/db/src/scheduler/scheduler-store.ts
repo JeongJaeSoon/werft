@@ -47,7 +47,6 @@ import {
   isNull,
   lte,
   max,
-  notExists,
   notInArray,
   or,
   type SQL,
@@ -69,15 +68,19 @@ import {
 } from "../schema.ts";
 import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
+  awaitingLaunch,
   contextCoverage,
   contextGap,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
   keptWithoutClaim,
-  launchable,
   launchRefusal,
+  readLineFacts,
   recordEvent,
+  recordRoomWait,
   setAsideReclaimable,
+  slotOnItsWayBack,
+  waitedSinceCapacityWait,
 } from "../sessions/index.ts";
 import {
   createPostgresWorkerUnitOfWork,
@@ -198,31 +201,6 @@ function launchStillWanted(db: Database) {
   );
 }
 
-/**
- * The launch queue: the `unassigned_sessions` ⋈ `sessions` rows a scheduler
- * pass may launch, before its LIMIT. The platform metrics count the same
- * rows, so their queue is the one the scheduler drains.
- */
-export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
-  return and(
-    // Budget and restore backoff included: before the LIMIT, so a backlog
-    // of spent sessions cannot crowd out the ones that can still run, nor
-    // sessions waiting out a restore backoff.
-    launchable("queue", { budget }),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(workerLaunches)
-        .where(and(eq(workerLaunches.sessionId, sessions.id), holdsSlot())),
-    ),
-  ) as SQL;
-}
-
-/** How long the launch has waited for room, in ms on the database clock. */
-function waitedSinceCapacityWait() {
-  return sql<number>`(extract(epoch from (${DB_NOW} - ${workerLaunches.capacityWaitSince})) * 1000)::float8`;
-}
-
 /** The scheduler, with the surface's part its worker side reads sources through. */
 export function createPostgresSchedulerStore(
   db: Database,
@@ -307,30 +285,19 @@ export function createPostgresSchedulerStore(
       if (limit <= 0) {
         return {
           activeExecutionCount: active?.count ?? 0,
-          eligibleSessionIds: [],
+          waiting: [],
+          owners: [],
+          truncated: false,
         };
       }
       const budget = await budgetNow();
-      const eligible = await db
-        .select({ sessionId: unassignedSessions.sessionId })
-        .from(unassignedSessions)
-        .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
-        .where(
-          and(
-            awaitingLaunch(db, budget),
-            excluding.length === 0
-              ? undefined
-              : notInArray(unassignedSessions.sessionId, [...excluding]),
-          ),
-        )
-        .orderBy(
-          asc(unassignedSessions.signaledAt),
-          asc(unassignedSessions.sessionId),
-        )
-        .limit(limit);
       return {
         activeExecutionCount: active?.count ?? 0,
-        eligibleSessionIds: eligible.map((row) => row.sessionId),
+        ...(await readLineFacts(db, {
+          limit,
+          excluding,
+          eligible: awaitingLaunch(db, budget),
+        })),
       };
     },
 
@@ -441,6 +408,8 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          queueOwner: input.queue.owner,
+          queueSource: input.queue.source,
           resources: intent.resources,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
@@ -624,6 +593,9 @@ export function createPostgresSchedulerStore(
         };
       });
     },
+
+    recordRoomWait: (ref, message) =>
+      recordRoomWait(db, ref, message.slice(0, LAUNCH_ERROR_MAX_CHARS)),
 
     async clearCapacityWait(ref: ExecutionRef): Promise<number | null> {
       return db.transaction(async (tx) => {
@@ -983,12 +955,9 @@ export function createPostgresSchedulerStore(
           image: workerLaunches.image,
           sessionId: sessions.id,
           // A drained worker with a turn still open is not giving its room
-          // back soon; only one with none is on its way out.
-          stopping: sql<boolean>`${workerLaunches.drainRequestedAt} IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM ${turns}
-            WHERE ${turns.sessionId} = ${sessions.id}
-              AND ${inArray(turns.status, OPEN_TURN_STATUSES)}
-          )`,
+          // back soon; only one with none is on its way out, asked to go or
+          // going at its turn's end.
+          stopping: sql<boolean>`${slotOnItsWayBack()}`,
           drainRequested: sql<boolean>`${workerLaunches.drainRequestedAt} IS NOT NULL`,
           idle: sql<boolean>`${idleWorkerCondition()}`,
           idleSince: idleSince(),
