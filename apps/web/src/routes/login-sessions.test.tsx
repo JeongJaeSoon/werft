@@ -391,9 +391,9 @@ describe("로그인 세션", () => {
     );
   });
 
-  test("공백 없는 64자 공급자 이름은 아무 데서나 줄을 바꾸고, 방향 문자가 든 이름은 그 줄의 방향을 바꾸지 못하게 따로 둔다", async () => {
-    const long = `${"AcmeCorporationInternationalHoldingsSingleSignOnIdentityProvider".slice(0, 64)}`;
-    const reversed = "‮Okta Login";
+  test("공백 없는 64자 공급자 이름은 아무 데서나 줄을 바꾼다", async () => {
+    const long =
+      "AcmeCorporationInternationalHoldingsSingleSignOnIdentityProvider";
     expect(long).toHaveLength(64);
     renderAt(
       PAGE,
@@ -402,18 +402,29 @@ describe("로그인 세션", () => {
           current: true,
           login_method: { kind: "oidc", provider_display_name: long },
         }),
-        sessionOf({
-          login_method: { kind: "oidc", provider_display_name: reversed },
-        }),
       ]).routes,
     );
-    const [first, second] = await rows();
-    const wide = methodLine(first as HTMLElement);
+    const [row] = await rows();
+    const wide = methodLine(row as HTMLElement);
     expect(wide.textContent).toBe(`로그인 방법: ${long}`);
     expect(wide.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["min-w-0", "[overflow-wrap:anywhere]"]),
     );
-    const turned = methodLine(second as HTMLElement);
+  });
+
+  test("방향 문자가 든 공급자 이름은 그 줄의 방향을 바꾸지 못하게 따로 둔다", async () => {
+    const reversed = "‮Okta Login";
+    renderAt(
+      PAGE,
+      sessionServer([
+        sessionOf({
+          current: true,
+          login_method: { kind: "oidc", provider_display_name: reversed },
+        }),
+      ]).routes,
+    );
+    const [row] = await rows();
+    const turned = methodLine(row as HTMLElement);
     expect(turned.querySelector("bdi")?.textContent).toBe(reversed);
     // The label stays outside the isolate.
     expect(turned.firstChild?.textContent?.startsWith("로그인 방법")).toBe(
