@@ -58,28 +58,19 @@ export function requesterUserOf(root: BudgetRoot): string | null {
 }
 
 /**
- * The locks of the keys a call is counted under, sorted. Anything that
- * moves a call into or out of what a limit counts by a test of the clock
- * (a first grant before its token expires) takes them too, so an issue
- * never reads that call on the other side of the change.
+ * The lock of the agent a call is counted under: its channel and topic are
+ * the agent's too. Anything that moves a call into or out of what a limit
+ * counts by a test of the clock (a first grant before its token expires)
+ * takes it too, so an issue never reads that call on the other side of the
+ * change.
  */
 async function lockConversationCallLimitsIn(
   tx: Database,
-  call: {
-    workspaceId: string;
-    agentId: string;
-    requesterUserId: string | null;
-  },
+  call: { agentId: string },
 ): Promise<void> {
-  const keys = [`agent:${call.agentId}`];
-  if (call.requesterUserId !== null) {
-    keys.push(`requester:${call.workspaceId}:${call.requesterUserId}`);
-  }
-  for (const key of keys.sort()) {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_limit'), hashtext(${key}))`,
-    );
-  }
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_limit'), hashtext(${`agent:${call.agentId}`}))`,
+  );
 }
 
 /** What one call is counted under while in progress. */
@@ -111,11 +102,10 @@ type LimitReached<L extends string> = {
 };
 
 /**
- * Counts the calls in progress under each of the scope's keys, holding each
- * key's lock to the end of `tx`: the first key at its limit, or null when the
- * call fits. A call written in `tx` after a null is counted by the next one.
- * Take it after the call's own locks and before any budget row; the keys are
- * taken sorted, so two callers sharing a person never wait on each other.
+ * Counts the calls in progress under each of the scope's keys, holding the
+ * agent's lock to the end of `tx`: the first key at its limit, or null when
+ * the call fits. A call written in `tx` after a null is counted by the next
+ * one. Take it after the call's own locks and before any budget row.
  */
 export async function holdConversationCallLimitsIn<L extends string>(
   tx: Database,
@@ -140,13 +130,6 @@ export async function holdConversationCallLimitsIn<L extends string>(
       scope.topicId === null
         ? null
         : and(ofAgent, eq(c.topicId, scope.topicId)),
-    requester:
-      scope.requesterUserId === null
-        ? null
-        : and(
-            eq(c.workspaceId, scope.workspaceId),
-            eq(c.requesterUserId, scope.requesterUserId),
-          ),
   };
   const unknown = and(eq(c.state, "in_flight"), isNotNull(c.unknownAt));
   const otherTurn =
@@ -176,7 +159,7 @@ export async function holdConversationCallLimitsIn<L extends string>(
           and(eq(c.state, "reserved"), gt(c.expiresAt, DB_NOW)),
           eq(c.state, "in_flight"),
         ),
-        or(ofAgent, scoped.requester ?? undefined),
+        ofAgent,
         otherTurn,
       ),
     );
@@ -194,6 +177,18 @@ export async function holdConversationCallLimitsIn<L extends string>(
   }
   return null;
 }
+
+/**
+ * Whether a call of the topic is in progress, as an issue counts one
+ * (holdConversationCallLimitsIn), in SQL: a topic takes one call at a time,
+ * so a turn of it handed out now would have its call refused.
+ */
+export const topicCallInProgress = (topicId: SQL) => sql`EXISTS (
+  SELECT 1 FROM conversation_calls topic_call
+  WHERE topic_call.topic_id = ${topicId}
+    AND topic_call.state IN ('reserved', 'in_flight')
+    AND (topic_call.state = 'in_flight'
+      OR topic_call.expires_at > clock_timestamp()))`;
 
 // The first instant of the month (UTC) `at` falls in, as budget accounts
 // cut months.

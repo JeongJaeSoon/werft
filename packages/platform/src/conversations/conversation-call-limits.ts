@@ -9,7 +9,6 @@ import type { ConversationCallClass } from "@werft-ai/contracts";
 export const CONVERSATION_CALL_LIMIT_VALUES = [
   "channel",
   "topic",
-  "requester",
   "agent",
 ] as const;
 export type ConversationCallLimit =
@@ -21,9 +20,6 @@ export const CONVERSATION_CALL_LIMITS = {
   channel: 1,
   // One topic's calls, whatever their class.
   topic: 1,
-  // One person's calls in the workspace, over every agent. A call with no
-  // requester (M1, an operator's) is not counted.
-  requester: 4,
   // Every call of the agent, an operator's included.
   agent: 8,
 } as const satisfies Record<ConversationCallLimit, number>;

@@ -47,11 +47,11 @@ export function skillGateProcess(
     options.maxConcurrent ?? SKILL_GATE_MAX_CONCURRENT,
   );
   return {
-    run(input, scheduled = false) {
+    run(input, scheduled) {
       return inTurn(
         scheduled,
         () => failed("timeout", "the deadline passed while the run waited"),
-        () => runOnce(input, entry, options),
+        (limitMs) => runOnce(input, entry, options, limitMs),
       );
     },
   };
@@ -61,6 +61,7 @@ async function runOnce(
   input: SkillGateInput,
   entry: string,
   options: SkillGateProcessOptions,
+  limitMs: number,
 ): Promise<SkillGateRun> {
   try {
     const run = await runBounded(
@@ -69,7 +70,10 @@ async function runOnce(
       dirname(entry),
       {
         name: "the skill gate",
-        timeoutMs: options.timeoutMs ?? SKILL_GATE_TIMEOUT_MS,
+        timeoutMs: Math.min(
+          options.timeoutMs ?? SKILL_GATE_TIMEOUT_MS,
+          limitMs,
+        ),
         reportLimitBytes:
           options.reportLimitBytes ?? SKILL_GATE_REPORT_LIMIT_BYTES,
         stdin: serialize(input),

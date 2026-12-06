@@ -1,9 +1,14 @@
 // Test fixtures only: the rows a queued turn stands on, for the turn queue's
 // contract over the database.
 import { randomUUID } from "node:crypto";
-import type { ConversationTopicId } from "@werft-ai/contracts";
+import {
+  type ConversationInputId,
+  type ConversationTopicId,
+  conversationInputIdSchema,
+} from "@werft-ai/contracts";
 import type { QueuedConversationTurn } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { insertWebInputTurn } from "../conversations/conversation-turns.ts";
 import type { Database } from "../queries.ts";
@@ -91,4 +96,43 @@ export async function conversationTurnQueueFixture(db: Database) {
       };
     },
   };
+}
+
+/** A reply in the turn's thread, held for M1's judgment: its input's id. */
+export async function heldReply(
+  db: Database,
+  turn: QueuedConversationTurn,
+): Promise<ConversationInputId> {
+  await db.execute(
+    sql`UPDATE agents SET conversation_rollout = 'shadow' WHERE id = ${turn.scope.agent_id}::uuid`,
+  );
+  const inputId = conversationInputIdSchema.parse(randomUUID());
+  const ts = `1700000900.${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`;
+  await db.execute(sql`
+    INSERT INTO conversation_inputs (
+      id, workspace_id, agent_id, topic_id, seq, slack_team_id,
+      slack_channel_id, slack_ts, requester_kind, requester_id, body,
+      buffer_expires_at
+    )
+    SELECT ${inputId}::uuid, ${turn.scope.workspace_id}::uuid,
+      ${turn.scope.agent_id}::uuid, ${turn.scope.topic_id}::uuid,
+      COALESCE(MAX(i.seq), 0) + 1, ${TEAM}, ${CHANNEL}, ${ts},
+      'slack_user', 'U0REPLY', 'a reply', now() + interval '10 minutes'
+    FROM conversation_inputs i
+    WHERE i.topic_id = ${turn.scope.topic_id}::uuid`);
+  await db.transaction((tx) =>
+    requestReplyJudgment(tx, {
+      workspaceId: turn.scope.workspace_id,
+      agentId: turn.scope.agent_id,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts,
+      topicId: turn.scope.topic_id,
+      inputId,
+      sessionId: null,
+      heldAs: "m1",
+      rule: { decision: "reply", reason: "default_reply" },
+    }),
+  );
+  return inputId;
 }

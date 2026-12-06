@@ -25,6 +25,8 @@ import {
   heldForReply,
   m1ChannelCap,
 } from "./conversation-judgments.ts";
+import { judgmentSlotFree } from "./conversation-slots.ts";
+import { tellSlotFreed } from "./conversation-turn-queue.ts";
 import { channelMarksSettledAt } from "./deleted-sources.ts";
 import { rowColumns, stillListened } from "./judgment-buffer.ts";
 
@@ -120,12 +122,14 @@ async function failOverdue(tx: Database, at: SQL) {
 /**
  * Closes one channel's batch under its lock, or returns null when the
  * channel is not due after all: another caller closed it, its judgment is
- * still running, or it stopped being heard.
+ * still running, it stopped being heard, or the installation has no slot for
+ * its judgment (`slotFree`, asked last).
  */
 async function closeChannel(
   tx: Database,
   channel: Channel,
   at: SQL,
+  slotFree: () => Promise<boolean>,
 ): Promise<ClosedJudgmentBatch | null> {
   const [locked] = rowsOf<{ locked: boolean }>(
     await tx.execute(
@@ -219,6 +223,8 @@ async function closeChannel(
       : [];
   if (taken.length === 0) return null;
   const state = room ? "judging" : "rate_limited";
+  // Its messages wait in the buffer for a slot; a batch past the cap takes none.
+  if (state === "judging" && !(await slotFree())) return null;
   const id = judgmentBatchIdSchema.parse(randomUUID());
   await tx.execute(sql`
     INSERT INTO judgment_batches (
@@ -306,7 +312,15 @@ export function createPostgresJudgmentBatchStore(
               ),
               sql`, `,
             )})`;
+      const { slots } = options;
       const closed = await db.transaction(async (tx) => {
+        // Asked once: the slots' lock is held from then until the close ends.
+        let free: Promise<boolean> | undefined;
+        const slotFree = () => {
+          if (slots === undefined) return Promise.resolve(true);
+          free ??= judgmentSlotFree(tx, at, slots);
+          return free;
+        };
         await failOverdue(tx, at);
         // Cheap first look; each channel is judged again under its lock.
         const channels = rowsOf<Channel>(
@@ -341,7 +355,7 @@ export function createPostgresJudgmentBatchStore(
             LIMIT ${CLOSE_CANDIDATES}`),
         );
         for (const channel of channels) {
-          const closed = await closeChannel(tx, channel, at);
+          const closed = await closeChannel(tx, channel, at, slotFree);
           if (closed !== null) return closed;
         }
         return null;
@@ -369,6 +383,7 @@ export function createPostgresJudgmentBatchStore(
             RETURNING id`),
         );
         if (ended.length === 0) return "late";
+        await tellSlotFreed(tx);
         if (result.left.length > 0) {
           await tx.execute(sql`
             UPDATE conversation_inputs SET judgment_batch_id = NULL
@@ -383,9 +398,12 @@ export function createPostgresJudgmentBatchStore(
     },
 
     async fail(id: JudgmentBatchId, options = {}) {
-      await db.execute(sql`
-        UPDATE judgment_batches SET state = 'failed', ended_at = ${atOf(options.now)}
-        WHERE id = ${id}::uuid AND state = 'judging'`);
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          UPDATE judgment_batches SET state = 'failed', ended_at = ${atOf(options.now)}
+          WHERE id = ${id}::uuid AND state = 'judging'`);
+        await tellSlotFreed(tx);
+      });
     },
   };
 }

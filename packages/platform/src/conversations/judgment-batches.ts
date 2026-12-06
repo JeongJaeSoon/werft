@@ -15,6 +15,12 @@ export const JUDGMENT_BATCH_MAX_WAIT_MS = 60_000;
  * a judgment's 60 seconds, so a slow one is not ended under it.
  */
 export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
+/**
+ * How long after it was posted an overheard post is still worth an answer:
+ * nobody waits on it, and one said later comes after the talk has moved on.
+ * The agent's unasked turn of it not handed out by then is dropped unrun.
+ */
+export const OVERHEARD_FRESH_MS = 3 * 60_000;
 
 /**
  * M1's cap per agent and channel: at most this many batch judgments in the
@@ -93,12 +99,15 @@ export interface JudgmentBatchStore {
   /**
    * Closes the next channel that is due and not taken by another caller, or
    * returns null when none is. A channel whose M1 call would find no place
-   * (a call in progress or of unknown end) is not closed to judge. `now`
-   * unset: the database clock. `skip`: channels not to close.
+   * (a call in progress or of unknown end) is not closed to judge, nor one
+   * the installation's `slots` have no room for (`slotFree`); unset, slots
+   * are not counted. `now` unset: the database clock. `skip`: channels not
+   * to close.
    */
   closeNext(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
+    slots?: number;
   }): Promise<ClosedJudgmentBatch | null>;
   /** "late" when the batch had already been ended as failed. */
   finish(

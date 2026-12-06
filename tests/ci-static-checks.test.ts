@@ -1060,6 +1060,18 @@ test("check:fast runs lint, the job assignment check and guard tests that exist"
   }
 });
 
+test("main-push-run.yml can read the annotation that tells a job timeout", () => {
+  // check-agent-sdk-compat-job.sh: without it every lookup fails and counts
+  // as a timeout, so no cancelled job would read as superseded.
+  const { permissions } = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/main-push-run.yml"),
+      "utf8",
+    ),
+  ) as { permissions: Record<string, string> };
+  expect(permissions.checks).toBe("read");
+});
+
 test("a failed push run of CI or Images on main is reported in an issue", () => {
   const { on, permissions, jobs } = Bun.YAML.parse(
     readFileSync(
@@ -1093,11 +1105,16 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs)).toEqual(["report", "conformance-daily"]);
   const report = jobs.report;
+  // A cancelled push run too: a job may have failed before a newer push
+  // cancelled it. main-failure-body.sh exits 3 when none did.
   expect(report?.if).toBe(
-    `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
+    `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
+  // checks: a job timeout ends `cancelled`, and only its check run's
+  // annotation tells; without the scope every lookup fails and counts as one.
   expect(report?.permissions).toEqual({
     actions: "read",
+    checks: "read",
     contents: "read",
     issues: "write",
     "pull-requests": "read",
@@ -1114,6 +1131,34 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md',
   );
   expect(step?.run).toContain("upsert-ci-issue.sh ci-main-failure");
+  // Exit 3 alone means nothing to report; any other failure fails the step.
+  const report3 = (body: number) => {
+    const dir = mkdtempSync(join(tmpdir(), "main-failure-"));
+    try {
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      for (const [name, script] of [
+        ["main-failure-body.sh", `echo body; exit ${body}`],
+        ["upsert-ci-issue.sh", "echo upserted"],
+      ] as const) {
+        writeFileSync(join(dir, ".github/scripts", name), script, {
+          mode: 0o755,
+        });
+      }
+      const out = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? ""], {
+        cwd: dir,
+      });
+      return { code: out.exitCode, stdout: out.stdout.toString() };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  expect(report3(0)).toEqual({ code: 0, stdout: "upserted\n" });
+  expect(report3(3)).toEqual({
+    code: 0,
+    stdout: "Cancelled with no failed job: nothing to report.\n",
+  });
+  expect(report3(1).code).toBe(1);
+  expect(report3(2).code).toBe(2);
 
   // The daily conformance run: a manual CI run the bot started, its own issue.
   const daily = jobs["conformance-daily"];

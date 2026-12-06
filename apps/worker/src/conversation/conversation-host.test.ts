@@ -72,7 +72,8 @@ const idleRun = () =>
 function harness(options: {
   script: Step[];
   run?: ConversationTurnRunner["run"];
-  report?: (attempt: number) => "recorded" | "refused" | Error;
+  /** Each report's answer, by its place among all reports and its turn. */
+  report?: (attempt: number, turnId: string) => "recorded" | "refused" | Error;
   /** Called at each poll, before the script's next step. */
   onPoll?: (poll: number) => void;
   exitDelayMs?: number;
@@ -107,7 +108,7 @@ function harness(options: {
     },
     async report(turn, result) {
       attempts += 1;
-      const answer = options.report?.(attempts) ?? "recorded";
+      const answer = options.report?.(attempts, turn.turn_id) ?? "recorded";
       if (answer instanceof Error) throw answer;
       reports.push({ turnId: turn.turn_id, result });
       return answer;
@@ -450,7 +451,9 @@ describe("ConversationHost", () => {
     const [expired, next] = [turnOf(-1), turnOf()];
     const h = harness({
       script: [expired, next],
-      report: (attempt) => (attempt === 1 ? new Error("503") : "recorded"),
+      // By turn, not by order: the two run at once and either reports first.
+      report: (_attempt, turnId) =>
+        turnId === expired.turn_id ? new Error("503") : "recorded",
     });
 
     await h.host.run();

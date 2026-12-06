@@ -26,6 +26,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -113,7 +114,6 @@ import {
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
   MENTION_TURN_PLACE_RETRY_MS,
-  MENTION_TURN_PLACE_WAIT_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   type MentionTurnStatusStore,
   placeSource,
@@ -4214,6 +4214,7 @@ describe.each(ENGINES)(
         runtimeId: RUNTIME,
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
       });
       if (turn === null) throw new Error("no turn was queued");
       return turn;
@@ -7034,6 +7035,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -7078,12 +7080,11 @@ describe.each(ENGINES)(
 
     /**
      * Calls of other turns that fill the place a try's call needs: the
-     * try's topic (one call), its person (four), or its agent (eight).
-     * Each holds until let go.
+     * try's topic (one call) or its agent (eight). Each holds until let go.
      */
     const holdPlaces = async (
       turn: Awaited<ReturnType<typeof leased>>,
-      limit: "topic" | "requester" | "agent",
+      limit: "topic" | "agent",
     ) => {
       const [row] = await db
         .select({
@@ -7105,7 +7106,7 @@ describe.each(ENGINES)(
       if (row?.topicId == null || row.requesterUserId === null) {
         throw new Error("the try has no topic or person");
       }
-      const holds = { topic: 1, requester: 4, agent: 8 }[limit];
+      const holds = { topic: 1, agent: 8 }[limit];
       const calls = createPostgresConversationCalls(db);
       const held: { callId: ConversationCallId; exchangeId: string }[] = [];
       for (let n = 0; n < holds; n += 1) {
@@ -7129,15 +7130,9 @@ describe.each(ENGINES)(
           agentId: row.agentId,
           conversationId: row.conversationId,
           topicId,
-          requester:
-            limit === "requester"
-              ? { kind: "user", id: row.requesterUserId }
-              : { kind: "operator", id: "ops@host" },
+          requester: { kind: "operator", id: "ops@host" },
           releaseId: null,
-          root:
-            limit === "requester"
-              ? { kind: "user", userId: row.requesterUserId }
-              : { kind: "key", keyKind: "operator", createdByUserId: null },
+          root: { kind: "key", keyKind: "operator", createdByUserId: null },
           connectionId: "main",
           path: "/v1/messages",
           model: turn.model,
@@ -7191,7 +7186,67 @@ describe.each(ENGINES)(
       };
     };
 
-    test.each(["topic", "requester", "agent"] as const)(
+    test("a try refused its topic's place is written again once, uncounted; that try waits in the queue however long the place is held, never ended on the failure line, and is answered once it is free", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      // Handed out before the place was taken, so its call is refused.
+      const first = await leased();
+      const letGo = await holdPlaces(first, "topic");
+      expect(await callOn(first)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(first, { outcome: "failed", reason: "engine_failed" });
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+      ).toMatchObject({ retried: 1, gaveUp: 0 });
+      // The next try is handed to no runtime while the place is held: at
+      // once, past its take time, and past the five minutes a wait for a
+      // place once ended at.
+      for (const waitedMs of [0, 60_000, 6 * 60_000]) {
+        const at = new Date(Date.now() + waitedMs);
+        expect(
+          await queue().lease({
+            runtimeId: RUNTIME,
+            now: at,
+            leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots: CONVERSATION_SLOTS_DEFAULT,
+          }),
+        ).toBeNull();
+        expect(await endings(at)).toMatchObject({
+          ended: 0,
+          retried: 0,
+          gaveUp: 0,
+        });
+      }
+      expect(statusesOf("100.000100").at(-1)).toBe("processing");
+      await letGo();
+      const turn = await leased();
+      const call = await callOn(turn);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      expect(await decide(turn, "Here it is.")).toMatchObject({
+        outcome: "recorded",
+      });
+      await report(turn, {
+        outcome: "completed",
+        text: "Here it is.",
+        decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+      });
+      await endingsPastWait();
+      expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+        1, 2,
+      ]);
+      expect((await mentionTurnsOf(fixture)).at(-1)?.state).toBe("decided");
+      slack.messages.length = 0;
+      await sendOutbox();
+      const posts = postsIn("100.000100").map((post) => post.text);
+      expect(posts).not.toContain(line(SLACK_NOTICE_MESSAGES.en.mentionFailed));
+      expect(posts.at(-1)).toContain("Here it is.");
+      expect(statusesOf("100.000100").at(-1)).toBe("active");
+    });
+
+    test.each(["agent"] as const)(
       "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
       async (limit) => {
         const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7243,46 +7298,6 @@ describe.each(ENGINES)(
         expect(statusesOf("100.000100").at(-1)).toBe("active");
       },
     );
-
-    test("tries refused a place for five minutes from the first try's queueing end on the failure line, the thread active (94S-2536)", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const first = await leased();
-      await holdPlaces(first, "topic");
-      expect(await callOn(first)).toMatchObject({
-        outcome: "concurrency_limited",
-      });
-      await report(first, { outcome: "failed", reason: "engine_failed" });
-      expect(
-        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
-      ).toMatchObject({ retried: 1, gaveUp: 0 });
-      const second = await leased();
-      expect(await callOn(second)).toMatchObject({
-        outcome: "concurrency_limited",
-      });
-      await report(second, { outcome: "failed", reason: "engine_failed" });
-      // The first try was queued five minutes ago; the second ended just
-      // now, so a wait counted from a try's end would go on.
-      await db.execute(sql`
-        UPDATE conversation_turn_queue
-        SET created_at = now() - make_interval(secs => ${(MENTION_TURN_PLACE_WAIT_MS + 1000) / 1000})
-        WHERE turn_id = ${first.turn_id}::uuid`);
-      expect(
-        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
-      ).toMatchObject({ retried: 0, gaveUp: 1 });
-      await endingsPastWait();
-      expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
-        1, 2,
-      ]);
-      slack.messages.length = 0;
-      await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
-      ]);
-      expect(statusesOf("100.000100").at(-1)).toBe("active");
-    });
 
     // A second person of the workspace, linked to their Slack account.
     const linkSecond = async (
@@ -7867,26 +7882,39 @@ describe.each(ENGINES)(
       expect(turn.input.text).toBe(RELEASED_TEXT);
       // The M1 call of 25 seconds, as on VL's stack, holds the topic.
       const letGo = await holdPlaces(turn, "topic");
+      // Handed out before the call began, so its own call is refused once.
+      expect(await callOn(turn)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+      ).toMatchObject({ retried: 1, gaveUp: 0 });
+      // The next try waits in the queue for those 25 seconds: no runtime
+      // is handed it, and nothing more is written.
       for (
-        let waited = 0;
+        let waited = MENTION_TURN_PLACE_RETRY_MS;
         waited < 25_000;
         waited += MENTION_TURN_PLACE_RETRY_MS
       ) {
-        expect(await callOn(turn)).toMatchObject({
-          outcome: "concurrency_limited",
-        });
-        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        const at = new Date(Date.now() + waited);
         expect(
-          await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
-        ).toMatchObject({ retried: 1, gaveUp: 0 });
-        turn = await leased();
-        expect(turn.input.text).toBe(RELEASED_TEXT);
+          await queue().lease({
+            runtimeId: RUNTIME,
+            now: at,
+            leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots: CONVERSATION_SLOTS_DEFAULT,
+          }),
+        ).toBeNull();
+        expect(await endings(at)).toMatchObject({ retried: 0, gaveUp: 0 });
       }
       await letGo();
-      // The task's turn, the slow call's, and the six tries: five refused,
-      // the one answered.
-      await answerOnce(fixture, turn, 8);
-      expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
+      turn = await leased();
+      expect(turn.input.text).toBe(RELEASED_TEXT);
+      // The task's turn, the slow call's, and the two tries: the one
+      // refused, the one answered.
+      await answerOnce(fixture, turn, 4);
+      expect((await triesOf(fixture)).at(-1)?.attempt).toBe(2);
     });
 
     test("a try a model of unknown price refused says so, and never that a raised limit lifts it", async () => {
@@ -10258,6 +10286,7 @@ describe.each(ENGINES)(
           runtimeId: RUNTIME,
           now: new Date(),
           leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
       // The next mention takes the current path: its own session.

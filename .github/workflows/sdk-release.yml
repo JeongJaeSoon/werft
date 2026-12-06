@@ -57,9 +57,10 @@ jobs:
           runs="repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=main&per_page=1"
           ci=$(gh api "$runs" --jq '.workflow_runs[0].conclusion // "not finished"') \
             || fail "could not read main CI for ${GITHUB_SHA}"
-          # ci.yml's main group replaces a waiting push run with a newer push's.
+          # ci.yml's main group cancels a push run, waiting or going, for a
+          # newer push's.
           [ "$ci" != cancelled ] \
-            || fail "main CI for ${GITHUB_SHA} is cancelled: a newer main push may have replaced its waiting run; release a main commit whose CI push run passed"
+            || fail "main CI for ${GITHUB_SHA} is cancelled: a newer main push may have cancelled its run; release a main commit whose CI push run passed"
           [ "$ci" = success ] || fail "main CI for ${GITHUB_SHA} is ${ci}, not success"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             found=0

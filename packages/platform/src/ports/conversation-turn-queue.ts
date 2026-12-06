@@ -17,10 +17,10 @@ export type QueuedConversationTurn = Omit<
 
 /**
  * How a turn ended: as the runtime that held it reported, or closed here
- * because no runtime took it in time (`not_taken`), the one that did let
- * its lease run out (`lease_expired`), an admin stopped its channel
- * (`emergency_stopped`) or its agent's rollout left `on` before it was
- * taken (`rollout_lowered`).
+ * because no runtime was there to take it (`not_taken`), it was not handed
+ * out by its `leaseBy` (`stale`), the runtime that took it let its lease run
+ * out (`lease_expired`), an admin stopped its channel (`emergency_stopped`)
+ * or its agent's rollout left `on` before it was taken (`rollout_lowered`).
  */
 export type ConversationTurnOutcome =
   | ConversationTurnResult
@@ -28,6 +28,7 @@ export type ConversationTurnOutcome =
       outcome: "failed";
       reason:
         | "not_taken"
+        | "stale"
         | "lease_expired"
         | "emergency_stopped"
         | "rollout_lowered";
@@ -57,11 +58,14 @@ export type EnqueueConversationTurn = {
   priorityClass: ConversationTurnPriorityClass;
   /** Who the turn is for, as its `conversation_turns` row says. */
   requester: { kind: ConversationTurnRequesterKind; id: string };
-  /** When a runtime must have taken it. */
+  /** When it ends untaken, unless a runtime shows itself before. */
   takeBy: Date;
   now?: Date;
-  /** When its permit ends. */
-  usableUntil?: Date;
+  /**
+   * Past this it is no longer handed out, however long it waited for a
+   * place: what it would say is too late by then. Left out, it waits.
+   */
+  leaseBy?: Date;
 };
 
 /**
@@ -76,13 +80,17 @@ export interface ConversationTurnQueue {
    */
   readonly durable: boolean;
   /**
-   * Queues a turn a runtime must take before `takeBy`. Queued behind another
-   * turn of its topic, it waits as long again from that turn's end, but is
-   * never taken once a whole lease would outlast `usableUntil`, when its
-   * permit ends. `duplicate`: that input's attempt is queued already, and
-   * this turn is not. `ended`: the turn was ended before it was queued (an
-   * emergency stop between its permit and here), and is not queued. A turn
-   * id queued before throws.
+   * Queues a turn, which waits until a runtime has a place for it. Its wait
+   * ends untaken at `takeBy` only when no runtime is there: `takeBy` starts
+   * again, a turn's take time from then, each time a runtime asks for a
+   * turn, and each time the queue is looked at while a turn is out (a
+   * report is such a time), for a waiting turn with less than half its take
+   * time left. Queued
+   * behind another turn of its topic, it waits as long again from that
+   * turn's end. Past `leaseBy` it ends `stale`. `duplicate`: that input's
+   * attempt is queued already, and this turn is not. `ended`: the turn was
+   * ended before it was queued (an emergency stop between its permit and
+   * here), and is not queued. A turn id queued before throws.
    */
   enqueue(
     turn: QueuedConversationTurn,
@@ -91,13 +99,17 @@ export interface ConversationTurnQueue {
   /**
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
-   * the first by `leaseOrder` goes. A runtime may hold turns of several
-   * topics at once.
+   * the first by `leaseChoices` goes: none while every one of the
+   * installation's `slots` is taken. A runtime may hold turns of several
+   * topics at once. The turn's permit lasts from here to the lease's end,
+   * however long it waited.
    */
   lease(input: {
     runtimeId: ConversationRuntimeId;
     now: Date;
     leaseMs: number;
+    /** The installation's slots, which judgments take from too. */
+    slots: number;
   }): Promise<ConversationRuntimeTurn | null>;
   report(input: {
     turnId: ConversationTurnId;

@@ -258,22 +258,25 @@ integration("conversation turn calls on PostgreSQL", () => {
     expect((await ask(other.token)).outcome).toBe("ok");
   });
 
-  test("a person's five calls at once, each on a topic of its own: four are granted, the fifth refused by the person's limit", async () => {
+  test("a person's five calls at once, each on a topic of its own: all five are granted", async () => {
     const userId = crypto.randomUUID();
     const turns = [];
     for (let n = 0; n < 5; n++) {
       turns.push(await permit({ kind: "user", userId }, await newTopic()));
     }
     const outcomes = await Promise.all(turns.map((turn) => ask(turn.token)));
-    expect(outcomes.filter((o) => o.outcome === "ok")).toHaveLength(4);
-    const limited = outcomes.filter((o) => o.outcome === "concurrency_limited");
-    expect(limited).toHaveLength(1);
-    expect(limited[0]).toMatchObject({ limit: "requester", inProgress: 4 });
+    expect(outcomes.map((o) => o.outcome)).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+    ]);
     const open = await pool.query(
       "SELECT count(*)::int AS n FROM conversation_calls WHERE requester_user_id = $1 AND state = 'in_flight'",
       [userId],
     );
-    expect(open.rows[0]?.n).toBe(4);
+    expect(open.rows[0]?.n).toBe(5);
   });
 
   // Until another session is queued on a lock of this database.

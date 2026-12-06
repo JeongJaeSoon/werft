@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -16,7 +17,7 @@ import {
 } from "../conversations/conversation-turns.ts";
 import {
   type LeaseCandidate,
-  leaseOrder,
+  leaseChoices,
   leaseRequester,
 } from "../conversations/turn-lease-order.ts";
 import type {
@@ -38,10 +39,14 @@ const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 const done: ConversationTurnResult = { outcome: "completed", text: "answer" };
 
 /** The runtime's side over the subject's queue, on a clock the test moves. */
-function harness(subject: ConversationTurnQueueSubject) {
+function harness(
+  subject: ConversationTurnQueueSubject,
+  slots = CONVERSATION_SLOTS_DEFAULT,
+) {
   let clock = START.getTime();
   const turns = createConversationRuntimeTurns({
     queue: subject.queue,
+    slots,
     now: () => new Date(clock),
     // A waiting poll moves the clock instead of the test's time.
     sleep: async (ms) => {
@@ -59,7 +64,7 @@ function harness(subject: ConversationTurnQueueSubject) {
       options: {
         sameTopicAs?: QueuedConversationTurn;
         takeInMs?: number;
-        usableUntil?: Date;
+        leaseBy?: Date;
         priorityClass?: ConversationTurnPriorityClass;
         requester?: EnqueueConversationTurn["requester"];
       } = {},
@@ -72,9 +77,7 @@ function harness(subject: ConversationTurnQueueSubject) {
         requester: options.requester ?? { kind: "user", id: "U0QUEUE" },
         takeBy: new Date(clock + (options.takeInMs ?? 30_000)),
         now: at(),
-        ...(options.usableUntil === undefined
-          ? {}
-          : { usableUntil: options.usableUntil }),
+        ...(options.leaseBy === undefined ? {} : { leaseBy: options.leaseBy }),
       });
       expect(queued).toBe("queued");
       return turn;
@@ -198,34 +201,169 @@ export function conversationTurnQueueContract(
       const h = harness(subject);
       const turn = await h.enqueue({ takeInMs: 30_000 });
 
-      h.advance(30_000);
+      h.advance(29_999);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
+      h.advance(1);
 
-      expect(
-        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
-      ).toBeNull();
+      // No runtime asked for a turn, held one or reported one all that time.
       expect(await h.turns.ended(turn.turn_id)).toEqual({
         outcome: "failed",
         reason: "not_taken",
       });
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).toBeNull();
     });
 
-    test("a poll that ends a turn nobody took hands out the ones behind it, oldest first", async () => {
+    test("a turn that ended untaken is passed over: the ones behind it are handed out, oldest first", async () => {
       const h = harness(subject);
-      const stale = await h.enqueue({ takeInMs: 10_000 });
+      const untaken = await h.enqueue({ takeInMs: 10_000 });
       const second = await h.enqueue({ takeInMs: 60_000 });
       const third = await h.enqueue({ takeInMs: 60_000 });
 
       h.advance(10_000);
 
-      expect((await h.take()).turn_id).toBe(second.turn_id);
-      expect(await h.turns.queue.outcome(stale.turn_id, h.at())).toEqual({
+      expect(await h.turns.queue.outcome(untaken.turn_id, h.at())).toEqual({
         outcome: "failed",
         reason: "not_taken",
       });
+      expect((await h.take()).turn_id).toBe(second.turn_id);
       expect((await h.take(runtimeB)).turn_id).toBe(third.turn_id);
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();
+    });
+
+    test("a runtime that asks past a waiting turn's take time is handed it: nothing had ended it", async () => {
+      const h = harness(subject);
+      const turn = await h.enqueue({ takeInMs: 30_000 });
+
+      h.advance(45_000);
+
+      expect((await h.take()).turn_id).toBe(turn.turn_id);
+    });
+
+    test("with every slot taken a called turn waits past its take time, not ended, and goes ahead of an engaged one queued before it once a turn ends", async () => {
+      const h = harness(subject, 2);
+      const out = [
+        await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } }),
+        await h.enqueue({ requester: { kind: "user", id: "U0OUT2" } }),
+      ];
+      const taken = [await h.take(), await h.take()];
+      expect(taken.map((turn) => turn.turn_id)).toEqual(
+        out.map((turn) => turn.turn_id),
+      );
+      const engaged = await h.enqueue({
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-wait" },
+      });
+      const called = await h.enqueue({
+        requester: { kind: "user", id: "U0WAIT" },
+      });
+
+      // Past both waits' take time, and again just before the leases end.
+      for (const ms of [31_000, CONVERSATION_TURN_LEASE_MS - 31_001]) {
+        h.advance(ms);
+        expect(await h.turns.queue.outcome(called.turn_id, h.at())).toBe(
+          "pending",
+        );
+        expect(await h.turns.queue.outcome(engaged.turn_id, h.at())).toBe(
+          "pending",
+        );
+      }
+      await h.report(taken[0] as ConversationRuntimeTurn);
+
+      expect((await h.take()).turn_id).toBe(called.turn_id);
+      // The engaged one has no slot of its own yet: both are taken again.
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).toBeNull();
+      await h.report(taken[1] as ConversationRuntimeTurn);
+      expect((await h.take()).turn_id).toBe(engaged.turn_id);
+    });
+
+    test("a turn no person called waits for its slot as a called one does, and runs once one is free", async () => {
+      const h = harness(subject, 3);
+      const agent = { kind: "agent", id: "agent-uncalled" } as const;
+      // Every slot: three turns no person called.
+      for (let i = 0; i < 3; i += 1) {
+        await h.enqueue({ priorityClass: "engaged", requester: agent });
+      }
+      const waiting = [
+        await h.enqueue({ priorityClass: "engaged", requester: agent }),
+        await h.enqueue({ priorityClass: "overheard", requester: agent }),
+      ];
+      const taken = [];
+      for (let i = 0; i < 3; i += 1) taken.push(await h.take());
+
+      h.advance(100_000);
+      for (const turn of waiting) {
+        expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe(
+          "pending",
+        );
+      }
+      await h.report(taken[0] as ConversationRuntimeTurn);
+      const first = await h.take();
+      await h.report(taken[1] as ConversationRuntimeTurn);
+      const second = await h.take();
+
+      expect([first.turn_id, second.turn_id]).toEqual(
+        waiting.map((turn) => turn.turn_id),
+      );
+    });
+
+    test("a runtime that holds a turn and goes quiet: a waiting turn ends untaken only once that lease has run out and its take time after it", async () => {
+      const h = harness(subject);
+      const held = await h.enqueue();
+      const waiting = await h.enqueue();
+      // The runtime takes one turn and is never heard of again.
+      expect((await h.take()).turn_id).toBe(held.turn_id);
+
+      h.advance(31_000);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toBe(
+        "pending",
+      );
+      h.advance(CONVERSATION_TURN_LEASE_MS - 31_001);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toBe(
+        "pending",
+      );
+      h.advance(1);
+      expect(await h.turns.queue.outcome(held.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "lease_expired",
+      });
+      h.advance(29_998);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toBe(
+        "pending",
+      );
+      h.advance(1);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+    });
+
+    test("a runtime that reports held its turn till then: a waiting turn's take time starts again from the report", async () => {
+      const h = harness(subject, 2);
+      await h.enqueue({ requester: { kind: "user", id: "U0OUT1" } });
+      await h.enqueue({ requester: { kind: "user", id: "U0OUT2" } });
+      const taken = [await h.take(), await h.take()];
+      const waiting = await h.enqueue({
+        requester: { kind: "user", id: "U0WAIT" },
+      });
+
+      // Nothing looks at the queue until both report, long past its take time.
+      h.advance(100_000);
+      for (const turn of taken) await h.report(turn);
+      h.advance(29_999);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toBe(
+        "pending",
+      );
+      h.advance(1);
+      expect(await h.turns.queue.outcome(waiting.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
     });
 
     test("a topic's second turn waits while its first is out, and is taken once that one ends", async () => {
@@ -316,6 +454,137 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(fewFirst.turn_id);
     });
 
+    test("with every slot taken no turn is handed out, a called one neither, until a turn ends", async () => {
+      const h = harness(subject, 4);
+      const queued = [];
+      for (let i = 0; i < 5; i += 1) {
+        queued.push(
+          await h.enqueue({ requester: { kind: "user", id: `U0SLOT${i}` } }),
+        );
+      }
+
+      const taken = [];
+      for (let i = 0; i < 4; i += 1) taken.push(await h.take());
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(taken[0] as ConversationRuntimeTurn);
+
+      expect(whileFull).toBeNull();
+      expect<string | undefined>((await h.take()).turn_id).toBe(
+        queued[4]?.turn_id,
+      );
+    });
+
+    test("with no called turn waiting, turns no person called are handed every slot", async () => {
+      const h = harness(subject, 4);
+      const agent = { kind: "agent", id: "agent-fill" } as const;
+      const queued = [];
+      for (const priorityClass of [
+        "engaged",
+        "overheard",
+        "engaged",
+        "overheard",
+        "engaged",
+      ] as const) {
+        queued.push(await h.enqueue({ priorityClass, requester: agent }));
+      }
+
+      const taken = [];
+      for (let i = 0; i < 4; i += 1) taken.push((await h.take()).turn_id);
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+
+      // Engaged turns before overheard ones, each class in the order queued.
+      const byClass = [queued[0], queued[2], queued[4], queued[1]];
+      expect<(string | undefined)[]>(taken).toEqual(
+        byClass.map((turn) => turn?.turn_id),
+      );
+      expect(whileFull).toBeNull();
+    });
+
+    test("with every slot taken while turns of each class wait, a called turn queued last is handed the next free slot", async () => {
+      const h = harness(subject, 4);
+      const agent = { kind: "agent", id: "agent-full" } as const;
+      for (let i = 0; i < 4; i += 1) {
+        await h.enqueue({ priorityClass: "engaged", requester: agent });
+      }
+      const out = [];
+      for (let i = 0; i < 4; i += 1) out.push(await h.take());
+      // Requesters with no turn out, as the caller has none: only the class
+      // puts the called turn first.
+      await h.enqueue({
+        priorityClass: "overheard",
+        requester: { kind: "agent", id: "agent-idle-one" },
+      });
+      await h.enqueue({
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-idle-two" },
+      });
+      const called = await h.enqueue({
+        requester: { kind: "user", id: "U0LAST" },
+      });
+
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(out[0] as ConversationRuntimeTurn);
+
+      expect(whileFull).toBeNull();
+      expect((await h.take()).turn_id).toBe(called.turn_id);
+    });
+
+    test("one person mentions in five threads at once: with slots free all five are handed out, the fifth too", async () => {
+      const h = harness(subject);
+      const one = { kind: "user", id: "U0FIVE" } as const;
+      const topics = [];
+      for (let i = 0; i < 5; i += 1) {
+        topics.push(await h.enqueue({ requester: one }));
+      }
+
+      const taken = [];
+      for (let i = 0; i < 5; i += 1) taken.push((await h.take()).turn_id);
+
+      expect(taken).toEqual(topics.map((turn) => turn.turn_id));
+    });
+
+    test("with too few slots one person's next turn waits behind another person's who has run fewer, and goes once a turn ends", async () => {
+      const h = harness(subject, 4);
+      const one = { kind: "user", id: "U0FIVE" } as const;
+      const topics = [];
+      for (let i = 0; i < 5; i += 1) {
+        topics.push(await h.enqueue({ requester: one }));
+      }
+      const other = await h.enqueue({
+        requester: { kind: "user", id: "U0OTHER" },
+      });
+
+      const taken = [];
+      for (let i = 0; i < 4; i += 1) taken.push(await h.take());
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(taken[0] as ConversationRuntimeTurn);
+
+      expect<(string | undefined)[]>(taken.map((turn) => turn.turn_id)).toEqual(
+        [
+          topics[0]?.turn_id,
+          other.turn_id,
+          topics[1]?.turn_id,
+          topics[2]?.turn_id,
+        ],
+      );
+      expect(whileFull).toBeNull();
+      expect<string | undefined>((await h.take()).turn_id).toBe(
+        topics[3]?.turn_id,
+      );
+    });
+
     test("over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends", async () => {
       for (const seed of [20261206, 7, 4620]) {
         // A fresh queue for each run.
@@ -358,7 +627,15 @@ export function conversationTurnQueueContract(
             const requester = entry.requester ?? "";
             counts.set(requester, (counts.get(requester) ?? 0) + 1);
           }
-          return leaseOrder([...heads.values()], counts)[0] ?? null;
+          const inUse = { total: out().length };
+          return (
+            leaseChoices(
+              [...heads.values()],
+              counts,
+              inUse,
+              CONVERSATION_SLOTS_DEFAULT,
+            )[0] ?? null
+          );
         };
         const lease = async (step: string) => {
           const expected = next();
@@ -469,38 +746,75 @@ export function conversationTurnQueueContract(
       expect((await h.take()).turn_id).toBe(second.turn_id);
     });
 
-    test("one queued behind its topic's turn is not taken once a whole lease would outlast its permit", async () => {
+    test("one queued behind its topic's turn is not handed out past its leaseBy: it ends stale; freed in time, it is", async () => {
       const h = harness(subject);
       const first = await h.enqueue();
       const late = await h.enqueue({
         sameTopicAs: first,
-        usableUntil: new Date(
-          h.at().getTime() + 30_000 + CONVERSATION_TURN_LEASE_MS,
-        ),
+        leaseBy: new Date(h.at().getTime() + 30_000),
       });
       const a = await h.take();
-      h.advance(31_000);
+      h.advance(30_001);
       await h.report(a);
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();
       expect(await h.turns.queue.outcome(late.turn_id, h.at())).toEqual({
         outcome: "failed",
-        reason: "not_taken",
+        reason: "stale",
       });
 
-      // Freed in time, the next one is taken with its whole lease inside its permit.
       const second = await h.enqueue();
       const soon = await h.enqueue({
         sameTopicAs: second,
-        usableUntil: new Date(
-          h.at().getTime() + 30_000 + CONVERSATION_TURN_LEASE_MS,
-        ),
+        leaseBy: new Date(h.at().getTime() + 30_000),
       });
       const b = await h.take();
-      h.advance(20_000);
+      // At its leaseBy to the millisecond: still handed out.
+      h.advance(30_000);
       await h.report(b);
       expect((await h.take()).turn_id).toBe(soon.turn_id);
+    });
+
+    test("with every slot taken an overheard turn past its leaseBy is dropped before it gets a slot, while an engaged turn beside it waits on and runs", async () => {
+      const h = harness(subject, 4);
+      const agent = { kind: "agent", id: "agent-fresh" } as const;
+      // The three slots turns no person called may fill.
+      for (let i = 0; i < 3; i += 1) {
+        await h.enqueue({ priorityClass: "engaged", requester: agent });
+      }
+      const taken = [];
+      for (let i = 0; i < 3; i += 1) taken.push(await h.take());
+      const overheard = await h.enqueue({
+        priorityClass: "overheard",
+        requester: agent,
+        leaseBy: new Date(h.at().getTime() + 100_000),
+      });
+      const engaged = await h.enqueue({
+        priorityClass: "engaged",
+        requester: agent,
+      });
+
+      h.advance(100_000);
+      expect(await h.turns.queue.outcome(overheard.turn_id, h.at())).toBe(
+        "pending",
+      );
+      h.advance(1);
+      expect(await h.turns.queue.outcome(overheard.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "stale",
+      });
+      expect(await h.turns.queue.outcome(engaged.turn_id, h.at())).toBe(
+        "pending",
+      );
+      await h.report(taken[0] as ConversationRuntimeTurn);
+      await h.report(taken[1] as ConversationRuntimeTurn);
+
+      expect((await h.take()).turn_id).toBe(engaged.turn_id);
+      // The dropped one is never handed out, though a slot is free for it.
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).toBeNull();
     });
 
     test("one queued behind a turn whose lease runs out waits from the lease's end", async () => {

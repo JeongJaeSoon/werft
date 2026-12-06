@@ -1,4 +1,5 @@
 import { startFakeAnthropicServer } from "./fake-anthropic.ts";
+import { latencyFrom } from "./fake-latency.ts";
 import { createRequestLog } from "./request-log.ts";
 
 // The local stack's Messages API: the `fake-messages` connection in
@@ -15,7 +16,12 @@ const log = createRequestLog(KEEP_RECORDED);
 const server = startFakeAnthropicServer(
   (request) => log.reply(request, FALLBACK),
   // The log above is the record; the server keeps no request bodies.
-  { listen: { hostname: "0.0.0.0", port }, keepRequests: 0 },
+  {
+    listen: { hostname: "0.0.0.0", port },
+    keepRequests: 0,
+    // Off unless a load run's stack sets it (tests/e2e/compose.yml).
+    latencyMs: latencyFrom(process.env.FAKE_MESSAGES_LATENCY) ?? 0,
+  },
 );
 
 // Which scripted step a model call has reached, so tests/e2e can act while a

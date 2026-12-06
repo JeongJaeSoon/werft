@@ -140,63 +140,74 @@ export async function parkDueRequests(
   if (options.dryRun) return ids;
   const parked: SessionId[] = [];
   for (const sessionId of ids) {
-    const opened = await db.transaction(async (tx) => {
-      const [session] = await tx
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-        .limit(1)
-        .for("update");
-      if (!session) return false;
-      const at = await dbNow(tx);
-      // The turn whose request came due first; its siblings park with it.
-      const [due] = await tx
-        .select({
-          attemptId: pendingRequests.attemptId,
-          turnId: pendingRequests.turnId,
-          checkpointRef: pendingRequests.checkpointRef,
-        })
-        .from(pendingRequests)
-        .where(
-          and(
-            eq(pendingRequests.sessionId, sessionId),
-            isNotNull(pendingRequests.parkAt),
-            lte(pendingRequests.parkAt, at),
-            gt(pendingRequests.expiresAt, at),
-            openRow,
-          ),
-        )
-        .orderBy(asc(pendingRequests.parkAt))
-        .limit(1);
-      if (!due) return false;
-      const facts = await turnFacts(tx, session, due, at);
-      const decision = timedParkDecision({
-        enabled: true,
-        admission: session.admissionState as TimedParkFacts["admission"],
-        pauseReason: session.pauseReason,
-        parkAt: "due",
-        ...facts,
-      });
-      if (decision === "drop") {
-        await tx
-          .update(pendingRequests)
-          .set({ parkAt: null, parkedExpiresAt: null })
-          .where(
-            and(
-              eq(pendingRequests.sessionId, sessionId),
-              eq(pendingRequests.turnId, due.turnId),
-              openRow,
-            ),
-          );
-        return false;
-      }
-      if (decision !== "park") return false;
-      await openSystemPark(tx, session, at);
-      return true;
-    });
+    const opened = await db.transaction((tx) => parkDueSession(tx, sessionId));
     if (opened) parked.push(sessionId);
   }
   return parked;
+}
+
+/**
+ * Judges a session's due request again under the session's row lock and
+ * opens the system park when it parks. The pass calls it, and so does the
+ * registration of a request due at once, so a turn no person asked parks
+ * without waiting for the pass. Whether timed parks are on is the caller's.
+ */
+export async function parkDueSession(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1)
+    .for("update");
+  if (!session) return false;
+  const at = await dbNow(tx);
+  // The turn whose request came due first; its siblings park with it.
+  const [due] = await tx
+    .select({
+      attemptId: pendingRequests.attemptId,
+      turnId: pendingRequests.turnId,
+      checkpointRef: pendingRequests.checkpointRef,
+    })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.sessionId, sessionId),
+        isNotNull(pendingRequests.parkAt),
+        lte(pendingRequests.parkAt, at),
+        gt(pendingRequests.expiresAt, at),
+        openRow,
+      ),
+    )
+    .orderBy(asc(pendingRequests.parkAt))
+    .limit(1);
+  if (!due) return false;
+  const facts = await turnFacts(tx, session, due, at);
+  const decision = timedParkDecision({
+    enabled: true,
+    admission: session.admissionState as TimedParkFacts["admission"],
+    pauseReason: session.pauseReason,
+    parkAt: "due",
+    ...facts,
+  });
+  if (decision === "drop") {
+    await tx
+      .update(pendingRequests)
+      .set({ parkAt: null, parkedExpiresAt: null })
+      .where(
+        and(
+          eq(pendingRequests.sessionId, sessionId),
+          eq(pendingRequests.turnId, due.turnId),
+          openRow,
+        ),
+      );
+    return false;
+  }
+  if (decision !== "park") return false;
+  await openSystemPark(tx, session, at);
+  return true;
 }
 
 async function turnFacts(
