@@ -1,0 +1,526 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  TURN_SLOT_YIELDED_REASON,
+  type WorkerCapabilities,
+} from "@werft-ai/contracts";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import {
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
+import * as schema from "../schema.ts";
+import {
+  attempts,
+  queueMessages,
+  receipts,
+  sessions,
+  turns,
+  unassignedSessions,
+  workerLaunches,
+} from "../schema.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  BOUNDARY_STOP_CONTINUATION_MESSAGE,
+  requestBoundaryStop,
+} from "./boundary-stop.ts";
+import { createPostgresWorkerPendingStore } from "./pending-control.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+
+/**
+ * A boundary stop: the platform asks a running turn to stop before its next
+ * tool, its worker is told on its poll, and the finalize that ends the turn
+ * queues the turn that carries it on.
+ */
+
+const OWNER = testCaller("00000000-0000-4000-8000-0000000000b5");
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const KNOWS: WorkerCapabilities = { boundary_stop: true };
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let gateway: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  gateway = testWorkerGateway(db, CATALOG, {
+    pending: createPostgresWorkerPendingStore(db),
+  });
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+/** A claimed session whose first turn runs. */
+async function runningTurn() {
+  const worker = await claimedSession(db, gateway, OWNER);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  const scope = { ...worker.scope, turn_id: next.input.turn_id };
+  const [turn] = await db
+    .select()
+    .from(turns)
+    .where(eq(turns.sessionId, worker.sessionId));
+  const [launch] = await db
+    .select({ generation: workerLaunches.generation })
+    .from(workerLaunches)
+    .where(eq(workerLaunches.executionId, worker.executionId));
+  if (!turn || !launch) throw new Error("no turn running");
+  const ref = {
+    executionId: worker.executionId,
+    generation: launch.generation,
+  };
+  return {
+    ...worker,
+    scope,
+    turnRowId: turn.id,
+    ref,
+    ask: () =>
+      requestBoundaryStop(db, { ref, turnRowId: turn.id, reason: "yield" }),
+  };
+}
+
+type Running = Awaited<ReturnType<typeof runningTurn>>;
+
+const poll = (
+  worker: Running,
+  body: { capabilities?: WorkerCapabilities; declined?: string } = {
+    capabilities: KNOWS,
+  },
+) =>
+  gateway.pendingControl(worker.principal, {
+    ...worker.scope,
+    answers_after: 0,
+    ...(body.capabilities === undefined
+      ? {}
+      : { capabilities: body.capabilities }),
+    ...(body.declined === undefined
+      ? {}
+      : { boundary_stop_declined: body.declined }),
+  });
+
+const finalizeStopped = (worker: Running, checkpointed: boolean) =>
+  gateway.finalize(worker.principal, {
+    ...worker.scope,
+    finalize_key: `${worker.scope.attempt_id}:${worker.scope.turn_id}`,
+    final_source_sequence: 0,
+    terminal: {
+      status: "interrupted",
+      reason: TURN_SLOT_YIELDED_REASON,
+      result: null,
+      usage: null,
+    },
+    checkpoint: checkpointed
+      ? {
+          revision: 0,
+          manifest_ref: `sessions/${worker.sessionId}/checkpoints/0000000000/${worker.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+          manifest_sha256: "d".repeat(64),
+        }
+      : null,
+  });
+
+const turnsOf = (sessionId: string) =>
+  db
+    .select()
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(turns.sequence);
+
+async function sessionOf(sessionId: string) {
+  const [row] = await db
+    .select({ admission: sessions.admissionState, status: sessions.status })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return row;
+}
+
+async function attemptState(worker: Running) {
+  const [row] = await db
+    .select({ state: attempts.state })
+    .from(attempts)
+    .where(eq(attempts.id, worker.scope.attempt_id));
+  return row?.state;
+}
+
+async function inputReceipt(sessionId: string) {
+  const [row] = await db
+    .select({ status: receipts.status, error: receipts.error })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, "create_session"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+  return row;
+}
+
+describe("asking a running turn to stop before its next tool", () => {
+  test("a turn asked to stop is handed the stop on every poll until it ends", async () => {
+    const worker = await runningTurn();
+    expect((await poll(worker)).control).toBeNull();
+
+    expect(await worker.ask()).toBe("requested");
+
+    for (const _ of [1, 2]) {
+      expect((await poll(worker)).control).toMatchObject({
+        kind: "boundary_stop",
+        target_turn_id: worker.scope.turn_id,
+        reason: "yield",
+      });
+    }
+    // The heartbeat's hint is what makes an idle poller ask.
+    const beat = await gateway.heartbeat(worker.principal, {
+      ...worker.scope,
+      attempt_state: "running",
+    });
+    expect(beat.control_pending).toBe(true);
+  });
+
+  test("a worker that does not know the stop is never sent one, and its turn runs on", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+
+    expect((await poll(worker, {})).control).toBeNull();
+
+    const [turn] = await turnsOf(worker.sessionId);
+    expect(turn?.status).toBe("running");
+    expect(turn?.boundaryStopDeclinedAt).not.toBeNull();
+    // Declined for good: a later poll that could read it gets none either.
+    expect((await poll(worker)).control).toBeNull();
+    expect(await worker.ask()).toBe("moved_on");
+  });
+
+  test("a worker that declines is not asked again, and its turn runs on", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+    expect((await poll(worker)).control?.kind).toBe("boundary_stop");
+
+    const declined = await poll(worker, {
+      capabilities: KNOWS,
+      declined: worker.scope.turn_id ?? "",
+    });
+
+    expect(declined.control).toBeNull();
+    const [turn] = await turnsOf(worker.sessionId);
+    expect(turn?.status).toBe("running");
+    expect(turn?.boundaryStopDeclinedAt).not.toBeNull();
+    expect((await poll(worker)).control).toBeNull();
+    expect(await worker.ask()).toBe("moved_on");
+  });
+
+  test("a turn already asked, a worker on its way out and a turn that ended are not asked", async () => {
+    const asked = await runningTurn();
+    expect(await asked.ask()).toBe("requested");
+    expect(await asked.ask()).toBe("moved_on");
+
+    const drained = await runningTurn();
+    await db
+      .update(workerLaunches)
+      .set({ drainRequestedAt: new Date() })
+      .where(eq(workerLaunches.executionId, drained.executionId));
+    expect(await drained.ask()).toBe("moved_on");
+
+    const going = await runningTurn();
+    await db
+      .update(attempts)
+      .set({ state: "draining" })
+      .where(eq(attempts.id, going.scope.attempt_id));
+    expect(await going.ask()).toBe("moved_on");
+
+    const ended = await runningTurn();
+    await gateway.finalize(ended.principal, {
+      ...ended.scope,
+      finalize_key: `${ended.scope.attempt_id}:${ended.scope.turn_id}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: "error",
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    expect(await ended.ask()).toBe("moved_on");
+    const [turn] = await turnsOf(ended.sessionId);
+    expect(turn?.boundaryStopRequestedAt).toBeNull();
+  });
+
+  test("a turn awaiting a person's answer is not asked to stop", async () => {
+    const worker = await runningTurn();
+    await gateway.registerPending(worker.principal, {
+      ...worker.scope,
+      request_id: `req_${crypto.randomUUID()}`,
+      input_hash: "a".repeat(64),
+      request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      announce: { tool_use_id: `toolu_${crypto.randomUUID()}`, tool: "Bash" },
+    });
+
+    expect(await worker.ask()).toBe("awaiting_input");
+    expect((await poll(worker)).control).toBeNull();
+  });
+
+  test("a session with a turn no checkpoint covers is not asked to stop", async () => {
+    const worker = await runningTurn();
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "background_writer" })
+      .where(eq(sessions.id, worker.sessionId));
+
+    expect(await worker.ask()).toBe("uncovered");
+  });
+
+  test("a session that is not active is not asked to stop", async () => {
+    const worker = await runningTurn();
+    await db
+      .update(sessions)
+      .set({ admissionState: "pausing", pauseReason: "awaiting_input" })
+      .where(eq(sessions.id, worker.sessionId));
+
+    expect(await worker.ask()).toBe("moved_on");
+  });
+});
+
+describe("a turn stopped at a boundary", () => {
+  test("ends interrupted as slot_yielded with its checkpoint, and a turn of the same owner is queued to carry it on, in line from when it stopped", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+    // The stopped turn joined the line well before it stopped.
+    const joined = new Date(Date.now() - 30 * 60_000);
+    await db
+      .update(turns)
+      .set({ queueSince: joined })
+      .where(eq(turns.id, worker.turnRowId));
+
+    const finalized = await finalizeStopped(worker, true);
+
+    expect(finalized.status).toBe("interrupted");
+    expect(finalized.checkpoint_revision).toBe(0);
+    const [stopped, carried, ...rest] = await turnsOf(worker.sessionId);
+    expect(rest).toEqual([]);
+    expect(stopped).toMatchObject({
+      status: "interrupted",
+      terminalReason: TURN_SLOT_YIELDED_REASON,
+      outcomeUnknown: false,
+    });
+    expect(carried).toMatchObject({
+      status: "queued",
+      message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
+      requesterKind: stopped?.requesterKind ?? null,
+      requesterId: stopped?.requesterId ?? null,
+      queueOwner: stopped?.queueOwner ?? null,
+      queueSource: stopped?.queueSource ?? null,
+    });
+    expect(carried?.requesterAuth).toMatchObject({
+      carried_from: {
+        turn: String(stopped?.sequence),
+        reason: "boundary_stop",
+      },
+    });
+    // In line from when it stopped, not from when the stopped turn joined.
+    expect(carried?.queueSince?.getTime()).toBeGreaterThanOrEqual(
+      stopped?.endedAt?.getTime() ?? Number.POSITIVE_INFINITY,
+    );
+    expect(carried?.queueSince?.getTime()).toBeGreaterThan(joined.getTime());
+    expect(await sessionOf(worker.sessionId)).toEqual({
+      admission: "active",
+      status: "queued",
+    });
+    // A stop for a slot is no failure of the input.
+    expect(await inputReceipt(worker.sessionId)).toEqual({
+      status: "succeeded",
+      error: null,
+    });
+    expect(await attemptState(worker)).toBe("draining");
+  });
+
+  test("its worker is handed nothing more and told to go, and the turn that carries on runs on the next worker without a person", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+    await finalizeStopped(worker, true);
+
+    const after = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(after.input).toBeNull();
+    expect(after.draining).toBe(true);
+
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+    const [signalled] = await db
+      .select({ sessionId: unassignedSessions.sessionId })
+      .from(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, worker.sessionId));
+    expect(signalled).toBeDefined();
+    expect((await sessionOf(worker.sessionId))?.admission).toBe("active");
+
+    const next = await launchSession(db, { sessionId: worker.sessionId });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: next.executionId,
+        execution_generation: next.generation,
+        credential: { kind: "launch_nonce", nonce: next.nonce },
+      },
+    );
+    const second = workerOf(claimed, next.executionId);
+    const delivered = await gateway.nextInput(second.principal, second.scope);
+    expect(delivered.input?.turn_id).toBe("2");
+    expect(delivered.input?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
+  });
+
+  test("a turn its session already had queued runs before the turn that carries on", async () => {
+    const worker = await runningTurn();
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      principal: OWNER,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      sessionId: worker.sessionId,
+      message: "said while the long turn ran",
+    });
+    expect(appended.outcome).toBe("accepted");
+    expect(await worker.ask()).toBe("requested");
+
+    await finalizeStopped(worker, true);
+
+    const queued = await db
+      .select({ message: turns.message })
+      .from(queueMessages)
+      .innerJoin(turns, eq(turns.id, queueMessages.turnId))
+      .where(eq(queueMessages.sessionId, worker.sessionId))
+      .orderBy(queueMessages.id);
+    expect(queued.map((row) => row.message)).toEqual([
+      "said while the long turn ran",
+      BOUNDARY_STOP_CONTINUATION_MESSAGE,
+    ]);
+  });
+
+  test("a capture that fails after the cut carries the turn on in the same worker", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+
+    const finalized = await finalizeStopped(worker, false);
+
+    expect(finalized.status).toBe("interrupted");
+    expect(finalized.checkpoint_revision).toBeNull();
+    const [stopped] = await turnsOf(worker.sessionId);
+    expect(stopped).toMatchObject({
+      status: "interrupted",
+      terminalReason: TURN_SLOT_YIELDED_REASON,
+      outcomeUnknown: false,
+    });
+    expect((await sessionOf(worker.sessionId))?.admission).toBe("active");
+    // The slot stays: the worker is not told to go, and takes the turn.
+    expect(await attemptState(worker)).toBe("running");
+    const next = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(next.draining).toBeUndefined();
+    expect(next.input?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
+  });
+
+  test("an interrupted turn with another reason and no checkpoint is still refused", async () => {
+    const worker = await runningTurn();
+
+    await expect(
+      gateway.finalize(worker.principal, {
+        ...worker.scope,
+        finalize_key: `${worker.scope.attempt_id}:${worker.scope.turn_id}`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "interrupted",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        checkpoint: null,
+      }),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+  });
+
+  test("a person's stop of the same turn stands: nothing carries it on", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: worker.scope.turn_id ?? "",
+    });
+    expect(accepted.outcome).toBe("accepted");
+    // The person's stop goes first; the ask waits behind it.
+    expect((await poll(worker)).control?.kind).toBe("interrupt");
+
+    await finalizeStopped(worker, true);
+
+    const all = await turnsOf(worker.sessionId);
+    expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
+    expect((await sessionOf(worker.sessionId))?.status).toBe("stopped");
+    expect(await attemptState(worker)).toBe("running");
+  });
+
+  test("a turn that ended on its own after the ask is left as it ended", async () => {
+    const worker = await runningTurn();
+    expect(await worker.ask()).toBe("requested");
+
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      finalize_key: `${worker.scope.attempt_id}:${worker.scope.turn_id}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: "error",
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+
+    const all = await turnsOf(worker.sessionId);
+    expect(all.map((turn) => [turn.status, turn.terminalReason])).toEqual([
+      ["failed", "error"],
+    ]);
+    expect((await poll(worker)).control).toBeNull();
+    const [latest] = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, worker.sessionId))
+      .orderBy(desc(turns.sequence));
+    expect(latest?.status).toBe("failed");
+  });
+});

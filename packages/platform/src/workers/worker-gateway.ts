@@ -225,6 +225,10 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
+import {
+  controlIntentOf,
+  pendingControlInputOf,
+} from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
@@ -3527,14 +3531,9 @@ export function createWorkerGateway(deps: {
       request: PendingControlRequest,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await requirePending().pendingControlAtomic({
-        fence,
-        answersAfter: request.answers_after,
-        settled: request.settled ?? [],
-        ...(request.delivered === undefined
-          ? {}
-          : { delivered: request.delivered }),
-      });
+      const result = await requirePending().pendingControlAtomic(
+        pendingControlInputOf(fence, request),
+      );
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the
@@ -3549,15 +3548,7 @@ export function createWorkerGateway(deps: {
       );
       return {
         ...(attachments === undefined ? {} : { attachments }),
-        control:
-          result.control === null
-            ? null
-            : {
-                control_id: result.control.controlId,
-                kind: result.control.kind,
-                target_turn_id: result.control.turnId,
-                issued_at: result.control.issuedAt.toISOString(),
-              },
+        control: controlIntentOf(result.control),
         answers: result.answers.map((item) => ({
           sequence: item.sequence,
           answer: withoutUnparsedRemember(item.answer, request.capabilities),

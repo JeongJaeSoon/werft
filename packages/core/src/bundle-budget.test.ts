@@ -121,8 +121,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // The installation config's long work share, long turn time and long
   // session time put ./schemas 119 bytes over main's 170,808 (47 over that)
   // and ./forms 109 bytes over main's 168,057 (102 over that), so each takes
-  // 128 bytes more. The installation config's conversation slots put ./forms
-  // 20 bytes over that, so it takes 128 bytes more; ./schemas still fits.
+  // 128 bytes more. The stop a worker is asked for before a turn's next tool
+  // (its control kind and reason, the capability, the decline on a poll and
+  // the turn's terminal reason) put ./forms 52 bytes over main's 168,166 (26
+  // over that), so it takes 128 bytes more; ./schemas takes its 2 bytes
+  // under that.
   "./schemas": 167 * 1024,
   "./forms": 164 * 1024 + 384,
 };

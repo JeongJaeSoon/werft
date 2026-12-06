@@ -16,7 +16,10 @@ export type CheckpointPoint = "turn_end" | "approval_wait";
  */
 export type ParkReadiness =
   | { ok: true; resume: string }
-  | { ok: false; reason: "tool_executing" | "not_supported" }
+  // `background`: no tool call runs, only tasks the engine left in the
+  // background, which waiting for the next call does not end.
+  | { ok: false; reason: "tool_executing"; background?: true }
+  | { ok: false; reason: "not_supported" }
   | { ok: false; reason: "checkpoint_unavailable"; detail: string };
 
 /** Ends an `AgentRun.holdAdmission`. Idempotent. */

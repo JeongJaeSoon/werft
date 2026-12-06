@@ -486,6 +486,9 @@ describe("the agent's memory folder on a worker", () => {
       harvestsTurn({ status, reason });
     expect(ends("completed")).toBe(true);
     expect(ends("interrupted", "input_wait_parked")).toBe(true);
+    // Stopped between tools for a turn of its own to carry on, as a park is.
+    expect(ends("interrupted", "slot_yielded")).toBe(true);
+    expect(ends("failed", "slot_yielded")).toBe(false);
     expect(ends("interrupted")).toBe(false);
     expect(ends("interrupted", "emergency_stopped")).toBe(false);
     expect(ends("failed")).toBe(false);

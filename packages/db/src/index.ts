@@ -1,5 +1,6 @@
 import type { SessionReader } from "@werft-ai/platform";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
@@ -7,6 +8,7 @@ import {
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { timedParksOn } from "./sessions/installation-config.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -129,7 +131,6 @@ export {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 export {
-  createProviderExchangeLedger,
   type ExpiredProviderExchange,
   PROVIDER_EXCHANGE_KEEP_DAYS,
   PROVIDER_EXCHANGE_LEASE_MS,
@@ -236,6 +237,19 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
   createSessionUnitOfWorkWithoutSurface(db, slackSessionInputParticipation);
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
+
+/** The exchange ledger, settling a call cut before its answer as the reconciler does. */
+export const createProviderExchangeLedger = (
+  db: Database,
+  options: Omit<
+    Parameters<typeof createProviderExchangeLedgerWith>[1],
+    "settleEstimated"
+  >,
+) =>
+  createProviderExchangeLedgerWith(db, {
+    ...options,
+    settleEstimated: settleEstimatedIn,
+  });
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's

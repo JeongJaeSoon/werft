@@ -1,0 +1,98 @@
+/**
+ * The terminal reason of a turn the budget ended mid-turn: the engine ran out
+ * of what the claim gave it (`remaining_budget_usd`), or finalize found the
+ * session already spent when the engine reported a provider failure. Its
+ * receipt fails with BUDGET_EXCEEDED rather than INTERNAL_ERROR.
+ */
+export const TURN_BUDGET_EXCEEDED_REASON = "budget_exceeded";
+
+export const TURN_WORKSPACE_QUOTA_EXCEEDED_REASON = "workspace_quota_exceeded";
+
+/**
+ * The terminal reason of a turn its worker cut at the call one past
+ * `WORKER_MAX_TURN_TOOL_CALLS`. Only the turn ends: the session takes its
+ * next input as after any failed turn.
+ */
+export const TURN_TOOL_CALL_LIMIT_REASON = "tool_call_limit";
+
+/**
+ * The terminal reason of a turn its worker cut after `stall_after_sec` with
+ * no model request and no tool output. Only the turn ends: the session takes
+ * its next input as after any failed turn.
+ */
+export const TURN_STALLED_REASON = "turn_stalled";
+
+/**
+ * The terminal reason of a turn failed because its worker lost the lease
+ * mid-turn: the session stays and goes on from its last checkpoint.
+ */
+export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
+
+/**
+ * The terminal reason of a turn an emergency stop of its Slack channel cut
+ * off (POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop): the
+ * session is paused and goes on from its last checkpoint only when a person
+ * continues the turn. The next turn is never given its input on its own.
+ */
+export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
+
+/** A turn that ended before its result: a person may go on from it. */
+export const CUT_OFF_TURN_REASONS = [
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+] as const;
+
+export function isCutOffTurnReason(reason: string | null | undefined) {
+  return (CUT_OFF_TURN_REASONS as readonly unknown[]).includes(reason);
+}
+
+/** An interrupt that came before the turn's input reached the engine. */
+export const TURN_INTERRUPTED_BEFORE_INPUT_REASON = "interrupted_before_input";
+/** The turn's time ran out before its input reached the engine. */
+export const TURN_TIMEOUT_BEFORE_INPUT_REASON = "turn_timeout_before_input";
+
+/**
+ * A turn that ended before its input reached the engine: nothing of it ran,
+ * so it needs no checkpoint, and none has to cover it.
+ */
+export const BEFORE_INPUT_TURN_REASONS = [
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
+] as const;
+
+/**
+ * The terminal reason of a turn interrupted to park it on unanswered
+ * requests. Its requests stay open, and the checkpoint it commits is what an
+ * answer resumes from, so it is only ever an `interrupted` turn with one.
+ */
+export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
+
+/**
+ * Why the platform asks a running turn to stop between two model requests:
+ * `yield` gives its slot to a session ahead of it in line. The turn goes on
+ * by itself in a new turn; no person is asked.
+ */
+export const BOUNDARY_STOP_REASON_VALUES = ["yield"] as const;
+export type BoundaryStopReason = (typeof BOUNDARY_STOP_REASON_VALUES)[number];
+
+/**
+ * The terminal reason of a turn that stopped between two model requests to
+ * give its slot up. Always an `interrupted` turn, and one that ran: a turn
+ * queued in the same transaction carries it on. With a checkpoint its worker
+ * goes; without one (the capture failed after the cut) the same worker
+ * carries it on and the slot stays.
+ */
+export const TURN_SLOT_YIELDED_REASON = "slot_yielded";
+
+/** The terminal reason a boundary stop asked for `reason` ends its turn with. */
+export const BOUNDARY_STOP_TURN_REASONS = {
+  yield: TURN_SLOT_YIELDED_REASON,
+} as const satisfies Record<BoundaryStopReason, string>;
+
+/**
+ * `details.reason_code` of the egress authorizer's refusal of an attempt's
+ * call once the turn it was handed last was stopped, or a stop of it was
+ * accepted: nothing more goes out for that turn. A person's stop, not a
+ * failure of the worker or the platform.
+ */
+export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";

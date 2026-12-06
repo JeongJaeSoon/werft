@@ -12,7 +12,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createProviderExchangeLedger,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -32,7 +35,6 @@ import {
 } from "../testing/spec-pins.ts";
 import { saveBudgetLimit } from "./budget-accounts.ts";
 import { budgetChoiceOfCall } from "./exchange-budget.ts";
-import { createProviderExchangeLedger } from "./provider-exchanges.ts";
 
 let client: PGlite;
 let db: Database;
