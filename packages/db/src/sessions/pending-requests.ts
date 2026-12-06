@@ -78,7 +78,7 @@ import {
 import {
   insertAcceptance,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
 } from "./receipt-writes.ts";
 import {
   announceInputWaitEnded,
@@ -1107,11 +1107,10 @@ export function createPostgresPendingRequests(
         const receiptId = randomUUID();
         await insertAcceptance(
           tx,
-          requestReceipt({
+          principalReceipt(scope, {
             id: receiptId,
             ownerId: scope.principal,
             actor: scope.actor,
-            requestId: scope.requestId,
             operation: ANSWER,
             targetRef: {
               session_id: sessionId,
@@ -1194,11 +1193,10 @@ export function createPostgresPendingRequests(
       const id = randomUUID();
       await insertReceipt(
         db,
-        requestReceipt({
+        principalReceipt(input.principal, {
           id,
           ownerId: input.principal.ownerId,
           actor: receiptActorOf(input.principal),
-          requestId: input.principal.requestId ?? null,
           operation: ANSWER,
           targetRef: {
             session_id: input.sessionId.toLowerCase(),

@@ -50,7 +50,7 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   channelBindingKind,
@@ -145,14 +145,13 @@ async function writeReceipt(
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const id = randomUUID();
-  await insertRequestReceipt(tx, {
+  await insertPrincipalReceipt(tx, principal, {
     id,
     ownerId: binding.workspaceId,
     actor:
       principal === null
         ? installationActor(binding.installationId)
         : receiptActorOf(principal),
-    requestId: principal?.requestId ?? null,
     operation,
     targetRef: {
       resource: { kind: "surface_binding", id: binding.id },

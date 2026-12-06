@@ -79,6 +79,7 @@ integration("external sign-in first-entry rules", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash: createHash("sha256").update(randomUUID()).digest(),

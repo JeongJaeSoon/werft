@@ -394,6 +394,7 @@ async function insertRefusal(
   await insertUnlinkedReceipt(tx, {
     id,
     ownerId: input.ownerId,
+    requestId: null,
     operation: input.operation,
     targetRef: {
       session_id: input.sessionId,
@@ -622,6 +623,7 @@ export function createPostgresPushRequests(
           unlinkedReceipt({
             id: receiptId,
             ownerId: input.ownerId,
+            requestId: null,
             operation: "request_push",
             targetRef: { session_id: sessionId, turn_id: null, request_id: id },
             status: "succeeded",
@@ -659,6 +661,7 @@ export function createPostgresPushRequests(
         await insertSystemReceipt(tx, {
           id: policy.receiptId,
           ownerId: input.ownerId,
+          requestId: null,
           operation: "resolve_push",
           targetRef: { session_id: sessionId, turn_id: null, request_id: id },
           status: "succeeded",
@@ -988,6 +991,7 @@ export function createPostgresPushRequests(
         await insertSystemReceipt(tx, {
           id: receiptId,
           ownerId: row.ownerId,
+          requestId: null,
           operation: "push",
           targetRef: {
             session_id: row.sessionId,

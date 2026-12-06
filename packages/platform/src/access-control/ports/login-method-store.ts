@@ -25,6 +25,8 @@ export type InviteSignUpInput = ExternalAccount & {
   newUserId: string;
   newLoginMethodId: string;
   receiptId: string;
+  /** The HTTP request of the provider's callback, for the receipt. */
+  requestId: string;
   session: {
     id: string;
     tokenHash: Uint8Array;
@@ -68,6 +70,8 @@ export type LinkLoginMethodInput = ExternalAccount & {
   workspaceId: string;
   newLoginMethodId: string;
   receiptId: string;
+  /** The HTTP request of the provider's callback, for the receipt. */
+  requestId: string;
 };
 
 export type LinkLoginMethodResult =
@@ -110,6 +114,7 @@ export type UnlinkLoginMethodInput = {
   loginMethodId: string;
   workspaceId: string;
   receiptId: string;
+  requestId: string;
 };
 
 export type UnlinkLoginMethodResult =

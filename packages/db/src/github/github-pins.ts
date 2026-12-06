@@ -44,6 +44,7 @@ function pinReceipt(input: {
     id: input.id,
     ownerId: input.ownerId,
     actor: input.actor as typeof receipts.$inferInsert.actor,
+    requestId: null,
     operation: "set_repository_github_app",
     targetRef: {
       resource: { kind: "workspace", id: input.ownerId },
@@ -75,6 +76,7 @@ function claimPinReceipt(input: {
     id: input.receiptId,
     ownerId: input.workspaceId,
     actor: null,
+    requestId: null,
     operation: "set_repository_github_app",
     targetRef: {
       resource: { kind: "workspace", id: input.workspaceId },

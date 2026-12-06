@@ -29,7 +29,12 @@ integration("the installation's Slack settings", () => {
   let store: ReturnType<typeof createPostgresSlackSettingsStore>;
   const workspaceId = randomUUID();
   const userId = randomUUID();
-  const audit = () => ({ userId, workspaceId, receiptId: randomUUID() });
+  const audit = () => ({
+    userId,
+    workspaceId,
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
   const settingsReceipts = () =>
     db
       .select({ result: receipts.result, actor: receipts.actor })

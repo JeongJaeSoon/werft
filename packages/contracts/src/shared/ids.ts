@@ -32,6 +32,11 @@ export const attemptIdSchema = z.string().min(1);
 export const executionIdSchema = z.string().min(1);
 export const receiptIdSchema = z.uuid();
 export const requestIdSchema = z.string().min(1);
+/** The id a request's authorization decision and its receipt share. */
+export const brandedRequestIdSchema = requestIdSchema.brand<"RequestId">();
+export type RequestId = z.infer<typeof brandedRequestIdSchema>;
+export const parseRequestId = (value: string): RequestId =>
+  brandedRequestIdSchema.parse(value);
 export const timestampSchema = z.iso.datetime();
 // These land in PostgreSQL `integer` columns, so a larger value is a bad
 // request rather than a failed insert.

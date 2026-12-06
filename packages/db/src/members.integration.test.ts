@@ -727,6 +727,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
             tokenHash: new Uint8Array(32),
             ttlMs: 60_000,
             receiptId: randomUUID(),
+            requestId: randomUUID(),
           }),
         ).toEqual({ outcome: "not_found" });
       }

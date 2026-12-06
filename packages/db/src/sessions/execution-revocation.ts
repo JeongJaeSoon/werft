@@ -132,6 +132,7 @@ export async function revokeExecutionAtomic(
       tx,
       systemReceipt({
         id: receiptId,
+        requestId: null,
         // The owner's receipt list is where the owner learns why the session
         // stopped; the operator is named on the audit event.
         ownerId: session.ownerId,

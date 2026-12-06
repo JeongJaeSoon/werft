@@ -28,7 +28,12 @@ integration("the installation's config by key", () => {
   let store: ReturnType<typeof createPostgresInstallationConfigStore>;
   const workspaceId = randomUUID();
   const userId = randomUUID();
-  const audit = () => ({ userId, workspaceId, receiptId: randomUUID() });
+  const audit = () => ({
+    userId,
+    workspaceId,
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
   const configReceipts = () =>
     db
       .select({ result: receipts.result, actor: receipts.actor })

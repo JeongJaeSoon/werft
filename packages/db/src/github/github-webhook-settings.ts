@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { parseRequestId } from "@werft-ai/contracts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { githubWebhookSettings } from "../schema.ts";
 import {
+  insertRequestReceipt,
   insertSystemReceipt,
-  insertUnlinkedReceipt,
 } from "../sessions/index.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
@@ -13,6 +14,7 @@ export type GitHubWebhookSettingsAudit = {
   userId: string;
   workspaceId: string;
   receiptId: string;
+  requestId: string;
 };
 
 /**
@@ -64,9 +66,10 @@ export function createPostgresGitHubWebhookSettingsStore(
         await tx
           .update(githubWebhookSettings)
           .set({ publicUrl: value, updatedAt: DB_NOW });
-        await insertUnlinkedReceipt(tx, {
+        await insertRequestReceipt(tx, {
           id: audit.receiptId,
           ownerId: audit.workspaceId,
+          requestId: parseRequestId(audit.requestId),
           operation: OPERATION,
           targetRef: {
             resource: { kind: "workspace", id: audit.workspaceId },
@@ -99,6 +102,7 @@ export function createPostgresGitHubWebhookSettingsStore(
           await insertSystemReceipt(tx, {
             id: randomUUID(),
             ownerId: workspaceId,
+            requestId: null,
             operation: OPERATION,
             targetRef: {
               resource: { kind: "workspace", id: workspaceId },

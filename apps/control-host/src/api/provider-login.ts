@@ -429,6 +429,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           workspaceId: string;
         } | null;
         receiptId: string;
+        requestId: string;
       },
     ): Promise<{ providerId: string; test: LoginProviderTestResult }> {
       const flow = flowOf(input, "test");
@@ -502,6 +503,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           userId: input.owner.userId,
           workspaceId: input.owner.workspaceId,
           receiptId: input.receiptId,
+          requestId: input.requestId,
         },
       });
       // The admin was demoted, offboarded or signed out while the provider

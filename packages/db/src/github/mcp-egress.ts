@@ -7,6 +7,7 @@ import {
   githubMcpToolNames,
   githubMcpTools,
   githubPolicySourceOf,
+  parseRequestId,
   type ReceiptActor,
   retiredCatalogServerOf,
   storedAgentGitHubSchema,
@@ -274,7 +275,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           },
           actor: input.actor,
           // The service's receipts of the same call carry it too.
-          requestId: input.requestId,
+          requestId: parseRequestId(input.requestId),
         });
         return { outcome: "recorded", receiptId };
       });
@@ -308,6 +309,8 @@ async function insertRefusal(tx: Tx, record: RefusalRecord<unknown>) {
   await insertUnlinkedReceipt(tx, {
     id: record.id,
     ownerId: record.ownerId,
+    // Refused at the egress proxy, before any request names the call.
+    requestId: null,
     operation: "call_mcp",
     targetRef: {
       session_id: record.sessionId,

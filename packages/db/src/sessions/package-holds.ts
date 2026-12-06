@@ -122,6 +122,8 @@ export async function recordPackageHold(
     unlinkedReceipt({
       id,
       ownerId: row.ownerId,
+      // The worker's report of a hold: no request asked for the fetch.
+      requestId: null,
       operation: "fetch_package",
       targetRef: { session_id: row.sessionId, turn_id: null, request_id: null },
       status: "failed",

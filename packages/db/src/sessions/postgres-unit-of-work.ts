@@ -202,7 +202,7 @@ import {
   sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue } from "./queue-keys.ts";
-import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
+import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
@@ -263,11 +263,10 @@ async function recordAcceptance(
   const { principal, operation, resource, key } = scope;
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(scope, {
       id: receipt.id,
       ownerId: scope.principal,
       actor: scope.actor,
-      requestId: scope.requestId,
       operation: scope.operation,
       targetRef: receipt.targetRef,
       result: receipt.result,
