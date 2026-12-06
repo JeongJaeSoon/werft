@@ -27,8 +27,13 @@ export type TurnEndFacts = {
   slotLimit: number;
   ownerSharePercent: number;
   longSharePercent: number;
-  /** Held slots that are long work, this one included when it is. */
+  /**
+   * Long work the line counts: held slots that are long work, this one
+   * included when it is, and yielded turns not yet back.
+   */
   longRunning: number;
+  /** Of `longRunning`, the held slots; left out, as `planLaunches` has it. */
+  longHeld?: number;
   /** Slots nobody holds. */
   free: number;
   /** Held slots already on their way back: workers going with no turn open. */
@@ -90,6 +95,7 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     ownerSharePercent,
     longSharePercent,
     longRunning: facts.longRunning,
+    ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
   });
@@ -115,6 +121,13 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     longSharePercent,
     longRunning:
       facts.longRunning + ahead.filter((launch) => launch.long).length,
+    ...(facts.longHeld === undefined
+      ? {}
+      : {
+          longHeld:
+            facts.longHeld +
+            ahead.filter((launch) => launch.long || launch.carriesYield).length,
+        }),
     owners: [...owners.values()],
     // One whose last launch waited out its time for room takes only a slot
     // nobody holds: given this one, it would likely hold it waiting again

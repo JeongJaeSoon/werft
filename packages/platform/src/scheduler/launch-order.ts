@@ -5,6 +5,8 @@ import {
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
   type SessionId,
+  TURN_YIELD_AFTER_SEC_DEFAULT,
+  TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -36,6 +38,10 @@ export const SEAT_RULES = {
   longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
   /** The window a session's run time is summed over. */
   longSessionWindowSec: 86_400,
+  /** Whether a turn that ran long is asked to give its slot up. */
+  turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
+  /** How long a turn runs before it may be asked to. */
+  turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
 } as const;
 
 const slotsOf = (slotLimit: number, percent: number) =>
@@ -74,6 +80,15 @@ export type WaitingSession = {
    * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` ago.
    */
   returnedForRoom?: boolean;
+  /**
+   * It waits to carry on a long turn that gave its slot up, and the line
+   * counts it as long work while it waits. Such a turn keeps its place in
+   * the long share until it is back: it is not held to the share and a pick
+   * of it counts no new long work. Only as many keep a place as the long
+   * slots held leave, first in line first: the rest, back into a share long
+   * work filled while they were away, are long work like any other.
+   */
+  carriesYield?: boolean;
 };
 
 /** What the line knows of one owner that waits or runs. */
@@ -111,6 +126,8 @@ export type PlannedLaunch = {
   /** Its owner already ran its share when it was picked. */
   borrowed: boolean;
   long: boolean;
+  /** It carries on a yielded long turn back into the place it kept. */
+  carriesYield?: boolean;
 };
 
 export type LaunchPlan = {
@@ -140,8 +157,14 @@ export function planLaunches(input: {
   ownerSharePercent?: number;
   /** As `ownerSharePercent`, for long work. */
   longSharePercent?: number;
-  /** Held slots that are long work; left out, none. */
+  /** Long work held slots and yielded turns not yet back; left out, none. */
   longRunning?: number;
+  /**
+   * Of `longRunning`, the held slots. Left out, `longRunning` less the
+   * sessions in `waiting` that carry a yielded turn on: a line read short
+   * of some of them passes it.
+   */
+  longHeld?: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
   vacate?: Vacate;
@@ -149,6 +172,20 @@ export function planLaunches(input: {
   const share = ownerShare(input.slotLimit, input.ownerSharePercent);
   const longSlots = longShare(input.slotLimit, input.longSharePercent);
   let longRunning = input.longRunning ?? 0;
+  const inLine = (
+    a: { line: Date; sessionId: string },
+    b: { line: Date; sessionId: string },
+  ) =>
+    a.line.getTime() - b.line.getTime() ||
+    (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
+  const carriers = input.waiting
+    .filter((session) => session.carriesYield === true)
+    .map((session) => ({
+      sessionId: session.sessionId,
+      line: later(session.since, session.releasedAt),
+    }))
+    .sort(inLine);
+  let longHeld = input.longHeld ?? Math.max(0, longRunning - carriers.length);
   const facts = new Map(
     input.owners.map((owner) => [owner.owner, { ...owner }]),
   );
@@ -160,16 +197,35 @@ export function planLaunches(input: {
     }
     return found;
   };
+  const { vacate } = input;
+  if (vacate?.long) {
+    longRunning = Math.max(0, longRunning - 1);
+    longHeld = Math.max(0, longHeld - 1);
+  }
+  // What the long share judges is new long work: not a turn coming back to
+  // its place. A turn out of line (a restore backoff, a pause, its budget)
+  // is not counted, and long work may fill its place meanwhile. The long
+  // slots nobody holds are the places left, and the turns that yielded
+  // first take them; the rest wait as long work. Counting a waiting turn as
+  // holding its own place would leave no place to any once more yielded
+  // than the share has slots.
+  const kept = new Set(
+    carriers
+      .slice(0, Math.max(0, longSlots - longHeld))
+      .map((carrier) => carrier.sessionId),
+  );
   let waiting = input.waiting.map((session) => ({
     ...session,
+    long:
+      session.carriesYield === true
+        ? !kept.has(session.sessionId)
+        : session.long,
     line: later(session.since, session.releasedAt),
   }));
-  const { vacate } = input;
   if (vacate !== undefined) {
     const mine = factsOf(vacate.owner);
     mine.running = Math.max(0, mine.running - 1);
     mine.releasedAt = later(vacate.at, mine.releasedAt);
-    if (vacate.long) longRunning = Math.max(0, longRunning - 1);
     const heldBack = vacate.at.getTime() - vacate.holdMs;
     waiting = waiting.filter((session) => {
       if (session.sessionId === vacate.sessionId) return false;
@@ -210,12 +266,6 @@ export function planLaunches(input: {
       (isPerson(owner) ? SEAT_RULES.humanTieAdvanceMs : 0)
     );
   };
-  const inLine = (
-    a: { line: Date; sessionId: string },
-    b: { line: Date; sessionId: string },
-  ) =>
-    a.line.getTime() - b.line.getTime() ||
-    (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
 
   const planned: PlannedLaunch[] = [];
   const passedOver: SessionId[] = [];
@@ -269,6 +319,7 @@ export function planLaunches(input: {
       source: next.source,
       borrowed: owner.running >= share,
       long: next.long,
+      ...(kept.has(next.sessionId) ? { carriesYield: true } : {}),
     });
     if (next.long) longRunning += 1;
     owner.running += 1;
