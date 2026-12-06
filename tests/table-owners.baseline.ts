@@ -247,7 +247,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/conversation-turn-list.ts -> session_links",
     "packages/db/src/conversations/deleted-sources.ts -> deleted_sources",
     "packages/db/src/conversations/deleted-sources.ts -> edited_sources",
-    "packages/db/src/conversations/engagements.ts -> session_links",
     "packages/db/src/conversations/input-aliases.ts -> slack_installations",
     "packages/db/src/conversations/judgment-batches.ts -> agent_releases",
     "packages/db/src/conversations/judgment-batches.ts -> agents",
