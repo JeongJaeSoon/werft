@@ -732,6 +732,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const seen: string[] = [];
     let page = demand;
     let limit = options.slotLimit;
+    const at = now();
+    // The seats yields keep for short sessions are the first page's.
+    let entrusted: number | undefined;
     for (;;) {
       const { launches, heldBack } = planLaunches({
         seats: limit,
@@ -742,7 +745,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         longHeld: page.longHeld,
         owners: page.owners,
         waiting: page.waiting,
+        now: at,
+        ...(entrusted === undefined ? {} : { entrusted }),
       });
+      entrusted = 0;
       // Held back for this pass: read again, they would be held back again.
       seen.push(...heldBack);
       for (const launch of launches) {

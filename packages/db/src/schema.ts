@@ -2292,6 +2292,10 @@ export const turns = pgTable(
       .where(
         sql`${table.status} IN ('queued', 'running', 'needs_input', 'outcome_unknown')`,
       ),
+    // The home timeline's window over ended turns.
+    index("turns_ended_at_idx")
+      .on(table.endedAt)
+      .where(sql`${table.endedAt} IS NOT NULL`),
     check(
       "turns_channel_check",
       sql`${table.channel} IN (${sql.raw(sqlList(SURFACE_KIND_VALUES))})`,
@@ -3033,6 +3037,8 @@ export const pendingRequests = pgTable(
       .where(
         sql`${table.kind} = 'permission' AND (${table.answer} ->> 'decision') = 'deny' AND ${table.toolUseId} IS NOT NULL`,
       ),
+    // The home timeline's window over asked inputs.
+    index("pending_requests_created_at_idx").on(table.createdAt),
     check(
       "pending_requests_answer_surface_check",
       sql`${table.answerSurface} IN (${sqlLiterals(SURFACE_KIND_VALUES)})`,
@@ -6320,6 +6326,10 @@ export const conversationTurns = pgTable(
     index("conversation_turns_sources_idx")
       .using("gin", table.sources.op("jsonb_path_ops"))
       .where(sql`${table.sources} IS NOT NULL`),
+    // The home timeline's window over a workspace's replies.
+    index("conversation_turns_workspace_reply_idx")
+      .on(table.workspaceId, table.endedAt)
+      .where(sql`${table.decision} = 'reply'`),
     check(
       "conversation_turns_origin_check",
       sql`${table.origin} IN (${sql.raw(sqlList(CONVERSATION_TURN_ORIGIN_VALUES))})`,

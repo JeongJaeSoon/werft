@@ -1,6 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { RecordedRequest } from "../packages/testkit/src/fake-anthropic.ts";
+import {
+  callPlanOf,
+  costOf,
+  planOf,
+} from "../packages/testkit/src/scripted-messages.ts";
+import {
+  chatEvents,
+  chatResult,
+  conversationSlotsOf,
+  mentionText,
+  postText,
+  replyText,
+  slackUserOf,
+  stats,
+} from "../scripts/seat-load/company-chat.ts";
 import {
   buildRun,
   checksOf,
@@ -8,12 +24,16 @@ import {
 } from "../scripts/seat-load/report.ts";
 import {
   arrivalTimes,
+  bucketSpecOf,
+  companyTurn,
+  modelOnlyNotes,
   type Opening,
   openingsOf,
   parseScenario,
   rngOf,
   scriptedTurn,
   turnSeconds,
+  workSeconds,
 } from "../scripts/seat-load/scenario.ts";
 
 const root = join(import.meta.dir, "..");
@@ -546,5 +566,282 @@ describe("the fake model's delay is off unless a load run sets it", () => {
     expect(
       e2e.match(/EXECUTION_SLOT_LIMIT: \$\{E2E_EXECUTION_SLOT_LIMIT:-18\}/g),
     ).toHaveLength(2);
+  });
+});
+
+// The shape of the Architect's company scenes (FORMAT.md), cut down.
+const companyScene = () => ({
+  id: "company-mini",
+  description: "two people asking, one long agent job, a chat of four",
+  slots: 2,
+  duration_sec: 600,
+  seed: 3,
+  window: [60, 600],
+  req_gap_sec: 20,
+  provider: { rpm: 50, itpm: null, otpm: 8000, burst_sec: 30, order: "prio2" },
+  chat: {
+    slots: 1,
+    channels: 2,
+    people: 3,
+    warm_sec: 60,
+    mentions: [
+      [90, 1],
+      [30, 2],
+    ],
+    posts: [[45, 1]],
+    replies: [[120, 0]],
+  },
+  owners: [
+    {
+      id: "p",
+      kind: "person",
+      count: 2,
+      tag: "ask",
+      arrivals: { type: "fixed", at: [100, 200] },
+      turn: { p50_sec: 30 },
+      model: { in_tok: 2000, out_tok: 100, class: 0 },
+    },
+    {
+      id: "L",
+      kind: "agent",
+      continuous: true,
+      tag: "bglong",
+      arrivals: { type: "fixed", at: [10] },
+      turn: { p50_sec: 60 },
+      work: { p50_sec: 300, p90_sec: 600, min_sec: 120, max_sec: 900 },
+      model: { in_tok: 500, out_tok: 50, class: 2 },
+    },
+  ],
+});
+
+function modelRequest(text: string, tools: unknown[] = []): RecordedRequest {
+  return {
+    body: {
+      model: "claude-sonnet-5",
+      messages: [{ role: "user", content: [{ type: "text", text }] }],
+      tools,
+    },
+    headers: {},
+    path: "/v1/messages",
+    signal: new AbortController().signal,
+  } as unknown as RecordedRequest;
+}
+const asUser = (text: string) => [
+  { role: "user", content: [{ type: "text", text }] },
+];
+
+describe("seat-load company scenes", () => {
+  test("a company scene parses; its openings carry tag, model and work; its provider is the fake's bucket", () => {
+    const s = parseScenario(companyScene());
+    expect(
+      openingsOf(s, 600)
+        .map((o) => [o.owner, o.at, o.tag, o.model?.class, o.work?.p50_sec])
+        .sort((a, b) => Number(a[1]) - Number(b[1])),
+    ).toEqual([
+      ["L", 10, "bglong", 2, 300],
+      ["p0", 100, "ask", 0, undefined],
+      ["p1", 200, "ask", 0, undefined],
+    ]);
+    expect(
+      bucketSpecOf(s.provider ?? { rpm: null, itpm: null, otpm: null }),
+    ).toBe("50:-:8000:30");
+    expect(modelOnlyNotes(s).join("\n")).toContain("provider.order prio2");
+    // The product takes two conversation slots at least.
+    expect(modelOnlyNotes(s).join("\n")).toContain(
+      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+    );
+    // A Slack account links to one member: each run's people are new users.
+    expect(slackUserOf("a1b2c3d4", 7)).toBe("UA1B2C3D4P7");
+    expect(slackUserOf("a1b2c3d4", 7)).toMatch(/^[UW][A-Z0-9]{1,20}$/);
+
+    const broken = (
+      change: (scene: ReturnType<typeof companyScene>) => void,
+    ) => {
+      const scene = companyScene();
+      change(scene);
+      return () => parseScenario(scene);
+    };
+    expect(
+      broken((scene) => {
+        scene.owners[0] = {
+          ...scene.owners[0],
+          model: { in_tok: 1, out_tok: 1, class: 3 },
+        } as never;
+      }),
+    ).toThrow("owners[0].model.class");
+    expect(
+      broken((scene) => {
+        scene.chat.mentions.push([10, 3]);
+      }),
+    ).toThrow("chat.mentions[2][1]");
+    expect(
+      broken((scene) => {
+        scene.provider = { otpm: 1 } as never;
+      }),
+    ).toThrow("provider.rpm");
+  });
+
+  test("a scene with chat.slots 1 (s16) runs with 2 conversation slots and says so in its notes; 3 stays 3", () => {
+    const s16 = parseScenario(companyScene());
+    expect(s16.chat?.slots).toBe(1);
+    expect(conversationSlotsOf(s16.chat as NonNullable<typeof s16.chat>)).toBe(
+      2,
+    );
+    expect(modelOnlyNotes(s16)).toContain(
+      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+    );
+
+    const s32Scene = companyScene();
+    s32Scene.chat.slots = 3;
+    const s32 = parseScenario(s32Scene);
+    expect(conversationSlotsOf(s32.chat as NonNullable<typeof s32.chat>)).toBe(
+      3,
+    );
+    expect(modelOnlyNotes(s32).join("\n")).not.toContain("least conversation");
+  });
+
+  test("a company turn calls the model every req_gap_sec, each call carrying the group's tokens and class", () => {
+    const model = { in_tok: 2000, out_tok: 100, class: 0 };
+    const turn = companyTurn(65, null, 20, model);
+    const plan = planOf(asUser(turn.text));
+    expect(plan?.spec.id).toBe(turn.id);
+    expect(
+      plan?.spec.steps.map(
+        (step) => (step.input as { command: string }).command,
+      ),
+    ).toEqual(["sleep 21.7", "sleep 21.7", "sleep 21.7"]);
+    expect(costOf(modelRequest(turn.text, [{ name: "Bash" }]))).toEqual({
+      input: 2000,
+      output: 100,
+      class: 0,
+    });
+
+    const asking = planOf(asUser(companyTurn(65, 0.5, 20, model).text));
+    expect(asking?.spec.steps.map((step) => step.tool)).toEqual([
+      "Bash",
+      "Bash",
+      "AskUserQuestion",
+      "Bash",
+    ]);
+    expect(
+      planOf(asUser(companyTurn(5, null, 20, model).text))?.spec.steps,
+    ).toEqual([]);
+  });
+
+  test("a long job's work is log-normal from p50 and p90, held within min and max", () => {
+    const random = rngOf(11);
+    const work = { p50_sec: 300, p90_sec: 600, min_sec: 120, max_sec: 900 };
+    const drawn = Array.from({ length: 4000 }, () => workSeconds(work, random));
+    expect(Math.min(...drawn)).toBeGreaterThanOrEqual(120);
+    expect(Math.max(...drawn)).toBeLessThanOrEqual(900);
+    const sorted = [...drawn].sort((a, b) => a - b);
+    expect(sorted[2000]).toBeGreaterThan(270);
+    expect(sorted[2000]).toBeLessThan(330);
+    expect(workSeconds({ p50_sec: 50 }, random)).toBe(50);
+  });
+
+  test("chat events replay in time order; a mention, a post and a reply carry what the fake model reads", () => {
+    const s = parseScenario(companyScene());
+    expect(s.chat && chatEvents(s.chat)).toEqual([
+      { at: 30, kind: "mention", who: 2 },
+      { at: 45, kind: "post", who: 1 },
+      { at: 90, kind: "mention", who: 1 },
+      { at: 120, kind: "reply", who: 0 },
+    ]);
+    const tools = [{ name: "mcp__conversation__reply" }];
+
+    const mention = mentionText("UA0FAKE1BOT", "m1");
+    expect(mention.startsWith("<@UA0FAKE1BOT> ")).toBe(true);
+    expect(planOf(asUser(mention))?.spec.steps).toEqual([
+      {
+        tool: "mcp__conversation__reply",
+        input: { body: "load answer", reason: "asked directly" },
+      },
+    ]);
+    expect(costOf(modelRequest(mention, tools))).toEqual({
+      input: 6000,
+      output: 300,
+      class: 0,
+    });
+
+    const post = postText("p1");
+    expect(JSON.parse(callPlanOf(asUser(post))?.spec.reply ?? "")).toEqual({
+      decision: "quiet",
+      reason: "human_conversation",
+    });
+    expect(costOf(modelRequest(post))).toEqual({
+      input: 4000,
+      output: 150,
+      class: 2,
+    });
+
+    const reply = replyText("r1", "1796578365.000002");
+    expect(JSON.parse(callPlanOf(asUser(reply))?.spec.reply ?? "")).toEqual({
+      decision: "speak",
+      reason: "needs_agent",
+      reply_to: "1796578365.000002",
+    });
+    expect(costOf(modelRequest(reply))).toEqual({
+      input: 4000,
+      output: 150,
+      class: 1,
+    });
+    expect(planOf(asUser(reply))?.spec.id).toBe("r1-turn");
+    expect(costOf(modelRequest(reply, tools)).class).toBe(1);
+  });
+
+  test("first answers count after the warm-up: over 10 s, failed past 120 s, unanswered at the end", () => {
+    const asked = [
+      { at: 30, sentMs: 0, answeredMs: 5_000 },
+      { at: 100, sentMs: 1_000, answeredMs: 4_000 },
+      { at: 200, sentMs: 2_000, answeredMs: 14_000 },
+      { at: 300, sentMs: 3_000, answeredMs: 130_000 },
+      { at: 400, sentMs: 200_000, answeredMs: null },
+    ];
+    expect(chatResult(asked, 60, 250_000)).toEqual({
+      asked: 4,
+      answered: 3,
+      failed_120s: 1,
+      unanswered_at_end: 1,
+      over_10s: 2,
+      first_answer: stats([3, 12, 127]),
+    });
+    expect(stats([3, 12, 127])).toEqual({
+      n: 3,
+      p50: 12,
+      p95: 127,
+      p99: 127,
+      max: 127,
+      mean: 47.33,
+    });
+    expect(chatResult(asked, 60, 320_001).failed_120s).toBe(2);
+    expect(stats([])).toEqual({
+      n: 0,
+      p50: null,
+      p95: null,
+      p99: null,
+      max: null,
+      mean: null,
+    });
+  });
+
+  test("E2E_SLACK publishes the mock Slack on loopback only, and no product compose file does", async () => {
+    const run = await readFile(join(root, "tests/e2e/run.sh"), "utf8");
+    expect(run).toContain(
+      "slack_files=(-f infra/compose.mock-slack.yml -f infra/compose.conversation-runtime.yml -f tests/e2e/compose.slack.yml)",
+    );
+    expect(run).toContain(
+      'export E2E_SLACK_URL="http://127.0.0.1:$(dc port mock-slack 4020',
+    );
+    const overlay = await readFile(
+      join(root, "tests/e2e/compose.slack.yml"),
+      "utf8",
+    );
+    expect(overlay).toContain('- "127.0.0.1::4020"');
+    const mockSlack = await readFile(
+      join(root, "infra/compose.mock-slack.yml"),
+      "utf8",
+    );
+    expect(mockSlack).not.toMatch(/^\s*ports:/m);
   });
 });

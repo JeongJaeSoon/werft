@@ -163,11 +163,23 @@ export async function agentsAdministeredBy(
       and(
         eq(agents.workspaceId, workspaceId),
         inArray(agents.id, [...agentIds]),
-        liveMember(db, workspaceId, userId),
-        administers(db, workspaceId, userId, agents.id),
+        administersAsLiveMember(db, workspaceId, userId, agents.id),
       ),
     );
   return new Set(rows.map((row) => row.id));
+}
+
+/** agentsAdministeredBy's test, for an agent id the enclosing query reads. */
+export function administersAsLiveMember(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  agentId: SQLWrapper,
+): SQL {
+  return and(
+    liveMember(db, workspaceId, userId),
+    administers(db, workspaceId, userId, agentId),
+  ) as SQL;
 }
 
 const ownerRow = alias(memberships, "owner_membership");

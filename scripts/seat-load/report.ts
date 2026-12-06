@@ -48,6 +48,8 @@ export type SessionInfo = {
   kind: "person" | "agent";
   continuous: boolean;
   attached: boolean;
+  /** A company scene's owner group (FORMAT.md owners[].tag). */
+  tag?: string | null;
 };
 
 export type RunInput = {

@@ -160,6 +160,13 @@ if [ -n "$real_model" ]; then
     exit 2
   fi
 fi
+# E2E_SLACK=1, with E2E_UP_ONLY=1, for a load run's chat scene
+# (scripts/seat-load): the mock Slack and the conversation runtime join the
+# stack, and vars.sh carries the mock's loopback address as E2E_SLACK_URL.
+slack_files=()
+if [ -n "${E2E_SLACK:-}" ]; then
+  slack_files=(-f infra/compose.mock-slack.yml -f infra/compose.conversation-runtime.yml -f tests/e2e/compose.slack.yml)
+fi
 
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
@@ -187,7 +194,8 @@ volume_label="${EXECUTION_VOLUME_LABEL_NAMESPACE:-werft}.installation=${EXECUTIO
 dc() {
   docker compose -p "$project" -f infra/compose.yml -f tests/e2e/compose.yml \
     -f tests/e2e/compose.cleanup.yml \
-    ${conf_files[@]+"${conf_files[@]}"} -f "$model_overlay" \
+    ${conf_files[@]+"${conf_files[@]}"} ${slack_files[@]+"${slack_files[@]}"} \
+    -f "$model_overlay" \
     ${E2E_COMPOSE_OVERRIDE:+-f "$E2E_COMPOSE_OVERRIDE"} \
     ${E2E_COMPOSE_CACHE:+-f "$E2E_COMPOSE_CACHE"} --profile apps "$@"
 }
@@ -321,6 +329,9 @@ export E2E_SETUP_TOKEN="${E2E_SETUP_TOKEN##*#setup=}"
 if [ -z "$real_model$local_model" ]; then
   export E2E_MESSAGES_URL="http://127.0.0.1:$(dc port fake-messages 4011 | sed 's/.*://')"
   export E2E_FAKE_MCP_URL="http://127.0.0.1:$(dc port fake-mcp 4021 | sed 's/.*://')"
+fi
+if [ -n "${E2E_SLACK:-}" ]; then
+  export E2E_SLACK_URL="http://127.0.0.1:$(dc port mock-slack 4020 | sed 's/.*://')"
 fi
 
 echo "== stored keys" >&2

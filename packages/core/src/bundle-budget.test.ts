@@ -133,9 +133,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // yield put ./forms 55 bytes over main's 168,411 (18 over that), so it
   // takes 128 bytes more. On top of the conversation slots setting they put
   // ./schemas at 171,269, 5 bytes over that, so it takes 128 bytes more;
-  // ./forms, at 168,512, fits.
-  "./schemas": 167 * 1024 + 384,
-  "./forms": 164 * 1024 + 640,
+  // ./forms, at 168,512, fits. The home timeline's query and items (their
+  // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over
+  // its budget) and ./forms 102 bytes over that 168,512 (38 over its
+  // budget), so each takes 128 bytes more.
+  "./schemas": 167 * 1024 + 512,
+  "./forms": 164 * 1024 + 768,
 };
 
 test("every entry has a budget", () => {

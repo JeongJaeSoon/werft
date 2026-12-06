@@ -1,0 +1,71 @@
+import type { TimelineEvent, TimelineWindow } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import {
+  administersAsLiveMember,
+  channelKindOf,
+} from "../access-control/index.ts";
+import { agentNamesOf } from "../agents/index.ts";
+import {
+  decodeTimelineCursor,
+  microsecondText,
+  rethrowCursorCastError,
+  timelineBound,
+} from "../cursors.ts";
+import type { Database } from "../queries.ts";
+import { conversations, conversationTurns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** True where the conversation is a person's DM with an agent. */
+export const conversationIsDm = (conversationId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${conversations} dc WHERE dc.id = ${conversationId} AND dc.kind = 'dm')`;
+
+type ReplyRow = { id: string; at_text: string; agent_id: string };
+
+/**
+ * Conversation turns that replied, newest first, in public channels only:
+ * a DM's and a private channel's are left out for every reader, admins too,
+ * and a channel no binding names as public counts as private.
+ */
+export async function timelineReplies(
+  db: Database,
+  window: TimelineWindow & { userId: string; everyAgent: boolean },
+): Promise<TimelineEvent[]> {
+  if (window.outcome !== null) return [];
+  const cursor =
+    window.cursor === undefined ? null : decodeTimelineCursor(window.cursor);
+  const at = sql`ct.ended_at`;
+  const rows = rowsOf<ReplyRow>(
+    await db
+      .execute(sql`
+      SELECT ct.id::text AS id, ${microsecondText(at)} AS at_text, ct.agent_id::text AS agent_id
+      FROM ${conversationTurns} ct
+      JOIN ${conversations} c ON c.id = ct.conversation_id
+      WHERE ct.workspace_id = ${window.workspaceId}::uuid
+        AND ct.decision = 'reply'
+        AND ${timelineBound({ ...window, cursor }, "conversation_replied", at, sql`ct.id::text`)}
+        AND c.kind = 'channel'
+        AND ${channelKindOf(sql`c`)} = 'public_channel'
+        ${window.agentId === null ? sql`` : sql`AND ct.agent_id = ${window.agentId}::uuid`}
+        ${window.everyAgent ? sql`` : sql`AND ${administersAsLiveMember(db, window.workspaceId, window.userId, sql`ct.agent_id`)}`}
+      ORDER BY ct.ended_at DESC, ct.id::text COLLATE "C" DESC
+      LIMIT ${window.limit}`)
+      .catch(rethrowCursorCastError),
+  );
+  const names = new Map(
+    (await agentNamesOf(db, [...new Set(rows.map((row) => row.agent_id))])).map(
+      (agent) => [agent.id, agent.name],
+    ),
+  );
+  return rows.map((row) => ({
+    position: { at: row.at_text, kind: "conversation_replied", id: row.id },
+    item: {
+      id: row.id,
+      kind: "conversation_replied",
+      at: new Date(row.at_text).toISOString(),
+      agent: { id: row.agent_id, name: names.get(row.agent_id) ?? "" },
+      session_id: null,
+      outcome: null,
+      request_kind: null,
+    },
+  }));
+}
