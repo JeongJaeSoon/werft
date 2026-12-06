@@ -32,6 +32,7 @@ import {
   conversationTurnQueueFixture,
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
+import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
@@ -586,6 +587,22 @@ describe("a turn that waits for a place another holds", () => {
 
     expect(await judgments.claimReplies({ now: at(3_000) })).toHaveLength(1);
     expect(await claimedAt(client, reply)).toEqual([{ claimed: true }]);
+  }, 60_000);
+
+  test("with every slot taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
+    const { db } = await database();
+    expect(await staleOverheardTurnScene(db, key())).toEqual({
+      issued: "issued",
+      out: 2,
+      atLeaseBy: "pending",
+      offered: null,
+      past: { outcome: "failed", reason: "stale" },
+      ended: "recorded",
+      written: [true, false],
+      answer: "no_decision",
+      staleCount: [1],
+      outbox: 0,
+    });
   }, 60_000);
 
   test("with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time", async () => {

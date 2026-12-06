@@ -22,6 +22,7 @@ import {
   conversationTurnQueueFixture,
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
+import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -333,6 +334,23 @@ integration(
         await holder.query("ROLLBACK").catch(() => {});
         holder.release();
       }
+    }, 60_000);
+
+    test("with every slot taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      expect(await staleOverheardTurnScene(db, key)).toEqual({
+        issued: "issued",
+        out: 2,
+        atLeaseBy: "pending",
+        offered: null,
+        past: { outcome: "failed", reason: "stale" },
+        ended: "recorded",
+        written: [true, false],
+        answer: "no_decision",
+        staleCount: [1],
+        outbox: 0,
+      });
     }, 60_000);
 
     test("M1 that chose a thread's reply while a lease of the thread's turn was part way does not claim it: under the topic's lock it sees the turn out", async () => {

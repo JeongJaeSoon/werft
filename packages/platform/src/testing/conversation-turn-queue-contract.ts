@@ -283,9 +283,9 @@ export function conversationTurnQueueContract(
     });
 
     test("a turn no person called waits for its slot as a called one does, and runs once one is free", async () => {
-      const h = harness(subject, 4);
+      const h = harness(subject, 3);
       const agent = { kind: "agent", id: "agent-uncalled" } as const;
-      // The three slots turns no person called may fill.
+      // Every slot: three turns no person called.
       for (let i = 0; i < 3; i += 1) {
         await h.enqueue({ priorityClass: "engaged", requester: agent });
       }
