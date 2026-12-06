@@ -361,6 +361,8 @@ describe("로그인 세션", () => {
       }),
     );
     await waitFor(() => expect(calls(api, "GET", LIST)).toHaveLength(2));
+    // Give an early toast the time it needs to mount and fill.
+    await new Promise((resolve) => setTimeout(resolve, 300));
     const toast = () =>
       document.querySelector<HTMLElement>('[data-slot="toast"]')?.textContent ??
       "";
