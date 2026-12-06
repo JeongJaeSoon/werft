@@ -7,6 +7,7 @@ import type {
   BudgetChoice,
   BudgetReserveInput,
   HeldSpend,
+  ProviderExchangeCutResult,
   ProviderExchangeInput,
   ProviderExchangeLedger,
   ProviderExchangeOpenResult,
@@ -489,6 +490,43 @@ export function createProviderExchangeLedger(
           releasedAt: sql`clock_timestamp()`,
         });
         return "released";
+      });
+    },
+
+    cut(input): Promise<ProviderExchangeCutResult> {
+      return db.transaction(async (tx) => {
+        // Under the exchange's lock, judged again: a report, a release, the
+        // reconciler or another cut that came first decides, and this one
+        // charges nothing.
+        await lockProviderExchange(tx, input.exchangeId);
+        const standing = await standingOf(tx, input);
+        if (standing.kind === "none") return { outcome: "gone" };
+        if (standing.kind !== "row") return { outcome: standing.kind };
+        if (!standing.sameOwner) return { outcome: "conflict" };
+        if (standing.released) return { outcome: "released" };
+        const [row] = await tx
+          .select({ reserve: providerExchanges.reserve })
+          .from(providerExchanges)
+          .where(eq(providerExchanges.exchangeId, input.exchangeId))
+          .for("update");
+        if (row === undefined) return { outcome: "gone" };
+        // Loaded here, not at the top: sessions imports this folder back,
+        // and a module of it reads this file's constants as it loads.
+        const { settleEstimatedIn } = await import("../sessions/index.ts");
+        const settled = await settleEstimatedIn(tx, {
+          exchangeId: input.exchangeId,
+          sessionId: input.sessionId,
+          attemptId: input.attemptId,
+          reserve: row.reserve,
+        });
+        switch (settled.outcome) {
+          case "recorded":
+            return { outcome: "estimated", costUsd: settled.line.costUsd };
+          case "replayed":
+            return { outcome: "settled" };
+          default:
+            return { outcome: settled.outcome };
+        }
       });
     },
   };
