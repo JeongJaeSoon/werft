@@ -137,7 +137,7 @@ async function parked() {
 
 function send(sessionId: string, message: string) {
   return createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: OWNER,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
