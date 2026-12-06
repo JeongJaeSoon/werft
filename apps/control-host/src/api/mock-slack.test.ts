@@ -475,6 +475,38 @@ describe("fake Slack bot calls, through the slack role's client", () => {
       await (await fetch(slack.url.replace(/\/api$/, "/fake/statuses"))).json(),
     ).toEqual({ ok: true, statuses: slack.statuses });
   });
+
+  test("/fake/messages?after=n skips the first n posts; a bad n is refused", async () => {
+    for (const text of ["first", "second"])
+      expect(
+        await post(
+          `${slack.url}/chat.postMessage`,
+          { channel: "C0OPEN", text },
+          bot,
+        ),
+      ).toMatchObject({ ok: true });
+    const read = async (query: string) => {
+      const response = await fetch(
+        slack.url.replace(/\/api$/, `/fake/messages${query}`),
+      );
+      return {
+        status: response.status,
+        texts: (
+          (await response.json()) as { messages?: { text: string }[] }
+        ).messages?.map((m) => m.text),
+      };
+    };
+    const all = await read("");
+    expect(all.texts?.slice(-2)).toEqual(["first", "second"]);
+    const count = all.texts?.length ?? 0;
+    expect(await read(`?after=${count - 1}`)).toEqual({
+      status: 200,
+      texts: ["second"],
+    });
+    expect(await read(`?after=${count}`)).toEqual({ status: 200, texts: [] });
+    expect((await read("?after=-1")).status).toBe(400);
+    expect((await read("?after=x")).status).toBe(400);
+  });
 });
 
 describe("fake Slack interactivity, for a local stack", () => {

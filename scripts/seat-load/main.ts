@@ -17,6 +17,7 @@
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
+import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
   buildRun,
   checksOf,
@@ -27,6 +28,8 @@ import {
   type TurnRow,
 } from "./report.ts";
 import {
+  bucketSpecOf,
+  companyTurn,
   modelOnlyNotes,
   type Opening,
   openingsOf,
@@ -35,6 +38,7 @@ import {
   scriptedTurn,
   spreadSeconds,
   turnSeconds,
+  workSeconds,
 } from "./scenario.ts";
 
 const args = new Map<string, string>();
@@ -155,6 +159,31 @@ if (loadNow >= maxLoad5) {
   );
 }
 
+// A company scene (FORMAT.md): its provider limits are the fake model's
+// buckets, so the stack must run with them; its chat needs the mock Slack.
+const messagesUrl = process.env.E2E_MESSAGES_URL ?? "";
+const slackUrl = process.env.E2E_SLACK_URL ?? "";
+const bucketNow = await sh([
+  "docker",
+  "exec",
+  `${project}-fake-messages-1`,
+  "printenv",
+  "FAKE_MESSAGES_BUCKET",
+]).catch(() => "");
+if (scenario.provider && bucketNow !== bucketSpecOf(scenario.provider)) {
+  throw new Error(
+    `the stack's FAKE_MESSAGES_BUCKET is "${bucketNow}", the scene's provider ${bucketSpecOf(scenario.provider)}: start the stack with that value`,
+  );
+}
+if (scenario.req_gap_sec !== undefined && !messagesUrl) {
+  throw new Error("a company scene reads the fake model's E2E_MESSAGES_URL");
+}
+if (scenario.chat && !slackUrl) {
+  throw new Error(
+    "a chat scene needs the mock Slack: start the stack with E2E_SLACK=1",
+  );
+}
+
 // ---- setup: the first owner, a team, the agents and the people
 const owner: Auth = { cookie: await e2eOwnerCookie(apiUrl) };
 const limits = await call<{
@@ -240,7 +269,14 @@ type Principal = {
 };
 const principals = new Map<string, Principal>();
 const owners = [
-  ...new Map(openings.map((o) => [o.owner, o.ownerKind])).entries(),
+  ...new Map<string, "person" | "agent">([
+    ...openings.map((o) => [o.owner, o.ownerKind] as const),
+    // Every person of the chat is a member to link, sessions or not.
+    ...Array.from(
+      { length: scenario.chat?.people ?? 0 },
+      (_, i) => [`p${i}`, "person"] as const,
+    ),
+  ]).entries(),
 ];
 const people = owners.some(([, kind]) => kind === "person")
   ? await makeAgent(`seat-${tag}-people`)
@@ -334,6 +370,32 @@ log(
   `set up ${owners.length} owners, ${openings.length} sessions to open over ${until} s`,
 );
 
+const chatChannels = scenario.chat
+  ? await setUpChat({
+      apiUrl,
+      slackUrl,
+      owner: { cookie: "cookie" in owner ? owner.cookie : "" },
+      workspaceId:
+        (
+          await call<{ workspace: { id: string } | null }>(
+            owner,
+            "GET",
+            "/v1/auth/me",
+          )
+        ).workspace?.id ?? "",
+      tag,
+      chat: scenario.chat,
+      makeAgent,
+      person: (index) => {
+        const answer = principals.get(`p${index}`)?.answer;
+        if (!answer || !("cookie" in answer))
+          throw new Error(`chat person p${index} is no member`);
+        return answer;
+      },
+    })
+  : [];
+if (scenario.chat) log(`chat: ${chatChannels.length} channels set up`);
+
 // ---- run
 // Timed parks are an installation setting: set it each scene, the stack is reused.
 await call(owner, "PATCH", "/v1/installation-config", {
@@ -345,10 +407,32 @@ let apiErrors = 0;
 // Both are set once the attached sessions hold their slots: t0 of the scene.
 let started = Number.POSITIVE_INFINITY;
 let stopAt = Number.POSITIVE_INFINITY;
+// A company scene's long job ends once its work is done.
+const workLeft = new Map(
+  openings.flatMap((o) =>
+    o.continuous && o.work ? [[o, workSeconds(o.work, random)] as const] : [],
+  ),
+);
+const working = (o: Opening) => (workLeft.get(o) ?? 1) > 0;
+// A company turn a person sent: when, and the spec id its model calls carry.
+const sentTurns: { spec: string; tag: string | null; sentMs: number }[] = [];
 
 function nextTurn(o: Opening): string {
   const ask = o.humanWait !== null && random() < o.humanWait.prob;
-  return scriptedTurn(turnSeconds(o, random), ask ? random() : null);
+  const seconds = turnSeconds(o, random);
+  if (scenario.req_gap_sec === undefined || o.model === null)
+    return scriptedTurn(seconds, ask ? random() : null);
+  const left = workLeft.get(o);
+  if (left !== undefined) workLeft.set(o, left - seconds);
+  const turn = companyTurn(
+    seconds,
+    ask ? random() : null,
+    scenario.req_gap_sec,
+    o.model,
+  );
+  if (!o.continuous)
+    sentTurns.push({ spec: turn.id, tag: o.tag, sentMs: Date.now() });
+  return turn.text;
 }
 
 async function answerQuestions(
@@ -410,10 +494,12 @@ async function open(o: Opening): Promise<string> {
     kind: o.kind,
     continuous: o.continuous,
     attached: o.at === null,
+    tag: o.tag,
     key: p.key,
   };
   if (o.continuous)
-    for (let q = 0; q < AHEAD; q += 1) await queueNext(id, o, p.key);
+    for (let q = 0; q < AHEAD && working(o); q += 1)
+      await queueNext(id, o, p.key);
   return id;
 }
 
@@ -439,7 +525,7 @@ async function drive(o: Opening, opened?: string) {
       if (o.continuous) {
         for (
           let q = s.queued_turn_count;
-          q < AHEAD && Date.now() < stopAt;
+          q < AHEAD && Date.now() < stopAt && working(o);
           q += 1
         )
           await queueNext(id, o, p.key);
@@ -494,6 +580,45 @@ started = Date.now();
 stopAt = started + until * 1000;
 log(`t0: ${attachedIds.length} sessions hold their slots`);
 
+// The fake model keeps its last 1,000 calls: read them often, keeping each
+// spec's first call (the log stamps a call once the fake's own delay is spent).
+const firstCall = new Map<string, number>();
+let pollingCalls = scenario.req_gap_sec !== undefined;
+const callPoll = (async () => {
+  while (pollingCalls) {
+    try {
+      const response = await fetch(`${messagesUrl}/requests`);
+      const entries = (await response.json()) as {
+        at: string;
+        spec_id: string | null;
+      }[];
+      for (const entry of entries)
+        if (entry.spec_id !== null && !firstCall.has(entry.spec_id))
+          firstCall.set(entry.spec_id, Date.parse(entry.at));
+    } catch (error) {
+      apiErrors += 1;
+      if (apiErrors <= 5) log(String(error));
+    }
+    await Bun.sleep(2000);
+  }
+})();
+const chatDone =
+  scenario.chat === undefined
+    ? Promise.resolve(null)
+    : playChat({
+        slackUrl,
+        chat: scenario.chat,
+        channels: chatChannels,
+        tag,
+        startedMs: started,
+        stopAtMs: stopAt,
+        random,
+        onError: (error) => {
+          apiErrors += 1;
+          if (apiErrors <= 5) log(String(error));
+        },
+      });
+
 await Promise.all(
   openings.map((o) =>
     drive(
@@ -506,6 +631,10 @@ await Promise.all(
   ),
 );
 await Bun.sleep(Math.max(0, stopAt - Date.now()));
+// The chat waits up to 120 s more for its last mentions' answers.
+const chat = await chatDone;
+pollingCalls = false;
+await callPoll;
 
 // ---- measure, read-only
 const ids = Object.keys(sessions);
@@ -564,6 +693,66 @@ const notes = [
     ? ["load5 reached 36 or more on this host: attach times may be inflated"]
     : []),
 ];
+// FORMAT.md's company fields. By owner group, of the turns people sent in the
+// window: `start` waits for the turn to start (turns table), and
+// `start_and_model` for its first model call (the fake model's log, so it
+// holds that call's own delay too).
+const inWindow = (sec: number) => sec >= window[0] && sec <= window[1];
+const shortByTag = Object.fromEntries(
+  [...new Set(sentTurns.map((s) => s.tag ?? "none"))].map((group) => {
+    const sent = sentTurns.filter(
+      (s) =>
+        (s.tag ?? "none") === group && inWindow((s.sentMs - started) / 1000),
+    );
+    const reached = sent.flatMap((s) => {
+      const at = firstCall.get(s.spec);
+      return at === undefined ? [] : [(at - s.sentMs) / 1000];
+    });
+    const starts = rows.turns.flatMap((t) => {
+      const info = sessions[t.session_id];
+      return info &&
+        !info.continuous &&
+        (info.tag ?? "none") === group &&
+        t.started !== null &&
+        inWindow(t.created)
+        ? [t.started - t.created]
+        : [];
+    });
+    return [
+      group,
+      {
+        sent: sent.length,
+        start: stats(starts),
+        start_and_model: stats(reached),
+        no_model_call: sent.length - reached.length,
+      },
+    ];
+  }),
+);
+const bucket = scenario.provider
+  ? await fetch(`${messagesUrl}/bucket`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+  : null;
+const company =
+  scenario.req_gap_sec === undefined && scenario.chat === undefined
+    ? {}
+    : {
+        chat,
+        short_by_tag: shortByTag,
+        model: scenario.provider
+          ? {
+              order: scenario.provider.order ?? null,
+              limits_rpm_itpm_otpm: [
+                scenario.provider.rpm,
+                scenario.provider.itpm,
+                scenario.provider.otpm,
+              ],
+              n429: (bucket as { refused?: number } | null)?.refused ?? null,
+              bucket,
+            }
+          : null,
+      };
 const share = Math.max(
   1,
   Math.floor((scenario.slots * (scenario.share_pct ?? 10)) / 100),
@@ -606,6 +795,8 @@ const result = {
       worker_idle_timeout_sec: idleTimeout,
       timed_park_enabled: scenario.timed_park === true,
       fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",
+      fake_messages_bucket: bucketNow,
+      slack: scenario.chat !== undefined,
     },
     t0_epoch: t0,
     sessions_opened: ids.length,
@@ -616,6 +807,7 @@ const result = {
     notes,
     rows,
   },
+  ...company,
 };
 await writeFile(outPath, `${JSON.stringify(result, null, 1)}\n`);
 log("metrics", JSON.stringify(run.metrics));
