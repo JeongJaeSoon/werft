@@ -1,7 +1,7 @@
 /**
  * The chat side of a company scene (FORMAT.md `chat`), on a stack
  * tests/e2e/run.sh started with E2E_SLACK=1: one agent per channel, every
- * person a member linked to the mock Slack user U0P<i>, and the scene's
+ * person a member linked to a mock Slack user of its own, and the scene's
  * mentions, posts and replies sent as Slack events through the mock, which
  * signs them. A mention's first answer is the first bot post in its thread.
  *
@@ -11,7 +11,11 @@
  * the agent would be; `open` (a reply to an open task) is not told apart.
  */
 import { pct } from "./report.ts";
-import type { ChatSpec, ModelCall } from "./scenario.ts";
+import {
+  type ChatSpec,
+  CONVERSATION_SLOTS_MIN,
+  type ModelCall,
+} from "./scenario.ts";
 
 // FORMAT.md: a judgment call is 4,000 in and 150 out, a conversation turn
 // 12,000 and 600. A turn that replies makes two calls (the reply tool, then
@@ -19,6 +23,13 @@ import type { ChatSpec, ModelCall } from "./scenario.ts";
 const JUDGE: ModelCall = { in_tok: 4000, out_tok: 150, class: 2 };
 const TURN_CALL = { in_tok: 6000, out_tok: 300 };
 const ANSWER_WAIT_SEC = 120;
+
+/**
+ * Person i's Slack user. The run's tag is in it: a Slack account links to one
+ * member only, and the next scene on the same stack has members of its own.
+ */
+export const slackUserOf = (tag: string, index: number) =>
+  `U${tag.toUpperCase()}P${index}`;
 
 export type ChatEvent = {
   at: number;
@@ -142,6 +153,8 @@ export type ChatSetup = {
   slackUrl: string;
   owner: Cookie;
   workspaceId: string;
+  /** The managing team of the run's agents. */
+  teamId: string;
   tag: string;
   chat: ChatSpec;
   makeAgent: (slug: string) => Promise<Agent>;
@@ -167,7 +180,7 @@ async function send(
       "content-type": "application/json",
       ...(method === "POST" ? { "idempotency-key": crypto.randomUUID() } : {}),
     },
-    body: JSON.stringify(body),
+    body: method === "GET" ? null : JSON.stringify(body),
   });
   const text = await response.text();
   if (response.status !== expect)
@@ -214,15 +227,20 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     body: unknown = {},
     expect = 200,
   ) => send(apiUrl, owner.cookie, method, path, body, expect);
+  // An agent's own calls (the judgments of overheard posts) are refused
+  // while its team has no budget limit: one the scene never reaches.
+  await ownerSend("PUT", `/v1/teams/${setup.teamId}/budget-limit`, {
+    cost_usd: null,
+    tokens: 1_000_000_000_000,
+  });
   const minted = await mock(slackUrl, "/fake/config-tokens", {});
   await ownerSend(
     "PUT",
     `/v1/workspaces/${setup.workspaceId}/slack/config-token`,
     { value: minted.refresh_token },
   );
-  const people = Array.from(
-    { length: chat.people },
-    (_, index) => `U0P${index}`,
+  const people = Array.from({ length: chat.people }, (_, index) =>
+    slackUserOf(setup.tag, index),
   );
   const channels: Channel[] = [];
   // One at a time: each install rewrites the workspace's Slack state.
@@ -298,7 +316,7 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     );
   }
   await ownerSend("PATCH", "/v1/installation-config", {
-    conversation_slots: chat.slots,
+    conversation_slots: Math.max(CONVERSATION_SLOTS_MIN, chat.slots),
   });
   return channels;
 }
@@ -402,7 +420,7 @@ export async function playChat(play: ChatPlay) {
       if (!channel) continue;
       body = {
         type: "app_mention",
-        user: `U0P${event.who}`,
+        user: slackUserOf(play.tag, event.who),
         channel: channel.id,
         ts,
         event_ts: ts,
@@ -420,7 +438,7 @@ export async function playChat(play: ChatPlay) {
       body = {
         type: "message",
         channel_type: "channel",
-        user: `U0P${person}`,
+        user: slackUserOf(play.tag, person),
         channel: channel.id,
         ts,
         event_ts: ts,
@@ -438,7 +456,7 @@ export async function playChat(play: ChatPlay) {
       body = {
         type: "message",
         channel_type: "channel",
-        user: `U0P${person}`,
+        user: slackUserOf(play.tag, person),
         channel: channel.id,
         ts,
         event_ts: ts,

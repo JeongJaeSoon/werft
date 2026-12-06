@@ -13,6 +13,7 @@ import {
   mentionText,
   postText,
   replyText,
+  slackUserOf,
   stats,
 } from "../scripts/seat-load/company-chat.ts";
 import {
@@ -644,6 +645,13 @@ describe("seat-load company scenes", () => {
       bucketSpecOf(s.provider ?? { rpm: null, itpm: null, otpm: null }),
     ).toBe("50:-:8000:30");
     expect(modelOnlyNotes(s).join("\n")).toContain("provider.order prio2");
+    // The product takes two conversation slots at least.
+    expect(modelOnlyNotes(s).join("\n")).toContain(
+      "chat.slots 1 is below the product's least conversation_slots: the run used 2",
+    );
+    // A Slack account links to one member: each run's people are new users.
+    expect(slackUserOf("a1b2c3d4", 7)).toBe("UA1B2C3D4P7");
+    expect(slackUserOf("a1b2c3d4", 7)).toMatch(/^[UW][A-Z0-9]{1,20}$/);
 
     const broken = (
       change: (scene: ReturnType<typeof companyScene>) => void,

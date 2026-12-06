@@ -383,6 +383,7 @@ const chatChannels = scenario.chat
             "/v1/auth/me",
           )
         ).workspace?.id ?? "",
+      teamId: team.id,
       tag,
       chat: scenario.chat,
       makeAgent,

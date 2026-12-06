@@ -391,8 +391,15 @@ export function modelOnlyNotes(scenario: Scenario): string[] {
     notes.push(
       "chat.requester_cap is the model's alone: the product counts no calls per person",
     );
+  if (chat !== undefined && chat.slots < CONVERSATION_SLOTS_MIN)
+    notes.push(
+      `chat.slots ${chat.slots} is below the product's least conversation_slots: the run used ${CONVERSATION_SLOTS_MIN}`,
+    );
   return notes;
 }
+
+/** packages/contracts/src/api/installation-config.ts, conversation_slots. */
+export const CONVERSATION_SLOTS_MIN = 2;
 
 /** mulberry32: the scene's seed gives the same arrivals and turns each run. */
 export function rngOf(seed: number): () => number {
