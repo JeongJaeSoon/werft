@@ -18,6 +18,7 @@ export {
   engagedJudgmentsInWindow,
   m1ChannelCap,
 } from "./conversation-judgments.ts";
+export { judgmentSlotFree } from "./conversation-slots.ts";
 export {
   channelConversationIdOf,
   conversationChannelOf,
@@ -28,6 +29,7 @@ export {
   countedTries,
   keptTurnRequest,
   releaseKeptTurnRequest,
+  tellSlotFreed,
 } from "./conversation-turn-queue.ts";
 export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
 export {
