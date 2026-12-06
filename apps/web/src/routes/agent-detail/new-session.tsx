@@ -71,9 +71,7 @@ function foreseenServerRefusal(
   );
   const model = release.runtime_config_snapshot.model;
   return connection === undefined ||
-    (typeof model === "string" &&
-      !runsModel(connection, model) &&
-      connection.model_successors[model] === undefined)
+    (typeof model === "string" && !runsModel(connection, model))
     ? "connection"
     : null;
 }

@@ -64,13 +64,7 @@ export function settingsSnapshot(
   const unavailableConnections = invalidIds(settings, "connection");
   const connections: Record<string, CatalogConnection> = {};
   const judge_connections: Record<string, JudgeProvider> = {};
-  for (const {
-    id,
-    provider,
-    models,
-    model_families,
-    network,
-  } of settings.connections) {
+  for (const { id, provider, models, network } of settings.connections) {
     try {
       const resolved = resolveProvider(id, provider, lookup);
       if (resolved.kind === "openai_decisions") {
@@ -83,7 +77,6 @@ export function settingsSnapshot(
       connections[id] = {
         provider: resolved,
         models: models ?? [],
-        ...(model_families === undefined ? {} : { model_families }),
         ...(network === undefined ? {} : { network }),
       };
     } catch (error) {
@@ -152,30 +145,27 @@ export function settingsView(
     generation: settings.generation,
     // Such a process never judges; a judge connection is no agent's.
     connections: Object.fromEntries(
-      settings.connections.flatMap(
-        ({ id, provider, models, model_families }) => {
-          if (provider.kind === "openai_decisions") return [];
-          const { kind: authKind, ...fields } = provider.auth;
-          const { billing, ...rest } = provider;
-          const entry: [string, CatalogConnection] = [
-            id,
-            {
-              provider: {
-                ...rest,
-                ...(billing === "none" ? { billing } : {}),
-                auth: {
-                  kind: authKind,
-                  value: credential(),
-                  ref: credentialRefOf(fields),
-                },
-              } as CatalogConnection["provider"],
-              models: models ?? [],
-              ...(model_families === undefined ? {} : { model_families }),
-            },
-          ];
-          return [entry];
-        },
-      ),
+      settings.connections.flatMap(({ id, provider, models }) => {
+        if (provider.kind === "openai_decisions") return [];
+        const { kind: authKind, ...fields } = provider.auth;
+        const { billing, ...rest } = provider;
+        const entry: [string, CatalogConnection] = [
+          id,
+          {
+            provider: {
+              ...rest,
+              ...(billing === "none" ? { billing } : {}),
+              auth: {
+                kind: authKind,
+                value: credential(),
+                ref: credentialRefOf(fields),
+              },
+            } as CatalogConnection["provider"],
+            models: models ?? [],
+          },
+        ];
+        return [entry];
+      }),
     ),
     judge_connections: {},
     repositories,

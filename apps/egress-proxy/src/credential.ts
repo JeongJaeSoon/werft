@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
+import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
@@ -1418,6 +1419,7 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
+  admissionWaitMs?: number;
   maxBodyBytesInFlight?: number;
   policy: EgressPolicy;
   /**
@@ -1591,12 +1593,15 @@ export function startCredentialProxy(
     options.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS;
   const exchangeDeadline =
     options.exchangeDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
-  const maxExchanges = options.maxExchanges ?? DEFAULT_MAX_EXCHANGES;
+  const slots = createAdmission({
+    total: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
+    perClient:
+      options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
+    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
+  });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
-  const maxPerClient =
-    options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
   const holdBackoffMs =
     options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
@@ -1627,9 +1632,7 @@ export function startCredentialProxy(
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
-  let open = 0;
   let bodyBytes = 0;
-  const perClient = new Map<string, number>();
 
   function reply(
     status: number,
@@ -3485,22 +3488,6 @@ export function startCredentialProxy(
     return new Response(body, { status: response.status, headers });
   }
 
-  function admit(client: string): (() => void) | null {
-    const mine = perClient.get(client) ?? 0;
-    if (open >= maxExchanges || mine >= maxPerClient) return null;
-    open += 1;
-    perClient.set(client, mine + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      open -= 1;
-      const left = (perClient.get(client) ?? 1) - 1;
-      if (left <= 0) perClient.delete(client);
-      else perClient.set(client, left);
-    };
-  }
-
   function reserveBody(bytes: number): (() => void) | null {
     if (bodyBytes + bytes > maxBodyBytes) return null;
     bodyBytes += bytes;
@@ -3567,19 +3554,26 @@ export function startCredentialProxy(
         );
       }
       const client = server.requestIP(request)?.address ?? "unknown";
-      const admitted = admit(client);
-      if (admitted === null) {
-        logger.warn("Refusing a credential exchange over the cap", { client });
-        return reply(503, "too many exchanges from this client", route.purpose);
-      }
+      // Reserved before any wait: Bun takes the body off the socket while
+      // the request waits for a slot, so a waiting body is held too.
       const bodyHeld = reserveBody(reservation.bytes);
       if (bodyHeld === null) {
-        admitted();
         logger.warn("Refusing a credential exchange over the body budget", {
           client,
           bytes: reservation.bytes,
         });
         return reply(503, "too many request bytes in flight", route.purpose);
+      }
+      const waitStarted = performance.now();
+      // No authorizer ask and nothing upstream before a slot.
+      const admitted = await slots.admit(client, request.signal);
+      if (admitted === null) {
+        bodyHeld();
+        logger.warn("Refusing a credential exchange over the cap", {
+          client,
+          waited_ms: Math.round(performance.now() - waitStarted),
+        });
+        return reply(503, "too many exchanges from this client", route.purpose);
       }
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the request's body has
@@ -3624,8 +3618,8 @@ export function startCredentialProxy(
       // Read from admission on, so what Bun takes off the socket moves into
       // the reservation rather than piling up beside it while the
       // authorizer is asked, and so the body's silence is timed from the
-      // request's arrival: whole for the routes that send it whole, into a
-      // stream for the object store.
+      // request's admission, not counting its wait for a slot: whole for the
+      // routes that send it whole, into a stream for the object store.
       const arriving = AbortSignal.any([ends, reading.signal]);
       let whole =
         route.purpose === "object_store"

@@ -319,19 +319,20 @@ if [ -n "$base" ]; then
   fi
 fi
 
-# ci.yml's main group keeps one waiting push run, and a newer push cancels it
-# before it has jobs. The jobs a main push plans by path besides the suites a
-# pull request runs (the kind jobs, a publish path included, the chart checks,
-# the demo, the packed UI library and SDK, the SDK compatibility probe) then
-# never saw what the dropped commits changed, so ci.yml's push
-# (PLAN_DROPPED=true) also plans them for those changes, by the lists a pull
-# request uses plus the publish paths, from the newest earlier commit whose
-# push run passed: a cancelled, failed or unfinished run, or none (a commit
-# another push carried), proves nothing. The suites a pull request runs stay
-# on this push's own range: each dropped commit's own PR run passed them.
+# ci.yml's main group cancels a push run, waiting or going, for a newer push.
+# The jobs a main push plans by path (the kind jobs, a publish path included,
+# the chart checks, the demo, the packed UI library and SDK, the SDK
+# compatibility probe) then never saw what the dropped commits changed, so
+# ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
+# lists a pull request uses plus the publish paths, from the newest earlier
+# commit whose push run passed: a cancelled, failed or unfinished run, or none
+# (a commit another push carried), proves nothing. A dropped commit's own PR
+# run may have left out integration domains, e2e and the guides by its paths
+# (integration-jobs.ts select), so a dropped change outside the prose list
+# plans every suite as well.
 # `dropped` names that commit, or is `unknown` when it cannot be read within
 # PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of
-# those jobs is planned. Main is squash-merged: one parent.
+# those jobs and suites is planned. Main is squash-merged: one parent.
 dropped=
 dropped_from() {
   local sha=$1 run n deadline=$((SECONDS + ${PLAN_DROPPED_SECONDS:-60}))
@@ -371,12 +372,14 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
       dropped=unknown
     fi
   fi
+  dropped_code=false
   if [ "$dropped" = unknown ]; then
     echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
     k8s=true
     helm=true
     demo=true
     ui_pack=true
+    dropped_code=true
   elif [ -n "$dropped" ]; then
     echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
     while IFS= read -r -d '' path; do
@@ -384,7 +387,16 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
       if is_helm_path "$path"; then helm=true; fi
       if is_demo_path "$path"; then demo=true; fi
       if is_ui_pack_path "$path"; then ui_pack=true; fi
+      is_doc_path "$path" || dropped_code=true
     done <"$dropped_paths"
+  fi
+  if [ "$dropped_code" = true ]; then
+    echo "A dropped change is not prose; planning every suite"
+    docs_only=false
+    tests=true
+    product=true
+    quickstart=true
+    domains=$all_domains
   fi
 fi
 

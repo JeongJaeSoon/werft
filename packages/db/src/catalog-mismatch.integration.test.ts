@@ -34,12 +34,14 @@ import {
   receipts,
   sessions,
   settingsGeneration,
+  slackOutbox,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { insertUnreservedLaunch, TEST_QUEUE } from "./testing/launches.ts";
+import { fixtureSessionThread } from "./testing/session-thread.ts";
 import {
   fixtureRelease,
   TEST_CONNECTION_ID,
@@ -56,6 +58,11 @@ const MOVED_TO = "https://moved.invalid/app.git";
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };
 // Ahead of every write here: a host behind its settings fails nothing.
 const CAUGHT_UP = Number.MAX_SAFE_INTEGER;
+
+type Bound = Extract<ClaimResult, { binding: unknown }>["binding"];
+
+/** A model the connection lists once the session's own is taken off. */
+const NEWER = "claude-newer";
 
 /** This host's catalog with `sample-app` registered at each of `urls`. */
 const catalogAt = (...urls: string[]): ClaimCatalog =>
@@ -75,6 +82,8 @@ class ClaimingBackend implements ExecutionBackend {
     sessionId: string;
     outcome: ClaimResult["outcome"];
   }> = [];
+  /** What each claim that bound a session was handed, oldest first. */
+  readonly bound: Bound[] = [];
   runnable: ClaimCatalog = catalogAt(REGISTERED);
   private readonly starting: Array<{ intent: LaunchIntent; nonce: string }> =
     [];
@@ -134,6 +143,7 @@ class ClaimingBackend implements ExecutionBackend {
         sessionId: intent.sessionId,
         outcome: result.outcome,
       });
+      if (result.outcome === "claimed") this.bound.push(result.binding);
     }
   }
 
@@ -512,6 +522,183 @@ integration("claim against a catalog that dropped the pair", () => {
       .from(executions)
       .where(eq(executions.id, intent.executionId));
     expect(execution?.desired).toBe("terminated");
+  });
+
+  describe("a session whose model left its connection's list", () => {
+    /** The catalog once the session's model is off the list, a newer one on. */
+    const modelOff = () =>
+      testClaimCatalog(
+        [{ repositoryId: "sample-app", url: REGISTERED, branch: "main" }],
+        [NEWER],
+      );
+
+    /** The key of the stop's notice in the session's thread, less its turn. */
+    async function threadOf(session: { session_id: string }) {
+      const { linkId, workspaceId } = await fixtureSessionThread(
+        db,
+        session.session_id,
+      );
+      return `model-not-allowed:${workspaceId}:${session.session_id}:${linkId}`;
+    }
+
+    /** What the stop left: the session, its line, its input, what it told. */
+    async function left(session: { session_id: string; receipt_id: string }) {
+      const queued = await db
+        .select({ id: turns.id, status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, session.session_id))
+        .orderBy(asc(turns.sequence));
+      const inLine = await db
+        .select({ sessionId: unassignedSessions.sessionId })
+        .from(unassignedSessions)
+        .where(eq(unassignedSessions.sessionId, session.session_id));
+      const [receipt] = await db
+        .select({ status: receipts.status })
+        .from(receipts)
+        .where(eq(receipts.id, session.receipt_id));
+      const stops = (
+        await db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(eq(events.sessionId, session.session_id))
+          .orderBy(asc(events.id))
+      )
+        .map((event) => event.payload as Record<string, unknown>)
+        .filter((payload) => payload.code === "MODEL_NOT_ALLOWED")
+        .map(({ model, cause, connection_id }) => ({
+          model,
+          cause,
+          connection_id,
+        }));
+      const notices = await db
+        .select({ kind: slackOutbox.kind, dedupeKey: slackOutbox.dedupeKey })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, session.session_id))
+        .orderBy(asc(slackOutbox.createdAt));
+      return {
+        row: await sessionRow(session.session_id),
+        turns: queued.map((turn) => turn.status),
+        turnIds: queued.map((turn) => turn.id),
+        inLine: inLine.length,
+        receipt: receipt?.status,
+        stops,
+        notices,
+      };
+    }
+
+    const STOP = {
+      model: TEST_MODEL,
+      cause: "model_removed",
+      connection_id: TEST_CONNECTION_ID,
+    };
+    const STOPPED = { admission: "active", podId: null, status: "failed" };
+
+    /** One pass that launches the session and its worker's refused claim. */
+    async function stoppedAtClaim(
+      backend: ClaimingBackend,
+      session: { session_id: string },
+    ) {
+      const claimsBefore = backend.claims.length;
+      expect((await pass(backend, 1)).launched).toHaveLength(1);
+      await backend.startWorkers();
+      expect(backend.claims.slice(claimsBefore)).toEqual([
+        { sessionId: session.session_id, outcome: "catalog_mismatch" },
+      ]);
+      // The refused launch is killed, and what stays queued launches no
+      // other: the session waits for its next message.
+      const after = await pass(backend, 1);
+      expect(after.killed).toHaveLength(1);
+      expect(after.launched).toEqual([]);
+      expect((await pass(backend, 1)).launched).toEqual([]);
+      await backend.startWorkers();
+      expect(backend.claims).toHaveLength(claimsBefore + 1);
+      expect(backend.running.size).toBe(0);
+    }
+
+    test("is stopped at each message it is sent: its input stays queued, the stream and its thread are told once for each, and no pass launches it in between", async () => {
+      const backend = new ClaimingBackend(db);
+      backend.runnable = modelOff();
+      const session = await queuedSession();
+      const notice = await threadOf(session);
+
+      await stoppedAtClaim(backend, session);
+      const first = await left(session);
+      expect(first).toMatchObject({
+        row: STOPPED,
+        turns: ["queued"],
+        inLine: 0,
+        stops: [STOP],
+      });
+      // The input is not failed: its receipt stays as it was accepted.
+      expect(first.receipt).not.toBe("failed");
+      expect(first.notices).toEqual([
+        { kind: "model_notice", dedupeKey: `${notice}:${first.turnIds[0]}` },
+      ]);
+
+      expect((await append(session)).outcome).toBe("accepted");
+      expect((await sessionRow(session.session_id))?.status).toBe("queued");
+      await stoppedAtClaim(backend, session);
+      const second = await left(session);
+      expect(second).toMatchObject({
+        row: STOPPED,
+        turns: ["queued", "queued"],
+        inLine: 0,
+        stops: [STOP, STOP],
+      });
+      expect(second.receipt).not.toBe("failed");
+      // Once for the message that met the stop, not once for the thread.
+      expect(second.notices).toEqual([
+        { kind: "model_notice", dedupeKey: `${notice}:${second.turnIds[0]}` },
+        { kind: "model_notice", dedupeKey: `${notice}:${second.turnIds[1]}` },
+      ]);
+    }, 60_000);
+
+    test("runs from the message that waited once the model is listed and another message is sent; listing the model alone launches nothing", async () => {
+      const backend = new ClaimingBackend(db);
+      backend.runnable = modelOff();
+      const session = await queuedSession();
+      await stoppedAtClaim(backend, session);
+
+      backend.runnable = catalogAt(REGISTERED);
+      expect((await pass(backend, 1)).launched).toEqual([]);
+      await backend.startWorkers();
+      expect(await left(session)).toMatchObject({
+        row: STOPPED,
+        turns: ["queued"],
+        inLine: 0,
+      });
+
+      expect((await append(session)).outcome).toBe("accepted");
+      expect((await pass(backend, 1)).launched).toHaveLength(1);
+      await backend.startWorkers();
+      expect(backend.claims.at(-1)).toEqual({
+        sessionId: session.session_id,
+        outcome: "claimed",
+      });
+      const binding = backend.bound.at(-1);
+      if (!binding) throw new Error("nothing bound");
+      const next = await createPostgresWorkerUnitOfWork(db).nextInputAtomic({
+        fence: {
+          sessionId: binding.sessionId,
+          attemptId: binding.attemptId,
+          leaseEpoch: binding.leaseEpoch,
+          executionGeneration: binding.executionGeneration,
+          authRevision: binding.authRevision,
+        },
+        now: new Date(),
+        budget: { costUsd: 1_000, tokens: null },
+        runnable: backend.runnable,
+      });
+      expect(next).toMatchObject({
+        outcome: "ok",
+        input: { message: "first input" },
+      });
+      // Nothing that waited was failed, and the stop is said once.
+      expect(await left(session)).toMatchObject({
+        turns: ["running", "queued"],
+        stops: [STOP],
+      });
+    }, 60_000);
   });
 
   describe("leaves everything alone when the pair is not what stops the claim", () => {

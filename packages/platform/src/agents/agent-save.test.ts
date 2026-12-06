@@ -109,7 +109,7 @@ function record(): AgentRecord {
       status: "active",
       active_release_id: active.id,
       activation_revision: 3,
-      auto_model_migration: true,
+      auto_model_migration: false,
       packages_enabled: false,
       model_migration_failure: null,
       ownerless: false,
@@ -187,10 +187,6 @@ function scripted(script: Script) {
       return holds.shift() ?? true;
     },
     hasGitHubSettings: async () => script.hasRow ?? false,
-    autoModelMigration: async () => true,
-    modelMigrationCandidates: async () => [],
-    activationActor: async () => null,
-    recordModelMigrationFailure: async () => false,
     insertRelease: async (input) => {
       calls.insert.push(input);
       const outcome = inserts.shift() ?? "created";

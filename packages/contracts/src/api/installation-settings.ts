@@ -100,13 +100,6 @@ const consoleEntryId = z
 /** A value typed into the console: sealed at once, never echoed. */
 const credentialValue = z.string().min(1).max(8192);
 
-export const connectionModelFamiliesSchema = z.record(
-  z.string().min(1).max(128),
-  z
-    .object({ family: z.string().min(1).max(128), rank: z.number().int() })
-    .strict(),
-);
-
 export const settingsConnectionSchema = z
   .object({
     id: z.string().min(1),
@@ -118,11 +111,8 @@ export const settingsConnectionSchema = z
     auth_kind: z.enum(["api_key", "bearer"]),
     /** The models an agent may name on this connection, in order. */
     models: z.array(z.string().min(1)),
-    /**
-     * Which models are versions of one series, newest highest: a session on
-     * a model taken off `models` moves to the next listed one of its series.
-     */
-    model_families: connectionModelFamiliesSchema.nullable(),
+    /** Always null: models have no series. Kept for clients of earlier versions. */
+    model_families: z.null(),
     credential: settingsCredentialViewSchema,
     ...entryTimes,
   })
@@ -173,7 +163,6 @@ export const setSettingsCredentialRequestSchema = z
 export const setConnectionModelsRequestSchema = z
   .object({
     models: z.array(z.string().trim().min(1).max(128)).max(64),
-    model_families: connectionModelFamiliesSchema.nullable().optional(),
   })
   .strict();
 
