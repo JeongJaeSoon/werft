@@ -1046,6 +1046,32 @@ integration("sessions API on PostgreSQL", () => {
       .where(eq(sessions.id, sessionId));
   }, 60_000);
 
+  test("a session parked for a person's answer takes a message with 202, pausing or paused; one a person paused answers SESSION_PAUSED", async () => {
+    const sessionId = await createdSession("parked-1");
+    for (const state of ["pausing", "paused"] as const) {
+      await db
+        .update(sessions)
+        .set({ admissionState: state, pauseReason: "awaiting_input" })
+        .where(eq(sessions.id, sessionId));
+      const taken = await append(sessionId, `parked-${state}`);
+      expect(taken.status, state).toBe(202);
+      expect((await taken.json()).receipt_status, state).toBe("accepted");
+
+      await db
+        .update(sessions)
+        .set({ pauseReason: null })
+        .where(eq(sessions.id, sessionId));
+      const refused = await append(sessionId, `paused-${state}`);
+      expect(refused.status, state).toBe(409);
+      expect((await refused.json()).error.code, state).toBe("SESSION_PAUSED");
+    }
+    expect(await rowsFor(sessionId)).toMatchObject({ turns: 3, queue: 3 });
+    await db
+      .update(sessions)
+      .set({ admissionState: "active", pauseReason: null })
+      .where(eq(sessions.id, sessionId));
+  }, 60_000);
+
   test("hides other owners' sessions from messages and turns", async () => {
     const sessionId = await createdSession("foreign-1");
     const foreignAppend = await append(

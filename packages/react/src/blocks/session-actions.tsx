@@ -1266,7 +1266,10 @@ export function SessionComposer({
   const send = useSendMessage(session.id);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
-  const inactive = session.admission_state !== "active";
+  // A session parked for a person's answer still takes messages: they run
+  // once the answer carries its work on.
+  const parked = session.pause_reason === "awaiting_input";
+  const inactive = session.admission_state !== "active" && !parked;
   const reason =
     unavailable?.send ??
     (inactive ? t("session.composer.inactive") : undefined);
@@ -1316,7 +1319,9 @@ export function SessionComposer({
         messages={{
           label: t("session.composer.label"),
           send: t("session.composer.send"),
-          hint: t("session.composer.hint"),
+          hint: t(
+            parked ? "session.composer.hintParked" : "session.composer.hint",
+          ),
           queued: t("session.composer.queued"),
         }}
         placeholder={t("session.composer.placeholder")}

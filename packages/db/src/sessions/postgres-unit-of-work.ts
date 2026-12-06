@@ -195,6 +195,7 @@ import {
   withoutSurface,
 } from "./input-participation.ts";
 import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
+import { inputSequence, refusesInput } from "./park-order.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -971,7 +972,7 @@ export function createPostgresSessionUnitOfWork(
           from,
         });
         // The session row lock serializes every append to one session, so
-        // max(sequence)+1 below cannot be handed out twice or leave a gap.
+        // the next sequence below cannot be handed out twice (`inputSequence`).
         const [session] = await tx
           .select({
             id: sessions.id,
@@ -979,6 +980,7 @@ export function createPostgresSessionUnitOfWork(
             createdByUserId: sessions.createdByUserId,
             createdByApiKeyId: sessions.createdByApiKeyId,
             admissionState: sessions.admissionState,
+            pauseReason: sessions.pauseReason,
             checkpointPendingReason: sessions.checkpointPendingReason,
             status: sessions.status,
             takeoverRequiredAt: sessions.takeoverRequiredAt,
@@ -1122,7 +1124,7 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
-        if (session.admissionState !== "active") {
+        if (refusesInput(session)) {
           return {
             outcome: "rejected",
             admissionState: session.admissionState,
@@ -1218,11 +1220,7 @@ export function createPostgresSessionUnitOfWork(
           limits: input.limits,
         });
         if (refused) return refused;
-        const [last] = await tx
-          .select({ sequence: max(turns.sequence) })
-          .from(turns)
-          .where(eq(turns.sessionId, sessionId));
-        const sequence = (last?.sequence ?? 0) + 1;
+        const sequence = await inputSequence(tx, session);
         await insertQueuedTurn(tx, {
           sessionId: sessionId,
           sequence,
