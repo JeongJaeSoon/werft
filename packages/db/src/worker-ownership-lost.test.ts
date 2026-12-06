@@ -764,6 +764,30 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
     expect(after.turns).toEqual([LOST_TURN]);
     expect(after.session).toEqual(KEPT);
   });
+
+  // Set by hand: whatever moves either on a bound session moves its epoch too.
+  test.each(["executionGeneration", "authRevision"] as const)(
+    "an attempt whose %s is not its session's has no checkpoint to park on: the turn fails as lost",
+    async (column) => {
+      const worker = await waitingOnPerson();
+      const [attempt] = await db
+        .select()
+        .from(attempts)
+        .where(eq(attempts.id, worker.attemptId));
+      if (!attempt) throw new Error("no attempt");
+      await db
+        .update(attempts)
+        .set({ [column]: attempt[column] + 1 })
+        .where(eq(attempts.id, worker.attemptId));
+      await leaseEndsIn(worker.attemptId, -1_000);
+
+      await seenGone(worker.executionId, WORKER_LEASE_LOST_END_REASON);
+
+      const after = await stateOf(worker.sessionId);
+      expect(after.turns).toEqual([LOST_TURN]);
+      expect(after.session).toEqual(KEPT);
+    },
+  );
 });
 
 describe("the session after a lost turn", () => {
