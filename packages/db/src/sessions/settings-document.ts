@@ -52,7 +52,7 @@ import {
 } from "./installation-settings.ts";
 import {
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
   systemReceipt,
 } from "./receipt-writes.ts";
 
@@ -446,7 +446,7 @@ async function importIn(
     const id = randomUUID();
     await insertReceipt(
       tx,
-      requestReceipt({
+      principalReceipt(actor?.principal, {
         id,
         ownerId: actor?.principal.ownerId ?? target,
         actor: receiptActor,
@@ -457,7 +457,6 @@ async function importIn(
         },
         result: auditOf(add),
         status: "succeeded",
-        requestId: actor?.principal.requestId ?? null,
       }),
     );
     receipt_ids.push(id);

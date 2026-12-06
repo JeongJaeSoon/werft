@@ -5776,15 +5776,14 @@ export const surfaceBindings = pgTable(
      */
     externalShared: boolean("external_shared").notNull().default(false),
     externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
-    /**
-     * An emergency stop the channel is under: when, by whom and why. Set with
-     * `mode` off by the stop; cleared when the channel is turned on again.
-     */
+    /** A stop over the channel, `mode` off: when, by whom, why; until on. */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
     }),
     emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
     emergencyStopReason: text("emergency_stop_reason"),
+    /** `mode` as the stop found it; a member's turn-on goes back only to on. */
+    emergencyStopPriorMode: text("emergency_stop_prior_mode"),
     revision: integer().notNull().default(1),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -5817,10 +5816,11 @@ export const surfaceBindings = pgTable(
       .on(table.agentId)
       .where(sql`${table.home} AND ${table.revokedAt} IS NULL`),
     index("surface_bindings_agent_idx").on(table.agentId),
-    // A stopped channel is off, and its stop says when and why.
+    // A stopped channel is off, its stop says when and why, and the mode it
+    // found is one a channel has (null on a row stopped before it was kept).
     check(
       "surface_bindings_emergency_stop_check",
-      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off')`,
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.mode} = 'off') AND (${table.emergencyStopPriorMode} IS NULL OR ${table.emergencyStopPriorMode} IN ('off', 'on'))`,
     ),
     check(
       "surface_bindings_surface_check",

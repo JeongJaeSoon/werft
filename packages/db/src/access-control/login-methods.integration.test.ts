@@ -120,6 +120,7 @@ integration("a person's ways to sign in", () => {
       newUserId: randomUUID(),
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
       session: {
         id: randomUUID(),
         tokenHash: newHash(),
@@ -161,6 +162,7 @@ integration("a person's ways to sign in", () => {
       workspaceId,
       newLoginMethodId: randomUUID(),
       receiptId: randomUUID(),
+      requestId: randomUUID(),
     });
   /** Asked from `asking`, or from a session the person has just made. */
   const unlink = async (
@@ -175,6 +177,7 @@ integration("a person's ways to sign in", () => {
       loginMethodId,
       workspaceId,
       receiptId: randomUUID(),
+      requestId: randomUUID(),
     });
   /** Resolves once `count` transactions of this database wait on a lock. */
   const lockWaiters = async (count: number) => {
@@ -373,6 +376,7 @@ integration("a person's ways to sign in", () => {
         newUserId: randomUUID(),
         newLoginMethodId: randomUUID(),
         receiptId: randomUUID(),
+        requestId: randomUUID(),
         session: {
           id: randomUUID(),
           tokenHash: newHash(),
@@ -945,6 +949,7 @@ integration("a person's ways to sign in", () => {
             newUserId: randomUUID(),
             newLoginMethodId: randomUUID(),
             receiptId: randomUUID(),
+            requestId: randomUUID(),
             session: {
               id: randomUUID(),
               tokenHash: newHash(),

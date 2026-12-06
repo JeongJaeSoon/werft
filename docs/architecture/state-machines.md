@@ -414,7 +414,9 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | `active` (묶인 execution 없음), 표시 없음 | `active` 그대로 + `dormant_since` | 위 조건 하나를 채운 작업. queued·running turn이 없다. checkpoint가 마지막으로 돈 turn을 덮는다(돈 turn이 없으면 필요 없음. `pauseBlocker(closing)`과 같은 판정). 레거시 pod가 아니다 | reconciler(system, `idle_rule`) |
 | `paused`, 이어 갈 수 있는 `stopped`, 표시 없음 | 그대로 + `dormant_since` | 같음(이 상태는 그곳에 갈 때 checkpoint로 이미 판정됐다) | 같음 |
 | 표시 있음(열린 작업, admission 무엇이든) | 그 admission의 평소 전이 + 표시 지움 | turn이 줄에 들어온다: 같은 스레드의 멘션, 웹·API 입력, `route_to_task`, [이어서 하기], parked 답의 이어지는 turn, push 후속 turn, `start_fresh`의 다시 돌리기. 모두 `enqueueWithin`을 지나고, 거기서 세션 잠금 아래 지운다 | 입력을 보낸 사람(또는 그 turn을 넣는 제어) |
-| 표시 있는 `active`, restore point 있음, slot을 쥔 launch 없음, 레거시 pod 아님 | 그대로(작업 공간 volume 회수) | scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`). TTL은 두지 않는다(이미 쉰 날이 지났다) | scheduler |
+| 표시 있는 `paused` | `resuming` + 표시 지움 | resume(사람의 resume, parked 답의 자동 resume). `moveToResuming`이 같은 트랜잭션에서 지운다 | resume한 사람(또는 답한 사람) |
+| 표시 있는 `active`, restore point 있음, slot을 쥔 launch 없음, 레거시 pod 아님 | 그대로(작업 공간 volume 회수) | scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`). 세션 잠금 아래 내릴 때와 같은 덮음 판정(`activeRestorable`)을 다시 하고 그것이 참이다. TTL은 두지 않는다(이미 쉰 날이 지났다) | scheduler |
+| 표시 있는 `active`, 덮음 판정이 거짓(표시를 모르는 앞선 판이 넣은 turn이 checkpoint 밖에 있음, 또는 열린 turn이 있음) | `active` 그대로 + 표시 지움(volume은 남음) | 같은 claim이 회수하지 않고 같은 트랜잭션에서 지운다. 새 판의 `enqueueWithin`이 했을 상태로 돌아가, reconciler가 다음 pass부터 다시 판정한다 | scheduler |
 | `active` (묶인 execution 있음: 살아 있는 worker, 또는 reserve된 launch) | 그대로 | 고르지 않는다. worker가 끝난 뒤의 pass가 다시 판단한다 | — |
 | checkpoint가 마지막 turn을 덮지 못한 `active`, 이어 갈 수 없는 `stopped` | 그대로 | 내리지 않는다. pass가 이 수를 `held_count`로 센다(칸과 volume을 쥔 채 남는 규모) | — |
 | `recovery_required` (묶인 execution 없음) | `closed` (status `stopped`) | 14일 방치 조건을 채운 작업. 시계는 위와 같고, 결과를 알 수 없는 turn은 그 `ended_at`으로 센다(worker가 끝을 적고 `recovery_required`로 갔으면 그 시각, 적지 못하고 사라졌으면 실행이 멈춘 것을 확인하며 쓴 때). 복구 결정을 기다리는 대기 입력(queued turn)은 막지 않는다(결정 전에는 돌지 않는다). 대기 입력이 들어온 때는 여느 turn처럼 활동으로 센다. 상한 뒤 7일 규칙은 걸지 않는다. 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(actor `{kind: system, by: idle_rule}`, 나머지는 PR 사건과 같음) 사유 `abandoned`로 닫는다. turn은 `outcome_unknown`, `ended_at`은 그대로다 | reconciler(system, `idle_rule`) |
@@ -429,11 +431,11 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - `recovery_required` 작업은 내려가지 않는다. 지금 규칙대로 닫힌다.
 - queued·running turn이 있는 작업은 어느 규칙으로도 내려가거나 닫히지 않는다. 다만 `recovery_required` 작업의 queued turn(복구 결정을 기다리는 입력)은 닫기를 막지 않는다.
 - 묶인 execution이나 slot을 쥔 launch가 있는 세션은 내려가지 않고, 그 volume은 회수되지 않는다.
-- checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다.
+- checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다. 내린 뒤 앞선 판이 넣어 돈 turn을 checkpoint가 덮지 못하면 그 volume도 회수되지 않는다.
 - 이미 내린 작업은 다시 내려가지 않는다(시각이 바뀌거나 이벤트가 두 번 나가지 않는다).
 - 내린 작업은 열린 작업 상한을 차지하지 않는다. 되살린 작업은 다시 센다. 상한은 새 작업을 받을 때만 판정하므로 되살림 자체는 상한으로 거절되지 않는다.
 - 회수 claim이 걸린 동안 그 세션은 launch되지 않는다(launch 판정표의 `not_reclaiming`, `queue`·`reserve`). 입력은 받고, launch는 claim이 끝난 뒤의 pass가 한다.
-- 멘션 없는 스레드 글, 답한 질문, 입력 없는 resume은 표시를 지우지 않는다(시계만 다시 시작한다).
+- 멘션 없는 스레드 글과 답한 질문은 표시를 지우지 않는다(시계만 다시 시작한다). resume은 지운다(위 표).
 - 내린 세션의 스레드 링크는 닫히지 않고(`closeFinishedLinks`는 `closed` 세션만 본다), checkpoint 수거는 그 세션을 끝났다고 표시하지 않는다(`settleCollection`은 `closed`만 본다).
 - `recovery_required` 작업은 상한에 닿았어도 7일로 닫히지 않는다(14일만 건다).
 - 상한에 닿지 않은 작업은 7일로 내려가지 않는다(14일만 건다). `task_interpretation`이 없는 작업도 같다.
@@ -611,8 +613,9 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 | T17 | attempt running(idle), T5·T6의 캡처나 commit 뒤에도 빚진 checkpoint가 남음 | attempt running(idle) 그대로. 경고 로그 `worker.idle.stop_blocked`(지표 `idle_stop_blocked_total`, `reason: uncovered_turn`) 한 줄. idle 시계를 처음부터 다시 세고, 다음 idle timeout에 T5·T6을 다시 한다. 그 사이의 입력은 같은 attempt가 받아 돈다 | idle timeout | worker |
 | T16 | turn running | turn failed(`tool_call_limit`), `outcome_unknown` 아님. 입력 receipt는 `INTERNAL_ERROR`(message `tool_call_limit`)로 failed. 세션 admission과 checkpoint 규칙은 다른 failed turn과 같고, 세션은 다음 입력을 받는다. Slack 스레드에는 실패 안내 대신 `SLACK_NOTICE_MESSAGES.*.toolCallLimit` 한 줄 | 그 turn의 `tool.called`가 서로 다른 id로 `WORKER_MAX_TURN_TOOL_CALLS`(기본 500, 1–100000)를 넘음. 하위 agent의 호출도 센다. worker가 interrupt를 보내고 engine이 interrupt 유예 안에 끝낸다. 유예 안에 끝내지 않으면 workspace quota와 같이 `outcome_unknown`(`tool_call_limit_interrupt_unanswered`) | worker (`countToolCall` → `cutAtLimit`) |
 | T18 | turn running, 입력이 엔진에 가기 전(입력 점검과 workspace 기준선 재기 중. 엔진이 그 입력을 갖고 있지 않다고 점검이 답한 뒤) | 사용자 interrupt면 turn `interrupted`(`interrupted_before_input`), 시간 한도면 turn `failed`(`turn_timeout_before_input`). 새 세션의 첫 turn처럼 엔진 세션이 없어 checkpoint를 뜰 수 없어도 같다: finalize는 이 `interrupted`를 checkpoint 없이 받는다. 이 두 reason의 turn은 돈 turn으로 세지 않으므로(`BEFORE_INPUT_TURN_REASONS`, context-gap) checkpoint가 덮을 필요가 없고, 앞 turn의 cut-off 입력과 멈춘 background 알림은 그다음 turn이 받는다. 엔진에 아무것도 가지 않았으므로 interrupt 유예를 기다리지 않고 `this.fail`도 없고, 시간 한도는 엔진을 drain하지도 않는다. 세션은 `recovery_required`로 가지 않고 다음 입력을 받는다. 보내지 못한 기억 경로는 다음 turn 입력이나 release로 넘어간다. pause는 turn을 끝내지 않는다: 입력은 평소대로 엔진에 가고, turn이 끝난 뒤 pause가 확정된다(입력이 시간 한도까지 막혀 있으면 그 한도로 끝난 뒤). checkpoint 없는 `interrupted`를 거절하는 옛 control-host(409 `CHECKPOINT_UNAVAILABLE`)에는 worker가 그 turn을 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 다시 finalize한다. control-host도 worker 말만 믿지 않는다: 이 두 reason의 finalize는 그 turn에 엔진이 쓴 이벤트(worker가 append했고 `status`가 아닌 것)가 이미 있으면 같은 409로 거절하고, worker는 같은 길로 `outcome_unknown`(시간 한도는 `turn_timeout`)을 다시 보낸다 | 사용자 interrupt, turn 시간 한도 | worker (`endUnsent`), control-host (finalize) |
-| T19 | attempt running(idle), 열린 turn 없음, 빚진 checkpoint 있음 | 배경 작업이 있으면 유예 없이 바로 멈춤 → 알림 이벤트 → run이 조용해지기를 기다림 → 캡처(`before_idle_exit`) → turn 밖 commit → release(`stop_kind` 없음, idle) → exited. 캡처나 commit이 안 돼도 그대로 exited(T17로 남지 않는다) | next-input이 입력 없이 `draining`으로 답함: scheduler가 그 실행에 drain을 요청했다(자리 만들기·자리가 찼을 때 떼기 `requestIdleStop`, 교체 `requestDrain`). 세션의 모델이 그 attempt의 모델에서 바뀌었다(`modelMoved`). 그 attempt의 engine을 이 빌드가 돌리지 않는다(`engineUninstalled`). 다음 turn이 그 attempt의 claim에 없던 grant를 가졌다(`grantMissedBy`) | worker |
+| T19 | attempt running(idle), 열린 turn 없음, 빚진 checkpoint 있음 | 배경 작업이 있으면 유예 없이 바로 멈춤 → 알림 이벤트 → run이 조용해지기를 기다림 → 캡처(`before_idle_exit`) → turn 밖 commit → release(`stop_kind` 없음, idle) → exited. 캡처나 commit이 안 돼도 그대로 exited(T17로 남지 않는다) | next-input이 입력 없이 `draining`으로 답함: scheduler가 그 실행에 drain을 요청했다(자리 만들기·자리가 찼을 때 떼기 `requestIdleStop`, 교체 `requestDrain`). 세션의 모델이 그 attempt의 모델에서 바뀌었다(`modelMoved`). 그 attempt의 engine을 이 빌드가 돌리지 않는다(`engineUninstalled`). 다음 turn이 그 attempt의 claim에 없던 grant를 가졌다(`grantMissedBy`). turn 끝에 자리를 내놓는다(T21) | worker |
 | T20 | turn running, 입력이 엔진에 간 뒤 | turn failed(`turn_stalled`), `outcome_unknown` 아님. 입력 receipt는 `INTERNAL_ERROR`(message `turn_stalled`)로 failed. 세션 admission과 checkpoint 규칙은 다른 failed turn과 같고, 세션은 다음 입력을 받는다. Slack 스레드에는 실패 안내 대신 `SLACK_NOTICE_MESSAGES.*.turnStalled` 한 줄 | next-input 답의 `stall_after_sec`(설치 설정 `turn_stall_after_sec`, 기본 1800, 60–604800) 동안 그 turn의 엔진 이벤트(모델 응답, 도구 호출과 출력, 경고)가 하나도 없음. 도는 도구가 30초쯤마다 내는 진행 알림(`tool_progress`)은 출력이 아니므로 이벤트로 치지 않는다(`a tool that only reports it is still running, with no output, is stalled`). 이벤트마다 시계를 처음부터 다시 센다. 사람의 답을 기다리는 요청이 있는 동안은 시계가 다 되지 않고, 기다림이 끝난 때부터 다시 센다(1초 간격으로 본다). 입력이 엔진에 가기 전(T18 구간)에는 걸지 않는다. 다른 것이 이미 끝내는 turn(interrupt, park, 시간 한도, 다른 상한, lease 잃음)은 그쪽에 맡긴다. worker가 interrupt를 보내고 engine이 유예 안에 끝낸다. 유예 안에 끝내지 않으면 T16과 같이 `outcome_unknown`(`turn_stalled_interrupt_unanswered`). 필드가 없는 답(옛 control-host)이면 worker는 보지 않는다 | worker (`armStall` → `cutAtLimit`) |
+| T21 | attempt running(idle), 그 세션에 queued turn 있음(이 attempt가 이미 쥔 turn의 재전달이 아님) | attempt `draining`, next-input은 입력 없이 `draining`으로 답함 → T19(빚이 없으면 캡처 없이) → exited. queued turn은 그대로이고, 세션은 admission `active`인 채 W2로 줄에 다시 선다. launch 행은 쓰지 않는다 | 줄에 띄울 수 있는 세션이 있다. 빈 자리와 이미 돌아오는 자리를 줄 앞에서부터 나눠 준 것으로 치고 이 자리도 비웠다고 쳤을 때, 뽑는 순서(`planLaunches`)가 이 세션이 아닌 세션을 뽑는다. 그리고 이 자리를 자리 지키는 시간(설치 설정 `queue_slot_hold_sec`, 기본 120초, 0~86,400) 이상 쥐었다. 또는 이 세션의 주인이 몫(설치 설정 `queue_owner_share_percent`, 기본 10%, 최소 한 자리)을 넘겼고 뽑힌 쪽이 몫 아래의 다른 주인이다. 덮이지 않은 turn이 없다(context gap 없음, pending 사유 없음). 세션이 새 turn을 받을 수 있다(admission `active`, 예산 안, takeover·출처 삭제·turn을 막는 pending 사유 없음) | api (`nextInputAtomic` → `handsSlotBack` → `returnsSlotAtTurnEnd`) |
 
 빚진 checkpoint는 worker가 기억하는 값이다. 마지막으로 끝낸 turn이 checkpoint 없이 끝났거나, 마지막 캡처 뒤에 engine이 스스로 답을 냈으면 빚이 있다.
 
@@ -638,12 +641,12 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 
 ### 자리가 찼을 때 쉬는 worker 떼기
 
-scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admission은 바뀌지 않는다: 떼인 세션은 `active`이고, 기다리는 입력이 있으면 status가 `queued`, 없으면 `idle`이다. worker는 다음 next-input에서 `draining`을 받아 T19로(빚이 없으면 캡처 없이) 내려간다. Kubernetes에서 Pod를 둘 노드가 없을 때의 자리 만들기(pass 1단계, 한 번에 하나)와는 따로 돈다. 그쪽이 이번 pass에 요청한 worker는 여기서 "내려가는 중"으로 센다.
+scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admission은 바뀌지 않는다: 떼인 세션은 `active`이고, 기다리는 입력이 있으면 status가 `queued`, 없으면 `idle`이다. worker는 다음 next-input에서 `draining`을 받아 T19로(빚이 없으면 캡처 없이) 내려간다. Kubernetes에서 Pod를 둘 노드가 없을 때의 자리 만들기(pass 1단계, 한 번에 하나)와는 따로 돈다. 그쪽이 이번 pass에 요청한 worker는 여기서 "내려가는 중"으로 센다. 열린 turn 없이 attempt가 `draining`인 worker(turn 끝에 자리를 내놓은 T21, 스스로 내려가는 idle 종료)도 같이 센다(`slotOnItsWayBack`).
 
 | # | 지금 상태 | 다음 상태 | 조건 | 누가 |
 | --- | --- | --- | --- | --- |
 | W1 | launch claimed, 슬롯을 쥠, worker가 쉼(열린 turn·queued turn·답 대기 없음, 시작이 끝남, pending 사유 없음), drain 요청 없음 | drain 요청됨(`drain_requested_at`), `session_events` NOTIFY | 이번 pass가 띄울 수 있는 것을 다 띄운 뒤 남은 자리가 0이다. 자리가 있었다면 떴을 대기 세션 k개(이미지·engine 판정을 통과한 세션, 상한 + s개까지만 센다)가 이미 내려가는 worker s개보다 많다. 오래 쉰 순으로, 이번 pass에 요청한 수가 min(k − s, pass당 상한)에 닿을 때까지. 요청은 session 잠금 아래에서 다시 판정해 덮이지 않은 turn이 없을 때만 적는다 | scheduler (`fillSlots` → `makeSlotRoom` → `requestIdleStop`) |
-| W2 | drain 요청됨, 열린 turn 없음, 슬롯을 쥠 | 슬롯 반납. 기다리는 입력이 있으면 그 세션을 `unassigned_sessions`에 다시 신호하고, `signaled_at`은 가장 이른 queued turn의 `created_at`이다 | worker가 내려가고 컨테이너가 사라진 것을 pass가 확인함 | worker, scheduler (`confirmExecutionGone`) |
+| W2 | drain 요청됨 또는 attempt `draining`(T21), 열린 turn 없음, 슬롯을 쥠 | 슬롯 반납. 기다리는 입력이 있으면 그 세션을 `unassigned_sessions`에 다시 신호하고, `signaled_at`은 가장 이른 queued turn의 `created_at`이다. 줄의 순서는 그 세션의 가장 앞 queued turn의 줄 기준 시각과 그 세션이 슬롯을 반납한 때(`slot_released_at`) 가운데 늦은 쪽으로 읽는다. 그래서 자리를 내놓은 세션은 내놓은 때로 줄에 선다 | worker가 내려가고 컨테이너가 사라진 것을 pass가 확인함 | worker, scheduler (`confirmExecutionGone`) |
 
 - pass당 상한은 `DEFAULT_IDLE_STOPS_PER_PASS`(10)이고 scheduler 옵션 `idleStopsPerPass`로 바꾼다. 남은 수요는 다음 pass가 요청한다.
 - 자리가 없는 세션은 판정만 한다. 맞는 이미지가 없어도 이때는 hold(`incompatible_checkpoint`·`runtime_retired`)를 쓰지 않고 `waitingForEngine`에도 넣지 않는다. 그런 세션은 수요로 세지 않는다.
@@ -667,6 +670,36 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 - 한 pass의 새 요청은 pass당 상한을 넘지 않고, 새 요청 + 내려가는 worker는 띄울 수 있는 대기 세션 수를 넘지 않는다. 슬롯 상한이 0이거나 남은 자리가 있으면 요청은 0이다. `packages/platform/src/scheduler/capacity.test.ts`의 `new stops plus those already going never pass the demand, and new ones never the cap`, `no slots or a free slot asks nothing`(fast-check).
 - 떼기는 세션을 `recovery_required`로 보내지 않고, 요청 뒤의 입력은 잃지 않는다. 덮이지 않은 turn의 worker는 요청받지 않으므로 T10의 조건이 서지 않는다. 위 판정표의 `launch-drain.test.ts` 시험.
 - 모델 체크: `session-scheduler.test.ts`의 `model check: across inputs, passes, exits, claims and turns, each pass asks only idle workers, no more than the cap or the demand, none while a slot is free, and every input launches in the end`. 무작위 사건열(입력, pass, 컨테이너 종료, claim, turn 시작·끝)을 돌리고 pass마다 쉬는 worker만 요청했는지, 상한·수요를 넘지 않았는지, 빈 자리가 있을 때 요청하지 않았는지 보고, 끝에 모든 입력이 떴는지 본다. 실패하면 seed와 path가 찍히고 `PROPERTY_SEED`·`PROPERTY_PATH`로 다시 돈다.
+
+### turn 끝에 자리 내놓기
+
+붙은 세션의 turn이 끝나고 다음 turn이 queued일 때, next-input이 그 turn을 주기 직전에 정한다(T21). 물음은 하나다: "이 자리를 비웠다고 치면 줄에서 누가 뽑히나." 답은 scheduler가 빈 자리를 나눌 때 쓰는 `planLaunches`가 낸다. 판정 함수 `returnsSlotAtTurnEnd`는 순서를 스스로 정하지 않는다. 세션 admission은 바뀌지 않고, 도는 turn은 끊지 않는다.
+
+- 자리 지키는 시간은 `holdSecondsFor` 한 곳에서 읽는다. 지금은 설치 설정 `queue_slot_hold_sec`를 그대로 돌려준다. 쥔 시간은 그 launch의 `slot_reserved_at`부터 센다. 예약한 때부터 그 자리는 남이 쓰지 못하기 때문이다.
+- 같은 주인의 다른 세션은 자리 지키는 시간 넘게 기다렸을 때만 후보다. 이 자리를 비우면 같은 수를 돌리게 되는 다른 주인이 자리 지키는 시간 안에 자리를 내놓은 적이 있으면 그 주인은 후보에서 뺀다(주고받기 막기).
+- 돌아오는 자리는 슬롯을 쥔 launch 가운데 열린 turn이 없고 drain이 요청됐거나 attempt가 `draining`인 것이다(`slotOnItsWayBack`). scheduler의 쉬는 worker 떼기도 같은 조건으로 센다.
+- 쓰는 것은 자기 attempt의 상태(`draining`)뿐이다. launch 행은 쓰지 않는다. `requestIdleStop`·`requestDrain`은 launch → 세션 순으로 잠그고 next-input은 세션을 먼저 잠그기 때문이다.
+- 내놓으려는 turn 끝만 advisory 잠금(`TURN_END_RETURN_LOCK`, 트랜잭션 수준)을 잡고 그 아래에서 다시 판정한다. 잠금은 언제나 세션 행 잠금 뒤에 잡고, 그 뒤에는 행 잠금을 더 잡지 않는다. scheduler pass, `requestIdleStop`, `requestDrain`, `reserveLaunch`는 이 잠금을 잡지 않는다. 자리를 지키는 turn 끝은 잠금을 잡지 않는다: 줄에 아무도 없으면 읽기 한 번, 자리 지키는 시간 안의 몫 안 세션은 읽기 두 번으로 끝난다.
+- 긴 일 칸은 아직 없다. 긴 일 칸에 막힌 대기 때문에 긴 세션이 내놓는 규칙은 긴 일 칸과 함께 든다.
+
+허용·거절 판정표:
+
+| 장면 | 결과 | 시험 |
+| --- | --- | --- |
+| 이 주인이 몫을 넘겼고 몫 아래의 다른 주인이 뽑힘 | 쥔 시간과 무관하게 바로 내놓는다 | `packages/platform/src/scheduler/turn-end-return.test.ts`의 `a worker of an owner past its share hands its slot back at once when an owner under its share would be picked`, `packages/db/src/sessions/turn-end-return.integration.test.ts`의 `a worker of an owner past its share hands its slot back at the turn's end when another owner waits`, `an owner past its share gives a slot back before the hold time; a session inside its share keeps its slot until then` |
+| 몫 안, 자리 지키는 시간 이상 쥠, 더 적게 돌리는 다른 주인이 뽑힘 | 내놓는다 | `turn-end-return.test.ts`의 `a session that held its slot past the hold time hands it back when another owner would be picked` |
+| 자리 지키는 시간 이상 쥠, 그 시간 넘게 기다린 같은 주인의 다른 세션이 뽑힘 | 내놓는다 | `a session that held its slot past the hold time hands it back to its owner's session that waited the hold time`, `turn-end-return.integration.test.ts`의 `past the hold time a session gives its slot to its owner's session that waited the hold time, and to none that waited less` |
+| 내놓은 뒤 | queued turn은 다음 worker가 돈다. 그 세션은 내놓은 때로 줄에 서고, 다른 대기가 있으면 그 자리는 그쪽이 받는다 | `turn-end-return.integration.test.ts`의 `the turn left queued runs on the next worker, in line from when its slot was given back` |
+| 빈 자리와 돌아오는 자리가 앞선 대기를 다 받음 | 다음 turn을 준다 | `turn-end-return.test.ts`의 `with a slot free for everyone ahead the next turn is handed over`, `no more slots are handed back than sessions ahead in line are left without one` |
+| 같은 주인의 다른 세션이 자리 지키는 시간보다 짧게 기다림 | 준다 | `its owner's other session that waited less than the hold time takes no slot from it` |
+| 몫 안, 자리 지키는 시간보다 짧게 쥠 | 준다 | `a session inside its share that held its slot less than the hold time keeps it` |
+| 같거나 더 많이 돌리는 주인만 기다림 | 준다(뽑히는 것이 이 세션이다) | `owners running as many or more take no slot from it` |
+| 자리 지키는 시간이 0 | turn 끝마다 다시 겨룬다 | `a hold time of zero recontests at every turn's end` |
+
+지킬 성질:
+
+- 판정 함수는 표의 48칸(뽑힌 쪽 3 × 쥔 시간 2 × 몫 2 × 앞선 대기 대 빈·돌아오는 자리 2 × 덮임 2)을 모두 돌고, 내놓는 칸은 다섯이다. `turn-end-return.test.ts`의 `returnsSlotAtTurnEnd answers every cell of the table and hands back in five`.
+- 모델 체크: `packages/platform/src/scheduler/seat-events.test.ts`의 `an owner running nothing gets a slot within the bound whatever turn lengths the adversary picks`. 실제 `planLaunches`와 `returnsSlotAtTurnEnd`로 작은 장면 일곱(자리 1~2, 주인 2~4)의 사건열(turn 끝, 자리 채우기, 붙기)을 전수 탐색한다. turn 길이는 상대가 고른다. 아무것도 못 돌리는 주인이 자리를 받을 때까지의 가장 긴 대기가 상한(앞선 주인 수로 정한 바퀴 수 × (붙는 시간 + 자리 지키는 시간 + 가장 긴 turn)) 안인지, 내놓은 자리가 같은 tick에 내놓은 세션으로 되돌아가지 않는지, 한 tick에 내놓는 수 + 빈 자리가 줄의 수를 넘지 않는지, 몫 안의 세션이 자리 지키는 시간 전에 내놓지 않는지를 본다.
 
 ### 값
 
@@ -722,6 +755,11 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 | R34 | scheduler가 drain을 요청한 worker가 배경 작업이 도는 채로 캡처 없이 내려가, 마지막 commit 뒤의 쓰기와 engine의 후속 답을 버리는 것. 캡처가 실패했다고 그 worker가 자리를 쥔 채 남는 것 | 배경 작업을 멈추고 캡처·commit한 뒤 내려간다(T19). 캡처가 실패해도 한 번만 시도하고 내려간다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain the scheduler asks of an idle worker with background work running stops it, captures what it wrote, then goes`, `a drain the scheduler asks whose capture fails still goes, held by no retry` |
 | R35 | 기준 시간 안에 엔진 이벤트가 이어지는 turn, 사람의 답을 기다리는 turn, 입력이 엔진에 가기 전인 turn, 기준 시간을 받지 않은 turn(옛 control-host)을 `turn_stalled`로 끝내는 것 | 끝내지 않는다. 그 turn은 엔진이 말한 대로 끝난다 | `apps/worker/src/worker-host-stall.test.ts`의 `tool output inside the window restarts the clock`, `a turn awaiting a person's answer is not stalled`, `a turn whose input has not reached the engine is not stalled`, `a control host that sends no stall time: the worker watches nothing` |
 | R36 | 다른 것이 이미 끝내는 turn(상한의 interrupt가 엔진에 닿기 전)의 끝을 `turn_stalled`로 바꾸는 것 | 바꾸지 않는다. turn은 먼저 끝낸 쪽의 reason(`tool_call_limit` 등)으로 끝난다 | 같은 파일의 `a turn something else is already ending is left to it` |
+| R37 | turn 끝 판정(T21)이 그 attempt가 이미 쥔 turn의 재전달을 주지 않는 것 | 재전달은 언제나 준다. attempt는 `running` 그대로다 | `packages/db/src/sessions/turn-end-return.integration.test.ts`의 `a turn the attempt already holds is always handed back to it` |
+| R38 | 덮이지 않은 turn이 있는 세션이 turn 끝에 자리를 내놓는 것 | 내놓지 않고 다음 turn을 준다 | 같은 파일의 `a worker whose last turn no checkpoint covers is not asked to hand back`, `packages/platform/src/scheduler/turn-end-return.test.ts`의 `a worker whose last turn no checkpoint covers is not asked to hand back` |
+| R39 | 자리를 자리 지키는 시간보다 짧게 쥔 몫 안의 세션이 turn 끝에 내놓는 것 | 내놓지 않는다 | `turn-end-return.test.ts`의 `a session inside its share that held its slot less than the hold time keeps it`, `turn-end-return.integration.test.ts`의 `an owner past its share gives a slot back before the hold time; a session inside its share keeps its slot until then` |
+| R40 | 앞선 대기보다 많은 자리가 돌아오는 것: 동시에 온 두 turn 끝이 대기 하나에 둘 다 내놓는 것, turn 끝이 내놓는 중에 scheduler가 같은 대기 때문에 쉬는 worker를 더 떼는 것 | 하나만 내놓는다. 둘째는 잠금 아래에서 다시 판정해 첫째의 자리를 돌아오는 자리로 세고 다음 turn을 받는다. scheduler는 그 자리를 내려가는 worker로 세어 요청하지 않는다 | `turn-end-return.integration.test.ts`의 `two turn ends at once hand back one slot for one waiting session`, `a turn's end that keeps its slot takes no lock; one that gives it back takes it after the session's`, `a slot on its way back at a turn's end is counted by the scheduler pass, which asks no idle worker to stop for the same session in line` |
+| R41 | 같은 수를 돌리는 두 주인이 자리 지키는 시간 안에 자리를 주고받는 것 | 그 주인은 후보에서 빠지고, 이 세션이 다음 turn을 받는다 | `turn-end-return.test.ts`의 `two owners running the same do not trade a slot within the hold time` |
 
 R7~R28을 빼면, 파일을 적지 않은 시험은 `packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts`에 있다.
 
@@ -748,6 +786,9 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P10 | 사용자 interrupt는 그 turn만 멈추고 세션은 이어 쓸 수 있다. 입력이 엔진에 가기 전이라도, 새 세션의 첫 turn이라도 같다(T18). 다만 입력 점검이 엔진에 그 입력이 없다고 답한 뒤여야 한다: 점검이 답하기 전의 interrupt는 엔진이 입력을 받았는지 알 수 없어 지금도 `outcome_unknown`·`recovery_required`다. 엔진이 쓴 이벤트가 이미 있는 turn은 이 길로 끝나지 않는다. pause는 엔진에 가기 전인 입력을 버리지 않는다 | R33의 시험 |
 | P12 | scheduler가 쉬는 worker에 drain을 요청해도, 그 worker가 마지막 commit 뒤에 배경 작업이 쓴 것(멈출 때 쓴 것까지)은 캡처가 성공하면 checkpoint에 들어간다 | R34의 첫 시험 |
 | P13 | 멈춘 turn 판정(T20)은 그 turn 하나만 끝낸다. 엔진이 interrupt에 답하면 세션은 recovery_required로 가지 않고, 같은 engine이 drain이나 재시작 없이 다음 입력을 받는다. 답하지 않으면 다른 상한과 같이 `outcome_unknown`이다 | `apps/worker/src/worker-host-stall.test.ts`의 `a turn with no model request and no tool output for the stall time is ended turn_stalled, and the session takes the next input`, `a stalled turn ends only itself`, `an engine that does not answer the interrupt ends the turn unknown, as a tool-call limit does` |
+| P14 | turn 끝에 자리를 내놓아도(T21) 세션은 recovery_required로 가지 않고 turn은 `outcome_unknown`이 되지 않는다. 받은 입력은 잃지 않는다: queued turn은 그대로 남아 다음 worker가 돈다 | `packages/db/src/sessions/turn-end-return.integration.test.ts`의 `handing a slot back never leaves a session to recovery`, `the turn left queued runs on the next worker, in line from when its slot was given back` |
+| P15 | 내놓은 자리는 다른 대기가 있는 한 내놓은 세션에게 되돌아가지 않는다 | 같은 파일의 `a worker of an owner past its share hands its slot back at the turn's end when another owner waits`, `packages/platform/src/scheduler/launch-order.test.ts`의 `the slot goes to an owner that then runs the same, not back to the owner that gave it` |
+| P16 | 아무것도 못 돌리는 주인은 turn 길이가 어떻든 상한 안에 자리를 받는다 | `packages/platform/src/scheduler/seat-events.test.ts`의 `an owner running nothing gets a slot within the bound whatever turn lengths the adversary picks` |
 
 D2 gate의 check는 `tests/d2-gate/gate.e2e.test.ts`가 낸다. B-02는 `B: a publish that fails at the manifest is never promoted`, D-02~D-04는 `D: a worker that loses its lease mid-turn promotes nothing`이다. 이 시험들은 `scripts/d2-gate/run.sh`가 띄운 스택에서만 돈다(매일 한 번 main head에서 도는 run과 수동 실행, gate 자신이나 `.github/workflows/d2-gate.yml`의 경로 목록에 든 파일을 바꾼 PR을 ready for review로 바꿀 때).
 
@@ -1231,6 +1272,48 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 옛 image가 운영자 닫기를 하면 `timed_out` 호출의 상태는 그대로 두고 예약만 닫는다. 새 image의 늦은 보고는 이 행을 닫힌 호출로 읽어 조정만 한다. 옛 image가 그 늦은 보고를 받으면 조정하지 못하고 503으로 답한다. proxy의 보고 재시도(첫 보고 뒤 1·5·15초, 첫 보고부터 약 70초 안)가 모두 옛 image에 닿으면 그 조정은 빠지고 운영자가 닫은 금액이 남는다.
 - 부른 쪽이 끊었는데 proxy가 그 끊김을 아직 모르면(반쯤 열린 연결), proxy는 다음 regrant(30초 간격, 확인 12초)에서 `timed_out`을 거절받아 끊는다. authorizer가 답하지 못하면 90초 grace를 확인할 때까지(최대 약 100초) 이어진다. 그 사이 같은 채널의 다음 M1과 provider 요청이 겹칠 수 있다.
 - 옛 image의 사용량 읽기는 `timed_out`을 미완으로 세지 않는다(금액 없는 호출로 읽는다).
+
+### 턴 큐: 내주는 순서와 동시 실행
+
+대화 턴은 `conversation_turn_queue`의 행으로 runtime을 기다린다. 행의 전이는 아래 넷이고, 순서와 동시 실행은 전이를 더하거나 바꾸지 않는다. 정하는 것은 둘이다. 자격 있는 `queued` 턴 가운데 누가 먼저 `leased`가 되는가, 그리고 runtime 하나가 턴을 몇 개까지 함께 쥐는가.
+
+시험 파일의 짧은 이름: 계약 = `packages/platform/src/testing/conversation-turn-queue-contract.ts`(메모리 큐는 `packages/platform/src/conversations/conversation-turns.test.ts`, DB 큐는 `packages/db/src/conversations/conversation-turn-queue.test.ts`와 `conversation-turn-queue.integration.test.ts`가 같은 시험을 돌린다), 큐 통합 = `packages/db/src/conversations/conversation-turn-queue.integration.test.ts`, 순서 표 = `packages/platform/src/conversations/turn-lease-order.test.ts`, host = `apps/worker/src/conversation/conversation-host.test.ts`, 세션 = `apps/worker/src/conversation/topic-sessions.test.ts`, runtime 통합 = `tests/conversation-runtime-queue.integration.test.ts`.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| `queued` | `leased` | 그 주제에 `leased` 턴이 없다(주제 잠금 아래에서 다시 읽어 판정한다). lease 하나가 턴의 허가 기한 안에 들어간다. 그런 주제마다 맨 앞 턴 하나가 후보이고, 후보 가운데 `leaseOrder`의 맨 앞이 나간다: 등급(`called` → `engaged` → `overheard`), 지금 `leased` 턴이 적은 요청자, 넣은 순(`seq`). 시험: 계약의 `a runtime takes the oldest waiting turn with a lease, its scope and its one-call permit` | runtime의 next-turn(api의 lease) |
+| `leased` | `ended` | 쥔 runtime이 결과를 보고했다. 또는 lease가 끝났다(`lease_expired`). 시험: 계약의 `the holder's report ends the turn, and the same report again changes nothing`, `a lease that ends closes the turn as failed: the late report is refused and the turn is never handed out again` | runtime, 큐의 sweep |
+| `queued` | `ended`(`not_taken`) | 받을 시간 안에 아무 runtime도 가져가지 않았다. 시험: 계약의 `a turn no runtime takes in time ends as not taken, and none takes it after` | 큐의 sweep |
+| `ended` | `forgotten` | 끝난 뒤 10분이 지났다. 시험: 계약의 `ten minutes after its end a turn is forgotten, and its input's attempt is still not queued again` | 큐의 sweep |
+
+runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY`(8)개까지 함께 돌린다. 그만큼 도는 동안에는 다음 턴을 묻지 않는다. 도는 턴은 제 주제의 세션(엔진 하나)을 쥐고, 쥔 세션은 그 턴만 버린다.
+
+막을 전이:
+
+| # | 막을 전이 | 거절하는 시험 |
+| --- | --- | --- |
+| TQ1 | 한 주제에 `leased` 턴이 둘인 것(다른 process, 같은 runtime 모두) | 계약의 `a topic's second turn waits while its first is out, and is taken once that one ends`, 큐 통합의 `two processes leasing at once hand out one turn of a topic, not both`, `one runtime holds the turns of two topics at once, and the first topic's second turn stays queued until its first ends` |
+| TQ2 | runtime 안에서 같은 주제의 두 턴이 함께 도는 것(큐가 둘을 내주더라도) | host의 `two turns of one topic run one after the other, though both were handed out` |
+| TQ3 | 도는 턴의 세션을 다른 턴의 쓸기나 자리 만들기가 버리는 것 | 세션의 `a turn's own session is left by a sweep made while the turn runs, though its idle time is up by then`, `room for one more is made of the idle sessions alone: a held one stays, though it has been idle longest` |
+| TQ4 | 버리는 중인 주제의 디렉터리를 새 세션이 연 뒤에 지우는 것 | 세션의 `a topic opened while a drop of it is under way waits for that drop: its directory is removed before it is opened, never after` |
+
+지킬 성질:
+
+| # | 성질 | 시험 |
+| --- | --- | --- |
+| TQP1 | 나간 턴은 그 순간 후보 가운데 `leaseOrder`의 맨 앞이다 | 순서 표의 `class, then the requester with the fewest turns out, then the turn queued first: all 18 cells`, 계약의 `a called turn goes before an engaged one, and an engaged one before an overheard one, whichever was queued first`, `among turns of one class the requester with fewer turns out goes first, and with as many the turn queued first`, `a requester's turn that ended is no longer counted against them` |
+| TQP2 | 한 주제는 한 번에 턴 하나이고, 주제가 다른 턴은 함께 돈다 | runtime 통합의 `turns of two topics run at once, and a topic's second turn starts only after its first ended`, host의 `turns of two topics run at once: the second starts before the first ends, and both are reported` |
+| TQP3 | 넣은 턴은 모두 끝난다. 어느 사건 뒤에도 TQ1과 TQP1이 선다 | 계약의 `over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends`(seed 고정 사건열: 넣기, lease, 보고, lease 만료. 기대값은 `leaseOrder`로 낸다) |
+| TQP4 | runtime이 함께 돌리는 턴 수는 동시 수를 넘지 않고, 동시 수는 주제 세션 상한을 넘지 않는다(도는 턴마다 세션 하나를 쥐므로, 넘으면 새 주제가 밀어낼 쉬는 세션이 없다) | host의 `with two turns running and room for two, no third is asked for until one ends`, 세션의 `run 8 turns at once, no more than the sessions the runtime keeps` |
+| TQP5 | 정지나 영구 거절로 끝날 때 도는 턴을 모두 끊고, 보고한 뒤에 세션을 버린다 | host의 `stopping cuts every running turn: each is reported as interrupted before the sessions are dropped`, `a run that ends on a refused poll cuts the turns still running, and reports them` |
+| TQP6 | 등급과 요청자가 없는 행(그 칸을 모르는 옛 image가 넣은 행)은 `called`, 도는 턴 0으로 읽는다 | 순서 표의 `a turn with no class is read as called, and one with no requester as running nothing`, 큐 통합의 `a turn queued with no class and no requester, as an older API image queues it, is handed out as a called turn of nobody` |
+
+알려진 한계:
+
+- 옛 api image와 새 image가 섞여 도는 동안, 옛 image가 넣은 청하지 않은 턴도 TQP6대로 `called`로 읽혀 앞에 설 수 있다. 섞인 동안뿐이다.
+- 요청자별 수는 후보를 읽는 문장이 한 번 읽는다. 두 runtime이 같은 순간에 lease하면 그 한 번은 수가 하나 어긋날 수 있다. 순서에만 닿고 TQ1과는 무관하다.
+- 후보를 읽은 뒤 주제 잠금 아래에서 그 주제의 맨 앞 턴이 바뀌어 있으면(앞 턴이 그 사이 끝났다) 바뀐 맨 앞 턴이 나간다. 다른 호출이 주제 잠금을 쥐고 있으면 그 주제는 건너뛰고 다음 후보를 먼저 본다.
+- 설치 전체의 동시 상한과 등급별 몫은 없다. runtime이 다 차면 줄 선 턴은 등급과 상관없이 받을 시간이 지나 `not_taken`으로 끝난다.
 
 ## 4. rollout 스위치
 

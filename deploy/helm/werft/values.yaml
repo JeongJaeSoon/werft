@@ -318,7 +318,9 @@ conversationRuntime:
   # Up to 8 topic sessions (CONVERSATION_TOPIC_SESSION_LIMIT), each an engine
   # process kept between turns: one idle after a turn measured about 215Mi
   # RSS. 8 x 215Mi, the loop, the topics' in-memory directory (256Mi) and a
-  # margin. Requested in full, so the Pod is never squeezed below it.
+  # margin. Requested in full, so the Pod is never squeezed below it. Up to 8
+  # turns of different topics run at once: in a Linux container 8 engines
+  # alive used about 1.2Gi, and 8 topics starting at once peaked at 1.9Gi.
   resources:
     requests: {cpu: 100m, memory: 2560Mi}
     limits: {memory: 2560Mi}

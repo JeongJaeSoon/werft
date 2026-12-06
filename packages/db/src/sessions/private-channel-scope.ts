@@ -146,6 +146,7 @@ export async function moveSessionShare(
       systemReceipt({
         id: randomUUID(),
         ownerId: session.ownerId,
+        requestId: null,
         operation: "share_session",
         targetRef: {
           session_id: session.sessionId,

@@ -59,7 +59,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import {
   insertIdempotencyKey,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
 } from "./receipt-writes.ts";
 import {
   closeSessionRow,
@@ -686,11 +686,10 @@ export function createPostgresSessionControl(
         await measure("insert_receipt_ms", () =>
           insertReceipt(
             tx,
-            requestReceipt({
+            principalReceipt(scope, {
               id: receiptId,
               ownerId: scope.principal,
               actor: scope.actor,
-              requestId: scope.requestId,
               operation: TERMINATE,
               targetRef: {
                 session_id: sessionId,

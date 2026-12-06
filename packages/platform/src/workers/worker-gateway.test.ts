@@ -449,6 +449,62 @@ describe("WorkerGateway", () => {
     expect(fenced).toBe(0);
   });
 
+  test("nextInput judges the session's slot with the seat settings read then, and with none while they are not wired", async () => {
+    const seen: unknown[] = [];
+    const handing: Partial<WorkerUnitOfWork> = {
+      async nextInputAtomic(input) {
+        seen.push(input.seats);
+        return {
+          outcome: "ok",
+          leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+          input: GO(input.now),
+        };
+      },
+    };
+    const seats = { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 45 };
+    const wired = gateway(handing, undefined, {
+      seats: async () => ({ ...seats }),
+    });
+    await wired.instance.nextInput(principal, scope);
+    // A save reaches the next turn's end.
+    seats.slotHoldSec = 0;
+    await wired.instance.nextInput(principal, scope);
+    await gateway(handing).instance.nextInput(principal, scope);
+    expect(seen).toEqual([
+      { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 45 },
+      { slotLimit: 8, ownerSharePercent: 25, slotHoldSec: 0 },
+      undefined,
+    ]);
+  });
+
+  test("nextInput that cannot read the seat settings hands out nothing and answers a retryable 503", async () => {
+    let fenced = 0;
+    const { instance } = gateway(
+      {
+        async nextInputAtomic(input) {
+          fenced += 1;
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+            input: GO(input.now),
+          };
+        },
+      },
+      undefined,
+      {
+        seats: async () => {
+          throw new Error("the installation settings could not be read");
+        },
+      },
+    );
+    await expect(instance.nextInput(principal, scope)).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(fenced).toBe(0);
+  });
+
   test("nextInput without wait_ms asks once", async () => {
     let calls = 0;
     const { instance, slept } = gateway({

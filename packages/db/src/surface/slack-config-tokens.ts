@@ -18,7 +18,7 @@ import {
   secretReceiptRow,
   writeSecretInTx,
 } from "../secrets/index.ts";
-import { insertUnlinkedReceipt } from "../sessions/index.ts";
+import { insertReceipt } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 
 type Row = typeof slackConfigTokens.$inferSelect;
@@ -222,7 +222,7 @@ export function createPostgresSlackConfigTokenStore(
           })
           .where(live(workspaceId));
         if (audit) {
-          await insertUnlinkedReceipt(
+          await insertReceipt(
             tx,
             secretReceiptRow(
               audit,
@@ -279,7 +279,7 @@ export function createPostgresSlackConfigTokenStore(
           .where(live(workspaceId));
         const last4 = await deleteSecretInTx(tx, slotOf(workspaceId));
         if (last4 === null) return { outcome: "not_found" as const };
-        await insertUnlinkedReceipt(
+        await insertReceipt(
           tx,
           secretReceiptRow(
             audit,

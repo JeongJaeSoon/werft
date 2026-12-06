@@ -65,14 +65,18 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one, a slot is held 120 s", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
+      slotHoldSec: 120,
     });
-    expect([0, 1, 10, 19, 20, 2_000].map(ownerShare)).toEqual([
-      1, 1, 1, 1, 2, 200,
-    ]);
+    expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
+      [1, 1, 1, 1, 2, 200],
+    );
+    // The installation's own share, when it saved one.
+    expect(ownerShare(20, 50)).toBe(10);
+    expect(ownerShare(3, 1)).toBe(1);
   });
 
   test("the owner running fewest goes first, whoever waited longer", () => {

@@ -168,6 +168,12 @@ export type SchedulerOptions = {
   workerLimits?: Setting<WorkerLimits>;
   slotLimit: number;
   /**
+   * One owner's share of the slots in percent, read once per pass; left
+   * out, `SEAT_RULES.ownerSharePercent`. While a read fails nothing is
+   * launched.
+   */
+  ownerSharePercent?: Setting<number>;
+  /**
    * How long stopped and paused sessions keep their workspaces, read once
    * per reclaim; left out, the defaults (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`,
    * `DEFAULT_PAUSED_WORKSPACE_TTL_MS`). While a read fails no stopped or

@@ -239,6 +239,7 @@ import {
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
+import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -343,17 +344,11 @@ export interface ClaimTelemetrySource {
   ): TraceContentMode | undefined;
 }
 
-export type WorkerGatewayOptions = {
+export type WorkerGatewayOptions = TurnSettingOptions & {
   /** Read at each claim; a claim that cannot read it is a retryable 503. */
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
   /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
   checkpointWorkspaceLimitBytes?: Setting<number>;
-  /**
-   * How long a turn may go with no engine activity, handed out with each
-   * input. Read when there is input to hand; one that cannot read it is a
-   * retryable 503. Absent, no input carries one and workers watch nothing.
-   */
-  turnStallAfterSec?: Setting<number>;
   /** How long a heartbeat extends the lease. */
   leaseTtlMs: number;
   /**
@@ -1361,15 +1356,7 @@ export function createWorkerGateway(deps: {
       throw unreadable("What one checkpoint may hold of the workspace", error);
     }
   };
-  const stallAfterSecNow = async (): Promise<number | undefined> => {
-    const setting = deps.options.turnStallAfterSec;
-    if (setting === undefined) return undefined;
-    try {
-      return await readSetting(setting);
-    } catch (error) {
-      throw unreadable("How long a turn may go with no activity", error);
-    }
-  };
+  const turnSettings = turnSettingsOf(deps.options, unreadable);
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
   const pendingTtlMs = async (): Promise<number> => {
     if (typeof pendingTtl === "number") return pendingTtl;
@@ -3245,11 +3232,13 @@ export function createWorkerGateway(deps: {
           if (pending) {
             // Read before anything is handed out, so a failure leaves the
             // input where it was.
-            const stallAfterSec = await stallAfterSecNow();
+            const stallAfterSec = await turnSettings.stallAfterSec();
+            const seats = await turnSettings.seats();
             const result = await work.nextInputAtomic({
               fence,
               now: now(),
               budget,
+              ...(seats === undefined ? {} : { seats }),
               ...(deps.engines === undefined ? {} : { engines: deps.engines }),
             });
             if (result.outcome !== "ok") rejected(result);

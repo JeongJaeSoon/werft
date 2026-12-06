@@ -157,31 +157,33 @@ describe("sign-in settings service", () => {
         sessionsRevoked: 1,
       },
     });
+    const first = caller("admin");
+    const second = caller("admin");
     expect(
-      await admin.change(caller("admin"), { password_login: "emergency_only" }),
+      await admin.change(first, { password_login: "emergency_only" }),
     ).toEqual({
       settings: { ...VIEW, password_login: "emergency_only" },
       sessions_revoked: 4,
     });
     expect(
-      await admin.change(caller("admin"), {
-        emergency_admin_user_id: USERS.admin,
-      }),
+      await admin.change(second, { emergency_admin_user_id: USERS.admin }),
     ).toEqual({ settings: VIEW, sessions_revoked: 1 });
 
-    const audit = {
+    // Each change's receipt names the request that made it.
+    const audit = (requestId: string) => ({
       userId: USERS.admin,
       workspaceId: WORKSPACE,
       receiptId: expect.stringMatching(UUID),
-    };
+      requestId,
+    });
     expect(asked).toEqual([
       {
         method: "setPasswordLogin",
-        input: { value: "emergency_only", audit },
+        input: { value: "emergency_only", audit: audit(first.requestId) },
       },
       {
         method: "setEmergencyAdmin",
-        input: { userId: USERS.admin, audit },
+        input: { userId: USERS.admin, audit: audit(second.requestId) },
       },
     ]);
     const receiptIds = asked.map(

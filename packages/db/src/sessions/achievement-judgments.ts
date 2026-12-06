@@ -62,7 +62,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
-import { insertReceipt, requestReceipt } from "./receipt-writes.ts";
+import { insertReceipt, principalReceipt } from "./receipt-writes.ts";
 import { resultTextOf } from "./session-titles.ts";
 
 /** What queued a judgment, with what its workspace setting is judged on. */
@@ -825,7 +825,7 @@ export function createPostgresAchievementJudgments(
         if (judgmentId === null) return { outcome: "not_found" as const };
         await insertReceipt(
           tx,
-          requestReceipt({
+          principalReceipt(actor.principal, {
             id: receiptId,
             ownerId: actor.principal.ownerId,
             actor: receiptActorOf(actor.principal),
@@ -837,7 +837,6 @@ export function createPostgresAchievementJudgments(
             },
             result: { judgment_id: judgmentId },
             status: "succeeded",
-            requestId: actor.principal.requestId ?? null,
           }),
         );
         return { outcome: "queued" as const, judgmentId };
@@ -987,7 +986,7 @@ export function createPostgresAchievementJudgments(
         // The note is the reviewer's words; the receipt names the resulting state.
         await insertReceipt(
           tx,
-          requestReceipt({
+          principalReceipt(actor.principal, {
             id: receiptId,
             ownerId: actor.principal.ownerId,
             actor: receiptActorOf(actor.principal),
@@ -999,7 +998,6 @@ export function createPostgresAchievementJudgments(
             },
             result: { achievement_id: found.id, review_state: reviewState },
             status: "succeeded",
-            requestId: actor.principal.requestId ?? null,
           }),
         );
         const [reviewed] = await achievementsWhere(

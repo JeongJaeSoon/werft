@@ -23,9 +23,10 @@ import { createConversationTurnRunner } from "./turn-runner.ts";
 import { HttpConversationTurnSource } from "./turn-source.ts";
 
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const;
-// No poll is made while a turn runs, which its lease bounds, and the poll
-// after it is held for up to the wait and its request timeout. Staler than
-// all of that is a loop that no longer reaches the control host.
+// No poll is made while as many turns run as the runtime runs at once, each
+// of which its lease bounds, and the poll after one ends is held for up to
+// the wait and its request timeout. Staler than all of that is a loop that
+// no longer reaches the control host.
 export const HEALTH_STALE_MS =
   CONVERSATION_TURN_LEASE_MS + CONVERSATION_NEXT_TURN_MAX_WAIT_MS + 30_000;
 

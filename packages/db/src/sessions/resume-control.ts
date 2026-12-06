@@ -28,6 +28,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { wakeDormant } from "./dormant.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
@@ -36,7 +37,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import {
   insertAcceptance,
   insertReceipt,
-  requestReceipt,
+  principalReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
@@ -242,11 +243,10 @@ async function writeResumeReceipt(
   };
   await insertAcceptance(
     tx,
-    requestReceipt({
+    principalReceipt(input.scope, {
       id: receiptId,
       ownerId: input.scope.principal,
       actor: input.scope.actor,
-      requestId: input.scope.requestId,
       operation: RESUME,
       targetRef,
       status: input.status,
@@ -376,6 +376,7 @@ export async function moveToResuming(
       workspaceReclaimedAt: null,
     })
     .where(eq(sessions.id, session.id));
+  await wakeDormant(tx, session.id);
   // Signalled whether or not input is queued: the receipt waits on a worker
   // proving the checkpoint restores, and nothing else would launch one.
   await tx

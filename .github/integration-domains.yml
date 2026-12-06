@@ -58,6 +58,7 @@ domains:
       - tests/catalog-mismatch.
       - tests/context-gap-flow.
       - tests/conversation-call-flow.
+      - tests/conversation-runtime-queue.
       - tests/drain-park-flow.
       - tests/feature-gate-flow.
       - tests/interrupt-flow.

@@ -36,6 +36,8 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   slack_events_agent_per_minute: [0, 1.5, 100_001, "600"],
   slack_events_bot_per_minute: [0, 1.5, 100_001, "120"],
   turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
+  queue_owner_share_percent: [0, 1.5, 101, "10"],
+  queue_slot_hold_sec: [-1, 1.5, 86_401, "120"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -64,6 +66,8 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_events_agent_per_minute: [1, 600, 100_000],
   slack_events_bot_per_minute: [1, 120, 100_000],
   turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
+  queue_owner_share_percent: [1, 50, 100],
+  queue_slot_hold_sec: [0, 300, 86_400],
 };
 
 test("each key holds the range its env variable held", () => {

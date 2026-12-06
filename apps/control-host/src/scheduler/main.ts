@@ -83,6 +83,8 @@ export async function main(
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
         slotLimit: config.slotLimit,
+        ownerSharePercent: () =>
+          installationConfig.get("queue_owner_share_percent"),
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,

@@ -66,7 +66,9 @@ Compute CPU the same way (`worker.cpus`, default 1). Memory usually fills first.
 
 On local Docker, `EXECUTION_SLOT_LIMIT` workers (default 10) share one machine's memory. Limits are cgroup ceilings rather than reservations, so overcommit can run if workers do not all fill them simultaneously. OOM still occurs if slots × 4608MiB greatly exceeds machine memory.
 
-When slots run short, waiting sessions start in a fixed order. The owner (a person, an agent or an API key) holding the fewest slots goes first. On a tie, the owner that got in line first goes first. An owner gets in line at the later of its oldest waiting turn and the last time it gave a slot back, and a person's time counts 120 seconds earlier. Within one owner, sources such as chat and an API key take turns. Within one source, the session that got in line first goes first. One owner's share is 10% of the slots (at least 1). An owner past its share borrows only slots that are left over.
+When slots run short, waiting sessions start in a fixed order. The owner (a person, an agent or an API key) holding the fewest slots goes first. On a tie, the owner that got in line first goes first. An owner gets in line at the later of its oldest waiting turn and the last time it gave a slot back, and a person's time counts 120 seconds earlier. Within one owner, sources such as chat and an API key take turns. Within one source, the session that got in line first goes first. One owner's share is 10% of the slots (at least 1); change it with Execution share (`queue_owner_share_percent`) under Settings > Workspace > Execution limits. An owner past its share borrows only slots that are left over.
+
+While every slot is taken, an attached session also competes for its slot again when a turn ends. Its worker stops and hands the slot on only when, with that slot free, the order above would pick another session. A slot used past the share is handed on at once when another owner under its share waits; otherwise only once the slot hold time (`queue_slot_hold_sec`, 120 seconds by default) has passed since the session was given the slot. It goes to another session of the same owner only when that session has waited that long. A running turn is not cut. The next turn of the session that gave way stays `queued`, and the session gets back in line from when it gave the slot back and goes on from its checkpoint. A slot hold time of 0 competes at every turn; a long one keeps a slot once given.
 
 <a id="작은-노드와-시험-설치" />
 #### Small nodes and trial installs
@@ -111,7 +113,7 @@ Turning it on makes the chart create a read-only ClusterRole for Nodes (`nodes` 
 
 #### Conversation runtime Pod
 
-In an installation with `conversationRuntime.enabled: true`, the conversation runtime Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. One runtime keeps up to 8 topic sessions, and one engine idle after a turn measured about 215MiB RSS (on macOS arm64). The value adds 8 engines, the runtime loop, the topic directory tmpfs (256Mi), and headroom. On a single node, this much comes out of the workers' share.
+In an installation with `conversationRuntime.enabled: true`, the conversation runtime Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. One runtime keeps up to 8 topic sessions, and one engine idle after a turn measured about 215MiB RSS (on macOS arm64). The runtime runs up to 8 turns of different topics at once. In a Linux container, with 8 engines alive the container used about 1.2GiB, and it peaked at about 1.9GiB when 8 topics started at once. The value adds 8 engines, the runtime loop, the topic directory tmpfs (256Mi), and headroom. On a single node, this much comes out of the workers' share.
 
 <a id="지원되는-변경-선택" />
 #### Supported changes

@@ -84,6 +84,7 @@ integration("who may sign in with a password", () => {
     userId,
     workspaceId,
     receiptId: randomUUID(),
+    requestId: randomUUID(),
   });
   const acting = (userId: string) => ({
     principal: {
@@ -507,6 +508,7 @@ integration("who may sign in with a password", () => {
           tokenHash: early,
           ttlMs: 60_000,
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         })
       ).outcome,
     ).toBe("issued");
@@ -553,6 +555,7 @@ integration("who may sign in with a password", () => {
         tokenHash: newHash(),
         ttlMs: 60_000,
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       });
     expect(await issue(member.id)).toEqual({ outcome: "password_closed" });
 
@@ -576,6 +579,7 @@ integration("who may sign in with a password", () => {
           maxLive: 5,
         },
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "password_closed" });
     const [invite] = await db
@@ -621,6 +625,7 @@ integration("who may sign in with a password", () => {
           maxLive: 5,
         },
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       }),
     ).toEqual({ outcome: "password_closed" });
     expect(
@@ -647,6 +652,7 @@ integration("who may sign in with a password", () => {
           tokenHash: forAdmin,
           ttlMs: 60_000,
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         })
       ).outcome,
     ).toBe("issued");
@@ -698,6 +704,7 @@ integration("who may sign in with a password", () => {
         loginMethodId: target.passwordMethodId,
         workspaceId,
         receiptId: randomUUID(),
+        requestId: randomUUID(),
       });
     expect(await off("membership")).toEqual({ outcome: "emergency_admin" });
     expect(await off("account")).toEqual({ outcome: "emergency_admin" });
@@ -1095,6 +1102,7 @@ integration("who may sign in with a password", () => {
             maxLive: 5,
           },
           receiptId: randomUUID(),
+          requestId: randomUUID(),
         }),
       ).toEqual({ outcome: "emergency_admin" });
       const [invite] = await db
