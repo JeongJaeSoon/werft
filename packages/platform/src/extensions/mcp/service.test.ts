@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   scopesForRole,
   type WorkspaceRole,
   workspaceMcpServerListSchema,
@@ -1167,6 +1168,36 @@ describe("the address check before a server is stored", () => {
     expect(refreshed.connection.state).toBe("active");
     await context.service.delete(admin, created.id);
     expect(context.memory.stored(created.id)).toBeUndefined();
+  });
+
+  test("a workspace registers servers up to what one session carries, not a count of its own, and the list names no limit", async () => {
+    const context = setup({ remote: { oauth: false, anonymous: true } });
+    const register = (n: number) =>
+      context.service.create(admin, {
+        name: `server${n}`,
+        url: FAKE_MCP_URL,
+        auth_kind: "none",
+      });
+    for (let n = 0; n < SESSION_WORKSPACE_MCP_SERVERS_MAX; n += 1) {
+      await register(n);
+    }
+    const listed = await context.service.list(admin);
+    expect(listed.items).toHaveLength(SESSION_WORKSPACE_MCP_SERVERS_MAX);
+    expect(Object.keys(listed)).toEqual(["items"]);
+    const past = await register(SESSION_WORKSPACE_MCP_SERVERS_MAX).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(past).toBeInstanceOf(SessionServiceError);
+    expect((past as SessionServiceError).code).toBe(
+      "MCP_SERVER_QUOTA_EXCEEDED",
+    );
+    expect((past as SessionServiceError).message).toBe(
+      `The workspace's MCP settings would be larger than a session carries (${SESSION_WORKSPACE_MCP_SERVERS_MAX} servers)`,
+    );
+    expect((await context.service.list(admin)).items).toHaveLength(
+      SESSION_WORKSPACE_MCP_SERVERS_MAX,
+    );
   });
 
   test("a credential left on a server that takes none, or of a kind this release does not know, is never sent", async () => {
