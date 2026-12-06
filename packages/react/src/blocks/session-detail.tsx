@@ -434,7 +434,7 @@ export function SessionDetail({
             ) : (
               <span className="font-mono">{shortSessionId(id)}</span>
             )}
-            <span className="flex items-center gap-2 font-normal text-body">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
               <SessionStatusLabel
                 status={cutOff && !reopening ? "failed" : detail.status}
                 label={
