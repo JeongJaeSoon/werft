@@ -43,7 +43,7 @@ function closedByLine(t: Translate, task: SessionTask): string | null {
 
 /**
  * A task's closing rules while it is open, as it was opened with them, and
- * when the server reckons its time rules close it; once closed, why and by
+ * when the server reckons its time rules come due; once closed, why and by
  * whom in the same place. Nothing for a session that is no task, nor while
  * a close drains: its reason is not written until it is closed.
  */
@@ -74,10 +74,12 @@ export function SessionTaskClosing({
   }
   if (session.admission_state === "closing") return null;
   const { closing, limits } = task;
-  // Past its limits the quiet rule closes it only when it is the shorter;
-  // one waiting on a recovery decision gets its full idle days.
+  // The time rules close only a task waiting on a recovery decision, on its
+  // full idle days; any other they set aside, the quiet rule doing so when
+  // past its limits it is the shorter.
+  const recovery = session.admission_state === "recovery_required";
   const quiet =
-    session.admission_state !== "recovery_required" &&
+    !recovery &&
     task.limits_reached &&
     closing.quiet_after_limit_days < closing.idle_days;
   return (
@@ -85,13 +87,23 @@ export function SessionTaskClosing({
       <section aria-label={t("session.task.title")}>
         {task.estimated_close_at ? (
           <Text as="p" className="m-0 text-foreground">
-            {t("session.task.estimate", {
-              at: formatTableDateTime(task.estimated_close_at, locale),
-            })}
+            {t(
+              recovery
+                ? "session.task.estimate.recovery"
+                : "session.task.estimate",
+              { at: formatTableDateTime(task.estimated_close_at, locale) },
+            )}
           </Text>
         ) : null}
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption">
-          <li>{t("session.task.rule.idle", { days: closing.idle_days })}</li>
+          <li>
+            {t(
+              recovery
+                ? "session.task.rule.idle.recovery"
+                : "session.task.rule.idle",
+              { days: closing.idle_days },
+            )}
+          </li>
           {quiet ? (
             <li>
               {t("session.task.rule.quiet", {
@@ -99,6 +111,7 @@ export function SessionTaskClosing({
               })}
             </li>
           ) : null}
+          {recovery ? null : <li>{t("session.task.rule.revive")}</li>}
           {limits ? (
             <li>
               {t("session.task.limits", {
