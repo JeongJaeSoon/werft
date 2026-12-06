@@ -33,4 +33,5 @@ export {
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";

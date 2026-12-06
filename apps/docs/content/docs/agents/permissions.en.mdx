@@ -227,6 +227,8 @@ Workspace MCP servers are not called in the places below. The session sees an em
 | A Slack channel shared with another organization, or a turn a Slack guest asked for | `mcp_place_external` |
 | A place where Slack has not yet said whether the channel is shared with another organization, or who asked for the turn | `mcp_place_unconfirmed` |
 
+Apart from workspace MCP servers, every session has the platform's built-in `werft` server. A Claude engine session lists and reads this server's resources (the installed version's documentation pages, `werft://docs/…`) with the engine's resource tools `ListMcpResourcesTool` and `ReadMcpResourceTool`. Outside plan mode no person is asked. Other MCP servers' resources are not passed to the session, so it cannot read them.
+
 ## Blocking a tool in a hurry
 
 There are two ways to block a tool in a hurry: block it with a caller limit, or close the session with **Terminate session**.

@@ -6,8 +6,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  NOT_FOUND,
   requirePermitted,
-  SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionOutcomeStore } from "./ports/session-outcomes.ts";
 
@@ -23,7 +23,7 @@ export function createSessionOutcomeService(deps: {
     });
   const found = <T>(items: T[] | null): { items: T[] } => {
     if (items === null) {
-      throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return { items };
   };

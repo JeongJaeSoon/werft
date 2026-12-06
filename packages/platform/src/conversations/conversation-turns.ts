@@ -1228,15 +1228,27 @@ export function createConversationRuntimeTurns(deps: {
     }): Promise<ConversationRuntimeTurn | null> {
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
-        lastPollAt = now();
+        const at = now();
+        lastPollAt = at;
         const change = watch("next", input.stop);
         try {
-          const turn = await deps.queue.lease({
-            runtimeId: input.runtimeId,
-            now: lastPollAt,
-            leaseMs,
-            slots: await readSetting(deps.slots ?? CONVERSATION_SLOTS_DEFAULT),
+          const lease = (slots: number) =>
+            deps.queue.lease({
+              runtimeId: input.runtimeId,
+              now: at,
+              leaseMs,
+              slots,
+            });
+          const slots = await readSetting(
+            deps.slots ?? CONVERSATION_SLOTS_DEFAULT,
+          ).catch(async (error: unknown) => {
+            // With no slot nothing goes out, but the queue still hears a
+            // runtime ask: its waiting turns wait on, not ended untaken. The
+            // setting's failure is the one answered, whatever this ask meets.
+            await lease(0).catch(() => {});
+            throw error;
           });
+          const turn = await lease(slots);
           if (turn !== null) {
             const handed =
               deps.topicSessions === undefined

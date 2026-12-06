@@ -4,10 +4,11 @@ import {
   GITHUB_MCP_SERVER,
   type GitHubMcpTool,
   githubMcpTools,
+  isRecord,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import { isRecord, refusalOf } from "../refusal.ts";
+import { refusalOf } from "../refusal.ts";
 import {
   createToolDispatcher,
   definedTool,

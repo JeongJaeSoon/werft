@@ -187,10 +187,12 @@ class OperatorGone extends Error {}
  * becomes `resolved`, a session call's exchange row is released. A line not
  * reserved with an unknown end is left as it is. Refused whole, before any
  * write, when `by` is not a manager of every workspace named.
+ * `unknownEnded` runs in the transaction of each call it takes out of flight.
  */
 export async function resolveUnknownBudget(
   db: Database,
   input: UnknownBudgetResolveInput,
+  options: { unknownEnded?: UnknownEnded } = {},
 ): Promise<UnknownBudgetResolveResult> {
   if (input.resolution === "refunded" && !input.reason?.trim()) {
     throw new Error("a refund needs its reason");
@@ -275,7 +277,11 @@ export async function resolveUnknownBudget(
 
   for (const callId of callIds) {
     try {
-      lines.push(await db.transaction((tx) => resolveOneIn(tx, callId, input)));
+      lines.push(
+        await db.transaction((tx) =>
+          resolveOneIn(tx, callId, input, options.unknownEnded),
+        ),
+      );
     } catch (error) {
       if (error instanceof OperatorGone) {
         return { outcome: "resolved", lines, stoppedAt: callId };
@@ -297,6 +303,7 @@ async function resolveOneIn(
   tx: Database,
   callId: string,
   input: UnknownBudgetResolveInput,
+  unknownEnded: UnknownEnded | undefined,
 ): Promise<UnknownBudgetResolveLine> {
   const [named] = await tx
     .select({ workspaceId: budgetReservations.workspaceId })
@@ -343,6 +350,7 @@ async function resolveOneIn(
       agent_id: null,
     },
     receipt: { reason: input.reason, run_id: input.runId, by: "operator_cli" },
+    unknownEnded,
   });
   return {
     callId,
@@ -356,6 +364,9 @@ async function resolveOneIn(
 }
 
 type ReservationRow = typeof budgetReservations.$inferSelect;
+
+/** Told, in the closing transaction, that a call of unknown end left flight. */
+type UnknownEnded = (tx: Database) => Promise<void>;
 
 /**
  * The writes of a close, under the locks resolveOneIn takes: its call leaves
@@ -385,6 +396,7 @@ async function closeUnknownIn(
       agent_id: null;
     } | null;
     receipt: { reason: string | null; run_id: string | null; by: string };
+    unknownEnded: UnknownEnded | undefined;
   },
 ): Promise<{ callKind: UnknownBudgetCallKind; receiptId: string }> {
   const { row, call, charged } = input;
@@ -395,6 +407,7 @@ async function closeUnknownIn(
       .update(conversationCalls)
       .set({ state: "resolved", endedAt: DB_NOW })
       .where(eq(conversationCalls.id, call.id));
+    if (call.state === "in_flight") await input.unknownEnded?.(tx);
   }
   // Released as the proxy releases a call it gave up on: the session no
   // longer holds it, and a late report still settles by the call id.
@@ -585,6 +598,8 @@ export async function settleDeadUnknownBudget(
     dryRun: boolean;
     /** Called for each line once its transaction committed (or would). */
     onSettled?: (line: EstimatedBudgetLine) => void;
+    /** Runs in the transaction of each call it takes out of flight. */
+    unknownEnded?: UnknownEnded;
   },
 ): Promise<EstimatedBudgetLine[]> {
   const ids = rowsOf<{ call_id: string }>(
@@ -619,7 +634,9 @@ export async function settleDeadUnknownBudget(
   }
   const lines: EstimatedBudgetLine[] = [];
   for (const callId of ids) {
-    const line = await db.transaction((tx) => settleDeadOneIn(tx, callId));
+    const line = await db.transaction((tx) =>
+      settleDeadOneIn(tx, callId, input.unknownEnded),
+    );
     if (!line) continue;
     lines.push(line);
     input.onSettled?.(line);
@@ -632,6 +649,7 @@ export async function settleDeadUnknownBudget(
 async function settleDeadOneIn(
   tx: Database,
   callId: string,
+  unknownEnded: UnknownEnded | undefined,
 ): Promise<EstimatedBudgetLine | null> {
   await lockProviderExchange(tx, callId);
   await lockBudgetCall(tx, callId);
@@ -667,6 +685,7 @@ async function settleDeadOneIn(
     charged,
     actor: null,
     receipt: { reason: null, run_id: null, by: "reconciler" },
+    unknownEnded,
   });
   return { callId, callKind, accountId: row.accountId, charged, receiptId };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { PendingRequest } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
-import type { PendingRequestStore } from "../sessions/ports/pending-requests.ts";
 import { createPendingRequestService } from "./pending-service.ts";
+import type { PendingRequestStore } from "./ports/pending-requests.ts";
 
 const SESSION = "019a0000-0000-7000-8000-0000000000c1";
 

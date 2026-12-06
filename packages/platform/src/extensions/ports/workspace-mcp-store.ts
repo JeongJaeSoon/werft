@@ -1,5 +1,5 @@
 import type { Principal } from "../../access-control/index.ts";
-import type { InstallationHostsCause } from "../../ports/installation-hosts.ts";
+import type { InstallationHostsCause } from "./installation-hosts.ts";
 
 export type WorkspaceMcpAuthKind = "oauth" | "bearer" | "none";
 export type WorkspaceMcpNetwork = "public" | "private";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { CatalogRepositoryRow } from "../ports/catalog-repository-store.ts";
+import type { CatalogRepositoryRow } from "../catalog/ports/catalog-repository-store.ts";
 import {
   testConnection,
   testRepository,

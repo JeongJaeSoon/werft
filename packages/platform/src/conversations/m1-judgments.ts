@@ -1,13 +1,13 @@
-import type {
-  ConversationId,
-  ConversationInputId,
-  ConversationJudgmentId,
-  ConversationTopicId,
-  JudgmentGrade,
-  JudgmentVoidedReason,
-  M1SummaryOutcome,
+import {
+  CONVERSATION_SLOTS_DEFAULT,
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationJudgmentId,
+  type ConversationTopicId,
+  type JudgmentGrade,
+  type JudgmentVoidedReason,
+  type M1SummaryOutcome,
 } from "@werft-ai/contracts";
-import { CONVERSATION_SLOTS_DEFAULT } from "@werft-ai/contracts";
 import { readSetting, type Setting } from "../limits/index.ts";
 import { startPolling } from "../polling.ts";
 import {
