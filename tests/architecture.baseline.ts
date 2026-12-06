@@ -160,7 +160,7 @@ export const baseline: Baseline = {
   ],
   lineCap: {
     "apps/control-host/src/api/server.ts": 2687,
-    "apps/egress-proxy/src/credential.ts": 4335,
+    "apps/egress-proxy/src/credential.ts": 4329,
     "apps/web/src/i18n/agents.ts": 1628,
     "apps/web/src/i18n/skills.ts": 1662,
     "apps/web/src/routes/achievement-rules.tsx": 1792,
