@@ -15,6 +15,7 @@ import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { homeKo } from "./home.ts";
+import { homeTimelineKo } from "./home-timeline.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
@@ -417,6 +418,7 @@ export const ko = {
   ...shellKo,
   ...authKo,
   ...homeKo,
+  ...homeTimelineKo,
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,

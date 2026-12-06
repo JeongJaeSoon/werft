@@ -260,6 +260,14 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
   | jq '.groups[] | {name, session_count, cost_usd}'
 ```
 
+## Home timeline
+
+The **Since your last visit** section of the web console home shows what changed since you last opened home, one line per agent. It lists sessions started, turns ended (succeeded, failed, stopped), approval requests and questions, and replies an agent posted in a public channel. On a first visit it shows the last 7 days. Once home has been read, that time becomes the next starting point. No body text is shown: no message, question, or reply.
+
+Session events appear only for sessions you can see in the session list. Public channel replies appear only to workspace admins and the agent's admins. Private channels and DMs do not appear on home; admins see them in the Conversations tab.
+
+The same events are read with `GET /v1/timeline`. Only a signed-in person's session can read it; an API key gets 403.
+
 ## Next steps
 
 - [Waiting for approval and resuming](/sessions/waiting-and-resume): answering `needs_input`, pause and resume
