@@ -3,17 +3,18 @@ import { fileURLToPath } from "node:url";
 import { serialize } from "node:v8";
 import type {
   SkillGateFailure,
+  SkillGateInput,
   SkillGateResult,
   SkillGateRun,
   SkillGateRunner,
 } from "@werft-ai/platform";
-import { runBounded } from "./bounded-process.ts";
+import { boundedTurns, runBounded } from "./bounded-process.ts";
 
 /**
  * Twice the 5.4 s the largest version (seven 1 MiB scripts) was measured at.
  * With the secret scan's, which runs after it, the two stay well inside the
- * API's request deadline, so a slow check ends as a gate that gave no answer
- * rather than as the deadline's general 503.
+ * API's request deadline, so a slow check that did not wait its turn ends as
+ * a gate that gave no answer rather than as the deadline's general 503.
  */
 export const SKILL_GATE_TIMEOUT_MS = 11_000;
 export const SKILL_GATE_MAX_CONCURRENT = 2;
@@ -42,49 +43,56 @@ export function skillGateProcess(
   const entry =
     options.entry ??
     fileURLToPath(new URL("./skill-gate-process.ts", import.meta.url));
-  const maxConcurrent = options.maxConcurrent ?? SKILL_GATE_MAX_CONCURRENT;
-  let running = 0;
+  const inTurn = boundedTurns(
+    options.maxConcurrent ?? SKILL_GATE_MAX_CONCURRENT,
+  );
   return {
-    async run(input) {
-      // Refused rather than queued, as a secret scan is: the caller checks
-      // again later.
-      if (running >= maxConcurrent) return failed("busy");
-      running++;
-      try {
-        const run = await runBounded(
-          process.execPath,
-          ["run", entry],
-          dirname(entry),
-          {
-            name: "the skill gate",
-            timeoutMs: options.timeoutMs ?? SKILL_GATE_TIMEOUT_MS,
-            reportLimitBytes:
-              options.reportLimitBytes ?? SKILL_GATE_REPORT_LIMIT_BYTES,
-            stdin: serialize(input),
-          },
-        );
-        if (run.kind === "failed") {
-          return failed(
-            run.reason === "timeout" ? "timeout" : "tool_failed",
-            run.detail,
-          );
-        }
-        if (run.code !== 0) {
-          const status =
-            run.code === null ? `signal ${run.signal}` : `exit ${run.code}`;
-          return failed("tool_failed", `${status}: ${firstLine(run.stderr)}`);
-        }
-        const result = resultOf(run.stdout);
-        return result === null
-          ? failed("tool_failed", "the gate's result could not be read")
-          : { kind: "judged", result };
-      } catch (error) {
-        return failed("tool_failed", firstLine(String(error)));
-      } finally {
-        running--;
-      }
+    run(input, scheduled = false) {
+      return inTurn(
+        scheduled,
+        () => failed("timeout", "the deadline passed while the run waited"),
+        () => runOnce(input, entry, options),
+      );
     },
   };
+}
+
+async function runOnce(
+  input: SkillGateInput,
+  entry: string,
+  options: SkillGateProcessOptions,
+): Promise<SkillGateRun> {
+  try {
+    const run = await runBounded(
+      process.execPath,
+      ["run", entry],
+      dirname(entry),
+      {
+        name: "the skill gate",
+        timeoutMs: options.timeoutMs ?? SKILL_GATE_TIMEOUT_MS,
+        reportLimitBytes:
+          options.reportLimitBytes ?? SKILL_GATE_REPORT_LIMIT_BYTES,
+        stdin: serialize(input),
+      },
+    );
+    if (run.kind === "failed") {
+      return failed(
+        run.reason === "timeout" ? "timeout" : "tool_failed",
+        run.detail,
+      );
+    }
+    if (run.code !== 0) {
+      const status =
+        run.code === null ? `signal ${run.signal}` : `exit ${run.code}`;
+      return failed("tool_failed", `${status}: ${firstLine(run.stderr)}`);
+    }
+    const result = resultOf(run.stdout);
+    return result === null
+      ? failed("tool_failed", "the gate's result could not be read")
+      : { kind: "judged", result };
+  } catch (error) {
+    return failed("tool_failed", firstLine(String(error)));
+  }
 }
 
 const VERDICTS = ["block", "warn", "pass"];

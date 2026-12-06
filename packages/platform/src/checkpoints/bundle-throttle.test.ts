@@ -125,6 +125,62 @@ describe("createGate", () => {
     expect(await next).toBe("next");
   });
 
+  test("runs a waiter marked later after every other waiter, each line in arrival order", async () => {
+    const run = createGate(1);
+    const started: string[] = [];
+    const held = deferred();
+    const track = (name: string, later: boolean) =>
+      run(
+        async () => {
+          started.push(name);
+        },
+        { later },
+      );
+    const first = run(() => held.promise);
+    const all = [
+      track("daily-1", true),
+      track("upload-1", false),
+      track("daily-2", true),
+      track("upload-2", false),
+    ];
+    held.resolve();
+    await Promise.all([first, ...all]);
+
+    expect(started).toEqual(["upload-1", "upload-2", "daily-1", "daily-2"]);
+  });
+
+  test("a waiter whose signal aborts leaves the line, and the line goes on without it", async () => {
+    const run = createGate(1);
+    const held = deferred();
+    const started: string[] = [];
+    const first = run(() => held.promise);
+    const gone = new AbortController();
+    const leaving = run(
+      async () => {
+        started.push("left");
+      },
+      { signal: gone.signal },
+    );
+    const staying = run(async () => {
+      started.push("stayed");
+    });
+    gone.abort(new Error("deadline"));
+
+    await expect(leaving).rejects.toThrow("deadline");
+    held.resolve();
+    await Promise.all([first, staying]);
+    expect(started).toEqual(["stayed"]);
+    // The slot went back: a newcomer runs at once.
+    expect(await run(async () => "next")).toBe("next");
+  });
+
+  test("an aborted signal does not stop a task that found a slot free", async () => {
+    const run = createGate(1);
+    const gone = new AbortController();
+    gone.abort(new Error("deadline"));
+    expect(await run(async () => "ran", { signal: gone.signal })).toBe("ran");
+  });
+
   test("lets up to the limit run at once", async () => {
     const run = createGate(2);
     const started: number[] = [];
