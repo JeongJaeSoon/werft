@@ -75,7 +75,9 @@ export function slotMayGoBack(
  * picks takes it. Picked itself, or no one, the session keeps the slot.
  * Another owner under its share takes it at once from an owner past its
  * own; anyone else only once the slot was held the hold time. Long work
- * the long share holds back is a candidate only for a long session's slot.
+ * the long share holds back is a candidate only for a long session's slot,
+ * and a session whose last launch gave its slot back after waiting for room
+ * is never one.
  */
 export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
   const { session, slotLimit, ownerSharePercent, longSharePercent } = facts;
@@ -114,7 +116,12 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     longRunning:
       facts.longRunning + ahead.filter((launch) => launch.long).length,
     owners: [...owners.values()],
-    waiting: facts.waiting.filter((waits) => !served.has(waits.sessionId)),
+    // One whose last launch waited out its time for room takes only a slot
+    // nobody holds: given this one, it would likely hold it waiting again
+    // while this session's next input waits.
+    waiting: facts.waiting.filter(
+      (waits) => !served.has(waits.sessionId) && !waits.returnedForRoom,
+    ),
     vacate: { ...session, at: facts.now, holdMs: facts.holdMs },
   });
   if (picked === undefined || picked.sessionId === session.sessionId) {
