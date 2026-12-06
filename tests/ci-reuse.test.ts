@@ -83,7 +83,6 @@ const fullJobs = (): Job[] => [
 ];
 type Answers = {
   pulls?: unknown;
-  compare?: unknown;
   runs?: unknown;
   jobs?: unknown;
   fail?: boolean;
@@ -174,12 +173,15 @@ beforeAll(() => {
   git(origin, "checkout", "--quiet", "feature", "--", ".");
   git(origin, "commit", "--quiet", "-m", "squash (#7)");
   sha.merge = git(origin, "rev-parse", "HEAD");
-  // A squash whose tree differs from the head (merged behind main).
-  writeFileSync(join(origin, "c.ts"), "c\n");
-  git(origin, "add", ".");
-  git(origin, "commit", "--quiet", "-m", "other");
-  sha.other = git(origin, "rev-parse", "HEAD");
   sha.tree = git(origin, "rev-parse", `${sha.merge}^{tree}`);
+  // Main moved on after the head forked from sha.base; the squash of the same
+  // head onto that newer main holds files the head's own tree lacks.
+  git(origin, "switch", "--quiet", "-c", "moved", sha.base);
+  sha.moved = commitFile(origin, "c.ts", "c\n", "main moved");
+  git(origin, "checkout", "--quiet", "feature", "--", ".");
+  git(origin, "commit", "--quiet", "-m", "squash behind (#7)");
+  sha.mergeBehind = git(origin, "rev-parse", "HEAD");
+  sha.behindTree = git(origin, "rev-parse", "HEAD^{tree}");
   // A head with the same parent and another tree.
   git(origin, "switch", "--quiet", "-c", "sibling", sha.base);
   commitFile(origin, "b.ts", "b2\n", "sibling");
@@ -207,7 +209,6 @@ while [ $# -gt 0 ]; do
 done
 case "$path" in
   */pulls) f=pulls ;;
-  */compare/*) f=compare ;;
   */workflows/ci.yml/runs*) f=runs ;;
   */jobs*) f=jobs ;;
   *) echo "unexpected $path" >&2; exit 1 ;;
@@ -223,7 +224,6 @@ describe("ci-reuse.sh", () => {
   const hit = () =>
     answer({
       pulls: pr(),
-      compare: { status: "ahead" },
       runs: runs(),
       jobs: { jobs: fullJobs() },
     });
@@ -246,7 +246,6 @@ describe("ci-reuse.sh", () => {
   test("the PR run's k8s-smoke is reused when it ran", () => {
     answer({
       pulls: pr(),
-      compare: { status: "ahead" },
       runs: runs(),
       jobs: {
         jobs: [...fullJobs(), job("k8s-smoke", "deploy/kind/smoke.sh")],
@@ -263,7 +262,6 @@ describe("ci-reuse.sh", () => {
     (left, want) => {
       answer({
         pulls: pr(),
-        compare: { status: "ahead" },
         runs: runs(),
         jobs: { jobs: fullJobs().filter((j) => j.name !== left) },
       });
@@ -285,7 +283,6 @@ describe("ci-reuse.sh", () => {
   ])("a %s whose own step did not pass is no evidence", (name, step, want) => {
     answer({
       pulls: pr(),
-      compare: { status: "ahead" },
       runs: runs(),
       jobs: {
         jobs: fullJobs().map((j) =>
@@ -319,18 +316,6 @@ describe("ci-reuse.sh", () => {
     expect(r.why).toContain(why);
   };
 
-  test("a branch merged behind main is not reused", () => {
-    hit();
-    answer({ compare: { status: "diverged" } });
-    refused(run(), "diverged");
-  });
-
-  test("a tree that differs from the head is not reused", () => {
-    hit();
-    answer({ pulls: pr(sha.head, sha.other) });
-    refused(run({ BEFORE_SHA: sha.merge ?? "" }, sha.other), "differs");
-  });
-
   // A full run with these in place of its changes job.
   const recorded = (changes: Job[]) => [
     ...fullJobs().filter((j) => j.name !== "changes"),
@@ -338,6 +323,45 @@ describe("ci-reuse.sh", () => {
   ];
   const tested = (tree?: string, conclusion = "success") =>
     job("changes", `Tested tree ${tree}`, conclusion);
+
+  // The head forked before main moved: it does not contain main's tip.
+  const behind = () => {
+    expect(sha.behindTree).not.toBe(sha.tree);
+    answer({ pulls: pr(sha.head, sha.mergeBehind), runs: runs() });
+    return (jobs: Job[]) => {
+      answer({ jobs: { jobs } });
+      return run({ BEFORE_SHA: sha.moved ?? "" }, sha.mergeBehind);
+    };
+  };
+
+  test("the squash tree is the tree the run tested: reused, whatever the head's place", () => {
+    // The head already holds main's tip: its tree is the squash tree.
+    hit();
+    const ahead = run();
+    expect(ahead.outputs.reused).toBe("https://github.invalid/runs/11");
+    // The run merged a head behind main onto main's very tip: the head's own
+    // tree is not the squash tree, the run's merge is.
+    const on = behind();
+    const behindRun = on(recorded([tested(sha.behindTree)]));
+    expect(behindRun.outputs.reused).toBe("https://github.invalid/runs/11");
+    // One line of what the decision rests on, for each.
+    expect(ahead.why).toContain(
+      `[pr=7 run=11 head=${sha.head} pushed_tree=${sha.tree} tested_tree=${sha.tree}]`,
+    );
+    expect(behindRun.why).toContain(
+      `[pr=7 run=11 head=${sha.head} pushed_tree=${sha.behindTree} tested_tree=${sha.behindTree}]`,
+    );
+  });
+
+  test("the squash tree is not the tree the run tested: runs everything", () => {
+    // Main moved after the run, so the squash holds what no run merged.
+    const on = behind();
+    const r = on(recorded([tested(sha.tree)]));
+    refused(r, `tested tree ${sha.tree?.slice(0, 12)}`);
+    expect(r.why).toContain(
+      `[pr=7 run=11 head=${sha.head} pushed_tree=${sha.behindTree} tested_tree=${sha.tree}]`,
+    );
+  });
 
   test("a run that tested another tree is not reused", () => {
     hit();
@@ -415,7 +439,6 @@ describe("ci-reuse.sh", () => {
     };
     answer({
       pulls: pr(),
-      compare: { status: "ahead" },
       runs: runs(),
       jobs: { jobs: sharded(all) },
     });
@@ -462,7 +485,6 @@ describe("ci-reuse.sh", () => {
     );
     answer({
       pulls: pr(),
-      compare: { status: "ahead" },
       runs: runs(),
       jobs: { jobs },
     });
