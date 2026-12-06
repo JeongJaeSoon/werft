@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
+import { createAdmission } from "./admission.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -73,11 +74,10 @@ const DEFAULT_MAX_CONNECTIONS = 256;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /**
  * How long a connection past the counts above waits, its head unjudged,
- * for one to end before it is answered 503. A kept connection that goes quiet is
- * closed at the head deadline, so this outlasts it: a client whose own pool
- * holds all of its slots gets one back within it. Connections waiting are
- * held to the same counts again, so a client opening sockets in a loop gets
- * the 503 at once rather than file descriptors without end.
+ * for one to end before it is answered 503 (see admission.ts). A kept
+ * connection that goes quiet is closed at the head deadline, so this
+ * outlasts it: a client whose own pool holds all of its slots gets one back
+ * within it.
  */
 const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 /** A destination resolving to more addresses than this is not tried further. */
@@ -190,8 +190,8 @@ type ClientState = {
   keepAlive: boolean;
   /** An exchange has finished on this connection and it was kept. */
   reused: boolean;
-  /** Still counted against the connection caps. */
-  counted: boolean;
+  /** Gives back the slot this connection holds; null while it holds none. */
+  slot: (() => void) | null;
   /** An outbound attempt for this client is in flight. */
   dispatching: boolean;
   /** The client went away mid-dispatch; free its slot once that finishes. */
@@ -215,13 +215,13 @@ type ClientState = {
   helloCursor: ClientHelloCursor | undefined;
   /** Armed while a CONNECT client owes us its ClientHello. */
   helloTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Aborted when the client goes, which ends any wait for a slot. */
+  hungUp: AbortController;
   /**
-   * "waiting": accepted past the counts; what it sends is held, and looked
-   * at only once it is given a slot and its head is read then.
+   * "waiting": not yet given a slot; what it sends is held, and looked at
+   * only once it is given one and its head is read then.
    */
   phase: "waiting" | "head" | "connecting" | "inspecting" | "piping" | "closed";
-  /** Armed while waiting for a slot; answers 503 when it fires. */
-  waitTimer: ReturnType<typeof setTimeout> | undefined;
   waitingSince: number;
   /** The CONNECT authority the ClientHello's server name is held to. */
   tunnelHost: string | null;
@@ -274,24 +274,19 @@ export async function startEgressProxy(
   const maxPerClient =
     options.maxConnectionsPerClient ?? DEFAULT_MAX_CONNECTIONS_PER_CLIENT;
   const stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
-  const admissionWaitMs = options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS;
-  let open = 0;
   // One worker must not be able to spend the global budget on its own.
-  const perClient = new Map<string, number>();
-  /**
-   * Connections waiting for a slot, by client, each list in arrival order.
-   * A client is moved to the back once served, so freed slots go round the
-   * clients in turn and one worker's backlog never stands ahead of another's.
-   */
-  const waiting = new Map<string, Socket<ClientState>[]>();
-  let waitingCount = 0;
+  const slots = createAdmission({
+    total: maxConnections,
+    perClient: maxPerClient,
+    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
+  });
 
   const listener: TCPSocketListener<ClientState> = Bun.listen<ClientState>({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_PROXY_PORT,
     socket: {
       close(socket) {
-        leaveQueue(socket);
+        socket.data.hungUp.abort();
         release(socket);
         socket.data.phase = "closed";
         socket.data.upstream?.end();
@@ -318,7 +313,7 @@ export async function startEgressProxy(
       },
       error(socket, error) {
         logger.warn("Client connection failed", { error: error.message });
-        leaveQueue(socket);
+        socket.data.hungUp.abort();
         release(socket);
         socket.data.upstream?.end();
       },
@@ -332,7 +327,7 @@ export async function startEgressProxy(
           reuseWhenDrained: false,
           keepAlive: false,
           reused: false,
-          counted: false,
+          slot: null,
           dispatching: false,
           early: [],
           earlyBytes: 0,
@@ -341,6 +336,7 @@ export async function startEgressProxy(
           helloBytes: 0,
           helloCursor: undefined,
           helloTimer: undefined,
+          hungUp: new AbortController(),
           phase: "waiting",
           releaseDeferred: false,
           remote,
@@ -350,40 +346,25 @@ export async function startEgressProxy(
           toUpstream: { bytes: 0, chunks: [] },
           tunnelHost: null,
           upstream: null,
-          waitTimer: undefined,
           waitingSince: performance.now(),
         };
-        if (hasSlot(remote)) {
-          admit(socket);
-          return;
-        }
-        const queue = waiting.get(remote) ?? [];
-        if (queue.length >= maxPerClient || waitingCount >= maxConnections) {
-          refuse(socket);
-          return;
-        }
-        queue.push(socket);
-        waiting.set(remote, queue);
-        waitingCount += 1;
-        socket.data.waitTimer = setTimeout(() => {
-          socket.data.waitTimer = undefined;
-          leaveQueue(socket);
-          refuse(socket);
-        }, admissionWaitMs);
+        void slots.admit(remote, socket.data.hungUp.signal).then((slot) => {
+          if (slot === null) {
+            if (socket.data.phase === "waiting") refuse(socket);
+            return;
+          }
+          // Gone between the slot and this turn of the loop.
+          if (socket.data.phase !== "waiting") slot();
+          else admit(socket, slot);
+        });
       },
     },
   });
 
-  function hasSlot(remote: string): boolean {
-    return open < maxConnections && (perClient.get(remote) ?? 0) < maxPerClient;
-  }
-
-  /** The connection is counted from here, and its head is read afresh. */
-  function admit(socket: Socket<ClientState>): void {
+  /** The connection holds a slot from here, and its head is read now. */
+  function admit(socket: Socket<ClientState>, slot: () => void): void {
     const state = socket.data;
-    state.counted = true;
-    open += 1;
-    perClient.set(state.remote, (perClient.get(state.remote) ?? 0) + 1);
+    state.slot = slot;
     state.phase = "head";
     reader(socket).resume();
     armHeadTimer(socket);
@@ -395,7 +376,7 @@ export async function startEgressProxy(
   function refuse(socket: Socket<ClientState>): void {
     const state = socket.data;
     const waitedMs = Math.round(performance.now() - state.waitingSince);
-    if ((perClient.get(state.remote) ?? 0) >= maxPerClient) {
+    if (slots.full(state.remote)) {
       logger.warn("Refusing connection over this client's cap", {
         client: state.remote,
         max_per_client: maxPerClient,
@@ -409,45 +390,6 @@ export async function startEgressProxy(
       waited_ms: waitedMs,
     });
     reply(socket, 503, "proxy is at its connection limit");
-  }
-
-  function leaveQueue(socket: Socket<ClientState>): void {
-    const state = socket.data;
-    if (state.waitTimer !== undefined) {
-      clearTimeout(state.waitTimer);
-      state.waitTimer = undefined;
-    }
-    const queue = waiting.get(state.remote);
-    const at = queue?.indexOf(socket) ?? -1;
-    if (queue === undefined || at < 0) return;
-    queue.splice(at, 1);
-    waitingCount -= 1;
-    if (queue.length === 0) waiting.delete(state.remote);
-  }
-
-  /**
-   * Hands freed slots out: each client in turn, skipping one still at its
-   * own count, so a backlog held back by its own client blocks nobody else.
-   */
-  function admitWaiting(): void {
-    while (open < maxConnections) {
-      let next: Socket<ClientState> | undefined;
-      for (const [client, queue] of waiting) {
-        if ((perClient.get(client) ?? 0) >= maxPerClient) continue;
-        next = queue[0];
-        break;
-      }
-      if (next === undefined) return;
-      const client = next.data.remote;
-      leaveQueue(next);
-      // Served, so to the back of the turn.
-      const rest = waiting.get(client);
-      if (rest !== undefined) {
-        waiting.delete(client);
-        waiting.set(client, rest);
-      }
-      admit(next);
-    }
   }
 
   /**
@@ -1268,7 +1210,8 @@ export async function startEgressProxy(
     clearHeadTimer(socket.data);
     clearHelloTimer(socket.data);
     clearStallTimer(socket.data);
-    if (!socket.data.counted) return;
+    const slot = socket.data.slot;
+    if (slot === null) return;
     if (socket.data.dispatching) {
       // The outbound attempt outlives the client socket by up to the connect
       // deadline. Freeing the slot now would let a client that disconnects
@@ -1277,12 +1220,8 @@ export async function startEgressProxy(
       socket.data.releaseDeferred = true;
       return;
     }
-    socket.data.counted = false;
-    open -= 1;
-    const mine = (perClient.get(socket.data.remote) ?? 1) - 1;
-    if (mine <= 0) perClient.delete(socket.data.remote);
-    else perClient.set(socket.data.remote, mine);
-    admitWaiting();
+    socket.data.slot = null;
+    slot();
   }
 
   function drop(socket: Socket<ClientState>): void {
