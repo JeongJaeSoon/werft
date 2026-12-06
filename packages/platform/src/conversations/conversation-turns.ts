@@ -39,9 +39,9 @@ import {
   leaseRequester,
 } from "./turn-lease-order.ts";
 
-// A lease taken now would outlast the turn's permit.
-const tooLate = (usableUntil: Date | null, now: Date, leaseMs: number) =>
-  usableUntil !== null && now.getTime() + leaseMs > usableUntil.getTime();
+// A lease taken now would come after the turn's `leaseBy`.
+const tooLate = (leaseBy: Date | null, now: Date) =>
+  leaseBy !== null && now.getTime() > leaseBy.getTime();
 
 // How long an ended turn is kept, so a repeated report is still told apart
 // from an unknown one and whoever queued the turn can read how it ended.
@@ -63,7 +63,7 @@ type Entry = {
       takeBy: Date;
       /** How long it may wait from its topic's last turn's end, behind which it queued. */
       takeMs: number;
-      usableUntil: Date | null;
+      leaseBy: Date | null;
     }
   | { state: "leased"; lease: Lease }
   | {
@@ -107,14 +107,37 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     else topicFreedAt.delete(topicId);
   };
 
-  // A turn nobody took, or whose holder went quiet, ends here: never requeued,
-  // since its one-call permit may already be spent.
+  // A runtime that asks or reports is there, and so is one that holds a turn
+  // (one with no room asks for none): a waiting turn with less than half its
+  // take time left waits a take time from now.
+  function restartWaits(now: Date, runtimeShown: boolean): void {
+    const out = [...entries.values()].some(
+      (entry) => entry.state === "leased" && now < entry.lease.expiresAt,
+    );
+    if (!runtimeShown && !out) return;
+    for (const [id, entry] of entries) {
+      if (
+        entry.state === "queued" &&
+        entry.takeBy.getTime() - now.getTime() < entry.takeMs / 2
+      ) {
+        entries.set(id, {
+          ...entry,
+          takeBy: new Date(now.getTime() + entry.takeMs),
+        });
+      }
+    }
+  }
+
+  // A turn no runtime was there to take, one too late to hand out, or one
+  // whose holder went quiet, ends here: never requeued, since its one-call
+  // permit may already be spent.
   function settle(id: ConversationTurnId, entry: Entry, now: Date): Entry {
     let ended: Entry | undefined;
     const topicId = entry.turn.scope.topic_id;
+    const late = entry.state === "queued" && tooLate(entry.leaseBy, now);
     if (
       entry.state === "queued" &&
-      (tooLate(entry.usableUntil, now, CONVERSATION_TURN_LEASE_MS) ||
+      (late ||
         (!topicBusy(topicId) &&
           now.getTime() >=
             Math.max(
@@ -127,7 +150,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         order: entry.order,
         state: "ended",
         lease: null,
-        outcome: { outcome: "failed", reason: "not_taken" },
+        outcome: { outcome: "failed", reason: late ? "stale" : "not_taken" },
         at: now,
       };
     } else if (entry.state === "leased" && now >= entry.lease.expiresAt) {
@@ -171,7 +194,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         requester,
         takeBy,
         now = new Date(),
-        usableUntil,
+        leaseBy,
       },
     ) {
       assertAttempt(attempt);
@@ -192,12 +215,13 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         state: "queued",
         takeBy,
         takeMs: Math.max(0, takeBy.getTime() - now.getTime()),
-        usableUntil: usableUntil ?? null,
+        leaseBy: leaseBy ?? null,
       });
       return "queued";
     },
 
     async lease({ runtimeId, now, leaseMs, slots }) {
+      restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
       const busy = new Set<string>();
@@ -216,8 +240,9 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
           inUse.uncalled += 1;
         }
       }
-      // Each free topic's first waiting turn a whole lease still fits. A Map
-      // keeps insertion order: a topic's first queued entry is its oldest.
+      // Each free topic's first waiting turn: the sweep ended those too late
+      // to hand out. A Map keeps insertion order: a topic's first queued
+      // entry is its oldest.
       const heads = new Map<
         string,
         LeaseCandidate & { id: ConversationTurnId }
@@ -226,7 +251,6 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         const topicId = entry.turn.scope.topic_id;
         if (entry.state !== "queued") continue;
         if (busy.has(topicId) || heads.has(topicId)) continue;
-        if (tooLate(entry.usableUntil, now, leaseMs)) continue;
         heads.set(topicId, { ...entry.order, id });
       }
       const [first] = leaseChoices([...heads.values()], out, inUse, slots);
@@ -251,6 +275,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     },
 
     async report({ turnId, leaseId, runtimeId, result, now }) {
+      restartWaits(now, true);
       const found = entries.get(turnId);
       if (found === undefined) return "unknown_turn";
       const entry = settle(turnId, found, now);
@@ -280,6 +305,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     },
 
     async outcome(turnId, now) {
+      restartWaits(now, false);
       const found = entries.get(turnId);
       if (found === undefined) return null;
       const entry = settle(turnId, found, now);
@@ -429,9 +455,11 @@ export interface JudgmentAnswerStore {
   topicUnused(topicId: ConversationTopicId): Promise<void>;
   /**
    * Writes on the judgment the unasked turn was made of what the ended turn
-   * did, once: false when the turn is none's, or not ended.
+   * did, once: false when the turn is none's, or not ended. `stale`: the
+   * turn was dropped unrun, too late for its post, which its channel's
+   * tally counts in the same write.
    */
-  ended(turnId: ConversationTurnId): Promise<boolean>;
+  ended(turnId: ConversationTurnId, stale: boolean): Promise<boolean>;
 }
 
 /** Tells the turn's model the other posts are no request. */
@@ -555,9 +583,11 @@ export type MentionThreadDue = Pick<
 export interface MentionTurnStatusStore {
   /**
    * Up to `limit` mention turns whose thread status is still due, oldest
-   * first; none another pass claimed within `claimMs`.
+   * first; none another pass claimed within `claimMs`, and none still in
+   * its queue with nothing of it due at `at`, the pass's clock: one waiting
+   * for a place, or running.
    */
-  due(limit: number, claimMs: number): Promise<MentionTurnDue[]>;
+  due(limit: number, claimMs: number, at: Date): Promise<MentionTurnDue[]>;
   /**
    * Claims setting the turn's thread back, for `claimMs`: `send` for the
    * one claim; `superseded`, marked set back with nothing to send, when a
@@ -664,13 +694,12 @@ export const MENTION_TURN_RETRY_DELAYS_MS = [0, 10_000] as const;
  */
 export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
 /**
- * A try refused for want of a place (a concurrency limit: its topic's one
- * call held by M1's, say) is no try of the input: it is written again after
- * this, uncounted, until a place is free or the input's first try is this
- * old. Past it the try ends on the failure line, as one used up does.
+ * A try refused for want of a place (its topic's one call held by another)
+ * is no try of the input: it is written again after this, uncounted, and
+ * waits in the queue until the place is free. It never ends on the failure
+ * line: nothing failed.
  */
 export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
-export const MENTION_TURN_PLACE_WAIT_MS = 5 * 60_000;
 
 /** Where a mention turn stands as a try of its input. */
 export type MentionTurnAttempt = {
@@ -681,8 +710,6 @@ export type MentionTurnAttempt = {
    * want of a place does not.
    */
   counted: number;
-  /** When its input's first try was queued. */
-  firstTriedAt: Date;
   /** When its queue ended it; null while the queue has not. */
   endedAt: Date | null;
   /**
@@ -762,6 +789,8 @@ export type MentionTurnEndings = {
   budgetRefused: number;
   /** Unasked turns ended, their end written on their judgment. */
   unasked: number;
+  /** Of `unasked`, those dropped unrun: too late for the post they would answer. */
+  stale: number;
   reset: number;
   superseded: number;
   /** Threads left to be told "processing" again for a newer turn after an `active`. */
@@ -774,10 +803,10 @@ export type MentionTurnEndings = {
 /**
  * Ends the mention turns whose run is over, each once however it ended
  * (a decision, none, a limit, a failure, the time limit, a refused budget),
- * and sets their thread back from "processing". A turn its queue has not
- * ended by the time its permit could last is ended here as out of time; one
- * the queue never held, once it is past being taken. At most `limit` turns,
- * and none after `deadline`.
+ * and sets their thread back from "processing". A turn still in its queue
+ * is left there, however long it waits for a place: the queue ends it. One
+ * the queue never held is ended here once it is past being taken. At most
+ * `limit` turns, and none after `deadline`.
  */
 export async function endMentionTurns(deps: {
   statuses: MentionTurnStatusStore;
@@ -817,9 +846,8 @@ export async function endMentionTurns(deps: {
     turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,
     status: "active" | "processing",
   ): Promise<boolean>;
-  /** How long a turn may wait to be taken, and then run. */
+  /** How long a turn its writer never queued is waited for. */
   takeMs: number;
-  leaseMs: number;
   /**
    * How long a claim to set a thread back holds: past it, the pass that
    * claimed is taken to be gone and the next one sends.
@@ -845,6 +873,7 @@ export async function endMentionTurns(deps: {
     gaveUp: 0,
     budgetRefused: 0,
     unasked: 0,
+    stale: 0,
     reset: 0,
     superseded: 0,
     reprocessing: 0,
@@ -888,14 +917,9 @@ export async function endMentionTurns(deps: {
     // The account would refuse the next try as it did this one.
     if (ended.refusal === "budget") return giveUp("budget");
     if (attempt.wentOut) return giveUp("failed");
-    // Refused a place, not tried: waited for, uncounted, up to its limit.
+    // Refused a place, not tried: waited for, uncounted, however long.
     const placeRefused = ended.refusal === "concurrency";
-    if (
-      placeRefused
-        ? at.getTime() >=
-          attempt.firstTriedAt.getTime() + MENTION_TURN_PLACE_WAIT_MS
-        : attempt.counted >= MENTION_TURN_ATTEMPTS
-    ) {
+    if (!placeRefused && attempt.counted >= MENTION_TURN_ATTEMPTS) {
       return giveUp("failed");
     }
     if (attempt.callInFlight) {
@@ -958,7 +982,7 @@ export async function endMentionTurns(deps: {
     return giveUp("failed");
   }
 
-  for (const turn of await deps.statuses.due(deps.limit, deps.claimMs)) {
+  for (const turn of await deps.statuses.due(deps.limit, deps.claimMs, now())) {
     // The pass's own time, whatever clock the turns are judged by.
     if (Date.now() >= deps.deadline) break;
     const at = now();
@@ -967,11 +991,9 @@ export async function endMentionTurns(deps: {
       const age = at.getTime() - turn.createdAt.getTime();
       const queued = await deps.queue.outcome(turn.turnId, at);
       let outcome: ConversationTurnOutcome | undefined;
-      if (queued === "pending") {
-        // Past its permit: no call of it is granted any more.
-        if (age < deps.takeMs + deps.leaseMs) continue;
-        outcome = { outcome: "failed", reason: "lease_expired" };
-      } else if (queued === null) {
+      // Waiting for a place or running: its queue ends it, whenever that is.
+      if (queued === "pending") continue;
+      if (queued === null) {
         // Not queued yet, or never: its writer died before the queue held it.
         if (age < deps.takeMs) continue;
       } else {
@@ -994,7 +1016,14 @@ export async function endMentionTurns(deps: {
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
         }
-        if (await deps.answers.ended(turn.turnId)) result.unasked += 1;
+        const stale =
+          outcome !== undefined &&
+          "reason" in outcome &&
+          outcome.reason === "stale";
+        if (await deps.answers.ended(turn.turnId, stale)) {
+          result.unasked += 1;
+          if (stale) result.stale += 1;
+        }
         await deps.statuses.confirmReset(turn.turnId);
         continue;
       }

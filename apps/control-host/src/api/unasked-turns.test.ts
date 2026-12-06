@@ -5,10 +5,11 @@ import {
   conversationJudgmentIdSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
-import type {
-  ConversationCalls,
-  ConversationTurnQueue,
-  UnsolicitedTurnRequest,
+import {
+  type ConversationCalls,
+  type ConversationTurnQueue,
+  OVERHEARD_FRESH_MS,
+  type UnsolicitedTurnRequest,
 } from "@werft-ai/platform";
 import {
   createUnsolicitedConversationTurns,
@@ -164,6 +165,39 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(at).toMatchObject({ inputId: h.request.target.inputId, attempt: 1 });
     expect(h.released).toEqual([h.issued[0]?.turnId as string]);
     expect(h.ended).toEqual([]);
+  });
+
+  test("an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on", async () => {
+    const posted = Date.now() - 100_000;
+    const ts = `${Math.floor(posted / 1000)}.000200`;
+    const queuedAs = async (priorityClass: "overheard" | "engaged") => {
+      const h = harness();
+      await h.turns.start({
+        ...h.request,
+        priorityClass,
+        target: { ...h.request.target, ts },
+      });
+      const [[, entry] = []] = h.enqueued;
+      return {
+        priorityClass: entry?.priorityClass,
+        leaseBy: entry?.leaseBy,
+        // As the permit's end once was: no bound of a wait any more.
+        bounded: entry !== undefined && "usableUntil" in entry,
+      };
+    };
+
+    expect(await queuedAs("overheard")).toEqual({
+      priorityClass: "overheard",
+      // From the post's own time, not from when the turn was queued.
+      leaseBy: new Date(Math.floor(posted / 1000) * 1000 + OVERHEARD_FRESH_MS),
+      bounded: false,
+    });
+    expect(OVERHEARD_FRESH_MS).toBe(3 * 60_000);
+    expect(await queuedAs("engaged")).toEqual({
+      priorityClass: "engaged",
+      leaseBy: undefined,
+      bounded: false,
+    });
   });
 
   test("a post queued before: the permit is ended unused, and it is a duplicate", async () => {

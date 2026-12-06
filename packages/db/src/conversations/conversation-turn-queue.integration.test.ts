@@ -608,7 +608,7 @@ integration(
       expect(taken).toEqual(turns.map((turn) => turn.turn_id));
     }, 60_000);
 
-    test("a lease of one topic's turn first ends another topic's turn whose lease ran out, and a waiting one its permit no longer fits", async () => {
+    test("a lease of one topic's turn first ends another topic's turn whose lease ran out, and a waiting one past its leaseBy", async () => {
       const { db, pool } = await apiProcess();
       await pool.query("DELETE FROM conversation_turn_queue");
       const fixture = await conversationTurnQueueFixture(db);
@@ -621,10 +621,8 @@ integration(
       await queue.enqueue(running, entry());
       await queue.enqueue(late, {
         ...entry(),
-        // A whole lease fits now, and no longer twenty seconds on.
-        usableUntil: new Date(
-          now.getTime() + CONVERSATION_TURN_LEASE_MS + 10_000,
-        ),
+        // Handed out now it would be in time, and no longer twenty seconds on.
+        leaseBy: new Date(now.getTime() + 10_000),
       });
       await queue.enqueue(next, {
         ...entry(),
@@ -677,7 +675,7 @@ integration(
         {
           turn_id: late.turn_id,
           state: "ended",
-          outcome: { outcome: "failed", reason: "not_taken" },
+          outcome: { outcome: "failed", reason: "stale" },
         },
         { turn_id: next.turn_id, state: "leased", outcome: null },
       ]);
