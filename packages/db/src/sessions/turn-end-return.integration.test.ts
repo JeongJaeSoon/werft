@@ -1117,6 +1117,50 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(held.longHeld).toBe(1);
   }, 60_000);
 
+  test("with room in the long share, long work ahead in line takes no slot a turn yielded for a short session: the short session takes it, and no turn is asked again", async () => {
+    const s = await staged();
+    const longTurns: Awaited<ReturnType<typeof s.attached>>[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const open = await s.attached(`agent:l${index}`, { ended: false });
+      await s.ranFor(open.sessionId, YIELD_S + 1);
+      longTurns.push(open);
+    }
+    for (let index = 0; index < 7; index += 1) {
+      await s.attached(`agent:s${index}`, { ended: false });
+    }
+    const longWork = await longInLine(s, "agent:z");
+    const short = await s.inLine("agent:q", 0);
+    const line = await s.store.inspectDemand({ limit: 20 });
+    // Three long slots held of seven, and the long work first in line.
+    expect(line.longHeld).toBe(3);
+    const inLineFrom = (sessionId: string) => {
+      const waits = line.waiting.find((w) => w.sessionId === sessionId);
+      if (!waits) throw new Error("not in line");
+      return Math.max(waits.since.getTime(), waits.releasedAt?.getTime() ?? 0);
+    };
+    expect(inLineFrom(longWork)).toBeLessThan(inLineFrom(short));
+    expect(line.waiting.find((w) => w.sessionId === longWork)?.long).toBe(true);
+
+    const asking = await s.pass(10, YIELD);
+    expect(asking.yieldsRequested).toHaveLength(1);
+    const yielder = longTurns.find(
+      (turn) => turn.executionId === asking.yieldsRequested[0]?.executionId,
+    );
+    if (!yielder) throw new Error("the turn asked is none of the long ones");
+    await s.gateway.finalize(yielder.principal, {
+      ...yielder.scope,
+      turn_id: "1",
+      finalize_key: `${yielder.scope.attempt_id}:1`,
+      final_source_sequence: 0,
+      ...stopped(yielder),
+    });
+    await s.gone(yielder);
+
+    const given = await s.pass(10, YIELD);
+    expect(s.backend.launched).toEqual([short]);
+    expect(given.yieldsRequested).toEqual([]);
+  }, 120_000);
+
   test("every slot taken and the long share full: long work the share holds back asks no turn to yield; a long turn that yields for a short session gives the slot to it, comes back once a slot is free though the share is full, and the long work counted stays seven", async () => {
     const s = await staged();
     const longTurns: Awaited<ReturnType<typeof s.attached>>[] = [];
