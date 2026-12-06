@@ -64,17 +64,17 @@ export type YieldVerdict = {
 /**
  * Which running turns are asked to give their slot up. It asks the launch
  * order, and judges nothing of its own: the free slots and the ones on their
- * way back go to the front of the line first, and then, for each session
- * still left waiting, a turn is asked whose slot the order would give to
- * another owner were it free. A turn its own owner's session would take the
- * slot of is not asked: that is a turn's end's to settle. Turns asked before
- * are judged first, so an ask stands while it is still wanted; then the
- * owner running most gives its longest-running turn. Never more turns than
- * sessions left waiting, nor more new ones than `perPassCap`. A turn that
- * yields keeps its place in the long share until it is back, so a yield
- * frees no long slot: long work the share holds back takes no slot a turn
- * gave up, and no turn is asked for it. Long work trades the share at a
- * turn's end only.
+ * way back go to the front of the line first, and then, for each short
+ * session still left waiting, a turn is asked whose slot the order would
+ * give to another owner's were it free; the slot is that session's (see
+ * `planLaunches`'s `entrusted`). A turn its own owner's session would take
+ * the slot of is not asked: that is a turn's end's to settle. Turns asked
+ * before are judged first, so an ask stands while it is still wanted; then
+ * the owner running most gives its longest-running turn. Never more turns
+ * than short sessions left waiting, nor more new ones than `perPassCap`.
+ * Long work and turns carried back ask no turn: a turn that yields keeps
+ * its place in the long share until it is back, so long work trades the
+ * share at a turn's end only.
  */
 export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   const { slotLimit, ownerSharePercent, longSharePercent, now } = facts;
@@ -94,9 +94,18 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
+    now,
   });
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
-  let left = facts.waiting.filter((waits) => !served.has(waits.sessionId));
+  // Only a short session asks: a turn carried back or long work would trade
+  // one long turn for another, and the slot a yield gives up is the short
+  // session's it was asked for.
+  let left = facts.waiting.filter(
+    (waits) =>
+      !served.has(waits.sessionId) &&
+      !waits.long &&
+      waits.carriesYield !== true,
+  );
   const takers = ahead.map((launch) => launch.sessionId);
   if (left.length === 0) return none(takers);
   const owners = new Map(facts.owners.map((o) => [o.owner, { ...o }]));
@@ -108,16 +117,10 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     }
     return found;
   };
-  let longRunning = facts.longRunning;
-  let longHeld = facts.longHeld;
   const takes = (launch: PlannedLaunch) => {
     const owner = ownerOf(launch.owner);
     owner.running += 1;
     owner.lastSource = launch.source;
-    if (launch.long) longRunning += 1;
-    if (longHeld !== undefined && (launch.long || launch.carriesYield)) {
-      longHeld += 1;
-    }
   };
   for (const launch of ahead) takes(launch);
 
@@ -143,9 +146,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
       seats: 1,
       slotLimit,
       ownerSharePercent,
-      longSharePercent,
-      longRunning,
-      ...(longHeld === undefined ? {} : { longHeld }),
       owners: [...owners.values()],
       waiting: left,
       vacate: {

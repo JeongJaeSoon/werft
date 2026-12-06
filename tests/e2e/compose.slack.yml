@@ -1,0 +1,8 @@
+# A load run's chat scene (scripts/seat-load, E2E_SLACK=1), on top of
+# infra/compose.mock-slack.yml and infra/compose.conversation-runtime.yml:
+# the mock Slack's port on loopback, so the run can make channels, send
+# signed events and read what the agents posted.
+services:
+  mock-slack:
+    ports:
+      - "127.0.0.1::4020"

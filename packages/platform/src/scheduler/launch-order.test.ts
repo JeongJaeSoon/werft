@@ -10,6 +10,7 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  entrustedSeats,
   type LaunchPlan,
   longShare,
   type OwnerFacts,
@@ -51,6 +52,7 @@ function line() {
         releasedS?: number;
         long?: boolean;
         carriesYield?: boolean;
+        gaveSlotByYield?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -60,6 +62,7 @@ function line() {
       releasedAt: extra.releasedS === undefined ? null : at(extra.releasedS),
       long: extra.long ?? false,
       ...(extra.carriesYield ? { carriesYield: true } : {}),
+      ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -81,7 +84,7 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one, a slot is held 120 s, long work is a turn open 300 s or a session that ran 1800 s in a day and is newly given 70% of the slots", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one, a slot is held 120 s, long work is a turn open 300 s or a session that ran 1800 s in a day and is newly given 70% of the slots, and a yielded slot is kept for its short session 30 s", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
@@ -93,6 +96,7 @@ describe("planLaunches", () => {
       // Not settled yet: read by name, so a change of either moves no test.
       turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
       turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
+      yieldEntrustMs: 30_000,
     });
     expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
       [1, 1, 1, 1, 2, 200],
@@ -560,6 +564,98 @@ describe("planLaunches", () => {
         ),
       });
       expect(l.names(plan)).toEqual(["y0", "y1", "y2"]);
+    });
+
+    describe("a slot a turn yielded is kept for the short session it was asked for", () => {
+      const NOW_S = 1_000;
+      const YIELDED_S = NOW_S - 5;
+      const ENTRUST_S = SEAT_RULES.yieldEntrustMs / 1_000;
+      // Six long slots held, `back` back over a share long work filled while
+      // it was away, and `mine` yielded five seconds ago for `short`, which
+      // came a second ago: in line both turns are ahead of it.
+      const scene = (
+        l: ReturnType<typeof line>,
+        over: { gaveSlotByYield?: boolean; short?: boolean } = {},
+      ) => ({
+        slotLimit: SLOTS,
+        longRunning: FULL + 1,
+        longHeld: FULL - 1,
+        owners: [],
+        waiting: [
+          l.waiting("back", "agent:back", 0, { ...carried, releasedS: 0 }),
+          l.waiting("mine", "agent:me", YIELDED_S, {
+            ...carried,
+            releasedS: YIELDED_S,
+            gaveSlotByYield: over.gaveSlotByYield ?? true,
+          }),
+          l.waiting("z", "agent:z", 10, { long: true }),
+          ...(over.short === false
+            ? []
+            : [l.waiting("short", "agent:short", NOW_S - 1)]),
+        ],
+      });
+
+      test("neither the turn back over the share first in line, nor the turn that yielded, nor long work takes it; the turn that yielded keeps its long slot and the one back over the share waits", () => {
+        const l = line();
+        const one = planLaunches({ ...scene(l), seats: 1, now: at(NOW_S) });
+        expect(l.names(one)).toEqual(["short"]);
+
+        const all = planLaunches({ ...scene(l), seats: 3, now: at(NOW_S) });
+        expect(l.names(all)).toEqual(["short", "mine"]);
+        expect(all.launches[1]?.carriesYield).toBe(true);
+        expect(l.heldBack(all)).toEqual(["back", "z"]);
+      });
+
+      test("past the entrust time the line goes in its order again: the turn first in line takes the long slot left and the slot", () => {
+        const l = line();
+        const now = at(YIELDED_S + ENTRUST_S + 1);
+        const plan = planLaunches({ ...scene(l), seats: 1, now });
+        expect(l.names(plan)).toEqual(["back"]);
+        expect(plan.launches[0]?.carriesYield).toBe(true);
+        // Exactly the entrust time is still within it.
+        const edge = planLaunches({
+          ...scene(l),
+          seats: 1,
+          now: at(YIELDED_S + ENTRUST_S),
+        });
+        expect(l.names(edge)).toEqual(["short"]);
+      });
+
+      test("a slot given back some other way just now, as a restore that backed off, keeps nothing for a short session", () => {
+        const l = line();
+        const { waiting } = scene(l, { gaveSlotByYield: false });
+        expect(entrustedSeats(waiting, at(NOW_S))).toBe(0);
+        const plan = planLaunches({
+          ...scene(l, { gaveSlotByYield: false }),
+          seats: 1,
+          now: at(NOW_S),
+        });
+        expect(l.names(plan)).toEqual(["back"]);
+        expect(entrustedSeats(scene(line()).waiting, at(NOW_S))).toBe(1);
+      });
+
+      test("with the short session gone, the slot goes in the line's order, and the turn back over the share still waits", () => {
+        const l = line();
+        const plan = planLaunches({
+          ...scene(l, { short: false }),
+          seats: 1,
+          now: at(NOW_S),
+        });
+        expect(l.names(plan)).toEqual(["mine"]);
+        expect(l.heldBack(plan)).toEqual(["back", "z"]);
+      });
+
+      test("with the short session gone another short session takes it, and the turn back over the share does not", () => {
+        const l = line();
+        const { waiting, ...rest } = scene(l, { short: false });
+        const plan = planLaunches({
+          ...rest,
+          waiting: [...waiting, l.waiting("next", "agent:next", NOW_S - 1)],
+          seats: 1,
+          now: at(NOW_S),
+        });
+        expect(l.names(plan)).toEqual(["next"]);
+      });
     });
   });
 
