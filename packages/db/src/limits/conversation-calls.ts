@@ -75,13 +75,11 @@ async function lockConversationCallLimitsIn(
 
 /** What one call is counted under while in progress. */
 export type ConversationCallScope = {
-  workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
   conversationKind: ConversationKind;
   topicId: ConversationTopicId | null;
   callClass: ConversationCallClass;
-  requesterUserId: string | null;
   /** A turn counts once under each limit, however many of its calls are open. */
   conversationTurnId?: ConversationTurnId;
 };

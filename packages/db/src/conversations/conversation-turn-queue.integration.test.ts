@@ -365,6 +365,51 @@ integration(
       }
     }, 60_000);
 
+    test("with one slot left, a called turn whose topic's lock was held when the lease tried it takes the slot, not an overheard turn whose topic was free", async () => {
+      const { db, pool } = await apiProcess();
+      await pool.query("DELETE FROM conversation_turn_queue");
+      const fixture = await conversationTurnQueueFixture(db);
+      const enqueuer = createPostgresConversationTurnQueue(db, key);
+      const twoSlots = { ...lease, slots: 2 };
+      await enqueuer.enqueue(await fixture.turn(), entry());
+      expect(
+        await enqueuer.lease({ runtimeId: runtime(), ...twoSlots }),
+      ).not.toBeNull();
+      const called = await fixture.turn();
+      const overheard = await fixture.turn();
+      await enqueuer.enqueue(called, entry());
+      await enqueuer.enqueue(overheard, {
+        ...entry(),
+        priorityClass: "overheard",
+        requester: { kind: "agent", id: "agent-overheard" },
+      });
+      const holder = await pool.connect();
+      try {
+        // Another call on the called turn's topic (an enqueue, a report)
+        // holds its lock, and lets go right after the lease's first try.
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'), hashtext($1::text))",
+          [called.scope.topic_id],
+        );
+        const leasing = afterFirstRefusedLock(db, () => holder.query("COMMIT"));
+        const taken = await createPostgresConversationTurnQueue(
+          leasing.db,
+          key,
+        ).lease({ runtimeId: runtime(), ...twoSlots });
+        expect(leasing.state).toEqual({ refused: true, ran: true });
+        expect(taken?.turn_id).toBe(called.turn_id);
+        const { rows } = await pool.query(
+          "SELECT state FROM conversation_turn_queue WHERE turn_id = $1",
+          [overheard.turn_id],
+        );
+        expect(rows).toEqual([{ state: "queued" }]);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    }, 60_000);
+
     test("eight connections leasing and ending thirty times each hand out every topic's turns in the order queued, each once", async () => {
       const { db, pool } = await apiProcess(8);
       const watcher = await apiProcess(1);

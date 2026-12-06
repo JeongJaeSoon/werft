@@ -131,13 +131,11 @@ function issueIn(
     const limited = await holdConversationCallLimitsIn(
       tx,
       {
-        workspaceId: input.workspaceId,
         agentId: input.agentId,
         conversationId: input.conversationId,
         conversationKind: conversation.kind,
         topicId: input.topicId,
         callClass: input.callClass,
-        requesterUserId,
       },
       CALL_LIMITS,
     );
@@ -849,13 +847,11 @@ export function createPostgresConversationCalls(
           const limited = await holdConversationCallLimitsIn(
             tx,
             {
-              workspaceId: permit.workspaceId,
               agentId: permit.agentId,
               conversationId: permit.conversationId,
               conversationKind: conversation.kind,
               topicId: permit.topicId,
               callClass: "m2",
-              requesterUserId: permit.requesterUserId,
               conversationTurnId: permit.turnId,
             },
             CALL_LIMITS,
