@@ -2563,6 +2563,13 @@
       "when": 1796532010919,
       "tag": "0460_turn_boundary_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 461,
+      "version": "7",
+      "when": 1796548337752,
+      "tag": "0461_judgment_tallies_stale_count",
+      "breakpoints": true
     }
   ]
 }

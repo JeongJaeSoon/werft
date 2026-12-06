@@ -38,6 +38,8 @@ export type RequestRow = {
   created: number;
   answered: number | null;
   settled: number | null;
+  /** When the finalize of its turn parked it; main never writes settled_reason park for a park that took. */
+  parked: number | null;
   reason: string | null;
 };
 export type SessionInfo = {
@@ -162,7 +164,7 @@ export function buildRun(input: RunInput) {
       previousEnd = turn.ended ?? Number.POSITIVE_INFINITY;
     }
     for (const r of requestsBy.get(id) ?? [])
-      if (r.answered !== null && r.reason === "park") points.push(r.answered);
+      if (r.answered !== null && r.parked !== null) points.push(r.answered);
     const byEnd = new Map<number | null, number>();
     for (const at of points.sort((a, b) => a - b)) {
       if (at >= until || heldAt(id, at) > 0) continue;
@@ -216,14 +218,25 @@ export function buildRun(input: RunInput) {
   for (const [id, s] of Object.entries(sessions)) {
     const turns = turnsBy.get(id) ?? [];
     const requests = requestsBy.get(id) ?? [];
+    // A question is slot time only while a turn waits on it: a parked one
+    // waits with its turn ended and its slot given back.
+    const asking: [number, number][] = [];
+    for (const r of [...requests].sort((a, b) => a.created - b.created)) {
+      const back = r.answered ?? r.settled ?? until;
+      const last = asking.at(-1);
+      if (last !== undefined && r.created <= last[1])
+        last[1] = Math.max(last[1], back);
+      else asking.push([r.created, back]);
+    }
     for (const t of turns) {
       if (t.started === null) continue;
-      runS += clip(t.started, t.ended ?? until);
-    }
-    for (const r of requests) {
-      const back = r.answered ?? r.settled ?? until;
-      askS += clip(r.created, back);
-      runS -= clip(r.created, back);
+      const end = t.ended ?? until;
+      runS += clip(t.started, end);
+      for (const [from, to] of asking) {
+        const waited = clip(Math.max(from, t.started), Math.min(to, end));
+        askS += waited;
+        runS -= waited;
+      }
     }
     let lastEnd: number | null = null;
     let lastOut: number | null = null;
@@ -249,22 +262,18 @@ export function buildRun(input: RunInput) {
         )
         .map((t) => t.ended as number);
       const park = requests.find(
-        (r) =>
-          r.reason === "park" &&
-          r.settled !== null &&
-          r.settled >= l.reserved &&
-          r.settled <= end,
-      );
+        (r) => r.parked !== null && r.parked >= l.reserved && r.parked <= end,
+      )?.parked;
       if (l.released !== null) {
-        if (l.drain_requested !== null && park?.settled == null) {
+        if (l.drain_requested !== null && park == null) {
           releaseS += clip(l.drain_requested, l.released);
           b2LossS += clip(l.drain_requested, l.released);
           if (l.drain_requested <= until) idleDetaches += 1;
           lastOut = l.drain_requested;
           afterB2 = true;
-        } else if (park?.settled != null) {
-          releaseS += clip(park.settled, l.released);
-          lastOut = park.settled;
+        } else if (park != null) {
+          releaseS += clip(park, l.released);
+          lastOut = park;
         } else if (ends.length > 0) {
           const last = Math.max(...ends);
           const going = last + input.idleTimeoutSec;
@@ -276,12 +285,17 @@ export function buildRun(input: RunInput) {
         }
       }
       if (ends.length > 0) lastEnd = Math.max(...ends);
-      else if (park?.settled != null) lastEnd = park.settled;
+      else if (park != null) lastEnd = park;
     }
   }
-  const parkTimes = input.requests
-    .filter((r) => r.reason === "park" && r.settled !== null)
-    .map((r) => r.settled as number);
+  // A turn's waiting requests park together, at one time.
+  const parkTimes = [
+    ...new Map(
+      input.requests.flatMap((r) =>
+        r.parked === null ? [] : [[`${r.session_id} ${r.parked}`, r.parked]],
+      ),
+    ).values(),
+  ];
 
   // ---- samples, in seat_timeline.py's names
   const agentOwners = [

@@ -1,19 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
+  conversationCallIdSchema,
+  conversationCallKeySchema,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
+  conversationTurnIdSchema,
 } from "@werft-ai/contracts";
-import { derivedSecretKey, openWithKey, SecretKey } from "@werft-ai/platform";
+import {
+  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  conversationCallReserve,
+  derivedSecretKey,
+  hashConversationCallToken,
+  JUDGMENT_BATCH_DEADLINE_MS,
+  openWithKey,
+  type QueuedConversationTurn,
+  SecretKey,
+} from "@werft-ai/platform";
 import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conversation-turn-queue";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
-import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import {
+  conversationTurnQueueFixture,
+  heldReply,
+} from "../testing/conversation-turn-queue.ts";
+import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
@@ -341,15 +361,282 @@ describe("the conversation turn queue in the database (0355)", () => {
     });
     expect(await queue.nextTimedChange?.()).toBeNull();
 
-    // A permit a whole lease no longer fits comes before the take time.
-    const permitted = await fixture.turn();
-    await queue.enqueue(permitted, {
-      ...entry(),
-      usableUntil: at(CONVERSATION_TURN_LEASE_MS + 10_000),
-    });
+    // A turn's leaseBy, past which it is not handed out, comes before the
+    // take time.
+    const fresh = await fixture.turn();
+    await queue.enqueue(fresh, { ...entry(), leaseBy: at(10_000) });
     expect(await queue.nextTimedChange?.()).toEqual(at(10_001));
-    expect(await queue.outcome(permitted.turn_id, at(10_000))).toBe("pending");
-    expect(await queue.outcome(permitted.turn_id, at(10_001))).toEqual({
+    expect(await queue.outcome(fresh.turn_id, at(10_000))).toBe("pending");
+    expect(await queue.outcome(fresh.turn_id, at(10_001))).toEqual({
+      outcome: "failed",
+      reason: "stale",
+    });
+  }, 60_000);
+});
+
+describe("a turn that waits for a place another holds", () => {
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const now = new Date("2026-11-24T00:00:00.000Z");
+  const at = (ms: number) => new Date(now.getTime() + ms);
+  const entry = () => ({
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "called" as const,
+    requester: { kind: "user" as const, id: "U0PLACE" },
+    takeBy: at(30_000),
+    now,
+  });
+  const leaseAt = (
+    queue: ReturnType<typeof createPostgresConversationTurnQueue>,
+    ms: number,
+    slots = CONVERSATION_SLOTS_DEFAULT,
+  ) =>
+    queue.lease({
+      runtimeId,
+      now: at(ms),
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots,
+    });
+  const MODEL = "claude-haiku-4-5";
+  const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
+
+  // A turn with a permit, of the topic of `beside`, as an operator's is
+  // written: not queued here.
+  async function permitted(
+    db: Database,
+    beside: QueuedConversationTurn,
+    ttlMs: number,
+  ) {
+    const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+    const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
+    const issued = await createPostgresConversationCalls(
+      db,
+    ).issueTurnPermitAtomic({
+      turnId,
+      tokenHash: hashConversationCallToken(plain),
+      workspaceId: beside.scope.workspace_id,
+      agentId: beside.scope.agent_id,
+      conversationId: beside.scope.conversation_id,
+      topicId: beside.scope.topic_id,
+      requester: { kind: "operator", id: "ops@host" },
+      releaseId: null,
+      root: { kind: "key", keyKind: "operator", createdByUserId: null },
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs,
+    });
+    if (issued.outcome !== "issued") throw new Error(issued.outcome);
+    return { turn: { ...beside, turn_id: turnId }, plain };
+  }
+
+  test("a turn whose permit ran out while it waited runs all the same: its lease sets the permit to the lease's end", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    // Written for a wait far shorter than the one it has.
+    const { turn } = await permitted(db, await fixture.turn(), 1);
+    const started = new Date();
+    await queue.enqueue(turn, {
+      ...entry(),
+      takeBy: new Date(started.getTime() + 30_000),
+      now: started,
+    });
+    await Bun.sleep(20);
+
+    const leasedAt = new Date();
+    const taken = await queue.lease({
+      runtimeId,
+      now: leasedAt,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    });
+    const permit = await client.query<{ expires_at: Date; lapsed: boolean }>(
+      "SELECT expires_at, expires_at <= now() AS lapsed FROM conversation_turn_permits WHERE turn_id = $1",
+      [turn.turn_id],
+    );
+
+    expect(taken?.turn_id).toBe(turn.turn_id);
+    expect(permit.rows).toEqual([
+      {
+        expires_at: new Date(leasedAt.getTime() + CONVERSATION_TURN_LEASE_MS),
+        lapsed: false,
+      },
+    ]);
+  }, 60_000);
+
+  test("a turn of a topic with a call still in progress waits in the queue past its take time while a runtime asks, and is handed out once that call is over", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const calls = createPostgresConversationCalls(db);
+    const base = await fixture.turn();
+    // An earlier turn of the topic, over as far as the queue knows, whose
+    // call the provider has not finished.
+    const earlier = await permitted(db, base, 180_000);
+    const exchangeId = crypto.randomUUID();
+    const callId = conversationCallIdSchema.parse(crypto.randomUUID());
+    const granted = await calls.authorizeTurnCallAtomic({
+      tokenHash: hashConversationCallToken(earlier.plain),
+      exchangeId,
+      callId,
+      reserveFor: () => ({
+        reserve: conversationCallReserve(LIMITS),
+        unmetered: false,
+        pricedBy: "table",
+      }),
+    });
+    expect(granted.outcome).toBe("ok");
+    const waiting = await fixture.turn(base);
+    const other = await fixture.turn();
+    await queue.enqueue(waiting, entry());
+    await queue.enqueue(other, entry());
+
+    // The topic's place is taken: the other topic's turn goes, this one waits.
+    expect((await leaseAt(queue, 0))?.turn_id).toBe(other.turn_id);
+    for (const ms of [20_000, 40_000, 60_000]) {
+      expect([ms, await leaseAt(queue, ms)]).toEqual([ms, null]);
+      expect([ms, await queue.outcome(waiting.turn_id, at(ms))]).toEqual([
+        ms,
+        "pending",
+      ]);
+    }
+    const settled = await calls.settleAtomic({
+      callId,
+      exchangeId,
+      usage: {
+        model: MODEL,
+        inputTokens: 900,
+        outputTokens: 40,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        cacheReadInputTokens: 0,
+        speed: "standard",
+        inferenceGeo: "unknown",
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+        codeExecutionRequests: 0,
+        estimated: false,
+      },
+      priceFor: () => ({ costUsd: 0.0021, pricedBy: "table" }),
+    });
+    expect(settled.outcome).toBe("settled");
+
+    expect((await leaseAt(queue, 61_000))?.turn_id).toBe(waiting.turn_id);
+  }, 60_000);
+
+  const claimedAt = async (client: PGlite, inputId: string) =>
+    (
+      await client.query<{ claimed: boolean }>(
+        "SELECT claimed_at IS NOT NULL AS claimed FROM conversation_judgments WHERE input_id = $1",
+        [inputId],
+      )
+    ).rows;
+
+  test("while M1 judges a thread's replies, the thread's turn waits in the queue; it is handed out once that judgment is over", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const judgments = createPostgresM1JudgmentStore(db);
+    const turn = await fixture.turn();
+    const reply = await heldReply(db, turn);
+    expect(await judgments.claimReplies({ now })).toHaveLength(1);
+    expect(await claimedAt(client, reply)).toEqual([{ claimed: true }]);
+    await queue.enqueue(turn, entry());
+
+    for (const ms of [0, 20_000, 40_000]) {
+      expect([ms, await leaseAt(queue, ms)]).toEqual([ms, null]);
+    }
+    expect(await queue.outcome(turn.turn_id, at(50_000))).toBe("pending");
+    // Its judge's deadline over, the claim holds the place no more.
+    expect((await leaseAt(queue, JUDGMENT_BATCH_DEADLINE_MS))?.turn_id).toBe(
+      turn.turn_id,
+    );
+  }, 60_000);
+
+  test("while a thread's turn is out, M1 does not claim the thread's replies, and claims another thread's behind them; it claims them once the turn has ended", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const judgments = createPostgresM1JudgmentStore(db);
+    const turn = await fixture.turn();
+    await queue.enqueue(turn, entry());
+    const taken = await leaseAt(queue, 0);
+    if (taken === null) throw new Error("not taken");
+    const reply = await heldReply(db, turn);
+    // The older of the two, whatever the clock's grain.
+    await db.execute(sql`
+      UPDATE conversation_judgments
+      SET created_at = created_at - interval '1 second'
+      WHERE input_id = ${reply}::uuid`);
+    const elsewhere = await heldReply(db, await fixture.turn());
+
+    expect(await judgments.claimReplies({ now: at(1_000) })).toHaveLength(1);
+    expect(await claimedAt(client, elsewhere)).toEqual([{ claimed: true }]);
+    expect(await claimedAt(client, reply)).toEqual([{ claimed: false }]);
+    expect(
+      await queue.report({
+        turnId: turn.turn_id,
+        leaseId: taken.lease_id,
+        runtimeId,
+        result: { outcome: "completed", text: "answer" },
+        now: at(2_000),
+      }),
+    ).toBe("recorded");
+
+    expect(await judgments.claimReplies({ now: at(3_000) })).toHaveLength(1);
+    expect(await claimedAt(client, reply)).toEqual([{ claimed: true }]);
+  }, 60_000);
+
+  test("with every slot taken, an overheard post's turn three minutes after the post ends unrun: nothing handed out, its judgment answered no_decision, one more on its channel's stale count, nothing for Slack", async () => {
+    const { db } = await database();
+    expect(await staleOverheardTurnScene(db, key())).toEqual({
+      issued: "issued",
+      out: 2,
+      atLeaseBy: "pending",
+      offered: null,
+      past: { outcome: "failed", reason: "stale" },
+      ended: "recorded",
+      written: [true, false],
+      answer: "no_decision",
+      staleCount: [1],
+      outbox: 0,
+    });
+  }, 60_000);
+
+  test("with every slot held by judgments alone and no turn out, a turn no person called waits while a runtime asks, and ends untaken once none has for its take time", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const turn = await fixture.turn();
+    // The batches' release is not what is under test.
+    await client.exec("SET session_replication_role = replica");
+    for (const channel of ["C0QUEUE", "C1QUEUE"]) {
+      await db.execute(sql`
+        INSERT INTO judgment_batches (
+          id, workspace_id, agent_id, conversation_id, slack_team_id,
+          slack_channel_id, release_id, state, closed_at
+        ) VALUES (
+          ${crypto.randomUUID()}::uuid, ${turn.scope.workspace_id}::uuid,
+          ${turn.scope.agent_id}::uuid, ${turn.scope.conversation_id}::uuid,
+          'T0QUEUE', ${channel}, 'rel-slots', 'judging',
+          ${now.toISOString()}::timestamptz
+        )`);
+    }
+    await client.exec("SET session_replication_role = origin");
+    await queue.enqueue(turn, {
+      ...entry(),
+      priorityClass: "engaged",
+      requester: { kind: "agent", id: turn.scope.agent_id },
+    });
+
+    // Two slots, and the two judgments have them.
+    for (const ms of [20_000, 40_000]) {
+      expect([ms, await leaseAt(queue, ms, 2)]).toEqual([ms, null]);
+    }
+    expect(await queue.outcome(turn.turn_id, at(69_999))).toBe("pending");
+    expect(await queue.outcome(turn.turn_id, at(70_000))).toEqual({
       outcome: "failed",
       reason: "not_taken",
     });

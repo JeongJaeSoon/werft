@@ -303,8 +303,9 @@ export const sessionEventVariants = {
     event: z.literal("error"),
     data: z.looseObject({
       message: z.string().min(1),
-      // MODEL_NOT_ALLOWED: the proxy cut the attempt because its model left
-      // the connection's list; `model` names it.
+      // MODEL_NOT_ALLOWED: the session takes no new turn because its model
+      // left the connection's list (`model`, `connection_id`), or the proxy
+      // cut the attempt because the connection is gone.
       code: z.string().min(1).optional(),
     }),
   }),

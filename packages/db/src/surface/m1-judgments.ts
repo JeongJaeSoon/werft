@@ -33,12 +33,15 @@ import {
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
+  lockTurnTopic,
   m1ChannelCap,
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
+  tallyStaleTurn,
   tellSlotFreed,
   threadWorkAdmission,
+  turnOutOnTopic,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, joinTurn } from "../sessions/index.ts";
@@ -89,6 +92,16 @@ export const judgedReplyThreads = (since: SQL) => sql`(
   FROM conversation_judgments j
   LEFT JOIN conversation_inputs i ON i.id = j.input_id
   WHERE j.outcome IS NULL AND j.claimed_at > ${since})`;
+
+/**
+ * Whether replies of the topic's thread are being judged, claimed after
+ * `since`, in SQL: their judgment's call takes the topic's one call place.
+ */
+export const repliesJudgedOnTopic = (topicId: SQL, since: SQL) => sql`EXISTS (
+  SELECT 1 FROM conversation_judgments judged
+  JOIN conversation_inputs judged_input ON judged_input.id = judged.input_id
+  WHERE judged_input.topic_id = ${topicId}
+    AND judged.outcome IS NULL AND judged.claimed_at > ${since})`;
 
 /**
  * The gate a reply's waiting judgment is written under, in the transaction
@@ -516,7 +529,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         // each other one at a time.
         const taken = await db.transaction(async (tx) => {
           // The first waiting reply of its thread: one with an earlier reply
-          // still open, taken or not, is that one's judge's to take.
+          // still open, taken or not, is that one's judge's to take. A
+          // thread whose turn is out waits for that turn's end: a topic
+          // takes one call at a time, and the judgment's would be refused
+          // beside the turn's, or the turn's next one beside it.
           const [head] = rowsOf<WaitingRow>(
             await tx.execute(sql`
               SELECT j.id, j.workspace_id, j.agent_id, j.conversation_id,
@@ -531,6 +547,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   WHERE o.outcome IS NULL AND o.agent_id = j.agent_id
                     AND oi.topic_id = ji.topic_id
                     AND (o.created_at, o.id) < (j.created_at, j.id))
+                AND NOT EXISTS (
+                  SELECT 1 FROM conversation_inputs ti
+                  WHERE ti.id = j.input_id
+                    AND ${turnOutOnTopic(sql`ti.topic_id`, at)})
               ORDER BY j.created_at, j.id
               LIMIT 1
               FOR UPDATE OF j SKIP LOCKED`),
@@ -538,6 +558,22 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           if (head === undefined) return null;
           const rest: WaitingRow[] = [];
           if (head.input_id !== null) {
+            // Asked again under the topic's lock, which a lease of its turn
+            // holds: one handed out since the list was read is seen here,
+            // and this claim is seen by the next lease.
+            const [topic] = rowsOf<{ topic_id: string }>(
+              await tx.execute(sql`
+                SELECT topic_id::text AS topic_id FROM conversation_inputs
+                WHERE id = ${head.input_id}::uuid`),
+            );
+            if (topic !== undefined) {
+              await lockTurnTopic(tx, topic.topic_id);
+              const [turn] = rowsOf<{ out: boolean }>(
+                await tx.execute(sql`
+                  SELECT ${turnOutOnTopic(sql`${topic.topic_id}::uuid`, at)} AS out`),
+              );
+              if (turn?.out === true) return null;
+            }
             const inThread = sql`${waiting} AND j.id <> ${head.id}::uuid
               AND j.agent_id = ${head.agent_id}::uuid
               AND ji.topic_id = (
@@ -874,25 +910,43 @@ export function createPostgresJudgmentAnswers(
       await db.transaction((tx) => dropTopicIfEmpty(tx, topicId));
     },
 
-    async ended(turnId) {
+    async ended(turnId, stale) {
       // Read off the ended turn: its decision, or the refusal its permit
-      // kept. A turn a delete voided answered nothing.
-      const written = rowsOf(
-        await db.execute(sql`
-          UPDATE conversation_judgments j SET answer = CASE
-              WHEN t.state = 'decided' AND t.decision = 'reply' THEN 'replied'
-              WHEN t.state = 'decided' THEN 'no_reply'
-              WHEN t.state = 'voided_by_delete' THEN 'source_deleted'
-              WHEN p.refusal = 'budget' THEN 'budget_refused'
-              ELSE 'no_decision'
-            END
-          FROM conversation_turns t
-          LEFT JOIN conversation_turn_permits p ON p.turn_id = t.id
-          WHERE t.id = ${turnId}::uuid AND j.turn_id = t.id
-            AND t.state <> 'running' AND j.answer IS NULL
-          RETURNING j.id`),
-      );
-      return written.length > 0;
+      // kept. A turn a delete voided answered nothing. One dropped unrun
+      // is counted with the write, so once.
+      return db.transaction(async (tx) => {
+        const [written] = rowsOf<{
+          workspace_id: string;
+          agent_id: string;
+          slack_team_id: string;
+          slack_channel_id: string;
+        }>(
+          await tx.execute(sql`
+            UPDATE conversation_judgments j SET answer = CASE
+                WHEN t.state = 'decided' AND t.decision = 'reply' THEN 'replied'
+                WHEN t.state = 'decided' THEN 'no_reply'
+                WHEN t.state = 'voided_by_delete' THEN 'source_deleted'
+                WHEN p.refusal = 'budget' THEN 'budget_refused'
+                ELSE 'no_decision'
+              END
+            FROM conversation_turns t
+            LEFT JOIN conversation_turn_permits p ON p.turn_id = t.id
+            WHERE t.id = ${turnId}::uuid AND j.turn_id = t.id
+              AND t.state <> 'running' AND j.answer IS NULL
+            RETURNING j.workspace_id, j.agent_id, j.slack_team_id,
+              j.slack_channel_id`),
+        );
+        if (written === undefined) return false;
+        if (stale) {
+          await tallyStaleTurn(tx, {
+            workspaceId: written.workspace_id,
+            agentId: written.agent_id,
+            teamId: written.slack_team_id,
+            channelId: written.slack_channel_id,
+          });
+        }
+        return true;
+      });
     },
   };
 }

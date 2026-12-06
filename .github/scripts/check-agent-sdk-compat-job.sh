@@ -20,9 +20,10 @@
 #   ok <conclusion>                 success or skipped
 #   ok absent                       other jobs ran but none is `agent-sdk-compat`: the
 #                                   workflow at that commit had no such job
-#   ok superseded                   cancelled before any job started: ci.yml's
-#                                   main group replaced it with a newer push
-#                                   (or a person cancelled it while queued)
+#   ok superseded                   the run was cancelled for a newer push: while
+#                                   it waited (or a person cancelled it then), or
+#                                   while the job ran and a newer main push run
+#                                   was created
 #   pending <status>                the job has not finished; judge it later
 #   reported <conclusion>           failed, and an issue already names the run
 #   unreported <conclusion> <run-url> <head-sha>
@@ -75,9 +76,9 @@ gh_api() {
 }
 
 run=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}" \
-  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none")"') ||
+  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none") \(.updated_at)"') ||
   api_failed "runs/${run_id}"
-read -r run_status created_at run_url head_sha run_conclusion <<<"$run"
+read -r run_status created_at run_url head_sha run_conclusion updated_at <<<"$run"
 
 # Every attempt, not only the latest (`filter=latest`, the default): a rerun
 # of some other job alone leaves an attempt without `agent-sdk-compat`, which
@@ -88,9 +89,9 @@ read -r run_status created_at run_url head_sha run_conclusion <<<"$run"
 # (a run rerun twice has about 84 jobs) took 8-10s and often came back as a
 # 502; 30 take about 1.3s.
 jobs=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}/jobs?filter=all&per_page=30" --paginate \
-  --jq '"jobs \(.jobs | length)", (.jobs[] | select(.name == "agent-sdk-compat") | "agent-sdk-compat \(.run_attempt) \(.status) \(.conclusion)")') ||
+  --jq '"jobs \(.jobs | length)", (.jobs[] | select(.name == "agent-sdk-compat") | "agent-sdk-compat \(.run_attempt) \(.status) \(.conclusion) \(.id)")') ||
   api_failed "runs/${run_id}/jobs"
-job=$(awk '$1 == "agent-sdk-compat" { print $2, $3, $4 }' <<<"$jobs" | sort -n | tail -n 1 | cut -d' ' -f2-)
+job=$(awk '$1 == "agent-sdk-compat" { print $2, $3, $4, $5 }' <<<"$jobs" | sort -n | tail -n 1 | cut -d' ' -f2-)
 job_count=$(awk '$1 == "jobs" { n += $2 } END { print n + 0 }' <<<"$jobs")
 
 if [ -z "$job" ]; then
@@ -111,10 +112,31 @@ if [ -z "$job" ]; then
   fi
   conclusion=missing
 else
-  read -r job_status conclusion <<<"$job"
+  read -r job_status conclusion job_id <<<"$job"
   if [ "$job_status" != completed ]; then
     echo "pending ${job_status}"
     exit 0
+  fi
+  # A running job ci.yml's main group cancelled for a newer push: that push's
+  # run was created while this one went. Only then; a job that failed before
+  # the cancellation keeps its own conclusion, and one a timeout or a person
+  # cut short is judged as cancelled. A timeout ends `cancelled` too, and only
+  # its check run's annotation tells; annotations that cannot be read count
+  # as one.
+  timed_out=
+  if [ "$conclusion" = cancelled ] && [ "${run_conclusion:-}" = cancelled ]; then
+    timed_out=$(gh_api "repos/${GH_REPO}/check-runs/${job_id}/annotations?per_page=100" --paginate \
+      --jq '.[] | select(.message | test("exceeded the maximum execution time")) | "timeout"') ||
+      timed_out=unread
+  fi
+  if [ "$conclusion" = cancelled ] && [ "${run_conclusion:-}" = cancelled ] && [ -z "$timed_out" ]; then
+    newer=$(gh_api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&branch=main&created=${created_at}..${updated_at}&per_page=10" \
+      --jq "[.workflow_runs[] | select(.id != ${run_id})] | length") ||
+      api_failed "push runs created while ${run_id} went"
+    if [ "$newer" -gt 0 ]; then
+      echo "ok superseded"
+      exit 0
+    fi
   fi
   case "$conclusion" in
   success | skipped)

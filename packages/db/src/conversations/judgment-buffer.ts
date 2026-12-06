@@ -148,6 +148,27 @@ async function tallyUnjudged(tx: Database, gone: readonly DroppedRow[]) {
 }
 
 /**
+ * Adds one to the channel's tally of unasked turns dropped unrun: the turn
+ * of an overheard post not handed out while the post was still fresh.
+ */
+export async function tallyStaleTurn(
+  tx: Database,
+  channel: SlackChannelOf<{ workspaceId: string; agentId: string }>,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO judgment_channel_tallies (
+      workspace_id, agent_id, slack_team_id, slack_channel_id,
+      stale_count, updated_at
+    ) VALUES (
+      ${channel.workspaceId}::uuid, ${channel.agentId}::uuid,
+      ${channel.teamId}, ${channel.channelId}, 1, now()
+    )
+    ON CONFLICT (agent_id, slack_team_id, slack_channel_id) DO UPDATE SET
+      stale_count = judgment_channel_tallies.stale_count + 1,
+      updated_at = EXCLUDED.updated_at`);
+}
+
+/**
  * Removes a topic that has no input and no conversation turn left. Two transactions emptying one
  * topic take its lock in turn, so the later one judges it after the earlier
  * one's rows are gone. A topic another transaction holds is left: it is

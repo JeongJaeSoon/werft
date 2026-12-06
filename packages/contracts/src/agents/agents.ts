@@ -437,11 +437,10 @@ export const agentSchema = z
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**
-     * Off: nothing moves the agent to the next model of its series when its
-     * model leaves its connection's list, neither its release, nor its sessions
-     * at their next turn, nor a new session.
+     * Always false: nothing moves an agent off a model that left its
+     * connection's list. Kept for clients of earlier versions.
      */
-    auto_model_migration: z.boolean(),
+    auto_model_migration: z.literal(false),
     /**
      * Whether the agent's sessions reach the public package registries (npm,
      * RubyGems, Go) through the egress proxy. Off: every registry request is
@@ -450,10 +449,8 @@ export const agentSchema = z
      */
     packages_enabled: z.boolean(),
     /**
-     * The last automatic model move that failed, while the activation it
-     * tried to move from is still the current one; null otherwise. `reason` is the code a
-     * failed save reports. The move is tried again after
-     * `MODEL_MIGRATION_RETRY_MINUTES`.
+     * Always null, as nothing moves. Kept for clients of earlier versions,
+     * and with its shape: the typed client drops a field that is only null.
      */
     model_migration_failure: z
       .object({
@@ -479,9 +476,6 @@ export const agentSchema = z
     updated_at: timestampSchema,
   })
   .strict();
-
-/** Minutes before a failed automatic model move is tried again. */
-export const MODEL_MIGRATION_RETRY_MINUTES = 15;
 
 /** Insert-only. `content_sha256` is sha256 over the canonical JSON of the card. */
 export const agentVersionSchema = z
@@ -1652,8 +1646,6 @@ export const updateAgentRequestSchema = z
     name: agentNameInputSchema.optional(),
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
-    auto_model_migration: z.boolean().optional(),
-    /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
@@ -1710,10 +1702,10 @@ export const connectionOptionSchema = z
     billing: z.enum(["metered", "none"]),
     models: z.array(z.string().min(1).max(128)),
     /**
-     * Each model the connection dropped that has a successor, with the listed
-     * model of the same series a session on it moves to at its next turn.
+     * Always empty: a session on a model the connection dropped stops, it
+     * does not move. Kept for clients of earlier versions.
      */
-    model_successors: z.record(z.string().min(1), z.string().min(1)),
+    model_successors: z.object({}).strict(),
   })
   .strict();
 export const listConnectionOptionsResponseSchema = z

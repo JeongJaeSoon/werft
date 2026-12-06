@@ -57,6 +57,7 @@ import {
   recordStatus,
 } from "./session-events.ts";
 import {
+  parkDueSession,
   personAsked,
   settleDeclinedPark,
   timedParkTerms,
@@ -387,6 +388,11 @@ export function createPostgresWorkerPendingStore(
             attemptId: fence.attemptId,
             now: at,
           });
+        }
+        // Due at once: parked here, not at the next reconciler pass, which
+        // would hold the slot for up to its interval.
+        if (terms?.parkAfterMs === 0) {
+          await parkDueSession(tx, fence.sessionId);
         }
         return {
           outcome: "registered",

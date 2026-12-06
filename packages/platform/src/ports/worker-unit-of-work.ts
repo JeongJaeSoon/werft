@@ -20,7 +20,6 @@ import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
   InstalledEngine,
-  ModelMove,
   SessionGitHubMcp,
   SessionWorkspaceMcp,
 } from "../catalog/index.ts";
@@ -113,7 +112,6 @@ export type WorkerBinding = {
 
 export type ClaimInput = {
   runnable: ClaimCatalog;
-  modelMoves?: readonly ModelMove[];
   // The installation settings generation that catalog was read at; null
   // before its first read. A replica behind the database's gives up on
   // nothing: the row a session needs may be one it has not read.
@@ -365,6 +363,13 @@ export type NextInputInput = {
    * replica bound it), is handed nothing and told to drain; absent, any is.
    */
   engines?: readonly InstalledEngine[];
+  /**
+   * What this host runs. A session whose model left its connection's list
+   * finishes the turn its attempt holds and is handed no other: the attempt
+   * is told to drain, and the session's next claim stops it with the reason.
+   * Absent, the list is not read.
+   */
+  runnable?: ClaimCatalog;
 };
 export type DeliveredInput = {
   turnId: string;
@@ -736,7 +741,7 @@ export interface WorkerUnitOfWork {
     purpose: EgressPurpose;
   }): Promise<EgressAuthorization>;
   // Says on the session's stream why the proxy is cutting this attempt's
-  // provider access: its model was taken off the connection's list. Written once
+  // provider access: the connection that served its model is gone. Written once
   // per attempt however many exchanges are refused; `recorded` is true only
   // for the call that wrote it, which is the one that may tell people.
   recordModelCutAtomic(input: {
