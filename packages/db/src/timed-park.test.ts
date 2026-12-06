@@ -162,6 +162,19 @@ async function admission(sessionId: string) {
   return found;
 }
 
+async function pauseReceipts(sessionId: string) {
+  const found = await db
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, "pause"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+  return found.length;
+}
+
 async function controlOf(turn: Awaited<ReturnType<typeof askingTurn>>) {
   const polled = await turn.gateway.pendingControl(turn.principal, {
     ...turn.scope,
@@ -221,6 +234,38 @@ describe("registering a request", () => {
     const { requestId } = await turn.register();
     const stored = await row(requestId);
     expect(ms(stored.createdAt, stored.parkAt)).toBe(0);
+  });
+
+  test("on, a turn an API key asked is parked by its registration, with no pass: pausing for input, and the worker's poll hands it the park", async () => {
+    const turn = await askingTurn();
+    await db
+      .update(turns)
+      .set({ requesterKind: "api_key" })
+      .where(eq(turns.sessionId, turn.sessionId));
+    await turn.register();
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "awaiting_input",
+    });
+    expect((await controlOf(turn))?.kind).toBe("park");
+  });
+
+  test("on, the pass does not open again the park a registration opened", async () => {
+    const turn = await askingTurn();
+    await db
+      .update(turns)
+      .set({ requesterKind: "api_key" })
+      .where(eq(turns.sessionId, turn.sessionId));
+    await turn.register();
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect(await pauseReceipts(turn.sessionId)).toBe(1);
+  });
+
+  test("on, a person's turn is not parked by its registration", async () => {
+    const turn = await askingTurn();
+    await turn.register();
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+    expect(await pauseReceipts(turn.sessionId)).toBe(0);
   });
 
   test("on, the session's permission_wait shortens both waits", async () => {
