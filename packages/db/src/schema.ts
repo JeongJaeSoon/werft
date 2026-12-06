@@ -6990,6 +6990,9 @@ export const judgmentChannelTallies = pgTable(
       .notNull()
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
+    crowdedCount: bigint("crowded_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
