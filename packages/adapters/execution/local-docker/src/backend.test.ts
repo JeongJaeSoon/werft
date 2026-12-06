@@ -2751,6 +2751,100 @@ describe("LocalDockerBackend worker networks", () => {
   });
 });
 
+describe("LocalDockerBackend shared test network", () => {
+  const PROXY = "id-egress-proxy-a";
+  const SHARED = "werft-net-test-a-shared";
+  const shared = () =>
+    new LocalDockerBackend({ ...configFor(docker.host), sharedNetwork: true });
+  const second = () =>
+    intentFor({
+      executionId: "exec-second",
+      operationId: "op-2",
+      sessionId: crypto.randomUUID(),
+    });
+
+  test("every worker of the installation joins one internal network, made once, with the proxy on it", async () => {
+    const one = shared();
+    const first = intentFor();
+    const other = second();
+    await one.ensureExecution(first);
+    await one.ensureExecution(other);
+
+    expect(
+      docker.requests.filter((r) => r.path === "/networks/create"),
+    ).toHaveLength(1);
+    const network = docker.networks.get(SHARED);
+    expect(network).toMatchObject({
+      driver: "bridge",
+      gateway: "",
+      internal: true,
+      ipv6: false,
+      labels: {
+        [LABELS.installation]: "test-a",
+        [LABELS.sharedNetwork]: "true",
+        [LABELS.workerNetwork]: "true",
+      },
+    });
+    if (!network) throw new Error("no network");
+    expect(network.labels[LABELS.executionId]).toBeUndefined();
+    expect(network.attached.get(PROXY)).toEqual({ aliases: ["egress-proxy"] });
+    expect(
+      Object.values(docker.membersOf(network))
+        .map((m) => m.Name)
+        .sort(),
+    ).toEqual(
+      [
+        containerNameFor(first, "test-a"),
+        containerNameFor(other, "test-a"),
+        "egress-proxy-a",
+      ].sort(),
+    );
+  });
+
+  test("terminate leaves the shared network, and the reconcile keeps it while the setting is on", async () => {
+    const one = shared();
+    const intent = intentFor();
+    await one.ensureExecution(intent);
+    await one.terminate(intent);
+
+    expect(docker.networks.has(SHARED)).toBe(true);
+    expect(await one.reconcileNetworks()).toEqual({
+      failed: [],
+      removed: [],
+      repaired: [],
+    });
+    expect(docker.networks.has(SHARED)).toBe(true);
+  });
+
+  test("a container of no worker of this installation on it is refused at launch and loses the proxy in the reconcile", async () => {
+    const one = shared();
+    await one.ensureExecution(intentFor());
+    const stranger = docker.addOther("snooper", {});
+    docker.networks.get(SHARED)?.attached.set(stranger.id, { aliases: [] });
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(
+      "has members other than this installation's workers and the egress proxy (snooper)",
+    );
+    const result = await one.reconcileNetworks();
+    expect(result.failed.map((f) => f.id)).toEqual([SHARED]);
+    expect(docker.networks.get(SHARED)?.attached.has(PROXY)).toBe(false);
+  });
+
+  test("with the setting off again, the reconcile removes the shared network once no worker is on it", async () => {
+    const one = shared();
+    const intent = intentFor();
+    await one.ensureExecution(intent);
+    await one.terminate(intent);
+
+    expect(await backend.reconcileNetworks()).toEqual({
+      failed: [],
+      removed: [SHARED],
+      repaired: [],
+    });
+    expect(docker.networks.has(SHARED)).toBe(false);
+  });
+});
+
 describe("LocalDockerBackend worker network limit", () => {
   const secondSession = crypto.randomUUID();
   const second = () =>

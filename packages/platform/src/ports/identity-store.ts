@@ -1,6 +1,7 @@
 import type {
   ListMembersQuery,
   UserLocale,
+  ViewMark,
   WebSessionId,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -149,6 +150,9 @@ export type LoginSession = {
   expiresAt: Date;
 };
 
+/** Whose view mark: a person within one workspace. */
+export type ViewMarkOwner = { workspaceId: string; userId: string };
+
 /**
  * An external account the provider vouched for: `email` is verified and
  * already normalized, and every domain restriction has been applied.
@@ -271,6 +275,14 @@ export interface IdentityStore {
   /** Ends every live session of the user but `keep`; how many it ended. */
   revokeOtherLoginSessions(userId: string, keep: WebSessionId): Promise<number>;
   setUserLocale(userId: string, locale: UserLocale): Promise<void>;
+  /** When the person last saw the view; null before they first did. */
+  readViewMark(owner: ViewMarkOwner, view: ViewMark): Promise<Date | null>;
+  /** Moves the mark forward, never back; answers the mark as stored. */
+  markViewSeen(
+    owner: ViewMarkOwner,
+    view: ViewMark,
+    seenAt: Date,
+  ): Promise<Date>;
 }
 
 export class BootstrapDoneError extends Error {

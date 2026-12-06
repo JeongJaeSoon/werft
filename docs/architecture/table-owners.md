@@ -39,6 +39,7 @@
 | `setup_links` | `access-control` | Musterrolle |
 | `slack_settings` | `access-control` | Musterrolle |
 | `users` | `access-control` | Musterrolle |
+| `view_marks` | `access-control` | Musterrolle |
 | `web_sessions` | `access-control` | Musterrolle |
 | `workspaces` | `access-control` | Musterrolle |
 | `agent_pull_request_settings` | `action` | Kiel |

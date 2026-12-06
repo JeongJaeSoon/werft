@@ -247,6 +247,7 @@ describe("database schema", () => {
       "turns",
       "unassigned_sessions",
       "users",
+      "view_marks",
       "web_sessions",
       "worker_credentials",
       "worker_image_refusals",

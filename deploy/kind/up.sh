@@ -258,6 +258,7 @@ if [ "$KIND_MODEL" = fake ]; then
   kubectl -n "$NAMESPACE" create configmap fake-messages-source \
     --from-file="$testkit/fake-messages-main.ts" \
     --from-file="$testkit/fake-anthropic.ts" \
+    --from-file="$testkit/fake-bucket.ts" \
     --from-file="$testkit/fake-latency.ts" \
     --from-file="$testkit/request-log.ts" \
     --from-file="$testkit/scripted-messages.ts" \

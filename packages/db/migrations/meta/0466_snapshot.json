@@ -1,6 +1,6 @@
 {
-  "id": "1fd8a146-3f2a-44ad-892a-0af8fb013a9a",
-  "prevId": "e683f503-daef-4e06-8ef8-df785d5d81ed",
+  "id": "62c1ecea-6a46-472a-ba18-a3e6490a7c53",
+  "prevId": "9f555333-2b01-45d4-9310-be58d6e01e16",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6091,28 +6091,6 @@
           "method": "btree",
           "with": {}
         },
-        "conversation_calls_requester_open_idx": {
-          "name": "conversation_calls_requester_open_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"conversation_calls\".\"state\" IN ('reserved', 'in_flight') AND \"conversation_calls\".\"requester_user_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "conversation_calls_period_idx": {
           "name": "conversation_calls_period_idx",
           "columns": [
@@ -11319,6 +11297,13 @@
         },
         "stale_count": {
           "name": "stale_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "crowded_count": {
+          "name": "crowded_count",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,
@@ -23657,6 +23642,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "sent_by_person": {
+          "name": "sent_by_person",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -23906,6 +23898,72 @@
         "users_locale_check": {
           "name": "users_locale_check",
           "value": "\"users\".\"locale\" IN ('ko','ja','en')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.view_marks": {
+      "name": "view_marks",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "view": {
+          "name": "view",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "view_marks_workspace_id_workspaces_id_fk": {
+          "name": "view_marks_workspace_id_workspaces_id_fk",
+          "tableFrom": "view_marks",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "view_marks_user_id_users_id_fk": {
+          "name": "view_marks_user_id_users_id_fk",
+          "tableFrom": "view_marks",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "view_marks_workspace_id_user_id_view_pk": {
+          "name": "view_marks_workspace_id_user_id_view_pk",
+          "columns": ["workspace_id", "user_id", "view"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "view_marks_view_check": {
+          "name": "view_marks_view_check",
+          "value": "\"view_marks\".\"view\" IN ('home')"
         }
       },
       "isRLSEnabled": false

@@ -4,6 +4,7 @@ import {
   textReply,
   toolReply,
 } from "./fake-anthropic.ts";
+import type { RequestCost } from "./fake-bucket.ts";
 
 /**
  * A Messages API whose script rides in the prompt, so a
@@ -31,6 +32,10 @@ export type CallSpec = {
   reply: string;
   delayMs?: number;
   steps?: GateStep[];
+  /** Tokens each reply reports, and what a FAKE_MESSAGES_BUCKET takes for the call. */
+  usage?: { input_tokens: number; output_tokens: number };
+  /** The order class a bucket counts the call under (fake-bucket.ts). */
+  class?: number;
 };
 
 export type GateStep = {
@@ -55,6 +60,8 @@ export type GateSpec = {
    * count at all, as some gateways answer.
    */
   usage?: { input_tokens: number; output_tokens: number };
+  /** The order class a bucket counts the calls under (fake-bucket.ts). */
+  class?: number;
   /**
    * A text to look for in what the model was sent, as base64 so that the
    * prompt carrying this spec does not hold the text itself. The final
@@ -269,6 +276,27 @@ export function firstJsonObject(text: string): string {
   );
 }
 
+/**
+ * What a bucket takes for the request: the usage and class its spec
+ * declares, found as `replyFor` finds the spec. A request with no spec, or
+ * a spec that declares none, costs one request and no tokens.
+ */
+export function costOf(request: RecordedRequest): RequestCost {
+  const messages = (request.body.messages ?? []) as Message[];
+  const hasTools = (request.body.tools ?? []).length > 0;
+  let spec: { usage?: GateSpec["usage"]; class?: number } | undefined;
+  try {
+    spec = hasTools ? planOf(messages)?.spec : callPlanOf(messages)?.spec;
+  } catch {
+    // An unreadable spec fails in replyFor, where the request is answered.
+  }
+  return {
+    input: spec?.usage?.input_tokens ?? 0,
+    output: spec?.usage?.output_tokens ?? 0,
+    class: typeof spec?.class === "number" ? spec.class : null,
+  };
+}
+
 export function replyFor(
   request: RecordedRequest,
   recorded: GateRequest[],
@@ -317,8 +345,14 @@ export function replyFor(
               toolUseIdsIn(messages),
             ),
           );
+    const counted =
+      call.spec.usage === undefined
+        ? reply
+        : { ...reply, usage: call.spec.usage };
     const delayMs = next === undefined ? call.spec.delayMs : next.delayMs;
-    return delayMs === undefined ? reply : Bun.sleep(delayMs).then(() => reply);
+    return delayMs === undefined
+      ? counted
+      : Bun.sleep(delayMs).then(() => counted);
   }
   if (plan === null) return textReply(fallback);
   const { spec, step } = plan;
