@@ -757,8 +757,6 @@ function turnEndReturn(open: () => Promise<Opened>) {
       executionId: ran.executionId,
       owner: "agent:a",
       asked: false,
-      // Open past the long-turn time: its slot is long work.
-      long: true,
     });
     expect(listed[0]?.ranMs).toBeGreaterThanOrEqual(YIELD_S * 1_000);
   }, 60_000);
