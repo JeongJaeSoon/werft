@@ -344,40 +344,65 @@ export function conversationTurnQueueContract(
       );
     });
 
-    test("turns no person called fill only three quarters of the slots: the last quarter is kept for a called turn", async () => {
+    test("with no called turn waiting, turns no person called are handed every slot", async () => {
       const h = harness(subject, 4);
-      const agent = { kind: "agent", id: "agent-share" } as const;
+      const agent = { kind: "agent", id: "agent-fill" } as const;
+      const queued = [];
       for (const priorityClass of [
         "engaged",
         "overheard",
         "engaged",
+        "overheard",
+        "engaged",
       ] as const) {
-        await h.enqueue({ priorityClass, requester: agent });
+        queued.push(await h.enqueue({ priorityClass, requester: agent }));
       }
-      const fourth = await h.enqueue({
-        priorityClass: "overheard",
-        requester: agent,
-      });
-      const uncalledOut = [];
-      for (let i = 0; i < 3; i += 1) uncalledOut.push(await h.take());
-      const taken3 = uncalledOut[0];
 
-      const uncalledPast = await h.turns.nextTurn({
+      const taken = [];
+      for (let i = 0; i < 4; i += 1) taken.push((await h.take()).turn_id);
+      const whileFull = await h.turns.nextTurn({
         runtimeId: runtimeA,
         waitMs: 0,
       });
+
+      // Engaged turns before overheard ones, each class in the order queued.
+      const byClass = [queued[0], queued[2], queued[4], queued[1]];
+      expect<(string | undefined)[]>(taken).toEqual(
+        byClass.map((turn) => turn?.turn_id),
+      );
+      expect(whileFull).toBeNull();
+    });
+
+    test("with every slot taken while turns of each class wait, a called turn queued last is handed the next free slot", async () => {
+      const h = harness(subject, 4);
+      const agent = { kind: "agent", id: "agent-full" } as const;
+      for (let i = 0; i < 4; i += 1) {
+        await h.enqueue({ priorityClass: "engaged", requester: agent });
+      }
+      const out = [];
+      for (let i = 0; i < 4; i += 1) out.push(await h.take());
+      // Requesters with no turn out, as the caller has none: only the class
+      // puts the called turn first.
+      await h.enqueue({
+        priorityClass: "overheard",
+        requester: { kind: "agent", id: "agent-idle-one" },
+      });
+      await h.enqueue({
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: "agent-idle-two" },
+      });
       const called = await h.enqueue({
-        requester: { kind: "user", id: "U0KEPT" },
+        requester: { kind: "user", id: "U0LAST" },
       });
 
-      expect(uncalledPast).toBeNull();
+      const whileFull = await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+      });
+      await h.report(out[0] as ConversationRuntimeTurn);
+
+      expect(whileFull).toBeNull();
       expect((await h.take()).turn_id).toBe(called.turn_id);
-      // All four slots taken now, the kept one too.
-      expect(
-        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
-      ).toBeNull();
-      await h.report(taken3 as ConversationRuntimeTurn);
-      expect((await h.take()).turn_id).toBe(fourth.turn_id);
     });
 
     test("one person mentions in five threads at once: with slots free all five are handed out, the fifth too", async () => {
@@ -469,14 +494,7 @@ export function conversationTurnQueueContract(
             const requester = entry.requester ?? "";
             counts.set(requester, (counts.get(requester) ?? 0) + 1);
           }
-          const inUse = {
-            total: out().length,
-            uncalled: out().filter(
-              (entry) =>
-                entry.priorityClass !== null &&
-                entry.priorityClass !== "called",
-            ).length,
-          };
+          const inUse = { total: out().length };
           return (
             leaseChoices(
               [...heads.values()],

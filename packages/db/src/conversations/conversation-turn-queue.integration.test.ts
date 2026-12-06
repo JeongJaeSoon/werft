@@ -686,7 +686,7 @@ integration(
 );
 
 integration("the installation's slots across API processes", () => {
-  test("two processes leasing at once hand turns no person called no more than the shared three quarters, and keep the last slot for a called one", async () => {
+  test("two processes leasing at once hand turns no person called every slot and no more", async () => {
     const a = await apiProcess(8);
     const b = await apiProcess(8);
     await a.pool.query("DELETE FROM conversation_turn_queue");
@@ -695,31 +695,26 @@ integration("the installation's slots across API processes", () => {
       createPostgresConversationTurnQueue(a.db, key),
       createPostgresConversationTurnQueue(b.db, key),
     ];
-    const queued: Parameters<(typeof queues)[0]["enqueue"]>[1][] = [entry()];
-    for (let i = 0; i < 10; i += 1) {
-      queued.push({
+    for (let i = 0; i < 11; i += 1) {
+      await queues[i % 2]?.enqueue(await fixture.turn(), {
         ...entry(),
         priorityClass: "engaged",
         requester: { kind: "agent", id: "agent-slots" },
       });
     }
-    for (const [index, options] of queued.entries()) {
-      await queues[index % 2]?.enqueue(await fixture.turn(), options);
-    }
 
-    // Eight slots, six shared: more leases at once than turns to hand out.
+    // Eight slots: more leases at once than turns to hand out.
     await Promise.all(
       Array.from({ length: 24 }, (_, index) =>
         queues[index % 2]?.lease({ runtimeId: runtime(), ...lease }),
       ),
     );
-    const { rows } = await a.pool.query<{ total: number; uncalled: number }>(
-      `SELECT count(*)::int AS total,
-         (count(*) FILTER (WHERE priority_class <> 'called'))::int AS uncalled
+    const { rows } = await a.pool.query<{ total: number }>(
+      `SELECT count(*)::int AS total
        FROM conversation_turn_queue WHERE state = 'leased'`,
     );
 
-    expect(rows).toEqual([{ total: 7, uncalled: 6 }]);
+    expect(rows).toEqual([{ total: 8 }]);
   }, 60_000);
 
   test("two processes leasing at once into the last slot hand it out once", async () => {

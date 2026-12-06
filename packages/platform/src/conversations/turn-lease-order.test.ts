@@ -7,7 +7,6 @@ import {
   leaseRequester,
   type SlotWork,
   slotFree,
-  uncalledSlots,
 } from "./turn-lease-order.ts";
 
 type Class = ConversationTurnPriorityClass;
@@ -171,134 +170,70 @@ describe("the order a lease tries waiting turns in", () => {
 });
 
 describe("the installation's slots", () => {
-  test("turns no person called and judgments share three quarters of the slots, rounded down", () => {
-    const shares = [2, 3, 4, 5, 8, 16, 32, 64, 128, 1024].map((slots) => [
-      slots,
-      uncalledSlots(slots),
-    ]);
-
-    expect(shares).toEqual([
-      [2, 1],
-      [3, 2],
-      [4, 3],
-      [5, 3],
-      [8, 6],
-      [16, 12],
-      [32, 24],
-      [64, 48],
-      [128, 96],
-      [1024, 768],
-    ]);
-  });
-
-  // Eight slots, six of them shared: what may take one, by what is taken.
-  type Row = {
-    name: string;
-    work: SlotWork;
-    total: number;
-    uncalled: number;
-    free: boolean;
-  };
-  const called = { kind: "turn", priorityClass: "called" } as const;
-  const engaged = { kind: "turn", priorityClass: "engaged" } as const;
-  const overheard = { kind: "turn", priorityClass: "overheard" } as const;
+  // Eight slots: what may take one, by how many are taken.
+  type Row = { name: string; work: SlotWork; total: number; free: boolean };
+  const turn = { kind: "turn" } as const;
   const judgment = (calledWaiting: number) =>
     ({ kind: "judgment", calledWaiting }) as const;
   const ROWS: Row[] = [
     // Every slot taken: nothing.
-    { name: "full, called", work: called, total: 8, uncalled: 2, free: false },
-    {
-      name: "full, engaged",
-      work: engaged,
-      total: 8,
-      uncalled: 2,
-      free: false,
-    },
-    {
-      name: "full, judgment",
-      work: judgment(0),
-      total: 8,
-      uncalled: 2,
-      free: false,
-    },
-    // The shared six taken: a called turn still, nothing else.
-    {
-      name: "share taken, called",
-      work: called,
-      total: 7,
-      uncalled: 6,
-      free: true,
-    },
-    {
-      name: "share taken, overheard",
-      work: overheard,
-      total: 6,
-      uncalled: 6,
-      free: false,
-    },
-    {
-      name: "share taken, judgment",
-      work: judgment(0),
-      total: 6,
-      uncalled: 6,
-      free: false,
-    },
-    // Under both: any turn.
-    { name: "free, engaged", work: engaged, total: 7, uncalled: 5, free: true },
-    {
-      name: "free, overheard",
-      work: overheard,
-      total: 5,
-      uncalled: 5,
-      free: true,
-    },
+    { name: "full, turn", work: turn, total: 8, free: false },
+    { name: "full, judgment", work: judgment(0), total: 8, free: false },
+    // None kept back: the last slot goes to a turn or a judgment alike.
+    { name: "last slot, turn", work: turn, total: 7, free: true },
+    { name: "last slot, judgment", work: judgment(0), total: 7, free: true },
+    { name: "none taken, turn", work: turn, total: 0, free: true },
     // A judgment leaves the free slots to the called turns waiting for them.
     {
       name: "judgment, room past the waiting",
       work: judgment(2),
       total: 5,
-      uncalled: 3,
       free: true,
     },
     {
       name: "judgment, the waiting fill the rest",
       work: judgment(3),
       total: 5,
-      uncalled: 3,
       free: false,
     },
     {
       name: "judgment, more waiting than free",
       work: judgment(6),
       total: 5,
-      uncalled: 3,
       free: false,
-    },
-    {
-      name: "engaged turn, called ones waiting",
-      work: engaged,
-      total: 5,
-      uncalled: 3,
-      free: true,
     },
   ];
 
   test("whether a turn or a judgment may take a slot: every row", () => {
     const answers = ROWS.map((row) => [
       row.name,
-      slotFree(row.work, { total: row.total, uncalled: row.uncalled }, 8),
+      slotFree(row.work, { total: row.total }, 8),
     ]);
 
     expect(answers).toEqual(ROWS.map((row) => [row.name, row.free]));
   });
 
-  test("a turn with no class takes a slot as a called one does", () => {
-    const inUse = { total: 6, uncalled: 6 };
+  test("with no called turn waiting, turns no person called fill every free slot", () => {
+    const agent = leaseRequester("agent", "V");
+    const topics: [string, Class, string][] = [];
+    for (let i = 1; i <= 10; i += 1) {
+      topics.push([`V${i}`, i % 2 === 0 ? "engaged" : "overheard", agent]);
+    }
 
-    expect(slotFree({ kind: "turn", priorityClass: null }, inUse, 8)).toBe(
-      true,
+    expect(leaseUntilNone(8, topics)).toHaveLength(8);
+  });
+
+  test("with every slot taken and turns of each class waiting, a called turn queued last takes the next free slot", () => {
+    const waiting = [
+      candidate("overheard", "overheard", leaseRequester("agent", "V"), 1),
+      candidate("engaged", "engaged", leaseRequester("agent", "W"), 2),
+      candidate("called", "called", leaseRequester("user", "U"), 3),
+    ];
+
+    expect(ids(leaseChoices(waiting, new Map(), { total: 8 }, 8))).toEqual([]);
+    expect(ids(leaseChoices(waiting, new Map(), { total: 7 }, 8))[0]).toBe(
+      "called",
     );
-    expect(slotFree(engaged, inUse, 8)).toBe(false);
   });
 
   test("however many turns a requester has out, with a slot free their next turn goes", () => {
@@ -311,9 +246,10 @@ describe("the installation's slots", () => {
       candidate("agent", "engaged", leaseRequester("agent", "a1"), 2),
     ];
 
-    expect(
-      ids(leaseChoices(turns, many, { total: 0, uncalled: 0 }, 8)),
-    ).toEqual(["person", "agent"]);
+    expect(ids(leaseChoices(turns, many, { total: 0 }, 8))).toEqual([
+      "person",
+      "agent",
+    ]);
   });
 
   // Each requester's topics, queued in the order given: taken one lease at a
@@ -331,7 +267,7 @@ describe("the installation's slots", () => {
       }),
     );
     const out = new Map<string, number>();
-    const inUse = { total: 0, uncalled: 0 };
+    const inUse = { total: 0 };
     const taken: string[] = [];
     for (;;) {
       const next = leaseChoices(waiting, out, inUse, slots)[0];
@@ -340,7 +276,6 @@ describe("the installation's slots", () => {
       taken.push(next.id);
       out.set(next.requester ?? "", (out.get(next.requester ?? "") ?? 0) + 1);
       inUse.total += 1;
-      if (next.priorityClass !== "called") inUse.uncalled += 1;
     }
   };
   const u = leaseRequester("user", "U");

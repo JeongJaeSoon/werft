@@ -184,7 +184,7 @@ export const executionLimitsKo = {
   "limits.longSession.saved": "긴 세션 시간을 저장했습니다.",
   "limits.conversationSlots.title": "대화 칸",
   "limits.conversationSlots.hint":
-    "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 4분의 1(적어도 한 칸)은 사람이 멘션이나 DM으로 부른 턴만 씁니다.",
+    "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
   "limits.conversationSlots.detail":
     "칸이 다 차면 새 턴과 판단은 칸이 날 때까지 기다립니다. 8보다 크게 올리면 한 에이전트의 동시 턴이 에이전트 상한 8에 걸려 거절될 수 있습니다.",
   "limits.conversationSlots.label": "대화 칸 (개)",
@@ -476,7 +476,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.saved": "Saved the long session time.",
     "limits.conversationSlots.title": "Conversation slots",
     "limits.conversationSlots.hint":
-      "How many model calls conversation turns and judgments hold at once over the whole installation. A quarter of them, at least one, is kept for turns a person called by a mention or a DM.",
+      "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
     "limits.conversationSlots.detail":
       "While every slot is taken, new turns and judgments wait for one. Raised above 8, one agent's turns at once may be refused at the agent's limit of 8.",
     "limits.conversationSlots.label": "Conversation slots",
@@ -769,7 +769,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.saved": "長いセッションの時間を保存しました。",
     "limits.conversationSlots.title": "会話の枠",
     "limits.conversationSlots.hint":
-      "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。4 分の 1 (最低 1 枠) は、人がメンションや DM で呼んだターンだけが使います。",
+      "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
     "limits.conversationSlots.detail":
       "枠がすべて埋まっていると、新しいターンと判断は枠が空くまで待ちます。8 より大きくすると、1 つのエージェントの同時ターンがエージェント上限 8 で拒否されることがあります。",
     "limits.conversationSlots.label": "会話の枠",

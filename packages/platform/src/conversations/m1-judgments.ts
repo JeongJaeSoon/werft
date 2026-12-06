@@ -35,7 +35,6 @@ import type {
   NewChannelSummaryLine,
 } from "./ports/channel-summary-store.ts";
 import type { SummaryFolder } from "./summary-folds.ts";
-import { uncalledSlots } from "./turn-lease-order.ts";
 
 /** The channel a judgment is in. */
 export type M1Place = {
@@ -607,8 +606,8 @@ export const M1_RECHECK_MS = 1_000;
 
 /**
  * Judges what is due on every replica. A pass has as many places as the
- * installation's slots leave to work no person called (`uncalledSlots`), read
- * at its start; how many judgments run at once over every replica is the
+ * installation's slots, read at its start; how many judgments run at once
+ * over every replica is the
  * stores' to hold, each taking a slot under the slots' lock. Each
  * time a place frees, a thread's waiting replies go before the buffer's
  * batches, so batches that fill the pass do not starve a reply; but while a
@@ -652,7 +651,7 @@ export function createM1JudgmentRunner(deps: {
   };
   async function runOnce(stopped: () => boolean = () => false) {
     const slots = await readSetting(slotsSetting);
-    const places = uncalledSlots(slots);
+    const places = slots;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
     const going = () => !stopped() && clock() < deadline;
