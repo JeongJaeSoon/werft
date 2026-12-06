@@ -320,6 +320,20 @@ export type TurnYieldOutcome =
   | "awaiting_input"
   | "uncovered";
 
+/** A worker whose turn waits on a person, as `personWaits` lists it. */
+export type PersonWait = ExecutionRef & { sessionId: string; askedAt: Date };
+
+/** The turns of one backend that hold a slot while they wait on a person. */
+export type PersonWaits = {
+  /**
+   * Slots on their way back: a park already open, and a turn whose park
+   * time comes within the minute a declined park is put off.
+   */
+  parking: number;
+  /** Turns whose park time is further off, the longest waiting first. */
+  later: PersonWait[];
+};
+
 /** The scheduling pass lock, while this pass holds it. */
 export type PassLock = {
   /**
@@ -595,6 +609,18 @@ export interface SchedulerStore {
    * when there was none left to take back.
    */
   withdrawTurnYield(turn: SlotTurn): Promise<boolean>;
+  /**
+   * See `PersonWaits`; the claimed launches of `backend` that hold a slot
+   * for a turn whose open request has a park time.
+   */
+  personWaits(backend: ExecutionBackendKind): Promise<PersonWaits>;
+  /**
+   * Brings the park time of the turn's open requests to now, so the pass
+   * that parks due requests parks it. Only a time `PersonWaits.later`
+   * means moves: one a worker put off after declining a park (`not_now`)
+   * is left to come. False when none moved.
+   */
+  hastenPark(wait: PersonWait): Promise<boolean>;
   /** Open launches for `backend` only; other backends' rows are theirs. */
   listActiveExecutions(
     backend: ExecutionBackendKind,

@@ -79,7 +79,7 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 
 | 화면의 칸 (옛 env) | 기본값 | 의미와 허용 범위 | 넘었을 때 |
 |---|---|---|---|
-| 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | 1800 | 정수 1–604800초. 승인·질문 요청을 받는 기간이다. 등록된 요청은 worker가 이 값만큼 기다리고, 이미 등록된 요청은 바꾼 값을 따르지 않는다. gateway가 등록하기 전까지는 worker가 30분 기다린다. turn 시간에는 대기 시간도 들어가므로, 대기는 그 상한을 넘지 못한다 | 답이 없는 요청을 닫는다 |
+| 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | 1800 | 정수 1–604800초. 승인·질문 요청을 받는 기간이다. 등록된 요청은 worker가 이 값만큼 기다리고, 이미 등록된 요청은 바꾼 값을 따르지 않는다. gateway가 등록하기 전까지는 worker가 30분 기다린다. turn 시간에는 대기 시간도 들어가므로, 대기는 그 상한을 넘지 못한다. park할 수 있는 요청은 park 대기 뒤 park되어 park 뒤 수명까지 답을 받으므로, 이 기간에 닫히는 것은 park하지 못한 요청이다 | 답이 없는 요청을 닫는다 |
 | 턴 시간 (`MAX_TURN_SECONDS`) | 3600 | 정수 1–604800초. turn 하나의 벽시계 상한이고 승인 대기도 포함한다. worker env `WORKER_MAX_TURN_SEC`로 전달된다 | turn `failed(turn_timeout)`. 엔진이 응답하지 않으면 `outcome_unknown(turn_timeout)` |
 | 멈춘 턴 (`turn_stall_after_sec`, 옛 env 없음) | 1800 | 정수 60–604800초. turn 하나가 모델 응답도 도구 출력도 없이 지날 수 있는 시간이다. 사람의 답을 기다리는 동안은 세지 않는다. worker는 turn마다 next-input 답으로 값을 받으므로, 바꾸면 다음 turn부터 닿고 worker를 다시 띄우지 않는다. 도구의 출력은 그 호출이 끝날 때 오고, 아직 스트리밍 중인 모델 응답은 조각이 올 때마다 활동으로 센다. 출력 없는 도구도 이 시간을 넘으면 끝납니다. 긴 빌드나 MCP 도구를 쓰면 더 길게 잡으세요 | 그 turn만 `failed(turn_stalled)`로 끝나고 세션은 다음 입력을 받는다. Slack 스레드에 멈췄다는 한 줄이 남는다. 엔진이 멈추라는 요청에 답하지 않으면 `outcome_unknown(turn_stalled_interrupt_unanswered)`. 값을 읽지 못하면 worker에 새 turn을 넘기지 않는다(재시도할 수 있는 503) |
 | 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | 2 | 정수 0–10. 실패한 provider 요청을 다시 보내는 횟수. worker env `WORKER_PROVIDER_MAX_RETRIES`를 거쳐 SDK `CLAUDE_CODE_MAX_RETRIES`로 전달된다. 0이면 첫 실패에서 turn이 끝난다 | turn `failed(api_error)`. turn 상세 `result`에 `api_error_status`·`provider_error`·`last_retry_status`가 남는다 |
@@ -100,9 +100,8 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 | 세션 기록 보관: 보관 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | 세기만 함 (`true`) | 세기만 함·실제로 옮김. 세기만 하면 옮길 수만 로그에 남긴다. 화면은 API의 object store 설정으로 보아 보관할 수 없는 설치이면 그렇다고 알린다 | 해당 없음 |
 | 멈춘 세션의 작업 공간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). `stopped` 세션의 workspace(Docker volume, Kubernetes PVC)를 stop한 때부터 남겨 두는 시간이다. 0이면 다음 회수 때 바로 회수한다. scheduler가 회수할 때마다 DB에서 읽는다([worker 작업 공간](/run-server/self-hosting/reference/storage)) | scheduler가 workspace를 회수하고, 다음 resume은 checkpoint에서 복원한다 |
 | 일시 정지한 세션의 작업 공간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). resume이 받아들일 checkpoint가 있는 `paused` 세션의 workspace를 pause한 때부터 남겨 두는 시간이다 | 멈춘 세션과 같다 |
-| 시간 park (`timed_park_enabled`, 화면 없음) | 꺼짐 (`false`) | `true`·`false`. 켜면 승인 대기 checkpoint가 있는 승인·질문 요청이 park 대기 동안 답을 받지 못했을 때 그 turn을 park하고 worker를 내려놓는다. 꺼져 있으면 요청은 사람 응답 기간까지 기다린다 | park한 세션은 `paused`(답을 기다림)가 되고, 묶음의 마지막 답이 turn을 잇는다. 묶음의 요청이 답 없이 모두 만료되면 거절로 turn을 잇는다. 작업은 열린 채로 두고, 요청자에게 세션 스레드의 줄이나 Slack DM으로 알린다. 사람이 넘겨받은 pause와 꺼진 동안 만료된 묶음은 사람의 resume을 기다린다 |
-| park 대기 (`pending_request_park_after_sec`, 화면 없음) | 300 | 정수 1–604800초. 요청을 등록한 때부터 park까지의 시간이다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 바로 park한다. 세션의 `permission_wait`는 줄이기만 한다 | 시간 park와 같다 |
-| park 뒤 수명 (`parked_request_ttl_sec`, 화면 없음) | 604800 (7일) | 정수 1–604800초. park된 요청이 등록한 때부터 답을 받는 기간이다. 세션의 `permission_wait`는 줄이기만 한다 | 답이 없는 요청은 만료되어 거절로 닫히고, 시간 park가 켜져 있으면 그 거절로 turn을 잇는다 |
+| park 대기 (`pending_request_park_after_sec`, 화면 없음) | 300 | 정수 1–604800초. 승인 대기 checkpoint가 있는 승인·질문 요청이 등록한 때부터 이만큼 답을 받지 못하면 그 turn을 park하고 worker를 내려놓는다. slot이 모두 찼고 slot이 나면 뜰 세션이 기다리면 이 시간을 기다리지 않고 바로 park한다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 바로 park한다. 세션의 `permission_wait`는 줄이기만 한다 | park한 세션은 `paused`(답을 기다림)가 되고 slot을 돌려준다. 묶음의 마지막 답이 turn을 잇고, 그 세션은 다시 차례를 기다려 slot을 받는다. 묶음의 요청이 답 없이 모두 만료되면 거절로 turn을 잇는다. 작업은 열린 채로 두고, 요청자에게 세션 스레드의 줄이나 Slack DM으로 알린다. 사람이 넘겨받은 pause는 사람의 resume을 기다린다 |
+| park 뒤 수명 (`parked_request_ttl_sec`, 화면 없음) | 604800 (7일) | 정수 1–604800초. park된 요청이 등록한 때부터 답을 받는 기간이다. 세션의 `permission_wait`는 줄이기만 한다 | 답이 없는 요청은 만료되어 거절로 닫히고, 그 거절로 turn을 잇는다 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, 화면 없음) | 1000 | 정수 1–100000. api 프로세스 하나가 1분에 받는 서명이 맞는 Slack 이벤트 수(모든 에이전트 합). 서명이 틀린 요청은 세지 않는다 | `429 RATE_LIMITED`와 `Retry-After`. Slack이 다시 보낸다 |
 | Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, 화면 없음) | 600 | 정수 1–100000. 에이전트 하나에 온 사람의 글과 그 에이전트 앱 자신의 글을 1분에 센 수 | Slack 이벤트 전체와 같다 |
 | Slack 이벤트 봇 (`slack_events_bot_per_minute`, 화면 없음) | 120 | 정수 1–100000. 에이전트 하나에 온 다른 봇의 글을 1분에 센 수. 사람의 글과 따로 세므로 봇 글이 몰려도 사람의 멘션은 429를 받지 않는다 | Slack 이벤트 전체와 같다 |
@@ -111,7 +110,11 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 
 Slack 이벤트 세 키도 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. 세 수는 api 프로세스(replica)마다 따로 센다. 이벤트는 서명을 확인한 뒤에만 세고, 자기 통(에이전트 또는 봇)과 전체 통이 모두 받을 때만 센다. 이와 따로, 그 api 프로세스가 아직 찾은 적 없는 에이전트의 서명 비밀을 DB에서 읽는 일(모르는 에이전트 ID로 온 요청 등)은 프로세스마다 1분에 1,000번까지이고, 넘으면 429다. 찾은 적 있는 에이전트의 비밀은 캐시 시간(60초)이 지나 다시 읽어도 이 수에 세지 않는다. 이 수는 설정이 아니다.
 
-시간 park 세 키는 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. park 대기가 사람 응답 기간보다 짧고 사람 응답 기간이 park 뒤 수명보다 길지 않을 때만 요청이 park 시각을 받는다. 그렇지 않으면 켜 두어도 요청은 지금처럼 기다리다 만료된다. 켜면 drain park도 park 뒤 수명을 받는다. 켜 둔 동안 등록되어 park 시각을 받은 요청은 worker가 내려가며(drain) park한 turn에서도 park 뒤 수명까지 답을 받는다. park 시각을 받지 않은 요청(꺼져 있을 때 등록된 요청 포함)은 drain park 뒤에도 사람 응답 기간에 끝난다.
+park 두 키는 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. park 대기가 사람 응답 기간보다 짧고 사람 응답 기간이 park 뒤 수명보다 길지 않을 때만 요청이 park 시각을 받는다. 그렇지 않으면 요청은 사람 응답 기간까지 기다리다 만료된다. park 시각을 받은 요청은 worker가 내려가며(drain) park한 turn에서도 park 뒤 수명까지 답을 받는다. park 시각을 받지 않은 요청은 drain park 뒤에도 사람 응답 기간에 끝난다.
+
+park 시각을 받지 못하는 요청은 사람 응답 기간(기본 30분)에 거절로 닫힌다. 승인 대기 checkpoint를 남기지 못한 요청, `auto` 모드에서 분류기가 거절해 사람에게 묻는 호출, park를 모르는 옛 worker의 요청이 그렇다. worker가 park를 끝내 거절한 turn의 요청도 같다.
+
+옛 키 `timed_park_enabled`는 park를 켜고 끄던 키다. park는 이제 늘 켜져 있고 끄는 설정은 없다. API는 이 키를 받아 저장하지만 어디에도 쓰지 않으며, 다음 릴리스에서 지운다.
 
 과금하는 연결(`billing: none`이 아닌 연결)에서는 단가를 모르는 모델을 부르지 않는다. 단가 미상 호출에는 금액을 붙일 수 없어 비용 상한이 그 호출을 세지 못하기 때문이다(아래 "사용량과 비용 계측"). 세션은 단가 미상 모델로 여는 호출을 `BUDGET_EXCEEDED`로 거절하고 아무것도 잡지 않는다. 요청한 모델의 단가를 알아도 답이 단가 미상 모델을 대면 그 호출은 단가 미상으로 표시되고, 그 세션은 다음 모델 호출부터 단가를 아는 모델의 것까지 거절한다. 판정은 호출을 열 때 하므로, 이미 열려 있던 호출은 그대로 끝난다. 새 turn의 dispatch는 이 판정으로 막지 않으므로, 이렇게 멈춘 세션의 turn은 시작한 뒤 첫 호출에서 실패한다. 단가를 아는 모델만 부르고, 단가 미상으로 표시된 호출도 단가 미상 모델로 열린 예약도 없는 세션은 이 판정으로 거절되지 않는다. 과금 없음 연결의 호출은 판정하지 않는다. 이 거절은 비용·토큰 상한의 거절과 다른 이유로 세션 상세에 보인다(`attention.session_limit`: `unknown_price_tokens`. 비용·토큰 상한은 `spend`). 세션이 비용·토큰 상한에 닿았거나 앞서 예산 계정에 거절된 적이 있으면 세션 상세는 그쪽을 먼저 보인다. 올려서 풀 설정은 없다. 단가를 아는 모델로 새 세션을 시작하거나, 과금하지 않는 자체 호스팅 모델이면 admin이 비용 집계를 하지 않는 연결([모델 연결](/run-server/self-hosting/model-connections)의 `billing: none`)을 추가해 쓴다.
 

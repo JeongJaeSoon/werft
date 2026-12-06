@@ -21,6 +21,7 @@ const clean: SchedulerRunSummary = {
   waitingForCapacity: [],
   slotsReturnedForRoom: [],
   idleWorkersStopped: [],
+  parksHastened: [],
   yieldsRequested: [],
   yieldsWithdrawn: [],
   waitingForRoom: [],

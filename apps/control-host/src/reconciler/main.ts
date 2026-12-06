@@ -26,7 +26,6 @@ import {
   remindParkedGroups,
   settleEndedAttemptExchanges,
   syncHandOffClosing,
-  timedParksOn,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
@@ -182,11 +181,8 @@ export function reconcileOnce(
         deadlineMs: TERMINATE_DEADLINE_MS,
         logger,
       }),
-    // Only a saved true turns timed parks on; the key's default is off.
-    parkDue: async (options) =>
-      parkDueRequests(db, { ...options, enabled: await timedParksOn(db) }),
+    parkDue: (options) => parkDueRequests(db, options),
     expireParked: (options) => expireParkedGroups(db, options),
-    // Reminders go only for parks the clock made, so off with them.
     remindParked: (options) => remindParkedGroups(db, options),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     expireDecisions: (options) => expireAuthzDecisions(db, options),
