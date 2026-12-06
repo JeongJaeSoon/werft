@@ -1496,6 +1496,104 @@ describe("PostgresSchedulerStore", () => {
         failed_turn_count: 1,
       });
     });
+
+    /** Reserved, and refused for room before anything was built. */
+    async function roomlessLaunch() {
+      const sessionId = await insertUnassigned({ status: "queued" });
+      const intent = await store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+      if (!intent) throw new Error("no intent");
+      return { intent, sessionId };
+    }
+
+    const NO_NETWORK =
+      "the Docker daemon holds 4 worker networks, at EXECUTION_NETWORK_LIMIT 4";
+
+    test("for a launch built nothing, is kept on the same wait without a credential to hold open", async () => {
+      const { intent } = await roomlessLaunch();
+      // `recordCapacityWait` keeps its guard: no credential, no wait.
+      expect(await store.recordCapacityWait(intent, NO_NETWORK)).toBeNull();
+
+      const first = await store.recordRoomWait(intent, NO_NETWORK);
+      expect(first).toMatchObject({ began: true, previousMessage: null });
+      const second = await store.recordRoomWait(intent, NO_NETWORK);
+      expect(second).toMatchObject({
+        began: false,
+        previousMessage: NO_NETWORK,
+      });
+      expect(second?.since).toEqual(first?.since as Date);
+
+      const launch = await launchOf(intent.executionId);
+      expect(launch?.capacityWaitMessage).toBe(NO_NETWORK);
+      expect(launch?.nonceHash).toBeNull();
+      expect(launch?.nonceExpiresAt).toBeNull();
+      const [active] = await store.listActiveExecutions("local_docker");
+      expect(active?.capacityWaitSince).toEqual(first?.since as Date);
+    });
+
+    test("for a launch built nothing, is not kept once it is asked to go, claimed or another generation", async () => {
+      const asked = await roomlessLaunch();
+      await db
+        .update(executions)
+        .set({ desiredState: "terminated" })
+        .where(eq(executions.id, asked.intent.executionId));
+      expect(await store.recordRoomWait(asked.intent, NO_NETWORK)).toBeNull();
+
+      const claimed = await roomlessLaunch();
+      await db.insert(attempts).values({
+        authRevision: 1,
+        executionGeneration: claimed.intent.generation,
+        executionId: claimed.intent.executionId,
+        id: "att-room",
+        leaseEpoch: 1,
+        leaseExpiresAt: NOW,
+        sessionId: claimed.sessionId,
+        state: "running",
+      });
+      await db
+        .update(workerLaunches)
+        .set({ claimedAttemptId: "att-room" })
+        .where(eq(workerLaunches.executionId, claimed.intent.executionId));
+      expect(await store.recordRoomWait(claimed.intent, NO_NETWORK)).toBeNull();
+
+      const moved = await roomlessLaunch();
+      await db
+        .update(executions)
+        .set({ generation: moved.intent.generation + 1 })
+        .where(eq(executions.id, moved.intent.executionId));
+      expect(await store.recordRoomWait(moved.intent, NO_NETWORK)).toBeNull();
+
+      for (const { intent } of [asked, claimed, moved]) {
+        expect(
+          (await launchOf(intent.executionId))?.capacityWaitSince,
+        ).toBeNull();
+      }
+    });
+
+    test("for a launch built nothing, past the limit fails the queued input with NO_CAPACITY", async () => {
+      const { intent, sessionId } = await roomlessLaunch();
+      await queueInput(sessionId, 1);
+      await store.recordRoomWait(intent, NO_NETWORK);
+      await db
+        .update(workerLaunches)
+        .set({ capacityWaitSince: new Date(Date.now() - LIMIT_MS - 1_000) })
+        .where(eq(workerLaunches.executionId, intent.executionId));
+
+      expect(await store.giveUpForCapacity(intent, LIMIT_MS)).toBe(true);
+
+      expect((await launchOf(intent.executionId))?.launchFailureCount).toBe(0);
+      expect(
+        await db
+          .select({ status: turns.status, reason: turns.terminalReason })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId)),
+      ).toEqual([{ status: "failed", reason: "no_capacity" }]);
+    });
   });
 
   test("a resume that found no room in time goes back to paused with its checkpoint", async () => {

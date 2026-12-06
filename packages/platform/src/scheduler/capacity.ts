@@ -2,9 +2,14 @@ import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
 import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
 import type {
   ExecutionObservation,
+  ExecutionRef,
   ExecutionRoomError,
 } from "./ports/execution-backend.ts";
-import type { ActiveExecution, IdleWorkers } from "./ports/scheduler-store.ts";
+import type {
+  ActiveExecution,
+  CapacityWait,
+  IdleWorkers,
+} from "./ports/scheduler-store.ts";
 
 /**
  * The provider's reason an unclaimed launch's resource has no room, or
@@ -18,6 +23,23 @@ export function capacityShortageOf(
     return undefined;
   }
   return observed.unschedulable;
+}
+
+/**
+ * The last pass had no room to build the launch (`waitForRoom` left it
+ * pending with nothing built) and nothing has been built since: its wait
+ * goes on, and the ensure this pass makes decides whether it ends.
+ */
+export function stillWithoutRoom(
+  execution: ActiveExecution,
+  observed: ExecutionObservation,
+): boolean {
+  return (
+    !observed.found &&
+    !execution.claimed &&
+    execution.observedState === "pending" &&
+    execution.providerRef === null
+  );
 }
 
 /**
@@ -48,19 +70,31 @@ export async function waitForCapacity(
   } else if (wait.previousMessage !== message) {
     logger.warn("Execution still waiting for capacity", fields);
   }
-  if (wait.waitedMs >= CAPACITY_WAIT_LIMIT_MS) {
-    lock.throwIfAborted();
-    if (await store.giveUpForCapacity(ref, CAPACITY_WAIT_LIMIT_MS)) {
-      summary.launchesNoCapacity.push(ref);
-      logger.error(
-        "Execution found no capacity in time; queued input failed with NO_CAPACITY",
-        { ...fields, limit_ms: CAPACITY_WAIT_LIMIT_MS },
-      );
-    }
-    return;
-  }
+  if (await waitedPastLimit(ctx, ref, wait, fields)) return;
   summary.waitingForCapacity.push(ref);
   await makeRoom(ctx, execution);
+}
+
+/**
+ * Past `CAPACITY_WAIT_LIMIT_MS` the launch is given up on: true, and
+ * nothing more is done for it this pass.
+ */
+async function waitedPastLimit(
+  ctx: PassContext,
+  ref: ExecutionRef,
+  wait: CapacityWait,
+  fields: Record<string, unknown>,
+): Promise<boolean> {
+  if (wait.waitedMs < CAPACITY_WAIT_LIMIT_MS) return false;
+  ctx.lock.throwIfAborted();
+  if (await ctx.store.giveUpForCapacity(ref, CAPACITY_WAIT_LIMIT_MS)) {
+    ctx.summary.launchesNoCapacity.push(ref);
+    ctx.logger.error(
+      "Execution found no capacity in time; queued input failed with NO_CAPACITY",
+      { ...fields, limit_ms: CAPACITY_WAIT_LIMIT_MS },
+    );
+  }
+  return true;
 }
 
 /** The wait ended: the resource has room now, or is no longer pending. */
@@ -168,26 +202,34 @@ export async function makeSlotRoom(
 
 /**
  * The provider had no room to build the launch and built nothing. Counted on
- * every pass it lasts and said once when it begins (`began`). Nothing is
- * asked to make room: it waits for a worker to end on its own. The slot
- * stays held, so the launch keeps its place ahead of sessions that have none
- * yet.
+ * every pass it lasts and said once when it begins. Nothing is asked to make
+ * room: it waits for a worker to end on its own. The slot stays held, so the
+ * launch keeps its place ahead of sessions that have none yet — up to
+ * `CAPACITY_WAIT_LIMIT_MS`, then it ends as a resource waiting for a node
+ * does.
  */
-export function waitForRoom(
+export async function waitForRoom(
   ctx: PassContext,
   execution: Pick<ActiveExecution, "executionId" | "generation" | "sessionId">,
   error: ExecutionRoomError,
-  began: boolean,
-): void {
+): Promise<void> {
   const ref = refOf(execution);
-  ctx.summary.waitingForRoom.push(ref);
-  if (began) {
-    ctx.logger.warn("Execution waiting for room; nothing was built", {
-      ...fieldsOf(ref),
-      reason: error.reason,
-      session_id: execution.sessionId,
-    });
+  ctx.lock.throwIfAborted();
+  const wait = await ctx.store.recordRoomWait(ref, error.reason);
+  // A worker bound, or the launch moved on, since the rows were read.
+  if (wait === null) return;
+  const fields = {
+    ...fieldsOf(ref),
+    reason: error.reason,
+    session_id: execution.sessionId,
+    waiting_since: wait.since.toISOString(),
+    waited_ms: wait.waitedMs,
+  };
+  if (wait.began) {
+    ctx.logger.warn("Execution waiting for room; nothing was built", fields);
   }
+  if (await waitedPastLimit(ctx, ref, wait, fields)) return;
+  ctx.summary.waitingForRoom.push(ref);
 }
 
 /**
