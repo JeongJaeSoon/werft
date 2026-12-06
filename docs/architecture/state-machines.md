@@ -718,7 +718,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 - 이미 요청한 turn을 먼저 다시 판정한다. 아직 뽑히면 그대로 두고 pass당 상한에 세지 않는다. 그래서 요청이 pass마다 다른 turn으로 옮겨 다니지 않는다.
 - 같은 주인의 세션이 뽑히는 자리에는 요청하지 않는다. 한 주인 안의 순서는 turn 끝(T21)이 정한다. 몫을 넘긴 주인의 대기도 뽑히면 후보다(W1은 그런 대기를 위해 쉬는 worker를 떼지 않는다). `planLaunches`는 적게 돌리는 주인을 먼저 뽑으므로 받는 쪽은 언제나 주는 쪽보다 적게 돌린다.
 - 양보로 멈춘 turn은 돌아올 때까지 긴 일 칸의 제 자리를 쥔다. 그래서 양보는 긴 일의 수를 바꾸지 않는다. 여기서 셋이 따라 나온다.
-  - 긴 일의 수는 슬롯을 쥔 긴 일에, 줄에서 기다리는 "긴 turn을 양보하고 이어 가는 세션"을 더한 것이다(`longWorkCounted`). 양보한 turn이 긴 일이었는지는 멈춘 때로 본다: 그 turn이 `queue_long_turn_sec` 이상 돌았거나 세션이 긴 세션이다. 사람이 이어 가는 turn을 멈추면 더는 세지 않는다. 줄 읽기와 예약의 재셈(`longSlotLeft`)이 같은 수를 센다. 줄 읽기는 그 가운데 슬롯을 쥔 수(`longHeld`)도 따로 낸다.
+  - 긴 일의 수는 슬롯을 쥔 긴 일에, 줄에서 기다리는 "긴 turn을 양보하고 이어 가는 세션"을 더한 것이다(`longWorkCounted`). 슬롯을 쥔 긴 일은 `queue_long_turn_sec` 열린 turn이 있거나, 긴 세션이거나, 양보한 긴 turn을 이어 가는 turn이 아직 끝나지 않은 세션이다. 양보한 turn이 긴 일이었는지는 멈춘 때로 본다: 그 turn이 `queue_long_turn_sec` 이상 돌았거나 세션이 긴 세션이다. 사람이 이어 가는 turn을 멈추면 더는 세지 않는다. 줄 읽기와 예약의 재셈(`longSlotLeft`)이 같은 수를 센다. 줄 읽기는 그 가운데 슬롯을 쥔 수(`longHeld`)도 따로 낸다.
   - `slot_yielded`로 끝난 긴 turn을 이어 가는 queued turn이 있는 대기 세션(`carriesYield`, 위에서 세는 세션과 같은 조건)은 긴 일 칸에 막히지 않는다. `planLaunches`는 빈 자리와 줄 순서만으로 그 세션을 뽑고, 뽑아도 긴 일을 하나 더 세지 않는다(이미 세고 있다).
   - 다만 칸에 드는 만큼만 제 자리를 쥔다. 남은 칸은 긴 일 칸에서 지금 슬롯을 쥔 긴 일 수(`longHeld`)를 뺀 것이다. 줄에서 기다리는 이 세션들은 남은 칸 셈에 넣지 않는다. 이 세션들 가운데 맡김 시간(`SEAT_RULES.yieldEntrustMs`, 30초) 안에 양보로 자리를 내놓은 세션이 먼저, 그다음 줄 순서(먼저 선 것부터)로 남은 칸만큼이 칸을 건너뛰어 돌아온다. 그래서 방금 양보한 turn은 칸을 넘어 돌아온 세션에게 제 칸을 내주지 않는다. 나머지는 칸을 건너뛰지 않고 보통 긴 일로 줄에 선다. 거절이 아니라 기다림이다. 긴 일이 끝나 칸이 하나 비면 줄 맨 앞의 하나가 그 칸으로 돌아온다. 이 셈은 이 자리가 비었다고 칠 때(turn 끝의 긴 세션)는 그 하나를 뺀 수로 본다.
   - 칸이 넘치는 길: 줄 조건에서 잠시 빠진 세션(restore 실패 backoff, 멈춤, 예산 넘김)은 세지 않으므로, 그 사이 새 긴 일이 그 칸 자리를 받을 수 있다. 또 슬롯을 쥔 turn이 그 자리에서 길어져 칸을 넘을 수 있다. 그 동안 양보한 turn이 늘어도 칸을 넘는 수(셈 − 칸)는 늘지 않는다. 양보는 쥔 긴 일 하나를 줄의 세션 하나로 옮길 뿐이다.
@@ -796,7 +796,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 - 요청과 멈춤 사이에 줄이 바뀔 수 있다. 그 사이에 다른 turn의 끝이 자리를 내놓았으면 다음 pass가 그 요청을 거둔다(W4). pass보다 그 turn의 다음 도구가 먼저 오면 turn은 그대로 멈추고, 줄이 청한 것보다 자리가 하나 더 돌아온다. 잃는 것은 checkpoint와 복원 한 번이고, 멈춘 turn은 줄에 서서 이어 간다. 모델 체크는 이 겹침을 그대로 돌린다. 양보한 자리는 판정 때 뽑힌 세션이 아니라 그 자리가 돌아온 때의 줄 순서로 간다. 다만 맡김 시간 안에는 짧은 대기 안의 순서다(위 "맡김").
 - turn이 돈 시간은 api가 앱 시계로 적은 `started_at`과 DB 시계의 차다. 두 호스트의 시계가 어긋난 만큼 요청이 이르거나 늦다. 긴 turn·긴 세션 판정도 같다.
 - 긴 세션 판정은 worker를 잃고 아직 닫지 않은 turn의 시간도 돈 시간으로 센다(길어야 lease 하나). 양보 후보는 슬롯을 쥔 도는 turn뿐이라 이 차이는 후보를 바꾸지 않고, 그 세션이 긴 일인지에만 닿는다.
-- 돌아온 세션은 슬롯을 쥔 다른 일과 같은 식으로 센다. 양보 기준 시간을 `queue_long_session_sec`보다 짧게 둔 설치에서는, 긴 turn으로 양보한 세션이 돌아온 뒤 이어 가는 turn이 `queue_long_turn_sec`을 돌 때까지 긴 일로 세지 않는다. 그동안 긴 일이 칸보다 하나 더 돌 수 있다. 기본값(양보 30분, 긴 세션 30분)에서는 돌아온 때부터 긴 세션이다.
+- 돌아온 세션은 이어 가는 turn이 끝날 때까지 슬롯을 쥔 긴 일로 센다. 이어 가는 turn은 새로 시작하므로, 이 조건이 없으면 양보 기준 시간을 `queue_long_session_sec`보다 짧게 둔 설치에서 그 turn이 `queue_long_turn_sec`을 돌 때까지 긴 일로 세지 않는다. 그 틈에 긴 일 칸이 하나 빌 때마다 pass가 칸이 빈 것으로 읽어, 양보한 세션이 하나씩 더 돌아와 칸을 넘는다(양보 60초·긴 turn 120초, 자리 10에 기다리던 셋이 모두 돌아와 긴 일 9). 기본값(양보 30분, 긴 세션 30분)에서는 돌아온 때부터 긴 세션이라 이 조건이 수를 바꾸지 않는다. `turn-end-return.integration.test.ts`의 `with the yield time shorter than the long-turn time, a long slot freed takes back one turn that yielded, not three: a turn carried back holds its slot as long work until it ends, and long work holds seven of ten slots`, `at the defaults, the yield time no shorter than the long-session time, a long slot freed takes back one turn that yielded as before: the session ran long, and long work holds seven of ten slots`.
 
 ### 도구 경계에서 멈추기
 

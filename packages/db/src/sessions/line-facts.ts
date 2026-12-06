@@ -94,14 +94,17 @@ export function sessionRanLong(
 
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
- * one of its queued turns was carried from a turn that ended `slot_yielded`
- * and was long work as it stopped (it ran `turnSec`, or the session ran
- * long). A person who stops that turn ends it.
+ * one of its queued turns (or, given `unfinished`, one not yet ended) was
+ * carried from a turn that ended `slot_yielded` and was long work as it
+ * stopped (it ran `turnSec`, or the session ran long). A person who stops
+ * that turn ends it.
  */
 function carriesYieldedTurn(
   sessionId: AnyPgColumn,
   times: LongWorkTimes,
+  unfinished = false,
 ): SQL<boolean> {
+  const carried = unfinished ? UNFINISHED_TURN_STATUSES : (["queued"] as const);
   return sql<boolean>`EXISTS (
     SELECT 1 FROM ${turns} carried_turn
     JOIN ${turns} yielded_turn
@@ -109,7 +112,10 @@ function carriesYieldedTurn(
       AND yielded_turn.sequence::text
         = carried_turn.requester_auth #>> '{carried_from,turn}'
     WHERE carried_turn.session_id = ${sessionId}
-      AND carried_turn.status = 'queued'
+      AND carried_turn.status IN (${sql.join(
+        carried.map((status) => sql`${status}`),
+        sql`, `,
+      )})
       AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
       AND (yielded_turn.ended_at - yielded_turn.started_at
           >= ${times.turnSec}::double precision * interval '1 second'
@@ -140,7 +146,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
 
 /**
  * Long work the long share counts. Held slots that are long work: a turn of
- * the session open `turnSec`, or the session ran long. And the sessions in
+ * the session open `turnSec`, the session ran long, or a turn not yet ended
+ * carries on a long turn that yielded (it runs anew, so neither of the
+ * others may hold for it when the yield time is short). And the sessions in
  * line (`waiting`, the condition on `unassigned_sessions` ⋈ `sessions`)
  * that carry on a long turn that yielded: a turn that yields keeps its
  * place in the share until it is back, so a yield neither empties the share
@@ -164,7 +172,8 @@ async function longWorkCounted(
             AND ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])}
             AND ${turns.startedAt}
               <= ${DB_NOW} - ${times.turnSec}::double precision * interval '1 second'
-        ) OR ${sessionRanLong(workerLaunches.sessionId, times)})`,
+        ) OR ${sessionRanLong(workerLaunches.sessionId, times)}
+          OR ${carriesYieldedTurn(workerLaunches.sessionId, times, true)})`,
       ),
     );
   const [away] = await db
