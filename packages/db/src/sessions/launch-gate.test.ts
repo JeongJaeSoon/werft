@@ -229,8 +229,32 @@ describe("launchRefusal answers as the condition it replaced, for every session"
     expect(await differingFromBefore("claimCandidate")).toEqual([]);
   });
 
-  test("claimLocked: the picked session under its lock, budget unread, clock reads included", async () => {
-    expect(await differingFromBefore("claimLocked")).toEqual([]);
+  test("claimLocked: the picked session under its lock, and its budget, which the condition it replaced left unread; the clock is read as before, and not at all for a spent session", async () => {
+    const differing: unknown[] = [];
+    for (const budget of BUDGETS) {
+      for (const session of SESSIONS) {
+        const spent = budgetExceeded(session, budget);
+        const expected = {
+          through: BEFORE.claimLocked(session, budget, NOW) && !spent,
+          clockReads:
+            READ_CLOCK_BEFORE.claimLocked?.(session) && !spent ? 1 : 0,
+        };
+        const { refusal, clockReads } = await judged(
+          "claimLocked",
+          session,
+          budget,
+          NOW,
+        );
+        const got = { through: refusal === null, clockReads };
+        if (
+          got.through !== expected.through ||
+          got.clockReads !== expected.clockReads
+        ) {
+          differing.push({ budget, session, expected, got });
+        }
+      }
+    }
+    expect(differing).toEqual([]);
   });
 
   test("catalogGiveUp: a reserved session the catalog dropped, revocation, source, takeover and backoff unread", async () => {
@@ -295,11 +319,10 @@ describe("launch gates", () => {
     );
   });
 
-  test("what a claim picks is judged again under its lock on checks the pick already made", () => {
-    const picked: readonly LaunchCheck[] = LAUNCH_GATES.claimCandidate;
-    expect(
-      LAUNCH_GATES.claimLocked.filter((check) => !picked.includes(check)),
-    ).toEqual([]);
+  test("what a claim picks is judged again under its lock on every check the pick made, and no other", () => {
+    expect([...LAUNCH_GATES.claimLocked].sort()).toEqual(
+      [...LAUNCH_GATES.claimCandidate].sort(),
+    );
   });
 
   test("every gate checks admission: none lets a session outside active and resuming through", async () => {

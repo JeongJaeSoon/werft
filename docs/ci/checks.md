@@ -28,8 +28,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. scan이 돌았지만 advisory 쪽 장애로 답을 얻지 못한 것만 PR과 main push에서 경고로 지나간다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 닿지 않는 변경은 npm 감사만 한다 | 10분 / 빌드 30분, 판정 10분 |
 | `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 제품 산출물, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
-| `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 문서만 바꾼 것이 아닐 때 | 9분 / 시나리오 30분, 판정 2분 |
-| `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 두 가이드 중 하나를 바꿨거나, 문서나 web console만 바꾼 것이 아닐 때 | 8분 / 가이드 30분, 판정 2분 |
+| `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 main push와, 이미지나 스택이 읽는 경로를 바꾼 PR. 다른 suite의 시험 파일, `tests/`(`e2e`·`conformance`·`fixtures` 밖), `examples/`, 문서 사이트만 바꾼 PR은 돌지 않는다 | 9분 / 시나리오 30분, 판정 2분 |
+| `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 두 가이드 중 하나를 바꿨거나, 시나리오 job이 도는 PR(web console만 바꾼 PR은 빼고)과 main push | 8분 / 가이드 30분, 판정 2분 |
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
@@ -65,12 +65,20 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
-| `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖은 전부 | 6분 / 15분 |
+| `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 domain(아래). main push는 전부 | 6분 / 15분 |
 | `e2e` (`e2e-gate`) | 위 표 | 위 표 | 위 표 |
 | `quickstart` (`quickstart-gate`) | 위 표 | 위 표 | 위 표 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`conformance-daily.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
+
+PR이 어느 domain을 돌리는지도 같은 파일이 정한다(`integration-jobs.ts select`).
+
+- domain은 자기 `paths`나 `inputs` 아래의 경로가 바뀌면 돈다. `shared` 아래의 경로가 바뀌면 모든 domain이 돈다.
+- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
+- `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
+- 다음 경로가 바뀌면 모든 domain과 `e2e`, `quickstart`가 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리.
+- `worker`는 저장소 전체를 읽는 정책 시험을 맡아서, 문서가 아닌 변경이면 늘 돈다.
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |

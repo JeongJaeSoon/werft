@@ -114,7 +114,7 @@ export const HOLD_GATES = {
   /** The attempt a pending request's answer still goes back to. */
   asker: ["epoch", "generation", "auth", "not_ended", "lease"],
   /** The attempt an egress refusal is recorded for. */
-  egressDenial: ["not_ended", "lease", "epoch", "generation"],
+  egressDenial: ["not_ended", "lease", "epoch", "generation", "auth"],
   /** The attempt whose open turn a timed park takes over. */
   timedPark: ["not_ended", "epoch", "generation", "auth", "lease"],
   /** The attempt whose turn an exit parks on its approval checkpoint. */

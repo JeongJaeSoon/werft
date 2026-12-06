@@ -222,10 +222,10 @@ test("static checks write no bun cache and report independent failures", () => {
     expect.stringContaining("actions/checkout@"),
     "tree",
     "tested-tree",
+    "./.github/actions/bun-setup",
     "plan",
     "sdk",
     "conformance",
-    "./.github/actions/bun-setup",
     "domains",
     "reuse",
     "reused-k8s",
@@ -786,7 +786,26 @@ test("e2e and quickstart start only with work, and the gate holds their results 
       }),
     ).not.toBe(0);
   }
-  // e2e is never off outside a prose PR, and never runs when it is off.
+  // Outside a prose PR only a pull request's plan leaves e2e out of a run
+  // with tests (no changed path reaches the scenario), and e2e never runs
+  // when it is off.
+  const unreached = {
+    EVENT: "pull_request",
+    TESTS: "true",
+    PRODUCT: "false",
+    DOCS_ONLY: "false",
+    SCENARIO: "skipped",
+  };
+  expect(e2e(unreached)).toBe(0);
+  for (const EVENT of ["push", "workflow_dispatch", ""]) {
+    expect(e2e({ ...unreached, EVENT })).not.toBe(0);
+  }
+  for (const TESTS of ["false", ""]) {
+    expect(e2e({ ...unreached, TESTS })).not.toBe(0);
+  }
+  for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
+    expect(e2e({ ...unreached, SCENARIO })).not.toBe(0);
+  }
   expect(
     e2e({ PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
   ).not.toBe(0);
@@ -1518,10 +1537,18 @@ test("an integration domain no changed path reaches starts no job", () => {
   expect(changes?.outputs?.integration_matrix).toBe(
     "${{ steps.domains.outputs.matrix }}",
   );
-  // The bun the planner needs, wherever a matrix of either kind is made.
-  expect(
-    changes?.steps.find((s) => s.uses === "./.github/actions/bun-setup")?.if,
-  ).toBe("steps.plan.outputs.tests == 'true'");
+  // The bun the plan and the planners need, before the plan selects a pull
+  // request's domains, on every run.
+  const setup = changes?.steps.find(
+    (s) => s.uses === "./.github/actions/bun-setup",
+  );
+  expect(setup?.if).toBeUndefined();
+  expect(changes?.steps.indexOf(setup!)).toBe(
+    changes!.steps.findIndex((s) => s.id === "plan") - 1,
+  );
+  expect(changes?.steps.find((s) => s.id === "plan")?.env?.PLAN_DOMAINS).toBe(
+    "true",
+  );
   const step = changes?.steps.find((s) => s.id === "domains");
   // Made before reuse is judged: ci-reuse.sh holds a reused run to these job
   // names. A reused run still starts no domain, as its tests flag is off.

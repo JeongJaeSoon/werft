@@ -16,7 +16,7 @@ import {
   slotMayGoBack,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW_EPOCH_MS, dbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -112,7 +112,8 @@ export const TURN_END_RETURN_LOCK = "sessions:turn_end_return";
  * next queued turn, under the session lock the caller's fence holds. It
  * does when `returnsSlotAtTurnEnd` says so of what is read here; the
  * attempt is then `draining`, which is all that is written: the launch row
- * is another lock order's. The lock above is taken only on the way to
+ * is another lock order's. An attempt handed no turn yet is at no turn's
+ * end and keeps its slot. The lock above is taken only on the way to
  * giving back, and the line is read only once someone waits in it and the
  * slot may go at all, so an ordinary turn's end costs one or two reads.
  */
@@ -154,6 +155,20 @@ export async function handsSlotBack(
       .where(inLine)
       .limit(1);
     if (someone === undefined) return false;
+    // Only a turn's end gives a slot back. A worker handed no turn yet
+    // takes its first, however long its launch took: giving the slot back
+    // before it sends the slot round the line with no turn run.
+    const [handed] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, session.id),
+          eq(turns.attemptId, input.fence.attemptId),
+        ),
+      )
+      .limit(1);
+    if (handed === undefined) return false;
     const isMine = sql`${workerLaunches.executionId} = ${attempt.executionId}
       AND ${workerLaunches.generation} = ${attempt.executionGeneration}`;
     const [seat] = rowsOf<{
