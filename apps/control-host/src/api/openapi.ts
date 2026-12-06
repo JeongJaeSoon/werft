@@ -219,6 +219,7 @@ import {
   lookupSlackChannelsQuerySchema,
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
+  markViewSeenRequestSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberUserParamsSchema,
@@ -446,6 +447,8 @@ import {
   usageToolCallsResponseSchema,
   usageToolsQuerySchema,
   usageToolsResponseSchema,
+  viewMarkParamsSchema,
+  viewMarkResponseSchema,
   WEB_SESSION_COOKIE_NAME,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
@@ -683,6 +686,7 @@ const responseComponents = {
   ListMyLoginMethodsResponse: listMyLoginMethodsResponseSchema,
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
   ListLoginSessionsResponse: listLoginSessionsResponseSchema,
+  ViewMarkResponse: viewMarkResponseSchema,
   RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
@@ -743,6 +747,7 @@ const responseComponents = {
   PasswordResetResponse: passwordResetResponseSchema,
   AuthMeResponse: authMeResponseSchema,
   UpdateAuthMeRequest: updateAuthMeRequestSchema,
+  MarkViewSeenRequest: markViewSeenRequestSchema,
   InstallationLimitsResponse: installationLimitsResponseSchema,
   MemberLimitsResponse: memberLimitsResponseSchema,
   LimitsResponse: limitsResponseSchema,
@@ -4285,6 +4290,51 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/auth/me/view-marks/{view}",
+    operationId: "readViewMark",
+    tag: "Auth",
+    summary: "When the signed-in user last saw a console view",
+    description:
+      "The time the signed-in user last marked `view` seen, or null before they first did. It is kept for the user in this workspace, not for the browser, so every device reads the same. The only view is `home`. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ViewMarkResponse",
+      description: "The user's mark for the view.",
+      example: { view: "home", seen_at: "2026-10-12T08:30:00Z" },
+    },
+    errors: [401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND: "`view` is not a console view that keeps a mark.",
+    },
+  },
+  {
+    method: "put",
+    path: "/v1/auth/me/view-marks/{view}",
+    operationId: "markViewSeen",
+    tag: "Auth",
+    summary: "Mark a console view seen up to a time",
+    description:
+      "Moves the signed-in user's mark for `view` forward to `seen_at` and answers the mark as stored. A time before the stored mark changes nothing and answers the stored mark; a time ahead of the server's clock is stored as the server's present time. Sending the same time again answers the same. Writes no receipt.",
+    auth: "session",
+    body: "MarkViewSeenRequest",
+    requestExample: { seen_at: "2026-10-12T08:30:00Z" },
+    success: {
+      status: 200,
+      schema: "ViewMarkResponse",
+      description: "The mark as stored after the request.",
+      example: { view: "home", seen_at: "2026-10-12T08:30:00Z" },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND: "`view` is not a console view that keeps a mark.",
+    },
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/sessions",
     operationId: "createSession",
@@ -4640,7 +4690,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
-      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. Only an `active` session takes input; the other admission states answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own) or gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
+      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer, or its expiry, carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own) or gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
     scope: "write",
     body: "PostSessionMessageRequest",
     requestExample: { message: "Now add the endpoint to the README." },
@@ -10670,6 +10720,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The id of one of the caller's own ways to sign in, from GET /v1/auth/me/login-methods.",
   "login-sessions/{id}":
     "The id of one of the caller's own live sign-ins, from GET /v1/auth/me/login-sessions.",
+  "view-marks/{view}": "The console view: `home`.",
   "login-methods/{provider_id}":
     "The id of a sign-in provider that is on, from `linkable` of GET /v1/auth/me/login-methods.",
   "mcp-servers/{id}": "The MCP server's id.",
@@ -10883,6 +10934,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-sessions/{id}") {
     return loginSessionParamsSchema;
+  }
+  if (path === "/v1/auth/me/view-marks/{view}") {
+    return viewMarkParamsSchema;
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;

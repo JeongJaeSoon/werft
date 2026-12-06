@@ -19,6 +19,7 @@ import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
+import { loginSessionsJa } from "./login-sessions.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
@@ -429,6 +430,7 @@ export const ja: Record<MessageKey, string> = {
   ...linkedJa,
   ...loginMethodsJa,
   ...loginProvidersJa,
+  ...loginSessionsJa,
   ...executionLimitsJa,
   ...auditLogJa,
   ...outputsJa,
