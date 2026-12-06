@@ -125,8 +125,17 @@ export function entrustedSeats(
   return waiting.filter((session) => yieldedJustNow(session, now)).length;
 }
 
-const isShort = (session: { long: boolean; carriesYield?: boolean }) =>
-  !session.long && session.carriesYield !== true;
+// A session that gave its slot back for room just now asked no turn to
+// yield, so a slot a yield keeps is not its: in the long share's terms it
+// may carry a yielded turn on that the mark stopped counting as one.
+const isShort = (session: {
+  long: boolean;
+  carriesYield?: boolean;
+  returnedForRoom?: boolean;
+}) =>
+  !session.long &&
+  session.carriesYield !== true &&
+  session.returnedForRoom !== true;
 
 /** What the line knows of one owner that waits or runs. */
 export type OwnerFacts = {
