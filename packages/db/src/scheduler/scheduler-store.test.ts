@@ -10,6 +10,7 @@ import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  checkpoints,
   events,
   executions,
   queueMessages,
@@ -2180,6 +2181,52 @@ describe("PostgresSchedulerStore", () => {
       .where(eq(sessions.id, dormant));
     expect(row?.workspaceReclaimedAt).not.toBeNull();
     expect(row?.admissionState).toBe("active");
+  });
+
+  test("a task set aside whose checkpoint covers turn 1 only, turn 2 run since with its checkpoint refused, keeps its workspace and is woken", async () => {
+    const sessionId = await insertUnassigned({
+      dormantSince: new Date(),
+      checkpointRevision: 1,
+      checkpointPendingReason: "workspace_too_large",
+    });
+    const ran = (sequence: number) => ({
+      sessionId,
+      sequence,
+      message: `turn ${sequence}`,
+      status: "completed",
+      startedAt: new Date(),
+      deliveryStartedAt: new Date(),
+      endedAt: new Date(),
+    });
+    const [first] = await db
+      .insert(turns)
+      .values(ran(1))
+      .returning({ id: turns.id });
+    if (!first) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId,
+      revision: 1,
+      manifestRef: `manifests/${sessionId}/1`,
+      manifestSha256: createHash("sha256").update(sessionId).digest("hex"),
+      turnId: first.id,
+    });
+    // Queued and run by a release that does not clear the mark.
+    await db.insert(turns).values(ran(2));
+
+    const claim = await store.claimWorkspaceReclaim({
+      ...DAY,
+      sessionId,
+      workspaceId: `ap-ws-${sessionId}`,
+    });
+    expect(claim).toEqual({ kind: "retained" });
+    const [row] = await db
+      .select({
+        dormantSince: sessions.dormantSince,
+        claim: sessions.workspaceReclaimId,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(row).toEqual({ dormantSince: null, claim: null });
   });
 
   test("a task set aside whose launch holds its slot keeps its workspace, and a launch waits while its workspace's claim is pending", async () => {

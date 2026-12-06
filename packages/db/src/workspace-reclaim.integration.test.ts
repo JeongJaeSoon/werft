@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
 import {
   type ExecutionBackend,
   reclaimWorkspaces,
@@ -17,9 +19,16 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createPostgresTaskCloses,
 } from "./index.ts";
 import * as schema from "./schema.ts";
-import { idempotencyKeys, receipts, sessions } from "./schema.ts";
+import {
+  checkpoints,
+  idempotencyKeys,
+  receipts,
+  sessions,
+  turns,
+} from "./schema.ts";
 import { fixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -388,5 +397,102 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
     expect(summary.workspacesReclaimed).toEqual([]);
     expect(summary.workspacesFailed).toEqual([]);
     expect((await sessionRow(session.id)).workspaceReclaimId).toBeNull();
+  });
+
+  /**
+   * An active task whose turn 1 ran 15 days ago under checkpoint 1, set
+   * aside by a pass of its time rules.
+   */
+  async function setAsideTask() {
+    const session = await expiredStoppedSession();
+    const at = new Date(Date.now() - 15 * DAY_MS);
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "active",
+        status: "idle",
+        checkpointRevision: 1,
+        taskClosing: TASK_CLOSING_DEFAULT,
+        createdAt: at,
+        lastTurnAt: at,
+      })
+      .where(eq(sessions.id, session.id));
+    const [turn] = await db
+      .insert(turns)
+      .values(ranTurn(session.id, 1, at))
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId: session.id,
+      revision: 1,
+      manifestRef: `manifests/${session.id}/1`,
+      manifestSha256: createHash("sha256").update(session.id).digest("hex"),
+      turnId: turn.id,
+    });
+    await createPostgresTaskCloses(db).applyTimeRules(50);
+    expect((await sessionRow(session.id)).dormantSince).not.toBeNull();
+    return session;
+  }
+
+  function ranTurn(sessionId: string, sequence: number, at: Date) {
+    return {
+      sessionId,
+      sequence,
+      message: `turn ${sequence}`,
+      status: "completed",
+      createdAt: at,
+      startedAt: at,
+      deliveryStartedAt: at,
+      endedAt: at,
+    };
+  }
+
+  test("(PostgreSQL) mixed releases: a turn an earlier release ran for a task set aside, its checkpoint refused, keeps the workspace and wakes the task", async () => {
+    const session = await setAsideTask();
+    // An earlier release queues and runs turn 2 without clearing the mark,
+    // and the checkpoint after it is refused: checkpoint 1 is still turn 1's.
+    await db.insert(turns).values(ranTurn(session.id, 2, new Date()));
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, session.id));
+    const volumes = new Map([[session.workspace, session.id]]);
+
+    const summary = await reclaimWorkspaces({
+      backend: daemon(volumes, async () => {
+        throw new Error("must not be removed");
+      }),
+      logger: quiet,
+      store: store(),
+      workspaceTtls: { stoppedTtlMs: DAY_MS, pausedTtlMs: DAY_MS },
+    });
+
+    expect(summary.workspacesReclaimed).toEqual([]);
+    expect(summary.workspacesFailed).toEqual([]);
+    const row = await sessionRow(session.id);
+    expect(row.workspaceReclaimId).toBeNull();
+    expect(row.dormantSince).toBeNull();
+  });
+
+  test("(PostgreSQL) a task set aside whose checkpoint covers its last turn gives up its workspace", async () => {
+    const session = await setAsideTask();
+    const volumes = new Map([[session.workspace, session.id]]);
+    const removed: string[] = [];
+
+    const summary = await reclaimWorkspaces({
+      backend: daemon(volumes, async (id) => {
+        removed.push(id);
+        return { outcome: "removed" };
+      }),
+      logger: quiet,
+      store: store(),
+      workspaceTtls: { stoppedTtlMs: DAY_MS, pausedTtlMs: DAY_MS },
+    });
+
+    expect(removed).toEqual([session.workspace]);
+    expect(summary.workspacesReclaimed).toEqual([session.workspace]);
+    const row = await sessionRow(session.id);
+    expect(row.workspaceReclaimedAt).not.toBeNull();
+    expect(row.dormantSince).not.toBeNull();
   });
 });

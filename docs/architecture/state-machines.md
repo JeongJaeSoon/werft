@@ -414,7 +414,9 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | `active` (묶인 execution 없음), 표시 없음 | `active` 그대로 + `dormant_since` | 위 조건 하나를 채운 작업. queued·running turn이 없다. checkpoint가 마지막으로 돈 turn을 덮는다(돈 turn이 없으면 필요 없음. `pauseBlocker(closing)`과 같은 판정). 레거시 pod가 아니다 | reconciler(system, `idle_rule`) |
 | `paused`, 이어 갈 수 있는 `stopped`, 표시 없음 | 그대로 + `dormant_since` | 같음(이 상태는 그곳에 갈 때 checkpoint로 이미 판정됐다) | 같음 |
 | 표시 있음(열린 작업, admission 무엇이든) | 그 admission의 평소 전이 + 표시 지움 | turn이 줄에 들어온다: 같은 스레드의 멘션, 웹·API 입력, `route_to_task`, [이어서 하기], parked 답의 이어지는 turn, push 후속 turn, `start_fresh`의 다시 돌리기. 모두 `enqueueWithin`을 지나고, 거기서 세션 잠금 아래 지운다 | 입력을 보낸 사람(또는 그 turn을 넣는 제어) |
-| 표시 있는 `active`, restore point 있음, slot을 쥔 launch 없음, 레거시 pod 아님 | 그대로(작업 공간 volume 회수) | scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`). TTL은 두지 않는다(이미 쉰 날이 지났다) | scheduler |
+| 표시 있는 `paused` | `resuming` + 표시 지움 | resume(사람의 resume, parked 답의 자동 resume). `moveToResuming`이 같은 트랜잭션에서 지운다 | resume한 사람(또는 답한 사람) |
+| 표시 있는 `active`, restore point 있음, slot을 쥔 launch 없음, 레거시 pod 아님 | 그대로(작업 공간 volume 회수) | scheduler의 회수(`filterRetainedSessions`, `claimWorkspaceReclaim`). 세션 잠금 아래 내릴 때와 같은 덮음 판정(`activeRestorable`)을 다시 하고 그것이 참이다. TTL은 두지 않는다(이미 쉰 날이 지났다) | scheduler |
+| 표시 있는 `active`, 덮음 판정이 거짓(표시를 모르는 앞선 판이 넣은 turn이 checkpoint 밖에 있음, 또는 열린 turn이 있음) | `active` 그대로 + 표시 지움(volume은 남음) | 같은 claim이 회수하지 않고 같은 트랜잭션에서 지운다. 새 판의 `enqueueWithin`이 했을 상태로 돌아가, reconciler가 다음 pass부터 다시 판정한다 | scheduler |
 | `active` (묶인 execution 있음: 살아 있는 worker, 또는 reserve된 launch) | 그대로 | 고르지 않는다. worker가 끝난 뒤의 pass가 다시 판단한다 | — |
 | checkpoint가 마지막 turn을 덮지 못한 `active`, 이어 갈 수 없는 `stopped` | 그대로 | 내리지 않는다. pass가 이 수를 `held_count`로 센다(칸과 volume을 쥔 채 남는 규모) | — |
 | `recovery_required` (묶인 execution 없음) | `closed` (status `stopped`) | 14일 방치 조건을 채운 작업. 시계는 위와 같고, 결과를 알 수 없는 turn은 그 `ended_at`으로 센다(worker가 끝을 적고 `recovery_required`로 갔으면 그 시각, 적지 못하고 사라졌으면 실행이 멈춘 것을 확인하며 쓴 때). 복구 결정을 기다리는 대기 입력(queued turn)은 막지 않는다(결정 전에는 돌지 않는다). 대기 입력이 들어온 때는 여느 turn처럼 활동으로 센다. 상한 뒤 7일 규칙은 걸지 않는다. 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(actor `{kind: system, by: idle_rule}`, 나머지는 PR 사건과 같음) 사유 `abandoned`로 닫는다. turn은 `outcome_unknown`, `ended_at`은 그대로다 | reconciler(system, `idle_rule`) |
@@ -429,11 +431,11 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - `recovery_required` 작업은 내려가지 않는다. 지금 규칙대로 닫힌다.
 - queued·running turn이 있는 작업은 어느 규칙으로도 내려가거나 닫히지 않는다. 다만 `recovery_required` 작업의 queued turn(복구 결정을 기다리는 입력)은 닫기를 막지 않는다.
 - 묶인 execution이나 slot을 쥔 launch가 있는 세션은 내려가지 않고, 그 volume은 회수되지 않는다.
-- checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다.
+- checkpoint가 마지막 turn을 덮지 못한 작업은 내려가지 않는다(`held_count`로 센다). restore point가 없는 내린 세션의 volume은 회수되지 않는다. 내린 뒤 앞선 판이 넣어 돈 turn을 checkpoint가 덮지 못하면 그 volume도 회수되지 않는다.
 - 이미 내린 작업은 다시 내려가지 않는다(시각이 바뀌거나 이벤트가 두 번 나가지 않는다).
 - 내린 작업은 열린 작업 상한을 차지하지 않는다. 되살린 작업은 다시 센다. 상한은 새 작업을 받을 때만 판정하므로 되살림 자체는 상한으로 거절되지 않는다.
 - 회수 claim이 걸린 동안 그 세션은 launch되지 않는다(launch 판정표의 `not_reclaiming`, `queue`·`reserve`). 입력은 받고, launch는 claim이 끝난 뒤의 pass가 한다.
-- 멘션 없는 스레드 글, 답한 질문, 입력 없는 resume은 표시를 지우지 않는다(시계만 다시 시작한다).
+- 멘션 없는 스레드 글과 답한 질문은 표시를 지우지 않는다(시계만 다시 시작한다). resume은 지운다(위 표).
 - 내린 세션의 스레드 링크는 닫히지 않고(`closeFinishedLinks`는 `closed` 세션만 본다), checkpoint 수거는 그 세션을 끝났다고 표시하지 않는다(`settleCollection`은 `closed`만 본다).
 - `recovery_required` 작업은 상한에 닿았어도 7일로 닫히지 않는다(14일만 건다).
 - 상한에 닿지 않은 작업은 7일로 내려가지 않는다(14일만 건다). `task_interpretation`이 없는 작업도 같다.

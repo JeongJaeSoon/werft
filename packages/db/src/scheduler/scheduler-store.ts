@@ -1325,7 +1325,6 @@ export function createPostgresSchedulerStore(
             checkpointRevision: sessions.checkpointRevision,
             contextResetCheckpointRevision:
               sessions.contextResetCheckpointRevision,
-            dormantSince: sessions.dormantSince,
             executionId: sessions.executionId,
             pausedAt: sessions.pausedAt,
             pendingClaim: sessions.workspaceReclaimId,
@@ -1383,7 +1382,7 @@ export function createPostgresSchedulerStore(
           ) {
             return { kind: "retained" };
           }
-        } else if (!setAsideReclaimable(session)) {
+        } else if (!(await setAsideReclaimable(tx, sessionId))) {
           return { kind: "retained" };
         }
         const claim = randomUUID();
