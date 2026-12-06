@@ -34,7 +34,12 @@ import {
   type TestWorker as Worker,
   workerOf,
 } from "../testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  TEST_QUEUE,
+  waitingIds,
+} from "../testing/launches.ts";
 import {
   newPartitionedSession,
   type PartitionedSession as Session,
@@ -58,6 +63,7 @@ const FINGERPRINT = {
 
 const SPEC = {
   image: "sha256:worker",
+  queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
 
@@ -143,7 +149,7 @@ integration(
     async function reserve(session: Session) {
       const store = scheduler();
       const demand = await store.inspectDemand({ limit: 1_000 });
-      expect(demand.eligibleSessionIds).toContain(session.sessionId);
+      expect(waitingIds(demand)).toContain(session.sessionId);
       const intent = await store.reserveLaunch({
         ...SPEC,
         backend: "local_docker",
@@ -621,7 +627,7 @@ integration(
       expect((await turnRows(session.sessionId)).at(-1)?.status).toBe("queued");
       // Nobody is launched for it any more.
       expect(
-        (await scheduler().inspectDemand({ limit: 1_000 })).eligibleSessionIds,
+        waitingIds(await scheduler().inspectDemand({ limit: 1_000 })),
       ).not.toContain(session.sessionId);
     });
 
@@ -648,7 +654,7 @@ integration(
       });
       expect((await turnRows(session.sessionId)).at(-1)?.status).toBe("queued");
       expect(
-        (await scheduler().inspectDemand({ limit: 1_000 })).eligibleSessionIds,
+        waitingIds(await scheduler().inspectDemand({ limit: 1_000 })),
       ).not.toContain(session.sessionId);
     });
 
@@ -1134,7 +1140,7 @@ integration(
 
       const store = scheduler();
       expect(
-        (await store.inspectDemand({ limit: 1_000 })).eligibleSessionIds,
+        waitingIds(await store.inspectDemand({ limit: 1_000 })),
       ).not.toContain(session.sessionId);
       expect(
         await store.reserveLaunch({
@@ -1153,7 +1159,7 @@ integration(
         sessionBudget: { costUsd: 2_000, tokens: null },
       });
       expect(
-        (await raised.inspectDemand({ limit: 1_000 })).eligibleSessionIds,
+        waitingIds(await raised.inspectDemand({ limit: 1_000 })),
       ).toContain(session.sessionId);
 
       await accepted("terminate", session);

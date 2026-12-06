@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import { sessions, unassignedSessions, workerLaunches } from "../schema.ts";
-import { confirmExecutionGone } from "../testing/launches.ts";
+import { confirmExecutionGone, TEST_QUEUE } from "../testing/launches.ts";
 
 /**
  * Real PostgreSQL only: PGlite has a single connection, so it cannot show
@@ -16,6 +16,7 @@ const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
 const SPEC = {
   image: "sha256:worker",
+  queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
 
