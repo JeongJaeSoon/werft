@@ -14,6 +14,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  awaitingReplyJudgment,
   heldForReply,
   requestReplyJudgment,
 } from "./conversation-judgments.ts";
@@ -437,9 +438,10 @@ export type JudgmentBufferPurge = {
 
 /**
  * Removes buffered rows whose time is up (by `now`, the database clock when
- * unset) or whose channel the agent no longer listens to, up to `limit`,
- * with the topics they leave empty, adding the expired ones no judgment
- * read to their channels' tallies; then ended judgment batches past M1's
+ * unset), but a reply still waiting for its judgment
+ * (`awaitingReplyJudgment`), or whose channel the agent no longer listens
+ * to, up to `limit`, with the topics they leave empty, adding the expired
+ * ones no judgment read to their channels' tallies; then ended judgment batches past M1's
  * window, which no buffered row outlives. Returns how many of each it
  * removed; a dry run counts them. The reconciler runs it every pass.
  */
@@ -456,7 +458,7 @@ export async function purgeJudgmentBuffer(
     WHERE i.buffer_expires_at IS NOT NULL AND ${which}
     ORDER BY i.buffer_expires_at
     LIMIT ${options.limit}`;
-  const expiredRows = sql`i.buffer_expires_at <= ${now}`;
+  const expiredRows = sql`i.buffer_expires_at <= ${now} AND NOT ${awaitingReplyJudgment()}`;
   const unlistenedRows = sql`i.buffer_expires_at > ${now} AND NOT ${stillListened(rowColumns)}`;
   // A batch a buffered message still points at stays, so the message keeps
   // whether it was judged until it goes.

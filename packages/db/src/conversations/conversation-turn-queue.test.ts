@@ -15,7 +15,6 @@ import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
   derivedSecretKey,
-  ENGAGED_REPLY_FRESH_MS,
   hashConversationCallToken,
   JUDGMENT_BATCH_DEADLINE_MS,
   openWithKey,
@@ -42,6 +41,10 @@ import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
 } from "./conversation-turn-queue.ts";
+import {
+  JUDGMENT_BUFFER_TTL_MS,
+  purgeJudgmentBuffer,
+} from "./judgment-buffer.ts";
 
 const key = () =>
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
@@ -804,58 +807,94 @@ describe("calls of unknown end take the installation's slots", () => {
 
 describe("how long a reply waits for its judgment", () => {
   const now = new Date("2026-11-24T00:00:00.000Z");
+  const pastBuffer = JUDGMENT_BUFFER_TTL_MS + 1_000;
 
-  test("a reply waits 2 minutes", () => {
-    expect(ENGAGED_REPLY_FRESH_MS).toBe(2 * 60_000);
-  });
-
-  /** A reply of the grade held `ageMs` before `now`; what a claim at `now` took. */
-  const claimAged = async (
-    grade: "m1" | "m1_engaged" | "m1_to_task",
+  /**
+   * A reply held `ageMs` before `now` with the buffer's time from then, of
+   * `grade`, or with no reply judgment for an overheard one; `ended` once
+   * judged. What a buffer purge and then a claim, both at `now`, left.
+   */
+  const purgedThenClaimed = async (
+    grade: "m1" | "m1_engaged" | "m1_to_task" | "overheard",
     ageMs: number,
+    ended = false,
   ) => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
     const reply = await heldReply(db, await fixture.turn());
+    const heldAt = new Date(now.getTime() - ageMs);
     await client.query(
-      `UPDATE conversation_judgments SET grade = $1, created_at = $2,
-         rule_decision = CASE WHEN $1 = 'm1_engaged' THEN 'none' ELSE rule_decision END,
-         rule_reason = CASE WHEN $1 = 'm1_engaged' THEN 'stray_reply' ELSE rule_reason END
-       WHERE input_id = $3`,
-      [grade, new Date(now.getTime() - ageMs).toISOString(), reply],
+      "UPDATE conversation_inputs SET buffer_expires_at = $2 WHERE id = $1",
+      [
+        reply,
+        new Date(heldAt.getTime() + JUDGMENT_BUFFER_TTL_MS).toISOString(),
+      ],
     );
+    if (grade === "overheard") {
+      await client.query(
+        "DELETE FROM conversation_judgments WHERE input_id = $1",
+        [reply],
+      );
+    } else {
+      await client.query(
+        `UPDATE conversation_judgments SET grade = $1, created_at = $2,
+           rule_decision = CASE WHEN $1 = 'm1_engaged' THEN 'none' ELSE rule_decision END,
+           rule_reason = CASE WHEN $1 = 'm1_engaged' THEN 'stray_reply' ELSE rule_reason END
+         WHERE input_id = $3`,
+        [grade, heldAt.toISOString(), reply],
+      );
+    }
+    if (ended) {
+      await client.query(
+        `UPDATE conversation_judgments SET outcome = 'judged',
+           decision = 'quiet', reason = 'human_conversation', judged_at = $2
+         WHERE input_id = $1`,
+        [reply, heldAt.toISOString()],
+      );
+    }
+    await purgeJudgmentBuffer(db, { limit: 100, dryRun: false, now });
     const claimed = await createPostgresM1JudgmentStore(db).claimReplies({
       now,
     });
-    const left = await client.query(
-      "SELECT 1 FROM conversation_judgments WHERE input_id = $1",
+    const held = await client.query(
+      "SELECT 1 FROM conversation_inputs WHERE id = $1",
       [reply],
     );
-    return { claimed: claimed.length, left: left.rows.length };
+    return { held: held.rows.length === 1, claimed: claimed.length };
   };
 
-  const judgedInsideDroppedPast = async (grade: "m1" | "m1_engaged") => {
-    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS - 1_000)).toEqual({
+  test("a person's reply in a thread of work done (m1) waiting past the buffer's time stays through its purge and is judged", async () => {
+    expect(await purgedThenClaimed("m1", pastBuffer)).toEqual({
+      held: true,
       claimed: 1,
-      left: 1,
     });
-    expect(await claimAged(grade, ENGAGED_REPLY_FRESH_MS + 1_000)).toEqual({
+  }, 60_000);
+
+  test("a person's reply in a thread the agent took part in (m1_engaged) waiting past the buffer's time stays through its purge and is judged", async () => {
+    expect(await purgedThenClaimed("m1_engaged", pastBuffer)).toEqual({
+      held: true,
+      claimed: 1,
+    });
+  }, 60_000);
+
+  test("a judged reply in a thread the agent took part in goes with the buffer's purge past its time", async () => {
+    expect(await purgedThenClaimed("m1_engaged", pastBuffer, true)).toEqual({
+      held: false,
       claimed: 0,
-      left: 0,
     });
-  };
-
-  test("a reply in a thread of work done (m1) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
-    await judgedInsideDroppedPast("m1");
   }, 60_000);
 
-  test("a reply in a thread the agent took part in (m1_engaged) is judged a second inside 2 minutes, and dropped unjudged a second past them", async () => {
-    await judgedInsideDroppedPast("m1_engaged");
+  test("an overheard reply in a thread the agent never took part in goes with the buffer's purge past its time, unjudged", async () => {
+    expect(await purgedThenClaimed("overheard", pastBuffer)).toEqual({
+      held: false,
+      claimed: 0,
+    });
   }, 60_000);
 
-  test("a reply of work going on (m1_to_task) is still judged past 2 minutes", async () => {
-    expect(
-      await claimAged("m1_to_task", ENGAGED_REPLY_FRESH_MS + 1_000),
-    ).toEqual({ claimed: 1, left: 1 });
+  test("a reply of work going on (m1_to_task) is given up past the buffer's time", async () => {
+    expect(await purgedThenClaimed("m1_to_task", pastBuffer)).toEqual({
+      held: false,
+      claimed: 0,
+    });
   }, 60_000);
 });

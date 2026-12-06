@@ -12,7 +12,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ClaimedReplyJudgment,
-  ENGAGED_REPLY_FRESH_MS,
   JUDGMENT_BATCH_DEADLINE_MS,
   type JudgmentAnswerStore,
   M1_CHANNEL_WINDOW_MS,
@@ -52,12 +51,12 @@ const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
 /**
  * Whether a waiting reply's judgment (alias `j`) at `at` is still worth
- * making: a reply of work going on as long as the buffer holds it, any other
- * for ENGAGED_REPLY_FRESH_MS.
+ * making: a reply of work going on as long as the buffer holds it, which then
+ * goes on to the work; a person's reply in a thread the agent took part in
+ * until it is judged, its text kept for it (`awaitingReplyJudgment`).
  */
-const replyFresh = (at: SQL) => sql`(j.created_at > ${at} - CASE
-  WHEN j.grade = 'm1_to_task' THEN ${secs(JUDGMENT_BUFFER_TTL_MS)}
-  ELSE ${secs(ENGAGED_REPLY_FRESH_MS)} END)`;
+const replyFresh = (at: SQL) => sql`(j.grade <> 'm1_to_task'
+  OR j.created_at > ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)})`;
 
 /**
  * The gate a judgment passes before its call and again before its record:
@@ -501,8 +500,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         options.now === undefined
           ? sql`now()`
           : sql`${options.now.toISOString()}::timestamptz`;
-      // Unjudged past the buffer's time, or taken by a judge that died:
-      // given up, as a buffered message expires unjudged.
+      // A reply of work going on unjudged past the buffer's time, or one
+      // taken by a judge that died: given up, as a buffered message expires
+      // unjudged.
       const lapsed = rowsOf<
         Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
       >(
