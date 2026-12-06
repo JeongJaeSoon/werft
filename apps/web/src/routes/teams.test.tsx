@@ -1679,7 +1679,7 @@ describe("팀 화면", () => {
               status: "active",
               active_release_id: null,
               activation_revision: 0,
-              auto_model_migration: true,
+              auto_model_migration: false,
               packages_enabled: false,
               model_migration_failure: null,
               ownerless: false,

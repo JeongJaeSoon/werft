@@ -51,7 +51,7 @@ describe("placementRefusal", () => {
     );
   });
 
-  test("names the model when its connection no longer offers it, unless the session follows a move off it", () => {
+  test("names the model when its connection no longer offers it, whatever else the connection lists", () => {
     const moved = runnable({
       connections: [{ id: "conn-a", models: ["model-b"] }],
     });
@@ -59,11 +59,6 @@ describe("placementRefusal", () => {
     expect(placementRefusal(session({ model: null }), runnable())).toBe(
       "model_removed",
     );
-    const move = { connectionId: "conn-a", from: "model-a", to: "model-b" };
-    expect(placementRefusal(session(), moved, [move])).toBeNull();
-    expect(
-      placementRefusal(session(), moved, [{ ...move, connectionId: "conn-b" }]),
-    ).toBe("model_removed");
   });
 
   test("names the runtime when the images do not ship it", () => {
