@@ -19,6 +19,7 @@ export {
   unknownCallHolders,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
+export { conversationCallGradeFacts } from "./provider-call-grade.ts";
 export {
   type EndedAttemptExchange,
   endedAttemptExchanges,

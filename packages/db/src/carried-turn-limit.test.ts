@@ -1162,6 +1162,20 @@ describe("start_fresh on an unknown turn", () => {
     expect(await sentByPerson(asking.sessionId, 2)).toBe(false);
   });
 
+  test("runs an input a person's message handed on again as handed on", async () => {
+    const asking = await unknownTurn();
+    await db
+      .update(turns)
+      .set({ fromPersonMessage: true })
+      .where(eq(turns.id, asking.turnRowId));
+    expect((await startFresh(asking)).outcome).toBe("accepted");
+    const [rerun] = await db
+      .select({ from: turns.fromPersonMessage })
+      .from(turns)
+      .where(and(eq(turns.sessionId, asking.sessionId), eq(turns.sequence, 2)));
+    expect(rerun?.from).toBe(true);
+  });
+
   test("runs it again as before without one", async () => {
     const asking = await unknownTurn();
     const woken = await schedulerWakes();

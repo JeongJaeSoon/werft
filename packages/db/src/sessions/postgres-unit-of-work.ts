@@ -202,7 +202,7 @@ import {
   READ_AT,
   sessionNeedsInput,
 } from "./pending-status.ts";
-import { newTurnQueue, personTurn } from "./queue-keys.ts";
+import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
@@ -437,7 +437,7 @@ async function insertQueuedTurn(
             prependSkipReason: "continuation" as const,
           }),
       sources: input.sources,
-      sentByPerson: personTurn(input),
+      ...turnPersonFlags(input),
       ...(await newTurnQueue(tx, input)),
     })
     .returning({ id: turns.id });
