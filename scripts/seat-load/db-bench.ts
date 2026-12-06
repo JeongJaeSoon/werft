@@ -29,7 +29,10 @@ import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "../../packages/db/src/testing/decision-model.ts";
 import { testWorkerGateway } from "../../packages/db/src/testing/gateway.ts";
-import { launchSession } from "../../packages/db/src/testing/launches.ts";
+import {
+  launchSession,
+  TEST_QUEUE,
+} from "../../packages/db/src/testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -318,6 +321,7 @@ try {
             backend: "local_docker",
             now: new Date(),
             sessionId,
+            queue: TEST_QUEUE,
             slotLimit: Number.MAX_SAFE_INTEGER,
           }),
         );
