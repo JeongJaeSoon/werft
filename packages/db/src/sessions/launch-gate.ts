@@ -35,7 +35,8 @@ export type LaunchCheck =
   | "source_kept"
   | "no_takeover"
   | "within_budget"
-  | "restore_due";
+  | "restore_due"
+  | "not_reclaiming";
 
 /**
  * Which checks each place applies. They differ, and this table is the one
@@ -52,8 +53,12 @@ export const LAUNCH_GATES = {
     "no_takeover",
     "within_budget",
     "restore_due",
+    "not_reclaiming",
   ],
-  /** A reservation, under the session's row lock. */
+  /**
+   * A reservation, under the session's row lock: the lock a workspace
+   * reclaim claim takes too, so one of the two sees the other.
+   */
   reserve: [
     "admission",
     "not_revoked",
@@ -61,6 +66,7 @@ export const LAUNCH_GATES = {
     "no_takeover",
     "restore_due",
     "within_budget",
+    "not_reclaiming",
   ],
   /** The sessions a claim moves to their model's successor first. */
   modelMove: [
@@ -112,6 +118,7 @@ type Reads = {
   no_takeover: "takeoverRequiredAt";
   within_budget: "costUsd" | "providerTokens";
   restore_due: "restoreRetryAt";
+  not_reclaiming: "workspaceReclaimId";
 };
 
 /** What a gate needs of the session row: the columns its checks read. */
@@ -146,6 +153,7 @@ const PASSES: Record<
   restore_due: async (session, at) =>
     session.restoreRetryAt === null ||
     session.restoreRetryAt <= (await at.now()),
+  not_reclaiming: (session) => session.workspaceReclaimId === null,
 };
 
 const CONDITIONS: Record<LaunchCheck, (at: Budget) => SQL | undefined> = {
@@ -157,6 +165,7 @@ const CONDITIONS: Record<LaunchCheck, (at: Budget) => SQL | undefined> = {
   no_takeover: () => isNull(sessions.takeoverRequiredAt),
   within_budget: (at) => withinBudget(at.budget),
   restore_due: restoreRetryDue,
+  not_reclaiming: () => isNull(sessions.workspaceReclaimId),
 };
 
 /**
