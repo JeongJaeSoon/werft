@@ -2720,9 +2720,8 @@ export const queueMessages = pgTable(
     index("queue_messages_pick_idx")
       .on(table.sessionId, table.id)
       .where(sql`${table.claimedBy} IS NULL`),
-    // nextInput polls for a session's head every few hundred milliseconds
-    // and looks at claimed rows too, which the partial index above cannot
-    // serve.
+    // nextInput polls for a session's head every few hundred milliseconds and
+    // looks at claimed rows too, which the partial index above cannot serve.
     index("queue_messages_head_idx").on(table.sessionId, table.kind, table.id),
   ],
 );
@@ -3905,9 +3904,8 @@ export const providerExchanges = pgTable(
     }).notNull(),
     // When the reconciler logged the lease as expired; a renewal clears it.
     noticedAt: timestamp("noticed_at", { withTimezone: true }),
-    // Set when the proxy said the provider never billed the call: the row
-    // stays so a late open cannot count the reserve again, and no judgment
-    // counts it.
+    // Set when the proxy said the provider never billed the call: the row stays
+    // so a late open cannot count the reserve again, and no judgment counts it.
     releasedAt: timestamp("released_at", { withTimezone: true }),
     // The budget account the call is held on beside its session, and the
     // root kind it was charged as; the budget_reservations row of the same
