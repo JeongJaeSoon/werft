@@ -68,7 +68,7 @@ const routes = (
   signedIn = me(),
 ): Record<string, () => Response> => ({
   "GET /v1/auth/me": () => json(200, signedIn),
-  [`GET ${LIST}`]: () => json(200, { items, limit: 20 }),
+  [`GET ${LIST}`]: () => json(200, { items }),
 });
 
 /** The server's row with its tool access opened. */
@@ -198,7 +198,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     let current = server();
     const { api } = renderAt(PAGE, {
       ...routes([]),
-      [`GET ${LIST}`]: () => json(200, { items: [current], limit: 20 }),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
       [`POST ${TOOLS}/refresh`]: () => {
         current = server({
           tools: [
@@ -274,7 +274,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     let current = listed(["search", "alpha", "beta", "gamma"]);
     renderAt(PAGE, {
       ...routes([]),
-      [`GET ${LIST}`]: () => json(200, { items: [current], limit: 20 }),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
       [`POST ${TOOLS}/refresh`]: () => {
         current = listed(["search"]);
         return json(200, current);

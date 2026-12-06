@@ -127,7 +127,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "이미 쓰는 이름입니다. 이 워크스페이스의 다른 서버가 쓰고 있습니다.",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "워크스페이스가 등록할 수 있는 서버 수에 닿았습니다. 쓰지 않는 서버를 지운 뒤 등록하세요.",
+    "MCP 설정이 세션 하나가 실어 갈 수 있는 크기(서버 64개)를 넘습니다. 쓰지 않는 서버를 지운 뒤 등록하세요.",
   "workspaceMcp.error.name_reserved":
     "github, browser, memory, werft는 쓸 수 없는 이름입니다.",
   "workspaceMcp.error.url_invalid":
@@ -400,7 +400,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "That name is taken by another server of this workspace.",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "The workspace holds as many servers as it may. Delete one it no longer uses first.",
+    "The MCP settings would be larger than one session can carry (64 servers). Delete a server you no longer use first.",
   "workspaceMcp.error.name_reserved":
     "github, browser, memory and werft cannot be used as names.",
   "workspaceMcp.error.url_invalid":
@@ -677,7 +677,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.ALREADY_EXISTS":
     "この名前はこのワークスペースの別のサーバーが使っています。",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
-    "ワークスペースが登録できるサーバー数に達しました。使わないサーバーを削除してから登録してください。",
+    "MCP の設定が、1 つのセッションが持てる大きさ(サーバー 64 個)を超えます。使わないサーバーを削除してから登録してください。",
   "workspaceMcp.error.name_reserved":
     "github、browser、memory、werft は名前に使えません。",
   "workspaceMcp.error.url_invalid":

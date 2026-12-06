@@ -3,6 +3,7 @@ import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
   MCP_RESERVED_SERVER_NAMES,
   mcpServerIdSchema,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   WERFT_MCP_SERVER,
 } from "../agents/agents.ts";
 import {
@@ -14,7 +15,6 @@ import {
 // Remote MCP servers a workspace registers and authenticates once; every
 // agent that turns one on calls it with that one credential. No value of a credential is ever in a response.
 
-export const WORKSPACE_MCP_SERVERS_MAX = 20;
 export const WORKSPACE_MCP_TOOLS_MAX = 200;
 export const WORKSPACE_MCP_TOOL_DESCRIPTION_MAX = 1024;
 /** How much of a server-sent tool name or hint value a list-failure note keeps. */
@@ -247,7 +247,6 @@ export type WorkspaceMcpServer = z.infer<typeof workspaceMcpServerSchema>;
 export const workspaceMcpServerListSchema = z
   .object({
     items: z.array(workspaceMcpServerSchema),
-    limit: z.number().int().positive(),
   })
   .strict();
 export type WorkspaceMcpServerList = z.infer<
@@ -451,7 +450,6 @@ export type AgentWorkspaceMcpServer = z.infer<
 export const agentWorkspaceMcpServerListSchema = z
   .object({
     items: z.array(agentWorkspaceMcpServerSchema),
-    limit: z.number().int().positive(),
   })
   .strict();
 export type AgentWorkspaceMcpServerList = z.infer<
@@ -467,10 +465,10 @@ export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
     server_ids: z
       .array(workspaceMcpServerIdSchema)
-      .max(WORKSPACE_MCP_SERVERS_MAX),
+      .max(SESSION_WORKSPACE_MCP_SERVERS_MAX),
     seen_server_ids: z
       .array(workspaceMcpServerIdSchema)
-      .max(WORKSPACE_MCP_SERVERS_MAX)
+      .max(SESSION_WORKSPACE_MCP_SERVERS_MAX)
       .optional(),
   })
   .strict();
