@@ -20,6 +20,7 @@ import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
+import { loginSessionsEn } from "./login-sessions.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
@@ -427,6 +428,7 @@ export const en: Record<MessageKey, string> = {
   ...linkedEn,
   ...loginMethodsEn,
   ...loginProvidersEn,
+  ...loginSessionsEn,
   ...executionLimitsEn,
   ...auditLogEn,
   ...outputsEn,

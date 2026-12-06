@@ -54,6 +54,7 @@ import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
+import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import {
   type OperationsSearch,
@@ -262,6 +263,12 @@ const githubLink = createRoute({
   validateSearch: (search: Record<string, unknown>): SlackLinkSearch =>
     slackLinkSearch(search),
   component: GitHubLinkCallbackScreen,
+});
+
+const loginSessions = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/login-sessions",
+  component: LoginSessionsScreen,
 });
 
 const apiKeys = createRoute({
@@ -521,6 +528,7 @@ const routeTree = root.addChildren([
     slackLink,
     githubLink,
     slackInstall,
+    loginSessions,
     apiKeys,
     newApiKey,
     agentKeys,

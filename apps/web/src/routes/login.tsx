@@ -228,6 +228,9 @@ function ProviderChoices({
           key={provider.id}
           type="button"
           variant="outline"
+          // A provider's name can be one 64-letter word: it wraps anywhere
+          // and the button grows to hold it.
+          className="h-auto min-h-[var(--werft-control-height)] min-w-0 shrink whitespace-normal py-1.5 text-center [overflow-wrap:anywhere]"
           disabled={held}
           onClick={() => start.mutate(provider.id)}
         >

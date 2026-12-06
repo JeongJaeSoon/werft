@@ -45,6 +45,12 @@ import {
   type NetworkInspect,
   type VolumeInspect,
 } from "./docker-client.ts";
+import {
+  assertOnlyOn,
+  onlyOnProblem,
+  strangersIn,
+  workerNetworkProblem,
+} from "./network-checks.ts";
 import { assertNetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
@@ -80,6 +86,8 @@ export const LABELS = {
   sessionId: "werft.session-id",
   /** On a per-execution worker network, beside the execution's own labels. */
   workerNetwork: "werft.worker-network",
+  /** On the one network a test stack's workers share, in place of an execution's labels. */
+  sharedNetwork: "werft.shared-network",
 } as const;
 
 /**
@@ -165,8 +173,9 @@ export const ISOLATION_CONTRACT = 7;
  * host no address on the network at all. Docker 28 (API 1.48) is the first
  * to know the mode.
  */
-const GATEWAY_MODE_OPTION = "com.docker.network.bridge.gateway_mode_ipv4";
-const GATEWAY_MODE = "isolated";
+export const GATEWAY_MODE_OPTION =
+  "com.docker.network.bridge.gateway_mode_ipv4";
+export const GATEWAY_MODE = "isolated";
 const GATEWAY_MODE_MIN_API = [1, 48] as const;
 
 /**
@@ -267,12 +276,16 @@ export function containerNameFor(
 /**
  * The execution's own network, named after the same launch as its container.
  * A replacement of the same launch comes back to it; the next generation
- * gets another.
+ * gets another. With `sharedNetwork` (test stacks) every execution of the
+ * installation is on one network, which no execution's name can be: those
+ * all end in `-g<generation>`.
  */
 export function networkNameFor(
   ref: ExecutionRef,
   installationId: string,
+  shared = false,
 ): string {
+  if (shared) return `${NETWORK_PREFIX}${installationId}-shared`;
   return `${NETWORK_PREFIX}${installationId}-${safeExecutionId(ref)}-g${ref.generation}`;
 }
 
@@ -659,7 +672,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     const image = await this.inspectedImage(intent.image);
     // Before the volume, so a launch that has to wait leaves nothing behind.
     await assertNetworkRoom(this.client, intent, {
-      name: networkNameFor(intent, this.config.installationId),
+      name: networkNameFor(
+        intent,
+        this.config.installationId,
+        this.config.sharedNetwork,
+      ),
       installation: this.config.installationId,
       limit: this.config.networkLimit,
     });
@@ -993,25 +1010,35 @@ export class LocalDockerBackend implements ExecutionBackend {
         const network = await this.client.inspectNetwork(listed.Id);
         if (network === null) continue;
         const labels = network.Labels ?? {};
-        const ref = {
-          executionId: labels[LABELS.executionId] ?? "",
-          generation: Number(labels[LABELS.generation]),
-        };
-        if (ref.executionId === "" || !Number.isInteger(ref.generation)) {
-          throw new NetworkIsolationError(
-            network.Name,
-            `names no execution; ${await this.detachProxies(network, proxyIds)}`,
+        if (labels[LABELS.sharedNetwork] === "true") {
+          // Kept while the setting is on; once it is off, gone with its last worker.
+          if (this.config.sharedNetwork !== true) {
+            await this.removeUnusedNetwork(network, proxies);
+            result.removed.push(network.Name);
+            continue;
+          }
+          await this.assertSharedNetwork(network, proxyIds);
+        } else {
+          const ref = {
+            executionId: labels[LABELS.executionId] ?? "",
+            generation: Number(labels[LABELS.generation]),
+          };
+          if (ref.executionId === "" || !Number.isInteger(ref.generation)) {
+            throw new NetworkIsolationError(
+              network.Name,
+              `names no execution; ${await this.detachProxies(network, proxyIds)}`,
+            );
+          }
+          const container = await this.client.inspectContainer(
+            containerNameFor(ref, installationId),
           );
+          if (container === null) {
+            await this.removeUnusedNetwork(network, proxies);
+            result.removed.push(network.Name);
+            continue;
+          }
+          await this.assertLiveNetwork(network, ref, container, proxies);
         }
-        const container = await this.client.inspectContainer(
-          containerNameFor(ref, installationId),
-        );
-        if (container === null) {
-          await this.removeUnusedNetwork(network, proxies);
-          result.removed.push(network.Name);
-          continue;
-        }
-        await this.assertLiveNetwork(network, ref, container, proxies);
         if (sole === null) {
           // More than one to choose from: every labelled proxy comes off
           // until the installation has exactly one again. None running is
@@ -1073,6 +1100,48 @@ export class LocalDockerBackend implements ExecutionBackend {
         `${problem}; ${await this.detachProxies(network, proxyIds)}`,
       );
     }
+  }
+
+  /**
+   * What `reconcileNetworks` requires of the network a test stack's workers
+   * share: the shape it was created with, and no member but this
+   * installation's workers and its proxies.
+   */
+  private async assertSharedNetwork(
+    network: NetworkInspect,
+    proxyIds: Set<string>,
+  ): Promise<void> {
+    const strangers = await this.sharedNetworkStrangers(network, proxyIds);
+    const problem =
+      workerNetworkProblem(network, null, this.config.installationId) ??
+      (strangers.length > 0
+        ? `has members other than this installation's workers and the egress proxy (${strangers.join(", ")})`
+        : null);
+    if (problem !== null) {
+      throw new NetworkIsolationError(
+        network.Name,
+        `${problem}; ${await this.detachProxies(network, proxyIds)}`,
+      );
+    }
+  }
+
+  /** Members of the shared network outside `allowed` and this installation's workers. */
+  private async sharedNetworkStrangers(
+    network: NetworkInspect,
+    allowed: Set<string>,
+  ): Promise<string[]> {
+    const workers = (await this.client.listContainersOn(network))
+      .filter(
+        (container) =>
+          container.Labels?.[LABELS.installation] ===
+            this.config.installationId &&
+          (container.Labels?.[LABELS.executionId] ?? "") !== "",
+      )
+      .map((container) => container.Id);
+    return strangersIn(
+      await this.membersOf(network),
+      new Set([...allowed, ...workers]),
+    );
   }
 
   /**
@@ -1202,7 +1271,8 @@ export class LocalDockerBackend implements ExecutionBackend {
     worker: ContainerInspect | null,
   ): Promise<NetworkInspect> {
     const { installationId } = this.config;
-    const name = networkNameFor(intent, installationId);
+    const shared = this.config.sharedNetwork === true;
+    const name = networkNameFor(intent, installationId, shared);
     let network = await this.client.inspectNetwork(name);
     if (network === null) {
       try {
@@ -1212,13 +1282,19 @@ export class LocalDockerBackend implements ExecutionBackend {
           // give the network a second address family nothing here checks.
           EnableIPv6: false,
           Internal: true,
-          Labels: {
-            [LABELS.executionId]: intent.executionId,
-            [LABELS.generation]: String(intent.generation),
-            [LABELS.installation]: installationId,
-            [LABELS.sessionId]: intent.sessionId,
-            [LABELS.workerNetwork]: "true",
-          },
+          Labels: shared
+            ? {
+                [LABELS.installation]: installationId,
+                [LABELS.sharedNetwork]: "true",
+                [LABELS.workerNetwork]: "true",
+              }
+            : {
+                [LABELS.executionId]: intent.executionId,
+                [LABELS.generation]: String(intent.generation),
+                [LABELS.installation]: installationId,
+                [LABELS.sessionId]: intent.sessionId,
+                [LABELS.workerNetwork]: "true",
+              },
           Name: name,
           Options: { [GATEWAY_MODE_OPTION]: GATEWAY_MODE },
         });
@@ -1234,18 +1310,26 @@ export class LocalDockerBackend implements ExecutionBackend {
         throw new NetworkIsolationError(name, "vanished as it was created");
       }
     }
-    const problem = workerNetworkProblem(network, intent, installationId);
+    const problem = workerNetworkProblem(
+      network,
+      shared ? null : intent,
+      installationId,
+    );
     if (problem !== null) throw new NetworkIsolationError(name, problem);
     // By id, not by name: a container under the worker's name that is not
     // this launch's was already refused by `launchedContainer`.
-    const strangers = strangersIn(
-      await this.membersOf(network),
-      new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
-    );
+    const strangers = shared
+      ? await this.sharedNetworkStrangers(network, new Set([proxy.Id]))
+      : strangersIn(
+          await this.membersOf(network),
+          new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
+        );
     if (strangers.length > 0) {
       throw new NetworkIsolationError(
         name,
-        `has members other than its worker and the egress proxy (${strangers.join(", ")})`,
+        shared
+          ? `has members other than this installation's workers and the egress proxy (${strangers.join(", ")})`
+          : `has members other than its worker and the egress proxy (${strangers.join(", ")})`,
       );
     }
     await this.attachProxy(network, proxy);
@@ -1838,114 +1922,6 @@ export function workspaceVolumeProblem(
     );
   }
   return null;
-}
-
-/**
- * What is wrong with a network under this execution's network name, or null
- * when it is exactly the one this host would create.
- */
-function workerNetworkProblem(
-  network: NetworkInspect,
-  ref: ExecutionRef,
-  installationId: string,
-): string | null {
-  const labels = network.Labels ?? {};
-  const name = networkNameFor(ref, installationId);
-  if (network.Name !== name) {
-    return `carries this execution's labels under another name than ${name}`;
-  }
-  if (
-    labels[LABELS.workerNetwork] !== "true" ||
-    labels[LABELS.installation] !== installationId ||
-    labels[LABELS.executionId] !== ref.executionId ||
-    labels[LABELS.generation] !== String(ref.generation)
-  ) {
-    return (
-      `is not this execution's (installation=${labels[LABELS.installation] ?? "<none>"}, ` +
-      `execution=${labels[LABELS.executionId] ?? "<none>"}, generation=${labels[LABELS.generation] ?? "<none>"})`
-    );
-  }
-  if (network.Driver !== "bridge")
-    return `uses driver ${network.Driver}, not bridge`;
-  if (!network.Internal) {
-    return "is not internal; a worker on it could reach the host and the LAN directly";
-  }
-  if (network.EnableIPv6 === true) {
-    return "has IPv6 enabled, an address family this host does not check";
-  }
-  return hostAddressProblem(network);
-}
-
-/**
- * Whether the host holds an address on the network. Both halves are asked:
- * the option is what was requested, and a daemon that does not know it
- * records it anyway; the missing gateway is what took effect.
- */
-function hostAddressProblem(network: NetworkInspect): string | null {
-  const mode = network.Options?.[GATEWAY_MODE_OPTION];
-  const gateways = (network.IPAM?.Config ?? [])
-    .map((entry) => entry.Gateway ?? "")
-    .filter((gateway) => gateway !== "");
-  if (mode !== GATEWAY_MODE || gateways.length > 0) {
-    return (
-      `gives the host an address on it (${GATEWAY_MODE_OPTION}=${mode ?? "<unset>"}, ` +
-      `gateway ${gateways.join(", ") || "<none>"}); a worker on it reaches host processes on that address or a wildcard`
-    );
-  }
-  return null;
-}
-
-/**
- * A container of this launch that is attached anywhere but its own network
- * — another network besides, or a network of the same name that has since
- * been recreated — reaches what that network reaches. It is never adopted.
- */
-function assertOnlyOn(
-  container: ContainerInspect,
-  network: NetworkInspect,
-): void {
-  const problem = onlyOnProblem(container, network);
-  if (problem !== null) {
-    throw new NetworkIsolationError(
-      network.Name,
-      `${problem}; the container is not adopted`,
-    );
-  }
-}
-
-function onlyOnProblem(
-  container: ContainerInspect,
-  network: NetworkInspect,
-): string | null {
-  const attached = Object.entries(container.NetworkSettings?.Networks ?? {});
-  const [only] = attached;
-  if (
-    attached.length === 1 &&
-    only !== undefined &&
-    only[0] === network.Name &&
-    (only[1].NetworkID === undefined ||
-      only[1].NetworkID === "" ||
-      only[1].NetworkID === network.Id)
-  ) {
-    return null;
-  }
-  return `is not the only network ${container.Name} is attached to (${
-    attached
-      .map(([name]) => name)
-      .sort()
-      .join(", ") || "none"
-  })`;
-}
-
-/** Members outside `allowed`, by name, sorted for a stable message. */
-function strangersIn(
-  members: Map<string, string>,
-  allowed: Set<string>,
-): string[] {
-  return [...members]
-    .filter(([id]) => !allowed.has(id))
-    .map(([, name]) => name)
-    .sort();
 }
 
 function soleRunningProxy(

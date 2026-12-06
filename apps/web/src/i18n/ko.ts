@@ -19,6 +19,7 @@ import { homeTimelineKo } from "./home-timeline.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
+import { loginSessionsKo } from "./login-sessions.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
@@ -429,6 +430,7 @@ export const ko = {
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,
+  ...loginSessionsKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
