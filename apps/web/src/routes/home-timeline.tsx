@@ -228,23 +228,25 @@ export function HomeTimeline() {
           {lanesOf(items).map((lane) => (
             <li
               key={lane.key}
-              className="grid min-w-0 gap-1 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] md:items-center md:gap-3"
+              className="grid min-w-0 gap-1 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_18rem] md:items-center md:gap-3"
             >
               <Text className="truncate font-medium">
                 {lane.name ?? t("home.timeline.noAgent")}
               </Text>
               <span
                 aria-hidden="true"
-                className="relative block h-4 rounded-full bg-surface-sunken"
+                className="block h-4 rounded-full bg-surface-sunken px-2"
               >
-                {lane.items.map((item) => (
-                  <StatusDot
-                    key={`${item.kind}:${item.id}`}
-                    status={statusDot("turn", shapeOf(item).state)}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-                    style={{ left: left(item.at) }}
-                  />
-                ))}
+                <span className="relative block size-full">
+                  {lane.items.map((item) => (
+                    <StatusDot
+                      key={`${item.kind}:${item.id}`}
+                      status={statusDot("turn", shapeOf(item).state)}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
+                      style={{ left: left(item.at) }}
+                    />
+                  ))}
+                </span>
               </span>
               <Text variant="meta">{summary(lane.items)}</Text>
             </li>
