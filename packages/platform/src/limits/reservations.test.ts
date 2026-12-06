@@ -113,6 +113,51 @@ describe("admitsReservations", () => {
     ).toBe("spend");
   });
 
+  describe("a sum within a micro-USD of the cost limit", () => {
+    // claude-sonnet-5 reads a cached token at $0.2 per million: two cost 0.4
+    // micro-USD, three cost 0.6.
+    const fragment = (cacheReadInputTokens: number): ProviderUsage => ({
+      ...nothing,
+      cacheReadInputTokens,
+    });
+    const admits = admitsReservations({ costUsd: 5, tokens: null });
+    const held = {
+      costUsd: 4.999999,
+      providerTokens: 0,
+      unknownPriceCalls: 0,
+      unmetered: false,
+    };
+
+    test("reserves that each cost under a micro-USD are refused once they reach the cost limit together", () => {
+      expect(reservationCostUsd(fragment(2)) * 1e6).toBeCloseTo(0.4, 9);
+      expect(
+        admits({ ...held, reserves: [fragment(2), fragment(2), fragment(2)] }),
+      ).toBe("spend");
+    });
+
+    test("a sum more than half a micro-USD under the cost limit is admitted", () => {
+      expect(admits({ ...held, reserves: [fragment(2)] })).toBe(true);
+    });
+
+    test("a sum less than half a micro-USD under the cost limit is admitted", () => {
+      expect(reservationCostUsd(fragment(3)) * 1e6).toBeCloseTo(0.6, 9);
+      expect(admits({ ...held, reserves: [fragment(3)] })).toBe(true);
+    });
+
+    test("amounts that reach the cost limit exactly are admitted when float addition leaves their sum just under it", () => {
+      const dime: ProviderUsage = { ...nothing, outputTokens: 10_000 };
+      expect(reservationCostUsd(dime)).toBe(0.1);
+      expect(0.7 + 0.1).toBeLessThan(0.8);
+      expect(
+        admitsReservations({ costUsd: 0.8, tokens: null })({
+          ...held,
+          costUsd: 0.7,
+          reserves: [dime],
+        }),
+      ).toBe(true);
+    });
+  });
+
   test("an unmetered session's reserves cost nothing but their tokens count", () => {
     const admits = admitsReservations({
       costUsd: 1,
