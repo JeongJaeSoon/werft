@@ -1,5 +1,5 @@
 {
-  "id": "6e751b46-f31d-4ece-87f6-2a196ab65d30",
+  "id": "166935b7-924b-492e-93bc-5c4690ec9e53",
   "prevId": "3ea6e4a4-d949-4a9b-9559-18d6c10d2234",
   "version": "7",
   "dialect": "postgresql",
@@ -6919,12 +6919,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "waiting_until": {
-          "name": "waiting_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11084,12 +11078,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "waiting_until": {
-          "name": "waiting_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -14891,6 +14879,60 @@
           "value": "\"provider_exchanges\".\"budget_account_id\" IS NULL OR \"provider_exchanges\".\"budget_root_kind\" IS NOT NULL"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.provider_throttles": {
+      "name": "provider_throttles",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "throttled_until": {
+          "name": "throttled_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_throttled_at": {
+          "name": "last_throttled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "throttled_count": {
+          "name": "throttled_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_throttled_at": {
+          "name": "first_throttled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "provider_throttles_connection_id_model_pk": {
+          "name": "provider_throttles_connection_id_model_pk",
+          "columns": ["connection_id", "model"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.provider_usage": {

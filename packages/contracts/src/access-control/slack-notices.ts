@@ -22,6 +22,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   capacityWait: "작업 자리를 기다리는 중이에요. 자리가 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
+  // A running turn whose model provider said to wait: fixed words, no model.
+  progressProviderWait: "모델 회사 한도에 걸려 잠시 기다리는 중이에요",
   progressNeedsInput: "확인을 기다리고 있어요",
   progressIdle: "다음 요청을 기다리고 있어요",
   progressStarted: "시작",
@@ -252,6 +254,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     capacityWait: "作業の空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
+    progressProviderWait: "モデル提供元の上限に達したため、少し待っています",
     progressNeedsInput: "確認を待っています",
     progressIdle: "次の依頼を待っています",
     progressStarted: "開始",
@@ -414,6 +417,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Waiting for room to run this. It starts as soon as room frees up",
     progressQueued: "Starting soon",
     progressRunning: "Working on it",
+    progressProviderWait:
+      "Waiting a moment: the model provider's rate limit was reached",
     progressNeedsInput: "Waiting for input",
     progressIdle: "Waiting for the next request",
     progressStarted: "Started",

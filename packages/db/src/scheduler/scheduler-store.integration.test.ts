@@ -5,7 +5,13 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
-import { sessions, unassignedSessions, workerLaunches } from "../schema.ts";
+import {
+  executions,
+  sessions,
+  turns,
+  unassignedSessions,
+  workerLaunches,
+} from "../schema.ts";
 import { confirmExecutionGone, TEST_QUEUE } from "../testing/launches.ts";
 
 /**
@@ -344,4 +350,109 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     );
     expect(active?.nonceExpired).toBe(false);
   });
+
+  test("a launch past fifteen minutes waiting for room gives its slot back: kill written, door shut, slot freed on exit, the session in line again, and its next launch knows it", async () => {
+    const { intent, sessionId, store } = await reservedLaunch();
+    await db
+      .insert(turns)
+      .values({ message: "hello", sequence: 1, sessionId, status: "queued" });
+    const ref = { executionId: intent.executionId, generation: 1 };
+    expect(
+      await store.recordCapacityWait(ref, "0/3 nodes are available"),
+    ).not.toBeNull();
+    await pool.query(
+      `UPDATE worker_launches
+          SET capacity_wait_since = clock_timestamp() - interval '16 minutes'
+        WHERE execution_id = $1`,
+      [intent.executionId],
+    );
+
+    expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(true);
+    const [returned] = await db
+      .select({
+        desired: executions.desiredState,
+        nonceHash: workerLaunches.nonceHash,
+        since: workerLaunches.capacityWaitSince,
+        message: workerLaunches.capacityWaitMessage,
+        released: workerLaunches.slotReleasedAt,
+      })
+      .from(workerLaunches)
+      .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+      .where(eq(workerLaunches.executionId, intent.executionId));
+    expect(returned).toMatchObject({
+      desired: "terminated",
+      nonceHash: null,
+      since: null,
+      message: "0/3 nodes are available",
+      released: null,
+    });
+    expect(await store.bootstrapCredentialState(ref)).toEqual({
+      claimed: false,
+      fingerprint: null,
+    });
+    expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(false);
+
+    // The kill's exit frees the slot and puts the session in line again,
+    // its input still queued.
+    expect(
+      await store.confirmExecutionGone(intent.executionId, new Date(), null),
+    ).toBe("confirmed");
+    const [launch] = await db
+      .select({ released: workerLaunches.slotReleasedAt })
+      .from(workerLaunches)
+      .where(eq(workerLaunches.executionId, intent.executionId));
+    expect(launch?.released).not.toBeNull();
+    expect(
+      await db
+        .select({ id: unassignedSessions.sessionId })
+        .from(unassignedSessions)
+        .where(eq(unassignedSessions.sessionId, sessionId)),
+    ).toEqual([{ id: sessionId }]);
+    expect(
+      await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId)),
+    ).toEqual([{ status: "queued" }]);
+    const { waiting } = await store.inspectDemand({ limit: 100 });
+    expect(
+      waiting.find((w) => w.sessionId === sessionId)?.returnedForRoom,
+    ).toBe(true);
+    // Fifteen minutes on, it is in line as anyone is.
+    const releasedAgo = (interval: string) =>
+      pool.query(
+        `UPDATE worker_launches
+            SET slot_released_at = clock_timestamp() - $1::interval
+          WHERE execution_id = $2`,
+        [interval, intent.executionId],
+      );
+    await releasedAgo("15 minutes 1 second");
+    expect(
+      (await store.inspectDemand({ limit: 100 })).waiting.find(
+        (w) => w.sessionId === sessionId,
+      )?.returnedForRoom,
+    ).toBe(false);
+    await releasedAgo("1 second");
+
+    // Its next launch knows; one after a launch that ended otherwise does not.
+    const reserve = () =>
+      store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: new Date(),
+        sessionId,
+        slotLimit: 100,
+      });
+    const afterRoomReturnOf = async (executionId: string) =>
+      (await store.listActiveExecutions("local_docker")).find(
+        (e) => e.executionId === executionId,
+      )?.afterRoomReturn;
+    const next = await reserve();
+    if (!next) throw new Error("no second intent");
+    expect(await afterRoomReturnOf(next.executionId)).toBe(true);
+    await confirmExecutionGone(db, next.executionId);
+    const third = await reserve();
+    if (!third) throw new Error("no third intent");
+    expect(await afterRoomReturnOf(third.executionId)).toBe(false);
+  }, 60_000);
 });

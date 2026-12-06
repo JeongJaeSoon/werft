@@ -57,7 +57,7 @@ import {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const ON = { limit: 100, dryRun: false, enabled: true };
+const ON = { limit: 100, dryRun: false };
 const THREAD = "1700000000.000300";
 const TEXT = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
 // A line with its Slack date put back as the copy's placeholder.
@@ -410,11 +410,14 @@ describe("a console session's parked turn", () => {
     );
   });
 
-  test("while timed parks are off nothing is read or written", async () => {
+  test("a false saved for the retired switch stops no reminder", async () => {
     const w = await world({ channel: "web", thread: false });
-    await w.parkedAgo(30 * HOUR);
-    expect(await remindParkedGroups(db, { ...ON, enabled: false })).toEqual([]);
-    expect(await w.rows()).toEqual([]);
+    await saveRetiredSwitch(false);
+    await w.parkedAgo(MINUTE);
+    expect(await remindParkedGroups(db, ON)).toEqual([w.sessionId]);
+    expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
+      w.keyOf("parked", w.requester),
+    ]);
   });
 
   test("a dry run names the session and writes nothing", async () => {
@@ -771,7 +774,8 @@ describe("slack_outbox_channel_check", () => {
   });
 });
 
-async function saveTimedParks(value: unknown) {
+/** Saves the retired switch, which nothing reads any more. */
+async function saveRetiredSwitch(value: boolean) {
   await db
     .insert(installationConfig)
     .values({ key: "timed_park_enabled", value })
@@ -802,15 +806,16 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
     await client.exec("SET session_replication_role = DEFAULT");
   };
 
-  test("a system park holds while timed parks are off and carries on while on; a person's pause holds; a drain park carries on", async () => {
+  test("a system park carries on, whatever is saved for the retired switch; a person's pause holds; a drain park carries on", async () => {
     const w = await world({ channel: "web", thread: false });
     await w.parkedAgo(MINUTE);
     await asked(w.sessionId);
     const owner = w.workspaceId;
-    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
-    await saveTimedParks(false);
-    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
-    await saveTimedParks(true);
+    expect(await onExpiry(w.sessionId, owner)).toEqual([
+      "carry_on",
+      "carry_on",
+    ]);
+    await saveRetiredSwitch(false);
     expect(await onExpiry(w.sessionId, owner)).toEqual([
       "carry_on",
       "carry_on",
@@ -821,8 +826,7 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
       .set({ pauseReason: null })
       .where(eq(sessions.id, w.sessionId));
     expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
-    // The worker drained: the session stayed active, whatever the switch.
-    await saveTimedParks(false);
+    // The worker drained: the session stayed active.
     await db
       .update(sessions)
       .set({ admissionState: "active" })
@@ -831,18 +835,6 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
       "carry_on",
       "carry_on",
     ]);
-  });
-});
-
-describe("whether the reconciler reminds at all", () => {
-  test('only a saved true turns the reminders on: a saved string "true" is off', async () => {
-    const w = await world({ channel: "web", thread: false });
-    await w.parkedAgo(MINUTE);
-    await saveTimedParks("true");
-    expect(await remindParkedGroups(db, PASS)).toEqual([]);
-    expect(await w.rows()).toEqual([]);
-    await saveTimedParks(true);
-    expect(await remindParkedGroups(db, PASS)).toEqual([w.sessionId]);
   });
 });
 
@@ -855,7 +847,6 @@ describe("a parked group that lapses with no answer", () => {
 
   test("a console session's requester is told in a DM that it was declined and to carry on in its session on the web", async () => {
     const w = await world({ channel: "web", thread: false });
-    await saveTimedParks(true);
     await lapse(w.sessionId);
     expect(await expireParkedGroups(db, PASS)).toEqual([w.sessionId]);
     const told = (await w.rows()).filter((row) =>
@@ -883,7 +874,6 @@ describe("a parked group that lapses with no answer", () => {
 
   test("a DM session's requester is told in its thread to carry on there", async () => {
     const w = await world({ channel: "slack", thread: true });
-    await saveTimedParks(true);
     await lapse(w.sessionId);
     await expireParkedGroups(db, PASS);
     const told = (await w.rows()).filter((row) =>
@@ -906,10 +896,15 @@ describe("a parked group that lapses with no answer", () => {
     ).toEqual([["pending", null]]);
   });
 
-  test("off: the group holds for a person's resume and no one is told", async () => {
+  test("a false saved for the retired switch leaves no group held untold: the requester is told it expired", async () => {
     const w = await world({ channel: "slack", thread: true });
+    await saveRetiredSwitch(false);
     await lapse(w.sessionId);
     await expireParkedGroups(db, PASS);
-    expect(await w.rows()).toEqual([]);
+    expect(
+      (await w.rows())
+        .filter((row) => row.dedupeKey.includes(":expired:"))
+        .map((row) => [row.kind, row.dedupeKey]),
+    ).toEqual([["failure_notice", w.keyOf("expired", w.requester, true)]]);
   });
 });

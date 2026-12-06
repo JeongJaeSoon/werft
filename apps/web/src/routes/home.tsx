@@ -93,6 +93,7 @@ import { PrivateChannelsPending } from "../components/private-channels-pending.t
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { expiryState } from "./api-keys.tsx";
+import { HomeTimeline } from "./home-timeline.tsx";
 import {
   sessionLink,
   useSessionOverviewHead,
@@ -785,6 +786,7 @@ export function HomeScreen() {
           unavailable={unavailable}
           refusal={refusal}
         />
+        <HomeTimeline />
         <Section
           className="@container min-w-0"
           title={t("home.overview.title")}

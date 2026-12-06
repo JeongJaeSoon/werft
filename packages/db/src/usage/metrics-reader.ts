@@ -10,6 +10,10 @@ import {
   lte,
   sql,
 } from "drizzle-orm";
+import {
+  type ProviderThrottleRow,
+  readProviderThrottles,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
@@ -56,11 +60,6 @@ export type PlatformMetricsSnapshot = {
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
   /**
-   * Launches given up on for want of room: each failed its session's queued
-   * turns with `no_capacity` at one moment, so one is a session and an end.
-   */
-  noCapacityFailures: number;
-  /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
@@ -101,6 +100,8 @@ export type PlatformMetricsSnapshot = {
    * to; the limit is null while the installation config cannot be read.
    */
   inputStorage: { usedBytes: number; limitBytes: number | null };
+  /** Each connection and model a provider answered 429 with a retry-after. */
+  providerThrottles: ProviderThrottleRow[];
 };
 
 export type PlatformMetricsOptions = {
@@ -129,7 +130,6 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
-    noCapacityFailures,
     heldRepliesUnanswered,
     toolCallRows,
     providerUsageRows,
@@ -137,12 +137,12 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     sessionWorkerImages,
     storageUsedBytes,
+    providerThrottles,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
-    readNoCapacityFailures(db),
     readHeldRepliesUnanswered(db),
     readToolCalls(db),
     readProviderUsage(db),
@@ -150,13 +150,13 @@ export async function readPlatformMetrics(
     readInputQueueOldestAge(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
+    readProviderThrottles(db),
   ]);
   return {
     sessions: sessionRows,
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
-    noCapacityFailures,
     heldRepliesUnanswered,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
@@ -167,6 +167,7 @@ export async function readPlatformMetrics(
       usedBytes: storageUsedBytes,
       limitBytes: options.storageLimitBytes,
     },
+    providerThrottles,
   };
 }
 
@@ -284,19 +285,6 @@ async function readWaitingForCapacity(db: Database) {
         eq(executions.desiredState, "running"),
       ),
     );
-  return row?.count ?? 0;
-}
-
-async function readNoCapacityFailures(db: Database) {
-  const [row] = await db
-    .select({
-      count:
-        sql<number>`count(DISTINCT (${turns.sessionId}, ${turns.endedAt}))`.mapWith(
-          Number,
-        ),
-    })
-    .from(turns)
-    .where(eq(turns.terminalReason, "no_capacity"));
   return row?.count ?? 0;
 }
 

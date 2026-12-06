@@ -83,7 +83,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 
 | 画面の欄（以前の env） | 既定値 | 意味と許可範囲 | 超過時 |
 |---|---|---|---|
-| 人の応答（`PENDING_REQUEST_TTL_SEC`） | 1800 | 整数 1–604800 秒。承認・質問要求を受け付ける期間です。登録済み要求は worker がこの時間待ち、すでに登録された要求は変えた値に従いません。gateway が登録するまでは worker が 30 分待ちます。turn の時間に待ち時間も含むため、待機はその上限を超えません | 答えのない要求を閉じます |
+| 人の応答（`PENDING_REQUEST_TTL_SEC`） | 1800 | 整数 1–604800 秒。承認・質問要求を受け付ける期間です。登録済み要求は worker がこの時間待ち、すでに登録された要求は変えた値に従いません。gateway が登録するまでは worker が 30 分待ちます。turn の時間に待ち時間も含むため、待機はその上限を超えません。park できる要求は park までの待ち時間のあと park し、park 後の有効期間まで応答を受け付けるので、この期間で閉じるのは park できなかった要求です | 答えのない要求を閉じます |
 | ターンの時間（`MAX_TURN_SECONDS`） | 3600 | 整数 1–604800 秒。一つの turn の実時間上限で、承認待ちも含みます。worker env の `WORKER_MAX_TURN_SEC` に渡します | turn は `failed(turn_timeout)`。エンジンが応答しなければ `outcome_unknown(turn_timeout)` |
 | 止まったターン（`turn_stall_after_sec`、以前の env なし） | 1800 | 整数 60–604800 秒。一つの turn がモデルの応答もツールの出力もないまま過ごせる時間です。人の回答を待つ間は数えません。worker は turn ごとに next-input の応答で値を受けるので、変えると次の turn から届き、worker を起動し直しません。ツールの出力はその呼び出しが終わるときに届き、まだストリーミング中のモデルの応答は断片が届くたびに活動として数えます。出力のないツールもこの時間を超えると終わります。長いビルドや MCP ツールを使うなら長めにしてください | その turn だけが `failed(turn_stalled)` で終わり、セッションは次の入力を受けます。Slack スレッドに止まったという一行が残ります。エンジンが停止の要求に応えなければ `outcome_unknown(turn_stalled_interrupt_unanswered)`。値を読めない間は worker に新しい turn を渡しません（再試行できる 503） |
 | モデル呼び出しの再試行（`PROVIDER_MAX_RETRIES`） | 2 | 整数 0–10。失敗した provider 要求の再送回数。worker env の `WORKER_PROVIDER_MAX_RETRIES` を経由して SDK の `CLAUDE_CODE_MAX_RETRIES` に渡します。0 なら最初の失敗で turn が終わります | turn は `failed(api_error)`。turn 詳細の `result` に `api_error_status`・`provider_error`・`last_retry_status` が残ります |
@@ -104,9 +104,8 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | セッション記録の保管: 保管ジョブの動作（`SESSION_ARCHIVE_DRY_RUN`） | 数えるだけ（`true`） | 数えるだけ・実際に移す。数えるだけなら、移す数をログに残すだけです。API の object store の設定から見て保管できないインストールなら、画面がそう知らせます | 該当なし |
 | 停止したセッションの作業領域（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。`stopped` セッションの workspace（Docker volume、Kubernetes PVC）を stop から残しておく時間です。0 なら次の回収ですぐ回収します。scheduler は回収のたびに DB から読みます（[worker の作業領域](/run-server/self-hosting/reference/storage)） | scheduler が workspace を回収し、次の resume は checkpoint から復元します |
 | 一時停止したセッションの作業領域（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。resume が受け付ける checkpoint のある `paused` セッションの workspace を、pause から残しておく時間です | 停止したセッションと同じ |
-| 時間 park（`timed_park_enabled`、画面にない） | オフ（`false`） | `true`・`false`。オンにすると、承認待ち checkpoint のある承認・質問リクエストが park までの待ち時間内に応答を受けないとき、その turn を park して worker を解放します。オフのとき、リクエストは人の応答の期間まで待ちます | park したセッションは `paused`（応答待ち）になり、グループの最後の応答が turn を続けます。グループのリクエストがすべて応答なしで期限切れになると、拒否として turn を続けます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause と、オフの間に期限切れになったグループは、人の resume を待ちます |
-| park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。リクエストを登録してから park するまでの時間です。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | 時間 park と同じ |
-| park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、拒否として閉じます。時間 park がオンなら、その拒否で turn を続けます |
+| park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。承認待ち checkpoint のある承認・質問リクエストが、登録からこの時間応答を受けないとき、その turn を park して worker を解放します。slot がすべて埋まり、slot が空けば起動するセッションが待っているときは、この時間を待たずにすぐ park します。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | park したセッションは `paused`（応答待ち）になり、slot を返します。グループの最後の応答が turn を続け、そのセッションはもう一度順番を待って slot を受けます。グループのリクエストがすべて応答なしで期限切れになると、拒否として turn を続けます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause は、人の resume を待ちます |
+| park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、拒否として閉じ、その拒否で turn を続けます |
 | Slack イベント全体（`slack_events_global_per_minute`、画面にない） | 1000 | 整数 1–100000。api プロセス一つが 1 分に受ける署名の正しい Slack イベントの数（すべてのエージェントの合計）。署名の誤ったリクエストは数えません | `429 RATE_LIMITED` と `Retry-After`。Slack が送り直します |
 | Slack イベントのエージェント（`slack_events_agent_per_minute`、画面にない） | 600 | 整数 1–100000。エージェント一つに来た人の投稿と、そのエージェントのアプリ自身の投稿を 1 分ごとに数えた数 | Slack イベント全体と同じです |
 | Slack イベントのボット（`slack_events_bot_per_minute`、画面にない） | 120 | 整数 1–100000。エージェント一つに来たほかのボットの投稿を 1 分ごとに数えた数。人の投稿とは別に数えるので、ボットの投稿が集中しても人のメンションは 429 を受けません | Slack イベント全体と同じです |
@@ -115,7 +114,11 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 
 Slack イベントの三つのキーもまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。三つの数は api プロセス（replica）ごとに別々に数えます。イベントは署名を確かめたあとにだけ数え、自分のバケット（エージェントまたはボット）と全体のバケットの両方が受けるときだけ数えます。これとは別に、その api プロセスがまだ見つけていないエージェントの署名シークレットを DB から読むこと（知らないエージェント ID へのリクエストなど）はプロセスごとに 1 分 1,000 回までで、超えると 429 です。見つけたことのあるエージェントのシークレットは、キャッシュ時間（60 秒）が過ぎて読み直しても数えません。この数は設定ではありません。
 
-時間 park の三つのキーはまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。park までの待ち時間が人の応答の期間より短く、人の応答の期間が park 後の有効期間より長くないときだけ、リクエストは park 時刻を受けます。そうでなければ、オンにしてもリクエストはこれまでどおり待って期限切れになります。オンにすると drain park も park 後の有効期間を受けます。オンの間に登録され park 時刻を受けたリクエストは、worker が終了するとき（drain）に park した turn でも park 後の有効期間まで応答を受け付けます。park 時刻を受けていないリクエスト（オフのときに登録したものを含む）は、drain park のあとも人の応答の期間で終わります。
+park の二つのキーはまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。park までの待ち時間が人の応答の期間より短く、人の応答の期間が park 後の有効期間より長くないときだけ、リクエストは park 時刻を受けます。そうでなければ、リクエストは人の応答の期間まで待って期限切れになります。park 時刻を受けたリクエストは、worker が終了するとき（drain）に park した turn でも park 後の有効期間まで応答を受け付けます。park 時刻を受けていないリクエストは、drain park のあとも人の応答の期間で終わります。
+
+park 時刻を受けられないリクエストは、人の応答の期間（既定 30 分）で拒否として閉じます。承認待ち checkpoint を残せなかったリクエスト、`auto` モードで分類器が拒否して人に尋ねる呼び出し、park を知らない古い worker のリクエストがそうです。worker が park を最後まで断った turn のリクエストも同じです。
+
+古いキー `timed_park_enabled` は park をオン・オフするキーでした。park は常にオンになり、オフにする設定はありません。API はこのキーを受け取って保存しますが、どこにも使わず、次のリリースで削除します。
 
 課金する接続（`billing: none` と宣言していない接続）では、単価が分からないモデルを呼び出しません。単価不明の呼び出しには金額を付けられず、費用の上限で数えられないためです（下の「使用量と費用の計測」）。セッションは単価不明のモデルで開こうとする呼び出しを `BUDGET_EXCEEDED` で拒否し、何も確保しません。要求したモデルの単価が分かっていても、応答が単価不明のモデルを名乗れば、その呼び出しは単価不明として記録し、そのセッションは次のモデル呼び出しから、単価が分かるモデルのものも含めて拒否します。判定は呼び出しを開くときに行うため、すでに開いている呼び出しはそのまま終わります。新しい turn の dispatch はこの判定では止めないので、こうして止まったセッションの turn は開始したあと最初の呼び出しで失敗します。単価が分かるモデルだけを呼び出し、単価不明と記録された呼び出しも単価不明のモデルで開いている予約もないセッションは、この判定で拒否されません。課金なしの接続の呼び出しは判定しません。この拒否は、費用・トークン上限による拒否とは別の理由としてセッション詳細に表示されます（`attention.session_limit`: `unknown_price_tokens`。費用・トークン上限は `spend`）。セッションが費用・トークン上限に達しているか、先に予算アカウントに拒否されていれば、セッション詳細はそちらを先に表示します。上げて解除する設定はありません。単価が分かるモデルで新しいセッションを始めるか、課金のない自前ホストのモデルなら、admin がコストを集計しない接続（[モデル接続](/run-server/self-hosting/model-connections)の `billing: none`）を追加して使います。
 
@@ -172,7 +175,7 @@ worker は claim 時に、実際に自分のイメージに含む組み合わせ
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | HOME と `/tmp` の各 tmpfs サイズ（MiB） |
 | `EXECUTION_DOCKER_STOP_TIMEOUT_SEC` | 120 | SIGTERM から SIGKILL までの猶予。30 未満なら起動拒否。worker へ `WORKER_STOP_GRACE_SEC` で渡し、worker はその範囲内で drain します |
 | `EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC` | 30 | Docker Engine API の一要求の期限 |
-| `EXECUTION_NETWORK_LIMIT` | なし | 一つの Docker daemon に同時に置ける worker ネットワークの数。この設置だけでなく daemon 上のすべての設置の worker ネットワークを数えます。上限に達すると新しい worker は作らず、次の pass で再び試します。その間も場所は確保したままで launch 失敗には数えません。休んでいる worker は止めないため、先の worker が終わると空きができます。daemon 全体で数えます（他の設置・プロジェクトの worker ネットワークを含む）。15 分待っても空きが出なければ NO_CAPACITY で終わります。compose は渡しません |
+| `EXECUTION_NETWORK_LIMIT` | なし | 一つの Docker daemon に同時に置ける worker ネットワークの数。この設置だけでなく daemon 上のすべての設置の worker ネットワークを数えます。上限に達すると新しい worker は作らず、次の pass で再び試します。その間も場所は確保したままで launch 失敗には数えません。休んでいる worker は止めないため、先の worker が終わると空きができます。daemon 全体で数えます（他の設置・プロジェクトの worker ネットワークを含む）。空きが出るまで待ち、待っていた入力は失敗しません。compose は渡しません |
 | `EXECUTION_DOCKER_COMMAND` | なし | イメージ entrypoint の代わりに実行するコマンド（空白で分割）。試験用です |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon アドレス |
 | `DOCKER_API_VERSION` | `v1.44` | 要求に使う Engine API バージョン |

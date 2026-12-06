@@ -39,10 +39,11 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_tool_calls` | gauge | `tool`、`outcome` | 現在の結果別ツール呼び出し数。`ok`、`failed`、`denied`、`unknown`（結果がまだない） |
 | `werft_provider_tokens_total` | counter | `model`、`priced_by`、`kind` | provider 呼び出しで測定したトークン数。`kind` は `input`・`output`・`cache_read`・`cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`、`priced_by` | provider の推定費用（USD）。Kubernetes インフラ費用ではありません |
+| `werft_provider_throttled` | gauge | `connection`、`model` | provider が最後の 429 に付けた retry-after がまだ過ぎていなければ 1、過ぎていれば 0。`model="other"` ではその状態のまとめたモデルの数 |
+| `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに retry-after（秒）を付けて返した 429 の数 |
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
-| `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です |
-| `werft_session_no_capacity_failures_total` | counter | なし | 15 分待っても空きが出ず、待っていた入力を `NO_CAPACITY` で失敗させた回数 |
+| `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
@@ -90,12 +91,20 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
   - summary には呼び出し単位の記録ができる前（migration 0169 より前）のセッション費用（`session_pre_metering_cost`）が含まれますが、メトリクスには含まれません。
 - トークンは `provider_usage` の呼び出し別の値を足します。`cache_creation` は 1 時間 cache の書き込みを含む、全 cache 書き込みです。
 
+<a id="provider-429" />
+### provider の 429
+
+- egress-proxy が provider の status と `retry-after` を control-host に渡し、control-host が呼び出しの接続とモデルごとに一行で残します。セッションの呼び出しと会話の呼び出しをどちらも数えます。
+- status が 429 で、`retry-after` が秒単位の整数の応答だけを数えます。日付形式の `retry-after` や、`retry-after` のない 429 は数えません。
+- 待つ時刻は DB の時計で測ります。より早く終わる 429 が後から来ても、すでに残っているより遅い時刻は縮めません。
+- 残すことに失敗しても、呼び出しとその応答は変わりません。control-host のログに `Provider 429 not kept`（warn）が残ります。
+
 <a id="대기열" />
 ### キュー
 
 - **launch キュー**：scheduler が次の pass に worker を起動できるセッションです。scheduler と同じ SQL 条件で数えます。launch 可能な admission、execution 回収・takeover なし、費用・トークン上限以内、restore 再試行時刻を経過、slot を取得した launch なし、が条件です。上限は scheduler と同じ `config.limits` から読みます。待ち時間は `unassigned_sessions.signaled_at` から測ります。
 - **入力キュー**：`queue_messages` のうち、どの worker も取得しておらず、可視時刻を過ぎた入力です。compose の `werft.queue.oldest_age_seconds` と同じ意味です。
-- **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりしません。15 分を過ぎると待っていた入力を失敗させ、Pod を下ろします。セッションは次の入力を待ち、launch の失敗としては数えないため `recovery_required` にはなりません。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、あきらめたときに `Execution found no capacity in time; queued input failed with NO_CAPACITY`（error）が残ります。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
+- **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
 
 chart はアラートルールを含みません。Prometheus ルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시)にあります。
 
@@ -112,6 +121,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 - `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`le` には定義済みの値だけが出ます。
 - `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。
 - `image` はインストール設定の worker イメージ参照です。値の数は、まだセッションが残っているイメージの数に収まります。
+- `connection` はインストール設定の provider 接続名です。値の数は設定した接続の数に収まります。
 - `tool` と `model` はデータに由来します。MCP ツールの `mcp__<server>__<tool>` は `mcp__<server>` にまとめます。その後、初出順に `tool` は 100 個、`model` は 50 個まで名前を保持し、残りは `other` にまとめます。行を削除しないため、名前を得た値は通常そのまま残ります。ただし上限到達後、projection が遅れて追加した行（`tool`）や遅れて commit された行（`model`、`recorded_at` は transaction 開始時刻）の時刻がより早いと、名前が一つ `other` と入れ替わる場合があります。そのとき押し出された名前の series は途切れ、入った名前は新しい series として始まり、`other` は一度跳ねるか reset として読まれます。
 - テスト：cardinality のテストで、label 名の一覧、id 形式の値がないこと、上限を確認します。
 

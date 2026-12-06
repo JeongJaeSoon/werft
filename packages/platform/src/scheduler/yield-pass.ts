@@ -25,6 +25,8 @@ export async function requestYields(
   line: {
     /** Slots still free once this pass launched what it could. */
     free: number;
+    /** Slots on their way back from turns that park to wait on a person. */
+    parking: number;
     ownerSharePercent: number;
     long: LongWorkSettings;
     /** Whether the session would launch had a slot been free. */
@@ -64,7 +66,8 @@ export async function requestYields(
   let longHeld = 0;
   if (settings.enabled) {
     lock.throwIfAborted();
-    returning = (await store.idleWorkers(backend.kind)).stopping.length;
+    returning =
+      (await store.idleWorkers(backend.kind)).stopping.length + line.parking;
     lock.throwIfAborted();
     // As many of each owner's source as could be given a slot at all.
     const demand = await store.inspectDemand({

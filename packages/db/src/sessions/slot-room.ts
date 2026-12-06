@@ -7,7 +7,12 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { SchedulerStore, SlotTurn } from "@werft-ai/platform";
+import type {
+  PersonWait,
+  PersonWaits,
+  SchedulerStore,
+  SlotTurn,
+} from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -18,17 +23,19 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
   executions,
+  pendingRequests,
   sessions,
   turns,
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
 
 /**
  * Over a launch row joined to the session bound to it: the worker is idle.
@@ -55,14 +62,112 @@ export function idleSince(): SQL<string> {
   ))`;
 }
 
-/** The scheduler store's part that asks running turns to give a slot up. */
+// An open request with a park time, of the session a launch row is joined
+// to: one the pass that parks due requests would still park.
+const parkableRequest = and(
+  isNotNull(pendingRequests.parkAt),
+  sql`${pendingRequests.expiresAt} > ${DB_NOW}`,
+  isNull(pendingRequests.parkedAt),
+  isNull(pendingRequests.resolvedAt),
+  isNull(pendingRequests.settledAt),
+);
+
+/**
+ * The scheduler store's part that asks running turns to give a slot up: a
+ * long one to yield, one that waits on a person to park sooner.
+ */
 export function turnYieldStore(
   db: Database,
 ): Pick<
   SchedulerStore,
-  "runningTurns" | "requestTurnYield" | "withdrawTurnYield"
+  | "runningTurns"
+  | "requestTurnYield"
+  | "withdrawTurnYield"
+  | "personWaits"
+  | "hastenPark"
 > {
   return {
+    async personWaits(backend: ExecutionBackendKind): Promise<PersonWaits> {
+      const ofSession = (column: SQL) =>
+        sql<string | null>`(
+          SELECT min(${column}) FROM ${pendingRequests}
+          WHERE ${pendingRequests.sessionId} = ${sessions.id}
+            AND ${parkableRequest}
+        )`;
+      const rows = await db
+        .select({
+          executionId: workerLaunches.executionId,
+          generation: workerLaunches.generation,
+          sessionId: sessions.id,
+          parking: sql<boolean>`${sessions.admissionState} = 'pausing'`,
+          askedAt: ofSession(sql`${pendingRequests.createdAt}`),
+          soon: sql<boolean>`${ofSession(sql`${pendingRequests.parkAt}`)} <= ${fromDbNow(NOT_NOW_RETRY_MS)}`,
+        })
+        .from(workerLaunches)
+        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        .innerJoin(
+          sessions,
+          eq(sessions.executionId, workerLaunches.executionId),
+        )
+        .where(
+          and(
+            isNull(workerLaunches.slotReleasedAt),
+            eq(workerLaunches.backend, backend),
+            isNotNull(workerLaunches.claimedAttemptId),
+            eq(executions.desiredState, "running"),
+            // A park the platform opened and its worker has not left for
+            // yet, or a session nobody paused.
+            or(
+              and(
+                eq(sessions.admissionState, "pausing"),
+                eq(sessions.pauseReason, "awaiting_input"),
+              ),
+              and(
+                eq(sessions.admissionState, "active"),
+                isNull(sessions.pauseReason),
+              ),
+            ),
+          ),
+        );
+      const later = rows
+        .flatMap((row) =>
+          row.parking || row.soon === true || row.askedAt === null
+            ? []
+            : [
+                {
+                  executionId: row.executionId,
+                  generation: row.generation,
+                  sessionId: parseSessionId(row.sessionId),
+                  askedAt: new Date(row.askedAt),
+                },
+              ],
+        )
+        .sort(
+          (a, b) =>
+            a.askedAt.getTime() - b.askedAt.getTime() ||
+            a.executionId.localeCompare(b.executionId),
+        );
+      return {
+        parking: rows.filter((row) => row.parking || row.soon === true).length,
+        later,
+      };
+    },
+
+    async hastenPark(wait: PersonWait): Promise<boolean> {
+      const moved = await db
+        .update(pendingRequests)
+        .set({ parkAt: DB_NOW })
+        .where(
+          and(
+            eq(pendingRequests.sessionId, wait.sessionId),
+            parkableRequest,
+            sql`${pendingRequests.parkAt} > ${fromDbNow(NOT_NOW_RETRY_MS)}`,
+          ),
+        )
+        .returning({ requestId: pendingRequests.requestId });
+      return moved.length > 0;
+    },
+
     async runningTurns(input: {
       backend: ExecutionBackendKind;
       afterSec: number;

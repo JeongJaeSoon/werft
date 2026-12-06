@@ -54,6 +54,11 @@ import {
 } from "./github-user-link.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
+  homeTimelineEn,
+  homeTimelineJa,
+  homeTimelineKo,
+} from "./home-timeline.ts";
+import {
   errorKey,
   initialLocale,
   LOCALE_NAMES,
@@ -399,6 +404,7 @@ describe("i18n", () => {
         shellKo,
         authKo,
         homeKo,
+        homeTimelineKo,
         membersKo,
         teamsKo,
         teamBudgetKo,
@@ -440,6 +446,7 @@ describe("i18n", () => {
         shellJa,
         authJa,
         homeJa,
+        homeTimelineJa,
         membersJa,
         teamsJa,
         teamBudgetJa,
@@ -481,6 +488,7 @@ describe("i18n", () => {
         shellEn,
         authEn,
         homeEn,
+        homeTimelineEn,
         membersEn,
         teamsEn,
         teamBudgetEn,

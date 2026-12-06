@@ -3944,6 +3944,29 @@ export const providerExchanges = pgTable(
   ],
 );
 
+// What a provider last said it was too busy for, by connection and the model
+// the call named: a 429 with a retry-after in seconds, as the egress proxy
+// reported it. Times are the database's. Never deleted: the count is a
+// counter the metrics read.
+export const providerThrottles = pgTable(
+  "provider_throttles",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    throttledUntil: timestamp("throttled_until", {
+      withTimezone: true,
+    }).notNull(),
+    lastThrottledAt: timestamp("last_throttled_at", {
+      withTimezone: true,
+    }).notNull(),
+    throttledCount: bigint("throttled_count", { mode: "number" }).notNull(),
+    firstThrottledAt: timestamp("first_throttled_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
+);
+
 // A NaN cost passes `>= 0` (PostgreSQL sorts it above every number) and
 // would turn a limit off; tokens past 2^53 lose precision where the limits
 // are judged. Null passes both, as in any CHECK.

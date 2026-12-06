@@ -15,6 +15,7 @@ import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { homeEn } from "./home.ts";
+import { homeTimelineEn } from "./home-timeline.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
@@ -414,6 +415,7 @@ export const en: Record<MessageKey, string> = {
   ...shellEn,
   ...authEn,
   ...homeEn,
+  ...homeTimelineEn,
   ...membersEn,
   ...teamsEn,
   ...teamBudgetEn,

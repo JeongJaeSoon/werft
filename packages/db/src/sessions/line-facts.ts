@@ -25,7 +25,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -39,6 +39,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { launchable } from "./launch-gate.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { gaveSlotBackForRoom } from "./room-wait.ts";
 
 const date = (value: Date | string | null) =>
   value === null ? null : new Date(value);
@@ -92,12 +93,17 @@ export function sessionRanLong(
   ) >= ${times.sessionSec}::double precision`;
 }
 
+const lastLaunch = alias(workerLaunches, "last_launch");
+
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns (or, given `unfinished`, one not yet ended) was
  * carried from a turn that ended `slot_yielded` and was long work as it
  * stopped (it ran `turnSec`, or the session ran long). A person who stops
- * that turn ends it.
+ * that turn ends it. Not while its last launch is marked for giving its
+ * slot back for room (`gaveSlotBackForRoom`; a held launch never is): a
+ * place kept for it would go to a launch that likely waits for the same
+ * room again, so it is in line as any other session meanwhile.
  */
 function carriesYieldedTurn(
   sessionId: AnyPgColumn,
@@ -105,7 +111,12 @@ function carriesYieldedTurn(
   unfinished = false,
 ): SQL<boolean> {
   const carried = unfinished ? UNFINISHED_TURN_STATUSES : (["queued"] as const);
-  return sql<boolean>`EXISTS (
+  return sql<boolean>`NOT COALESCE((
+    SELECT ${gaveSlotBackForRoom(lastLaunch, DB_NOW)}
+    FROM ${workerLaunches} ${lastLaunch}
+    WHERE ${lastLaunch.sessionId} = ${sessionId}
+    ORDER BY ${lastLaunch.generation} DESC
+    LIMIT 1), false) AND EXISTS (
     SELECT 1 FROM ${turns} carried_turn
     JOIN ${turns} yielded_turn
       ON yielded_turn.session_id = carried_turn.session_id
@@ -265,11 +276,12 @@ async function yieldedTurnsAhead(
  * Each waiting session as its first queued turn has it, and when it last
  * gave a slot back; a session with no turn queued is its own owner, from
  * chat, in line since it was signalled. Columns: session_id, owner_key,
- * source_key, line_since, released_at, and long_work and carries_yield when
- * `longWork` is given. `eligible` is the condition on `unassigned_sessions`
- * ⋈ `sessions` that says which sessions may launch. A first queued turn a
- * person sent waits as short work however long the session ran: the turns
- * behind it run after it, and its slot is judged again at its end.
+ * source_key, line_since, released_at, returned_for_room, and long_work and
+ * carries_yield when `longWork` is given. `eligible` is the condition on
+ * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
+ * first queued turn a person sent waits as short work however long the
+ * session ran: the turns behind it run after it, and its slot is judged
+ * again at its end.
  */
 export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
@@ -278,7 +290,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
       COALESCE(head.source_key, 'chat') AS source_key,
       COALESCE(head.line_since, ${unassignedSessions.signaledAt})
         AS line_since,
-      gave_back.released_at${
+      gave_back.released_at, gave_back.returned_for_room${
         longWork === undefined
           ? sql``
           : sql`,
@@ -302,6 +314,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
     ) head ON true
     LEFT JOIN LATERAL (
       SELECT ${workerLaunches.slotReleasedAt} AS released_at,
+        ${gaveSlotBackForRoom(workerLaunches, DB_NOW)} AS returned_for_room,
         ${executions.id} AS execution_id
       FROM ${executions}
       JOIN ${workerLaunches}
@@ -347,6 +360,7 @@ export async function readLineFacts(
     source_key: QueueSourceKey;
     line_since: Date | string;
     released_at: Date | string | null;
+    returned_for_room: boolean | null;
     long_work: boolean;
     carries_yield: boolean;
     gave_slot_by_yield: boolean;
@@ -354,7 +368,8 @@ export async function readLineFacts(
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
-        long_work, carries_yield, gave_slot_by_yield, line_rank
+        returned_for_room, long_work, carries_yield, gave_slot_by_yield,
+        line_rank
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
@@ -382,6 +397,7 @@ export async function readLineFacts(
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
       long: row.long_work === true,
+      returnedForRoom: row.returned_for_room === true,
       ...(row.carries_yield === true ? { carriesYield: true } : {}),
       ...(row.gave_slot_by_yield === true ? { gaveSlotByYield: true } : {}),
     }));

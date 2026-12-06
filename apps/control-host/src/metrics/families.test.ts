@@ -24,7 +24,6 @@ function snapshot(
     settledTurns: [],
     outcomeUnknownTurns: 0,
     waitingForCapacity: 0,
-    noCapacityFailures: 0,
     heldRepliesUnanswered: 0,
     toolCalls: [],
     providerUsage: [],
@@ -32,6 +31,7 @@ function snapshot(
     inputQueueOldestAgeSeconds: 0,
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
+    providerThrottles: [],
     ...overrides,
   };
 }
@@ -125,10 +125,11 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   tool_calls: ["tool", "outcome"],
   provider_tokens_total: ["model", "priced_by", "kind"],
   provider_cost_usd_total: ["model", "priced_by"],
+  provider_throttled: ["connection", "model"],
+  provider_throttles_total: ["connection", "model"],
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
   sessions_waiting_for_capacity: [],
-  session_no_capacity_failures_total: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
   input_storage_used_bytes: [],
@@ -172,6 +173,13 @@ describe("cardinality", () => {
       costUsd: "0.000001",
       firstAt: at(i),
     })),
+    providerThrottles: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      throttled: i % 2 === 0,
+      count: 1,
+      firstAt: at(i),
+    })),
   });
 
   test("every label is a known one and no value is an id", () => {
@@ -198,6 +206,8 @@ describe("cardinality", () => {
     );
     expect(values("tool_calls_total", "tool").has(OTHER)).toBe(true);
     expect(values("provider_cost_usd_total", "model").size).toBe(51);
+    expect(values("provider_throttles_total", "model").size).toBe(51);
+    expect(values("provider_throttled", "model").size).toBe(51);
     // Folded calls are summed, not dropped.
     const total = families.tool_calls_total?.samples.reduce(
       (sum, s) => sum + Number(s.value),
@@ -327,6 +337,20 @@ describe("exposition", () => {
     ).toEqual([]);
     expect(lines).toContain("werft_input_queue_oldest_age_seconds 3");
   });
+
+  test("the sessions waiting for room are always a sample, zero included: the alert on a wait that does not end reads it", () => {
+    for (const waitingForCapacity of [0, 3]) {
+      const lines = renderMetrics(snapshot({ waitingForCapacity }))
+        .trimEnd()
+        .split("\n");
+      expect(lines).toContain(
+        "# TYPE werft_sessions_waiting_for_capacity gauge",
+      );
+      expect(lines).toContain(
+        `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
+      );
+    }
+  });
 });
 
 describe("handler", () => {
@@ -378,6 +402,49 @@ describe("handler", () => {
     ).toBe(405);
   });
 });
+describe("provider throttles", () => {
+  const lines = (
+    providerThrottles: PlatformMetricsSnapshot["providerThrottles"],
+  ) => renderMetrics(snapshot({ providerThrottles })).split("\n");
+
+  test("1 while the retry-after runs, 0 after; the count as kept", () => {
+    const out = lines([
+      {
+        connectionId: "anthropic-main",
+        model: "claude-sonnet-5-5",
+        throttled: true,
+        count: 3,
+        firstAt: at(0),
+      },
+      {
+        connectionId: "anthropic-main",
+        model: "claude-haiku-5-5",
+        throttled: false,
+        count: 1,
+        firstAt: at(1),
+      },
+    ]);
+    expect(out).toContain(
+      'werft_provider_throttled{connection="anthropic-main",model="claude-sonnet-5-5"} 1',
+    );
+    expect(out).toContain(
+      'werft_provider_throttled{connection="anthropic-main",model="claude-haiku-5-5"} 0',
+    );
+    expect(out).toContain(
+      'werft_provider_throttles_total{connection="anthropic-main",model="claude-sonnet-5-5"} 3',
+    );
+    expect(out).toContain("# TYPE werft_provider_throttles_total counter");
+  });
+
+  test("no 429 kept yet: the families are there with no sample", () => {
+    const out = lines([]);
+    expect(out).toContain("# TYPE werft_provider_throttled gauge");
+    expect(
+      out.filter((line) => line.startsWith("werft_provider_throttle")),
+    ).toEqual([]);
+  });
+});
+
 describe("input storage", () => {
   const lines = (usedBytes: number, limitBytes: number | null) =>
     renderMetrics(snapshot({ inputStorage: { usedBytes, limitBytes } })).split(

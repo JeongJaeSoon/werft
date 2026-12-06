@@ -181,11 +181,11 @@ export const INSTALLATION_CONFIG = {
     default: JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   },
   /**
-   * While timed parks are on, a permission or question unanswered this long
-   * parks its turn and frees the worker. A session's own
-   * `park_after_seconds` only shortens it; one no person asked parks at
-   * once. Not below `pending_request_ttl_sec`: such a request waits and
-   * expires as before.
+   * A permission or question unanswered this long parks its turn and frees
+   * the worker; sooner when every slot is taken and a session waits for
+   * one. A session's own `park_after_seconds` only shortens it; one no
+   * person asked parks at once. Not below `pending_request_ttl_sec`: such a
+   * request waits on its worker and expires there.
    */
   pending_request_park_after_sec: {
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
@@ -195,16 +195,17 @@ export const INSTALLATION_CONFIG = {
    * How long a request that may park takes answers, from when it was
    * registered; a park does not extend it. A session's own
    * `expire_after_seconds` only shortens it. Below
-   * `pending_request_ttl_sec`, requests wait and expire as before.
+   * `pending_request_ttl_sec`, requests wait on their worker and expire
+   * there.
    */
   parked_request_ttl_sec: {
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
     default: 604_800,
   },
   /**
-   * Off, no request is given a park time and no pass parks one: every
-   * request waits on its worker for `pending_request_ttl_sec` and is then
-   * denied, as before timed parks.
+   * Taken and saved, and read nowhere: a request that can park always
+   * does. Kept for the clients that still send or read it; the next
+   * release drops it.
    */
   timed_park_enabled: {
     schema: z.boolean(),

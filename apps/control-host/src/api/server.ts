@@ -115,6 +115,7 @@ import {
   recordEgressDenial,
   recordInstallationHostsHeld,
   recordPackageHold,
+  recordProviderThrottle,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -2172,16 +2173,7 @@ const workers = createWorkerGateway({
     // exactly this long once the request is registered.
     pendingTtlMs: async () =>
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
-    timedPark: async () =>
-      (await installationConfig.get("timed_park_enabled"))
-        ? {
-            parkAfterMs:
-              (await installationConfig.get("pending_request_park_after_sec")) *
-              1000,
-            parkedTtlMs:
-              (await installationConfig.get("parked_request_ttl_sec")) * 1000,
-          }
-        : null,
+    timedPark: installationConfig.timedPark,
     stopWaiting: shutdown.stopWaiting,
   },
 });
@@ -2221,8 +2213,7 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
-                  // Asked by a proxy whose connection to a private upstream
-                  // stands, before it writes the request.
+                  // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
                   exchanges: createProviderExchangeLedger(db, {
                     admits: async () =>
@@ -2233,8 +2224,8 @@ const authorizerListener =
                   budgetOf: (call) => budgetChoiceOfCall(db, call),
                   recordAccountRefusal: (refusal) =>
                     recordBudgetAccountRefusal(db, refusal),
-                  recordSessionRefusal: (refusal) =>
-                    recordSessionLimitRefusal(db, refusal),
+                  recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
+                  recordThrottle: (call) => recordProviderThrottle(db, call),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {

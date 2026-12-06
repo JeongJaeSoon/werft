@@ -201,6 +201,24 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     cost.add(labels, micros(row.costUsd));
   }
 
+  const throttledModel = firstSeen(
+    snapshot.providerThrottles.map((row) => ({
+      value: row.model,
+      firstAt: row.firstAt,
+    })),
+    MODEL_LABEL_LIMIT,
+  );
+  const throttled = new Tally();
+  const throttles = new Tally();
+  for (const row of snapshot.providerThrottles) {
+    const labels = {
+      connection: row.connectionId,
+      model: throttledModel(row.model),
+    };
+    throttled.add(labels, row.throttled ? 1n : 0n);
+    throttles.add(labels, BigInt(row.count));
+  }
+
   const durations: Sample[] = [];
   for (const row of snapshot.settledTurns) {
     TURN_DURATION_BUCKETS.forEach((bound, i) => {
@@ -262,12 +280,6 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
-      name: "session_no_capacity_failures_total",
-      type: "counter",
-      help: "Times a session's queued input failed with NO_CAPACITY after its worker waited 15 minutes for room.",
-      samples: [{ labels: {}, value: snapshot.noCapacityFailures }],
-    },
-    {
       name: "held_replies_unanswered",
       type: "gauge",
       help: "Slack replies held for their work's judgment that M1 spoke to and nothing answers ten minutes on, by post: no unasked turn, no session turn.",
@@ -296,6 +308,18 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "counter",
       help: "Estimated provider cost in USD of metered calls, as the platform price table charged it (not Kubernetes infrastructure cost).",
       samples: cost.samples(6),
+    },
+    {
+      name: "provider_throttled",
+      type: "gauge",
+      help: "1 while the provider's last 429 with a retry-after on the connection and model has not run out, else 0; under model other, how many folded models it holds for.",
+      samples: throttled.samples(),
+    },
+    {
+      name: "provider_throttles_total",
+      type: "counter",
+      help: "429 answers with a retry-after in seconds the provider gave a call, by connection and the model the call named.",
+      samples: throttles.samples(),
     },
     {
       name: "launch_queue_sessions",
