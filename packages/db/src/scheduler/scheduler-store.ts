@@ -76,6 +76,7 @@ import {
   keptWithoutClaim,
   launchable,
   launchRefusal,
+  readLineFacts,
   recordEvent,
   recordRoomWait,
   setAsideReclaimable,
@@ -304,30 +305,19 @@ export function createPostgresSchedulerStore(
       if (limit <= 0) {
         return {
           activeExecutionCount: active?.count ?? 0,
-          eligibleSessionIds: [],
+          waiting: [],
+          owners: [],
+          truncated: false,
         };
       }
       const budget = await budgetNow();
-      const eligible = await db
-        .select({ sessionId: unassignedSessions.sessionId })
-        .from(unassignedSessions)
-        .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
-        .where(
-          and(
-            awaitingLaunch(db, budget),
-            excluding.length === 0
-              ? undefined
-              : notInArray(unassignedSessions.sessionId, [...excluding]),
-          ),
-        )
-        .orderBy(
-          asc(unassignedSessions.signaledAt),
-          asc(unassignedSessions.sessionId),
-        )
-        .limit(limit);
       return {
         activeExecutionCount: active?.count ?? 0,
-        eligibleSessionIds: eligible.map((row) => row.sessionId),
+        ...(await readLineFacts(db, {
+          limit,
+          excluding,
+          eligible: awaitingLaunch(db, budget),
+        })),
       };
     },
 
@@ -438,6 +428,8 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          queueOwner: input.queue.owner,
+          queueSource: input.queue.source,
           resources: intent.resources,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,

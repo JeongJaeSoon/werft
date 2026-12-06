@@ -1,6 +1,11 @@
 import type { ExecutionBackend as ExecutionBackendKind } from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../ports/worker-unit-of-work.ts";
+import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type {
   ExecutionObservation,
@@ -26,8 +31,15 @@ export type ReplaceReason =
 export type SchedulerDemand = {
   /** Reserved launch slots: rows that have not given their slot back. */
   activeExecutionCount: number;
-  /** Unassigned, admission-active sessions with no open launch. */
-  eligibleSessionIds: string[];
+  /**
+   * Unassigned, admission-active sessions with no open launch, the first
+   * `limit` of each owner's source in line.
+   */
+  waiting: WaitingSession[];
+  /** Every owner that waits or holds a slot. */
+  owners: OwnerFacts[];
+  /** Some owner's source had more sessions waiting than were read. */
+  truncated: boolean;
 };
 
 export type ReserveLaunchInput = {
@@ -49,6 +61,8 @@ export type ReserveLaunchInput = {
    */
   retractedImages?: readonly string[];
   sessionId: string;
+  /** Whose share and which of its sources the launch is reserved for. */
+  queue: { owner: QueueOwnerKey; source: QueueSourceKey };
   /**
    * Global cap on reserved launch slots, enforced inside the reservation
    * transaction so concurrent scheduler passes cannot both take the last slot.
@@ -319,7 +333,10 @@ export interface SchedulerStore {
    * from different snapshots.
    */
   acquirePassLock(): Promise<PassLock | null>;
-  /** `excluding` pages past sessions this pass already passed over. */
+  /**
+   * The facts `planLaunches` orders the line by; the order is not the
+   * store's. `excluding` pages past sessions this pass already went through.
+   */
   inspectDemand(input: {
     limit: number;
     excluding?: readonly string[];

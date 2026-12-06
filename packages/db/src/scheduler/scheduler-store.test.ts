@@ -20,6 +20,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
+import { TEST_QUEUE, waitingIds } from "../testing/launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -29,6 +30,7 @@ const NOW = new Date("2026-09-22T00:00:00Z");
 /** What the scheduler pins a launch to; the store only keeps it. */
 const SPEC = {
   image: "sha256:worker",
+  queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -214,12 +216,13 @@ describe("PostgresSchedulerStore", () => {
     ).toBeNull();
   });
 
-  test("inspectDemand lists eligible sessions oldest first and counts live executions", async () => {
+  test("inspectDemand reads each waiting session's place in line and counts live executions", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 4; i += 1) ids.push(await insertUnassigned());
+    const signaled = new Date("2026-09-21T00:00:00Z");
     await db
       .update(unassignedSessions)
-      .set({ signaledAt: new Date("2026-09-21T00:00:00Z") })
+      .set({ signaledAt: signaled })
       .where(eq(unassignedSessions.sessionId, ids[3] ?? ""));
     await insertUnassigned({ admissionState: "stopping" });
 
@@ -234,26 +237,35 @@ describe("PostgresSchedulerStore", () => {
 
     const demand = await store.inspectDemand({ limit: 10 });
     expect(demand.activeExecutionCount).toBe(1);
-    expect(demand.eligibleSessionIds[0]).toBe(ids[3]);
-    expect(demand.eligibleSessionIds).toHaveLength(3);
-    expect(demand.eligibleSessionIds).not.toContain(ids[0]);
-
-    expect(await store.inspectDemand({ limit: 2 })).toMatchObject({
-      activeExecutionCount: 1,
-      eligibleSessionIds: [ids[3], expect.any(String)],
+    expect(waitingIds(demand).sort()).toEqual(
+      [ids[1] ?? "", ids[2] ?? "", ids[3] ?? ""].sort(),
+    );
+    // No turn queued: the session is its own owner, from chat, in line
+    // since it was signalled.
+    const [own] = demand.waiting.filter((w) => w.sessionId === ids[3]);
+    expect<Record<string, unknown>>({ ...own }).toEqual({
+      sessionId: ids[3] ?? "",
+      owner: `session:${ids[3]}`,
+      source: "chat",
+      since: signaled,
+      releasedAt: null,
     });
-    // The next page past sessions a pass already passed over.
+    expect(demand.truncated).toBe(false);
+
+    // The next page past sessions a pass already went through.
     expect(
-      (
+      waitingIds(
         await store.inspectDemand({
           limit: 10,
-          excluding: demand.eligibleSessionIds.slice(0, 2),
-        })
-      ).eligibleSessionIds,
-    ).toEqual(demand.eligibleSessionIds.slice(2));
+          excluding: [ids[1] ?? "", ids[2] ?? ""],
+        }),
+      ),
+    ).toEqual([ids[3] ?? ""]);
     expect(await store.inspectDemand({ limit: 0 })).toEqual({
       activeExecutionCount: 1,
-      eligibleSessionIds: [],
+      waiting: [],
+      owners: [],
+      truncated: false,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.
@@ -270,7 +282,9 @@ describe("PostgresSchedulerStore", () => {
     await store.confirmExecutionGone(launched.executionId, NOW, null);
     const after = await store.inspectDemand({ limit: 10 });
     expect(after.activeExecutionCount).toBe(0);
-    expect(after.eligibleSessionIds).toContain(ids[0] ?? "");
+    // Back in line, and the line knows when it gave its slot back.
+    const [back] = after.waiting.filter((w) => w.sessionId === ids[0]);
+    expect(back?.releasedAt).toBeInstanceOf(Date);
   });
 
   test("confirmExecutionGone emits the terminate result through the scheduler store logger", async () => {
@@ -1362,9 +1376,7 @@ describe("PostgresSchedulerStore", () => {
     expect(
       (await store.inspectDemand({ limit: 10 })).activeExecutionCount,
     ).toBe(0);
-    expect(
-      (await store.inspectDemand({ limit: 10 })).eligibleSessionIds,
-    ).toEqual([]);
+    expect((await store.inspectDemand({ limit: 10 })).waiting).toEqual([]);
   });
 
   describe("a launch waiting for room", () => {
@@ -1736,12 +1748,18 @@ describe("PostgresSchedulerStore", () => {
       sessionId,
       slotLimit: 10,
     });
-    expect(intent).toMatchObject(SPEC);
+    const pinned = { image: SPEC.image, resources: SPEC.resources };
+    expect(intent).toMatchObject(pinned);
     const [row] = await db.select().from(workerLaunches);
     expect(row?.image).toBe(SPEC.image);
     expect(row?.resources).toEqual(SPEC.resources);
+    // And whom it was reserved for, which the line reads back.
+    expect([row?.queueOwner, row?.queueSource]).toEqual([
+      TEST_QUEUE.owner,
+      TEST_QUEUE.source,
+    ]);
     const [active] = await store.listActiveExecutions("local_docker");
-    expect(active).toMatchObject(SPEC);
+    expect(active).toMatchObject(pinned);
 
     const other = await insertUnassigned();
     await expect(

@@ -21,6 +21,7 @@ export {
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
+export { readLineFacts } from "./line-facts.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,

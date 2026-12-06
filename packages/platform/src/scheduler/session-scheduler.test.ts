@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
+import { parseSessionId, WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
+import {
+  queueOwnerKeySchema,
+  queueSourceKeySchema,
+} from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
@@ -215,11 +219,24 @@ class MemoryStore implements SchedulerStore {
     excluding?: readonly string[];
   }) {
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
+    // Each session its own owner, in line in the order it was added.
+    const waiting = [...this.unassigned]
+      .map((id, place) => ({
+        sessionId: parseSessionId(id),
+        owner: queueOwnerKeySchema.parse(`session:${id}`),
+        source: queueSourceKeySchema.parse("chat"),
+        since: new Date(place),
+        releasedAt: null,
+      }))
+      .filter(
+        ({ sessionId }) =>
+          !liveSessions.has(sessionId) && !excluding.includes(sessionId),
+      );
     return {
       activeExecutionCount: this.live().length,
-      eligibleSessionIds: [...this.unassigned]
-        .filter((id) => !liveSessions.has(id) && !excluding.includes(id))
-        .slice(0, limit),
+      waiting: limit > 0 ? waiting : [],
+      owners: [],
+      truncated: false,
     };
   }
 
@@ -5132,6 +5149,10 @@ describe("reclaimWorkspaces", () => {
     if (live === undefined) throw new Error("fixture has no session");
     const intent = await store.reserveLaunch({
       backend: "local_docker",
+      queue: {
+        owner: queueOwnerKeySchema.parse(`session:${live}`),
+        source: queueSourceKeySchema.parse("chat"),
+      },
       image: "sha256:worker:test",
       now: new Date(),
       resources: RESOURCES,

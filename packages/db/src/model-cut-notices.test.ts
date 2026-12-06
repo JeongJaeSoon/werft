@@ -40,6 +40,7 @@ import {
   moveSessionsToSuccessors,
 } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { TEST_QUEUE } from "./testing/launches.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -933,6 +934,7 @@ describe("a launch that moves off a retracted worker image", () => {
     const store = schedulerStore();
     const stored = await store.reserveLaunch({
       backend: "local_docker",
+      queue: TEST_QUEUE,
       image,
       ...(retractedImages === undefined ? {} : { retractedImages }),
       now: NOW,

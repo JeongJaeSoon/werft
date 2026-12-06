@@ -1,6 +1,7 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
+import { type PlannedLaunch, planLaunches } from "./launch-order.ts";
 import {
   DEFAULT_IDLE_STOPS_PER_PASS,
   launchRetryDelayMs,
@@ -697,26 +698,36 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     return perPassCap + workers.stopping.length - blocked;
   };
   // A session passed over (its image refused, held before launch, raced)
-  // leaves its slot to the next in line, so a full page reads on past it.
-  const eligible = async function* () {
+  // leaves its slot to the next in line, so the line is read on past what
+  // was planned, with what this pass reserved counted again.
+  const eligible = async function* (): AsyncGenerator<PlannedLaunch> {
     const seen: string[] = [];
-    let page = demand.eligibleSessionIds;
+    let page = demand;
     let limit = options.slotLimit;
     for (;;) {
-      for (const sessionId of page) {
-        seen.push(sessionId);
-        yield sessionId;
+      const planned = planLaunches({
+        seats: limit,
+        slotLimit: options.slotLimit,
+        owners: page.owners,
+        waiting: page.waiting,
+      });
+      for (const launch of planned) {
+        seen.push(launch.sessionId);
+        yield launch;
       }
-      if (page.length < limit) return;
+      if (planned.length === page.waiting.length && !page.truncated) return;
       limit = free > 0 ? free : await stillToCount();
       if (limit <= 0) return;
       lock.throwIfAborted();
-      page = (await store.inspectDemand({ limit, excluding: seen }))
-        .eligibleSessionIds;
+      page = await store.inspectDemand({ limit, excluding: seen });
     }
   };
-  for await (const sessionId of eligible()) {
+  for await (const { sessionId, owner, source, borrowed } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
+    // Past its owner's share a session takes only a slot that is free: it
+    // asks no idle worker to stop, and neither does anyone after it, who
+    // runs at least as much.
+    if (free <= 0 && borrowed) break;
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
@@ -743,6 +754,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
           ? options.resources
           : { ...options.resources, workerLimits: ctx.workerLimits },
       sessionId,
+      queue: { owner, source },
       slotLimit: options.slotLimit,
     });
     if (stored === null) continue;
