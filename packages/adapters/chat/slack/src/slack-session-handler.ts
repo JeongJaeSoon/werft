@@ -2099,7 +2099,7 @@ export function createSlackSessionHandler(
       const own = new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]);
       // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of
       // what Slack gave, oldest first, whatever order it gave them in.
-      const replies = posts
+      const replies = posts.messages
         .filter((post) => post.ts !== threadTs)
         .sort((a, b) =>
           slackTsBefore(a.ts, b.ts) ? -1 : slackTsBefore(b.ts, a.ts) ? 1 : 0,

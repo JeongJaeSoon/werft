@@ -331,6 +331,20 @@ describe("a DM topic's messages", () => {
       url: "https://slack.com/archives/D0DM/p1765083600000100",
     });
     expect(read?.agentId).toBe(AGENT);
+    expect(read?.thread).toEqual({
+      teamId: "T0DM",
+      channelId: "D0DM",
+      ts: "1765083600.000100",
+    });
+  });
+
+  test("a topic with no Slack thread names none to read Slack from", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    await webInput(c, t, "only here", { second: 1, mirror: "not_target" });
+    const read = await readTopic(c, t);
+    expect(read?.thread).toBeNull();
+    expect(read?.topic.slack_thread).toBeNull();
   });
 
   test("a Slack message comes with no body, not loaded, at its mention's place", async () => {
@@ -637,6 +651,12 @@ describe("the DM read service on these rows", () => {
         topic: async (input) => {
           read.push("topic");
           return base.topic(input);
+        },
+      },
+      postTexts: {
+        texts: async () => {
+          read.push("slack");
+          return new Map();
         },
       },
       agents: { get: async () => null },

@@ -26,6 +26,10 @@ import {
   storedRuntimeRuns,
 } from "../catalog/index.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import type {
+  ThreadPostText,
+  ThreadPostTexts,
+} from "./ports/thread-post-texts.ts";
 import {
   type WebInputTurnRefusal,
   type WebInputTurnStanding,
@@ -59,6 +63,7 @@ export type ConversationReadGrant = {
 
 type ReadDeps = {
   store: DirectMessageReadStore;
+  postTexts: ThreadPostTexts;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs, as a turn's start checks them. */
@@ -84,7 +89,41 @@ function requireGrant(grant: ConversationReadGrant | null): ConversationId {
  * of the person's own DM and an audit read alike.
  */
 export function createDirectMessageReads(deps: ReadDeps) {
-  const { store, agents, catalog, runtimeKinds } = deps;
+  const { store, postTexts, agents, catalog, runtimeKinds } = deps;
+
+  // The person's own read alone: what an audit read shows of the chat's
+  // text is not decided yet, so it reads none.
+  async function withPostTexts(
+    action: ConversationReadGrant["action"] | undefined,
+    workspaceId: string,
+    read: NonNullable<Awaited<ReturnType<DirectMessageReadStore["topic"]>>>,
+  ): Promise<DmMessage[]> {
+    const { messages, thread } = read;
+    if (action !== "conversation.view") return messages;
+    const posts = messages.flatMap((message) =>
+      message.source === "slack" && message.slack !== null
+        ? [{ ts: message.slack.ts, sentAt: message.sent_at }]
+        : [],
+    );
+    const texts =
+      thread === null || posts.length === 0
+        ? new Map<string, ThreadPostText>()
+        : await postTexts.texts({
+            workspaceId,
+            agentId: read.agentId,
+            thread,
+            posts,
+          });
+    return messages.map((message): DmMessage => {
+      if (message.source !== "slack") return message;
+      const text =
+        message.slack === null ? undefined : texts.get(message.slack.ts);
+      if (text === undefined) return { ...message, body_state: "unavailable" };
+      return text.state === "read"
+        ? { ...message, body: text.text, body_state: null }
+        : { ...message, body_state: text.state };
+    });
+  }
 
   // What a web input's turn start would find of the agent now; the text is
   // each message's own.
@@ -147,9 +186,10 @@ export function createDirectMessageReads(deps: ReadDeps) {
       const standing = read.messages.some(unanswered)
         ? await agentStanding(workspaceId, read.agentId)
         : null;
+      const messages = await withPostTexts(grant?.action, workspaceId, read);
       return {
         topic: read.topic,
-        messages: read.messages.map((message) => {
+        messages: messages.map((message) => {
           if (standing === null || !unanswered(message)) return message;
           const refusal = webInputTurnRefusal({
             ...standing,

@@ -6,6 +6,7 @@ import type {
   DmTopicItem,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
+import type { SourcePlace } from "../source-sets.ts";
 
 /**
  * A DM's topics and messages as Werft's rows hold them; never Slack's text.
@@ -39,6 +40,8 @@ export interface DirectMessageReadStore {
     limit: number;
   }): Promise<{
     agentId: string;
+    /** The topic's chat thread, which its Slack messages are read from. */
+    thread: SourcePlace | null;
     topic: ReadDmTopicResponse["topic"];
     messages: DmMessage[];
     nextCursor: string | null;

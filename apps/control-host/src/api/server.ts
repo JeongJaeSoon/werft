@@ -196,6 +196,7 @@ import {
   createSurfaceBindingService,
   createTaskClose,
   createTeamService,
+  createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
   createUnsolicitedTurnSpeaker,
@@ -254,7 +255,6 @@ import {
   wireSlackInteractions,
   wireSlackServices,
   wireSlackSessionPlace,
-  wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
@@ -792,6 +792,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
+  threads: slackThreads,
 } = wireSlackBot({
   apiUrl: slackApiUrlFrom(process.env),
   appStore: slackAppStore,
@@ -913,6 +914,7 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
+  postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -2003,13 +2005,7 @@ const conversationTurns = createConversationRuntimeTurns({
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
   store: conversationReadToolStore,
-  threads: wireSlackThreadReader({
-    apiUrl: slackApiUrlFrom(process.env),
-    appStore: slackAppStore,
-    secrets: slackSecretStore,
-    bindings: surfaceBindingStore,
-    logger,
-  }),
+  threads: slackThreads,
   door: slackChannelMembers,
   contexts: topicTurnContexts,
 });
