@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
-  PROVIDER_LINE_ASK_STEP_MS,
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_LINE_SEND_INTERVAL_MS,
   PROVIDER_REQUEST_BYTES_A_TOKEN,
   providerLineAnswer,
 } from "./provider-line.ts";
@@ -39,7 +39,31 @@ describe("providerLineAnswer", () => {
     ).toEqual({
       go: false,
       grade: "first",
-      askAgainMs: 3 * PROVIDER_LINE_ASK_STEP_MS,
+      askAgainMs: 3 * PROVIDER_LINE_SEND_INTERVAL_MS,
+    });
+  });
+
+  test("a call whose turn has come goes a send interval after the call let out before it, and is told the time left to the millisecond", () => {
+    const flowing = { ...head, headOutMs: 60_000 };
+    expect(providerLineAnswer({ ...flowing, sinceLastOutMs: 59.2 })).toEqual({
+      go: false,
+      grade: "first",
+      askAgainMs: Math.ceil(PROVIDER_LINE_SEND_INTERVAL_MS - 59.2),
+    });
+    for (const sinceLastOutMs of [PROVIDER_LINE_SEND_INTERVAL_MS, null]) {
+      expect(providerLineAnswer({ ...flowing, sinceLastOutMs })).toEqual({
+        go: true,
+      });
+    }
+  });
+
+  test("the head let out after a 429 keeps the send interval too", () => {
+    expect(
+      providerLineAnswer({ ...head, headOutMs: null, sinceLastOutMs: 100 }),
+    ).toEqual({
+      go: false,
+      grade: "first",
+      askAgainMs: PROVIDER_LINE_SEND_INTERVAL_MS - 100,
     });
   });
 
@@ -91,7 +115,7 @@ describe("providerLineAnswer", () => {
     ).toEqual({
       go: false,
       grade: "first",
-      askAgainMs: PROVIDER_LINE_ASK_STEP_MS,
+      askAgainMs: PROVIDER_LINE_SEND_INTERVAL_MS,
     });
   });
 });

@@ -111,6 +111,26 @@ describe("heldInLine", () => {
     expect(asks).toEqual([3_000, 3_700, 3_950]);
   });
 
+  test("a call told the time to its send waits just that long, be it a few milliseconds, and those waits are part of its hold", async () => {
+    const time = clocked();
+    const asks: Array<{ at: number; within: number }> = [];
+    const result = await heldInLine<Answer>(
+      async (within) => {
+        asks.push({ at: time.at(), within });
+        return waiting(191);
+      },
+      waiting(37),
+      300,
+      time.clock,
+    );
+    expect(asks).toEqual([
+      { at: 37, within: 263 },
+      { at: 228, within: 72 },
+    ]);
+    expect(result).toEqual(waiting(191));
+    expect(time.at()).toBe(300);
+  });
+
   test("ends on the last waiting answer when the hold is over, no ask sent past it", async () => {
     const time = clocked();
     const asks: Array<{ at: number; within: number }> = [];

@@ -1,5 +1,5 @@
 {
-  "id": "2d7295ac-d678-404d-a834-11fbbdc3a6b6",
+  "id": "f8f5d92b-ff9b-41e1-b2c1-d96a86680156",
   "prevId": "af49ace4-5951-43df-8399-83eb69a6c517",
   "version": "7",
   "dialect": "postgresql",
@@ -15049,6 +15049,12 @@
         "minute_input_tokens": {
           "name": "minute_input_tokens",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_out_at": {
+          "name": "last_out_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

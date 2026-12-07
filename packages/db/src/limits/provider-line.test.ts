@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_LINE_SEND_INTERVAL_MS,
   PROVIDER_REQUEST_BYTES_A_TOKEN,
   type ProviderCallGrade,
 } from "@werft-ai/platform";
@@ -47,16 +48,37 @@ const provider429 = (seconds = 30, exchangeId?: string) =>
     exchangeId,
   });
 
+const earlier = (
+  column:
+    | typeof providerThrottles.lastOutAt
+    | typeof providerThrottles.probeOutAt,
+  ms: number,
+) => sql`${column} - ${ms}::int * interval '1 millisecond'`;
+
+/** `ms` went by since the line last let a call out. */
+const sinceLastOut = (ms: number) =>
+  db
+    .update(providerThrottles)
+    .set({ lastOutAt: earlier(providerThrottles.lastOutAt, ms) });
+
 /** The provider's wait ran out a second ago. */
 const waitOver = () =>
   db.update(providerThrottles).set({
     throttledUntil: sql`clock_timestamp() - interval '1 second'`,
+    lastOutAt: earlier(providerThrottles.lastOutAt, 1_000),
   });
 
 /** The head let out to try the provider has been out past its quiet time. */
 const headQuiet = () =>
   db.update(providerThrottles).set({
-    probeOutAt: sql`${providerThrottles.probeOutAt} - ${PROVIDER_LINE_HEAD_QUIET_MS + 1_000}::int * interval '1 millisecond'`,
+    probeOutAt: earlier(
+      providerThrottles.probeOutAt,
+      PROVIDER_LINE_HEAD_QUIET_MS + 1_000,
+    ),
+    lastOutAt: earlier(
+      providerThrottles.lastOutAt,
+      PROVIDER_LINE_HEAD_QUIET_MS + 1_000,
+    ),
   });
 
 /** The row first waited `seconds` ago: PGlite's clock ties within one ms. */
@@ -133,6 +155,7 @@ test("a later call does not go while the head, let out after a 429, is not known
   await headQuiet();
   expect(await goes("background", "second")).toBe(false);
   expect(await goes("small-behind")).toBe(true);
+  await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
   expect(await goes("background", "second")).toBe(true);
 });
 
@@ -141,9 +164,10 @@ test("after a 429 the grade goes again from its head", async () => {
   await waitOver();
   expect(await goes("warm-up")).toBe(true);
   await headQuiet();
-  // The line flows: both go, in order, with no wait between them.
+  // The line flows: both go, in order, neither waiting for the other's answer.
   const headExchange = crypto.randomUUID();
   expect(await goes("large-head", "first", headExchange)).toBe(true);
+  await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
   expect(await goes("small-behind")).toBe(true);
   await waitingFor("large-head", 30);
   // The provider had room for the small call only.
@@ -193,6 +217,7 @@ test("a row whose caller stopped asking holds no one back, and keeps its place",
   expect(await goes("turn-b")).toBe(true);
   await headQuiet();
   expect(await goes("turn-c")).toBe(true);
+  await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
   expect(await goes("gone-quiet")).toBe(true);
   expect((await rowOf("gone-quiet"))?.waitingSince).toEqual(stoodAt as Date);
 });
@@ -296,6 +321,105 @@ test("a call as large is not judged by its size while the provider has said noth
   await provider429();
   expect(await sized(undefined)).toMatchObject({ go: false, grade: "first" });
   expect(await sized(large)).toEqual({ go: false, tooLarge: true });
+});
+
+/** A line of `count` first-grade rows, `turn-00` its head, whose head is through. */
+async function flowingLine(count: number): Promise<string[]> {
+  await provider429();
+  const keys = Array.from(
+    { length: count },
+    (_, at) => `turn-${String(at).padStart(2, "0")}`,
+  );
+  for (const [at, key] of keys.entries()) {
+    await ask(key);
+    await waitingFor(key, 120 - at);
+  }
+  await waitOver();
+  expect(await goes(keys[0] as string)).toBe(true);
+  await headQuiet();
+  return keys.slice(1);
+}
+
+test("once the head is through, the calls behind it go one send interval apart in the order they stood, not all at once", async () => {
+  const behind = await flowingLine(30);
+  const answers = [];
+  for (const key of behind) answers.push(await ask(key));
+  // All 29 asked in the same moment: one goes.
+  expect(answers.filter((answer) => answer.go)).toHaveLength(1);
+  expect(answers[0]).toEqual({ go: true });
+  const next = answers[1];
+  expect(next).toMatchObject({ go: false, grade: "first" });
+  const told = next !== undefined && "askAgainMs" in next ? next.askAgainMs : 0;
+  expect(told).toBeGreaterThan(0);
+  expect(told).toBeLessThanOrEqual(PROVIDER_LINE_SEND_INTERVAL_MS);
+
+  // Four callers that each ask again when told, as a proxy holding them does.
+  const callers = behind.slice(1, 5);
+  const outAt = async (key: string): Promise<number> => {
+    for (;;) {
+      const answer = await ask(key);
+      if (answer.go) {
+        const [row] = await db
+          .select({
+            at: sql<string>`extract(epoch FROM ${providerThrottles.lastOutAt}) * 1000`,
+          })
+          .from(providerThrottles);
+        return Number(row?.at);
+      }
+      await Bun.sleep("askAgainMs" in answer ? answer.askAgainMs : 0);
+    }
+  };
+  const times = await Promise.all(callers.map(outAt));
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+  for (const [at, time] of times.entries()) {
+    if (at === 0) continue;
+    expect(time - (times[at - 1] as number)).toBeGreaterThanOrEqual(
+      PROVIDER_LINE_SEND_INTERVAL_MS,
+    );
+  }
+});
+
+test("two authorizers asking one connection and model's line keep one send interval between them: the time is the database's", async () => {
+  const [second, third, fourth] = await flowingLine(4);
+  const other = drizzle(client, { schema }) as unknown as Database;
+  const askOther = (key: string) =>
+    askProviderLine(other, {
+      connectionId,
+      model,
+      key,
+      grade: "first",
+      exchangeId: crypto.randomUUID(),
+    });
+  expect(await goes(second as string)).toBe(true);
+  // The other authorizer let nothing out itself, and still waits.
+  const waits = await askOther(third as string);
+  expect(waits).toMatchObject({ go: false, grade: "first" });
+  expect("askAgainMs" in waits && waits.askAgainMs).toBeLessThanOrEqual(
+    PROVIDER_LINE_SEND_INTERVAL_MS,
+  );
+  await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
+  expect((await askOther(third as string)).go).toBe(true);
+  expect(await goes(fourth as string)).toBe(false);
+});
+
+test("where no line stands calls go with no interval between them, also right after a line let its last call out", async () => {
+  for (const key of ["turn-a", "turn-b", "turn-c"]) {
+    expect(await ask(key)).toEqual({ go: true });
+  }
+  await provider429();
+  await waitOver();
+  const exchangeId = crypto.randomUUID();
+  expect(await goes("last-in-line", "first", exchangeId)).toBe(true);
+  await providerCallAnswered(db, exchangeId);
+  // The provider's wait ran out a while ago and no row asks: no line stands.
+  await db.update(providerThrottles).set({
+    throttledUntil: sql`clock_timestamp() - interval '1 minute'`,
+    lastOutAt: sql`clock_timestamp()`,
+  });
+  for (const key of ["turn-d", "turn-e", "turn-f"]) {
+    expect(await ask(key)).toEqual({ go: true });
+  }
+  expect(await db.select().from(providerCallLine)).toEqual([]);
 });
 
 test("a 429 on another connection or model holds this one's calls back in nothing", async () => {

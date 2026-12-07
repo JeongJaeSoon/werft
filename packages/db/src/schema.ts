@@ -3969,6 +3969,8 @@ export const providerThrottles = pgTable(
     probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
     // All the input tokens a minute the provider's last 429 said it gives.
     minuteInputTokens: bigint("minute_input_tokens", { mode: "number" }),
+    // When the line last let a call out; the next goes a send interval after.
+    lastOutAt: timestamp("last_out_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
 );

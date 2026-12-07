@@ -22,12 +22,13 @@ export const PROVIDER_LINE_PLACE_KEPT_MS = 10 * 60_000;
  */
 export const PROVIDER_LINE_HEAD_QUIET_MS = 2_000;
 /**
- * A waiting call asks again this long after, times the rows ahead of it.
- * It is also how fast a flowing line sends on one connection and model
- * (about four calls a second): raised, short work behind the line starts
- * later by minutes.
+ * The time between two calls a standing line lets out on one connection and
+ * model, on the database's clock, so every authorizer keeps the same one. A
+ * waiting call asks again this long after, times the rows ahead of it. Not
+ * to be raised without the model run again: at 500 the line no longer
+ * empties (16 seats: short work starts at p95 796 s, not 116 s).
  */
-export const PROVIDER_LINE_ASK_STEP_MS = 250;
+export const PROVIDER_LINE_SEND_INTERVAL_MS = 250;
 /** The longest a waiting call is told to stay away before asking again. */
 export const PROVIDER_LINE_ASK_AGAIN_LONGEST_MS = 5_000;
 
@@ -50,7 +51,7 @@ const askAgain = (ms: number) =>
   Math.round(
     Math.min(
       PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
-      Math.max(PROVIDER_LINE_ASK_STEP_MS, ms),
+      Math.max(PROVIDER_LINE_SEND_INTERVAL_MS, ms),
     ),
   );
 
@@ -59,8 +60,9 @@ const askAgain = (ms: number) =>
  * After it, the head alone (the row of the first grade that waited longest,
  * then of the second) is let out to try the provider; once it has been out
  * for the quiet time with no 429, the rest follow in the same order, each
- * when no row ahead of it still waits. A 429 starts this over from the head:
- * no call goes ahead of an earlier one of its grade because it is smaller.
+ * when no row ahead of it still waits and a send interval after the call
+ * let out before it. A 429 starts this over from the head: no call goes
+ * ahead of an earlier one of its grade because it is smaller.
  */
 export function providerLineAnswer(asked: {
   grade: ProviderCallGrade;
@@ -84,6 +86,8 @@ export function providerLineAnswer(asked: {
    * model have in all; null when it has said none.
    */
   minuteInputTokens?: number | null;
+  /** Since the line last let a call out; null when it let none out. */
+  sinceLastOutMs?: number | null;
 }): ProviderLineAnswer {
   if (
     asked.uncachedBytes !== undefined &&
@@ -98,11 +102,19 @@ export function providerLineAnswer(asked: {
     grade: asked.grade,
     askAgainMs: askAgain(ms),
   });
-  const behind = asked.ahead * PROVIDER_LINE_ASK_STEP_MS;
+  const behind = asked.ahead * PROVIDER_LINE_SEND_INTERVAL_MS;
   if (asked.waitLeftMs > 0) return wait(Math.max(asked.waitLeftMs, behind));
   if (asked.ahead > 0) return wait(behind);
-  if (asked.headOutMs === null) return { go: true };
-  return asked.headOutMs < PROVIDER_LINE_HEAD_QUIET_MS
-    ? wait(PROVIDER_LINE_HEAD_QUIET_MS - asked.headOutMs)
+  if (
+    asked.headOutMs !== null &&
+    asked.headOutMs < PROVIDER_LINE_HEAD_QUIET_MS
+  ) {
+    return wait(PROVIDER_LINE_HEAD_QUIET_MS - asked.headOutMs);
+  }
+  // Its turn has come; it goes at the next send time, told to the ms.
+  const early =
+    PROVIDER_LINE_SEND_INTERVAL_MS - (asked.sinceLastOutMs ?? Infinity);
+  return early > 0
+    ? { go: false, grade: asked.grade, askAgainMs: Math.ceil(early) }
     : { go: true };
 }
