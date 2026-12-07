@@ -14,6 +14,7 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
+export { executionQueueFlow } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
@@ -62,7 +63,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
-export { newTurnQueue, turnQueueRead } from "./queue-keys.ts";
+export { newTurnQueue } from "./queue-keys.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

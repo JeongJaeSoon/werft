@@ -55,6 +55,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import {
+  executionQueueFlow,
   lineCounts,
   toolCallDays,
   toolCallPage,
@@ -64,7 +65,6 @@ import {
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { executionQueueFlow } from "./execution-queue.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>

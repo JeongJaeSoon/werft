@@ -2,9 +2,10 @@ import type { ExecutionQueueFlowRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
-import { turnQueueRead, UNSETTLED_TURN_STATUSES } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnQueueRead } from "./queue-keys.ts";
+import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
 /**
  * The execution queue over the `windowSec` before the database's now, read
