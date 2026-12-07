@@ -348,11 +348,23 @@ export type ConversationWebInputTurnInput = Omit<
   requesterUserId: UserId;
   /** The input taken: the turn's one source, written by that person in its topic. */
   inputId: ConversationInputId;
+  /**
+   * The input's try this turn follows, tried again: written only while that
+   * try is the input's newest; `duplicate` once another follows it.
+   */
+  retryOf?: ConversationTurnId;
+  /**
+   * `turnId` is the input's try its writer never queued, still running:
+   * its permit takes this token in place of the one lost, and the turn is
+   * marked queued again, once. `duplicate` once it was, or it is queued or
+   * ended; nothing else is written.
+   */
+  requeue?: true;
 };
 
 export type ConversationWebInputTurnIssue =
   | ConversationTurnPermitIssue
-  // The input has its turn already.
+  // The input has its turn already, or the try followed has its next.
   | { outcome: "duplicate" }
   // No web input of that person in that topic.
   | { outcome: "unknown_input" }

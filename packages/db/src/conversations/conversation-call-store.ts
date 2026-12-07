@@ -628,14 +628,59 @@ export function createPostgresConversationCalls(
               FOR UPDATE`),
           );
           if (taken === undefined) return { outcome: "unknown_input" };
-          const [earlier] = rowsOf(
-            await tx.execute(sql`
-              SELECT 1 FROM conversation_turns
-              WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
-                AND sources @> ${JSON.stringify({ direct: [{ input_id: input.inputId }] })}::jsonb
-              LIMIT 1`),
-          );
-          if (earlier !== undefined) return { outcome: "duplicate" };
+          const ofInput = JSON.stringify({
+            direct: [{ input_id: input.inputId }],
+          });
+          if (input.requeue === true) {
+            // The permit, then the turn, as a turn's end takes them.
+            const [unused] = rowsOf(
+              await tx.execute(sql`
+                SELECT 1 FROM conversation_turn_permits
+                WHERE turn_id = ${input.turnId}::uuid AND calls = 0
+                FOR UPDATE`),
+            );
+            const [unqueued] = rowsOf(
+              await tx.execute(sql`
+                SELECT 1 FROM conversation_turns t
+                WHERE t.id = ${input.turnId}::uuid AND t.state = 'running'
+                  AND t.requeued_at IS NULL AND t.origin = 'm2'
+                  AND t.slack_installation_id IS NULL
+                  AND t.topic_id = ${input.topicId}::uuid
+                  AND t.sources @> ${ofInput}::jsonb
+                  -- A try is followed only once queued: none follows this one.
+                  AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+                    WHERE q.turn_id = t.id)
+                FOR UPDATE`),
+            );
+            if (unused === undefined || unqueued === undefined) {
+              return { outcome: "duplicate" };
+            }
+          } else {
+            // Each try of the input is its next turn, under the input's lock,
+            // and the queue numbers them so: the try followed is the newest
+            // when its attempt is how many there are. None for a first.
+            const [tries] = rowsOf<{
+              written: number;
+              followed: number | null;
+            }>(
+              await tx.execute(sql`
+                SELECT count(*)::int AS written,
+                  (SELECT q.attempt FROM conversation_turn_queue q
+                    WHERE q.turn_id = ${input.retryOf ?? null}::uuid
+                      AND q.input_id = ${input.inputId}::uuid) AS followed
+                FROM conversation_turns
+                WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
+                  AND sources @> ${ofInput}::jsonb`),
+            );
+            const written = Number(tries?.written ?? 0);
+            if (
+              input.retryOf === undefined
+                ? written > 0
+                : tries?.followed == null || Number(tries.followed) !== written
+            ) {
+              return { outcome: "duplicate" };
+            }
+          }
           // Under the share of the agent's row taken first: a change of the
           // rollout or the status writes that row, so one waits for the other.
           const [agent] = await tx
@@ -663,6 +708,28 @@ export function createPostgresConversationCalls(
             return { outcome: refusal };
           }
           if (refusal !== null) return { outcome: "agent_inactive" };
+          if (input.requeue === true) {
+            // The token its writer minted went nowhere: the new one replaces
+            // it, so the old one opens nothing.
+            await tx
+              .update(conversationTurns)
+              .set({ requeuedAt: DB_NOW })
+              .where(eq(conversationTurns.id, input.turnId));
+            const [permit] = await tx
+              .update(conversationTurnPermits)
+              .set({
+                tokenHash: input.tokenHash,
+                expiresAt: fromDbNow(input.ttlMs),
+              })
+              .where(eq(conversationTurnPermits.turnId, input.turnId))
+              .returning({ expiresAt: conversationTurnPermits.expiresAt });
+            if (!permit) throw new Error("turn permit row missing on requeue");
+            return {
+              outcome: "issued",
+              expiresAt: permit.expiresAt,
+              place: "dm",
+            };
+          }
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,

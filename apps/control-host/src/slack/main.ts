@@ -44,6 +44,7 @@ import {
   type Database,
   getSlackAppSettings,
   newSessionGitHubReaders,
+  rolloutOf,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -88,6 +89,7 @@ import {
 } from "../api/catalog-config.ts";
 import {
   createMentionConversationTurns,
+  createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import { extensionDepsFor } from "../api/extension-deps.ts";
@@ -567,6 +569,18 @@ export function slackMentionTurnEndings(deps: {
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
+  // A web input's turn ends here too, with no Slack thread: a web DM's
+  // turns end only while this role runs.
+  const webTurns = createWebInputConversationTurns({
+    calls,
+    queue,
+    agents: createPostgresAgentStore(db),
+    rollouts: { rolloutOf: (place) => rolloutOf(db, place) },
+    catalog: deps.catalog,
+    runtimeKinds: installedRuntimeKinds,
+    retries,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
   return endMentionTurns({
     statuses,
     queue,
@@ -584,6 +598,8 @@ export function slackMentionTurnEndings(deps: {
     retries,
     answers: createPostgresJudgmentAnswers(db),
     retry: (turnId, queuing) => mentionTurns.retry(turnId, queuing),
+    retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
+    requeueWeb: (turnId) => webTurns.requeue(turnId),
     setStatus: (turn, status) =>
       setMentionThreadStatus(
         { slack: deps.slack, botToken: deps.botToken },
