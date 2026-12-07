@@ -4,7 +4,7 @@ export interface WebFetchPreflightSettingStore {
   /**
    * Saves the setting with its `set_web_fetch_preflight` receipt and returns
    * the receipt's id. Null when the workspace does not exist or
-   * `actorUserId` is no longer an active owner or admin of it when the write
+   * `actorUserId` is no longer an active admin of it when the write
    * commits.
    */
   setWebFetchPreflight(input: {
@@ -18,7 +18,7 @@ export interface WebFetchPreflightSettingStore {
 export interface SlackGuestSettingStore {
   /**
    * False when the workspace does not exist or `actorUserId` is no longer an
-   * active owner or admin of it when the write commits.
+   * active admin of it when the write commits.
    */
   setSlackGuestEnabled(input: {
     workspaceId: string;

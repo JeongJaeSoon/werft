@@ -20,7 +20,9 @@ export type QueuedConversationTurn = Omit<
  * because no runtime was there to take it (`not_taken`), it was not handed
  * out by its `leaseBy` (`stale`), the runtime that took it let its lease run
  * out (`lease_expired`), an admin stopped its channel (`emergency_stopped`)
- * or its agent's rollout left `on` before it was taken (`rollout_lowered`).
+ * or its agent's rollout left `on` before it was taken (`rollout_lowered`),
+ * or its agent's one-to-one conversations were turned off before a DM turn
+ * was taken (`dm_turned_off`).
  */
 export type ConversationTurnOutcome =
   | ConversationTurnResult
@@ -31,7 +33,8 @@ export type ConversationTurnOutcome =
         | "stale"
         | "lease_expired"
         | "emergency_stopped"
-        | "rollout_lowered";
+        | "rollout_lowered"
+        | "dm_turned_off";
     };
 
 export type ConversationTurnReport =

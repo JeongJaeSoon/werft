@@ -32,7 +32,7 @@ docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
 
 컨테이너는 이번 설치의 status와 project label로 확인한다. 컨테이너의 실제 설치 env를 사용하며 개발용 DB 주소를 넣지 않는다. 두 번째 명령은 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 실행한다.
 
-최근 결과는 같은 컨테이너의 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그로 본다. reconciler에는 Docker socket이 없고 epoch fence와 `desired_state = terminated`를 DB에 기록한다. 실제 컨테이너 제거·부재 확인은 scheduler가 하므로 reconciler pass 성공을 컨테이너 제거 완료로 판단하지 않는다. 겹친 pass의 각 쓰기는 row lock 아래에서 다시 판정하여 같은 lease·interrupt·orphan을 두 번 처리하지 않는다.
+최근 결과는 같은 컨테이너의 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그로 본다. reconciler에는 Docker socket이 없고 epoch fence와 `desired_state = terminated`를 DB에 기록한다. 실제 컨테이너 제거·부재 확인은 scheduler가 하므로 reconciler pass 성공을 컨테이너 제거 완료로 판단하지 않는다. 겹친 pass의 각 쓰기는 row lock 아래에서 다시 판정하여 같은 lease·interrupt를 두 번 처리하지 않는다.
 
 ### 격리 계약 변경을 적용할 때
 

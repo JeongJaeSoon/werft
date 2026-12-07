@@ -1,31 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { ReconciledOrphan } from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { runReconciler } from "./reconcile.ts";
 
 describe("reconciler run", () => {
   test("runs one bounded batch and logs the affected session IDs", async () => {
     const sink = new MemoryLogSink();
-    const reconciled: ReconciledOrphan[] = [
-      {
-        action: "requeued",
-        blockedMessageIds: [],
-        dryRun: false,
-        releasedMessageIds: [7],
-        sessionId: "session-a",
-        stalePodId: "pod-a",
-        terminalMessageIds: [],
-      },
-      {
-        action: "released",
-        blockedMessageIds: [],
-        dryRun: false,
-        releasedMessageIds: [],
-        sessionId: "session-b",
-        stalePodId: "pod-b",
-        terminalMessageIds: [8],
-      },
-    ];
     let calls = 0;
     const result = await runReconciler({
       environment: {
@@ -34,16 +13,8 @@ describe("reconciler run", () => {
       },
       logger: new StructuredLogger({ sinks: [sink] }),
       now: new Date("2026-09-14T00:00:00Z"),
-      reconcile: async (options) => {
-        calls += 1;
-        expect(options).toEqual({
-          dryRun: false,
-          limit: 12,
-          now: new Date("2026-09-14T00:00:00Z"),
-        });
-        return reconciled;
-      },
       reconcileLeases: async (options) => {
+        calls += 1;
         expect(options).toEqual({
           dryRun: false,
           limit: 12,
@@ -162,7 +133,6 @@ describe("reconciler run", () => {
     });
 
     expect(calls).toBe(1);
-    expect(result.orphans).toBe(reconciled);
     expect(result.leases).toEqual([]);
     expect(result.interrupts).toHaveLength(1);
     expect(result.interruptsOverdue).toBe(3);
@@ -191,18 +161,6 @@ describe("reconciler run", () => {
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
     expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
     expect(sink.records).toEqual([
-      expect.objectContaining({
-        level: "info",
-        message: "Orphan session reconciliation completed",
-        fields: {
-          blocked_count: 0,
-          dry_run: false,
-          reconciled_count: 2,
-          released_count: 1,
-          requeued_count: 1,
-          session_ids: ["session-a", "session-b"],
-        },
-      }),
       expect.objectContaining({
         level: "info",
         message: "Expired lease reconciliation completed",
@@ -368,10 +326,6 @@ describe("reconciler run", () => {
     const run = await runReconciler({
       environment: { RECONCILER_DRY_RUN: "1" },
       logger: new StructuredLogger({ sinks: [sink] }),
-      reconcile: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return [];
-      },
       reconcileLeases: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -488,7 +442,6 @@ describe("reconciler run", () => {
       true,
       true,
       true,
-      true,
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
@@ -535,7 +488,6 @@ describe("reconciler run", () => {
       const sink = new MemoryLogSink();
       await runReconciler({
         logger: new StructuredLogger({ sinks: [sink] }),
-        reconcile: async () => [],
         reconcileLeases: async () => [],
         reconcileInterrupts: async () => [],
         expireInterrupts: async () => 0,
@@ -593,7 +545,6 @@ describe("reconciler run", () => {
     const later: string[] = [];
     const result = await runReconciler({
       logger: new StructuredLogger({ sinks: [sink] }),
-      reconcile: async () => [],
       reconcileLeases: async () => [],
       reconcileInterrupts: async () => [],
       expireInterrupts: async () => 0,
@@ -665,7 +616,6 @@ describe("reconciler run", () => {
 
   test("refuses HEARTBEAT_TTL_SEC outright, and invalid batch or dry-run settings", async () => {
     const logger = new StructuredLogger({ sinks: [] });
-    const reconcile = async () => [];
     const reconcileLeases = async () => [];
     const reconcileInterrupts = async () => [];
     const expireInterrupts = async () => 0;
@@ -713,11 +663,10 @@ describe("reconciler run", () => {
         runReconciler({
           environment: { HEARTBEAT_TTL_SEC: value },
           logger,
-          reconcile: async () => {
+          reconcileLeases: async () => {
             reconciled += 1;
             return [];
           },
-          reconcileLeases,
           reconcileInterrupts,
           expireInterrupts,
           expireTerminations,
@@ -747,7 +696,6 @@ describe("reconciler run", () => {
       runReconciler({
         environment: { RECONCILER_BATCH_SIZE: "1.5" },
         logger,
-        reconcile,
         reconcileLeases,
         reconcileInterrupts,
         expireInterrupts,
@@ -776,7 +724,6 @@ describe("reconciler run", () => {
       runReconciler({
         environment: { RECONCILER_DRY_RUN: "yes" },
         logger,
-        reconcile,
         reconcileLeases,
         reconcileInterrupts,
         expireInterrupts,

@@ -11,6 +11,7 @@ import {
   agentAdminsViewSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
+  agentDmSettingsSchema,
   agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
@@ -96,6 +97,7 @@ import {
   listConnectionOptionsResponseSchema,
   listConversationTurnsResponseSchema,
   listCredentialBindingsResponseSchema,
+  listDmTopicsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -161,6 +163,8 @@ import {
   putTeamBudgetLimitResponseSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
+  readConversationTurnResponseSchema,
+  readDmTopicResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   recheckSlackAppEventsResponseSchema,
@@ -532,6 +536,10 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack-bindings": listSlackBindingsResponseSchema,
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
+  "GET /v1/agents/{id}/conversation-turns/{turn_id}":
+    readConversationTurnResponseSchema,
+  "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
+  "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
     listMemoryHarvestRefusalsResponseSchema,
   "GET /v1/agents/{id}/memory/held": listMemoryHeldRevisionsResponseSchema,
@@ -540,6 +548,7 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
   "GET /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
   "PUT /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "PUT /v1/agents/{id}/dm/settings": agentDmSettingsSchema,
   "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":

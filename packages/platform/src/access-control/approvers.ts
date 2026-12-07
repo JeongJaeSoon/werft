@@ -23,7 +23,7 @@ export type ApproverRule = {
   /** The person who asked for the turn; for a key's turn, the key's creator. */
   requester: boolean;
   agentAdmins: boolean;
-  /** The workspace's owners and admins. */
+  /** The workspace's admins. */
   managers: boolean;
   /** Each of the above only while a member of every channel the session is in. */
   inChannel: boolean;

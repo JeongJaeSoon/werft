@@ -22,7 +22,7 @@ trap 'cleanup; [ -z "$config_dir" ] || rm -rf "$config_dir"' EXIT
 # holds afterwards. The alias makes git fork a shell that forks again, so
 # every kill orphans processes that only PID 1 can reap.
 zombie_probe='
-const { defaultGitRunner } = await import("/app/packages/storage/src/git-runner.ts");
+const { defaultGitRunner } = await import("/app/packages/system/src/git-runner.ts");
 const { readdirSync, readFileSync } = await import("node:fs");
 for (let i = 0; i < 5; i++) {
   const r = await defaultGitRunner(

@@ -44,6 +44,7 @@ import {
   type Database,
   getSlackAppSettings,
   newSessionGitHubReaders,
+  rolloutOf,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -88,6 +89,7 @@ import {
 } from "../api/catalog-config.ts";
 import {
   createMentionConversationTurns,
+  createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import { extensionDepsFor } from "../api/extension-deps.ts";
@@ -111,7 +113,7 @@ import {
   type SlackNoticeSink,
   setMentionThreadStatus,
   slackOriginWording,
-  slackOutboxText,
+  slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
@@ -397,6 +399,67 @@ function slackSessionServices(deps: {
  * when it decided route_to_task: judged again here, as the turn ends, on the
  * Slack subject the mention was judged on.
  */
+type TaskRequester = Pick<
+  PendingConversationTask,
+  "turnId" | "workspaceId" | "subject"
+> & {
+  thread: Pick<
+    PendingConversationTask["thread"],
+    "appId" | "teamId" | "channelId" | "threadTs"
+  >;
+};
+
+/**
+ * A task or route refusal told to its requester alone, now rather than
+ * queued; false when it was not taken, and the line falls back to the thread.
+ */
+export async function tellSlackRequester(
+  deps: {
+    logger: Pick<StructuredLogger, "warn">;
+    slack: Pick<SlackOutbound["api"], "postEphemeral">;
+    botToken: SlackOutbound["botToken"];
+    outbox: Pick<SurfaceOutboxWriter, "readerLocale">;
+  },
+  task: TaskRequester,
+  notice: SlackNotice,
+): Promise<boolean> {
+  const slackUserId = task.subject?.slackUserId;
+  if (slackUserId === undefined || task.thread.appId === null) {
+    return false;
+  }
+  try {
+    const token = await deps.botToken(task.workspaceId, task.thread.appId);
+    if (token === null) return false;
+    // A requester unlinked or never linked has no Werft language, so
+    // reads the deployment's: Slack events carry no locale, and asking
+    // users.info for one would spend a call on every such refusal.
+    const locale =
+      (await deps.outbox.readerLocale({
+        workspaceId: task.workspaceId,
+        teamId: task.thread.teamId,
+        surfaceUserId: slackUserId,
+      })) ?? DEFAULT_USER_LOCALE;
+    const { message, ...link } = notice;
+    const sent = await deps.slack.postEphemeral(token, {
+      channelId: task.thread.channelId,
+      userId: slackUserId,
+      threadTs: task.thread.threadTs,
+      ...slackWerftNoticeEphemeral(
+        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        task.thread.channelId,
+      ),
+    });
+    const body = sent.body as { ok?: unknown } | null;
+    return sent.httpStatus === 200 && body?.ok === true;
+  } catch (error) {
+    deps.logger.warn("Task refusal not sent to its requester", {
+      turn_id: task.turnId,
+      error: error instanceof Error ? error.name : "error",
+    });
+    return false;
+  }
+}
+
 export function slackConversationTasks(deps: {
   db: Database;
   pool: Pick<Pool, "connect">;
@@ -420,56 +483,8 @@ export function slackConversationTasks(deps: {
     sessions,
     connectUrl: slackConnectUrl(consoleOriginFrom(deps.environment)),
     logger,
-    // Sent now, not queued: a line Slack refuses falls back to the thread.
-    async tellRequester(
-      task: Pick<
-        PendingConversationTask,
-        "turnId" | "workspaceId" | "subject"
-      > & {
-        thread: Pick<
-          PendingConversationTask["thread"],
-          "appId" | "teamId" | "channelId" | "threadTs"
-        >;
-      },
-      notice: SlackNotice,
-    ) {
-      const slackUserId = task.subject?.slackUserId;
-      if (slackUserId === undefined || task.thread.appId === null) {
-        return false;
-      }
-      try {
-        const token = await deps.botToken(task.workspaceId, task.thread.appId);
-        if (token === null) return false;
-        // A requester unlinked or never linked has no Werft language, so
-        // reads the deployment's: Slack events carry no locale, and asking
-        // users.info for one would spend a call on every such refusal.
-        const locale =
-          (await deps.outbox.readerLocale({
-            workspaceId: task.workspaceId,
-            teamId: task.thread.teamId,
-            surfaceUserId: slackUserId,
-          })) ?? DEFAULT_USER_LOCALE;
-        const { message, ...link } = notice;
-        const sent = await deps.slack.postEphemeral(token, {
-          channelId: task.thread.channelId,
-          userId: slackUserId,
-          threadTs: task.thread.threadTs,
-          text: slackOutboxText({
-            text: SLACK_NOTICE_MESSAGES[locale][message],
-            locale,
-            ...link,
-          }),
-        });
-        const body = sent.body as { ok?: unknown } | null;
-        return sent.httpStatus === 200 && body?.ok === true;
-      } catch (error) {
-        logger.warn("Task refusal not sent to its requester", {
-          turn_id: task.turnId,
-          error: error instanceof Error ? error.name : "error",
-        });
-        return false;
-      }
-    },
+    tellRequester: (task: TaskRequester, notice: SlackNotice) =>
+      tellSlackRequester(deps, task, notice),
   };
   const notices = createOutboxSlackNoticeSink(deps.outbox);
   const tasks = {
@@ -554,6 +569,18 @@ export function slackMentionTurnEndings(deps: {
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
+  // A web input's turn ends here too, with no Slack thread: a web DM's
+  // turns end only while this role runs.
+  const webTurns = createWebInputConversationTurns({
+    calls,
+    queue,
+    agents: createPostgresAgentStore(db),
+    rollouts: { rolloutOf: (place) => rolloutOf(db, place) },
+    catalog: deps.catalog,
+    runtimeKinds: installedRuntimeKinds,
+    retries,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
   return endMentionTurns({
     statuses,
     queue,
@@ -571,6 +598,8 @@ export function slackMentionTurnEndings(deps: {
     retries,
     answers: createPostgresJudgmentAnswers(db),
     retry: (turnId, queuing) => mentionTurns.retry(turnId, queuing),
+    retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
+    requeueWeb: (turnId) => webTurns.requeue(turnId),
     setStatus: (turn, status) =>
       setMentionThreadStatus(
         { slack: deps.slack, botToken: deps.botToken },
@@ -599,6 +628,8 @@ export const SLACK_ROLE_POOL_MAX =
 // and posts take turns at the start of the outbox window.
 let statusesFirst = false;
 const audienceCache = createSlackAudienceCache();
+// Slack's rate limit on opening a DM holds for every pass until it is over.
+const dmOpenWait = { until: 0, streak: 0 };
 function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
@@ -714,6 +745,7 @@ export async function main(
       deadline,
       statusesFirst: nextStatusesFirst(),
       inputHoldMs: settings.inputHoldMs,
+      dmOpenWait,
       closeLinks: settings.closeLinks,
     });
     if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {

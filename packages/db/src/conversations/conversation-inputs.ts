@@ -3,19 +3,29 @@ import type {
   ConversationInputId,
   ConversationInputSlackMirror,
   ConversationTopicId,
+  UserLocale,
 } from "@werft-ai/contracts";
 import type {
   ConversationInputStore,
   ResendMirrorRequest,
   TakeWebInputRequest,
   TakeWebInputResult,
+  UnmirroredWebInput,
   WebInputReceipt,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  agentAppDmOpenGranted,
+  agentAppInstallJoin,
+  agentInstalledIn,
+  closeHeldOfFailedMirror,
+  slackDmTurnedOff,
+} from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
+import { inputTexts } from "./input-texts.ts";
 
 /**
  * The inputs taken into a Slack thread's topic, for a query that names the
@@ -36,6 +46,204 @@ export function threadTopicInputs(thread: {
           JOIN conversation_inputs i ON i.topic_id = tp.id`,
     receivedAt: sql.raw("i.received_at"),
   };
+}
+
+/**
+ * Web inputs owed a Slack mirror with no `input_mirror` row yet, oldest
+ * first, and where each goes (the outbox store's `unmirroredInputs`).
+ */
+export async function unmirroredWebInputs(
+  db: Database,
+  limit: number,
+): Promise<UnmirroredWebInput[]> {
+  // Where each goes: its topic's thread; else the top of its channel;
+  // else, in a DM, the person's D channel a placed topic of the same
+  // conversation (that person's and agent's alone) names; else the DM the
+  // app would open with the person, in a team they are linked in where the
+  // agent's app is installed (no channel yet).
+  const rows = rowsOf<{
+    input_id: ConversationInputId;
+    workspace_id: string;
+    agent_id: string;
+    slack_app_id: string;
+    installation_id: string;
+    channel_id: string | null;
+    thread_ts: string;
+    sender_name: string | null;
+    sender_slack_user_id: string | null;
+    locale: UserLocale | null;
+    dm_off: boolean;
+    dm_open_granted: boolean;
+  }>(
+    await db.execute(sql`
+        SELECT i.id AS input_id, i.workspace_id, i.agent_id,
+          a.id AS slack_app_id, inst.id AS installation_id,
+          p.channel_id, p.thread_ts,
+          u.display_name AS sender_name, la.external_user_id AS sender_slack_user_id,
+          u.locale,
+          c.kind = 'dm' AND ${slackDmTurnedOff(sql`i.agent_id`)} AS dm_off,
+          ${agentAppDmOpenGranted} AS dm_open_granted
+        FROM conversation_inputs i
+        JOIN conversation_topics tp ON tp.id = i.topic_id
+        JOIN conversations c ON c.id = tp.conversation_id
+        CROSS JOIN LATERAL (
+          SELECT x.team_id, x.channel_id, x.thread_ts FROM (
+            SELECT 1 AS rank, tp.slack_team_id AS team_id,
+              tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
+            WHERE tp.slack_thread_ts IS NOT NULL
+            UNION ALL
+            SELECT 2, c.team_id, c.channel_id, ''
+            WHERE c.kind = 'channel'
+            UNION ALL
+            (SELECT 3, o.slack_team_id, o.slack_channel_id, ''
+             FROM conversation_topics o
+             WHERE o.conversation_id = c.id AND o.agent_id = i.agent_id
+               AND c.kind = 'dm' AND c.person_user_id::text = i.requester_id
+               AND o.slack_channel_id IS NOT NULL
+               -- A topic older than the person's live link there was placed
+               -- for the Slack account they linked before: not their DM now.
+               AND EXISTS (
+                 SELECT 1 FROM linked_accounts ll
+                 WHERE ll.workspace_id = i.workspace_id
+                   AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
+                   AND ll.status = 'active'
+                   AND ll.external_tenant = o.slack_team_id
+                   AND ll.created_at <= o.created_at)
+             ORDER BY o.created_at DESC, o.id
+             LIMIT 1)
+            UNION ALL
+            (SELECT 4, ol.external_tenant, NULL, ''
+             FROM linked_accounts ol
+             WHERE c.kind = 'dm' AND c.person_user_id::text = i.requester_id
+               AND ol.workspace_id = i.workspace_id
+               AND ol.user_id = c.person_user_id AND ol.provider = 'slack'
+               AND ol.status = 'active'
+               AND ${agentInstalledIn({
+                 workspaceId: sql`i.workspace_id`,
+                 agentId: sql`i.agent_id`,
+                 teams: sql`ol.external_tenant`,
+               })}
+             ORDER BY ol.created_at, ol.id
+             LIMIT 1)
+          ) x ORDER BY x.rank LIMIT 1
+        ) p
+        ${agentAppInstallJoin({
+          workspaceId: sql`i.workspace_id`,
+          agentId: sql`i.agent_id`,
+          teamId: sql`p.team_id`,
+        })}
+        JOIN users u ON u.id::text = i.requester_id
+        LEFT JOIN linked_accounts la ON la.workspace_id = i.workspace_id
+          AND la.user_id = u.id AND la.provider = 'slack'
+          AND la.external_tenant = p.team_id AND la.status = 'active'
+        WHERE i.slack_mirror = 'pending' AND i.slack_ts IS NULL
+          AND i.requester_kind = 'user'
+          AND NOT EXISTS (
+            SELECT 1 FROM slack_outbox so
+            WHERE so.dedupe_key = 'input_mirror:' || i.id::text)
+          -- An unplaced topic waits on its first mirror, whose post places it.
+          AND (tp.slack_thread_ts IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM conversation_inputs e
+            WHERE e.topic_id = i.topic_id AND e.seq < i.seq
+              AND e.slack_mirror IN ('pending', 'unconfirmed')
+              AND e.slack_ts IS NULL))
+        ORDER BY i.received_at, i.id
+        LIMIT ${limit}`),
+  );
+  const texts = await inputTexts(
+    db,
+    rows.map((row) => row.input_id),
+  );
+  return rows.flatMap((row): UnmirroredWebInput[] => {
+    const body = texts.get(row.input_id);
+    if (body === undefined) return [];
+    const input = {
+      inputId: row.input_id,
+      workspaceId: row.workspace_id,
+      agentId: row.agent_id,
+      slackAppId: row.slack_app_id,
+      installationId: row.installation_id,
+      body,
+      senderName: row.sender_name,
+      senderSlackUserId: row.sender_slack_user_id,
+      locale: row.locale,
+    };
+    if (row.dm_off) return [{ ...input, place: "web_only", reason: "dm_off" }];
+    if (row.channel_id !== null) {
+      return [
+        {
+          ...input,
+          place: "known",
+          channelId: row.channel_id,
+          threadTs: row.thread_ts,
+        },
+      ];
+    }
+    // The DM is opened only for the person's own message, on a grant an
+    // admin approved: a scope the manifest asks for is not one the install holds.
+    if (!row.dm_open_granted) {
+      return [{ ...input, place: "web_only", reason: "no_dm_scope" }];
+    }
+    return row.sender_slack_user_id === null
+      ? []
+      : [{ ...input, place: "open_dm", dmUserId: row.sender_slack_user_id }];
+  });
+}
+
+/**
+ * Leaves a web input on the web: `not_target` while nothing of its mirror
+ * is on its way, closing the rows held for its thread unsent.
+ */
+export function dropInputMirror(
+  db: Database,
+  inputId: ConversationInputId,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locked first, as every settle of its mirror takes it.
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_inputs WHERE id = ${inputId}::uuid FOR UPDATE`);
+    const dropped = rowsOf(
+      await tx.execute(sql`
+        UPDATE conversation_inputs SET slack_mirror = 'not_target'
+        WHERE id = ${inputId}::uuid AND slack_mirror = 'pending'
+          AND slack_ts IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM slack_outbox so WHERE so.input_id = ${inputId}::uuid)
+        RETURNING id`),
+    );
+    if (dropped.length === 0) return false;
+    await closeHeldOfFailedMirror(tx, inputId);
+    return true;
+  });
+}
+
+/**
+ * Web inputs still owed a mirror none was enqueued for, received longer than
+ * `holdMs` ago, become `unconfirmed`: their DM could not be opened in time,
+ * or nothing carries them to Slack any more. Slack is asked nothing more for
+ * them; the input and its turn stay as they are.
+ */
+export function expireUnmirroredInputs(
+  db: Database,
+  holdMs: number,
+): Promise<void> {
+  return db.transaction(async (tx) => {
+    const owed = sql`slack_mirror = 'pending' AND slack_ts IS NULL
+      AND received_at <= now() - make_interval(secs => ${holdMs / 1000})
+      AND NOT EXISTS (
+        SELECT 1 FROM slack_outbox so WHERE so.input_id = conversation_inputs.id)`;
+    // In id order, as every path that takes several inputs does; asked
+    // again once locked, as an enqueue holding one may have added its row.
+    const ids = rowsOf<{ id: string }>(
+      await tx.execute(sql`
+        SELECT id FROM conversation_inputs WHERE ${owed}
+        ORDER BY id FOR UPDATE`),
+    ).map((row) => row.id);
+    if (ids.length === 0) return;
+    await tx.execute(sql`
+      UPDATE conversation_inputs SET slack_mirror = 'unconfirmed'
+      WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND ${owed}`);
+  });
 }
 
 type InputRow = {
@@ -147,8 +355,28 @@ export function createPostgresConversationInputStore(
       ) {
         return { outcome: "unlinked" };
       }
-      const slackMirror: ConversationInputSlackMirror =
-        links.length > 0 ? "pending" : "not_target";
+      // Slack can mirror it only through the agent's app, installed in a
+      // team the person is linked in (a channel's own team for a channel).
+      const teams =
+        conversation.kind === "channel" && conversation.team_id !== null
+          ? [conversation.team_id]
+          : links.map((link) => link.external_tenant);
+      const installed =
+        teams.length > 0 &&
+        rowsOf<{ installed: boolean }>(
+          await tx.execute(sql`
+            SELECT ${agentInstalledIn({
+              workspaceId: sql`${request.workspaceId}::uuid`,
+              agentId: sql`${agentId}::uuid`,
+              teams: sql.join(
+                teams.map((team) => sql`${team}`),
+                sql`, `,
+              ),
+            })} AS installed`),
+        )[0]?.installed === true;
+      const slackMirror: ConversationInputSlackMirror = installed
+        ? "pending"
+        : "not_target";
       let topicId: string;
       if (request.topicId === null) {
         topicId = randomUUID();

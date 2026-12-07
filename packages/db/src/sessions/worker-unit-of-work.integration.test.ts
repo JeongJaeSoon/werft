@@ -36,7 +36,6 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import { isConnectionFailure } from "../pool.ts";
-import { reconcileOrphanedSessions } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   achievementCategories,
@@ -57,7 +56,6 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workers,
   workspaces,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
@@ -1932,45 +1930,6 @@ integration("worker gateway on PostgreSQL", () => {
       scopeOf(unknown.claimed),
     );
     expect(again.input).toBeNull();
-  });
-
-  test("the pod-based orphan reconciler leaves a gateway-bound session alone", async () => {
-    const partition = partitionFor("reconcile");
-    const { session, launch: l, claimed } = await claimAndDeliver(partition);
-    await gateway.release(principalOf(claimed), {
-      ...scopeOf(claimed),
-      reason: "idle_timeout",
-    });
-    // The legacy reconciler keys on a missing/stale workers row. Left to it,
-    // it would clear pod_id and requeue while the execution may still run.
-    const reconciled = await reconcileOrphanedSessions(db, {
-      now: new Date(clock.getTime() + 60_000),
-    });
-    expect(reconciled.map((row) => row.sessionId)).not.toContain(
-      session.session_id,
-    );
-    const [row] = await db
-      .select({ podId: sessions.podId, status: sessions.status })
-      .from(sessions)
-      .where(eq(sessions.id, session.session_id));
-    expect(row?.podId).toBe(l.executionId);
-    expect(
-      await db
-        .select()
-        .from(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, session.session_id)),
-    ).toHaveLength(0);
-    // Sanity: a pod-lifecycle session (no execution_id) is still reconciled.
-    const legacy = await queuedSession(partitionFor("legacy"));
-    await db
-      .update(sessions)
-      .set({ podId: `pod-${crypto.randomUUID()}` })
-      .where(eq(sessions.id, legacy.session_id));
-    const legacyRun = await reconcileOrphanedSessions(db, {
-      now: new Date(clock.getTime() + 60_000),
-    });
-    expect(legacyRun.map((r) => r.sessionId)).toContain(legacy.session_id);
-    await db.delete(workers).where(eq(workers.podId, l.executionId));
   });
 
   test("a claim replay is refused once the attempt has used its token", async () => {

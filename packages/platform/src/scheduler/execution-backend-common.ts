@@ -1,0 +1,257 @@
+import {
+  ENV,
+  egressCredentialUrlOf,
+  noProxyValueFor,
+} from "@werft-ai/contracts/execution";
+import { sessionObjectPrefix } from "../checkpoints/index.ts";
+import {
+  type ExecutionRef,
+  type LaunchIntent,
+  LaunchOutcomeUnknownError,
+  type WorkerLimits,
+} from "./ports/execution-backend.ts";
+
+/** A provider API answered with an error status. */
+export class BackendApiError extends Error {
+  constructor(
+    api: string,
+    readonly status: number,
+    readonly method: string,
+    readonly path: string,
+    readonly body: string,
+  ) {
+    super(`${api} API ${method} ${path} failed with ${status}: ${body}`);
+  }
+}
+
+/** A provider API call got no answer in time. */
+export class BackendTimeoutError extends Error {
+  constructor(
+    api: string,
+    readonly method: string,
+    readonly path: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`${api} API ${method} ${path} did not answer within ${timeoutMs}ms`);
+  }
+}
+
+/**
+ * A provider call that may have created or started the worker and got no
+ * answer: whether it took is for the next pass's inspect to say.
+ */
+export async function outcomeUnknownOnTimeout<T>(
+  ref: ExecutionRef,
+  call: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof BackendTimeoutError) {
+      throw new LaunchOutcomeUnknownError(ref, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/**
+ * An API error can quote the request it refused, and the scheduler logs the
+ * message: each secret is blanked out of it first.
+ */
+export function withoutSecrets(
+  error: unknown,
+  secrets: readonly string[],
+): unknown {
+  if (!(error instanceof Error)) return error;
+  for (const secret of secrets) {
+    if (secret === "") continue;
+    error.message = error.message.split(secret).join("[redacted]");
+    if (error instanceof BackendApiError) {
+      // `body` is a readonly field in the type, not in the object.
+      Object.assign(error, {
+        body: error.body.split(secret).join("[redacted]"),
+      });
+    }
+  }
+  return error;
+}
+
+/**
+ * `newer` is neither: the stamp says a control host we do not know built the
+ * worker, and nothing here can tell whether its network and proxy are the
+ * ones this host would demand. Both adopting it and replacing it are wrong.
+ */
+export function isolationVerdictOf(
+  stamp: string | undefined,
+  contract: number,
+  current: string,
+): "current" | "newer" | "stale" {
+  if (stamp === undefined) return "stale";
+  const version = Number(stamp.split(":")[0]);
+  if (!Number.isInteger(version) || version < 1) return "stale";
+  if (version > contract) return "newer";
+  return stamp === current ? "current" : "stale";
+}
+
+const LOG_TAIL_LINES = [200, 20, 1];
+const LOG_TAIL_BYTES = 8 * 1024;
+/** What one read of a worker's log may return. */
+export const LOG_TAIL_READ_BYTES = 64 * 1024;
+
+/**
+ * The end of a worker's log, or undefined when there is none to read. `read`
+ * asks for the last `lines` lines, at most `LOG_TAIL_READ_BYTES` of them, and
+ * says whether it hit that cut; null is no log. A read that fails costs only
+ * the tail, never the inspect.
+ */
+export async function readLogTail(
+  read: (lines: number) => Promise<{ output: Uint8Array; cut: boolean } | null>,
+): Promise<string | undefined> {
+  let last: Uint8Array = new Uint8Array();
+  // A read cut at the limit holds the start of the lines asked for, not
+  // their end: it is asked again for fewer lines.
+  for (const lines of LOG_TAIL_LINES) {
+    let found: { output: Uint8Array; cut: boolean } | null;
+    try {
+      found = await read(lines);
+    } catch {
+      return undefined;
+    }
+    if (found === null) return undefined;
+    last = found.output;
+    if (!found.cut) {
+      if (last.length === 0) return undefined;
+      return new TextDecoder().decode(last.subarray(-LOG_TAIL_BYTES));
+    }
+  }
+  // One last line longer than a read: its end is out of reach, so its start
+  // is kept and says so rather than passing for the end.
+  return `${new TextDecoder().decode(last.subarray(0, LOG_TAIL_BYTES))}\n[log tail cut: the last line is longer than ${LOG_TAIL_READ_BYTES} bytes; its end was not read]\n`;
+}
+
+/** The settings both backends hand a worker the same way. */
+export type WorkerEnvironmentSettings = {
+  egressCredentialPort: number;
+  egressProxyUrl: string;
+  gatewayUrl: string;
+  homeDir: string;
+  idleTimeoutSeconds?: number;
+  logLevel?: string;
+  maxTurnToolCalls?: number;
+  objectStore: { bucket: string; region: string };
+  stopTimeoutSeconds: number;
+  workerLimits?: WorkerLimits;
+};
+
+type WorkerEnvironmentIntent = Pick<
+  LaunchIntent,
+  "executionId" | "generation" | "sessionId"
+> & {
+  resources?: Pick<LaunchIntent["resources"], "workerLimits">;
+};
+
+/** The worker env before the workspace entries, which differ per backend. */
+export function workerEnvironmentHead(
+  settings: WorkerEnvironmentSettings,
+  intent: WorkerEnvironmentIntent,
+): Array<[string, string]> {
+  return [
+    [ENV.executionGeneration, String(intent.generation)],
+    [ENV.executionId, intent.executionId],
+    [ENV.gatewayUrl, settings.gatewayUrl],
+    [ENV.egressCredentialUrl, egressCredentialUrlOf(settings)],
+    [ENV.home, settings.homeDir],
+  ];
+}
+
+/** The worker env after the workspace entries. */
+export function workerEnvironmentTail(
+  settings: WorkerEnvironmentSettings,
+  intent: WorkerEnvironmentIntent,
+): Array<[string, string]> {
+  // A launch reserved before the limits were pinned starts with the host's.
+  const workerLimits = intent.resources?.workerLimits ?? settings.workerLimits;
+  const entries: Array<[string, string]> = [
+    [ENV.httpProxy, settings.egressProxyUrl],
+    [ENV.httpProxyLower, settings.egressProxyUrl],
+    [ENV.httpsProxy, settings.egressProxyUrl],
+    [ENV.httpsProxyLower, settings.egressProxyUrl],
+    [ENV.noProxy, noProxyValueFor(settings)],
+    [ENV.noProxyLower, noProxyValueFor(settings)],
+    // No object store credential or endpoint: the worker reaches its
+    // objects through the proxy's object store route.
+    [ENV.objectBucket, settings.objectStore.bucket],
+    [ENV.objectPrefix, sessionObjectPrefix(intent.sessionId)],
+    [ENV.objectRegion, settings.objectStore.region],
+    [ENV.stopGrace, String(settings.stopTimeoutSeconds)],
+  ];
+  if (settings.idleTimeoutSeconds !== undefined) {
+    entries.push([ENV.idleTimeout, String(settings.idleTimeoutSeconds)]);
+  }
+  if (settings.maxTurnToolCalls !== undefined) {
+    entries.push([ENV.maxTurnToolCalls, String(settings.maxTurnToolCalls)]);
+  }
+  if (workerLimits !== undefined) {
+    entries.push(
+      [ENV.maxTurnSeconds, String(workerLimits.maxTurnSeconds)],
+      [ENV.providerMaxRetries, String(workerLimits.providerMaxRetries)],
+    );
+  }
+  if (settings.logLevel !== undefined) {
+    entries.push([ENV.logLevel, settings.logLevel]);
+  }
+  return entries;
+}
+
+/**
+ * The runtimes accept any decimal spelling of uid 0 ("00", "000:1000"), so
+ * the parsed number is compared, not the string.
+ */
+export function checkWorkerUser(user: string): void {
+  const [uid, gid] = user.split(":");
+  if (
+    !uid ||
+    !/^\d+$/.test(uid) ||
+    Number(uid) === 0 ||
+    (gid !== undefined && (!/^\d+$/.test(gid) || Number(gid) === 0))
+  ) {
+    throw new Error(`Worker user ${user} must be a numeric non-root uid[:gid]`);
+  }
+}
+
+export function checkWorkerDirs(homeDir: string, workspaceDir: string): void {
+  if (!homeDir.startsWith("/") || !workspaceDir.startsWith("/")) {
+    throw new Error("homeDir and workspaceDir must be absolute paths");
+  }
+  if (homeDir === workspaceDir) {
+    throw new Error("homeDir and workspaceDir must differ");
+  }
+}
+
+export function checkEgressCredentialPort(port: number, proxy: URL): void {
+  if (
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65_535 ||
+    String(port) === proxy.port
+  ) {
+    throw new Error(
+      `EXECUTION_EGRESS_CREDENTIAL_PORT ${port} must be a port other than the proxy's own`,
+    );
+  }
+}
+
+export function checkObjectStoreAccess(objectStore: {
+  bucket: string;
+  region: string;
+}): void {
+  // Names only in these messages, never the values: they end up in logs.
+  for (const [name, value] of [
+    ["AWS_REGION", objectStore.region],
+    ["S3_BUCKET", objectStore.bucket],
+  ] as const) {
+    if (value.trim() === "" || /[\s=]/.test(value)) {
+      throw new Error(`${name} must be a single non-empty token`);
+    }
+  }
+}
