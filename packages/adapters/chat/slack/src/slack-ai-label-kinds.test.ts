@@ -22,17 +22,18 @@ import { slackTextSections } from "./slack-sections.ts";
 // Whether each kind carries the line; a kind missing here fails the test.
 const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   reply: true,
-  notice: true,
-  failure_notice: true,
   input_notice: true,
   welcome: true,
-  action_notice: true,
-  model_notice: true,
-  approval_dm: true,
-  channel_notice: true,
   progress: true,
   conversation_reply: true,
-  emergency_stop_notice: true,
+  // Werft's own lines, shown grey with no AI line.
+  notice: false,
+  failure_notice: false,
+  action_notice: false,
+  model_notice: false,
+  approval_dm: false,
+  channel_notice: false,
+  emergency_stop_notice: false,
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
@@ -278,7 +279,11 @@ describe("the AI line on outbox rows", () => {
               // A conversation's answer only exists under `on`, and names
               // its own requester.
               if (kind !== "conversation_reply" && !(on && labelled)) {
-                expect(JSON.stringify(sent)).not.toContain("Werft");
+                for (const any of ["ko", "ja", "en"] as const) {
+                  expect(JSON.stringify(sent)).not.toContain(
+                    slackAiLabelText(any),
+                  );
+                }
                 continue;
               }
               const last = sent.at(-1);
@@ -559,13 +564,47 @@ describe("the AI line on outbox rows", () => {
   });
 
   for (const kind of ["failure_notice", "notice"] as const) {
-    test(`${kind}: refused blocks go again as text that keeps the line`, async () => {
+    test(`${kind}: a grey line with no AI line, its refused blocks going again as its words`, async () => {
       const sent = await deliver(row(kind), ADA, { refuseBlocks: true });
       expect(sent).toHaveLength(2);
+      expect(sent[0]?.text).toBe("Done.");
+      expect(sent[0]?.blocks).toEqual([
+        {
+          type: "context",
+          elements: [{ type: "mrkdwn", text: "ℹ️ Werft 안내 · Done." }],
+        },
+      ]);
       expect(sent[1]?.blocks).toBeUndefined();
-      expect(sent[1]?.text).toBe("Done.\n\nAI 에이전트 · Werft");
+      expect(sent[1]?.text).toBe("Done.");
     });
   }
+
+  test("a conversation's Werft line is a grey line; its answer keeps the AI line", async () => {
+    const line = row("conversation_reply", {
+      body: { text: "Done.", locale: "ko", look: "notice" },
+    });
+    const [said] = await deliver(line, ADA);
+    expect(said?.text).toBe("Done.");
+    expect(said?.blocks).toEqual([
+      {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: "ℹ️ Werft 안내 · Done." }],
+      },
+    ]);
+    const [answer] = await deliver(row("conversation_reply"), ADA);
+    expect(answer?.text).toEndWith("AI 에이전트 · Werft");
+  });
+
+  test("a failure notice's card keeps its own blocks and the AI line", async () => {
+    const card = row("failure_notice", {
+      body: { text: "Start fresh?", locale: "ko", blocks: CARD_BLOCKS },
+    });
+    const [said] = await deliver(card, ADA);
+    expect(said?.blocks).toEqual([
+      ...CARD_BLOCKS,
+      slackAiLabelBlock("ko", "Ada"),
+    ]);
+  });
 
   test("a progress edit keeps the line, as blocks or as text when refused", async () => {
     const progress = { ts: "1700000000.000200", reposted: false };

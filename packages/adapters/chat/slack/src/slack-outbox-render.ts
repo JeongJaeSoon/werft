@@ -6,7 +6,10 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
-import { SURFACE_OUTBOX_KIND_TABLE } from "@werft-ai/platform";
+import {
+  SURFACE_OUTBOX_KIND_TABLE,
+  surfaceOutboxLook,
+} from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
@@ -39,7 +42,13 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
+        | "emptyReply"
+        | "uncertain"
+        | "link"
+        | "web"
+        | "api"
+        | "afterTurn"
+        | "notice",
         string
       >
     >
@@ -52,6 +61,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
+    notice: "ℹ️ Werft 안내 · ",
   },
   ja: {
     emptyReply: "回答が完了しました。内容はWebで確認してください",
@@ -60,6 +70,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
+    notice: "ℹ️ Werft のお知らせ · ",
   },
   en: {
     emptyReply: "The answer is done. See it on the web",
@@ -68,6 +79,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
+    notice: "ℹ️ Werft notice · ",
   },
 };
 
@@ -223,11 +235,25 @@ export function slackOutboxAiLabel(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   read?: SurfaceAiLabel,
 ): SurfaceAiLabel | undefined {
+  if (slackNoticeLook(claim)) return undefined;
   if (claim.kind === "conversation_reply") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
   return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
 }
+
+/**
+ * Shown as Werft's own grey line: a notice look with no card of its own, whose
+ * buttons a context block could not hold.
+ */
+function slackNoticeLook(claim: Pick<SurfaceOutboxClaim, "kind" | "body">) {
+  return (
+    claim.body.blocks === undefined && surfaceOutboxLook(claim) === "notice"
+  );
+}
+
+/** A context element holds at most this many characters. */
+const SLACK_CONTEXT_TEXT_MAX = 3_000;
 
 /** The blocks with the AI line last; as they are without one. */
 export function withSlackAiLabel(
@@ -274,6 +300,19 @@ export function slackOutboxPresentation(
       blocks: withSlackAiLabel(claim.body.blocks, locale, label),
       fallback: false,
     };
+  }
+  if (slackNoticeLook(claim)) {
+    const line = `${SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice}${slackOutboxText(claim.body, guard)}`;
+    // Longer than one element holds, it goes as plain text.
+    return line.length > SLACK_CONTEXT_TEXT_MAX
+      ? { kind: "text" }
+      : {
+          kind: "blocks",
+          blocks: [
+            { type: "context", elements: [{ type: "mrkdwn", text: line }] },
+          ],
+          fallback: true,
+        };
   }
   const table =
     claim.kind === "reply" || claim.kind === "conversation_reply"

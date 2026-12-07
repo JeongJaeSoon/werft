@@ -22,6 +22,7 @@ import type {
   SurfaceThreadStatusFacts,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
+import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -891,6 +892,32 @@ describe("Slack payload fixtures: what the drain sends", () => {
         claim({
           kind: "model_notice",
           body: { text: "The model was changed", locale: "en" },
+        }),
+        [],
+      ),
+      // A Werft line of a conversation, in the turn's thread as its answer
+      // would be, shown grey as every notice is.
+      "conversation-werft-line": await sent(
+        claim({
+          kind: "conversation_reply",
+          sessionId: null,
+          body: asWerftNotice({
+            text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
+            locale: "ko",
+          }),
+        }),
+        [],
+      ),
+      // Its link stays a link inside the grey line, and its mention a mention.
+      "failure-notice-link-and-mention": await sent(
+        claim({
+          kind: "failure_notice",
+          body: {
+            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.capacityWait}`,
+            locale: "ja",
+            link_url: LINK,
+            mention_user_ids: ["U0ASKER"],
+          },
         }),
         [],
       ),

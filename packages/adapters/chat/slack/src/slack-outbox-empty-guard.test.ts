@@ -180,11 +180,11 @@ describe("a row the guard empties by its cap", () => {
       ["chat.postEphemeral", DONE],
     ],
     [
-      "a notice's ephemeral under the AI line, in blocks",
+      "a notice's ephemeral while the AI line is on, which a notice goes without",
       () =>
         row("notice", { text: DEEP, locale: "en" }, { surfaceUserId: "U0A" }),
       LABELLED,
-      ["chat.postEphemeral", `${DONE}\n\n${AI_LINE}`],
+      ["chat.postEphemeral", DONE],
     ],
     [
       "a notice's post in the thread",

@@ -621,10 +621,11 @@ async function threadLines() {
     locale: string;
     turn_id: string;
     dedupe_key: string;
+    look: string | null;
   }>(
     `SELECT kind, channel_id, thread_ts, body->>'text' AS text,
        body->>'locale' AS locale, conversation_turn_id::text AS turn_id,
-       dedupe_key
+       dedupe_key, body->>'look' AS look
      FROM slack_outbox WHERE agent_id = $1 ORDER BY thread_ts, created_at`,
     [agentId],
   );
@@ -658,6 +659,8 @@ describe("telling the threads of cancelled turns", () => {
           locale: "en",
           turn_id: turn,
           dedupe_key: `rollout_lowered_notice:${turn}`,
+          // Werft's own line, shown grey though its kind is an answer's.
+          look: "notice",
         },
       ]);
       expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({

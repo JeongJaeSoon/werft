@@ -16,7 +16,10 @@ import type {
   SecretKey,
   StoredSourceSet,
 } from "@werft-ai/platform";
-import { MENTION_TURN_CALL_SETTLE_WAIT_MS } from "@werft-ai/platform";
+import {
+  asWerftNotice,
+  MENTION_TURN_CALL_SETTLE_WAIT_MS,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   countedTries,
@@ -191,7 +194,10 @@ export function createPostgresMentionTurnRetries(
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
-        body: { text: SLACK_NOTICE_MESSAGES[locale][text], locale },
+        body: asWerftNotice({
+          text: SLACK_NOTICE_MESSAGES[locale][text],
+          locale,
+        }),
         // The last line is the turn's one line, as its answer would be.
         dedupeKey:
           line === "retrying" && turn.input_id !== null

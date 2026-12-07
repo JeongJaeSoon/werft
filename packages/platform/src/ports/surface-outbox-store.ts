@@ -86,29 +86,56 @@ export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
  * port a row goes through: `notify` a Notifiable, `decision` an Approvable,
  * `direct` the sender's own path. `aiLabelled`: it goes out as the agent's
  * own words, and so ends with the AI line; an instruction and its mirror are
- * a person's words under their name, and a reaction is no post. A new kind
- * has to say.
+ * a person's words under their name, and a reaction is no post. `look`:
+ * `notice`, Werft's own line, shown as one small grey line with no AI line;
+ * `answer`, shown as the agent's message (a card keeps its own blocks either
+ * way). A row's body can turn a single line of an `answer` kind to `notice`
+ * (`asWerftNotice`). A new kind has to say all three.
  */
 export const SURFACE_OUTBOX_KIND_TABLE = {
-  instruction: { send: "direct", aiLabelled: false },
-  reply: { send: "direct", aiLabelled: true },
-  notice: { send: "notify", aiLabelled: true },
-  failure_notice: { send: "notify", aiLabelled: true },
-  input_notice: { send: "decision", aiLabelled: true },
-  welcome: { send: "direct", aiLabelled: true },
-  action_notice: { send: "notify", aiLabelled: true },
-  model_notice: { send: "notify", aiLabelled: true },
-  input_mirror: { send: "direct", aiLabelled: false },
-  channel_notice: { send: "direct", aiLabelled: true },
-  progress: { send: "direct", aiLabelled: true },
-  reaction: { send: "direct", aiLabelled: false },
-  conversation_reply: { send: "direct", aiLabelled: true },
-  emergency_stop_notice: { send: "direct", aiLabelled: true },
-  approval_dm: { send: "notify", aiLabelled: true },
-} as const satisfies Record<
+  instruction: { send: "direct", aiLabelled: false, look: "answer" },
+  reply: { send: "direct", aiLabelled: true, look: "answer" },
+  notice: { send: "notify", aiLabelled: true, look: "notice" },
+  failure_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_notice: { send: "decision", aiLabelled: true, look: "answer" },
+  welcome: { send: "direct", aiLabelled: true, look: "answer" },
+  action_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  model_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_mirror: { send: "direct", aiLabelled: false, look: "answer" },
+  channel_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  progress: { send: "direct", aiLabelled: true, look: "answer" },
+  reaction: { send: "direct", aiLabelled: false, look: "answer" },
+  conversation_reply: { send: "direct", aiLabelled: true, look: "answer" },
+  emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
+} as const satisfies SurfaceOutboxKindTable;
+
+/** Every kind's row of the table; a kind missing any column does not compile. */
+export type SurfaceOutboxKindTable = Record<
   SurfaceOutboxKind,
-  { send: "notify" | "decision" | "direct"; aiLabelled: boolean }
+  {
+    send: "notify" | "decision" | "direct";
+    aiLabelled: boolean;
+    look: SurfaceOutboxLook;
+  }
 >;
+
+export type SurfaceOutboxLook = "answer" | "notice";
+
+/** How a row is shown: its body's mark, else its kind's. */
+export function surfaceOutboxLook(row: {
+  kind: SurfaceOutboxKind;
+  body: Pick<SurfaceOutboxBody, "look">;
+}): SurfaceOutboxLook {
+  return row.body.look ?? SURFACE_OUTBOX_KIND_TABLE[row.kind].look;
+}
+
+/** The body of a line Werft itself says, shown as a notice whatever its kind. */
+export function asWerftNotice<B extends SurfaceOutboxBody>(
+  body: B,
+): B & { look: "notice" } {
+  return { ...body, look: "notice" };
+}
 
 type SurfaceOutboxSend =
   (typeof SURFACE_OUTBOX_KIND_TABLE)[SurfaceOutboxKind]["send"];
@@ -192,6 +219,8 @@ export type SurfaceOutboxBody = {
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
+  /** A line of Werft's own in a kind that is otherwise the agent's words. */
+  look?: "notice";
   sender?: { username: string; slack_user_id?: string };
   /**
    * The person a `conversation_reply` answers, by their Werft name, for its

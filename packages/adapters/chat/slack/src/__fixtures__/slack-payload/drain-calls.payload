@@ -1,4 +1,60 @@
 {
+  "conversation-werft-line": [
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft 안내 · 지금 답하지 못했어요. 다시 해 볼게요",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "지금 답하지 못했어요. 다시 해 볼게요",
+        "threadTs": "100.000100"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ]
+  ],
+  "failure-notice-link-and-mention": [
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft のお知らせ · <@U0ASKER> 作業の空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "<@U0ASKER> 作業の空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+        "threadTs": "100.000100"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ]
+  ],
   "input-mirror-sender": [
     [
       "postMessage",
@@ -171,6 +227,17 @@
     [
       "postMessage",
       {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft notice · The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "context"
+          }
+        ],
         "channelId": "C0OPS",
         "text": "The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
         "threadTs": "100.000100"
@@ -188,6 +255,17 @@
     [
       "postEphemeral",
       {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft notice · Link your Slack account on the web",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "context"
+          }
+        ],
         "channelId": "C0OPS",
         "text": "Link your Slack account on the web",
         "threadTs": "100.000100",

@@ -340,7 +340,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
-    if (label === undefined || presentation.kind !== "blocks") {
+    if (presentation.kind !== "blocks") {
       return deps.slack.postEphemeral(botToken, target);
     }
     const response = await deps.slack.postEphemeral(botToken, {

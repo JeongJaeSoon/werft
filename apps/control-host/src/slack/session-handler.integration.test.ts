@@ -4486,7 +4486,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.mentionRetrying}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.mentionRetrying,
       ]);
     });
 
@@ -4716,7 +4716,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskRepository,
       ]);
     });
 
@@ -4785,7 +4785,7 @@ describe.each(ENGINES)(
       }
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskFailed,
       ]);
       expect(await sessionsOf(fixture)).toEqual([]);
     });
@@ -4832,7 +4832,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskFailed,
       ]);
     });
 
@@ -4891,9 +4891,7 @@ describe.each(ENGINES)(
           nonce: null,
         });
         await sendOutbox();
-        const failed = [
-          `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
-        ];
+        const failed = [SLACK_NOTICE_MESSAGES.en.taskFailed];
         expect(threadPosts().map((post) => post.text)).toEqual(failed);
         expect(await endings()).toMatchObject({ spawned: 0 });
         await sendOutbox();
@@ -5112,7 +5110,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskRepository,
       ]);
     });
 
@@ -5416,7 +5414,7 @@ describe.each(ENGINES)(
         undefined,
         createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db)),
       );
-    const WAIT_LINE = `${SLACK_NOTICE_MESSAGES.en.taskClosingWait}\n\nAI agent · Werft`;
+    const WAIT_LINE = SLACK_NOTICE_MESSAGES.en.taskClosingWait;
     const FAILED_LINE = SLACK_NOTICE_MESSAGES.en.failed;
     const dueNow = () =>
       db
@@ -5756,7 +5754,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(postsIn("100.000200").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.routeFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.routeFailed,
       ]);
     });
 
@@ -5791,9 +5789,7 @@ describe.each(ENGINES)(
           nonce: null,
         });
         await sendOutbox();
-        const failed = [
-          `${SLACK_NOTICE_MESSAGES.en.routeFailed}\n\nAI agent · Werft`,
-        ];
+        const failed = [SLACK_NOTICE_MESSAGES.en.routeFailed];
         expect(postsIn("100.000200").map((post) => post.text)).toEqual(failed);
         expect(await endings()).toMatchObject({ routed: 0 });
         await sendOutbox();
@@ -5926,7 +5922,7 @@ describe.each(ENGINES)(
       // The line once, and the task's report (its progress message, the
       // DM's mode) in the DM thread; the session's earlier turn is not posted.
       expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.routeStandalone}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.routeStandalone,
         `${SLACK_NOTICE_MESSAGES.en.progressQueued}\n\nAI agent · Werft`,
       ]);
       // The progress message carries the task's close buttons.
@@ -6910,7 +6906,9 @@ describe.each(ENGINES)(
       await endings();
       await endings(new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1));
     };
-    const line = (text: string) => `${text}\n\nAI agent · Werft`;
+    const answer = (text: string) => `${text}\n\nAI agent · Werft`;
+    // Werft's own line is a grey notice: its text carries no AI line.
+    const line = (text: string) => text;
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7915,7 +7913,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line("partly said"),
+        answer("partly said"),
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
