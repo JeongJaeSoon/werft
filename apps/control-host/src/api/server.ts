@@ -28,7 +28,6 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
-  createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -154,7 +153,6 @@ import {
   createConversationCalls,
   createConversationReadTools,
   createConversationRuntimeTurns,
-  createConversationTurnListService,
   createCredentialBindingService,
   createDecisionsClient,
   createEnvVariableService,
@@ -310,6 +308,7 @@ import {
   privateConnectionOutbound,
   publicUpstreamJudge,
 } from "./connection-network.ts";
+import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   assertConversationTurnDispatch,
   conversationRuntimeBearer,
@@ -481,7 +480,6 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
-import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -910,10 +908,11 @@ const slackJudgments = createJudgmentReviewService({
   authorization,
   store: createPostgresJudgmentReviewStore(db),
 });
-const conversationTurnList = createConversationTurnListService({
+const conversationConsole = conversationConsoleRoutes({
+  db,
   authorization,
   agents: agentStore,
-  store: createPostgresConversationTurnListStore(db),
+  catalog,
 });
 const memoryConsole = memoryConsoleRoutes({
   db,
@@ -2482,7 +2481,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
-    registerConversationTurnRoutes(router, conversationTurnList);
+    conversationConsole(router);
     memoryConsole(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
