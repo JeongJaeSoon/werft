@@ -702,10 +702,18 @@ export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
 /**
  * How long after a mention came in its try waits in its queue before its
  * thread is told, once for the mention, that it will be answered after what
- * came first. The try
- * waits on however long that is: nothing ends it for waiting.
+ * came first. The try waits on however long that is while a runtime is there
+ * (`PERSON_TURN_TAKE_MS` with none).
  */
 export const MENTION_TURN_WAIT_LINE_MS = 10_000;
+/**
+ * How long the try of a person's post (a mention, a DM, a reply in a thread
+ * the agent is in) waits in its queue with no runtime there to take it. While
+ * one is, it waits for its place however long that is. A mention's try that
+ * waits it out ends on the line to call again, with no try after it: the next
+ * would wait as long.
+ */
+export const PERSON_TURN_TAKE_MS = 30 * 60_000;
 
 /** Where a mention turn stands as a try of its input. */
 export type MentionTurnAttempt = {
@@ -737,21 +745,27 @@ export type MentionTurnAttempt = {
   wentOut: boolean;
   /** Whether a call of it is still out, its report not in. */
   callInFlight: boolean;
+  /**
+   * Whether its queue ended it untaken once it had waited a person's take
+   * time out (`PERSON_TURN_TAKE_MS`): no runtime was there all that while.
+   */
+  waitedOut: boolean;
 };
 
 /**
  * A thread line of a mention's try: `waiting` once per input, as a try still
  * waits for its slot, unless `retrying` came first; `retrying` once per input, as it is tried again;
  * `failed` once its last try ended with no decision; `budget`, the account's
- * refusal, and `too_large`, a call larger than all its provider gives, each
- * with no try again.
+ * refusal, `too_large`, a call larger than all its provider gives, and
+ * `expired`, no runtime there for its whole wait, each with no try again.
  */
 export type MentionTurnLine =
   | "waiting"
   | "retrying"
   | "failed"
   | "budget"
-  | "too_large";
+  | "too_large"
+  | "expired";
 
 /** A mention's input, as its next try is written from it. */
 export type MentionTurnRetryRequest = MentionTurnRequest & {
@@ -820,7 +834,10 @@ export type MentionTurnEndings = {
   waiting: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
-  /** Mention turns ended on the failure line, their tries used up or unsafe to repeat. */
+  /**
+   * Mention turns ended on their last line: the failure line, their tries
+   * used up or unsafe to repeat, or the line to call again, no runtime there.
+   */
   gaveUp: number;
   /** Mention turns a budget account refused, told so once. */
   budgetRefused: number;
@@ -940,7 +957,9 @@ export async function endMentionTurns(deps: {
     }
     const attempt = await deps.retries.attemptOf(turnId);
     if (attempt === null) return "none";
-    const giveUp = async (line: "failed" | "budget" | "too_large") => {
+    const giveUp = async (
+      line: "failed" | "budget" | "too_large" | "expired",
+    ) => {
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.
@@ -956,6 +975,10 @@ export async function endMentionTurns(deps: {
     if (ended.refusal === "budget") return giveUp("budget");
     // The next try's call would be as large.
     if (attempt.callTooLarge) return giveUp("too_large");
+    // No runtime all its wait: the next try would wait as long. Before
+    // `wentOut`, so a line its thread was told while it waited, under
+    // whatever key, never turns this into the failure line.
+    if (attempt.waitedOut) return giveUp("expired");
     if (attempt.wentOut) return giveUp("failed");
     // Refused a place, or left waiting on its provider: not tried. Waited
     // for, uncounted, however long.
