@@ -137,8 +137,8 @@ export function entrustedSeats(
  * whatever they wait to run. The line's order and a reservation under its
  * lock both ask this.
  */
-export function yieldReturnWaits(othersInLine: number): boolean {
-  return othersInLine > 0;
+export function yieldReturnWaits(_othersInLine: number): boolean {
+  return true;
 }
 
 // A session that gave its slot back for room just now asked no turn to
