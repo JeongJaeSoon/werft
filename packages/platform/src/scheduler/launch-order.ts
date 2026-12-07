@@ -96,8 +96,9 @@ export type WaitingSession = {
    * the long share until it is back: it is not held to the share and a pick
    * of it counts no new long work. Only as many keep a place as the long
    * slots held leave, first in line first: the rest, back into a share long
-   * work filled while they were away, are long work like any other. Not
-   * while `returnedForRoom`.
+   * work filled while they were away, are long work like any other while
+   * anyone else is in line (`yieldReturnWaits`). Not while
+   * `returnedForRoom`.
    */
   carriesYield?: boolean;
   /**
@@ -127,6 +128,17 @@ export function entrustedSeats(
   now: Date,
 ): number {
   return waiting.filter((session) => yieldedJustNow(session, now)).length;
+}
+
+/**
+ * Whether a turn back over the long share is passed over. Putting long work
+ * back is an order among those that wait: with no one else in line it takes
+ * a slot nobody holds. `othersInLine` is the sessions in line besides it,
+ * whatever they wait to run. The line's order and a reservation under its
+ * lock both ask this.
+ */
+export function yieldReturnWaits(othersInLine: number): boolean {
+  return othersInLine > 0;
 }
 
 // A session that gave its slot back for room just now asked no turn to
@@ -178,6 +190,11 @@ export type PlannedLaunch = {
   long: boolean;
   /** It carries on a yielded long turn back into the place it kept. */
   carriesYield?: boolean;
+  /**
+   * Its place is one no long slot left it (`yieldReturnWaits`): it takes a
+   * slot nobody holds, and none is asked for on its account.
+   */
+  freeSlotOnly?: boolean;
 };
 
 export type LaunchPlan = {
@@ -218,6 +235,11 @@ export function planLaunches(input: {
   longHeld?: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
+  /**
+   * Sessions in line that `waiting` leaves out: those a pass read before
+   * this page, or a read cut short. Left out, none.
+   */
+  othersInLine?: number;
   vacate?: Vacate;
   /**
    * The pass's clock, for the yields of the last `yieldEntrustMs`; left
@@ -279,11 +301,21 @@ export function planLaunches(input: {
   // slots nobody holds are the places left, and the turns that yielded
   // first take them; the rest wait as long work. Counting a waiting turn as
   // holding its own place would leave no place to any once more yielded
-  // than the share has slots.
+  // than the share has slots. With no place left, the one turn in a line of
+  // no one else comes back all the same: nothing waits that it is put
+  // behind.
+  const places = Math.max(0, longSlots - longHeld);
+  // A session asking to keep its slot has its next turn waiting too.
+  const alone =
+    places === 0 &&
+    !yieldReturnWaits(
+      input.waiting.length -
+        1 +
+        (input.othersInLine ?? 0) +
+        (vacate === undefined ? 0 : 1),
+    );
   const kept = new Set(
-    carriers
-      .slice(0, Math.max(0, longSlots - longHeld))
-      .map((carrier) => carrier.sessionId),
+    carriers.slice(0, alone ? 1 : places).map((carrier) => carrier.sessionId),
   );
   let waiting = input.waiting.map((session) => ({
     ...session,
@@ -402,7 +434,9 @@ export function planLaunches(input: {
       source: next.source,
       ownerRunsMany: owner.running >= threshold,
       long: next.long,
-      ...(kept.has(next.sessionId) ? { carriesYield: true } : {}),
+      ...(kept.has(next.sessionId)
+        ? { carriesYield: true, ...(alone ? { freeSlotOnly: true } : {}) }
+        : {}),
     });
     if (next.long) longRunning += 1;
     owner.running += 1;

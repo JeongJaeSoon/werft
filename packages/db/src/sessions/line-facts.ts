@@ -13,6 +13,7 @@ import {
   SEAT_RULES,
   type SessionBudget,
   type WaitingSession,
+  yieldReturnWaits,
 } from "@werft-ai/platform";
 import {
   and,
@@ -20,6 +21,7 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
   notExists,
   notInArray,
   type SQL,
@@ -219,7 +221,9 @@ async function longWorkCounted(
  * reservation lock as a pass's plan judges it: a session carrying on a long
  * turn that yielded is judged by the held slots and the sessions ahead of
  * it in line that carry one on too; other long work by all long work
- * counted.
+ * counted. A session carrying one on that no long slot is left to still
+ * comes back when no one else is in line (`yieldReturnWaits`), counted
+ * here again.
  */
 export async function longSlotLeft(
   db: Database,
@@ -230,7 +234,14 @@ export async function longSlotLeft(
   const waiting = awaitingLaunch(db, budget);
   const { held, counted } = await longWorkCounted(db, long, waiting);
   const ahead = await yieldedTurnsAhead(db, long, waiting, sessionId);
-  return (ahead === null ? counted : held + ahead) < long.slots;
+  if (ahead === null) return counted < long.slots;
+  if (held + ahead < long.slots) return true;
+  const [others] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(unassignedSessions)
+    .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
+    .where(and(waiting, ne(unassignedSessions.sessionId, sessionId)));
+  return !yieldReturnWaits(others?.count ?? 0);
 }
 
 /**

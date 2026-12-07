@@ -7444,6 +7444,54 @@ describe("turns that hold a slot while they wait on a person", () => {
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
   });
 
+  test("a session back over the long share with no one else in line asks for no held slot: no idle worker is stopped and no park brought forward, and it launches on the pass a slot is free", async () => {
+    const h = harness(2);
+    // Two slots and a long share of one, held by the turn waiting on a person.
+    expect(longShare(2)).toBe(1);
+    const wait = waitingTurn(h, "wait-a", 1_000);
+    h.store.longSessions.add(wait.sessionId);
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "idle-a",
+      image: "worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("idle-a#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    h.store.idleSince.set(idle.sessionId, 1_000);
+    const [back] = h.store.addUnassigned(1) as [string];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      const demand = await inspect(input);
+      const away = demand.waiting.some((w) => w.sessionId === back);
+      return {
+        ...demand,
+        waiting: demand.waiting.map((w) =>
+          w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
+        ),
+        longRunning: demand.longRunning + (away ? 1 : 0),
+      };
+    };
+
+    const full = await h.run();
+
+    expect(full.launched).toEqual([]);
+    expect(full.idleWorkersStopped).toEqual([]);
+    expect(full.parksHastened).toEqual([]);
+    expect(idle.drainRequestedAt).toBeUndefined();
+    // The idle worker goes on its own: the slot nobody holds is taken at once.
+    const container = h.backend.containers.get("idle-a#1");
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    const free = await h.run();
+
+    expect(launchedSessions(h, free.launched)).toEqual([back]);
+  });
+
   test("no running turn is asked to yield for a slot a parking turn is giving back", async () => {
     const turnYield = {
       enabled: true,
