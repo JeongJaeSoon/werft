@@ -1111,7 +1111,7 @@ describe("a closed work's thread reply that spoke (v1-b/U1)", () => {
         },
       ),
     );
-    const judge: M1Judge = {
+    const judge: Pick<M1Judge, "judge"> = {
       judge: async (subject) => ({
         record: {
           verdict: {
@@ -1310,7 +1310,7 @@ describe("a channel's buffer drops no overheard post by count", () => {
     expect(closed.batch.inputs).toHaveLength(150);
   });
 
-  test("past ten minutes the posts go, as before", async () => {
+  test("past ten minutes, unjudged, the 150 posts all stay too", async () => {
     const at = await place();
     await holdMany(at, 150);
     const later = (ms: number) =>
@@ -1320,8 +1320,7 @@ describe("a channel's buffer drops no overheard post by count", () => {
         now: new Date(Date.now() + ms),
       });
     expect((await later(9 * 60_000)).expired).toBe(0);
+    expect((await later(10 * 60_000 + 1000)).expired).toBe(0);
     expect(await heldTs()).toHaveLength(150);
-    expect((await later(10 * 60_000 + 1000)).expired).toBe(150);
-    expect(await heldTs()).toEqual([]);
   });
 });

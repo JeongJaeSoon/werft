@@ -3175,9 +3175,9 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       [{ ts: "100.000100", body: "and the next step" }],
     ],
     [
-      "ten minutes on it is gone",
+      "ten minutes on, unjudged, it stays",
       [{ post: "100.000100" }, { purgeAt: 10 * 60_000 + 1000 }],
-      [],
+      [{ ts: "100.000100", body: "and the next step" }],
     ],
   ];
   for (const [name, steps, left] of transitions) {
@@ -3317,26 +3317,35 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     ).toEqual(["judged"]);
   });
 
-  test("the pass counts what it removed, expired or unheard, and a dry run removes nothing", async () => {
+  test("the pass keeps overheard posts past their time, counts those it removed unheard, and a dry run removes nothing", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     await deliver(fixture, message("100.000100"));
     await deliver(fixture, message("100.000200"));
     await drain(handler().handle);
     const later = new Date(Date.now() + 11 * 60_000);
+    const removed = (unlistened: number) => ({
+      expired: 0,
+      unjudged: 0,
+      unlistened,
+      diskDropped: 0,
+      diskRead: true,
+      batches: 0,
+    });
+    expect(await purge(later)).toEqual(removed(0));
+    expect(await heldTs(fixture)).toHaveLength(2);
+    await db
+      .update(surfaceBindings)
+      .set({ listen: "mention" })
+      .where(eq(surfaceBindings.agentId, fixture.agentId));
     expect(
       await schema.purgeJudgmentBuffer(db, {
         limit: 100,
         dryRun: true,
         now: later,
       }),
-    ).toEqual({ expired: 2, unjudged: 2, unlistened: 0, batches: 0 });
+    ).toEqual(removed(2));
     expect(await heldTs(fixture)).toHaveLength(2);
-    expect(await purge(later)).toEqual({
-      expired: 2,
-      unjudged: 2,
-      unlistened: 0,
-      batches: 0,
-    });
+    expect(await purge(later)).toEqual(removed(2));
     expect(await heldTs(fixture)).toEqual([]);
   });
 
@@ -3353,7 +3362,12 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         retentionMs: 0,
       });
     expect(await purgeMarks()).toEqual({ deleted: 0, edited: 0 });
-    await purge(new Date(Date.now() + 11 * 60_000));
+    // Unheard, the post goes.
+    await db
+      .update(surfaceBindings)
+      .set({ listen: "mention" })
+      .where(eq(surfaceBindings.agentId, fixture.agentId));
+    expect((await purge()).unlistened).toBe(1);
     expect(await purgeMarks()).toEqual({ deleted: 0, edited: 1 });
   });
 });
@@ -11547,7 +11561,7 @@ describe.each(ENGINES)(
         .where(eq(slackInboundEvents.status, "received"));
 
     type Said = "speak" | "quiet" | "failed" | "budget_refused" | "throws";
-    const judge = (said: Said): M1Judge => ({
+    const judge = (said: Said): Pick<M1Judge, "judge"> => ({
       judge: async (subject) => {
         if (said === "throws") throw new Error("the model is down");
         const verdict =

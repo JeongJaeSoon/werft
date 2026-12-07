@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   M1_PROMPT_VERSION,
 } from "@werft-ai/contracts";
 import {
@@ -179,7 +178,6 @@ integration("M1 judgment records", () => {
           buffered: { body, slackUserId: "U0PERSON" },
           ...(judgment === undefined ? {} : { judgment }),
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     const { rows } = await pool.query<{ id: ConversationInputId }>(

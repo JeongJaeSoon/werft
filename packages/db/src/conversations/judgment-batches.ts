@@ -7,12 +7,14 @@ import {
   judgmentBatchIdSchema,
 } from "@werft-ai/contracts";
 import {
+  CATCH_UP_AGAIN_MS,
   CHANNEL_LIMITED_CLASS,
   type ClosedJudgmentBatch,
   CONVERSATION_CALL_LIMITS,
   JUDGMENT_BATCH_DEADLINE_MS,
   JUDGMENT_BATCH_MAX_WAIT_MS,
   JUDGMENT_BATCH_QUIET_MS,
+  JUDGMENT_BUFFER_DISK_BYTES_DEFAULT,
   type JudgmentBatchInput,
   type JudgmentBatchStore,
   M1_CHANNEL_WINDOW_MS,
@@ -29,11 +31,7 @@ import {
 import { judgmentSlotFree } from "./conversation-slots.ts";
 import { tellSlotFreed } from "./conversation-turn-queue.ts";
 import { channelMarksSettledAt } from "./deleted-sources.ts";
-import {
-  dropBufferedInputs,
-  rowColumns,
-  stillListened,
-} from "./judgment-buffer.ts";
+import { bufferedBytes, rowColumns, stillListened } from "./judgment-buffer.ts";
 
 /** Channels a close looks at in one call; the rest wait for the next. */
 const CLOSE_CANDIDATES = 20;
@@ -49,11 +47,34 @@ const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 const countsAgainstM1Cap = sql`(b.state = 'judging' OR (b.state IN ('judged', 'failed') AND b.model_called IS NOT FALSE))`;
 
 /**
- * Rows (alias `i`, batch `b` left-joined) a close may take: live, in no
- * batch or in one past the cap, and not held for a reply's own judgment.
+ * Rows (alias `i`, batch `b` left-joined) a close may take to judge: buffered,
+ * in no batch or in one past the cap, and not held for a reply's own
+ * judgment. However long one has waited, it is taken: an overheard post is
+ * never dropped for its age.
  */
-const takeable = (at: SQL) =>
-  sql`i.buffer_expires_at IS NOT NULL AND i.buffer_expires_at > ${at} AND (i.judgment_batch_id IS NULL OR b.state = 'rate_limited') AND NOT ${heldForReply()}`;
+const takeable = sql`i.buffer_expires_at IS NOT NULL AND (i.judgment_batch_id IS NULL OR b.state = 'rate_limited') AND NOT ${heldForReply()}`;
+
+/**
+ * Rows (alias `i`, batch `b`) whose batch ended without reading them (its
+ * judge died or threw, its call failed or was not made, or a catch-up's was
+ * not), CATCH_UP_AGAIN_MS since: a catch-up takes them again.
+ */
+const endedUnread = (at: SQL) =>
+  sql`(b.state IN ('judged', 'failed') AND b.ended_at <= ${at} - ${secs(CATCH_UP_AGAIN_MS)})`;
+
+/** Rows a catch-up may take: those to judge, and those ended unread. */
+const catchUpTakeable = (at: SQL) =>
+  sql`i.buffer_expires_at IS NOT NULL AND (i.judgment_batch_id IS NULL OR b.state = 'rate_limited' OR ${endedUnread(at)}) AND NOT ${heldForReply()}`;
+
+/**
+ * Of those, the rows a catch-up takes: past OVERHEARD_FRESH_MS, when no
+ * answer to them is worth saying, or ended unread; every one while the buffer
+ * is past half its disk (`pressed`).
+ */
+const behind = (at: SQL, pressed: boolean) =>
+  pressed
+    ? sql`true`
+    : sql`(i.received_at < ${at} - ${secs(OVERHEARD_FRESH_MS)} OR ${endedUnread(at)})`;
 
 type ChannelColumns = { agentId: SQL; teamId: SQL; channelId: SQL };
 
@@ -115,9 +136,9 @@ const atOf = (now: Date | undefined) =>
 
 /**
  * Ends the judging batches past their deadline as failed: their judge died.
- * Their messages stay in them and expire unjudged. A judge that waited is
- * given its deadline from its wait's end (`batchWaitingUntil`): one waiting
- * still is not dead.
+ * Their messages stay in them, for a catch-up (`endedUnread`). A judge that
+ * waited is given its deadline from its wait's end (`batchWaitingUntil`): one
+ * waiting still is not dead.
  */
 async function failOverdue(tx: Database, at: SQL) {
   await tx.execute(sql`
@@ -128,50 +149,19 @@ async function failOverdue(tx: Database, at: SQL) {
 }
 
 /**
- * Removes a batch's messages that waited too long for a judgment, adding how
- * many went to the channel's crowded-out tally. The channel's agent is key-
- * share locked already, so the tally's insert waits on nothing.
- */
-async function dropCrowdedOut(
-  tx: Database,
-  channel: Channel,
-  rows: readonly { id: string }[],
-  at: SQL,
-) {
-  const dropped = await dropBufferedInputs(
-    tx,
-    rows.map((row) => row.id),
-  );
-  if (dropped === 0) return;
-  await tx.execute(sql`
-    INSERT INTO judgment_channel_tallies (
-      workspace_id, agent_id, slack_team_id, slack_channel_id,
-      crowded_count, updated_at
-    ) VALUES (
-      ${channel.workspace_id}::uuid, ${channel.agent_id}::uuid,
-      ${channel.slack_team_id}, ${channel.slack_channel_id}, ${dropped}, ${at}
-    )
-    ON CONFLICT (agent_id, slack_team_id, slack_channel_id) DO UPDATE SET
-      crowded_count = judgment_channel_tallies.crowded_count + EXCLUDED.crowded_count,
-      updated_at = EXCLUDED.updated_at`);
-}
-
-/**
  * Closes one channel's batch under its lock, or returns null when the
  * channel is not due after all: another caller closed it, its judgment is
  * still running, it stopped being heard, or the installation has no slot for
- * its judgment (`slotFree`, asked last).
- *
- * With `slotFree` null it closes nothing: a batch the window has room for
- * whose newest message is past OVERHEARD_FRESH_MS is dropped unjudged
- * instead, counted crowded out. That is done apart from the close, before
- * the slots' lock: a removal waits on its topics' locks.
+ * its judgment (`slotFree`, asked last). `catchUp`: a catch-up batch of the
+ * rows `behind`, which the cap does not hold (`pressed`: the buffer is past
+ * half its disk).
  */
 async function closeChannel(
   tx: Database,
   channel: Channel,
   at: SQL,
-  slotFree: (() => Promise<boolean>) | null,
+  slotFree: () => Promise<boolean>,
+  catchUp: { pressed: boolean } | null,
 ): Promise<ClosedJudgmentBatch | null> {
   const [locked] = rowsOf<{ locked: boolean }>(
     await tx.execute(
@@ -226,11 +216,19 @@ async function closeChannel(
       WHERE i.agent_id = ${channel.agent_id}::uuid
         AND i.slack_team_id = ${channel.slack_team_id}
         AND i.slack_channel_id = ${channel.slack_channel_id}
-        AND ${takeable(at)}
+        AND ${
+          catchUp === null
+            ? takeable
+            : sql`${catchUpTakeable(at)} AND ${behind(at, catchUp.pressed)}`
+        }
         AND ${stillListened(rowColumns)}
       ORDER BY i.received_at, i.id
       FOR UPDATE OF i SKIP LOCKED`),
   );
+  if (catchUp !== null) {
+    if (rows.length === 0 || !(await slotFree())) return null;
+    return openBatch(tx, channel, agent.release_id, keys, rows, "catch_up", at);
+  }
   const fresh = rows.filter((row) => !row.rate_limited);
   const [clock] = rowsOf<{ at: Date | string }>(
     await tx.execute(sql`SELECT ${at} AS at`),
@@ -260,15 +258,6 @@ async function closeChannel(
     : freshDue
       ? fresh
       : [];
-  if (slotFree === null) {
-    if (!room || taken.length === 0) return null;
-    const newest = Math.max(
-      ...taken.map((row) => dateOf(row.received_at).getTime()),
-    );
-    if (now - newest <= OVERHEARD_FRESH_MS) return null;
-    await dropCrowdedOut(tx, channel, taken, at);
-    return null;
-  }
   // Its messages wait in the buffer for the place; past the cap, the window
   // is what holds them, as before.
   if (room && place?.taken === true) return null;
@@ -276,6 +265,23 @@ async function closeChannel(
   const state = room ? "judging" : "rate_limited";
   // Its messages wait in the buffer for a slot; a batch past the cap takes none.
   if (state === "judging" && !(await slotFree())) return null;
+  return openBatch(tx, channel, agent.release_id, keys, taken, state, at);
+}
+
+/**
+ * Writes a closed batch over `taken`: judging (a catch-up's too), or ended
+ * at once past the cap, counted on the channel's tally.
+ */
+async function openBatch(
+  tx: Database,
+  channel: Channel,
+  releaseId: string,
+  keys: { conversation_id: string },
+  taken: readonly HeldRow[],
+  outcome: ClosedJudgmentBatch["outcome"],
+  at: SQL,
+): Promise<ClosedJudgmentBatch> {
+  const state = outcome === "rate_limited" ? "rate_limited" : "judging";
   const id = judgmentBatchIdSchema.parse(randomUUID());
   await tx.execute(sql`
     INSERT INTO judgment_batches (
@@ -284,7 +290,7 @@ async function closeChannel(
     ) VALUES (
       ${id}::uuid, ${channel.workspace_id}::uuid, ${channel.agent_id}::uuid,
       ${keys.conversation_id}::uuid, ${channel.slack_team_id},
-      ${channel.slack_channel_id}, ${agent.release_id}, ${state}, ${at},
+      ${channel.slack_channel_id}, ${releaseId}, ${state}, ${at},
       ${state === "judging" ? null : at}
     )`);
   await tx.execute(sql`
@@ -317,7 +323,7 @@ async function closeChannel(
     editMark: row.edit_mark,
   }));
   return {
-    outcome: state,
+    outcome,
     batch: {
       id,
       workspaceId: channel.workspace_id,
@@ -325,7 +331,7 @@ async function closeChannel(
       conversationId: keys.conversation_id as ConversationId,
       teamId: channel.slack_team_id,
       channelId: channel.slack_channel_id,
-      releaseId: agent.release_id,
+      releaseId,
       inputs,
     },
   };
@@ -345,39 +351,6 @@ export async function batchWaitingUntil(
   await db.execute(sql`
     UPDATE judgment_batches SET waiting_until = ${until}
     WHERE id = ${id}::uuid AND state = 'judging'`);
-}
-
-/**
- * Removes, unjudged, the messages of a judging batch whose judge waited till
- * they were worth no judgment: counted crowded out, as those of a batch
- * never closed in time are. The agent is locked first, as a close locks it
- * before a message's row.
- */
-export async function dropWaitedOutInputs(
-  db: Database,
-  batch: {
-    workspaceId: string;
-    agentId: string;
-    teamId: string;
-    channelId: string;
-  },
-  inputs: readonly string[],
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`
-      SELECT 1 FROM agents WHERE id = ${batch.agentId}::uuid FOR KEY SHARE`);
-    await dropCrowdedOut(
-      tx,
-      {
-        workspace_id: batch.workspaceId,
-        agent_id: batch.agentId,
-        slack_team_id: batch.teamId,
-        slack_channel_id: batch.channelId,
-      },
-      inputs.map((id) => ({ id })),
-      sql`now()`,
-    );
-  });
 }
 
 /**
@@ -428,6 +401,11 @@ export function createPostgresJudgmentBatchStore(
               sql`, `,
             )})`;
       const { slots } = options;
+      // Read apart from the close: one that cannot be read presses nothing.
+      const bytes = await bufferedBytes(db);
+      const pressed =
+        bytes !== null &&
+        bytes * 2 >= (options.diskBytes ?? JUDGMENT_BUFFER_DISK_BYTES_DEFAULT);
       const closed = await db.transaction(async (tx) => {
         // Asked once: the slots' lock is held from then until the close ends.
         let free: Promise<boolean> | undefined;
@@ -438,14 +416,14 @@ export function createPostgresJudgmentBatchStore(
         };
         await failOverdue(tx, at);
         // Cheap first look; each channel is judged again under its lock.
-        const candidates = async (having: SQL, order: SQL) =>
+        const candidates = async (rows: SQL, having: SQL, order: SQL) =>
           rowsOf<Channel>(
             await tx.execute(sql`
               SELECT i.workspace_id, i.agent_id, i.slack_team_id,
                 i.slack_channel_id
               FROM conversation_inputs i
               LEFT JOIN judgment_batches b ON b.id = i.judgment_batch_id
-              WHERE ${takeable(at)}
+              WHERE ${rows}
                 AND ${stillListened(rowColumns)}
                 AND EXISTS (
                   SELECT 1 FROM agents a
@@ -462,36 +440,46 @@ export function createPostgresJudgmentBatchStore(
               ORDER BY ${order}, 2, 3, 4
               LIMIT ${CLOSE_CANDIDATES}`),
           );
-        // Batches past their time go first, on their own look: they sort
-        // last below, and would never leave a crowded list.
-        const stale = await candidates(
-          sql`${room} AND max(i.received_at) < ${at} - ${secs(OVERHEARD_FRESH_MS)}`,
-          sql`max(i.received_at)`,
-        );
-        for (const channel of stale) {
-          await closeChannel(tx, channel, at, null);
-        }
         // As closeChannel judges it, so a channel it would pass over takes no
         // candidate's place. The channel judged least in the window first,
-        // then the one with the newest message: one judged late is worth
-        // nothing, so a crowd judges some in time and lets the rest go.
-        const channels = await candidates(
-          sql`(NOT ${room} OR NOT ${m1PlaceTaken(columns, at)}) AND (
-            (bool_or(i.judgment_batch_id IS NOT NULL) AND ${room})
-            -- New messages only: those past the cap make no batch of their own.
-            OR max(i.received_at) FILTER (WHERE i.judgment_batch_id IS NULL)
-              <= ${at} - ${secs(JUDGMENT_BATCH_QUIET_MS)}
-            OR min(i.received_at) FILTER (WHERE i.judgment_batch_id IS NULL)
-              <= ${at} - ${secs(JUDGMENT_BATCH_MAX_WAIT_MS)})`,
-          sql`${m1WindowUsed(columns, at)}, max(i.received_at) DESC`,
-        );
+        // then the one with the newest message: one judged late is worth no
+        // answer. A channel whose newest message is past OVERHEARD_FRESH_MS
+        // is caught up instead, below; past half the disk, every one is.
+        const channels = pressed
+          ? []
+          : await candidates(
+              takeable,
+              sql`max(i.received_at) >= ${at} - ${secs(OVERHEARD_FRESH_MS)}
+              AND (NOT ${room} OR NOT ${m1PlaceTaken(columns, at)}) AND (
+                (bool_or(i.judgment_batch_id IS NOT NULL) AND ${room})
+                -- New messages only: those past the cap make no batch of their own.
+                OR max(i.received_at) FILTER (WHERE i.judgment_batch_id IS NULL)
+                  <= ${at} - ${secs(JUDGMENT_BATCH_QUIET_MS)}
+                OR min(i.received_at) FILTER (WHERE i.judgment_batch_id IS NULL)
+                  <= ${at} - ${secs(JUDGMENT_BATCH_MAX_WAIT_MS)})`,
+              sql`${m1WindowUsed(columns, at)}, max(i.received_at) DESC`,
+            );
         for (const channel of channels) {
-          const closed = await closeChannel(tx, channel, at, slotFree);
+          const closed = await closeChannel(tx, channel, at, slotFree, null);
+          if (closed !== null) return closed;
+        }
+        // Then the channels behind, on their own look, the one waiting
+        // longest first: what no answer is worth saying to is read into the
+        // summary, never dropped.
+        const behindChannels = await candidates(
+          sql`${catchUpTakeable(at)} AND ${behind(at, pressed)}`,
+          sql`true`,
+          sql`min(i.received_at)`,
+        );
+        for (const channel of behindChannels) {
+          const closed = await closeChannel(tx, channel, at, slotFree, {
+            pressed,
+          });
           if (closed !== null) return closed;
         }
         return null;
       });
-      if (closed?.outcome !== "judging") return closed;
+      if (closed === null || closed.outcome === "rate_limited") return closed;
       // Before the judgment reads its context.
       return {
         ...closed,

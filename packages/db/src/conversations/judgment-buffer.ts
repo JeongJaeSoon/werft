@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   ENGAGED_THREAD_WINDOW_MS,
+  JUDGMENT_BUFFER_DISK_BYTES_DEFAULT,
   M1_CHANNEL_WINDOW_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -20,7 +21,11 @@ import {
 } from "./conversation-judgments.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
-/** How long an unmentioned message stays in the judgment buffer. */
+/**
+ * How long a reply held for its own judgment stays in the judgment buffer,
+ * unless it is a person's reply waiting still (`awaitingReplyJudgment`). An
+ * overheard message stays till its judgment or a catch-up reads it.
+ */
 export const JUDGMENT_BUFFER_TTL_MS = 10 * 60_000;
 
 /** One Slack channel in one workspace, with what else names the row. */
@@ -121,11 +126,18 @@ async function dropBufferedRows(
   return gone;
 }
 
-/** Adds the expired messages no judgment read to their channels' tallies. */
-async function tallyUnjudged(tx: Database, gone: readonly DroppedRow[]) {
+/**
+ * Adds the removed messages no judgment read to their channels' tallies;
+ * `all`, every one of them.
+ */
+async function tallyUnjudged(
+  tx: Database,
+  gone: readonly DroppedRow[],
+  all = false,
+) {
   const byChannel = new Map<string, DroppedRow & { count: number }>();
   for (const row of gone) {
-    if (row.judged) continue;
+    if (row.judged && !all) continue;
     const key = `${row.agentId}:${row.teamId}:${row.channelId}`;
     const seen = byChannel.get(key);
     if (seen) seen.count += 1;
@@ -381,28 +393,60 @@ export async function holdBufferedInput(
   return { outcome: "not_held" };
 }
 
+/**
+ * The bytes of text the judgment buffer holds, as its rows' bodies measure:
+ * what removing a row gives back, as the table's size on disk, which a
+ * delete never shrinks, does not tell. Null when it could not be read.
+ */
+export async function bufferedBytes(db: Database): Promise<number | null> {
+  try {
+    const [row] = rowsOf<{ bytes: number | string | null }>(
+      await db.execute(sql`
+        SELECT coalesce(sum(octet_length(body)), 0) AS bytes
+        FROM conversation_inputs WHERE buffer_expires_at IS NOT NULL`),
+    );
+    const bytes = Number(row?.bytes);
+    return Number.isFinite(bytes) ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What one purge of the judgment buffer removed. */
 export type JudgmentBufferPurge = {
   expired: number;
   /** Of `expired`, the messages no judgment that called the model read. */
   unjudged: number;
   unlistened: number;
+  /**
+   * Overheard messages removed unread, oldest first, as the buffer had
+   * passed its disk; counted with the unjudged on their channels' tallies.
+   */
+  diskDropped: number;
+  /** False: the buffer's size could not be read, so none was removed for it. */
+  diskRead: boolean;
   /** Ended judgment batches past M1's cap window. */
   batches: number;
 };
 
 /**
- * Removes buffered rows whose time is up (by `now`, the database clock when
- * unset), but a reply still waiting for its judgment
- * (`awaitingReplyJudgment`), or whose channel the agent no longer listens
- * to, up to `limit`, with the topics they leave empty, adding the expired
- * ones no judgment read to their channels' tallies; then ended judgment batches past M1's
- * window, which no buffered row outlives. Returns how many of each it
- * removed; a dry run counts them. The reconciler runs it every pass.
+ * Removes buffered rows of replies held for their own judgment whose time is
+ * up (by `now`, the database clock when unset), but one still waiting for its
+ * judgment (`awaitingReplyJudgment`), and rows whose channel the agent no
+ * longer listens to, up to `limit` each, with the topics they leave empty,
+ * adding the expired ones no judgment read to their channels' tallies. An
+ * overheard message is never removed for its time: it waits for its judgment
+ * or a catch-up, which removes it. Only once the buffer holds more than
+ * `diskBytes` of text (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset) are the
+ * oldest overheard messages not being judged removed, unread, till it is back
+ * under, counted; when its size cannot be read, none is. Then ended judgment
+ * batches past M1's window, which no buffered row outlives. Returns how many
+ * of each it removed; a dry run counts them. The reconciler runs it every
+ * pass.
  */
 export async function purgeJudgmentBuffer(
   db: Database,
-  options: { limit: number; dryRun: boolean; now?: Date },
+  options: { limit: number; dryRun: boolean; now?: Date; diskBytes?: number },
 ): Promise<JudgmentBufferPurge> {
   const now =
     options.now === undefined
@@ -413,8 +457,28 @@ export async function purgeJudgmentBuffer(
     WHERE i.buffer_expires_at IS NOT NULL AND ${which}
     ORDER BY i.buffer_expires_at
     LIMIT ${options.limit}`;
-  const expiredRows = sql`i.buffer_expires_at <= ${now} AND NOT ${awaitingReplyJudgment()}`;
-  const unlistenedRows = sql`i.buffer_expires_at > ${now} AND NOT ${stillListened(rowColumns)}`;
+  const expiredRows = sql`i.buffer_expires_at <= ${now} AND ${heldForReply()} AND NOT ${awaitingReplyJudgment()}`;
+  // A reply held for its own judgment past its time is the expiry's to judge.
+  const unlistenedRows = sql`NOT ${stillListened(rowColumns)} AND (i.buffer_expires_at > ${now} OR NOT ${heldForReply()})`;
+  const bytes = await bufferedBytes(db);
+  const over =
+    bytes === null
+      ? 0
+      : bytes - (options.diskBytes ?? JUDGMENT_BUFFER_DISK_BYTES_DEFAULT);
+  // The oldest overheard rows, none a judgment holds, whose text comes to
+  // what the buffer is over by.
+  const diskRows = sql`i.id IN (
+    SELECT o.id FROM (
+      SELECT d.id, sum(octet_length(d.body))
+          OVER (ORDER BY d.received_at, d.id) - octet_length(d.body) AS before
+      FROM conversation_inputs d
+      LEFT JOIN judgment_batches bb ON bb.id = d.judgment_batch_id
+      WHERE d.buffer_expires_at IS NOT NULL
+        AND bb.state IS DISTINCT FROM 'judging'
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_judgments jj WHERE jj.input_id = d.id)
+    ) o
+    WHERE o.before < ${over})`;
   // A batch a buffered message still points at stays, so the message keeps
   // whether it was judged until it goes.
   const endedBatches = sql`
@@ -441,45 +505,62 @@ export async function purgeJudgmentBuffer(
       expired: await count(expiredRows),
       unjudged: Number(unjudged?.count ?? 0),
       unlistened: await count(unlistenedRows),
+      diskDropped: over > 0 ? await count(diskRows) : 0,
+      diskRead: bytes !== null,
       batches: rowsOf(await db.execute(endedBatches)).length,
     };
   }
   const locked = (which: SQL) =>
     sql`i.id IN (${pick(which)} FOR UPDATE OF i SKIP LOCKED)`;
-  const expired = await db.transaction(async (tx) => {
-    // The agents the tallies' keys point at, key-share locked before any
-    // row goes, so their insert waits on nothing; an agent an archive holds
-    // is skipped, and the archive removes its rows itself.
-    const agents = rowsOf<{ id: string }>(
-      await tx.execute(sql`
-        SELECT a.id FROM agents a
-        WHERE a.id IN (SELECT i.agent_id FROM (${pick(expiredRows)}) p
-          JOIN conversation_inputs i ON i.id = p.id)
-        ORDER BY a.id
-        FOR KEY SHARE SKIP LOCKED`),
-    );
-    if (agents.length === 0) return { expired: 0, unjudged: 0 };
-    const gone = await dropBufferedRows(
-      tx,
-      locked(
-        sql`${expiredRows} AND i.agent_id IN (${sql.join(
-          agents.map((agent) => sql`${agent.id}::uuid`),
-          sql`, `,
-        )})`,
-      ),
-    );
-    return { expired: gone.length, unjudged: await tallyUnjudged(tx, gone) };
-  });
+  // Removes the rows `which` picks, adding those no judgment read (`all`:
+  // every one) to their channels' tallies.
+  const dropTallied = (which: SQL, all = false) =>
+    db.transaction(async (tx) => {
+      // The agents the tallies' keys point at, key-share locked before any
+      // row goes, so their insert waits on nothing; an agent an archive
+      // holds is skipped, and the archive removes its rows itself.
+      const agents = rowsOf<{ id: string }>(
+        await tx.execute(sql`
+          SELECT a.id FROM agents a
+          WHERE a.id IN (SELECT i.agent_id FROM (${pick(which)}) p
+            JOIN conversation_inputs i ON i.id = p.id)
+          ORDER BY a.id
+          FOR KEY SHARE SKIP LOCKED`),
+      );
+      if (agents.length === 0) return { count: 0, unjudged: 0 };
+      const gone = await dropBufferedRows(
+        tx,
+        locked(
+          sql`${which} AND i.agent_id IN (${sql.join(
+            agents.map((agent) => sql`${agent.id}::uuid`),
+            sql`, `,
+          )})`,
+        ),
+      );
+      return {
+        count: gone.length,
+        unjudged: await tallyUnjudged(tx, gone, all),
+      };
+    });
+  const expired = await dropTallied(expiredRows);
   const unlistened = await db.transaction((tx) =>
     dropBuffered(tx, locked(unlistenedRows)),
   );
+  const disk = over > 0 ? await dropTallied(diskRows, true) : { count: 0 };
   const batches = rowsOf(
     await db.execute(sql`
       DELETE FROM judgment_batches
       WHERE id IN (${endedBatches} FOR UPDATE OF b SKIP LOCKED)
       RETURNING id`),
   ).length;
-  return { ...expired, unlistened, batches };
+  return {
+    expired: expired.count,
+    unjudged: expired.unjudged,
+    unlistened,
+    diskDropped: disk.count,
+    diskRead: bytes !== null,
+    batches,
+  };
 }
 
 export function createPostgresJudgmentBufferStore(

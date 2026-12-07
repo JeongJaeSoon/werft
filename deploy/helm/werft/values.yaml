@@ -127,6 +127,11 @@ config:
   installation:
     profile: production
   heartbeatTtlSec: 30
+  # MiB of overheard Slack message bodies the judgment buffer may hold; the
+  # api and the reconciler read it alike. Set it by the database's disk: past
+  # half, every channel is caught up into its summary; past all of it, the
+  # oldest unjudged posts are removed.
+  judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
   # api.extraEnv. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.

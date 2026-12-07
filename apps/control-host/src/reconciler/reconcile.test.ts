@@ -91,7 +91,14 @@ describe("reconciler run", () => {
       },
       purgeJudgmentBuffer: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
-        return { expired: 9, unjudged: 4, unlistened: 1, batches: 3 };
+        return {
+          expired: 9,
+          unjudged: 4,
+          unlistened: 1,
+          diskDropped: 6,
+          diskRead: true,
+          batches: 3,
+        };
       },
       purgeSlackSourceMarks: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
@@ -149,6 +156,8 @@ describe("reconciler run", () => {
       expired: 9,
       unjudged: 4,
       unlistened: 1,
+      diskDropped: 6,
+      diskRead: true,
       batches: 3,
     });
     expect(result.slackSourceMarksPurged).toEqual({ deleted: 3, edited: 2 });
@@ -249,6 +258,7 @@ describe("reconciler run", () => {
           expired_count: 9,
           unjudged_count: 4,
           unlistened_count: 1,
+          disk_dropped_count: 6,
           batches_count: 3,
         },
       }),
@@ -387,7 +397,14 @@ describe("reconciler run", () => {
       },
       purgeJudgmentBuffer: async ({ dryRun }) => {
         seen.push(dryRun);
-        return { expired: 2, unjudged: 0, unlistened: 0, batches: 0 };
+        return {
+          expired: 2,
+          unjudged: 0,
+          unlistened: 0,
+          diskDropped: 0,
+          diskRead: true,
+          batches: 0,
+        };
       },
       purgeSlackSourceMarks: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -483,8 +500,11 @@ describe("reconciler run", () => {
     );
   });
 
-  test("warns when the tool call projection has waited long on the neutral field fill", async () => {
-    const records = async (heldByFillSeconds: number | null) => {
+  describe("its warnings", () => {
+    const records = async (
+      heldByFillSeconds: number | null,
+      diskRead = true,
+    ) => {
       const sink = new MemoryLogSink();
       await runReconciler({
         logger: new StructuredLogger({ sinks: [sink] }),
@@ -505,6 +525,8 @@ describe("reconciler run", () => {
           expired: 0,
           unjudged: 0,
           unlistened: 0,
+          diskDropped: 0,
+          diskRead,
           batches: 0,
         }),
         purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
@@ -529,15 +551,27 @@ describe("reconciler run", () => {
       });
       return sink.records.filter((record) => record.level === "warn");
     };
-    expect(await records(null)).toEqual([]);
-    expect(await records(30)).toEqual([]);
-    expect(await records(900.4)).toEqual([
-      expect.objectContaining({
-        message:
-          "Tool call projection is waiting on the event neutral field fill",
-        fields: { applied_through: 7, fill_idle_seconds: 900 },
-      }),
-    ]);
+
+    test("warns when the tool call projection has waited long on the neutral field fill", async () => {
+      expect(await records(null)).toEqual([]);
+      expect(await records(30)).toEqual([]);
+      expect(await records(900.4)).toEqual([
+        expect.objectContaining({
+          message:
+            "Tool call projection is waiting on the event neutral field fill",
+          fields: { applied_through: 7, fill_idle_seconds: 900 },
+        }),
+      ]);
+    });
+
+    test("warns when the judgment buffer's size was not read, so nothing went for the disk", async () => {
+      expect(await records(null, false)).toEqual([
+        expect.objectContaining({
+          message:
+            "Judgment buffer size not read; no overheard message removed for the disk",
+        }),
+      ]);
+    });
   });
 
   test("a failed timed-park stage parks nothing and the stages after it still run", async () => {
@@ -573,6 +607,8 @@ describe("reconciler run", () => {
         expired: 0,
         unjudged: 0,
         unlistened: 0,
+        diskDropped: 0,
+        diskRead: true,
         batches: 0,
       }),
       purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
@@ -633,6 +669,8 @@ describe("reconciler run", () => {
       expired: 0,
       unjudged: 0,
       unlistened: 0,
+      diskDropped: 0,
+      diskRead: true,
       batches: 0,
     });
     const purgeSlackSourceMarks = async () => ({ deleted: 0, edited: 0 });

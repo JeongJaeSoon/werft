@@ -158,9 +158,10 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
-  // Unmentioned Slack messages held for the judgment, whole, once their 10
-  // minutes are up or the agent stopped hearing their channel. Before the
-  // marks below, which a buffered message keeps.
+  // Slack messages held for the judgment, whole: replies held for their own
+  // judgment once their 10 minutes are up, any once the agent stopped hearing
+  // their channel, and the oldest overheard ones once the buffer passed its
+  // disk. Before the marks below, which a buffered message keeps.
   purgeJudgmentBuffer(options: {
     dryRun: boolean;
     limit: number;
@@ -325,8 +326,14 @@ export async function runReconciler(input: {
     expired_count: judgmentBufferPurged.expired,
     unjudged_count: judgmentBufferPurged.unjudged,
     unlistened_count: judgmentBufferPurged.unlistened,
+    disk_dropped_count: judgmentBufferPurged.diskDropped,
     batches_count: judgmentBufferPurged.batches,
   });
+  if (!judgmentBufferPurged.diskRead) {
+    input.logger.warn(
+      "Judgment buffer size not read; no overheard message removed for the disk",
+    );
+  }
   const slackSourceMarksPurged = await input.purgeSlackSourceMarks({
     dryRun,
     limit,

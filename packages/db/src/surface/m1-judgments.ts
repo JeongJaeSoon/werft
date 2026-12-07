@@ -31,7 +31,6 @@ import {
   createChannelSummaryFoldStore,
   dropBufferedInputs,
   dropTopicIfEmpty,
-  dropWaitedOutInputs,
   engagedJudgmentsInWindow,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
@@ -505,7 +504,26 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    dropWaitedOut: (batch, posts) => dropWaitedOutInputs(db, batch, posts),
+    async dropCaughtUp(batch, posts) {
+      if (posts.length === 0) return;
+      await db.transaction(async (tx) => {
+        if (!(await gateOpenIn(tx, batch, true))) return;
+        // Only rows the batch still holds: one moved since is not its own.
+        const held = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT id FROM conversation_inputs
+            WHERE judgment_batch_id = ${batch.id}::uuid
+              AND id IN (${sql.join(
+                posts.map((post) => sql`${post}::uuid`),
+                sql`, `,
+              )})`),
+        );
+        await dropBufferedInputs(
+          tx,
+          held.map((row) => row.id),
+        );
+      });
+    },
 
     async writeSummaryLine(batch, line) {
       try {
