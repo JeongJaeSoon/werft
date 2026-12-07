@@ -1025,6 +1025,8 @@ describe("limitValueOf", () => {
         "turn_yield_enabled",
         // Taken and ignored until the next release drops it.
         "queued_input_limit_per_session",
+        // Taken and read by nothing: off this screen, dropped two releases on.
+        "queue_long_share_percent",
         // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
         "pending_request_park_after_sec",

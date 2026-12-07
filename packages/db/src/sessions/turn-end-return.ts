@@ -198,7 +198,16 @@ export async function handsSlotBack(
             ${workerLaunches.slotReservedAt}
           ) FILTER (WHERE ${isMine}))) * 1000)::float8 AS held_ms,
           ${DB_NOW_EPOCH_MS} AS now_ms,
-          ${sessionRanLong(session.id, longWork)} AS mine_long
+          (${sessionRanLong(session.id, longWork)} OR COALESCE((
+            SELECT ${turns.endedAt} - ${turns.startedAt}
+              >= ${longWork.turnSec}::double precision * interval '1 second'
+            FROM ${turns}
+            WHERE ${turns.sessionId} = ${session.id}
+              AND ${turns.attemptId} = ${input.fence.attemptId}
+              AND ${turns.endedAt} IS NOT NULL
+            ORDER BY ${turns.sequence} DESC
+            LIMIT 1
+          ), false)) AS mine_long
         FROM ${workerLaunches}
         WHERE ${workerLaunches.slotReleasedAt} IS NULL
       `),
@@ -211,7 +220,6 @@ export async function handsSlotBack(
     const settings = {
       slotLimit: seats.slotLimit,
       ownerSharePercent: seats.ownerSharePercent,
-      longSharePercent: seats.longSharePercent,
       heldMs,
       holdMs,
     };
@@ -229,11 +237,10 @@ export async function handsSlotBack(
       ...settings,
       free,
       returning: seat.coming_back,
-      longRunning: line.longRunning,
-      longHeld: line.longHeld,
       owners: line.owners,
       waiting: line.waiting,
-      // As the line reads its slot: the turn it would run is its first.
+      // Long when the session ran long or the turn that just ended did; a
+      // turn a person sent next is short work all the same.
       session: {
         ...mine,
         long: seat.mine_long === true && !input.turn.sentByPerson,

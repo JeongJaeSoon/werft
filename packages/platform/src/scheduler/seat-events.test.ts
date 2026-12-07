@@ -8,7 +8,6 @@ import {
   type OwnerFacts,
   ownerThreshold,
   planLaunches,
-  SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
 import { returnsSlotAtTurnEnd } from "./turn-end-return.ts";
@@ -307,8 +306,6 @@ function search(scenario: Scenario) {
       const handsBack = returnsSlotAtTurnEnd({
         slotLimit: scenario.slots,
         ownerSharePercent: 10,
-        longSharePercent: SEAT_RULES.longSharePercent,
-        longRunning: 0,
         free: scenario.slots - state.slots.length,
         returning: 0,
         owners,
@@ -382,8 +379,6 @@ function search(scenario: Scenario) {
         holdMs: scenario.hold * 1_000,
         slotLimit: scenario.slots,
         ownerSharePercent: 10,
-        longSharePercent: SEAT_RULES.longSharePercent,
-        longRunning: 0,
         free: scenario.slots - state.slots.length,
         returning: 0,
         owners: ownersOf(state),

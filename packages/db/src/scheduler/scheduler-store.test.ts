@@ -5,7 +5,6 @@ import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   launchNonceFingerprint,
-  longShare,
   planLaunches,
   SEAT_RULES,
 } from "@werft-ai/platform";
@@ -275,8 +274,6 @@ describe("PostgresSchedulerStore", () => {
       waiting: [],
       owners: [],
       truncated: false,
-      longRunning: 0,
-      longHeld: 0,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.
@@ -2559,12 +2556,8 @@ describe("PostgresSchedulerStore", () => {
   });
 });
 
-describe("a turn that yielded keeps its place in the long share until it is back", () => {
+describe("long work in line waits only behind short work: no count of long work holds it back", () => {
   const SLOTS = 10;
-  const LONG = {
-    turnSec: SEAT_RULES.longTurnSec,
-    sessionSec: SEAT_RULES.longSessionSec,
-  };
   const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000);
 
   /** A session whose running turn holds a slot as long work. */
@@ -2634,19 +2627,43 @@ describe("a turn that yielded keeps its place in the long share until it is back
     return sessionId;
   }
 
-  const reserve = (sessionId: string, long?: { slots: number }) =>
+  const reserve = (sessionId: string, slotLimit = SLOTS) =>
     store.reserveLaunch({
       ...SPEC,
       backend: "local_docker",
       now: NOW,
       sessionId,
-      slotLimit: SLOTS,
-      ...(long === undefined ? {} : { long: { ...LONG, ...long } }),
+      slotLimit,
     });
+  const slotsHeld = async () =>
+    (await store.inspectDemand({ limit: 0 })).activeExecutionCount;
 
-  test("ten slots and a long share of seven: three turns that yielded count as long work while they wait and once they are back, and the count never moves", async () => {
-    expect(longShare(SLOTS)).toBe(7);
-    for (let index = 0; index < 4; index += 1) await longTurnRunning();
+  test("four slots, long turns hold three and a long session waits with no short session in line: it is planned the fourth slot and reserved it, long work in all four", async () => {
+    for (let index = 0; index < 3; index += 1) await longTurnRunning();
+    const fresh = await newLongInLine();
+
+    const line = await store.inspectDemand({ limit: 20 });
+    expect(
+      line.waiting.map(({ sessionId, long }) => [`${sessionId}`, long]),
+    ).toEqual([[fresh, true]]);
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 4,
+      owners: line.owners,
+      waiting: line.waiting,
+    });
+    expect(plan.launches.map((launch) => `${launch.sessionId}`)).toEqual([
+      fresh,
+    ]);
+
+    expect(await reserve(fresh, 4)).not.toBeNull();
+    expect(await slotsHeld()).toBe(4);
+    // What refuses the next one is that no slot is free.
+    expect(await reserve(await newLongInLine(), 4)).toBeNull();
+  });
+
+  test("ten slots and long turns hold seven: three turns that yielded come back into the three free slots, long work in all ten", async () => {
+    for (let index = 0; index < 7; index += 1) await longTurnRunning();
     const yielded = [
       await yieldedInLine(SEAT_RULES.longSessionSec),
       await yieldedInLine(SEAT_RULES.longSessionSec),
@@ -2654,8 +2671,6 @@ describe("a turn that yielded keeps its place in the long share until it is back
     ];
 
     const line = await store.inspectDemand({ limit: 20 });
-    // Four hold a slot and three are away: seven, as before they yielded.
-    expect(line.longRunning).toBe(7);
     expect(
       line.waiting.map(({ sessionId, long, carriesYield }) => ({
         sessionId: `${sessionId}`,
@@ -2675,19 +2690,17 @@ describe("a turn that yielded keeps its place in the long share until it is back
     const plan = planLaunches({
       seats: 3,
       slotLimit: SLOTS,
-      longRunning: line.longRunning,
       owners: line.owners,
       waiting: line.waiting,
     });
     expect(plan.launches.map((launch) => `${launch.sessionId}`).sort()).toEqual(
       [...yielded].sort(),
     );
-    expect(plan.heldBack).toEqual([]);
 
     for (const sessionId of yielded) {
       expect(await reserve(sessionId)).not.toBeNull();
     }
-    expect((await store.inspectDemand({ limit: 20 })).longRunning).toBe(7);
+    expect(await slotsHeld()).toBe(10);
   });
 
   test("a session coming back is reserved no slot while every slot is held", async () => {
@@ -2695,16 +2708,14 @@ describe("a turn that yielded keeps its place in the long share until it is back
     const back = await yieldedInLine(SEAT_RULES.longSessionSec);
 
     expect(await reserve(back)).toBeNull();
-    expect(await reserve(back, { slots: SLOTS + 1 })).toBeNull();
   });
 
-  test("a turn away fills its place: with six long turns running and one away, new long work is refused the seventh long slot, and takes it once the share is one wider", async () => {
+  test("six long turns run and one is away: new long work is read as long work that carries no yield, and reserved the seventh slot", async () => {
     for (let index = 0; index < 6; index += 1) await longTurnRunning();
     await yieldedInLine(SEAT_RULES.longSessionSec);
     const fresh = await newLongInLine();
 
     const line = await store.inspectDemand({ limit: 20 });
-    expect(line.longRunning).toBe(7);
     expect(
       line.waiting.find((waits) => waits.sessionId === fresh),
     ).toMatchObject({ long: true });
@@ -2712,11 +2723,11 @@ describe("a turn that yielded keeps its place in the long share until it is back
       line.waiting.find((waits) => waits.sessionId === fresh)?.carriesYield,
     ).toBeUndefined();
 
-    expect(await reserve(fresh, { slots: 7 })).toBeNull();
-    expect(await reserve(fresh, { slots: 8 })).not.toBeNull();
+    expect(await reserve(fresh)).not.toBeNull();
+    expect(await slotsHeld()).toBe(7);
   });
 
-  test("what counts while away is long work: a turn that ran the long-turn time counts though its session is not long, and a short turn, a carried turn a person stopped and a session that may not launch do not", async () => {
+  test("what is carried back as long work: a turn that ran the long-turn time is, though its session is not long, and a short turn, a carried turn a person stopped and a session that may not launch are not", async () => {
     const longTurn = await yieldedInLine(SEAT_RULES.longTurnSec);
     const shortTurn = await yieldedInLine(SEAT_RULES.longTurnSec - 30);
     const stopped = await yieldedInLine(SEAT_RULES.longSessionSec);
@@ -2729,7 +2740,6 @@ describe("a turn that yielded keeps its place in the long share until it is back
     });
 
     const line = await store.inspectDemand({ limit: 20 });
-    expect(line.longRunning).toBe(1);
     const read = new Map(
       line.waiting.map((waits) => [
         `${waits.sessionId}`,
@@ -2745,55 +2755,40 @@ describe("a turn that yielded keeps its place in the long share until it is back
     expect(read.size).toBe(3);
   });
 
-  describe("back over the long share, it waits only behind other work in line: the line's order and the reservation under its lock say the same", () => {
-    // Two slots and a long share of one.
+  describe("two slots, a long turn holds one, and a session carrying a yielded turn on waits for the other", () => {
     const TWO = 2;
-    const reserveBack = (sessionId: string) =>
-      store.reserveLaunch({
-        ...SPEC,
-        backend: "local_docker",
-        now: NOW,
-        sessionId,
-        slotLimit: TWO,
-        long: { ...LONG, slots: 1 },
-      });
     const planned = async (seats = 1) => {
       const line = await store.inspectDemand({ limit: 20 });
       const plan = planLaunches({
         seats,
         slotLimit: TWO,
-        longSharePercent: 1,
-        longRunning: line.longRunning,
-        longHeld: line.longHeld,
         owners: line.owners,
         waiting: line.waiting,
       });
       return plan.launches.map((launch) => `${launch.sessionId}`);
     };
 
-    test("a long turn holds one slot and no one else is in line: the session coming back is planned the free slot and reserved it", async () => {
-      expect(longShare(TWO, 1)).toBe(1);
+    test("no one else is in line: it is planned the free slot and reserved it", async () => {
       await longTurnRunning();
       const back = await yieldedInLine(SEAT_RULES.longSessionSec);
 
-      const line = await store.inspectDemand({ limit: 20 });
-      expect([line.longRunning, line.longHeld]).toEqual([2, 1]);
       expect(await planned()).toEqual([back]);
-      expect(await reserveBack(back)).not.toBeNull();
+      expect(await reserve(back, TWO)).not.toBeNull();
+      expect(await slotsHeld()).toBe(2);
     });
 
-    test("with a short session in line the short session is planned the free slot, and the session coming back is neither planned nor reserved", async () => {
+    test("a short session in line is planned the free slot ahead of it, and it is planned the slot after", async () => {
       await longTurnRunning();
       const back = await yieldedInLine(SEAT_RULES.longSessionSec);
       const short = await insertUnassigned();
 
       expect(await planned()).toEqual([short]);
-      expect(await reserveBack(back)).toBeNull();
+      expect(await planned(TWO)).toEqual([short, back]);
     });
 
-    test("with a person's turn in line the person's turn is planned the free slot, and the session coming back is neither planned nor reserved", async () => {
+    test("a person's turn in line is planned the free slot ahead of it", async () => {
       await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      await yieldedInLine(SEAT_RULES.longSessionSec);
       const person = await insertUnassigned();
       await db.insert(turns).values({
         sessionId: person,
@@ -2804,44 +2799,18 @@ describe("a turn that yielded keeps its place in the long share until it is back
       });
 
       expect(await planned()).toEqual([person]);
-      expect(await reserveBack(back)).toBeNull();
     });
 
-    test("with other long work in line no one is planned the free slot, and the session coming back is not reserved", async () => {
+    test("only other long work is in line: the free slot is planned to one of the two, and the one reserved first holds it", async () => {
       await longTurnRunning();
       const back = await yieldedInLine(SEAT_RULES.longSessionSec);
-      await newLongInLine();
+      const fresh = await newLongInLine();
 
-      expect(await planned()).toEqual([]);
-      expect(await reserveBack(back)).toBeNull();
-    });
-
-    test("with another session coming back in line neither is planned the free slot nor reserved", async () => {
-      await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
-      const other = await yieldedInLine(SEAT_RULES.longSessionSec);
-
-      expect(await planned()).toEqual([]);
-      expect(await reserveBack(back)).toBeNull();
-      expect(await reserveBack(other)).toBeNull();
-    });
-
-    test("a session in line by the time it is reserved is counted under the lock: planned alone, it is not reserved", async () => {
-      await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
-      expect(await planned()).toEqual([back]);
-      await insertUnassigned();
-
-      expect(await reserveBack(back)).toBeNull();
-    });
-
-    test("within the share it is planned and reserved whoever else is in line", async () => {
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
-      const short = await insertUnassigned();
-      await newLongInLine();
-
-      expect((await planned(TWO)).sort()).toEqual([back, short].sort());
-      expect(await reserveBack(back)).not.toBeNull();
+      expect(await planned()).toHaveLength(1);
+      expect((await planned(TWO)).sort()).toEqual([back, fresh].sort());
+      expect(await reserve(back, TWO)).not.toBeNull();
+      expect(await reserve(fresh, TWO)).toBeNull();
+      expect(await slotsHeld()).toBe(2);
     });
   });
 });

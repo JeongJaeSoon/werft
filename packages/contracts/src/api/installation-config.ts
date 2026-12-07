@@ -259,9 +259,9 @@ export const INSTALLATION_CONFIG = {
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
   },
   /**
-   * The share of the execution slots long work is newly given, never under
-   * one slot. Long work already running is not cut; past the share only
-   * short work starts.
+   * Read by nothing: long work waits only behind short work in line. The
+   * key and its stored value stay for two releases, so a web or api of the
+   * release before still reads and saves it, and are removed after.
    */
   queue_long_share_percent: {
     schema: z.number().int().min(1).max(100),
