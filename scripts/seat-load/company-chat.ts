@@ -239,7 +239,7 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     `/v1/workspaces/${setup.workspaceId}/slack/config-token`,
     { value: minted.refresh_token },
   );
-  const people = Array.from({ length: chat.people - 1 }, (_, index) =>
+  const people = Array.from({ length: chat.people }, (_, index) =>
     slackUserOf(setup.tag, index),
   );
   const channels: Channel[] = [];
