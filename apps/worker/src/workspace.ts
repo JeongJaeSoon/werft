@@ -27,7 +27,10 @@ import {
 import {
   type GitResourceLimits,
   gitCommand,
+  gitConfigEnv,
   killProcessGroup,
+  UNTRUSTED_GIT_CONFIG,
+  UNTRUSTED_GIT_ENV,
 } from "@werft-ai/system";
 import { messageOf } from "./message-of.ts";
 
@@ -1149,9 +1152,7 @@ function gitEnvironment(
 ): Record<string, string> {
   const env: Record<string, string> = {
     // A credential prompt would hang the claim; fail instead.
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
+    ...UNTRUSTED_GIT_ENV,
     GIT_ALLOW_PROTOCOL: network?.protocol ?? "file",
   };
   for (const name of GIT_HOST_VARIABLES) {
@@ -1160,12 +1161,8 @@ function gitEnvironment(
   }
   // Config through the environment outranks the repository's own, which
   // the last attempt's engine could write.
-  const config: Array<[string, string]> = [
-    ["core.hooksPath", "/dev/null"],
-    ["core.fsmonitor", "false"],
-    ["submodule.recurse", "false"],
-    ["gc.auto", "0"],
-    ["maintenance.auto", "false"],
+  const config: Array<readonly [string, string]> = [
+    ...UNTRUSTED_GIT_CONFIG,
     ...overrides,
     ...(extra.config ?? []),
   ];
@@ -1196,12 +1193,7 @@ function gitEnvironment(
       WORKER_GIT_USERNAME: secret.username,
     });
   }
-  Object.assign(env, extra.env);
-  env.GIT_CONFIG_COUNT = String(config.length);
-  config.forEach(([key, value], index) => {
-    env[`GIT_CONFIG_KEY_${index}`] = key;
-    env[`GIT_CONFIG_VALUE_${index}`] = value;
-  });
+  Object.assign(env, extra.env, gitConfigEnv(config));
   return env;
 }
 
