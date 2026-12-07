@@ -21,6 +21,8 @@ type Read =
   | {
       kind: "read";
       at: number;
+      /** The ts it read from: a post before it is not in it. */
+      from: string;
       texts: Map<string, string>;
       withheld: number;
       /** The newest ts the read reached. */
@@ -30,7 +32,7 @@ type Read =
     }
   | { kind: "failed"; at: number };
 
-type Flight = { at: number; read: Promise<Read> };
+type Flight = { at: number; from: string; read: Promise<Read> };
 
 // Slack's ts: seconds, a dot, then a fraction of a fixed width in practice.
 function tsAfter(a: string, b: string): boolean {
@@ -80,11 +82,17 @@ export function createSlackMessageTexts(deps: {
     }
   }
 
-  function answers(read: Read | undefined, newest: number): boolean {
+  function answers(
+    read: Read | undefined,
+    newest: number,
+    oldest: string,
+  ): boolean {
     if (read === undefined) return false;
     const age = now() - read.at;
     if (read.kind === "failed") return age < timing.failedMs;
-    return age < timing.freshMs && read.at >= newest;
+    return (
+      age < timing.freshMs && read.at >= newest && !tsAfter(read.from, oldest)
+    );
   }
 
   function fly(
@@ -116,6 +124,7 @@ export function createSlackMessageTexts(deps: {
         return {
           kind: "read",
           at,
+          from: oldest,
           texts,
           withheld: thread.withheld,
           reached,
@@ -138,7 +147,7 @@ export function createSlackMessageTexts(deps: {
         if (flights.get(key)?.read === read) flights.delete(key);
         return done;
       });
-    const flight = { at, read };
+    const flight = { at, from: oldest, read };
     flights.set(key, flight);
     return flight;
   }
@@ -161,10 +170,12 @@ export function createSlackMessageTexts(deps: {
         if (tsAfter(oldest, post.ts)) oldest = post.ts;
       }
       let read = held.get(key);
-      if (!answers(read, newest)) {
+      if (!answers(read, newest, oldest)) {
         const flying = flights.get(key);
         const flight =
-          flying !== undefined && flying.at >= newest
+          flying !== undefined &&
+          flying.at >= newest &&
+          !tsAfter(flying.from, oldest)
             ? flying
             : fly(key, input, oldest);
         let cancel = () => {};
