@@ -499,6 +499,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
         ) : (
           row.title
         )}
+        <FileChanges changes={row.file_changes} />
       </TableCell>
       <TableCell variant="nowrap">
         {row.judge === "luna"
@@ -509,6 +510,28 @@ function RecentRow({ row }: { readonly row: Recent }) {
         <Badge variant={variant}>{t(state)}</Badge>
       </TableCell>
     </TableRow>
+  );
+}
+
+// Null for a pull request not merged or not recorded, absent from an older
+// api: no line either way. Three zeros are a merge of no files, shown.
+function FileChanges({
+  changes,
+}: {
+  readonly changes: Recent["file_changes"];
+}) {
+  const { locale } = useI18n();
+  if (changes === null || changes === undefined) return null;
+  const { usageOutcomes, format } = OPERATIONS_MESSAGES[locale];
+  return (
+    <Text as="span" className="block text-caption text-subtle-foreground">
+      {usageOutcomes.fileChanges(
+        format.count(changes.added),
+        format.count(changes.modified),
+        format.count(changes.removed),
+        null,
+      )}
+    </Text>
   );
 }
 

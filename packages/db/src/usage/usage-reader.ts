@@ -1,7 +1,6 @@
 import {
   INITIATOR_ROOT_KINDS,
   INITIATOR_VALUES,
-  pullRequestAddress,
   TERMINAL_TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import {
@@ -65,6 +64,10 @@ import {
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type RecentAchievementRow,
+  recentAchievement,
+} from "./recent-achievements.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
@@ -541,27 +544,6 @@ type AchievementRuleRow = {
   waiting: number;
 };
 
-type RecentAchievementRow = {
-  id: string;
-  created_at: Date | string;
-  visible: boolean;
-  session_id: string;
-  session_title: string | null;
-  rule_id: string;
-  rule_title: string;
-  title: string;
-  link: string;
-  type_key: string;
-  type_name: string;
-  agent_id: string | null;
-  agent_name: string | null;
-  session_cost_usd: string;
-  session_achievement_count: number;
-  evidence_kind: UsageAchievementsRecord["recent"][number]["evidenceKind"];
-  judge: UsageAchievementsRecord["recent"][number]["judge"];
-  review_state: UsageAchievementsRecord["recent"][number]["reviewState"];
-};
-
 const COUNTED = sql`a.review_state IN ('auto', 'confirmed')`;
 
 /**
@@ -704,8 +686,13 @@ async function usageAchievements(
                s.cost_usd::text AS session_cost_usd,
                (SELECT count(*) FROM a c
                 WHERE c.session_id = a.session_id
-                  AND c.review_state IN ('auto', 'confirmed'))::int AS session_achievement_count
+                  AND c.review_state IN ('auto', 'confirmed'))::int AS session_achievement_count,
+               CASE WHEN o.files_added IS NOT NULL AND o.files_modified IS NOT NULL AND o.files_removed IS NOT NULL
+                 THEN jsonb_build_object('added', o.files_added, 'modified', o.files_modified, 'removed', o.files_removed)
+               END AS file_changes
         FROM a
+        LEFT JOIN ${sessionOutcomes} o ON a.evidence_kind = 'github_pull_request'
+          AND o.session_id = a.session_id AND o.id::text = a.evidence_id
         JOIN ${achievementRules} r ON r.id = a.rule_id
         JOIN ${achievementTypes} ty ON ty.id = a.type_id
         JOIN s ON s.id = a.session_id
@@ -777,33 +764,7 @@ async function usageAchievements(
             achievementCount: row.counted,
             costPerAchievementUsd: row.cost_per_achievement_usd,
           })),
-        recent: recent.map((row): UsageAchievementsRecord["recent"][number] => {
-          const shown = {
-            id: row.id,
-            createdAt: new Date(row.created_at),
-            ruleId: row.rule_id,
-            ruleTitle: row.rule_title,
-            evidenceKind: row.evidence_kind,
-            judge: row.judge,
-            reviewState: row.review_state,
-            typeKey: row.type_key,
-            typeName: row.type_name,
-            agentId: row.agent_id,
-            agentName: row.agent_name,
-            sessionCostUsd: row.session_cost_usd,
-            sessionAchievementCount: row.session_achievement_count,
-          };
-          return row.visible
-            ? {
-                ...shown,
-                hidden: false,
-                sessionId: row.session_id,
-                sessionTitle: row.session_title,
-                title: row.title,
-                link: row.link,
-              }
-            : { ...shown, hidden: true, link: pullRequestAddress(row.link) };
-        }),
+        recent: recent.map(recentAchievement),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
