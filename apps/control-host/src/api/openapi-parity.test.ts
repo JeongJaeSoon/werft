@@ -21,6 +21,7 @@ import type {
   AuditLogService,
   ConversationTurnListService,
   CredentialBindingService,
+  DirectMessageReadService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -135,6 +136,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -213,6 +215,7 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
+      registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerSlackInstructionsHeadRoutes(

@@ -150,8 +150,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // its budget), so it takes 128 bytes more. The execution queue's
   // per-minute history (its three series, start and step) put ./schemas 98
   // bytes over that, so it takes 128 bytes more; ./forms takes none of it.
+  // A person's own direct message topics and a topic's messages with their
+  // turns put ./forms at 169,134 (174 over), so it takes 256 bytes more;
+  // ./schemas, at 172,107, fits.
   "./schemas": 168 * 1024 + 128,
-  "./forms": 165 * 1024,
+  "./forms": 165 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {
