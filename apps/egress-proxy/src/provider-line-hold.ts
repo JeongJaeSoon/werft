@@ -189,38 +189,6 @@ export async function decidedWithin<A extends Answer>(
   }
 }
 
-/**
- * `decidedWithin` for the calls an outage holds, `max` of them at once: one
- * over it is answered undecided at once, so an outage's held calls leave
- * the other routes their slots.
- */
-export function outageHold(
-  max: number,
-  backoffMs: readonly number[],
-  logger: { warn(message: string, fields?: Record<string, unknown>): void },
-) {
-  let held = 0;
-  return async <A extends Answer>(
-    ask: (withinMs: number) => Promise<A>,
-    clock: HoldClock,
-    ms: number,
-    first: A,
-  ): Promise<A> => {
-    if (held >= max) {
-      logger.warn("Not holding an undecided provider call: too many held", {
-        held,
-      });
-      return first;
-    }
-    held += 1;
-    try {
-      return await decidedWithin(ask, { ms, backoffMs }, clock, first);
-    } finally {
-      held -= 1;
-    }
-  };
-}
-
 /** The headers of a Messages call's first question; none for another route. */
 export function lineHeaders(route: {
   purpose: string;

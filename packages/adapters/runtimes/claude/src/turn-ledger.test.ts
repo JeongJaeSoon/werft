@@ -564,3 +564,75 @@ describe("approval-wait checkpoint", () => {
     expect(ledger.unmirroredResults(new Set())).toEqual(["toolu_2"]);
   });
 });
+
+describe("calls that never ran", () => {
+  const results = (...ids: string[]) => ({
+    type: "user",
+    message: {
+      content: ids.map((id) => ({ type: "tool_result", tool_use_id: id })),
+    },
+  });
+  const held = () => {
+    let refuse = (_: Error) => {};
+    const guard = () =>
+      new Promise<void>((_, reject) => {
+        refuse = reject;
+      });
+    return { guard, refuse: () => refuse(new Error("stopped")) };
+  };
+
+  test("the engine stopped under a held call: that call and the ones the gate never saw did not run, the one it admitted did", async () => {
+    const ledger = new TurnLedger("s1");
+    // One answer asked for three tools. The first ran and failed.
+    ledger.toolStarting("toolu_ran");
+    ledger.observe(results("toolu_ran"));
+    expect(ledger.notRun("toolu_ran")).toBe(false);
+    // The second waits at the guard when the engine is interrupted, and the
+    // engine then writes results for it and for the third, never asked.
+    const gate = held();
+    const waiting = ledger.throughGuard("toolu_held", gate.guard);
+    ledger.observe(results("toolu_held", "toolu_never_asked"));
+    expect([
+      ledger.notRun("toolu_ran"),
+      ledger.notRun("toolu_held"),
+      ledger.notRun("toolu_never_asked"),
+    ]).toEqual([false, true, true]);
+    gate.refuse();
+    await expect(waiting).rejects.toThrow("stopped");
+  });
+
+  test("a call the guard refused did not run; one it lets through after did", async () => {
+    const ledger = new TurnLedger("s1");
+    await expect(
+      ledger.throughGuard("toolu_refused", async () => {
+        throw new Error("refused");
+      }),
+    ).rejects.toThrow("refused");
+    ledger.observe(results("toolu_refused"));
+    await ledger.throughGuard("toolu_passed", async () => {});
+    ledger.toolStarting("toolu_passed");
+    ledger.observe(results("toolu_passed"));
+    // No held call was ended, so a call the gate never saw is not marked.
+    ledger.observe(results("toolu_other"));
+    expect([
+      ledger.notRun("toolu_refused"),
+      ledger.notRun("toolu_passed"),
+      ledger.notRun("toolu_other"),
+    ]).toEqual([true, false, false]);
+  });
+
+  test("a turn's result ends its marks, and a guard that answers after it marks nothing", async () => {
+    const ledger = new TurnLedger("s1");
+    const gate = held();
+    const waiting = ledger.throughGuard("toolu_held", gate.guard);
+    ledger.observe(results("toolu_held"));
+    expect(ledger.notRun("toolu_never_asked")).toBe(true);
+    ledger.observe({ type: "result", session_id: "s1" });
+    gate.refuse();
+    await expect(waiting).rejects.toThrow("stopped");
+    expect([
+      ledger.notRun("toolu_held"),
+      ledger.notRun("toolu_never_asked"),
+    ]).toEqual([false, false]);
+  });
+});
