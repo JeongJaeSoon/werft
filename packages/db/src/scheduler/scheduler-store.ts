@@ -77,6 +77,7 @@ import {
   longSlotLeft,
   readLineFacts,
   recordEvent,
+  recordQueueSample,
   recordRoomWait,
   returnSlotAfterRoomWait,
   setAsideReclaimable,
@@ -193,6 +194,9 @@ export function createPostgresSchedulerStore(
       const line = { limit, excluding, eligible, longWork };
       return { activeExecutionCount, ...(await readLineFacts(db, line)) };
     },
+
+    recordQueueSample: async (slotLimit) =>
+      recordQueueSample(db, await budgetNow(), slotLimit),
 
     async reserveLaunch(
       input: ReserveLaunchInput,

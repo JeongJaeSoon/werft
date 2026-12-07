@@ -3,11 +3,14 @@ import type {
   PendingSettlement,
   PostSessionAnswerRequest,
   RegisterPendingRequest,
+  WebSessionId,
   WorkerCapabilities,
   WorkerScope,
 } from "@werft-ai/contracts";
 import { ANSWER_TEXT_MAX_BYTES, MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
+  type Caller,
+  callerFor,
   createAuthorizationPolicy,
   createPendingRequestService,
   createWorkerGateway,
@@ -65,6 +68,7 @@ import {
   turns,
   unassignedSessions,
   users,
+  workspaces,
 } from "./schema.ts";
 import {
   restoreExecutionAtomic,
@@ -451,7 +455,8 @@ integration("parked pending requests on PostgreSQL", () => {
       countedIdle: 0,
     });
 
-    // Expired, it is answerable no more and the session reads idle again.
+    // Expired, it is counted no more and the session reads idle again; the
+    // park still holding the session lists it, answerable as expired.
     await db
       .update(pendingRequests)
       .set({ expiresAt: sql`now() - interval '1 second'` })
@@ -459,15 +464,15 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(await reads(owner, sessionId)).toEqual({
       status: "idle",
       count: 0,
-      listed: [],
+      listed: [requestId],
       filteredNeedsInput: 0,
       filteredIdle: 1,
       countedNeedsInput: 0,
       countedIdle: 1,
     });
-    expect(await failure(answer(owner, sessionId, requestId))).toBe(
-      "REQUEST_EXPIRED",
-    );
+    expect(await answer(owner, sessionId, requestId)).toMatchObject({
+      resumed: true,
+    });
   });
 
   test("execution-gone closes the waiting request and keeps the parked one", async () => {
@@ -1572,6 +1577,51 @@ integration("parked pending requests on PostgreSQL", () => {
     });
   }
 
+  /** A person on the web, in the owner's sessions: their input is a person's. */
+  async function personIn(ownerId: string): Promise<Caller> {
+    const userId = crypto.randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "person",
+    });
+    const ws = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws, userId, role: "member" });
+    return {
+      ...callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: ws,
+          role: "member",
+          scopes: ["sessions:read", "sessions:write"],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+        undefined,
+        crypto.randomUUID() as WebSessionId,
+      ),
+      ownerId,
+    };
+  }
+
+  function sendAs(person: Caller, sessionId: string) {
+    return createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      limits: { storageLimitBytes: 1e15 },
+      principal: person,
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "go on",
+    });
+  }
+
   function completed(worker: Worker) {
     return gateway.finalize(worker.principal, {
       ...worker.scope,
@@ -2280,7 +2330,7 @@ integration("parked pending requests on PostgreSQL", () => {
     }
   });
 
-  test("a group whose requests all expired carries its push to the turn that goes on with the denial, which pins it", async () => {
+  test("a group whose requests all expired keeps its push while the session stays paused, and carries it to the turn a resume goes on with, which pins it", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const requestId = await register(worker);
     const parkedRowId = await deferPush(owner, sessionId, worker);
@@ -2301,8 +2351,16 @@ integration("parked pending requests on PostgreSQL", () => {
     await expireParkedGroups(db, { limit: 1_000, dryRun: false });
     expect((await request(requestId)).settledOutcome).toBe("expired");
 
-    // No person resumes it: the expiry itself carried the turn on.
-    expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
+    // The expiry carries nothing on: the push waits on the parked turn.
+    expect((await sessionRow(sessionId)).admissionState).toBe("paused");
+    expect(await continuations(parkedRowId)).toEqual([]);
+    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
+    expect(await intentOf(sessionId)).toMatchObject({
+      status: "deferred",
+      turnId: parkedRowId,
+    });
+
+    expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
     const [carried] = await continuations(parkedRowId);
     expect(carried?.message).toContain("nobody answered before it expired");
     expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
@@ -2524,7 +2582,7 @@ integration("parked pending requests on PostgreSQL", () => {
     );
   });
 
-  test("a later park that expires lifts the pause for the one already carried on, and is carried on with the denial", async () => {
+  test("a later park that expires keeps the session paused, the one already carried on waiting queued; a late answer to it lifts the pause", async () => {
     const { owner, sessionId, first, firstTurn, second, secondTurn } =
       await twoParks();
     await answer(owner, sessionId, first);
@@ -2537,10 +2595,87 @@ integration("parked pending requests on PostgreSQL", () => {
     await expireParkedGroups(db, { limit: 1_000, dryRun: false });
 
     expect((await request(second)).settledOutcome).toBe("expired");
-    expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
+    expect((await sessionRow(sessionId)).admissionState).toBe("paused");
     expect(await continuations(firstTurn)).toHaveLength(1);
-    const [denied] = await continuations(secondTurn);
-    expect(denied?.message).toContain("nobody answered before it expired");
+    expect(await continuations(secondTurn)).toEqual([]);
+
+    expect(await answer(owner, sessionId, second)).toMatchObject({
+      resumed: true,
+    });
+    expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
+    const [allowed] = await continuations(secondTurn);
+    expect(allowed?.message).toContain("allowed");
+  });
+
+  test("a late answer and a person's input reaching an expired park at once wake it once: the other meets a session already carried on", async () => {
+    // Both start at once on separate connections; whichever takes the
+    // session lock first wakes it, and the other must not wake it again.
+    for (let round = 0; round < 6; round += 1) {
+      const { owner, sessionId, requestId, turnRowId } = await parked();
+      await db
+        .update(pendingRequests)
+        .set({ expiresAt: sql`now() - interval '1 second'` })
+        .where(eq(pendingRequests.requestId, requestId));
+      await expireParkedGroups(db, { limit: 1_000, dryRun: false });
+      expect((await sessionRow(sessionId)).admissionState).toBe("paused");
+      const person = await personIn(owner.ownerId);
+
+      const [answered, sent] = await Promise.all([
+        answer(owner, sessionId, requestId).then(
+          (response) => response,
+          (error: unknown) => {
+            if (error instanceof SessionServiceError) return error.code;
+            throw error;
+          },
+        ),
+        sendAs(person, sessionId),
+      ]);
+
+      const inputWoke = sent.outcome === "accepted";
+      const carried = await continuations(turnRowId);
+      expect(carried).toHaveLength(1);
+      expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
+      if (inputWoke) {
+        expect(sent.response.resumed).toBe(true);
+        expect(answered).toBe("REQUEST_EXPIRED");
+        expect(carried[0]?.message).toContain("denied");
+      } else {
+        // The answer woke it: the input meets a resuming session, refused
+        // as any input is until the resume lands.
+        expect(sent).toEqual({
+          outcome: "rejected",
+          admissionState: "resuming",
+        });
+        expect(answered).toMatchObject({ resumed: true });
+        expect(carried[0]?.message).toContain("allowed");
+      }
+    }
+  });
+
+  test("a person's input wakes nothing while another park still waits on an answer: the expired one stays answerable, and that answer carries both on", async () => {
+    const { owner, sessionId, first, firstTurn, second, secondTurn } =
+      await twoParks();
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(pendingRequests.requestId, first));
+    await expireParkedGroups(db, { limit: 1_000, dryRun: false });
+    expect((await request(first)).settledOutcome).toBe("expired");
+
+    const sent = await sendAs(await personIn(owner.ownerId), sessionId);
+    expect(sent.outcome).toBe("accepted");
+    expect(sent.outcome === "accepted" && sent.response.resumed).toBeFalsy();
+    expect(await continuations(firstTurn)).toEqual([]);
+    expect(await continuations(secondTurn)).toEqual([]);
+    expect((await sessionRow(sessionId)).admissionState).toBe("paused");
+
+    expect(await answer(owner, sessionId, second)).toMatchObject({
+      resumed: true,
+    });
+    const [denied] = await continuations(firstTurn);
+    expect(denied?.message).toContain("denied");
+    expect(await continuations(secondTurn)).toHaveLength(1);
+    expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
   });
 
   // What the scheduler's workspace GC writes: a claim, then its settling
@@ -2741,7 +2876,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
   });
 
-  test("expiry carries a group on when another of its requests was answered, and an all-expired one with the denial alone", async () => {
+  test("expiry carries a group on when another of its requests was answered, and holds an all-expired one paused", async () => {
     const lapse = (requestId: string) =>
       db
         .update(pendingRequests)
@@ -2762,6 +2897,15 @@ integration("parked pending requests on PostgreSQL", () => {
       "Bash call: nobody answered before it expired, so it is denied.",
     );
     expect((await sessionRow(mixed.sessionId)).admissionState).toBe("resuming");
+    // Carried on with the denial: its record says it counts as declined.
+    expect(
+      (await systemEvents(mixed.sessionId)).map((event) => event.payload),
+    ).toContainEqual({
+      type: "system",
+      subtype: "input_wait",
+      stage: "expired",
+      request_ids: [lapsed],
+    });
 
     const silent = await parked();
     await lapse(silent.requestId);
@@ -2771,19 +2915,18 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await request(silent.requestId)).settledOutcome).toBeNull();
     await expireParkedGroups(db, { limit: 1_000, dryRun: false });
     expect((await request(silent.requestId)).settledOutcome).toBe("expired");
-    // No person resumes it: the turn is carried on, told nobody answered.
-    const [told] = await continuations(silent.turnRowId);
-    expect(told?.message).toContain("nobody answered before it expired");
+    // Nobody answered: the session stays paused on it, nothing carried on.
+    expect(await continuations(silent.turnRowId)).toEqual([]);
     expect(await sessionRow(silent.sessionId)).toMatchObject({
-      admissionState: "resuming",
-      pauseReason: null,
+      admissionState: "paused",
+      pauseReason: "awaiting_input",
     });
     expect(
       (await systemEvents(silent.sessionId)).map((event) => event.payload),
     ).toContainEqual({
       type: "system",
       subtype: "input_wait",
-      stage: "expired",
+      stage: "held",
       request_ids: [silent.requestId],
     });
     expect(

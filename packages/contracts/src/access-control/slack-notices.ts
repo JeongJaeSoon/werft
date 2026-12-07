@@ -189,6 +189,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
   mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  // Its call was larger than all its provider gives: no try again follows.
+  mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // A mention's try no runtime took for its whole wait: said once, with
+  // no try after it.
+  mentionExpired:
+    "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   storageLimit:
@@ -220,16 +226,19 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // where the work goes on after it (approvalWaitText). None names the
   // agent or the product.
   approvalWaitParked:
-    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열려 있어 {continue}",
+    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitReminder:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열린 채로 남아요.",
+    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
   approvalWaitLastDay:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}까지 답이 없으면 거절로 보고, 작업은 열려 있어 {continue}",
-  approvalWaitContinueThread: "같은 스레드에서 이어 말하면 이어 가요.",
-  approvalWaitContinueWeb: "웹의 세션에서 이어 말하면 이어 가요.",
-  // Its group lapsed unanswered: the turn goes on with the denials.
+    "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}에 요청이 만료돼도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
+  approvalWaitContinueThread:
+    "같은 스레드에서 이어 말하면 요청을 거절로 보고 이어 가요.",
+  approvalWaitContinueWeb:
+    "웹의 세션에서 이어 말하면 요청을 거절로 보고 이어 가요.",
+  // Its group lapsed unanswered: the session stays paused on it, and an
+  // answer or a person's input carries it on.
   approvalWaitExpired:
-    "승인 요청에 답이 없어 거절로 보고 작업을 이어서 진행해요. 작업은 열려 있어 {continue}",
+    "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -376,6 +385,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
     mentionFailed:
       "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
+    mentionTooLarge:
+      "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionExpired:
+      "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -394,15 +407,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproverChannel:
       "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
     approvalWaitParked:
-      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitReminder:
-      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままになります。",
+      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
     approvalWaitLastDay:
-      "この作業は承認を待って停止しています。明日の{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
-    approvalWaitContinueThread: "同じスレッドで続けて話すと再開します。",
-    approvalWaitContinueWeb: "Webのセッションで続けて話すと再開します。",
+      "この作業は承認を待って停止しています。明日の{time}にリクエストの期限が切れても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
+    approvalWaitContinueThread:
+      "同じスレッドで続けて話すと、リクエストを拒否として扱って再開します。",
+    approvalWaitContinueWeb:
+      "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
-      "承認リクエストに回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+      "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -539,6 +554,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionRetrying: "I couldn't answer just now. I'll try again.",
     mentionFailed:
       "I tried three times but couldn't answer. Please mention me again in a moment.",
+    mentionTooLarge:
+      "This request is larger than this model's limit, so it can't be processed.",
+    mentionExpired:
+      "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
@@ -557,17 +576,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
     approvalWaitParked:
-      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined; the task stays open, and {continue}",
+      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:
-      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined, and the task stays open.",
+      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused, still waiting for one.",
     approvalWaitLastDay:
-      "This task is paused, waiting for approval. With no answer by tomorrow, {time}, it counts as declined; the task stays open, and {continue}",
+      "This task is paused, waiting for approval. When the request expires tomorrow, {time}, the task stays paused: an answer still carries it on, and {continue}",
     approvalWaitContinueThread:
-      "you can carry on by writing in the same thread.",
+      "writing in the same thread carries it on with the request declined.",
     approvalWaitContinueWeb:
-      "you can carry on by writing in its session on the web.",
+      "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
-      "Nobody answered the approval request, so it counts as declined and the task carries on. The task stays open, and {continue}",
+      "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
   },
 };
 

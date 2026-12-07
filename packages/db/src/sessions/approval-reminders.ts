@@ -293,10 +293,10 @@ export async function remindParkedGroups(
 }
 
 /**
- * The line that a group the clock parked lapsed with no answer and its turn
- * goes on with the denials, to whoever its park's line went to, once per
- * group and person. In the expiry's transaction, which holds the session
- * row.
+ * The line that a group the clock parked lapsed with no answer and the
+ * session stays paused on it, still answerable, to whoever its park's line
+ * went to, once per group and person. In the expiry's transaction, which
+ * holds the session row.
  */
 export async function tellParkExpired(
   tx: Database,

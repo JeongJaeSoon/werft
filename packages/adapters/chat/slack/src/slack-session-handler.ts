@@ -2999,7 +2999,7 @@ export function createSlackSessionHandler(
         const sent = withHeldReplies(message, held);
         attached = held.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
-        await deps.threadSessions.append(caller, joined, {
+        const appended = await deps.threadSessions.append(caller, joined, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
           body: { message: sent.text, mode: "enqueue" },
           // The decision asked Slack about this channel as the input came.
@@ -3038,7 +3038,7 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
-        if (joined === sessionId) await tellKept?.();
+        if (joined === sessionId && !appended.resumed) await tellKept?.();
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,
