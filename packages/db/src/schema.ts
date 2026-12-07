@@ -4601,6 +4601,15 @@ export const workerLaunches = pgTable(
   ],
 );
 
+// One row per minute a scheduling pass ran, on the database's clock: a
+// minute with no row is a minute no pass finished.
+export const executionQueueSamples = pgTable("execution_queue_samples", {
+  minute: timestamp({ withTimezone: true }).primaryKey(),
+  sessionsInLine: integer("sessions_in_line").notNull(),
+  executionSlotsUsed: integer("execution_slots_used").notNull(),
+  executionSlotLimit: integer("execution_slot_limit").notNull(),
+});
+
 // A pinned worker image whose worker claimed under another combination than
 // its launch assumed: the configured runtime is wrong for it. The scheduler
 // launches nothing on the image under that assumption again; correcting
