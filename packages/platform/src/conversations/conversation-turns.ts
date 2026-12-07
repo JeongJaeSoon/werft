@@ -695,7 +695,8 @@ export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
  * A try refused for want of a place (its topic's one call held by another)
  * is no try of the input: it is written again after this, uncounted, and
  * waits in the queue until the place is free. It never ends on the failure
- * line: nothing failed.
+ * line: nothing failed. So is a try that ended waiting on its provider,
+ * whose next try stands where it stood in the provider's line.
  */
 export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
 
@@ -705,9 +706,15 @@ export type MentionTurnAttempt = {
   attempt: number;
   /**
    * The tries of its input that count, this one included: one refused for
-   * want of a place does not.
+   * want of a place does not, nor one that ended waiting on its provider.
    */
   counted: number;
+  /**
+   * Whether it ended waiting on its provider: its call told to wait its turn
+   * in the provider's line, or answered 429 with a wait in seconds, and no
+   * call of it gone since. Waited out as a refused place is.
+   */
+  waitedOnProvider: boolean;
   /** When its queue ended it; null while the queue has not. */
   endedAt: Date | null;
   /**
@@ -915,8 +922,10 @@ export async function endMentionTurns(deps: {
     // The account would refuse the next try as it did this one.
     if (ended.refusal === "budget") return giveUp("budget");
     if (attempt.wentOut) return giveUp("failed");
-    // Refused a place, not tried: waited for, uncounted, however long.
-    const placeRefused = ended.refusal === "concurrency";
+    // Refused a place, or left waiting on its provider: not tried. Waited
+    // for, uncounted, however long.
+    const placeRefused =
+      ended.refusal === "concurrency" || attempt.waitedOnProvider;
     if (!placeRefused && attempt.counted >= MENTION_TURN_ATTEMPTS) {
       return giveUp("failed");
     }

@@ -83,6 +83,10 @@ export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
 export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
 // On the answer that tells such a call to wait: when to ask again.
 export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+// On a conversation call's report of a 429: the proxy kept the answer from
+// the engine and asks the call again in its place.
+export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
+  "x-werft-provider-asked-again";
 
 /**
  * The seconds a provider's 429 said to wait, from the headers the proxy
@@ -448,6 +452,8 @@ export function createEgressAuthorizer(deps: {
     model: string;
     retryAfterSeconds: number;
     exchangeId: string;
+    /** The proxy kept the 429 from the engine and asks the call again. */
+    askedAgain: boolean;
   }) => Promise<unknown>;
   /**
    * The line a model call stands in while its provider holds calls back:
@@ -598,8 +604,10 @@ export function createEgressAuthorizer(deps: {
           "Expected {exchange_id, session_id, attempt_id, usage}, {exchange_id, judgment_id, usage} or {exchange_id, conversation_call_id, usage}",
         );
       }
+      // Kept before the report ends the call: what reads the turn's end
+      // waits for its calls to end, and then finds the 429 kept.
       if ("conversation_call_id" in report) {
-        noteThrottle(
+        await noteThrottle(
           request.headers,
           { conversationCallId: report.conversation_call_id },
           report.usage.model,
@@ -914,13 +922,21 @@ export function createEgressAuthorizer(deps: {
     call: { sessionId: string } | { conversationCallId: string },
     model: string,
     exchangeId: string,
-  ): void {
+  ): Promise<void> | undefined {
     const retryAfterSeconds = throttleSecondsOf(headers);
     if (retryAfterSeconds === null || deps.recordThrottle === undefined) {
       return;
     }
-    deps
-      .recordThrottle({ call, model, retryAfterSeconds, exchangeId })
+    const askedAgain = headers.get(EGRESS_PROVIDER_ASKED_AGAIN_HEADER) !== null;
+    return deps
+      .recordThrottle({
+        call,
+        model,
+        retryAfterSeconds,
+        exchangeId,
+        askedAgain,
+      })
+      .then(() => undefined)
       .catch((error: unknown) =>
         deps.logger.warn("Provider 429 not kept", {
           model,

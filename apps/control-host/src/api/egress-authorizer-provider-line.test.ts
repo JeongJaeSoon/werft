@@ -24,6 +24,7 @@ import {
   EGRESS_ASK_AGAIN_HEADER,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_EXCHANGE_ID_HEADER,
+  EGRESS_PROVIDER_ASKED_AGAIN_HEADER,
   EGRESS_PROVIDER_LINE_HEADER,
   EGRESS_PROVIDER_RETRY_AFTER_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
@@ -273,7 +274,50 @@ describe("a model call's grant question and the provider's line", () => {
         model: usage.model,
         retryAfterSeconds: 9,
         exchangeId: refused,
+        askedAgain: false,
       },
     ]);
+  });
+
+  test("a conversation call's 429 is kept before its report ends the call, and one the proxy asks again is kept as asked again", async () => {
+    const order: string[] = [];
+    const authorize = authorizer({
+      gateway: {
+        ...gateway,
+        recordMeteredCallUsage: async () => {
+          order.push("ended");
+          return { costUsd: 0, pricedBy: "table" };
+        },
+      },
+      recordThrottle: async (throttle) => {
+        await Bun.sleep(20);
+        order.push(`kept askedAgain=${throttle.askedAgain}`);
+      },
+    });
+    const report = {
+      exchange_id: crypto.randomUUID(),
+      conversation_call_id: crypto.randomUUID(),
+      usage: {
+        model: "claude-haiku-5",
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_creation_1h_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        estimated: false,
+      },
+    };
+    const answered = await post(
+      authorize,
+      report,
+      {
+        [EGRESS_PROVIDER_STATUS_HEADER]: "429",
+        [EGRESS_PROVIDER_RETRY_AFTER_HEADER]: "9",
+        [EGRESS_PROVIDER_ASKED_AGAIN_HEADER]: "1",
+      },
+      EGRESS_USAGE_PATH,
+    );
+    expect(answered.status).toBe(200);
+    expect(order).toEqual(["kept askedAgain=true", "ended"]);
   });
 });

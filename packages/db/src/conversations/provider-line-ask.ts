@@ -1,10 +1,12 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import { type ProviderLineAnswer, providerCallGrade } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   askProviderLine,
   type ProviderThrottleReport,
   providerCallAnswered,
   recordProviderThrottle,
+  throttledCallTurn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurnQueue } from "../schema.ts";
@@ -21,8 +23,22 @@ export type ProviderLineAsker =
 /** What the egress authorizer is handed of the provider's line. */
 export function createProviderLine(db: Database) {
   return {
-    recordThrottle: (report: ProviderThrottleReport) =>
-      recordProviderThrottle(db, report),
+    // A turn's call the provider answered 429 leaves its try one that waited
+    // on the provider; `askedAgain` when the proxy kept the answer from the
+    // engine and asks the call again, which the turn's count then leaves out.
+    recordThrottle: async (
+      report: ProviderThrottleReport & { askedAgain?: boolean },
+    ) => {
+      const kept = await recordProviderThrottle(db, report);
+      if ("conversationCallId" in report.call) {
+        const turnId = await throttledCallTurn(db, {
+          callId: report.call.conversationCallId,
+          askedAgain: report.askedAgain === true,
+        });
+        if (turnId !== null) await turnWaitsOnProvider(db, turnId);
+      }
+      return kept;
+    },
     askProviderLine: (asker: ProviderLineAsker, exchangeId: string) =>
       askProviderLineFor(db, asker, exchangeId),
     providerCallAnswered: (exchangeId: string) =>
@@ -72,7 +88,7 @@ export async function askProviderLineFor(
     .limit(1);
   // No permit's token: the grant's own check refuses it.
   if (!permit) return { go: true };
-  return await askProviderLine(db, {
+  const answer = await askProviderLine(db, {
     connectionId: permit.connectionId,
     model: permit.model,
     key: `input:${permit.inputId ?? permit.turnId}`,
@@ -83,4 +99,19 @@ export async function askProviderLineFor(
     }),
     exchangeId,
   });
+  if (!answer.go) await turnWaitsOnProvider(db, permit.turnId);
+  return answer;
+}
+
+/**
+ * Marks the turn's try as one waiting on its provider, until a call of it
+ * goes (authorizeTurnCallAtomic): ended so, it was no try of its input
+ * (countedTries).
+ */
+async function turnWaitsOnProvider(db: Database, turnId: ConversationTurnId) {
+  const p = conversationTurnPermits;
+  await db
+    .update(p)
+    .set({ waitedOnProvider: true })
+    .where(and(eq(p.turnId, turnId), eq(p.waitedOnProvider, false)));
 }

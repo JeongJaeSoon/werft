@@ -4288,6 +4288,8 @@ export const conversationCalls = pgTable(
     callKey: text("call_key").$type<ConversationCallKey>(),
     // A retry keeps the key and takes the next attempt.
     attempt: integer(),
+    // Its 429 kept from the engine and asked again: not in its turn's count.
+    askedAgain: boolean("asked_again"),
     // An m2 call's turn, of which a turn has many. Emptied when an admin
     // deletes the turn; the call stays.
     conversationTurnId: uuid(
@@ -6504,6 +6506,8 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Left waiting in its provider's line or on a 429: ended so, it was no try.
+    waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

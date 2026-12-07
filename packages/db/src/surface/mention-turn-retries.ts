@@ -54,9 +54,13 @@ export function createPostgresMentionTurnRetries(
         ended_at: Date | string | null;
         went_out: boolean;
         call_in_flight: boolean;
+        waited_on_provider: boolean;
       }>(
         await db.execute(sql`
           SELECT q.input_id, q.attempt, q.ended_at,
+            coalesce((SELECT cp.waited_on_provider
+              FROM conversation_turn_permits cp
+              WHERE cp.turn_id = t.id), false) AS waited_on_provider,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
@@ -87,6 +91,7 @@ export function createPostgresMentionTurnRetries(
         endedAt: row.ended_at === null ? null : new Date(row.ended_at),
         wentOut: row.went_out,
         callInFlight: row.call_in_flight,
+        waitedOnProvider: row.waited_on_provider,
       };
     },
 

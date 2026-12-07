@@ -1,6 +1,6 @@
 {
-  "id": "37b56e54-1a1f-48fb-9011-feed8f491ffb",
-  "prevId": "640dc5cc-2689-43a8-ad17-c8bc7934d765",
+  "id": "ea687d86-6623-4cb0-a447-7ffb5a91ccad",
+  "prevId": "37b56e54-1a1f-48fb-9011-feed8f491ffb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5978,6 +5978,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "asked_again": {
+          "name": "asked_again",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "conversation_turn_id": {
           "name": "conversation_turn_id",
           "type": "uuid",
@@ -7385,6 +7391,13 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
+        },
+        "waited_on_provider": {
+          "name": "waited_on_provider",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
