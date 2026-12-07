@@ -508,9 +508,12 @@ export type SurfaceUnpostedInstruction = SurfaceLinkedTurnTarget & {
 };
 
 /**
- * A web input still owed its Slack mirror, and where the mirror goes: its
- * topic's thread, or, for a topic Slack has not placed (`threadTs` ""), the
- * top of its channel, or of the person's DM a placed topic of theirs names.
+ * A web input still owed its Slack mirror, and where the mirror goes.
+ * `known`: its topic's thread, or, for a topic Slack has not placed
+ * (`threadTs` ""), the top of its channel, or of the person's DM a placed
+ * topic of theirs names. `open_dm`: a DM no topic has placed yet, which the
+ * app may open with `dmUserId` (`im:write`). `web_only`: a DM input that
+ * stays on the web, since the DM is turned off or the app may not open it.
  */
 export type UnmirroredWebInput = {
   inputId: ConversationInputId;
@@ -518,14 +521,16 @@ export type UnmirroredWebInput = {
   agentId: string;
   slackAppId: string;
   installationId: string;
-  channelId: string;
-  threadTs: string;
   body: string;
   senderName: string | null;
   /** The sender's Slack account in the installation's team, if linked. */
   senderSlackUserId: string | null;
   locale: UserLocale | null;
-};
+} & (
+  | { place: "known"; channelId: string; threadTs: string }
+  | { place: "open_dm"; dmUserId: string }
+  | { place: "web_only"; reason: "dm_off" | "no_dm_scope" }
+);
 
 /**
  * A request of a live linked session that a person can still settle, with
@@ -915,6 +920,12 @@ export interface SurfaceOutboxStore {
    */
   unmirroredInputs(limit: number): Promise<UnmirroredWebInput[]>;
   /**
+   * The input stays on the web: an input still `pending` with no post and
+   * no mirror row becomes `not_target`, and the rows held for its thread
+   * close. False when it was no longer such an input.
+   */
+  dropInputMirror(inputId: ConversationInputId): Promise<boolean>;
+  /**
    * Closes, unsent, the rows held for a web input's thread longer than
    * `holdMs` (`failed`, `input_unplaced`); an input still unplaced is
    * marked `unconfirmed`. No new thread is opened for them.
@@ -1065,9 +1076,13 @@ export type SurfaceOutboxWriter = Pick<
   "enqueue" | "readerLocale"
 >;
 
-/** What a pass finds still to say: turns, requests, progress, notices. */
+/**
+ * What a pass finds still to say: turns, requests, progress, notices; and a
+ * web input it leaves on the web instead.
+ */
 export type SurfaceOutboxDue = Pick<
   SurfaceOutboxStore,
+  | "dropInputMirror"
   | "unansweredTurns"
   | "afterTurnReplies"
   | "capacityWaits"

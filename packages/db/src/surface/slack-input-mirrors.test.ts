@@ -1,0 +1,263 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationInputId } from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  dropInputMirror,
+  unmirroredWebInputs,
+} from "../conversations/conversation-inputs.ts";
+
+// Where a web DM message is mirrored in Slack: the DM is opened only for the
+// person's own message, with im:write, and never while the DM is turned off.
+
+let client: PGlite;
+let db: Database;
+const TEAM = "T0MIRROR";
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(() => client.close());
+
+/** One agent with its app installed in TEAM, and one person's DM with it. */
+async function dmOf(options: {
+  scopes?: string[] | null;
+  linkedTeam?: string | null;
+}) {
+  const workspaceId = crypto.randomUUID();
+  const agentId = crypto.randomUUID();
+  const personId = crypto.randomUUID();
+  const appId = `A${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const slackAppId = crypto.randomUUID();
+  const installationId = crypto.randomUUID();
+  const conversationId = crypto.randomUUID();
+  const slackUserId = `U${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  await client.query(
+    "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', $4, '1.1', 'https://console.example/cb', $5)",
+    [
+      slackAppId,
+      workspaceId,
+      agentId,
+      appId,
+      options.scopes === undefined ? ["chat:write", "im:write"] : options.scopes,
+    ],
+  );
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
+    [installationId, workspaceId, appId, TEAM],
+  );
+  await client.query(
+    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Ada')",
+    [personId, `${personId}@example.invalid`],
+  );
+  const linkedTeam =
+    options.linkedTeam === undefined ? TEAM : options.linkedTeam;
+  if (linkedTeam !== null) {
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, $5, 'slack_oidc', now())",
+      [crypto.randomUUID(), workspaceId, personId, linkedTeam, slackUserId],
+    );
+  }
+  await client.query(
+    "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+    [conversationId, workspaceId, agentId, personId],
+  );
+  const topic = async (place: { channelId: string; threadTs: string } | null) => {
+    const id = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'dm', $5, $6, $7)",
+      [
+        id,
+        workspaceId,
+        agentId,
+        conversationId,
+        place === null ? null : TEAM,
+        place?.channelId ?? null,
+        place?.threadTs ?? null,
+      ],
+    );
+    return id;
+  };
+  /** The person's web message in a topic, owed its mirror. */
+  const input = async (topicId: string) => {
+    const id = crypto.randomUUID() as ConversationInputId;
+    await client.query(
+      "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, requester_kind, requester_id, client_message_id, body, slack_mirror) VALUES ($1, $2, $3, $4, 1, 'user', $5, $6, 'hello from the web', 'pending')",
+      [id, workspaceId, agentId, topicId, personId, crypto.randomUUID()],
+    );
+    return id;
+  };
+  const setDm = (mode: "on" | "off", revoked = false) =>
+    client.query(
+      "INSERT INTO surface_bindings (id, workspace_id, agent_id, installation_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status, revoked_at) VALUES ($1, $2, $3, $4, 'dm', $5, ARRAY[]::text[], 'summary', $6, $7)",
+      [
+        crypto.randomUUID(),
+        workspaceId,
+        agentId,
+        installationId,
+        mode,
+        revoked ? "revoked" : "ready",
+        revoked ? new Date() : null,
+      ],
+    );
+  return {
+    workspaceId,
+    agentId,
+    installationId,
+    slackUserId,
+    topic,
+    input,
+    setDm,
+  };
+}
+
+const owedFor = async (inputId: string) =>
+  (await unmirroredWebInputs(db, 100)).filter(
+    (input) => input.inputId === inputId,
+  );
+
+const mirrorStateOf = async (inputId: string) =>
+  (
+    await client.query<{ slack_mirror: string }>(
+      "SELECT slack_mirror FROM conversation_inputs WHERE id = $1",
+      [inputId],
+    )
+  ).rows[0]?.slack_mirror;
+
+describe("a web DM message owed its Slack mirror", () => {
+  test("only when the person wrote first from the web: with no topic placed, the person's own DM is to be opened, through an install holding im:write", async () => {
+    const dm = await dmOf({});
+    const inputId = await dm.input(await dm.topic(null));
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({
+        inputId,
+        installationId: dm.installationId,
+        place: "open_dm",
+        dmUserId: dm.slackUserId,
+      }),
+    ]);
+  });
+
+  test("an install whose grant lacks im:write (approved before it) leaves it on the web, though the manifest asks for it", async () => {
+    for (const scopes of [["chat:write"], null]) {
+      const dm = await dmOf({ scopes });
+      const inputId = await dm.input(await dm.topic(null));
+      expect(await owedFor(inputId)).toEqual([
+        expect.objectContaining({ place: "web_only", reason: "no_dm_scope" }),
+      ]);
+    }
+  });
+
+  test("a placed topic of the person's DM wins over opening one, with or without im:write", async () => {
+    for (const scopes of [["chat:write", "im:write"], ["chat:write"]]) {
+      const dm = await dmOf({ scopes });
+      await dm.topic({ channelId: "D0PLACED", threadTs: "1700000000.000100" });
+      const inputId = await dm.input(await dm.topic(null));
+      expect(await owedFor(inputId)).toEqual([
+        expect.objectContaining({
+          place: "known",
+          channelId: "D0PLACED",
+          threadTs: "",
+        }),
+      ]);
+    }
+  });
+
+  test("the app opens no DM in a team the person is not linked in, nor for a person with no link", async () => {
+    for (const linkedTeam of ["T0ELSEWHERE", null]) {
+      const dm = await dmOf({ linkedTeam });
+      const inputId = await dm.input(await dm.topic(null));
+      expect(await owedFor(inputId)).toEqual([]);
+    }
+  });
+
+  test("while the agent's Slack DM is turned off (mode off), a web DM message stays on the web, placed or not; a revoked binding turns nothing off", async () => {
+    const off = await dmOf({});
+    await off.setDm("off");
+    const unplaced = await off.input(await off.topic(null));
+    const placed = await off.input(
+      await off.topic({ channelId: "D0OFF", threadTs: "1700000000.000200" }),
+    );
+    for (const inputId of [unplaced, placed]) {
+      expect(await owedFor(inputId)).toEqual([
+        expect.objectContaining({ place: "web_only", reason: "dm_off" }),
+      ]);
+    }
+    const on = await dmOf({});
+    await on.setDm("off", true);
+    await on.setDm("on");
+    const inputId = await on.input(await on.topic(null));
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({ place: "open_dm" }),
+    ]);
+  });
+});
+
+describe("leaving a web input on the web", () => {
+  test("a pending input with no post becomes not_target once, and the pass no longer offers it; turning the DM on again does not bring it back", async () => {
+    const dm = await dmOf({});
+    await dm.setDm("off");
+    const inputId = await dm.input(await dm.topic(null));
+    expect(await dropInputMirror(db, inputId)).toBe(true);
+    expect(await mirrorStateOf(inputId)).toBe("not_target");
+    expect(await dropInputMirror(db, inputId)).toBe(false);
+    await client.query(
+      "UPDATE surface_bindings SET mode = 'on' WHERE installation_id = $1",
+      [dm.installationId],
+    );
+    expect(await owedFor(inputId)).toEqual([]);
+  });
+
+  test("an input whose mirror is already on its way is left as it is", async () => {
+    const dm = await dmOf({});
+    const inputId = await dm.input(await dm.topic(null));
+    await client.query(
+      "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, input_id, correlation_id) VALUES ($1, $2, $3, $4, $5, 'input_mirror', 'D0ADA', '', '{\"text\":\"hello\"}', $6, $7, $8)",
+      [
+        crypto.randomUUID(),
+        dm.workspaceId,
+        dm.agentId,
+        crypto.randomUUID(),
+        dm.installationId,
+        `input_mirror:${inputId}`,
+        inputId,
+        crypto.randomUUID(),
+      ],
+    );
+    expect(await dropInputMirror(db, inputId)).toBe(false);
+    expect(await mirrorStateOf(inputId)).toBe("pending");
+  });
+
+  test("the rows held for its thread close with it, unsent", async () => {
+    const dm = await dmOf({});
+    const inputId = await dm.input(await dm.topic(null));
+    const held = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, held_for_input_id) VALUES ($1, $2, $3, $4, $5, 'failure_notice', 'D0ADA', '1.1', '{\"text\":\"later\"}', $6, $7)",
+      [
+        held,
+        dm.workspaceId,
+        dm.agentId,
+        crypto.randomUUID(),
+        dm.installationId,
+        `held:${held}`,
+        inputId,
+      ],
+    );
+    expect(await dropInputMirror(db, inputId)).toBe(true);
+    const [row] = (
+      await client.query<{ status: string; error_code: string | null }>(
+        "SELECT status, error_code FROM slack_outbox WHERE id = $1",
+        [held],
+      )
+    ).rows;
+    expect(row).toEqual({ status: "failed", error_code: "input_unplaced" });
+  });
+});

@@ -14,6 +14,7 @@ export {
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
+  dropInputMirror,
   threadTopicInputs,
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";

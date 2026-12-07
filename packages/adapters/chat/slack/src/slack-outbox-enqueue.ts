@@ -18,6 +18,12 @@ import type {
   SurfaceWorkReportDue,
 } from "@werft-ai/platform";
 import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
+import {
+  SlackApiError,
+  type SlackDirectMessageApi,
+  SlackRateLimitedError,
+} from "./slack-config-api.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
@@ -74,15 +80,61 @@ export async function enqueueSlackInstructions(deps: {
 
 /**
  * Enqueues each web input owed a Slack mirror, once: shown as an instruction
- * from the web is, its sources the input itself.
+ * from the web is, its sources the input itself. A DM no topic placed yet is
+ * opened first, for this person's own message alone; one the app may not
+ * open, or Slack refused to, or a DM turned off, leaves the input on the web.
+ * Slack not answering leaves it for the next pass.
  */
 export async function enqueueSlackInputMirrors(deps: {
-  outbox: Pick<SurfaceOutboxDue, "unmirroredInputs"> &
+  outbox: Pick<SurfaceOutboxDue, "unmirroredInputs" | "dropInputMirror"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  slack: SlackDirectMessageApi;
+  /** Null without a master key: a DM is not opened, and the input waits. */
+  botToken:
+    | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
+    | null;
+  logger: Pick<SlackInboxLogger, "warn">;
   limit: number;
 }): Promise<number> {
   const inputs = await deps.outbox.unmirroredInputs(deps.limit);
+  let enqueued = 0;
   for (const input of inputs) {
+    if (input.place === "web_only") {
+      await deps.outbox.dropInputMirror(input.inputId);
+      continue;
+    }
+    let place: { channelId: string; threadTs: string };
+    if (input.place === "known") place = input;
+    else {
+      const token =
+        deps.botToken === null
+          ? null
+          : await deps.botToken(input.workspaceId, input.slackAppId);
+      if (token === null) continue;
+      try {
+        place = {
+          channelId: await deps.slack.openDirectMessage(token, input.dmUserId),
+          threadTs: "",
+        };
+      } catch (error) {
+        const refused =
+          error instanceof SlackApiError &&
+          error.answered &&
+          !(error instanceof SlackRateLimitedError);
+        deps.logger.warn(
+          refused
+            ? "Slack refused to open a person's DM; their web input stays on the web"
+            : "Slack DM could not be opened; the web input waits for the next pass",
+          {
+            input_id: input.inputId,
+            error_code: error instanceof SlackApiError ? error.code : null,
+          },
+        );
+        if (refused) await deps.outbox.dropInputMirror(input.inputId);
+        continue;
+      }
+    }
+    enqueued += 1;
     const username = slackInstructionSender(
       "web",
       input.senderName,
@@ -94,8 +146,8 @@ export async function enqueueSlackInputMirrors(deps: {
       appId: input.slackAppId,
       installationId: input.installationId,
       kind: "input_mirror",
-      channelId: input.channelId,
-      threadTs: input.threadTs,
+      channelId: place.channelId,
+      threadTs: place.threadTs,
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
@@ -112,7 +164,7 @@ export async function enqueueSlackInputMirrors(deps: {
       correlationId: slackMirrorCorrelationIdSchema.parse(crypto.randomUUID()),
     });
   }
-  return inputs.length;
+  return enqueued;
 }
 
 /** One outbox row per turn and kind: what makes a turn answered. */

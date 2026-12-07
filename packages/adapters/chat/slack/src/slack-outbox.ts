@@ -24,7 +24,11 @@ import {
 } from "./slack-card-settle.ts";
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
-import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
+import type {
+  SlackBotApi,
+  SlackBotSender,
+  SlackDirectMessageApi,
+} from "./slack-config-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   enqueueSlackAfterTurnReplies,
@@ -116,7 +120,9 @@ export async function drainSlackOutbox(deps: {
     SurfaceOutboxDue &
     SurfaceOutboxWriter &
     Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> & SlackBotSender;
+  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
+    SlackBotSender &
+    SlackDirectMessageApi;
   /** Null without a master key: rows wait, unsent. */
   botToken:
     | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
@@ -287,6 +293,9 @@ export async function drainSlackOutbox(deps: {
   });
   drain.enqueued += await enqueueSlackInputMirrors({
     outbox: deps.outbox,
+    slack: deps.slack,
+    botToken: deps.botToken,
+    logger: deps.logger,
     limit: deps.batchSize,
   });
   // Before the answers: a wait that ran out is told before its failure.

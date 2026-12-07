@@ -62,6 +62,7 @@ import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
   conversationSessionSourceParticipation,
+  dropInputMirror,
   lockedDeletedSource,
   lockedTurnReadDeleted,
   outboxSources,
@@ -1329,6 +1330,7 @@ export function createPostgresSlackOutboxStore(
     },
 
     unmirroredInputs: (limit) => unmirroredWebInputs(db, limit),
+    dropInputMirror: (inputId) => dropInputMirror(db, inputId),
 
     async closeOverdueHeld(holdMs) {
       return db.transaction(async (tx) => {
