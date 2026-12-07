@@ -1058,6 +1058,8 @@ integration("usage summary on PostgreSQL", () => {
       agent_name: null,
       session_cost_usd: "5.000000",
       session_achievement_count: 1,
+      // Its evidence is no recorded outcome.
+      file_changes: null,
       hidden: false,
     });
     expect(body.recent.at(-1)).toMatchObject({
