@@ -1,14 +1,14 @@
 import { z } from "zod";
 
-import { receiptAcceptedResponseSchema } from "../api/receipt.ts";
-import { sessionStatusSchema } from "../api/session.ts";
+import { justificationSchema } from "../access-control/session-shares.ts";
 import {
   agentIdSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { justificationSchema } from "./session-shares.ts";
+import { receiptAcceptedResponseSchema } from "./receipt.ts";
+import { sessionStatusSchema } from "./session.ts";
 
 /**
  * A session whose requester was offboarded. It takes no input
