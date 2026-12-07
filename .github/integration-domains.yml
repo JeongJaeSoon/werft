@@ -196,10 +196,6 @@ domains:
       - tests/test-ops-bundle.
       - tests/test-ops.
       - tests/worker-checkpoint-publish.
-    skips:
-      # skipIf(linux): the runner can enforce the limits.
-      - file: packages/storage/src/git-runner.test.ts
-        test: where limits cannot be enforced git still runs, and says so once
   # Worker containers: the local-docker backend and its workspaces,
   # the scheduler that drives it, and the images and compose they run
   # as. Files are listed one by one under local-docker/src so that the
@@ -394,6 +390,9 @@ domains:
       - tests/verify-stack.
       - tests/worker-protocol-compat.
     skips:
+      # skipIf(linux): the runner can enforce the limits.
+      - file: packages/system/src/git-runner.test.ts
+        test: where limits cannot be enforced git still runs, and says so once
       # The Kubernetes backend's suites need a kind cluster
       # (K8S_BACKEND_TEST=1 and a KUBECONFIG); the job that brings one
       # is `k8s-smoke`. (unnamed) is their beforeAll/afterAll.
