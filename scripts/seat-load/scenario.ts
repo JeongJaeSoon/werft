@@ -685,6 +685,10 @@ export function companyTurn(
     id,
     steps,
     final: "load turn done",
+    // A turn no longer than gapSec is the model's one call: the fake holds
+    // that answer for the turn's length, so the slot is held as long and the
+    // call count stays the model's. The request log stamps the call before.
+    ...(tools === 0 ? { finalDelayMs: Math.round(seconds * 1000) } : {}),
     usage: { input_tokens: model.in_tok, output_tokens: model.out_tok },
     class: model.class,
   };

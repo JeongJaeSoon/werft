@@ -176,6 +176,7 @@ async function readRecords(
     toolDefault: server.toolDefault,
     toolsReadOnly: toolsReadOnlyOf(server),
     toolChoices: server.toolChoices,
+    defaultInstall: server.defaultInstall,
     createdBy:
       server.createdByUserId === null || creatorName === null
         ? null
@@ -1179,6 +1180,38 @@ export function createPostgresWorkspaceMcpStore(
             resource: { kind: "workspace", id: ws },
             workspaceId: ws,
             result: { server_id: server.id, name: server.name, before, after },
+          });
+        }
+        const record = await readRecord(tx, ws, server.id);
+        if (record === null) throw new Error("the server is not readable");
+        return { outcome: "saved" as const, record, receiptId };
+      });
+    },
+
+    setDefaultInstall(input) {
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await stillManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const server = await heldServer(tx, ws, input.serverId);
+        if (server === null) return { outcome: "not_found" as const };
+        let receiptId: string | null = null;
+        if (server.defaultInstall !== input.defaultInstall) {
+          await tx
+            .update(workspaceMcpServers)
+            .set({ defaultInstall: input.defaultInstall })
+            .where(eq(workspaceMcpServers.id, server.id));
+          receiptId = await writeSucceededReceipt(tx, input.principal, {
+            operation: "set_workspace_mcp_default_install",
+            resource: { kind: "workspace", id: ws },
+            workspaceId: ws,
+            result: {
+              server_id: server.id,
+              name: server.name,
+              before: server.defaultInstall,
+              after: input.defaultInstall,
+            },
           });
         }
         const record = await readRecord(tx, ws, server.id);

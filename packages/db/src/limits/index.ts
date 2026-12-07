@@ -20,13 +20,17 @@ export {
   unknownCallHolders,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
+export { conversationCallGradeFacts } from "./provider-call-grade.ts";
 export {
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
 } from "./provider-exchanges.ts";
+export { askProviderLine, providerCallAnswered } from "./provider-line.ts";
 export {
+  type ProviderThrottleReport,
   type ProviderThrottleRow,
   providerThrottledNow,
   readProviderThrottles,
+  recordProviderThrottle,
 } from "./provider-throttles.ts";

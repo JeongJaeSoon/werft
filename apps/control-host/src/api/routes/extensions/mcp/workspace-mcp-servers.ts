@@ -6,6 +6,8 @@ import {
   discoverWorkspaceMcpServerRequestSchema,
   discoverWorkspaceMcpServerResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
+  putWorkspaceMcpDefaultInstallRequestSchema,
+  putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
   putWorkspaceMcpToolsRequestSchema,
   putWorkspaceMcpToolsResponseSchema,
@@ -152,5 +154,21 @@ export function registerWorkspaceMcpServerRoutes(
       service.putTools(context.get("caller"), params.id, body),
     );
     return jsonWithSchema(context, putWorkspaceMcpToolsResponseSchema, saved);
+  });
+
+  apiRoute(router, "putWorkspaceMcpDefaultInstall", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putWorkspaceMcpDefaultInstallRequestSchema,
+    );
+    const saved = await mapped(() =>
+      service.putDefaultInstall(context.get("caller"), params.id, body),
+    );
+    return jsonWithSchema(
+      context,
+      putWorkspaceMcpDefaultInstallResponseSchema,
+      saved,
+    );
   });
 }

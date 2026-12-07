@@ -210,6 +210,7 @@ import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
   PricedBy,
+  ProviderCallGrade,
   ProviderUsage,
   SecretOwnerRef,
   StoredMemoryHarvestAnswer,
@@ -2237,10 +2238,9 @@ export const turns = pgTable(
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
-    // Whose share of the slots the turn counts against and which of its
-    // lines it waits in (`queueKeysOf`), and when it joined the line. Null
-    // before 0456 and from a release that does not write them; read as the
-    // session's own, chat, and created_at.
+    // Whose share of the slots the turn counts against, which of its lines it
+    // waits in (`queueKeysOf`) and since when. Null before 0456 and from a
+    // release not writing them: read as the session's own, chat, created_at.
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),
     queueSince: timestamp("queue_since", { withTimezone: true }),
@@ -2256,8 +2256,9 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
-    // personTurn: waits in line as short work however long its session ran.
+    // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
+    fromPersonMessage: boolean("from_person_message").notNull().default(false),
   },
   (table) => [
     check(
@@ -3963,8 +3964,37 @@ export const providerThrottles = pgTable(
     firstThrottledAt: timestamp("first_throttled_at", {
       withTimezone: true,
     }).notNull(),
+    // When the line's head was let out to try the provider after its last
+    // 429; null until one is, and again at the next 429.
+    probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
+);
+
+// Model calls waiting their turn on a connection and model a provider held
+// back: one row a caller's turn, named by a key that says nothing here.
+// waiting_since is its first ask and stays through later tries; passed_at
+// and the exchange are set while a call of it is out. The database's times.
+export const providerCallLine = pgTable(
+  "provider_call_line",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    lineKey: text("line_key").notNull(),
+    grade: text().$type<ProviderCallGrade>().notNull(),
+    waitingSince: timestamp("waiting_since", { withTimezone: true }).notNull(),
+    lastAskedAt: timestamp("last_asked_at", { withTimezone: true }).notNull(),
+    passedAt: timestamp("passed_at", { withTimezone: true }),
+    passedExchangeId: uuid("passed_exchange_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.model, table.lineKey] }),
+    index("provider_call_line_exchange_idx").on(table.passedExchangeId),
+    check(
+      "provider_call_line_grade_check",
+      sql`${table.grade} IN ('first', 'second')`,
+    ),
+  ],
 );
 
 // A NaN cost passes `>= 0` (PostgreSQL sorts it above every number) and
@@ -5080,6 +5110,8 @@ export const workspaceMcpServers = pgTable(
      * none: every tool is a write tool until the list is read again.
      */
     toolsHintsReadAt: timestamp("tools_hints_read_at", { withTimezone: true }),
+    /** Whether an agent created from now on starts with the server on. */
+    defaultInstall: boolean("default_install").notNull().default(true),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -5177,8 +5209,8 @@ export const agentWorkspaceMcpServersOff = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     serverId: uuid("server_id").notNull(),
     /**
-     * No foreign key: the row outlives the account. Null when a migration or
-     * a save by an earlier control-host turned it off.
+     * No foreign key: the row outlives the account. Null when a migration,
+     * an earlier control-host's save or the agent's creation turned it off.
      */
     turnedOffByUserId: uuid("turned_off_by_user_id"),
     turnedOffAt: timestamp("turned_off_at", { withTimezone: true })
@@ -8153,6 +8185,31 @@ export const skillRepositories = pgTable(
     check(
       "skill_repositories_removed_check",
       sql`(${table.removedAt} IS NULL) = (${table.removedBy} IS NULL)`,
+    ),
+  ],
+);
+
+// A skill an agent created from now on starts with, by name: a skill has no
+// row of its own, only its versions (extension_bundles).
+export const skillDefaultInstalls = pgTable(
+  "skill_default_installs",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** No foreign key: the row outlives the account. */
+    setBy: uuid("set_by"),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "skill_default_installs_pk",
+      columns: [table.workspaceId, table.name],
+    }),
+    check(
+      "skill_default_installs_name_check",
+      sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,
     ),
   ],
 );

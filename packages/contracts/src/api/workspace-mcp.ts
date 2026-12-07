@@ -238,6 +238,11 @@ export const workspaceMcpServerSchema = z
      * release before it, and null on a list read before it until read again.
      */
     tools_unlistable: workspaceMcpUnlistableSchema.nullable().optional(),
+    /**
+     * Whether an agent created from now on starts with the server on. An
+     * agent that exists keeps its own choice.
+     */
+    default_install: z.boolean(),
     created_by: personSchema.nullable(),
     created_at: timestampSchema,
   })
@@ -405,6 +410,24 @@ export const putWorkspaceMcpToolsResponseSchema = z
   .strict();
 export type PutWorkspaceMcpToolsResponse = z.infer<
   typeof putWorkspaceMcpToolsResponseSchema
+>;
+
+export const putWorkspaceMcpDefaultInstallRequestSchema = z
+  .object({ default_install: z.boolean() })
+  .strict();
+export type PutWorkspaceMcpDefaultInstallRequest = z.infer<
+  typeof putWorkspaceMcpDefaultInstallRequestSchema
+>;
+
+/** `receipt_id` is null when the server already had it. */
+export const putWorkspaceMcpDefaultInstallResponseSchema = z
+  .object({
+    server: workspaceMcpServerSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+export type PutWorkspaceMcpDefaultInstallResponse = z.infer<
+  typeof putWorkspaceMcpDefaultInstallResponseSchema
 >;
 
 export const deleteWorkspaceMcpServerResponseSchema = z

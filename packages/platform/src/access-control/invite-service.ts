@@ -8,14 +8,14 @@ import {
   type MemberView,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { assignableRoles, memberActions } from "./member-rules.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   ActingManager,
   InviteRecord,
   InviteStore,
   MemberRecord,
-} from "../ports/identity-store.ts";
-import { assignableRoles, memberActions } from "./member-rules.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
+} from "./ports/identity-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import { EMERGENCY_ADMIN, SessionServiceError } from "./service-errors.ts";
 

@@ -4,16 +4,16 @@ import {
   type PlatformPrompt,
   type SpecSource,
 } from "@werft-ai/contracts";
-import type {
-  WorkerBinding,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import {
   testBinding,
   testCatalog,
   testSpecSource,
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type {
+  WorkerBinding,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {

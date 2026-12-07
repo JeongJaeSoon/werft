@@ -4,7 +4,7 @@ import type {
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
-import type { ExecutionIncarnation } from "../../ports/worker-unit-of-work.ts";
+import type { ExecutionIncarnation } from "../../workers/ports/worker-unit-of-work.ts";
 import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type { RunningTurn } from "../yield.ts";

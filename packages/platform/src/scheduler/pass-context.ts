@@ -1,4 +1,4 @@
-import type { ExecutionIncarnation } from "../ports/worker-unit-of-work.ts";
+import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
 import type {
   SchedulerLogger,
   SchedulerOptions,
@@ -49,6 +49,12 @@ export type PassContext = {
   /** The read failed: nothing without limits of its own is built. */
   workerLimitsUnread: boolean;
 };
+
+/** A step's view of the pass: of the store, only the calls it makes. */
+export type PassWith<K extends keyof SchedulerStore> = Omit<
+  PassContext,
+  "store"
+> & { store: Pick<SchedulerStore, K> };
 
 /**
  * Building this launch waits for a pass that can read the worker limits: it

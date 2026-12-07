@@ -57,6 +57,7 @@ function server(over: Partial<WorkspaceMcpServer> = {}): WorkspaceMcpServer {
     ],
     tools_skipped: 0,
     tools_read_at: AT,
+    default_install: true,
     created_by: OWNER,
     created_at: AT,
     ...over,

@@ -181,6 +181,37 @@ describe("who may change workspace MCP servers", () => {
     });
   });
 
+  test("a manager sets a server's default install; a member, a key and a closed secret store are refused and change nothing", async () => {
+    const { service, memory } = setup();
+    const created = await service.create(admin, oauthBody);
+    expect(
+      await service.putDefaultInstall(admin, created.id, {
+        default_install: false,
+      }),
+    ).toMatchObject({
+      server: { id: created.id, default_install: false },
+      receipt_id: expect.any(String),
+    });
+    for (const caller of [member, ownerKey]) {
+      expect(
+        await refusal(
+          service.putDefaultInstall(caller, created.id, {
+            default_install: true,
+          }),
+        ),
+      ).toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(memory.stored(created.id)?.record.defaultInstall).toBe(false);
+    const closed = setup({ secretStoreOn: false });
+    expect(
+      await refusal(
+        closed.service.putDefaultInstall(admin, created.id, {
+          default_install: true,
+        }),
+      ),
+    ).toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+  });
+
   test("without the secret store nothing can be registered", async () => {
     const { service } = setup({ secretStoreOn: false });
     expect(await refusal(service.create(admin, oauthBody))).toMatchObject({

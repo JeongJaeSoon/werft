@@ -159,6 +159,7 @@ import {
   putSlackConfigTokenResponseSchema,
   putSlackSecretResponseSchema,
   putTeamBudgetLimitResponseSchema,
+  putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
@@ -192,6 +193,7 @@ import {
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   skillAttachmentResponseSchema,
+  skillDefaultInstallResponseSchema,
   skillListSchema,
   skillRepositoryDetailSchema,
   skillRepositoryListSchema,
@@ -236,6 +238,7 @@ import {
   workspaceMcpServerListSchema,
   workspaceMcpServerSchema,
 } from "@werft-ai/contracts";
+import { executionQueueFlowSchema } from "@werft-ai/contracts/execution-queue";
 // biome-ignore lint/style/noRestrictedImports: the schemas entry is where the core may name zod; the root entry still may not.
 import type { ZodType } from "zod";
 
@@ -486,6 +489,8 @@ export const responseSchemas = {
   "POST /v1/workspace/mcp-servers/{id}/tools/refresh": workspaceMcpServerSchema,
   "PUT /v1/workspace/mcp-servers/{id}/tools":
     putWorkspaceMcpToolsResponseSchema,
+  "PUT /v1/workspace/mcp-servers/{id}/default-install":
+    putWorkspaceMcpDefaultInstallResponseSchema,
   "GET /v1/workspace/skills": skillListSchema,
   "POST /v1/workspace/skills": registerSkillResponseSchema,
   "GET /v1/workspace/skill-repositories": skillRepositoryListSchema,
@@ -510,6 +515,8 @@ export const responseSchemas = {
   "POST /v1/workspace/skills/versions/{id}/archive":
     skillVersionChangeResponseSchema,
   "PUT /v1/workspace/skills/{name}/attachment": skillAttachmentResponseSchema,
+  "PUT /v1/workspace/skills/{name}/default-install":
+    skillDefaultInstallResponseSchema,
   "DELETE /v1/workspace/skills/{name}/attachment":
     skillAttachmentResponseSchema,
   "GET /v1/agents/{id}/skills": agentSkillListSchema,
@@ -620,6 +627,7 @@ export const responseSchemas = {
   "POST /v1/installation/settings/repositories/{id}/credential":
     settingsChangeResponseSchema,
   "GET /v1/limits": limitsResponseSchema,
+  "GET /v1/execution-queue": executionQueueFlowSchema,
   "GET /v1/usage/summary": usageSummaryResponseSchema,
   "GET /v1/usage/outcomes": usageOutcomesResponseSchema,
   "GET /v1/usage/achievements": usageAchievementsResponseSchema,

@@ -15480,6 +15480,8 @@
               "connect_workspace_mcp_server",
               "disconnect_workspace_mcp_server",
               "set_workspace_mcp_tools",
+              "set_workspace_mcp_default_install",
+              "set_skill_default_install",
               "delete_conversation_records",
               "set_slack_allowed_bots",
               "approve_slack_notice",
@@ -26159,6 +26161,52 @@
           }
         ]
       },
+      "ExecutionQueueFlow": {
+        "type": "object",
+        "properties": {
+          "window_sec": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "refreshed_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "ended_turns": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claim_wait_p95_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "window_sec",
+          "refreshed_at",
+          "ended_turns",
+          "claim_wait_p95_ms"
+        ],
+        "additionalProperties": false
+      },
       "UsageSummaryResponse": {
         "type": "object",
         "properties": {
@@ -36591,6 +36639,9 @@
               }
             ]
           },
+          "default_install": {
+            "type": "boolean"
+          },
           "created_by": {
             "anyOf": [
               {
@@ -36637,6 +36688,7 @@
           "tools",
           "tools_skipped",
           "tools_read_at",
+          "default_install",
           "created_by",
           "created_at"
         ],
@@ -37598,6 +37650,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "default_install": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -37607,7 +37662,8 @@
                 "pending_count",
                 "versions",
                 "attachable_version_ids",
-                "workspace_attachment"
+                "workspace_attachment",
+                "default_install"
               ],
               "additionalProperties": false
             }
@@ -46596,6 +46652,48 @@
         ],
         "additionalProperties": false
       },
+      "PutSkillDefaultInstallRequest": {
+        "type": "object",
+        "properties": {
+          "default_install": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "default_install"
+        ],
+        "additionalProperties": false
+      },
+      "SkillDefaultInstallResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "default_install": {
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "default_install",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
       "AgentSkillList": {
         "type": "object",
         "properties": {
@@ -47002,6 +47100,43 @@
         "additionalProperties": false
       },
       "PutWorkspaceMcpToolsResponse": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/WorkspaceMcpServer"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "server",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "PutWorkspaceMcpDefaultInstallRequest": {
+        "type": "object",
+        "properties": {
+          "default_install": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "default_install"
+        ],
+        "additionalProperties": false
+      },
+      "PutWorkspaceMcpDefaultInstallResponse": {
         "type": "object",
         "properties": {
           "server": {
@@ -96709,6 +96844,7 @@
                       "tools_skipped": 0,
                       "tools_read_at": "2026-11-15T01:00:01.000Z",
                       "tools_unlistable": null,
+                      "default_install": true,
                       "created_by": {
                         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                         "display_name": "Ada"
@@ -96915,6 +97051,7 @@
                   "tools_skipped": 0,
                   "tools_read_at": null,
                   "tools_unlistable": null,
+                  "default_install": true,
                   "created_by": {
                     "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "display_name": "Ada"
@@ -97813,6 +97950,7 @@
                   "tools_skipped": 0,
                   "tools_read_at": "2026-11-15T01:00:01.000Z",
                   "tools_unlistable": null,
+                  "default_install": true,
                   "created_by": {
                     "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "display_name": "Ada"
@@ -98183,6 +98321,7 @@
                   "tools_skipped": 0,
                   "tools_read_at": "2026-11-15T01:00:01.000Z",
                   "tools_unlistable": null,
+                  "default_install": true,
                   "created_by": {
                     "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "display_name": "Ada"
@@ -98834,6 +98973,7 @@
                   "tools_skipped": 0,
                   "tools_read_at": "2026-11-15T01:00:01.000Z",
                   "tools_unlistable": null,
+                  "default_install": true,
                   "created_by": {
                     "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "display_name": "Ada"
@@ -99192,6 +99332,7 @@
                     "tools_skipped": 0,
                     "tools_read_at": "2026-11-15T01:00:01.000Z",
                     "tools_unlistable": null,
+                    "default_install": true,
                     "created_by": {
                       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "display_name": "Ada"
@@ -99519,6 +99660,7 @@
                   "tools_skipped": 0,
                   "tools_read_at": "2026-11-15T01:00:01.000Z",
                   "tools_unlistable": null,
+                  "default_install": true,
                   "created_by": {
                     "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "display_name": "Ada"
@@ -99861,6 +100003,7 @@
                     "tools_skipped": 0,
                     "tools_read_at": "2026-11-15T01:00:01.000Z",
                     "tools_unlistable": null,
+                    "default_install": true,
                     "created_by": {
                       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "display_name": "Ada"
@@ -99871,6 +100014,383 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PutWorkspaceMcpToolsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/mcp-servers/{id}/default-install": {
+      "put": {
+        "operationId": "putWorkspaceMcpDefaultInstall",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Set whether new agents start with a workspace MCP server on",
+        "description": "Admins signed in to the console as a person; never an API key. `default_install: true` (every server's value until changed) gives an agent created from now on the server on; `false` creates it with the server off. An agent created while the server's connection is not active also starts with it off, whatever this says. Agents that exist keep their own choice: nothing here turns the server on or off for them. There is no limit on how many servers are on by default. Writes a `set_workspace_mcp_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "default_install": false
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutWorkspaceMcpDefaultInstallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the server as it is now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "server": {
+                    "id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                    "name": "tracker",
+                    "url": "https://mcp.example.com/v1/mcp",
+                    "auth_kind": "oauth",
+                    "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
+                    "oauth": {
+                      "issuer": "https://auth.example.com",
+                      "scope": "read:issues write:issues offline_access",
+                      "client_registration": "dcr",
+                      "client_id": "werft-example-client",
+                      "has_client_secret": false,
+                      "dcr_supported": true
+                    },
+                    "bearer": null,
+                    "connection": {
+                      "state": "active",
+                      "reauth_reason": null,
+                      "connected_by": {
+                        "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                        "display_name": "Ada"
+                      },
+                      "connected_at": "2026-11-15T01:00:00.000Z",
+                      "granted_scope": "read:issues write:issues offline_access",
+                      "access_expires_at": "2026-11-15T02:00:00.000Z"
+                    },
+                    "tool_default": "read_only",
+                    "tools": [
+                      {
+                        "name": "search_issues",
+                        "description": "Search issues by text.",
+                        "read_only": true,
+                        "choice": null,
+                        "allowed": true
+                      },
+                      {
+                        "name": "close_issue",
+                        "description": "Close an issue.",
+                        "read_only": false,
+                        "choice": null,
+                        "allowed": false
+                      }
+                    ],
+                    "tools_skipped": 0,
+                    "tools_read_at": "2026-11-15T01:00:01.000Z",
+                    "tools_unlistable": null,
+                    "default_install": false,
+                    "created_by": {
+                      "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "display_name": "Ada"
+                    },
+                    "created_at": "2026-11-15T00:59:00.000Z"
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PutWorkspaceMcpDefaultInstallResponse"
                 }
               }
             }
@@ -100186,7 +100706,8 @@
                         "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
                         "follows": true,
                         "mode": "required"
-                      }
+                      },
+                      "default_install": false
                     }
                   ]
                 },
@@ -105474,6 +105995,331 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/skills/{name}/default-install": {
+      "put": {
+        "operationId": "putSkillDefaultInstall",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Set whether new agents start with a skill",
+        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `default_install: true` gives an agent created from now on the skill, attached to it and following the skill's current version (`required`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. `name` must be one a version was registered under (404 otherwise). Writes a `set_skill_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The skill's name.",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "default_install": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutSkillDefaultInstallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the skill's value as it is now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "name": "research",
+                  "default_install": true,
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDefaultInstallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
                               ]
                             }
                           }
@@ -136838,6 +137684,156 @@
           },
           "403": {
             "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/execution-queue": {
+      "get": {
+        "operationId": "getExecutionQueueFlow",
+        "tags": [
+          "Limits & receipts"
+        ],
+        "summary": "How the execution queue moved over the last hour",
+        "description": "Only the workspace's admins, signed in, read it, as `GET /v1/limits`: any other member gets 403. Every owner's turns count; the window is the 3600 seconds before `refreshed_at`.\n\n`ended_turns` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n`claim_wait_p95_ms` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: `GET /v1/limits` gives how many wait (`usage.queued_input_count`, `usage.sessions_in_line`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n**Auth:** cookie session only; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The queue's figures as of `refreshed_at`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "window_sec": 3600,
+                  "refreshed_at": "2026-10-11T08:15:43.000Z",
+                  "ended_turns": 42,
+                  "claim_wait_p95_ms": 8150
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionQueueFlow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

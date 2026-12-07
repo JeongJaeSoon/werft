@@ -316,7 +316,7 @@ async function liveSessionRuns(
  * whose directory the listing does not hold is hidden too. A name absent is
  * no repository's skill.
  */
-async function repositorySkills(
+export async function repositorySkills(
   tx: Database,
   workspaceId: string,
   name?: string,

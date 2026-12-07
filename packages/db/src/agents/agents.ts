@@ -60,6 +60,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { installDefaultsForNewAgent } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -744,12 +745,19 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           userId: input.createdBy,
           createdBy: input.createdBy,
         });
+        const defaults = await installDefaultsForNewAgent(tx, {
+          workspaceId: input.workspaceId,
+          agentId,
+          createdBy: input.createdBy,
+        });
         await writeReceipt(tx, input.principal, {
           operation: "create_agent",
           workspaceId: input.workspaceId,
           agentId,
           result: {
             managing_team_id: input.managingTeam.id.toLowerCase(),
+            default_skills: defaults.skills,
+            workspace_mcp_servers_off: defaults.mcpServersOff,
           },
         });
         const detail = await detailOf(tx, input.workspaceId, agentId);

@@ -204,6 +204,9 @@ export function startFakeAnthropicServer(
       trim(requests);
       const refused = options.admit?.(recorded);
       if (refused !== undefined) return refused;
+      // A delayed answer or a held stream is silent past Bun's idle timeout
+      // (10 s), which would cut it; a real provider keeps the call open.
+      server.timeout(request, 0);
       const latencyMs =
         typeof options.latencyMs === "function"
           ? options.latencyMs()
@@ -216,8 +219,6 @@ export function startFakeAnthropicServer(
       if (failure !== undefined) return errorResponse(failure);
       const reply = await resolve(recorded, index);
       if (reply instanceof Response) return reusable(reply);
-      // A held stream is silent past Bun's idle timeout (10 s), which would cut it.
-      if (reply.holdMs !== undefined) server.timeout(request, 0);
       return anthropicResponse(
         recorded.body.model ?? defaultModel,
         reply,

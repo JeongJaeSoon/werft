@@ -22,14 +22,14 @@ import type {
   InstalledEngine,
   SessionGitHubMcp,
   SessionWorkspaceMcp,
-} from "../catalog/index.ts";
-import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
-import type { CheckpointOutputObject } from "../checkpoints/ports/checkpoint-verifier.ts";
+} from "../../catalog/index.ts";
+import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
+import type { CheckpointOutputObject } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
   PricedBy,
   ProviderUsage,
   SessionBudget,
-} from "../limits/index.ts";
+} from "../../limits/index.ts";
 
 // The identity every post-claim write is fenced on. The storage adapter puts
 // these values in the WHERE clause of each write; a row that no longer
