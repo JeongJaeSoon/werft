@@ -18,9 +18,111 @@ import {
   type ConversationPostGrant,
   createWebInputService,
   type ReceiveWebInput,
+  WEB_INPUT_TURN_REFUSAL_ORDER,
   type WebInputTurnRequest,
+  type WebInputTurnStanding,
   type WebInputTurnStart,
+  webInputTurnRefusal,
+  webInputTurnRefused,
 } from "./web-inputs.ts";
+
+const allowed: WebInputTurnStanding = {
+  agent: { status: "active", rollout: "on" },
+  release: true,
+  connection: true,
+  tooLong: false,
+};
+
+describe("why a web input's turn does not start", () => {
+  test("overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, the switch before the release, paused before the text", () => {
+    const cells: [WebInputTurnStanding, string, string][] = [
+      [
+        {
+          ...allowed,
+          agent: { status: "archived", rollout: "off" },
+          release: false,
+        },
+        "archived",
+        "agent_inactive",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "paused", rollout: "on" },
+          connection: false,
+        },
+        "paused",
+        "agent_inactive",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "active", rollout: "shadow" },
+          release: false,
+        },
+        "rollout_off",
+        "rollout_off",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "paused", rollout: "on" },
+          tooLong: true,
+        },
+        "paused",
+        "agent_inactive",
+      ],
+      // Deleted, the rest unread.
+      [
+        { agent: null, release: false, connection: false, tooLong: true },
+        "unknown_agent",
+        "unknown_agent",
+      ],
+    ];
+    for (const [standing, refusal, outcome] of cells) {
+      expect(webInputTurnRefusal(standing), refusal).toBe(refusal as never);
+      expect(webInputTurnRefused(refusal as never)).toEqual({
+        outcome,
+      } as never);
+    }
+    expect(webInputTurnRefusal(allowed)).toBeNull();
+  });
+
+  test("every set of refusals that hold gives the earliest of them in the order", () => {
+    const standingOf = (held: ReadonlySet<string>): WebInputTurnStanding => ({
+      agent: held.has("unknown_agent")
+        ? null
+        : {
+            status: held.has("archived")
+              ? "archived"
+              : held.has("paused")
+                ? "paused"
+                : "active",
+            rollout: held.has("rollout_off") ? "off" : "on",
+          },
+      release: !held.has("no_active_release"),
+      connection: !held.has("connection_unavailable"),
+      tooLong: held.has("too_long"),
+    });
+    let sets = 0;
+    for (
+      let mask = 0;
+      mask < 2 ** WEB_INPUT_TURN_REFUSAL_ORDER.length;
+      mask++
+    ) {
+      const held = new Set(
+        WEB_INPUT_TURN_REFUSAL_ORDER.filter((_, i) => (mask >> i) & 1),
+      );
+      // One status at a time: archived stands for both.
+      if (held.has("archived") && held.has("paused")) continue;
+      sets += 1;
+      expect(webInputTurnRefusal(standingOf(held)), [...held].join("+")).toBe(
+        WEB_INPUT_TURN_REFUSAL_ORDER.find((cause) => held.has(cause)) ?? null,
+      );
+    }
+    expect(sets).toBe(96);
+  });
+});
 
 const allow: ConversationPostGrant = {
   action: "conversation.post",

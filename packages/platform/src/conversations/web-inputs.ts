@@ -1,9 +1,11 @@
 import {
+  type AgentStatus,
   type AuthorizationAction,
   type AuthorizationDecision,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationInputId,
+  type ConversationRollout,
   type ConversationTopicId,
   type ConversationTurnDecision,
   type ConversationTurnId,
@@ -67,6 +69,63 @@ export type WebInputTurnStart =
   | { outcome: "no_active_release" }
   | { outcome: "connection_unavailable" }
   | { outcome: "too_long" };
+
+/**
+ * Why a web input's turn does not start, the first that holds in this order
+ * the one given: the agent deleted, archived, paused, its switch not on, no
+ * active release, its connection gone or a runtime this build does not run,
+ * the text past a turn's input.
+ */
+export const WEB_INPUT_TURN_REFUSAL_ORDER = [
+  "unknown_agent",
+  "archived",
+  "paused",
+  "rollout_off",
+  "no_active_release",
+  "connection_unavailable",
+  "too_long",
+] as const;
+
+export type WebInputTurnRefusal = (typeof WEB_INPUT_TURN_REFUSAL_ORDER)[number];
+
+/** What a web input's turn start knows of its agent, release and text. */
+export type WebInputTurnStanding = {
+  /** Null once the agent is deleted. */
+  agent: { status: AgentStatus; rollout: ConversationRollout } | null;
+  release: boolean;
+  /** The release's connection is there, and this build runs its runtime. */
+  connection: boolean;
+  tooLong: boolean;
+};
+
+/** The first refusal by `WEB_INPUT_TURN_REFUSAL_ORDER`, or null for none. */
+export function webInputTurnRefusal(
+  standing: WebInputTurnStanding,
+): WebInputTurnRefusal | null {
+  const { agent } = standing;
+  const holds: Record<WebInputTurnRefusal, boolean> = {
+    unknown_agent: agent === null,
+    archived: agent?.status === "archived",
+    paused: agent?.status === "paused",
+    rollout_off: agent !== null && agent.rollout !== "on",
+    no_active_release: !standing.release,
+    connection_unavailable: !standing.connection,
+    too_long: standing.tooLong,
+  };
+  return WEB_INPUT_TURN_REFUSAL_ORDER.find((cause) => holds[cause]) ?? null;
+}
+
+/** A refusal as the start answers it: archived and paused are inactive both. */
+export function webInputTurnRefused(
+  refusal: WebInputTurnRefusal,
+): Exclude<WebInputTurnStart, { outcome: "queued" }> {
+  return {
+    outcome:
+      refusal === "archived" || refusal === "paused"
+        ? "agent_inactive"
+        : refusal,
+  };
+}
 
 /** Starts a web input's turn; one input has one turn however often asked. */
 export type WebInputTurns = {

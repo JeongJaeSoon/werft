@@ -6,6 +6,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
+  type ConversationRollout,
   type ConversationTurnCallRefusal,
   type ConversationTurnId,
   type ConversationTurnState,
@@ -38,6 +39,8 @@ import {
   type UnsolicitedTurnStart,
   WEB_INPUT_TURN_DECISIONS,
   type WebInputTurns,
+  webInputTurnRefusal,
+  webInputTurnRefused,
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
@@ -515,6 +518,13 @@ export function createWebInputConversationTurns(deps: {
   calls: Pick<ConversationCalls, "issueWebInputTurn" | "endTurn">;
   queue: Pick<ConversationTurnQueue, "enqueue">;
   agents: Pick<AgentStore, "get">;
+  /** The agent's conversation switch, null once it is deleted. */
+  rollouts: {
+    rolloutOf(place: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<ConversationRollout | null>;
+  };
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
@@ -523,19 +533,34 @@ export function createWebInputConversationTurns(deps: {
   const now = deps.now ?? (() => new Date());
   return {
     async start(request) {
-      if (request.text.length > CONVERSATION_TURN_TEXT_MAX) {
-        return { outcome: "too_long" };
-      }
       const agent = await deps.agents.get(request.workspaceId, request.agentId);
-      if (agent === null) return { outcome: "unknown_agent" };
-      const release = agent.active_release;
-      if (release === null) return { outcome: "no_active_release" };
-      const connection = connectionOf(deps.catalog, release.connection_id);
-      const model = release.runtime_config_snapshot.model;
+      const rollout =
+        agent === null ? null : await deps.rollouts.rolloutOf(request);
+      const release = agent?.active_release ?? null;
+      const connection =
+        release === null
+          ? undefined
+          : connectionOf(deps.catalog, release.connection_id);
+      const model = release?.runtime_config_snapshot.model;
+      const refusal = webInputTurnRefusal({
+        agent:
+          agent === null || rollout === null
+            ? null
+            : { status: agent.agent.status, rollout },
+        release: release !== null,
+        connection:
+          release !== null &&
+          connection !== undefined &&
+          typeof model === "string" &&
+          turnRunsHere(release, deps.runtimeKinds),
+        tooLong: request.text.length > CONVERSATION_TURN_TEXT_MAX,
+      });
+      if (refusal !== null) return webInputTurnRefused(refusal);
+      // Each held above, as no refusal was found.
       if (
+        release === null ||
         connection === undefined ||
-        typeof model !== "string" ||
-        !turnRunsHere(release, deps.runtimeKinds)
+        typeof model !== "string"
       ) {
         return { outcome: "connection_unavailable" };
       }

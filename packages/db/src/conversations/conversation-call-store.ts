@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  agentStatusSchema,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationCallRefusedBy,
@@ -24,6 +25,7 @@ import {
   chooseBudgetAccount,
   placeSource,
   storedSourceSet,
+  webInputTurnRefusal,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -642,8 +644,24 @@ export function createPostgresConversationCalls(
             })
             .from(agents)
             .where(eq(agents.id, input.agentId));
-          if (agent?.status !== "active") return { outcome: "agent_inactive" };
-          if (agent.rollout !== "on") return { outcome: "rollout_off" };
+          // In the order the start judged before writing, where the
+          // release, its connection and the text passed.
+          const refusal = webInputTurnRefusal({
+            agent:
+              agent === undefined
+                ? null
+                : {
+                    status: agentStatusSchema.parse(agent.status),
+                    rollout: agent.rollout,
+                  },
+            release: true,
+            connection: true,
+            tooLong: false,
+          });
+          if (refusal === "unknown_agent" || refusal === "rollout_off") {
+            return { outcome: refusal };
+          }
+          if (refusal !== null) return { outcome: "agent_inactive" };
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,

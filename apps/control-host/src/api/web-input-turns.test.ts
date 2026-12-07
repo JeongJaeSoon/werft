@@ -97,10 +97,12 @@ function doubles(
     },
     agents: {
       get: async () => ({
+        agent: { status: "active" },
         active_release:
           "activeRelease" in options ? options.activeRelease : release,
       }),
     } as never,
+    rollouts: { rolloutOf: async () => "on" },
     catalog,
     runtimeKinds: ["claude_agent_sdk"],
     now: () => new Date("2026-12-07T00:00:00.000Z"),
@@ -326,6 +328,7 @@ describe("a web input's turn start over the store", () => {
                 },
                 agents: {
                   get: async () => ({
+                    agent: { status },
                     active_release: hasRelease
                       ? {
                           ...release,
@@ -334,20 +337,23 @@ describe("a web input's turn start over the store", () => {
                       : null,
                   }),
                 } as never,
+                rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
                 catalog,
                 runtimeKinds: ["claude_agent_sdk"],
               });
-              const expected: WebInputTurnStart["outcome"] = !hasRelease
-                ? "no_active_release"
-                : !connected
-                  ? "connection_unavailable"
-                  : earlier
-                    ? "duplicate"
-                    : status !== "active"
-                      ? "agent_inactive"
-                      : rollout !== "on"
-                        ? "rollout_off"
-                        : "queued";
+              // The refusal order first, before anything is written.
+              const expected: WebInputTurnStart["outcome"] =
+                status !== "active"
+                  ? "agent_inactive"
+                  : rollout !== "on"
+                    ? "rollout_off"
+                    : !hasRelease
+                      ? "no_active_release"
+                      : !connected
+                        ? "connection_unavailable"
+                        : earlier
+                          ? "duplicate"
+                          : "queued";
               const started = await turns.start(asked);
               const written = await m2Turns(asked.agentId);
               expect(
