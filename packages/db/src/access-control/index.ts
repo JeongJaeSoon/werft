@@ -36,7 +36,6 @@ export {
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
-export { sessionAllowCovers } from "./request-places.ts";
 export {
   keyReaches,
   lockAgentUsage,

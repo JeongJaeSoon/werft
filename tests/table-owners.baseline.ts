@@ -145,7 +145,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/members.ts -> sessions",
     "packages/db/src/access-control/model-cut-notices.ts -> agents",
     "packages/db/src/access-control/model-cut-notices.ts -> slack_outbox",
-    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
     "packages/db/src/access-control/requester-locks.ts -> agent_releases",
     "packages/db/src/access-control/requester-locks.ts -> agents",
     "packages/db/src/access-control/requester-locks.ts -> session_shares",
