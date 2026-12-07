@@ -1058,7 +1058,7 @@ Slack 멘션 턴이 결정 없이(`no_decision`) 끝나면, slack 역할의 턴 
 "밖으로 나간 것"은 다음 가운데 하나다. 나간 것이 있는 시도는 다시 하지 않는다. 같은 말이나 도구 효과가 두 번 나갈 수 있어서다.
 
 - turn에 결정이나 작업 효과(`decision`, `task_effect`)가 적혔다.
-- 그 turn의 `slack_outbox` 줄이 있다(다시 시도 안내 줄과 기다림 안내 줄은 뺀다).
+- 그 turn의 `slack_outbox` 줄이 있다(키가 `mention_retry_notice:`로 시작하는 줄, 곧 다시 시도 안내 줄과 기다림 안내 줄은 뺀다).
 - 그 turn의 provider 호출의 끝 보고가 turn이 끝난 뒤 기다림 상한(30초) 안에 오지 않았다. 아직 `in_flight`이거나, 상한이 지난 뒤에 왔다. 정산된 호출은 적힌 끝 시각(`ended_at`)이 상한 뒤면 상한 뒤에 온 것으로 읽는다(그 시각이 상한 전인데 커밋이 상한 뒤인 경우는 알려진 한계).
 
 provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는다. 시도마다 자기 호출과 원장 줄을 따로 잡는다.
@@ -1074,7 +1074,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M7 | 시도가 `emergency_stopped`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 됨 | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
 | M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번. 다시 쓴 시도는 큐에서 topic의 자리를 기다린다(3절 "턴 큐"의 `queued` → `leased` 조건). 기다린 시간으로는 끝나지 않고, 실패 문구도 나지 않는다 | 나간 것이 없음 | 턴 끝내기 pass |
 | M9 | 시도가 큐에서 runtime이나 자리를 기다림(`queued`), 또는 runtime이 쥐고 돌림(`leased`) | 그대로. pass는 그 시도를 집지 않고(`due`), 집었더라도 끝내지 않는다. 스레드는 처리 중 그대로 | 기다린 시간과 상관없음. 끝은 큐가 낸다(`not_taken`, `lease_expired`, runtime의 보고) | 턴 끝내기 pass |
-| M10 | 시도가 큐에서 기다림(`queued`), 그 turn을 쓴 때부터 `MENTION_TURN_WAIT_LINE_MS`(10초)가 지남 | 스레드에 기다림 안내 한 줄(`mentionWaiting`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로 | 그 글에 기다림 안내도 다시 시도 안내도 아직 없음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님 | 턴 끝내기 pass(끝낸 시도를 다 본 뒤) |
+| M10 | 멘션·DM의 시도가 큐에서 기다림(`queued`), 그 글을 받은 때(첫 시도를 쓴 때)부터 `MENTION_TURN_WAIT_LINE_MS`(10초)가 지남. 다시 쓴 시도도 첫 시도부터 잰다 | 스레드에 기다림 안내 한 줄(`mentionWaiting`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로 | 그 글에 기다림 안내도 다시 시도 안내도 아직 없음, 같은 스레드에서 기다림 안내를 받은 다른 글이 아직 큐에 있거나 돌고 있지 않음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님. 참여 스레드 답글, 들은 글, 운영자 턴은 멘션 engagement가 없어 해당하지 않는다 | 턴 끝내기 pass(끝낸 시도를 다 본 뒤) |
 
 부른 시도는 기다린 시간으로 끝나지 않는다. M10의 한 줄 뒤에도 차례가 오면 돌고, 120초 같은 끝은 없다. 끝은 지금처럼 큐가 낸다(M9).
 
@@ -1128,8 +1128,8 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | MR31 | 자리를 기다리는 시도를 기다린 시간 때문에 실패 문구로 끝내는 것. 큐에서 기다리는 시도는 pass가 끝내지 않는다(M9) | `a try refused its topic's place is written again once, uncounted; that try waits in the queue however long the place is held, never ended on the failure line, and is answered once it is free`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a turn still in its queue an hour after it was written is left there: not ended, nothing said, its thread still processing` |
 | MR32 | runtime이 없어 끝난 시도(`not_taken`)를 자리 기다림으로 읽어 실패 문구를 내지 않는 것. 진짜 고장은 전과 같이 세 번 만에 실패 문구로 끝난다 | `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `with no runtime there its third try ends untaken on the failure line, and its thread is set back` |
 | MR33 | 기다리는 시도가 pass의 한 번 몫(`limit`)을 채워 끝난 시도가 뒤로 밀리는 것. `due`는 큐에서 기다리거나 도는 시도를 빼고 읽는다 | `packages/db/src/conversations/unasked-turns.test.ts`의 `a turn waiting in its queue for a place, or out with a runtime, is not due until something of it is: its take time up, too late to hand out, its lease run out` |
-| MR34 | 기다림 안내를 한 글에 두 번 다는 것, 10초 전에 다는 것, 다시 시도 안내 뒤에 또 다는 것, 큐에서 나간 시도나 부르지 않은 turn에 다는 것. 줄은 입력마다 하나인 중복 키(`mention_wait_notice:<input_id>`)로 쓰고, 고르는 쿼리가 다시 시도 안내(`mention_retry_notice:<input_id>`)가 있는 입력을 뺀다 | `a mention whose try waits past 10 s for its slot gets the waiting line once, however many passes, then its answer; nothing ends it for waiting`, `a mention handed out within 10 s of its try gets no waiting line: its answer alone`, `packages/db/src/surface/mention-turn-retries.test.ts`의 `the tries to tell they wait: mention tries in their queue 10 s or more, none with its input's waiting or retrying line, none unasked or out to a runtime; the waiting line is no part of its try` |
-| MR35 | 기다림 안내를 "나간 것"으로 세어, 그 뒤 고장으로 끝난 시도를 다시 하지 않고 실패 문구로 끝내는 것 | `a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try`, `packages/db/src/surface/mention-turn-retries.test.ts`의 위 시험 |
+| MR34 | 기다림 안내를 한 글에 두 번 다는 것, 글을 받은 뒤 10초 전에 다는 것, 다시 쓴 시도에서 10초를 새로 재는 것, 다시 시도 안내 뒤에 또 다는 것, 같은 스레드의 기다림에 두 번 다는 것, 큐에서 나간 시도나 부르지 않은 turn에 다는 것. 줄은 입력마다 하나인 중복 키(`mention_retry_notice:wait:<input_id>`)로 쓴다 | `a mention whose try waits past 10 s for its slot gets the waiting line once, however many passes, then its answer; nothing ends it for waiting`, `a mention handed out within 10 s of coming in gets no waiting line: its answer alone`, `packages/db/src/surface/mention-turn-retries.test.ts`의 `a mention waiting in its queue is named to tell once 10 s have passed since it came in, not before, oldest first and no more than the limit`, `a mention's try again waits from when the mention came in, its first try, not from when the try again was written`, `a mention is told it waits once: one whose input has the waiting line, or the line that it is tried again, is not named again`, `a second mention waiting in a thread whose wait was told already is not named, while the told one is queued or out; one in another thread is`, `only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime` |
+| MR35 | 기다림 안내를 "나간 것"으로 세어, 그 뒤 고장으로 끝난 시도를 다시 하지 않고 실패 문구로 끝내는 것. 키를 다시 시도 줄의 접두어(`mention_retry_notice:`) 아래에 두어 옛 판 slack 역할도 나간 것으로 세지 않는다 | `a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try`, `packages/db/src/surface/mention-turn-retries.test.ts`의 `the waiting line is keyed under the retry line's prefix, so no slack role reads it as something of the try: one told it waits that ends with no decision is tried again` |
 | MR14 | 런타임이 끝을 보고한 뒤 pass가 끝내기 전에 긴급 정지가 끝낸 시도를, 채널을 다시 켠 뒤 다시 하는 것. 정지는 자기가 끝낸 turn의 이미 끝난 큐 줄을 사본이 있든 없든 `emergency_stopped`로 바꾸고 사본을 놓는다 | `a try its runtime reported before an emergency stop is not tried again once the channel is on` |
 
 M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 시험이, M6의 M1 갈래는 `a try whose call reports within the wait is tried again`이 본다.
@@ -1156,7 +1156,7 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 - 호출의 정산이 30초 상한 전의 시각으로 적히고 커밋이 상한 뒤에 되면, 커밋 전에 읽은 pass는 실패 문구로, 커밋 뒤에 읽은 pass는 다시 시도로 갈 수 있다. 두 pass가 나란히 돌고 정산 커밋이 상한을 가로지를 때만 생긴다. 그때 스레드에는 실패 문구와 다시 해 볼게요, 답이 함께 온다(순서는 두 pass의 속도에 따라 다르고, 먼저 끝난 쪽이 스레드를 active로 돌렸으면 다음 시도 동안 처리 중으로 다시 보이지 않는다). 시도 수, 원장 줄, 중복 키는 그대로다.
 - 기다림 안내는 runtime이 없어 기다리는 시도에도 단다. 10초를 넘긴 뒤 15~30초 안에 `not_taken`으로 끝나면(M9), 그 스레드에는 기다림 안내 뒤에 다시 시도 안내가 온다.
 - 기다림 안내를 쓰는 pass가 시도를 `queued`로 읽은 뒤 outbox에 넣기 전에, 그 시도가 lease돼 돌고 다른 pass가 답까지 넣으면, 기다림 안내가 답 뒤에 올 수 있다. 모델 턴 하나가 그 사이에 끝나야 생긴다.
-- 롤링 업그레이드 중 앞선 이미지의 pass는 기다림 안내를 달지 않고, 기다림 안내를 "나간 것"으로 읽는다. 그 pass가 끝낸 시도는 안내를 받은 뒤 고장 나면 다시 시도 없이 실패 문구로 끝난다.
+- 롤링 업그레이드 중 앞선 이미지의 pass는 기다림 안내를 달지 않는다. 키가 다시 시도 줄의 접두어 아래라 "나간 것"으로 읽지는 않는다.
 - 다음 시도의 permit과 멘션 옮기기를 커밋한 뒤 큐에 넣기 전에 프로세스가 멈추거나 큐 넣기가 SQL 상한(10초)에 걸리면, 앞 시도에서 다시 이을 수 없고 새 시도는 큐에 없는 turn으로 조용히 끝난다(안내 줄이 먼저 커밋됐으면 그 줄만 남고 끝 문구는 없다). 발급과 큐 넣기를 한 transaction으로 묶는 일은 후속으로 둔다.
 - 두 pass가 같은 시도를 서로 다르게 읽으면(릴리스 전환 중 한쪽은 연결을 찾지 못해 끝 문구를, 다른 쪽은 다시 시도를 고름), 두 쪽 모두 상대가 쓰기 전에 읽었을 때 끝 문구와 다음 시도가 함께 갈 수 있다(MR23은 한쪽이 먼저 커밋한 순서만 막는다). 끝 줄 쓰기와 멘션 옮기기를 한 잠금 아래 두는 일은 후속으로 둔다.
 

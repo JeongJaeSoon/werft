@@ -699,8 +699,9 @@ export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
  */
 export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
 /**
- * How long a mention's try waits in its queue before its thread is told, once
- * for the mention, that it will be answered after what came first. The try
+ * How long after a mention came in its try waits in its queue before its
+ * thread is told, once for the mention, that it will be answered after what
+ * came first. The try
  * waits on however long that is: nothing ends it for waiting.
  */
 export const MENTION_TURN_WAIT_LINE_MS = 10_000;
@@ -755,9 +756,10 @@ export interface MentionTurnRetryStore {
     line: MentionTurnLine,
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
   /**
-   * Up to `limit` mention tries still waiting in their queue `waitMs` after
-   * they were written, by `at`, oldest first, whose input has neither its
-   * `waiting` line nor its `retrying` line written.
+   * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
+   * after the mention came in (its first try was written), by `at`, oldest
+   * first: none whose input has its `waiting` or `retrying` line written, nor
+   * one of a thread whose other mention, told it waits, is still queued or out.
    */
   waitedPast(
     waitMs: number,

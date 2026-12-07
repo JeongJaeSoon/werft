@@ -7208,7 +7208,7 @@ describe.each(ENGINES)(
       });
     };
 
-    test("a mention handed out within 10 s of its try gets no waiting line: its answer alone", async () => {
+    test("a mention handed out within 10 s of coming in gets no waiting line: its answer alone", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const start = Date.now();
       await deliver(fixture, mention("100.000100"));
