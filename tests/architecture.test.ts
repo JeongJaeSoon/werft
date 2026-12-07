@@ -1981,17 +1981,20 @@ function isChannelAdapter(repo: string, directory: string): boolean {
 
 // The workspace packages a forge or chat adapter may use. testkit is the one
 // shared test dependency every package may declare as a devDependency.
+// system holds OS helpers with no domain meaning: the push's bounded git runs
+// through it.
 const channelAdapterAllowed = new Set([
   "@werft-ai/platform",
   "@werft-ai/contracts",
   "@werft-ai/observability",
   "@werft-ai/storage",
+  "@werft-ai/system",
   "@werft-ai/testkit",
 ]);
 
 /**
  * R2: a forge or chat adapter takes platform, contracts, observability,
- * storage and its own SDK only: any other workspace package (another adapter,
+ * storage, system and its own SDK only: any other workspace package (another adapter,
  * db, runtime-core, an app) is a violation, in package.json or in an import.
  */
 export async function adapterBoundaryViolations(

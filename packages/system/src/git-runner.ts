@@ -3,9 +3,7 @@ import {
   type GitResourceLimits,
   gitCommand,
   killProcessGroup,
-} from "@werft-ai/system";
-
-export type { GitResourceLimits };
+} from "./git-process.ts";
 
 export interface GitCommandResult {
   readonly exitCode: number;

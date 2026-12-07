@@ -22,13 +22,6 @@ export {
 } from "./checkpoint-objects.ts";
 export { rangeAttribution } from "./commit-range-attribution.ts";
 export {
-  defaultGitRunner,
-  GIT_TIMEOUT_EXIT_CODE,
-  type GitCommandOptions,
-  type GitCommandRunner,
-  type GitResourceLimits,
-} from "./git-runner.ts";
-export {
   createGitWorkspaceBundleVerifier,
   DEFAULT_GIT_VERIFY_TIMEOUT_MS,
   DEFAULT_MAX_GIT_MEMORY_BYTES,
