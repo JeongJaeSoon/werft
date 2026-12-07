@@ -424,8 +424,8 @@ describe("judgment batches", () => {
       return { run, spoken: spoken.map((each) => each.target.ts) };
     }
 
-    test("one that comes after the channel's 12 judgments in the hour is judged and answered", async () => {
-      await judgedBefore(CHANNEL, 12);
+    test("one that comes after the channel's judgments in the hour are used up is judged and answered", async () => {
+      await judgedBefore(CHANNEL, M1_JUDGMENTS_PER_CHANNEL_WINDOW);
       const ts = await reply();
 
       expect(await judgeReplies()).toEqual({
@@ -445,8 +445,8 @@ describe("judgment batches", () => {
       ]);
     });
 
-    test("it counts with the overheard batches: the 11 batches and a reply judged leave an overheard post past 12, unjudged", async () => {
-      await judgedBefore(CHANNEL, 11);
+    test("it counts with the overheard batches: batches one short of the hour's judgments and a reply judged leave the next overheard post unjudged", async () => {
+      await judgedBefore(CHANNEL, M1_JUDGMENTS_PER_CHANNEL_WINDOW - 1);
       await reply();
       expect((await judgeReplies()).run.judged).toBe(1);
       const over = await post(0);
