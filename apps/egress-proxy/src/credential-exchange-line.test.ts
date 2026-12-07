@@ -369,6 +369,39 @@ describe("a model call past the proxy's slots", () => {
     );
     expect((await held).status).toBe(200);
   });
+
+  test("a judgment's call past every slot stands in no line: it is answered inside the 25 s its caller waits", async () => {
+    const quick: Array<() => Response> = [];
+    const up = provider(quick);
+    const judgment = `wec_${randomBytes(18).toString("hex")}`;
+    const auth = authorizer((asked) =>
+      asked.token === judgment
+        ? callGrant(up.port, "second")
+        : sessionGrant(up.port),
+    );
+    // Held in the line, it would wait well past its caller's 25 s.
+    const lineHoldMs = { conversation: 60_000, first: 60_000, second: 60_000 };
+    const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
+    up.hold();
+    const held = messages(server.port, tokenOf());
+    await until(() => up.bodies.length === 1);
+    quick.push(answered);
+    const startedAt = performance.now();
+
+    const response = await Promise.race([
+      messages(server.port, judgment),
+      Bun.sleep(25_000).then(() => null),
+    ]);
+
+    expect(response?.status).toBe(200);
+    expect(performance.now() - startedAt).toBeLessThan(25_000);
+    expect(auth.asked.map((asked) => asked.token === judgment)).toEqual([
+      false,
+      true,
+    ]);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  }, 30_000);
 });
 
 describe("request body bytes in flight", () => {

@@ -147,6 +147,24 @@ test("a caller that hangs up leaves the line, and keeps no place", async () => {
   expect(served).toEqual(["next", "back"]);
 });
 
+test("a judgment's call goes at once past a full line and takes no slot", async () => {
+  const line = lineOf();
+  const held = await line.enter(line.place(tokenOf(), true), never);
+  const judgment = line.place(`wec_${tokenOf()}`, true);
+  const served: string[] = [];
+  const next = entering(line, tokenOf(), "next", served);
+
+  const release = await line.enter(judgment, never);
+
+  expect(release).not.toBeNull();
+  release?.();
+  await Bun.sleep(20);
+  expect(served).toEqual([]);
+  held?.();
+  (await next)?.();
+  expect(served).toEqual(["next"]);
+});
+
 test("a slot released twice frees one slot", async () => {
   const line = lineOf();
   const held = await line.enter(line.place(tokenOf(), true), never);

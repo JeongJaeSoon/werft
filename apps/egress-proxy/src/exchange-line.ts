@@ -17,7 +17,15 @@ import type { LineGrade } from "./provider-line-hold.ts";
  *
  * Nothing is asked of the authorizer before a slot, so a grade is what it
  * last said of the token, kept under the token's hash and never the token.
+ *
+ * A judgment's or a summary's call never stands in it: its caller waits its
+ * turn itself, its place given back, and cuts the call long before a hold
+ * here would end. It goes on to the authorizer at once, whose answer tells
+ * it when to come again.
  */
+
+/** The token of a judgment's or a summary's one call. */
+const CALLER_WAITS_TOKEN_PREFIX = "wec_";
 
 /** How long a model call is held, by what is known of it. */
 export type HoldMs = Readonly<Record<LineGrade | "conversation", number>>;
@@ -30,6 +38,8 @@ const GRADE_KEPT_MS = 10 * 60_000;
 export type Place = {
   readonly key: string;
   readonly modelCall: boolean;
+  /** Never in the line: see CALLER_WAITS_TOKEN_PREFIX. */
+  readonly callerWaits: boolean;
   readonly arrivedAt: number;
   /** When its token began to wait: before `arrivedAt` for a kept place. */
   readonly since: number;
@@ -112,6 +122,7 @@ export function createExchangeLine(options: {
       return {
         key,
         modelCall,
+        callerWaits: token.startsWith(CALLER_WAITS_TOKEN_PREFIX),
         arrivedAt,
         since: kept.get(key)?.since ?? arrivedAt,
         grade: said.get(key)?.grade,
@@ -137,6 +148,7 @@ export function createExchangeLine(options: {
      */
     enter(place: Place, gone: AbortSignal): Promise<(() => void) | null> {
       if (gone.aborted) return Promise.resolve(null);
+      if (place.callerWaits) return Promise.resolve(() => {});
       if (open < slots && waiting.length === 0) {
         kept.delete(place.key);
         return Promise.resolve(take());
