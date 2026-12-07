@@ -2675,6 +2675,13 @@
       "when": 1796659227727,
       "tag": "0476_turn_permit_read_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 478,
+      "version": "7",
+      "when": 1796670297755,
+      "tag": "0478_execution_seats",
+      "breakpoints": true
     }
   ]
 }

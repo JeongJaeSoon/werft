@@ -155,8 +155,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./schemas, at 172,107, fits. A conversation turn's place, reason, read
   // tools and withheld flag and the turn's own read (its messages' body
   // states and answer) put ./schemas at 172,273 (113 over) and ./forms at
-  // 169,272 (56 over), so each takes 128 bytes more.
-  "./schemas": 168 * 1024 + 256,
+  // 169,272 (56 over), so each takes 128 bytes more. The execution slot
+  // count's basis (its three values and the limits field) put ./schemas at
+  // 172,333 (45 over), so it takes 128 bytes more; ./forms, at 169,309, fits.
+  "./schemas": 168 * 1024 + 384,
   "./forms": 165 * 1024 + 384,
 };
 

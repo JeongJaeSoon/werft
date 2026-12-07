@@ -14,6 +14,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
+  type ExecutionSeats,
   InstallationConfigUnavailableError,
   type LongWorkSettings,
   type SeatSettings,
@@ -166,7 +167,10 @@ const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
   tokens: tokenLimitOf(read.get("session_token_limit")),
 });
 
-/** How the slots are shared is one read; how many there are is env's. */
+/**
+ * How the slots are shared is one read; how many there are is the
+ * scheduler's, from its row.
+ */
 const seatsOf = (
   read: InstallationConfigRead,
   slotLimit: number,
@@ -310,12 +314,15 @@ export function createInstallationConfigSource(options: {
      * What the session reader tells the scheduler's line by, from one read.
      * Without the slot count a session's place in line is not counted.
      */
-    lineRules(slotLimit?: number) {
+    lineRules(seats?: () => Promise<ExecutionSeats>) {
       return async () => {
         const read = readOf(await saved());
         return {
           budget: budgetOf(read),
-          seats: slotLimit === undefined ? undefined : seatsOf(read, slotLimit),
+          seats:
+            seats === undefined
+              ? undefined
+              : seatsOf(read, (await seats()).seats),
         };
       };
     },
@@ -367,14 +374,14 @@ export function createInstallationConfigSource(options: {
 
     /**
      * What the gateway reads when a worker asks for its next turn. How the
-     * slots are shared is one read; how many there are is env's.
+     * slots are shared is one read; how many there are is the scheduler's.
      */
-    turnSettings(slotLimit: number) {
+    turnSettings(seats: () => Promise<ExecutionSeats>) {
       return {
         turnStallAfterSec: async () =>
           readOf(await saved()).get("turn_stall_after_sec"),
         seats: async (): Promise<SeatSettings> =>
-          seatsOf(readOf(await saved()), slotLimit),
+          seatsOf(readOf(await saved()), (await seats()).seats),
       };
     },
 

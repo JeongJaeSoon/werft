@@ -1,6 +1,6 @@
 {
-  "id": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
-  "prevId": "5b0e8e3c-f118-4028-b0f1-f42994059342",
+  "id": "ad9a7298-6226-41d2-9313-718e87edf89d",
+  "prevId": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9249,6 +9249,76 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.execution_seats": {
+      "name": "execution_seats",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "seats": {
+          "name": "seats",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "basis": {
+          "name": "basis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "memory_bytes": {
+          "name": "memory_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cpus": {
+          "name": "cpus",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seat_memory_bytes": {
+          "name": "seat_memory_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "execution_seats_single_row_check": {
+          "name": "execution_seats_single_row_check",
+          "value": "\"execution_seats\".\"id\""
+        },
+        "execution_seats_seats_check": {
+          "name": "execution_seats_seats_check",
+          "value": "\"execution_seats\".\"seats\" >= 0"
+        },
+        "execution_seats_basis_check": {
+          "name": "execution_seats_basis_check",
+          "value": "\"execution_seats\".\"basis\" IN ('configured', 'default', 'computed')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.executions": {
