@@ -169,11 +169,7 @@ function SummaryQuestion({
   const formRef = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
   const [open, setOpen] = useState(false);
-  const expired = useExpired(
-    request.request_id,
-    request.expires_at,
-    Date.now(),
-  );
+  const expired = useExpired(request, Date.now());
   // Expiry takes the line's toggle away; the form's own notice may be hidden.
   const { noticeRef, within } = useExpiryFocus(expired);
   const prompt = request.questions[0]?.prompt;
@@ -750,10 +746,15 @@ export function PendingAnswers({
     outcome?.kind === "error" && outcome.requestId === request.request_id
       ? outcome.text
       : undefined;
-  const expires = (at: string) => t("session.pending.expires", { at });
+  // One that lapsed while its session stays paused on it still takes an
+  // answer, and says so where its deadline was.
+  const expiresFor = (request: PendingRequest) => (at: string) =>
+    request.expired === true
+      ? t("session.pending.expiredHeld")
+      : t("session.pending.expires", { at });
   // A parked group expires together, at its earliest.
   const parkedUntil = items
-    .filter((request) => request.state === "parked")
+    .filter((request) => request.state === "parked" && !request.expired)
     .map((request) => request.expires_at)
     .sort()[0];
   const goOn = t(
@@ -762,8 +763,8 @@ export function PendingAnswers({
       : "session.pending.continueSession",
   );
   // A parked request lapses into a denial the task carries on with only
-  // where the server says so; elsewhere (timed parks off, a person's pause,
-  // an older server) the session stays paused for a person's resume.
+  // where the server says so (a park that left the session running);
+  // elsewhere the session stays paused.
   const carriesOn = (request: PendingRequest) =>
     request.on_expiry === "carry_on";
   const parkHeld = items.some(
@@ -788,7 +789,7 @@ export function PendingAnswers({
       error={errorFor(request)}
       messages={{
         title: t("session.pending.question"),
-        expires,
+        expires: expiresFor(request),
         expired: expiredFor(request),
         freeText: t("session.answer.freeText"),
         unanswered: t("session.answer.unanswered"),
@@ -891,7 +892,7 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
-                    expires,
+                    expires: expiresFor(request),
                     expired: expiredFor(request),
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
@@ -927,7 +928,7 @@ export function PendingAnswers({
                   meta={metaFor(request)}
                   messages={{
                     open: t("session.answer.open"),
-                    expires: expires(
+                    expires: expiresFor(request)(
                       formatTimestamp(request.expires_at, locale),
                     ),
                     expired: expiredFor(request),

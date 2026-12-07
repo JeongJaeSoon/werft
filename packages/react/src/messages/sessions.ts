@@ -181,7 +181,9 @@ export const sessionsKo = {
   "session.pending.parkExpired":
     "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
   "session.pending.parkedHeld":
-    "답을 기다리며 일시 정지했습니다. {at}까지 답하면 이어 갑니다. 답이 없으면 누군가 다시 시작할 때까지 멈춰 있습니다.",
+    "답을 기다리며 일시 정지했습니다. {at}까지 답하면 이어 갑니다.",
+  "session.pending.expiredHeld":
+    "기한이 지나 일시 정지했습니다. 지금 답하면 이어 갑니다.",
   "session.pending.parkExpiredHeld":
     "답이 없어 요청이 만료되었습니다. 세션은 누군가 다시 시작할 때까지 멈춰 있습니다.",
   "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
@@ -610,7 +612,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.parkExpired":
     "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
   "session.pending.parkedHeld":
-    "Paused while waiting for an answer. An answer by {at} carries it on; with none, it stays paused until someone resumes it.",
+    "Paused while waiting for an answer. An answer by {at} carries it on.",
+  "session.pending.expiredHeld":
+    "Paused because the deadline passed. Answer now to carry it on.",
   "session.pending.parkExpiredHeld":
     "Nobody answered, so the request expired. The session stays paused until someone resumes it.",
   "session.pending.continueThread":
@@ -1040,7 +1044,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.parkExpired":
     "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
   "session.pending.parkedHeld":
-    "回答を待って一時停止しました。{at}までに回答があれば再開します。回答がなければ、誰かが再開するまで停止したままです。",
+    "回答を待って一時停止しました。{at}までに回答があれば再開します。",
+  "session.pending.expiredHeld":
+    "期限が過ぎたため一時停止しました。今答えると再開します。",
   "session.pending.parkExpiredHeld":
     "回答がなかったため、リクエストは期限切れになりました。誰かが再開するまでセッションは停止したままです。",
   "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",

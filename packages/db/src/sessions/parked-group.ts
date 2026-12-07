@@ -62,14 +62,15 @@ export type ContinuationSources = Pick<
 >;
 
 /**
- * Who closes a parked group. `answer`, `interrupt` (another group
- * cancelled), `expiry` and `execution_gone` are the platform undoing its
- * own park, so they resume only a session the park
+ * Who closes a parked group. `answer`, `input` (a person's new input),
+ * `interrupt` (another group cancelled), `expiry` and `execution_gone` are
+ * the platform undoing its own park, so they resume only a session the park
  * still holds; `resume` is a person with control rights, who may carry on a
  * pause they took over; `close` ends the group unresumed.
  */
 export type ParkedGroupCaller =
   | "answer"
+  | "input"
   | "interrupt"
   | "expiry"
   | "execution_gone"
@@ -83,8 +84,9 @@ export type ParkedGroupResult =
       waitingFor: number;
       // What a caller limit refused a turn this call would have carried on.
       refused?: CallerLimitDimension;
-      // The parked turns a timed park's lapse carried on with the denials.
-      expiredCarried?: number[];
+      // The parked turns whose group lapsed unanswered under a system park
+      // and stays paused, for a person to answer or write to.
+      expiredHeld?: number[];
     }
   | { outcome: "pending_requests_open"; waitingFor: number };
 
@@ -94,20 +96,29 @@ export type ParkExpiryFacts = {
   // `waiting`: a request of the group can still be answered. `answered`:
   // none can and one was. `expired`: none can and none was.
   group: "waiting" | "answered" | "expired";
+  // A person acted on the session: an answer, or their new input.
+  woken?: boolean;
 };
 
 /**
- * What the platform closing its own park (an answer, an expiry, an
- * interrupt, the execution gone) does with one group: `carry_on` queues the
- * turn that goes on with its answers and denials, `hold` leaves it for a
- * person's resume. A drain park (the session stayed active) and a system
- * park carry any closed group on, an all-expired one too: nobody answering
- * is the denial. A person's pause, or any other state, holds.
+ * What the platform closing its own park (an answer, a person's input, an
+ * expiry, an interrupt, the execution gone) does with one group: `carry_on`
+ * queues the turn that goes on with its answers and denials, `hold` leaves
+ * it paused. A drain park (the session stayed active) carries any closed
+ * group on. A system park carries on a group a person answered, and an
+ * all-expired one only once a person acts on the session: until then it
+ * stays paused, its requests still answerable, holding no execution slot.
+ * A person's pause, or any other state, holds.
  */
 export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
   if (facts.group === "waiting") return "hold";
   if (facts.admission === "active") return "carry_on";
-  return facts.admission === "paused" && facts.pauseReason === "awaiting_input"
+  if (
+    !(facts.admission === "paused" && facts.pauseReason === "awaiting_input")
+  ) {
+    return "hold";
+  }
+  return facts.group === "answered" || facts.woken === true
     ? "carry_on"
     : "hold";
 }
@@ -162,7 +173,7 @@ function waitingIn(rows: GroupRow[], at: Date): number {
 async function expireLapsedParked(
   tx: Database,
   input: { sessionId: string; turnRowId?: number; at: Date },
-): Promise<string[]> {
+): Promise<Set<number>> {
   const expired = await tx
     .update(pendingRequests)
     .set({
@@ -195,7 +206,7 @@ async function expireLapsedParked(
     turnRowId: turnIds.size === 1 ? ([...turnIds][0] ?? null) : null,
     now: input.at,
   });
-  return ids;
+  return turnIds;
 }
 
 /**
@@ -204,9 +215,11 @@ async function expireLapsedParked(
  * answers is queued behind what the session already holds (turns run in
  * sequence order, which checkpoint coverage relies on), its allows become
  * grants, and a session the park paused goes `resuming` once no group is
- * left. A group that only expired under a system park carries on with the
- * denials; under a pause a person took over it stays until they resume it
- * (parkExpiryOutcome). The caller holds the session row lock.
+ * left. A group that only expired under a system park stays paused until a
+ * person answers it, writes to the session or resumes it, and then carries
+ * on with the denials; under a pause a person took over it stays until they
+ * resume it (parkExpiryOutcome). A person's input wakes only a park nothing
+ * of which is still open. The caller holds the session row lock.
  */
 export async function closeParkedGroup(
   tx: Database,
@@ -276,26 +289,42 @@ export async function closeParkedGroup(
   if (!(parkedBySystem || session.admissionState === "active")) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
+  // Input wakes a park that is all lapsed: one still waiting on an answer
+  // keeps it, as before, behind the turn that answer carries on.
+  if (
+    input.by === "input" &&
+    (!parkedBySystem || waitingFor > 0 || groups.length === 0)
+  ) {
+    return { outcome: "ok", resumed: false, waitingFor };
+  }
+  const woken = input.by === "answer" || input.by === "input";
   let continued = 0;
   let refused = 0;
   let refusedBy: CallerLimitDimension | undefined;
   let lastAnswered: GroupRow | undefined;
-  const expiredCarried: number[] = [];
+  const expiredHeld: number[] = [];
   for (const [index, group] of groups.entries()) {
     const answered = group.rows
       .filter((row) => row.answeredAt !== null)
       .sort((a, b) => (a.answerSequence ?? 0) - (b.answerSequence ?? 0));
+    const state =
+      waiting[index] !== 0
+        ? "waiting"
+        : answered.length > 0
+          ? "answered"
+          : "expired";
     const outcome = parkExpiryOutcome({
       admission: session.admissionState as ParkExpiryFacts["admission"],
       pauseReason: session.pauseReason,
-      group:
-        waiting[index] !== 0
-          ? "waiting"
-          : answered.length > 0
-            ? "answered"
-            : "expired",
+      group: state,
+      woken,
     });
-    if (outcome === "hold") continue;
+    if (outcome === "hold") {
+      if (parkedBySystem && state === "expired") {
+        expiredHeld.push(group.turnRowId);
+      }
+      continue;
+    }
     const carried = await continueParkedTurn(
       tx,
       session,
@@ -310,11 +339,8 @@ export async function closeParkedGroup(
     }
     continued += 1;
     lastAnswered = answered.at(-1) ?? lastAnswered;
-    if (parkedBySystem && answered.length === 0) {
-      expiredCarried.push(group.turnRowId);
-    }
   }
-  const lapsed = expiredCarried.length === 0 ? {} : { expiredCarried };
+  const lapsed = expiredHeld.length === 0 ? {} : { expiredHeld };
   if (!parkedBySystem) {
     return {
       outcome: "ok",
@@ -356,6 +382,40 @@ export async function closeParkedGroup(
     ...refusal(refusedBy),
     ...lapsed,
   };
+}
+
+/**
+ * A person's input to a session the platform's park holds paused with
+ * nothing of it still open: each group carries on, its lapsed requests as
+ * denials, ahead of the input, and the session goes `resuming`. False when
+ * the park still waits on an answer, holds nothing, or its workspace is
+ * being reclaimed. The caller holds the session row lock.
+ */
+export async function wakeLapsedPark(
+  tx: Database,
+  sessionId: string,
+  input: { actor: ReceiptActor | null; requestId: string | null },
+  sources: ContinuationSources,
+): Promise<boolean> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (
+    session?.admissionState !== "paused" ||
+    session.pauseReason !== "awaiting_input" ||
+    session.workspaceReclaimId !== null
+  ) {
+    return false;
+  }
+  const woke = await closeParkedGroup(
+    tx,
+    session,
+    { by: "input", at: await dbNow(tx), ...input },
+    sources,
+  );
+  return woke.outcome === "ok" && woke.resumed;
 }
 
 function refusal(dimension: CallerLimitDimension | undefined) {
@@ -875,9 +935,10 @@ export async function abandonUndeliveredParked(
 /**
  * The reconciler's pass over parked requests whose deadline passed with no
  * worker left to deny them: each is settled expired and its group closed,
- * which carries the turn on when another request of it was answered, or,
- * for a timed park, with the denials. `tellExpired` writes the line of the
- * latter in the same transaction. Returns the sessions it touched.
+ * which carries the turn on when another request of it was answered. A
+ * group nobody answered under a system park stays paused, still
+ * answerable; `tellExpired` writes its line in the same transaction.
+ * Returns the sessions it touched.
  */
 export async function expireParkedGroups(
   db: Database,
@@ -921,8 +982,8 @@ export async function expireParkedGroups(
         return false;
       }
       const at = await dbNow(tx);
-      const ids = await expireLapsedParked(tx, { sessionId, at });
-      if (ids.length === 0) return false;
+      const lapsed = await expireLapsedParked(tx, { sessionId, at });
+      if (lapsed.size === 0) return false;
       const closed = await closeParkedGroup(
         tx,
         session,
@@ -930,7 +991,9 @@ export async function expireParkedGroups(
         sources,
       );
       if (closed.outcome === "ok" && tellExpired !== undefined) {
-        for (const turnRowId of closed.expiredCarried ?? []) {
+        // A group held by an earlier pass was told then.
+        for (const turnRowId of closed.expiredHeld ?? []) {
+          if (!lapsed.has(turnRowId)) continue;
           await tellExpired(tx, { sessionId, turnRowId });
         }
       }

@@ -136,9 +136,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms, at 168,512, fits. The home timeline's query and items (their
   // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over
   // its budget) and ./forms 102 bytes over that 168,512 (38 over its
-  // budget), so each takes 128 bytes more.
-  "./schemas": 167 * 1024 + 512,
-  "./forms": 164 * 1024 + 768,
+  // budget), so each takes 128 bytes more. A pending request's expired flag,
+  // a message's resumed and the Slack notices that say a task stays paused
+  // past its expiry put ./schemas 256 bytes and ./forms 179 bytes over that,
+  // so ./schemas takes 384 bytes more and ./forms 256.
+  "./schemas": 167 * 1024 + 896,
+  "./forms": 165 * 1024,
 };
 
 test("every entry has a budget", () => {

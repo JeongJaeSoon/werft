@@ -196,6 +196,7 @@ import {
 } from "./input-participation.ts";
 import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
+import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -225,6 +226,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
+import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -275,33 +277,6 @@ async function recordAcceptance(
     }),
     { principal, operation, resource, key, payloadHash },
   );
-}
-
-// What a turn, and the session's first one, keep of who asked and why they
-// could. A key with no person is the requester itself, and so is a Slack
-// bot the agent answers (its Slack user id).
-function usageRecord(usage: UsageDecision | null, requester: Requester) {
-  const kind =
-    requester.userId !== null
-      ? ("user" as const)
-      : requester.apiKeyId !== null
-        ? ("api_key" as const)
-        : requester.slackBotUserId !== null
-          ? ("slack_bot" as const)
-          : null;
-  return {
-    usageBasis: usage?.allowed ? usage.basis : null,
-    usageTeamId: usage?.allowed ? usage.teamId : null,
-    requesterKind: kind,
-    requesterId:
-      kind === "user"
-        ? requester.userId
-        : kind === "api_key"
-          ? requester.apiKeyId
-          : kind === "slack_bot"
-            ? requester.slackBotUserId
-            : null,
-  };
 }
 
 /**
@@ -441,13 +416,14 @@ async function insertQueuedTurn(
       sentByPerson: personTurn(input),
       ...(await newTurnQueue(tx, input)),
     })
-    .returning({ id: turns.id });
+    .returning({ id: turns.id, sentByPerson: turns.sentByPerson });
   if (!turn) throw new Error("Failed to insert turn");
   await enqueueWithin(tx, {
     sessionId: input.sessionId,
     turnId: turn.id,
     payload: { message: input.message },
   });
+  return turn.sentByPerson;
 }
 
 /**
@@ -506,10 +482,12 @@ function originOf(
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
+ * `continued` stores a parked turn a person's input carries on.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
+  continued: ContinuationSources = { continuedSources: async () => null },
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -1205,7 +1183,7 @@ export function createPostgresSessionUnitOfWork(
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const sequence = await inputSequence(tx, session);
-        await insertQueuedTurn(tx, {
+        const byPerson = await insertQueuedTurn(tx, {
           sessionId: sessionId,
           sequence,
           message,
@@ -1270,6 +1248,10 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
+        // A person's input wakes a park whose requests all lapsed
+        // unanswered; a bot's, a key's or the platform's waits with it.
+        const resumed =
+          byPerson && (await wakeLapsedPark(tx, sessionId, scope, continued));
 
         const receiptId = randomUUID();
         const turnId = String(sequence);
@@ -1277,6 +1259,7 @@ export function createPostgresSessionUnitOfWork(
           turn_id: turnId,
           receipt_id: receiptId,
           receipt_status: "accepted",
+          ...(resumed ? { resumed: true } : {}),
         };
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,

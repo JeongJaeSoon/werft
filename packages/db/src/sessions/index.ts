@@ -48,7 +48,7 @@ export {
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
-  actionableRequest,
+  answerableRequest,
   awaitingInputAt,
   sessionNeedsInput,
 } from "./pending-status.ts";
