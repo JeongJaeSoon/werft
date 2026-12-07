@@ -179,9 +179,10 @@ async function settled(answer: Promise<unknown>): Promise<boolean> {
   ]);
 }
 
-const near = (ms: number, want: number) => {
+/** At `want` and before `next`: a loaded runner's timers are late, never early. */
+const between = (ms: number, want: number, next: number) => {
   expect(ms).toBeGreaterThanOrEqual(want - 30);
-  expect(ms).toBeLessThan(want + 150);
+  expect(ms).toBeLessThan(next - 30);
 };
 
 describe("a model call past the proxy's slots", () => {
@@ -312,7 +313,7 @@ describe("a model call past the proxy's slots", () => {
                 : undefined,
           ),
     );
-    const lineHoldMs = { conversation: 200, first: 600, second: 400 };
+    const lineHoldMs = { conversation: 300, first: 1_500, second: 900 };
     const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
     // What the authorizer says of each token, on a call that goes at once.
     for (const token of Object.values(tokens)) {
@@ -340,9 +341,9 @@ describe("a model call past the proxy's slots", () => {
       ended(tokens.second),
     ]);
 
-    near(conversation, lineHoldMs.conversation);
-    near(first, lineHoldMs.first);
-    near(second, lineHoldMs.second);
+    between(conversation, lineHoldMs.conversation, lineHoldMs.second);
+    between(second, lineHoldMs.second, lineHoldMs.first);
+    between(first, lineHoldMs.first, lineHoldMs.first + 2_000);
     // Waiting, none asked the authorizer or reached the provider.
     expect(auth.asked).toHaveLength(asked);
     expect(up.bodies).toHaveLength(4);
@@ -356,7 +357,7 @@ describe("a model call past the proxy's slots", () => {
     const auth = authorizer(() =>
       waits ? waitInLine("second") : sessionGrant(up.port),
     );
-    const lineHoldMs = { first: 600, second: 600 };
+    const lineHoldMs = { first: 1_200, second: 1_200 };
     const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
     up.hold();
     const held = messages(server.port, tokenOf());
@@ -365,7 +366,8 @@ describe("a model call past the proxy's slots", () => {
     const startedAt = performance.now();
     const waiting = messages(server.port, tokenOf());
     // Half its hold goes in the line for a slot.
-    await Bun.sleep(300);
+    const inLineMs = 600;
+    await Bun.sleep(inLineMs);
     up.letGo();
 
     const response = await waiting;
@@ -373,7 +375,12 @@ describe("a model call past the proxy's slots", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("1");
     expect(await response.text()).toContain("provider_line");
-    near(performance.now() - startedAt, lineHoldMs.second);
+    // Counted apart, the two waits would end at their sum.
+    between(
+      performance.now() - startedAt,
+      lineHoldMs.second,
+      inLineMs + lineHoldMs.second,
+    );
     expect((await held).status).toBe(200);
   });
 });
@@ -431,9 +438,13 @@ describe("request body bytes in flight", () => {
 
   test("bundles going to the object store take none of a model call's room, nor a model call any of theirs", async () => {
     const up = provider();
+    let answerUpload: () => void = () => {};
+    const uploadAnswered = new Promise<void>((answer) => {
+      answerUpload = answer;
+    });
     const auth = authorizer(async ({ purpose }) => {
       // The upload's question stays unanswered, its body reserved meanwhile.
-      if (purpose === "object_store") await Bun.sleep(2_000);
+      if (purpose === "object_store") await uploadAnswered;
       return purpose === "object_store"
         ? new Response("no", { status: 401 })
         : sessionGrant(up.port);
@@ -457,6 +468,7 @@ describe("request body bytes in flight", () => {
     expect(second.status).toBe(503);
     expect(second.headers.get("retry-after")).toBe("1");
     expect(await second.text()).toContain("too many request bytes in flight");
+    answerUpload();
     expect((await bundle).status).toBe(401);
   });
 });

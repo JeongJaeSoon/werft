@@ -74,10 +74,8 @@ test("a model call is held 120 s as a conversation call, 240 s in the first grad
 });
 
 test("a call still waiting when its hold ends is told so, each kind at its own time: a conversation call, the two grades, one nothing is known of, and an exchange that is no model call", async () => {
-  const line = lineOf({
-    holdMs: { conversation: 120, first: 240, second: 180 },
-    waitMs: 60,
-  });
+  const holdMs = { conversation: 300, first: 1_100, second: 700 };
+  const line = lineOf({ holdMs, waitMs: 50 });
   const held = await line.enter(line.place(tokenOf(), true), never);
   const startedAt = performance.now();
   const ended = async (place: ReturnType<ExchangeLine["place"]>) => {
@@ -93,16 +91,18 @@ test("a call still waiting when its hold ends is told so, each kind at its own t
     ended(line.place(tokenOf(), false)),
   ]);
 
-  const near = (ms: number, want: number) => {
+  // At its own time and before the next kind's: a loaded runner's timers are
+  // late, never early.
+  const between = (ms: number, want: number, next: number) => {
     expect(ms).toBeGreaterThanOrEqual(want - 15);
-    expect(ms).toBeLessThan(want + 55);
+    expect(ms).toBeLessThan(next - 15);
   };
-  near(conversation, 120);
-  near(first, 240);
-  near(second, 180);
+  between(other, 50, holdMs.conversation);
+  between(conversation, holdMs.conversation, holdMs.second);
+  between(second, holdMs.second, holdMs.first);
   // Unknown: the second grade's, the shorter of the two.
-  near(unknown, 180);
-  near(other, 60);
+  between(unknown, holdMs.second, holdMs.first);
+  between(first, holdMs.first, holdMs.first + 2_000);
   held?.();
 });
 

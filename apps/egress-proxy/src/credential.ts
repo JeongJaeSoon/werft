@@ -3,6 +3,13 @@ import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
 import { createExchangeLine } from "./exchange-line.ts";
+import {
+  ENGINE_QUERY,
+  outsideLimits,
+  PROVIDER_PATHS,
+  type RequestLimits,
+  requestLimitsOf,
+} from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
@@ -77,13 +84,6 @@ import {
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
-import {
-  ENGINE_QUERY,
-  outsideLimits,
-  PROVIDER_PATHS,
-  type RequestLimits,
-  requestLimitsOf,
-} from "./request-limits.ts";
 import {
   failedBeforeRequest,
   type UpstreamBody,
