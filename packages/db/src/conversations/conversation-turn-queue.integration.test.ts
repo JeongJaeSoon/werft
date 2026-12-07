@@ -6,13 +6,19 @@ import {
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
-import { SecretKey } from "@werft-ai/platform";
+import {
+  createM1Judge,
+  fitContext,
+  type M1Subject,
+  SecretKey,
+} from "@werft-ai/platform";
 import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conversation-turn-queue";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
@@ -23,6 +29,7 @@ import {
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { slotsInUse } from "./conversation-slots.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -853,6 +860,184 @@ integration("the installation's slots across API processes", () => {
         round,
         1,
       ]);
+    }
+  }, 120_000);
+
+  test("two processes' judgments back from their 429 waits at once into the last slot: one takes it, the other waits in line", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    await a.pool.query("DELETE FROM conversation_turn_queue");
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const stores = [
+      createPostgresM1JudgmentStore(a.db),
+      createPostgresM1JudgmentStore(b.db),
+    ];
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    for (let round = 0; round < 10; round += 1) {
+      // Two threads' replies claimed, their judgments waiting out a 429.
+      const inputs = [
+        await heldReply(a.db, await fixture.turn()),
+        await heldReply(a.db, await fixture.turn()),
+      ];
+      const { rows } = await a.pool.query<{ id: string }>(
+        `UPDATE conversation_judgments SET claimed_at = $1
+         WHERE input_id = ANY($2::uuid[]) RETURNING id`,
+        [now, inputs],
+      );
+      const waiting = rows.map((row) => ({ reply: row.id as never }));
+      expect(waiting).toHaveLength(2);
+      for (const [index, on] of waiting.entries()) {
+        await stores[index]?.waiting(on, at(11_000));
+      }
+      // Whatever else holds a slot while they wait, and one slot more.
+      const held = await a.db.transaction(
+        async (tx) =>
+          (await slotsInUse(tx, sql`${at(5_000).toISOString()}::timestamptz`))
+            .total,
+      );
+      const back = await Promise.all(
+        waiting.map((on, index) =>
+          stores[index]?.waited(on, {
+            slots: held + 1,
+            until: at(35_000),
+            now: at(12_000),
+          }),
+        ),
+      );
+      expect([
+        round,
+        back.filter((each) => each === true).length,
+        back.filter((each) => each === "waiting").length,
+      ]).toEqual([round, 1, 1]);
+      for (const on of waiting) await stores[0]?.finishReply(on.reply, null);
+    }
+  }, 120_000);
+
+  test("a thread's turn leased by one process as the reply's judgment comes back from its 429 wait on another: where the turn went out the judgment makes no other call, and where the judgment took its thread back first the turn is not handed out; never both", async () => {
+    const a = await apiProcess(8);
+    const b = await apiProcess(8);
+    const fixture = await conversationTurnQueueFixture(a.db);
+    const queue = createPostgresConversationTurnQueue(a.db, key);
+    const store = createPostgresM1JudgmentStore(b.db);
+    for (let round = 0; round < 10; round += 1) {
+      await a.pool.query("DELETE FROM conversation_turn_queue");
+      const turn = await fixture.turn();
+      const input = await heldReply(a.db, turn);
+      // Claimed on the database's clock, which its thread's turns are read
+      // against; a person's mention of the thread waits queued behind it.
+      const { rows } = await a.pool.query<{ id: string }>(
+        `UPDATE conversation_judgments SET claimed_at = now()
+         WHERE input_id = $1 RETURNING id`,
+        [input],
+      );
+      const on = { reply: rows[0]?.id as never };
+      await queue.enqueue(turn, {
+        ...entry(),
+        takeBy: new Date(Date.now() + 30_000),
+        now: new Date(),
+      });
+      // Room for the turn and the judgment both: the thread is what one of
+      // them must leave to the other.
+      const slots =
+        (await a.db.transaction(async (tx) => slotsInUse(tx, sql`now()`)))
+          .total + 2;
+
+      let elapsed = 0;
+      const calls: number[] = [];
+      let leasing: ReturnType<typeof queue.lease> | undefined;
+      const judge = createM1Judge({
+        gate: async () => true,
+        release: async () => ({
+          outcome: "ready",
+          releaseId: "release-race",
+          connectionId: "connection-race",
+          model: "model-race",
+          instructions: "",
+        }),
+        context: {
+          assemble: async (_ref, fitted) => ({
+            ...fitContext({ ...fitted, fragments: [] }),
+            unreadable: 0,
+            summaryVersion: 0,
+          }),
+        },
+        executor: {
+          run: (async (call: { attempt: number }) => {
+            calls.push(call.attempt);
+            return calls.length === 1
+              ? {
+                  outcome: "provider_error",
+                  callId: crypto.randomUUID(),
+                  status: 429,
+                  retryable: true,
+                }
+              : {
+                  outcome: "answered",
+                  callId: crypto.randomUUID(),
+                  // What a second call on the old context could answer.
+                  value: {
+                    decision: "speak",
+                    reason: "needs_agent",
+                    reply_to: null,
+                  },
+                };
+          }) as never,
+        },
+        clock: () => Date.now() + elapsed,
+        // Its wait is over at once, and the other process leases the
+        // thread's turn as the judgment asks for its thread back.
+        sleep: async (ms) => {
+          elapsed += ms;
+          leasing ??= queue.lease({
+            runtimeId: runtime(),
+            now: new Date(),
+            leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots,
+          });
+        },
+      });
+      const subject: M1Subject = {
+        grade: "m1",
+        workspaceId: turn.scope.workspace_id,
+        agentId: turn.scope.agent_id,
+        conversationId: turn.scope.conversation_id,
+        teamId: "T0QUEUE",
+        channelId: "C0QUEUE",
+        topicId: turn.scope.topic_id,
+        key: input,
+        posts: [
+          {
+            inputId: input,
+            ts: "1700000900.000001",
+            body: "a reply",
+            receivedAt: new Date(),
+            editMark: null,
+            sources: [],
+          },
+        ],
+      };
+      const judgment = await judge.judge(subject, {
+        wait: {
+          till: new Date(Date.now() + 120_000),
+          start: (until) => store.waiting(on, until),
+          resume: (until) => store.waited(on, { slots, until }),
+        },
+      });
+      const handedOut = (await leasing) != null;
+
+      // The turn out: one call. The thread taken back first: no turn out.
+      expect([round, handedOut, calls]).toEqual(
+        handedOut ? [round, true, [1]] : [round, false, [1, 2]],
+      );
+      if (handedOut) {
+        // Left to the turn: not called, and no failure of the provider's.
+        expect(judgment.record?.verdict).toEqual({
+          outcome: "not_called",
+          decision: "quiet",
+          reason: "concurrency_limited",
+        });
+      }
+      await store.finishReply(on.reply, null);
     }
   }, 120_000);
 });
