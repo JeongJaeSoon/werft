@@ -2,18 +2,25 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationCallClass,
+  type ConversationCallId,
+  type ConversationCallKey,
   type ConversationInputId,
   type ConversationTurnPriorityClass,
   conversationInputIdSchema,
 } from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { keepProviderThrottle } from "../limits/provider-throttles.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { providerCallLine } from "../schema.ts";
+import {
+  conversationCalls,
+  providerCallLine,
+  providerThrottles,
+} from "../schema.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { askProviderLineFor } from "./provider-line-ask.ts";
@@ -79,6 +86,66 @@ async function permitted(input?: {
 const ask = (tokenHash: Uint8Array) =>
   askProviderLineFor(db, { turnPermitTokenHash: tokenHash }, randomUUID());
 
+/**
+ * A one-call conversation call of the class, issued and not yet bound, and
+ * the hash of its token; a `callKey` with `attempt` makes it a later attempt
+ * of that call. A call of no class is one an image from before issued.
+ */
+async function issued(
+  callClass: ConversationCallClass | null,
+  callKey = `${randomUUID()}:${callClass}`,
+  attempt = 1,
+) {
+  const turn = await fixture.turn();
+  const tokenHash = randomBytes(32);
+  await db.insert(conversationCalls).values({
+    id: randomUUID() as ConversationCallId,
+    workspaceId: turn.scope.workspace_id,
+    agentId: turn.scope.agent_id,
+    tokenHash,
+    rootKind: "user",
+    connectionId,
+    path: "/v1/messages",
+    model,
+    maxTokens: 256,
+    maxRequestBytes: 4_096,
+    expiresAt: new Date(Date.now() + 60_000),
+    ...(callClass === null
+      ? {}
+      : {
+          conversationId: turn.scope.conversation_id,
+          callClass,
+          callKey: callKey as ConversationCallKey,
+          attempt,
+        }),
+  });
+  return { tokenHash, callKey };
+}
+
+const askCall = (tokenHash: Uint8Array) =>
+  askProviderLineFor(
+    db,
+    { conversationCallTokenHash: tokenHash },
+    randomUUID(),
+  );
+
+/** The provider's wait ran out a while ago, and so did the head's probe. */
+const providerWaitOver = () =>
+  db.update(providerThrottles).set({
+    throttledUntil: sql`clock_timestamp() - interval '1 minute'`,
+    lastOutAt: sql`clock_timestamp() - interval '1 minute'`,
+    probeOutAt: sql`clock_timestamp() - interval '1 minute'`,
+  });
+
+/** The row first waited `seconds` ago: PGlite's clock ties within one ms. */
+const waitingFor = (key: string, seconds: number) =>
+  db
+    .update(providerCallLine)
+    .set({
+      waitingSince: sql`clock_timestamp() - make_interval(secs => ${seconds}::int)`,
+    })
+    .where(eq(providerCallLine.lineKey, key));
+
 const line = () =>
   db
     .select({
@@ -133,6 +200,69 @@ describe("a conversation turn's call in the provider's line", () => {
 
   test("a token that is no permit's goes, and stands in no row", async () => {
     expect(await ask(randomBytes(32))).toEqual({ go: true });
+    expect(await line()).toEqual([]);
+  });
+});
+
+describe("a judgment or summary call in the provider's line", () => {
+  test("a judgment call and a summary call wait in the second grade, each under its call key", async () => {
+    const judgment = await issued("m1");
+    const summary = await issued("summary");
+    expect(await askCall(judgment.tokenHash)).toMatchObject({
+      go: false,
+      grade: "second",
+    });
+    expect(await askCall(summary.tokenHash)).toMatchObject({
+      go: false,
+      grade: "second",
+    });
+    expect((await line()).map((row) => [row.key, row.grade]).sort()).toEqual(
+      [
+        [`call:${judgment.callKey}`, "second"],
+        [`call:${summary.callKey}`, "second"],
+      ].sort(),
+    );
+  });
+
+  test("a judgment call that waited longer still stands behind a first-grade call that waits, and goes once none does", async () => {
+    const judgment = await issued("m1");
+    const person = await permitted({
+      inputId: newInput(),
+      attempt: 1,
+      priorityClass: "called",
+    });
+    expect(await askCall(judgment.tokenHash)).toMatchObject({ go: false });
+    expect(await ask(person.tokenHash)).toMatchObject({
+      go: false,
+      grade: "first",
+    });
+    await waitingFor(`call:${judgment.callKey}`, 60);
+    await providerWaitOver();
+    expect(await askCall(judgment.tokenHash)).toMatchObject({
+      go: false,
+      grade: "second",
+    });
+    expect(await ask(person.tokenHash)).toEqual({ go: true, grade: "first" });
+    await providerWaitOver();
+    expect(await askCall(judgment.tokenHash)).toEqual({
+      go: true,
+      grade: "second",
+    });
+  });
+
+  test("a judgment's next attempt stands where its first attempt stood", async () => {
+    const first = await issued("m1");
+    expect((await askCall(first.tokenHash)).go).toBe(false);
+    const stood = await line();
+    const next = await issued("m1", first.callKey, 2);
+    expect((await askCall(next.tokenHash)).go).toBe(false);
+    expect(await line()).toEqual(stood);
+  });
+
+  test("a call of no class, and a token that is no call's, go and stand in no row", async () => {
+    const classless = await issued(null);
+    expect(await askCall(classless.tokenHash)).toEqual({ go: true });
+    expect(await askCall(randomBytes(32))).toEqual({ go: true });
     expect(await line()).toEqual([]);
   });
 });
