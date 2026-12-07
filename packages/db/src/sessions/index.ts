@@ -15,7 +15,6 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { executionQueueFlow } from "./execution-queue.ts";
-export { recordQueueSample } from "./queue-samples.ts";
 export {
   attemptHolds,
   attemptStartedAt,
@@ -65,6 +64,7 @@ export {
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export { newTurnQueue } from "./queue-keys.ts";
+export { recordQueueSample } from "./queue-samples.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,
