@@ -391,7 +391,57 @@ describe("conversation turns (0345)", () => {
         body,
       });
 
+    // The agent's own Slack app (one), installed in `team`.
+    let appId: string | null = null;
+    const installApp = async (team: string, status = "verified") => {
+      if (appId === null) {
+        appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
+        await client.query(
+          "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url) VALUES ($1, $2, 'agent', $3, 'created', $4, '1.1', 'https://console.example/cb')",
+          [randomUUID(), workspaceId, agentId, appId],
+        );
+      }
+      const installId = randomUUID();
+      await client.query(
+        `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, bot_user_id, verified_at, revoked_at)
+         VALUES ($1, $2, $3, $4, $5, 'U0BOT', now(), CASE WHEN $5 = 'revoked' THEN now() END)`,
+        [installId, workspaceId, appId, team, status],
+      );
+      return installId;
+    };
+    const linkPerson = (team: string) =>
+      client.query(
+        "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0PERSON', 'slack_oidc', now())",
+        [randomUUID(), workspaceId, personId, team],
+      );
+
+    test("a linked person's web DM message is owed a mirror only when the agent's Slack app is installed, not revoked, in their team", async () => {
+      appId = null;
+      await linkPerson(TEAM);
+      expect(await take("key-no-app", "no app")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      const elsewhere = await installApp("T0ELSEWHERE");
+      expect(elsewhere).toBeString();
+      expect(await take("key-other-team", "other team")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      const install = await installApp(TEAM, "revoked");
+      expect(await take("key-revoked", "revoked")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      await client.query(
+        "UPDATE slack_installations SET status = 'verified', revoked_at = NULL WHERE id = $1",
+        [install],
+      );
+      expect(await take("key-live", "live")).toMatchObject({
+        receipt: { slackMirror: "pending" },
+      });
+    });
+
     test("a web input wakes the Slack role only when Slack has a thread to mirror it into", async () => {
+      appId = null;
+      await installApp(TEAM);
       const woken: string[] = [];
       await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
         woken.push(payload);

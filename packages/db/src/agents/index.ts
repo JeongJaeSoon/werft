@@ -3,6 +3,8 @@ export {
   conversationGate,
   rolloutOf,
 } from "./conversation-gate.ts";
+export { writeDmEnabled } from "./dm-enabled.ts";
+export { dmModeOf } from "./dm-mode.ts";
 export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
 export {
   agentMemoryAccessIn,
