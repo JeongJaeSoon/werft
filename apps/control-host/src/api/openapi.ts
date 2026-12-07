@@ -64,6 +64,7 @@ import {
   completeSlackInstallRequestSchema,
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  conversationTurnParamsSchema,
   countAgentsResponseSchema,
   countAuditEventsQuerySchema,
   countAuditEventsResponseSchema,
@@ -304,6 +305,7 @@ import {
   putWorkspaceMcpOAuthClientRequestSchema,
   putWorkspaceMcpToolsRequestSchema,
   putWorkspaceMcpToolsResponseSchema,
+  readConversationTurnResponseSchema,
   readDmTopicQuerySchema,
   readDmTopicResponseSchema,
   readyResponseSchema,
@@ -902,6 +904,7 @@ const responseComponents = {
   ListSlackBindingsResponse: listSlackBindingsResponseSchema,
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
+  ReadConversationTurnResponse: readConversationTurnResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
@@ -7610,7 +7613,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's conversation turns, newest first",
     description:
-      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListConversationTurnsQuery",
     success: {
@@ -7644,12 +7647,80 @@ export const API_ROUTE_DECLARATIONS = [
               url: "https://slack.com/archives/C0123456/p1763942400000100",
             },
             thread_task_session_id: null,
+            place: "channel",
+            decision_reason: "Asked how staging deploys are configured",
+            read_tools: ["read_thread"],
+            withheld: false,
           },
         ],
         next_cursor: null,
       },
     },
     errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/conversation-turns/{turn_id}",
+    operationId: "readConversationTurn",
+    tag: "Agents",
+    summary: "One conversation turn, with what was said",
+    description:
+      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why: `withheld` (not the caller's to see), `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. The text is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded; when it is refused, `turn.withheld` is true and no text is read at all, Slack's included. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ReadConversationTurnResponse",
+      description: "The turn, its message and its answer.",
+      example: {
+        turn: {
+          id: "019a0000-0000-7000-8000-0000000000c1",
+          started_at: "2026-11-24T00:00:00.000Z",
+          ended_at: "2026-11-24T00:00:09.000Z",
+          state: "decided",
+          limit: null,
+          refusal: null,
+          requester: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          decision: "reply",
+          models: ["claude-sonnet-4-5"],
+          input_tokens: 900,
+          output_tokens: 40,
+          cost_usd: "0.003300",
+          unpriced_calls: 0,
+          slack_thread: {
+            team_id: "T0123456",
+            channel_id: "C0123456",
+            thread_ts: "1763942400.000100",
+            url: "https://slack.com/archives/C0123456/p1763942400000100",
+          },
+          thread_task_session_id: null,
+          place: "channel",
+          decision_reason: "Asked how staging deploys are configured",
+          read_tools: ["read_thread"],
+          withheld: false,
+        },
+        messages: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            source: "slack",
+            sent_at: "2026-11-24T00:00:00.000Z",
+            body: "How is the staging deploy configured?",
+            body_state: null,
+            slack: {
+              ts: "1763942400.000100",
+              url: "https://slack.com/archives/C0123456/p1763942400000100",
+            },
+          },
+        ],
+        answer: {
+          body: "Staging deploys from the main branch on every merge.",
+          body_state: null,
+        },
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "get",
@@ -11103,6 +11174,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return eraseMemoryRevisionParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
+    return conversationTurnParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;

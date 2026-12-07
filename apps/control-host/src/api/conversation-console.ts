@@ -28,6 +28,7 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     agents,
     store: createPostgresConversationTurnListStore(db),
+    postTexts,
   });
   const directMessages = createDirectMessageReadService({
     authorization,

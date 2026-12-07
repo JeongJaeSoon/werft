@@ -383,7 +383,11 @@ describe("a DM topic's Slack posts over the Slack API", () => {
   const at = (i: number, fraction: string) =>
     `${1765083600 + i}.${fraction.padStart(6, "0")}`;
 
-  function topic(people: number, place: typeof DM = DM) {
+  function topic(
+    people: number,
+    place: typeof DM = DM,
+    options: { infoAnswers?: boolean } = {},
+  ) {
     const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
     const token = fakeSlackValue("xoxb");
     slack.apps.set("A0DM", {
@@ -418,14 +422,21 @@ describe("a DM topic's Slack posts over the Slack API", () => {
         slack: api,
         audience: createSlackAudience({
           // As the demo app's token: im:history but no im:read, so Slack
-          // will not say whether a DM, or a private channel, is shared.
-          slack: {
-            ...api,
-            channelSharing: () =>
-              Promise.reject(
-                new SlackApiError("conversations.info", "missing_scope", true),
-              ),
-          },
+          // will not say whether a DM, or a private channel, is shared;
+          // `infoAnswers`, an app it does tell.
+          slack: options.infoAnswers
+            ? api
+            : {
+                ...api,
+                channelSharing: () =>
+                  Promise.reject(
+                    new SlackApiError(
+                      "conversations.info",
+                      "missing_scope",
+                      true,
+                    ),
+                  ),
+              },
           bindings: { recordExternalShared: async () => true },
           logger,
         }),
@@ -530,6 +541,24 @@ describe("a DM topic's Slack posts over the Slack API", () => {
     expect(await ask([100, 109])).toEqual({
       [at(100, "100")]: { state: "read", text: "mine 100" },
       [at(109, "100")]: { state: "read", text: "mine 109" },
+    });
+  });
+
+  test("a read of four pages asks the channel's sharing once: one conversations.info, four conversations.replies, one users.info", async () => {
+    const { slack, ask } = topic(
+      110,
+      { teamId: "T0ACME", channelId: "C0ME", ts: "1765083600.000100" },
+      { infoAnswers: true },
+    );
+    await ask([0, 109], false);
+    const asked: Record<string, number> = {};
+    for (const call of slack.calls) {
+      asked[call.method] = (asked[call.method] ?? 0) + 1;
+    }
+    expect(asked).toEqual({
+      "conversations.info": 1,
+      "conversations.replies": 4,
+      "users.info": 1,
     });
   });
 

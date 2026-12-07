@@ -200,5 +200,10 @@ export interface ConversationThreadReader {
      * asked of the chat. Absent, it is asked.
      */
     dm?: boolean;
+    /**
+     * A later page of one request whose first page asked the channel's
+     * sharing a moment ago: not asked again. A read on its own asks it.
+     */
+    continued?: true;
   }): Promise<ConversationThreadRead>;
 }

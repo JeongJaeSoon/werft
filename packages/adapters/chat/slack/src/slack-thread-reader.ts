@@ -66,6 +66,7 @@ export function createSlackThreadReader(deps: {
     latest,
     cursor,
     dm,
+    continued,
   }: Parameters<ConversationThreadReader["read"]>[0]): ReturnType<
     ConversationThreadReader["read"]
   > {
@@ -78,10 +79,11 @@ export function createSlackThreadReader(deps: {
       rateLimitThrows: true,
     };
     // Asked of Slack each read, as a "not shared" answer is never kept: a
-    // channel shared since the last read is read no more. A one-to-one DM is
+    // channel shared since the last read is read no more. A later page of the
+    // same request goes on from its first page's answer. A one-to-one DM is
     // not asked: none is shared, and asking it needs a scope (im:read) the
     // app may not hold.
-    if (dm !== true) {
+    if (dm !== true && continued !== true) {
       const sharing = await deps.audience.channelSharing(asked);
       if (sharing === "external") return { outcome: "external_shared" };
       if (sharing === null) return { outcome: "unavailable" };
