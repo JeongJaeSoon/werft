@@ -29,9 +29,9 @@ export const DM_MESSAGE_SOURCE_VALUES = ["web", "slack"] as const;
  * Why a message comes with no body. `not_loaded`: Slack's text is not read
  * for this answer; a Slack message's preview in the topic list is always so.
  * `unavailable`: a web message whose kept text is gone, in the topic list's
- * preview and a topic's read alike; once a topic's read reads Slack, also a
- * Slack message it could not read. `loading` and `deleted` are for a single
- * topic's read once it reads Slack: still on its way, or gone from Slack.
+ * preview and a topic's read alike, or a Slack message a topic's read could
+ * not read from Slack. `loading`: a topic's read did not wait out a slow
+ * Slack; reading the topic again brings it. `deleted`: gone from Slack.
  */
 export const DM_BODY_STATE_VALUES = [
   "not_loaded",

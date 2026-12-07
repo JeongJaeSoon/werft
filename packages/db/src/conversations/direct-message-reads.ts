@@ -312,13 +312,14 @@ export function createPostgresDirectMessageReadStore(
         id: ConversationTopicId;
         created_at: Date | string;
         agent_id: string;
+        slack_team_id: string | null;
         slack_channel_id: string | null;
         slack_thread_ts: string | null;
         open: boolean;
       }>(
         await db.execute(sql`
-          SELECT tp.id, tp.created_at, tp.agent_id, tp.slack_channel_id,
-            tp.slack_thread_ts,
+          SELECT tp.id, tp.created_at, tp.agent_id, tp.slack_team_id,
+            tp.slack_channel_id, tp.slack_thread_ts,
             EXISTS (SELECT 1 FROM conversation_turns ct
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                 AND ct.state = 'running') AS open
@@ -437,6 +438,16 @@ export function createPostgresDirectMessageReadStore(
       const [oldest] = page;
       return {
         agentId: topic.agent_id,
+        slackThread:
+          topic.slack_team_id === null ||
+          topic.slack_channel_id === null ||
+          topic.slack_thread_ts === null
+            ? null
+            : {
+                teamId: topic.slack_team_id,
+                channelId: topic.slack_channel_id,
+                ts: topic.slack_thread_ts,
+              },
         topic: {
           id: topic.id,
           started_at: iso(topic.created_at),

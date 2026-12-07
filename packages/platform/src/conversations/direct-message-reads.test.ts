@@ -27,6 +27,11 @@ import {
   createDirectMessageReads,
 } from "./direct-message-reads.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import type {
+  SlackMessageText,
+  SlackMessageTexts,
+} from "./ports/slack-message-texts.ts";
+import type { SourcePlace } from "./source-sets.ts";
 
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
@@ -84,10 +89,40 @@ type Dm = {
   person: string;
   topicId: ConversationTopicId;
   messages: DmMessage[];
+  slackThread: SourcePlace | null;
 };
+
+const THREAD: SourcePlace = {
+  teamId: "T0DM",
+  channelId: "D0DM",
+  ts: "1765083600.000100",
+};
+
+type SlackAsk = Parameters<SlackMessageTexts["texts"]>[0];
+
+// Answers every post as read, with its ts for text, unless told otherwise.
+function slackFake(
+  answer: (ts: string) => SlackMessageText = (ts) => ({
+    state: "read",
+    text: `text of ${ts}`,
+  }),
+) {
+  const asked: SlackAsk[] = [];
+  const slackTexts: SlackMessageTexts = {
+    async texts(input) {
+      asked.push(input);
+      return new Map(input.posts.map((post) => [post.ts, answer(post.ts)]));
+    },
+  };
+  return { asked, slackTexts };
+}
 
 function world(
   messages: () => DmMessage[] = () => [webMessage([endedTurn()])],
+  options: {
+    slackThread?: SourcePlace | null;
+    answer?: (ts: string) => SlackMessageText;
+  } = {},
 ) {
   const dms: Dm[] = [];
   const dmOf = (agentId: string, person: string) => {
@@ -97,10 +132,13 @@ function world(
       person,
       topicId: conversationTopicIdSchema.parse(randomUUID()),
       messages: messages(),
+      slackThread:
+        options.slackThread === undefined ? THREAD : options.slackThread,
     };
     dms.push(dm);
     return dm;
   };
+  const slack = slackFake(options.answer);
   const calls: string[] = [];
   const store: DirectMessageReadStore = {
     async dmConversation({ workspaceId, agentId, personUserId }) {
@@ -138,6 +176,7 @@ function world(
       if (dm === undefined || dm.topicId !== topicId) return null;
       return {
         agentId: dm.agentId,
+        slackThread: dm.slackThread,
         topic: {
           id: dm.topicId,
           started_at: new Date(0).toISOString(),
@@ -214,11 +253,12 @@ function world(
   const service = createDirectMessageReadService({
     authorization,
     store,
+    slackTexts: slack.slackTexts,
     agents: { get: async () => null },
     catalog: { connections: {} },
     runtimeKinds: [],
   });
-  return { dmOf, calls, recorded, service };
+  return { dmOf, calls, recorded, service, slackAsked: slack.asked };
 }
 
 const caller = (who: Who) =>
@@ -352,9 +392,13 @@ describe("who reads a DM through the person's own DM routes", () => {
 });
 
 describe("a DM read on a decision", () => {
-  const reads = (store: DirectMessageReadStore) =>
+  const reads = (
+    store: DirectMessageReadStore,
+    slackTexts = slackFake().slackTexts,
+  ) =>
     createDirectMessageReads({
       store,
+      slackTexts,
       agents: { get: async () => null },
       catalog: { connections: {} },
       runtimeKinds: [],
@@ -450,11 +494,13 @@ describe("a web message no turn answered", () => {
         ? { connection: CONNECTION, model: "claude-sonnet-4-5" }
         : state.release;
     const reads = createDirectMessageReads({
+      slackTexts: slackFake().slackTexts,
       store: {
         dmConversation: async () => conversationId,
         topics: async () => ({ items: [], nextCursor: null }),
         topic: async () => ({
           agentId: AGENT,
+          slackThread: null,
           topic: {
             id: topicId,
             started_at: new Date(0).toISOString(),
@@ -565,5 +611,193 @@ describe("a web message no turn answered", () => {
     ]);
     expect(messages.every((m) => m.not_started === null)).toBe(true);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a Slack message's text in a topic's read", () => {
+  const slackPost = (ts: string, second: number): DmMessage => ({
+    ...slackMessage(),
+    sent_at: new Date(second * 1000).toISOString(),
+    slack: { ts, url: `https://slack.com/archives/D0DM/p${ts}` },
+    turns: [endedTurn()],
+  });
+  const topicOf = () => [
+    slackPost("1765083600.000100", 1),
+    webMessage([endedTurn()]),
+    slackPost("1765083602.000300", 2),
+  ];
+
+  test("the person's own read fills each Slack message from Slack, the web message and the answers as they were", async () => {
+    const { dmOf, service, slackAsked } = world(topicOf);
+    const mine = dmOf(AGENT, USERS.member);
+    const read = await service.readTopic(
+      caller("member"),
+      AGENT,
+      mine.topicId,
+      query,
+    );
+    expect(read.messages.map((m) => [m.source, m.body, m.body_state])).toEqual([
+      ["slack", "text of 1765083600.000100", null],
+      ["web", "hello", null],
+      ["slack", "text of 1765083602.000300", null],
+    ]);
+    expect(read.messages.map((m) => m.turns[0]?.answer)).toEqual([
+      "hi",
+      "hi",
+      "hi",
+    ]);
+    expect(slackAsked).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        thread: {
+          teamId: "T0DM",
+          channelId: "D0DM",
+          ts: "1765083600.000100",
+        },
+        posts: [
+          { ts: "1765083600.000100", sentAt: "1970-01-01T00:00:01.000Z" },
+          { ts: "1765083602.000300", sentAt: "1970-01-01T00:00:02.000Z" },
+        ],
+      },
+    ]);
+  });
+
+  test("a post Slack is slow on, could not give, or no longer has says so with no body", async () => {
+    const states: Record<string, SlackMessageText> = {
+      "1765083600.000100": { state: "loading" },
+      "1765083601.000100": { state: "unavailable" },
+      "1765083602.000100": { state: "deleted" },
+    };
+    const { dmOf, service } = world(
+      () => [
+        slackPost("1765083600.000100", 1),
+        slackPost("1765083601.000100", 2),
+        slackPost("1765083602.000100", 3),
+      ],
+      { answer: (ts) => states[ts] ?? { state: "read", text: "?" } },
+    );
+    const mine = dmOf(AGENT, USERS.member);
+    const read = await service.readTopic(
+      caller("member"),
+      AGENT,
+      mine.topicId,
+      query,
+    );
+    expect(read.messages.map((m) => [m.body, m.body_state])).toEqual([
+      [null, "loading"],
+      [null, "unavailable"],
+      [null, "deleted"],
+    ]);
+  });
+
+  test("a topic with no Slack thread, or a Slack message with no place, is unavailable and Slack is not asked", async () => {
+    const { dmOf, service, slackAsked } = world(topicOf, {
+      slackThread: null,
+    });
+    const mine = dmOf(AGENT, USERS.member);
+    const read = await service.readTopic(
+      caller("member"),
+      AGENT,
+      mine.topicId,
+      query,
+    );
+    expect(read.messages.map((m) => m.body_state)).toEqual([
+      "unavailable",
+      null,
+      "unavailable",
+    ]);
+    expect(slackAsked).toEqual([]);
+
+    const placeless = world(() => [slackMessage()]);
+    const own = placeless.dmOf(AGENT, USERS.member);
+    const alone = await placeless.service.readTopic(
+      caller("member"),
+      AGENT,
+      own.topicId,
+      query,
+    );
+    expect(alone.messages.map((m) => m.body_state)).toEqual(["unavailable"]);
+    expect(placeless.slackAsked).toEqual([]);
+  });
+
+  test("the topic list never asks Slack: a Slack first message stays not loaded", async () => {
+    const { dmOf, service, slackAsked } = world(topicOf);
+    dmOf(AGENT, USERS.member);
+    await service.listTopics(caller("member"), AGENT, query);
+    expect(slackAsked).toEqual([]);
+  });
+
+  test("another person's topic, a topic with no DM behind it, and any API key ask Slack for nothing", async () => {
+    const { dmOf, service, slackAsked } = world(topicOf);
+    const members = dmOf(AGENT, USERS.member);
+    for (const who of ["admin", "agent_admin", "other"] as const) {
+      expect(
+        await refusal(
+          service.readTopic(caller(who), AGENT, members.topicId, query),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+    const key: Principal = {
+      kind: "api_key",
+      id: randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: ["sessions:read"],
+    };
+    const keyCaller = callerFor(key, { kind: "api" }, "r", {
+      creatorId: USERS.member,
+    });
+    expect(
+      await refusal(
+        service.readTopic(keyCaller, AGENT, members.topicId, query),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(slackAsked).toEqual([]);
+  });
+
+  test("an audit read's decision leaves Slack messages not loaded and asks Slack for nothing", async () => {
+    const slack = slackFake();
+    const conversationId = conversationIdSchema.parse(randomUUID());
+    const topicId = conversationTopicIdSchema.parse(randomUUID());
+    const reads = createDirectMessageReads({
+      slackTexts: slack.slackTexts,
+      store: {
+        dmConversation: async () => conversationId,
+        topics: async () => ({ items: [], nextCursor: null }),
+        topic: async () => ({
+          agentId: AGENT,
+          slackThread: THREAD,
+          topic: {
+            id: topicId,
+            started_at: new Date(0).toISOString(),
+            open: false,
+            slack_thread: null,
+          },
+          messages: topicOf(),
+          nextCursor: null,
+        }),
+        rollout: async () => "on",
+      },
+      agents: { get: async () => null },
+      catalog: { connections: {} },
+      runtimeKinds: [],
+    });
+    const read = await reads.topic(
+      {
+        action: "session.audit_read",
+        conversationId,
+        decision: { outcome: "allow", reason_code: "ok" },
+      },
+      WORKSPACE,
+      topicId,
+      query,
+    );
+    expect(read?.messages.map((m) => m.body_state)).toEqual([
+      "not_loaded",
+      null,
+      "not_loaded",
+    ]);
+    expect(slack.asked).toEqual([]);
   });
 });
