@@ -848,7 +848,6 @@ const sharedPlatformDirs = new Set(["ports", "testing"]);
 const SHARED_PLATFORM_PORTS = [
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
-  "identity-store.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
   "worker-unit-of-work.ts",
