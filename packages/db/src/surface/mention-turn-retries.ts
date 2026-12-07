@@ -18,6 +18,7 @@ import type {
   StoredSourceSet,
 } from "@werft-ai/platform";
 import {
+  asWerftNotice,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
@@ -68,10 +69,14 @@ export function createPostgresMentionTurnRetries(
         ended_at: Date | string | null;
         went_out: boolean;
         call_in_flight: boolean;
+        waited_on_provider: boolean;
+        call_too_large: boolean;
         waited_out: boolean;
       }>(
         await db.execute(sql`
           SELECT q.input_id, q.attempt, q.ended_at,
+            coalesce(cp.waited_on_provider, false) AS waited_on_provider,
+            coalesce(cp.call_too_large, false) AS call_too_large,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
@@ -95,6 +100,7 @@ export function createPostgresMentionTurnRetries(
               AND q.ended_at >= q.take_by, false) AS waited_out
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
+          LEFT JOIN conversation_turn_permits cp ON cp.turn_id = t.id
           WHERE q.turn_id = ${turnId}::uuid AND t.origin = 'm2'
             -- A try an emergency stop ended, read whenever: none follows it.
             AND (q.outcome IS NULL
@@ -108,11 +114,15 @@ export function createPostgresMentionTurnRetries(
         endedAt: row.ended_at === null ? null : new Date(row.ended_at),
         wentOut: row.went_out,
         callInFlight: row.call_in_flight,
+        waitedOnProvider: row.waited_on_provider,
+        callTooLarge: row.call_too_large,
         waitedOut: row.waited_out,
       };
     },
 
     async tell(turnId, line: MentionTurnLine) {
+      // A line a try ends on, with no try again: the turn's one line.
+      const last = line !== "waiting" && line !== "retrying";
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -176,7 +186,7 @@ export function createPostgresMentionTurnRetries(
         turn.slack_app_id === null ||
         turn.channel_id === null ||
         !turn.thread_ts ||
-        ((line === "waiting" || line === "retrying") && turn.input_id === null)
+        (!last && turn.input_id === null)
       ) {
         return "no_thread";
       }
@@ -201,17 +211,19 @@ export function createPostgresMentionTurnRetries(
             ? "mentionRetrying"
             : line === "failed"
               ? "mentionFailed"
-              : line === "expired"
-                ? "mentionExpired"
-                : turn.refused_by === "unknown_price_tokens"
-                  ? "unknownPriceTokens"
-                  : turn.user_root === false
-                    ? turn.unknown_price_too
-                      ? "budgetAccountTeamAndUnknownPrice"
-                      : "budgetAccountTeam"
-                    : turn.unknown_price_too
-                      ? "budgetAccountUserAndUnknownPrice"
-                      : "budgetAccountUser";
+              : line === "too_large"
+                ? "mentionTooLarge"
+                : line === "expired"
+                  ? "mentionExpired"
+                  : turn.refused_by === "unknown_price_tokens"
+                    ? "unknownPriceTokens"
+                    : turn.user_root === false
+                      ? turn.unknown_price_too
+                        ? "budgetAccountTeamAndUnknownPrice"
+                        : "budgetAccountTeam"
+                      : turn.unknown_price_too
+                        ? "budgetAccountUserAndUnknownPrice"
+                        : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
@@ -224,10 +236,13 @@ export function createPostgresMentionTurnRetries(
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
-        body: { text: SLACK_NOTICE_MESSAGES[locale][text], locale },
+        body: asWerftNotice({
+          text: SLACK_NOTICE_MESSAGES[locale][text],
+          locale,
+        }),
         // The last line is the turn's one line, as its answer would be.
         dedupeKey:
-          turn.input_id === null || (line !== "waiting" && line !== "retrying")
+          turn.input_id === null || last
             ? conversationReplyDedupeKey(turnId)
             : line === "waiting"
               ? waitNoticeKey(turn.input_id)

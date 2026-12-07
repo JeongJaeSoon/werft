@@ -1,6 +1,6 @@
 {
-  "id": "7eed6637-e384-4250-9480-ec73c88d9231",
-  "prevId": "af49ace4-5951-43df-8399-83eb69a6c517",
+  "id": "508adf5c-907e-462b-a772-3c4043dd3960",
+  "prevId": "7eed6637-e384-4250-9480-ec73c88d9231",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5978,6 +5978,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "asked_again": {
+          "name": "asked_again",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "conversation_turn_id": {
           "name": "conversation_turn_id",
           "type": "uuid",
@@ -7385,6 +7391,20 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
+        },
+        "waited_on_provider": {
+          "name": "waited_on_provider",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "call_too_large": {
+          "name": "call_too_large",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -15059,6 +15079,18 @@
         },
         "probe_out_at": {
           "name": "probe_out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minute_input_tokens": {
+          "name": "minute_input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_out_at": {
+          "name": "last_out_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

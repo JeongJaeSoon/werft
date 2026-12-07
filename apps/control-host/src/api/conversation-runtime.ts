@@ -6,6 +6,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
+  type ConversationRollout,
   type ConversationTurnCallRefusal,
   type ConversationTurnId,
   type ConversationTurnState,
@@ -37,6 +38,10 @@ import {
   storedRuntimeRuns,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
+  WEB_INPUT_TURN_DECISIONS,
+  type WebInputTurns,
+  webInputTurnRefusal,
+  webInputTurnRefused,
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
@@ -500,6 +505,138 @@ export function createMentionConversationTurns(deps: {
         { inputId, attempt: attempt + 1, retryOf: turnId },
         queuing,
       );
+    },
+  };
+}
+
+/**
+ * Starts the turn of a person's input taken from the web, in their DM with
+ * the agent: writes the turn and its permit, then queues it under the input's
+ * own id, attempt 1, as a called turn, so one input is one turn however often
+ * its request comes. It does not wait. Sized as a mention's turn; it may only
+ * answer or stay quiet.
+ */
+export function createWebInputConversationTurns(deps: {
+  calls: Pick<ConversationCalls, "issueWebInputTurn" | "endTurn">;
+  queue: Pick<ConversationTurnQueue, "enqueue">;
+  agents: Pick<AgentStore, "get">;
+  /** The agent's conversation switch, null once it is deleted. */
+  rollouts: {
+    rolloutOf(place: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<ConversationRollout | null>;
+  };
+  catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
+  now?: () => Date;
+}): WebInputTurns {
+  const now = deps.now ?? (() => new Date());
+  return {
+    async start(request) {
+      const agent = await deps.agents.get(request.workspaceId, request.agentId);
+      const rollout =
+        agent === null ? null : await deps.rollouts.rolloutOf(request);
+      const release = agent?.active_release ?? null;
+      const connection =
+        release === null
+          ? undefined
+          : connectionOf(deps.catalog, release.connection_id);
+      const model = release?.runtime_config_snapshot.model;
+      const refusal = webInputTurnRefusal({
+        agent:
+          agent === null || rollout === null
+            ? null
+            : { status: agent.agent.status, rollout },
+        release: release !== null,
+        connection:
+          release !== null &&
+          connection !== undefined &&
+          typeof model === "string" &&
+          turnRunsHere(release, deps.runtimeKinds),
+        tooLong: request.text.length > CONVERSATION_TURN_TEXT_MAX,
+      });
+      if (refusal !== null) return webInputTurnRefused(refusal);
+      // Each held above, as no refusal was found.
+      if (
+        release === null ||
+        connection === undefined ||
+        typeof model !== "string"
+      ) {
+        return { outcome: "connection_unavailable" };
+      }
+      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const issued = await deps.calls.issueWebInputTurn({
+        workspaceId: request.workspaceId,
+        agentId: request.agentId,
+        conversationId: request.conversationId,
+        topicId: request.topicId,
+        turnId,
+        requesterUserId: request.requesterUserId,
+        inputId: request.inputId,
+        ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+        releaseId: release.id,
+        connectionId: release.connection_id,
+        model,
+        maxTokens: OPERATOR_TURN_MAX_TOKENS,
+        maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+      });
+      switch (issued.outcome) {
+        case "issued":
+          break;
+        case "unavailable":
+          return { outcome: "connection_unavailable" };
+        // A DM has no channel to stop: a conversation that has one is no
+        // web input's here.
+        case "channel_stopped":
+          return { outcome: "unknown_conversation" };
+        default:
+          return { outcome: issued.outcome };
+      }
+      let queued: "queued" | "duplicate" | "ended";
+      try {
+        const at = now();
+        queued = await deps.queue.enqueue(
+          {
+            turn_id: turnId,
+            scope: {
+              workspace_id: request.workspaceId,
+              agent_id: request.agentId,
+              conversation_id: request.conversationId,
+              topic_id: request.topicId,
+            },
+            model,
+            provider: {
+              kind: connection.provider.kind,
+              endpoint: connection.provider.endpoint,
+              auth: { kind: "egress_token", token: issued.token },
+            },
+            call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+            input: { id: request.inputId, text: request.text },
+            fresh_input: { id: crypto.randomUUID(), text: request.text },
+            decision_tools: [...WEB_INPUT_TURN_DECISIONS],
+          },
+          {
+            inputId: request.inputId,
+            attempt: 1,
+            // The person waits on the page for its answer.
+            priorityClass: "called",
+            requester: { kind: "user", id: request.requesterUserId },
+            takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
+            now: at,
+          },
+        );
+        // The input's turn was queued before: this permit is never used.
+        if (queued === "duplicate") await deps.calls.endTurn(turnId);
+      } catch (error) {
+        await deps.calls.endTurn(turnId).catch(() => undefined);
+        throw error;
+      }
+      // Ended before it was queued: the agent's rollout went down meanwhile.
+      if (queued === "ended") return { outcome: "rollout_off" };
+      if (queued === "duplicate") return { outcome: "duplicate" };
+      return { outcome: "queued", turnId };
     },
   };
 }

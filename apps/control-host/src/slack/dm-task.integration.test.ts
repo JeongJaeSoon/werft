@@ -833,7 +833,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     });
     await sendOutbox();
     expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+      SLACK_NOTICE_MESSAGES.en.taskRepository,
     ]);
     expect(ephemerals()).toEqual([]);
   });
@@ -864,7 +864,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     expect(await endings()).toMatchObject({ spawned: 0 });
     await sendOutbox();
     expect(ephemerals().map((posted) => posted.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.en.guestDisabled}\n\nAI agent · Werft`,
+      SLACK_NOTICE_MESSAGES.en.guestDisabled,
     ]);
     expect(threadPosts()).toEqual([]);
   });
