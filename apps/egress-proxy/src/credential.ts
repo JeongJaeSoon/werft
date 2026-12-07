@@ -96,6 +96,7 @@ import {
   createHeldBodies,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
   readWhole,
+  throwIfStalled,
 } from "./request-bodies.ts";
 import {
   failedBeforeRequest,
@@ -3535,8 +3536,7 @@ export function startCredentialProxy(
       }
       server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
       const revocation = new AbortController();
-      // Aborted with the `BodyStalledError` once the request's body has
-      // stopped arriving.
+      // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
       // Everything that ends an exchange, the wait for a trickled request
       // body included.
@@ -3802,7 +3802,7 @@ export function startCredentialProxy(
             bodyStalled,
           ]);
         }
-        bodyStall.signal.throwIfAborted();
+        throwIfStalled(bodyStall, request.body);
         if (authorized.kind !== "granted") {
           release();
           return unauthorized(authorized);
