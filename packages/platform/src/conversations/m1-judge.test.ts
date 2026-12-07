@@ -158,6 +158,15 @@ describe("parseM1Answer", () => {
       expect(parseM1Answer(text)).toBeNull();
     }
   });
+
+  test("takes a kind of any word, which costs the answer nothing", () => {
+    expect(
+      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"ask"}'),
+    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "ask" });
+    expect(
+      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"hmm"}'),
+    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "hmm" });
+  });
 });
 
 describe("the summary line in the answer (a1/J8)", () => {
@@ -546,6 +555,66 @@ describe("createM1Judge", () => {
       reason: "needs_agent",
     });
     expect(judged.record?.target).toBe("1.1");
+  });
+
+  describe("a reply in a thread of work going on (m1_to_task)", () => {
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      grade: M1Subject["grade"] = "m1_to_task",
+    ) => {
+      const { judge, runs } = judgeWith([
+        { outcome: "answered", callId: callId(), value },
+      ]);
+      const judged = await judge.judge({
+        ...subjectOf(post("where is it now?", "1.1")),
+        grade,
+      });
+      return { record: judged.record, system: runs[0]?.system };
+    };
+
+    test("is asked what it asks; a speak that says ask records ask", async () => {
+      const { record, system } = await judgedWith({
+        decision: "speak",
+        reason: "needs_agent",
+        kind: "ask",
+      });
+      expect(record?.taskReplyKind).toBe("ask");
+      expect(system).toBe(m1System("", "m1_to_task"));
+      expect(system).toContain('"kind": "ask" or "tell" with "speak"');
+      expect(system).toContain('When you are not sure, "tell".');
+    });
+
+    test("a speak that says tell, says nothing, or says another word records tell", async () => {
+      for (const kind of ["tell", undefined, null, "maybe", "ASK"]) {
+        const { record } = await judgedWith({
+          decision: "speak",
+          reason: "needs_agent",
+          ...(kind === undefined ? {} : { kind }),
+        });
+        expect(record?.taskReplyKind).toBe("tell");
+      }
+    });
+
+    test("a quiet one, and a reply of any other grade, records no kind", async () => {
+      expect(
+        (
+          await judgedWith({
+            decision: "quiet",
+            reason: "unclear",
+            kind: "ask",
+          })
+        ).record?.taskReplyKind,
+      ).toBeUndefined();
+      for (const grade of ["m1", "m1_engaged"] as const) {
+        const { record, system } = await judgedWith(
+          { decision: "speak", reason: "needs_agent", kind: "ask" },
+          grade,
+        );
+        expect(record?.taskReplyKind).toBeUndefined();
+        expect(system).toBe(m1System(""));
+        expect(system).not.toContain('"kind"');
+      }
+    });
   });
 
   test("retries a retryable failure once, then records it failed", async () => {

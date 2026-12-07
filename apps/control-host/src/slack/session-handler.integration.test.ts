@@ -5602,6 +5602,35 @@ describe.each(ENGINES)(
         .set({ admissionState: "active" })
         .where(eq(sessions.id, task));
       await dueNow();
+      // Open work again: judged first, as any mention of open work is.
+      expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      await runReplyJudgments({
+        store: createPostgresM1JudgmentStore(db),
+        judge: {
+          judge: async (subject) => ({
+            record: {
+              verdict: {
+                outcome: "judged",
+                decision: "speak",
+                reason: "needs_agent",
+              },
+              refs: subject.posts.map((post) => post.ts),
+              target: subject.posts[0]?.ts ?? null,
+              taskReplyKind: "tell",
+              sources: { keys: [], overflow: false },
+              releaseId: null,
+              callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+              attempts: 1,
+              summary: null,
+            },
+            left: [],
+            modelCalled: true,
+          }),
+        },
+        logger,
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      await dueNow();
       expect(await drain(handle)).toMatchObject({ processed: 1 });
       expect((await taskTurns(task)).map((turn) => turn.message)).toEqual([
         expect.any(String),
@@ -11598,39 +11627,51 @@ describe.each(ENGINES)(
         .set({ nextAttemptAt: sql`now()` })
         .where(eq(slackInboundEvents.status, "received"));
 
-    type Said = "speak" | "quiet" | "failed" | "budget_refused" | "throws";
+    // `ask` and `tell`: a speak that says what the reply asks; `speak` says
+    // nothing of it, as an older judgment did.
+    type Said =
+      | "speak"
+      | "ask"
+      | "tell"
+      | "quiet"
+      | "failed"
+      | "budget_refused"
+      | "throws";
     const judge = (said: Said): M1Judge => ({
       judge: async (subject) => {
         if (said === "throws") throw new Error("the model is down");
-        const verdict =
-          said === "speak"
+        const spoke = said === "speak" || said === "ask" || said === "tell";
+        const verdict = spoke
+          ? ({
+              outcome: "judged",
+              decision: "speak",
+              reason: "needs_agent",
+            } as const)
+          : said === "quiet"
             ? ({
                 outcome: "judged",
-                decision: "speak",
-                reason: "needs_agent",
+                decision: "quiet",
+                reason: "human_conversation",
               } as const)
-            : said === "quiet"
+            : said === "failed"
               ? ({
-                  outcome: "judged",
+                  outcome: "failed",
                   decision: "quiet",
-                  reason: "human_conversation",
+                  reason: "provider_error",
                 } as const)
-              : said === "failed"
-                ? ({
-                    outcome: "failed",
-                    decision: "quiet",
-                    reason: "provider_error",
-                  } as const)
-                : ({
-                    outcome: "not_called",
-                    decision: "quiet",
-                    reason: "budget_refused",
-                  } as const);
+              : ({
+                  outcome: "not_called",
+                  decision: "quiet",
+                  reason: "budget_refused",
+                } as const);
         return {
           record: {
             verdict,
             refs: subject.posts.map((post) => post.ts),
-            target: said === "speak" ? (subject.posts[0]?.ts ?? null) : null,
+            target: spoke ? (subject.posts[0]?.ts ?? null) : null,
+            ...(said === "ask" || said === "tell"
+              ? { taskReplyKind: said }
+              : {}),
             sources: { keys: [], overflow: false },
             releaseId: null,
             callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
@@ -13021,6 +13062,153 @@ describe.each(ENGINES)(
         expect(await unaskedTurns()).toEqual([]);
       });
 
+      const kindOf = async () =>
+        (
+          await db
+            .select({ kind: schema.conversationJudgments.taskReplyKind })
+            .from(schema.conversationJudgments)
+        ).map((row) => row.kind);
+
+      test("work open, a reply that only asks: one unasked turn answers it, and the work never hears it", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const { speaker, outcomes } = issuing();
+        expect((await judgeReplies("ask", speaker)).judged).toBe(1);
+        expect(outcomes).toEqual(["issued"]);
+        expect(await kindOf()).toEqual(["ask"]);
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+          failed: 0,
+        });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        const turns = await unaskedTurns();
+        expect(turns).toHaveLength(1);
+        expect(await judgments()).toEqual([
+          expect.objectContaining({
+            grade: "m1_to_task",
+            decision: "speak",
+            turnId: turns[0]?.id,
+          }),
+        ]);
+      });
+
+      test("work open, a reply that tells the work something: no unasked turn, and the work takes it", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("also fix the README"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const { speaker, outcomes } = issuing();
+        await judgeReplies("tell", speaker);
+        expect(outcomes).toEqual([]);
+        expect(await kindOf()).toEqual(["tell"]);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "also fix the README",
+        ]);
+        expect(await unaskedTurns()).toEqual([]);
+      });
+
+      test("work open, a reply that only asks, no turn made of it (not_started): the work takes it", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const answers = schema.createPostgresJudgmentAnswers(db);
+        await judgeReplies("ask", {
+          speak: (spoken) =>
+            answers.notStarted(spoken.judgmentId, "not_started"),
+        });
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+        expect(await unaskedTurns()).toEqual([]);
+      });
+
+      test("work open, a reply that only asks whose turn is not made within the wait: it waits for it, then the work takes it", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        // Its speaker never got to it.
+        await judgeReplies("ask");
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        await db.execute(sql`
+          UPDATE conversation_judgments
+          SET judged_at = judged_at - interval '31 seconds'`);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+      });
+
+      test("work open, a mention that only asks: one unasked turn answers it, and the work never hears it", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          mention(REPLY, {
+            thread_ts: THREAD,
+            text: `<@${BOT_USER}> where is the task now?`,
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        expect(await judgments()).toEqual([
+          expect.objectContaining({ grade: "m1_to_task", outcome: null }),
+        ]);
+        const { speaker, outcomes } = issuing();
+        await judgeReplies("ask", speaker);
+        expect(outcomes).toEqual(["issued"]);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await unaskedTurns()).toHaveLength(1);
+      });
+
+      for (const said of ["tell", "speak", "quiet", "failed"] as const) {
+        test(`work open, a mention M1 judged ${said}: no unasked turn, and the work takes it`, async () => {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          await deliver(
+            fixture,
+            mention(REPLY, {
+              thread_ts: THREAD,
+              text: `<@${BOT_USER}> also fix the README`,
+            }),
+          );
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          const { speaker, outcomes } = issuing();
+          await judgeReplies(said, speaker);
+          expect(outcomes).toEqual([]);
+          await due();
+          expect(await drain(handle)).toMatchObject({ processed: 1 });
+          expect(await messagesOf(sessionId)).toEqual([
+            "summarize the thread",
+            "also fix the README",
+          ]);
+          expect(await unaskedTurns()).toEqual([]);
+        });
+      }
+
+      test("work closed, a mention is not judged: it is the conversation's turn as before", async () => {
+        const { fixture, handle } = await workThread("queued", "closed");
+        await deliver(
+          fixture,
+          mention(REPLY, {
+            thread_ts: THREAD,
+            text: `<@${BOT_USER}> where is the task now?`,
+          }),
+        );
+        await drain(handle);
+        expect(await judgments()).toEqual([]);
+      });
+
       test("work closing when M1 spoke, its close failing back before the unasked turn: the reply waits the drain out, then the work takes it", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(fixture, reply());
@@ -13645,8 +13833,9 @@ describe.each(ENGINES)(
         });
       }
 
-      for (const admission of ["active", "stopped", "paused"] as const) {
-        test(`a mention of the agent is no reply for M1: it goes the mention's way as before (admission ${admission})`, async () => {
+      // Open work's mention is judged first, as a reply is ("work going on").
+      for (const admission of ["stopped", "paused"] as const) {
+        test(`a mention of the agent in work that takes no input is no reply for M1: it goes the mention's way as before (admission ${admission})`, async () => {
           const { fixture, handle, sessionId } = await workThread(
             "idle",
             admission,
@@ -13662,20 +13851,11 @@ describe.each(ENGINES)(
             processed: 1,
             deferred: 0,
           });
-          // Open work takes it as its turn. Stopped work with nothing to
-          // come back to, and paused work, take none (94S-2520): the person
-          // is told alone. None of them waits.
-          expect(await messagesOf(sessionId)).toEqual(
-            admission === "active"
-              ? ["summarize the thread", "and the next step"]
-              : ["summarize the thread"],
-          );
+          // Stopped work with nothing to come back to, and paused work, take
+          // none (94S-2520): the person is told alone. Neither waits.
+          expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
           expect(await judgments()).toEqual([]);
-          expect(await replyInput()).toEqual(
-            admission === "active"
-              ? [expect.objectContaining({ held: false })]
-              : [],
-          );
+          expect(await replyInput()).toEqual([]);
           expect(await unaskedTurns()).toEqual([]);
         });
       }
@@ -14257,7 +14437,11 @@ describe.each(ENGINES)(
         user: PERSON,
         text: `<@${BOT_USER}> and then?`,
       });
+      // Work going on now: the mention is judged first, as a reply is.
       await deliver(fixture, call(5, "and then?"));
+      expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      await speak();
+      await due();
       await drain(handle);
       expect((await messagesOf(sessionId)).at(-1)).toBe("and then?");
     });

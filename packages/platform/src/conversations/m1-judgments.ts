@@ -330,6 +330,11 @@ export type M1Spoken = {
     body: string;
   };
   context: { ts: string; body: string }[];
+  /**
+   * A question asked in the thread of work going on (`m1_to_task`, `ask`): a
+   * person waits on it, so its turn waits in line as a mention's does.
+   */
+  asked?: true;
 };
 
 /**
@@ -612,9 +617,10 @@ type ReplyJudgmentDeps = {
    * Makes a turn of a reply that spoke and no session took: one in a thread the
    * agent took part in (`m1_engaged`), or one held in a thread of work done
    * (`m1`). A reply a session took is the session's to answer, and a reply of
-   * work going on (`m1_to_task`) goes to its work; one whose work closed while
-   * it waited is offered too, and the write makes its turn only if the work is
-   * closed then.
+   * work going on (`m1_to_task`) goes to its work, unless it only asks
+   * (`ask`): a conversation turn answers that one, and the work never hears
+   * it. One whose work closed while it waited is offered too, and the write
+   * makes its turn only if the work is closed then.
    */
   speaker?: M1Speaker;
   logger: {
@@ -721,6 +727,8 @@ async function judgeReply(
       run.judged += 1;
       const target = spokenTarget(record, claimed.subject.posts);
       const { subject } = claimed;
+      const asked =
+        subject.grade === "m1_to_task" && record?.taskReplyKind === "ask";
       if (
         deps.speaker !== undefined &&
         target !== null &&
@@ -728,7 +736,7 @@ async function judgeReply(
           (subject.grade === "m1" && claimed.held === true) ||
           (subject.grade === "m1_to_task" &&
             claimed.held === true &&
-            (await deps.store.heldWorkClosed(claimed.id)))) &&
+            (asked || (await deps.store.heldWorkClosed(claimed.id))))) &&
         subject.topicId !== null
       ) {
         await speakSafely(deps.speaker, deps.logger, {
@@ -746,6 +754,7 @@ async function judgeReply(
             body: target.body,
           },
           context: [],
+          ...(asked ? { asked: true as const } : {}),
         });
       }
     } else if (written === "dropped") run.dropped += 1;

@@ -222,8 +222,9 @@ async function takePost(
         SELECT 1 FROM conversation_judgments j
         WHERE j.input_id = conversation_inputs.id
           AND j.grade = 'm1_to_task')`);
-  // A reply its work's closing let an unasked turn answer is not the session's
-  // too, by the post, its held row gone since or not. An issue still writing
+  // A reply an unasked turn answered (its work closing, or the reply only
+  // asking) is not the session's too, by the post, its held row gone since
+  // or not. An issue still writing
   // its turn holds the post's mark, which this append's deleted-source check
   // took before, so it is seen committed or not at all. The throw undoes this
   // turn and the event is seen again, answered.

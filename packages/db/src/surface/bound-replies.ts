@@ -62,6 +62,34 @@ type Ended = {
 };
 
 /**
+ * A verdict that the reply only asks (alias `j`): `turnless`, no turn was
+ * made of it, nor said why not; `lapsed`, its wait has passed since it was
+ * written. Else null.
+ */
+const askedOf = (waitMs: number) => sql`CASE
+  WHEN j.outcome = 'judged' AND j.decision = 'speak'
+    AND j.task_reply_kind = 'ask'
+  THEN jsonb_build_object(
+    'turnless', j.turn_id IS NULL AND j.answer IS NULL,
+    'lapsed', j.judged_at <= now() - ${secs(waitMs)}) END`;
+
+type Asked = { turnless: boolean; lapsed: boolean } | null;
+
+/**
+ * Where a reply that only asks goes: it waits for the unasked turn its
+ * verdict makes, which answers it in place of the work, for no longer than
+ * the wait. A turn not made, and one its speaker never got to make in time,
+ * leave it to the work, as an unsure verdict would. Undefined: not asked.
+ */
+const askedRoute = (
+  asked: Asked,
+  session: TaskReplyRoute,
+): TaskReplyRoute | undefined => {
+  if (asked === null) return undefined;
+  return asked.turnless && !asked.lapsed ? "waiting" : session;
+};
+
+/**
  * Ends a waiting record unjudged and keeps it (alias `j`), so its post is
  * not held again: a retry after the work failed to take it finds it held
  * once, and a judge finds nothing left to judge.
@@ -75,7 +103,7 @@ const endUnjudged = (where: SQL) => sql`
  * Only a judgment that kept quiet within the wait keeps the reply from its
  * work: a verdict past it, or any other, is the work's.
  */
-const kept = (ended: Ended) =>
+const keptQuiet = (ended: Ended) =>
   ended.outcome === "judged" &&
   ended.decision === "quiet" &&
   ended.in_time === true;
@@ -255,6 +283,9 @@ export function createPostgresBoundReplyStore(
 
     async taskReply(reply) {
       const limit = await bufferLimit();
+      // A mention is the agent's to answer: a quiet never drops it.
+      const kept = (ended: Ended) =>
+        reply.mentioned !== true && keptQuiet(ended);
       return db.transaction(async (tx): Promise<TaskReplyRoute> => {
         // The inbox row first, as its completion takes it: a claim lost
         // writes nothing, and its defer then finds it lost. Two owners of
@@ -289,6 +320,7 @@ export function createPostgresBoundReplyStore(
             judgment_id: ConversationJudgmentId | null;
             grade: string | null;
             lapsed: boolean | null;
+            asked: Asked;
           } & Ended
         >(
           await tx.execute(sql`
@@ -296,7 +328,8 @@ export function createPostgresBoundReplyStore(
               i.body_edited_at IS NOT NULL AS edited,
               j.id AS judgment_id, j.grade, j.outcome, j.decision,
               j.created_at <= now() - ${secs(reply.waitMs)} AS lapsed,
-              j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time
+              j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
+              ${askedOf(reply.waitMs)} AS asked
             FROM conversation_inputs i
             LEFT JOIN conversation_judgments j ON j.input_id = i.id
             WHERE ${atPost(reply, "i")} AND i.slack_ts = ${reply.ts}`),
@@ -311,7 +344,7 @@ export function createPostgresBoundReplyStore(
           ) {
             return "session";
           }
-          let ended: Ended | undefined = held;
+          let ended: (Ended & { asked: Asked }) | undefined = held;
           if (held.outcome === null) {
             if (held.lapsed !== true) return "waiting";
             // Given up at the wait: the record ends failed and stays, so
@@ -325,15 +358,18 @@ export function createPostgresBoundReplyStore(
             );
             if (given.length > 0) return session(held);
             // Its judge wrote it first.
-            [ended] = rowsOf<Ended>(
+            [ended] = rowsOf<Ended & { asked: Asked }>(
               await tx.execute(sql`
-                SELECT outcome, decision,
-                  judged_at <= created_at + ${secs(reply.waitMs)} AS in_time
-                FROM conversation_judgments
-                WHERE id = ${held.judgment_id}::uuid`),
+                SELECT j.outcome, j.decision,
+                  j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
+                  ${askedOf(reply.waitMs)} AS asked
+                FROM conversation_judgments j
+                WHERE j.id = ${held.judgment_id}::uuid`),
             );
             if (ended === undefined) return session(held);
           }
+          const asked = askedRoute(ended.asked, session(held));
+          if (asked !== undefined) return asked;
           if (!kept(ended)) return session(held);
           await dropBufferedInputs(tx, [held.id]);
           return "quiet";

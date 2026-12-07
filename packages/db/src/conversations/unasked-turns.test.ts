@@ -419,6 +419,45 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   });
 
+  for (const [kind, outcome, turns] of [
+    ["ask", "issued", 1],
+    ["tell", "duplicate", 0],
+  ] as const) {
+    test(`a reply of work going on that spoke (m1_to_task), M1 judging it ${kind}: ${outcome}`, async () => {
+      const at = await place();
+      await threadWork(at, "active");
+      const judgmentId = await spoke(
+        at,
+        "100.000002",
+        ["100.000002"],
+        "m1_to_task",
+      );
+      await client.query(
+        "UPDATE conversation_judgments SET task_reply_kind = $2 WHERE id = $1",
+        [judgmentId, kind],
+      );
+      expect((await issue(at, judgmentId).issued).outcome).toBe(outcome);
+      expect((await turnsOf()).rows).toHaveLength(turns);
+    });
+  }
+
+  test("only a speak of a reply of work going on holds what it asks", async () => {
+    const at = await place();
+    const judgmentId = await spoke(at);
+    let error: unknown;
+    try {
+      await client.query(
+        "UPDATE conversation_judgments SET task_reply_kind = 'ask' WHERE id = $1",
+        [judgmentId],
+      );
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(String(error)).toContain(
+      "conversation_judgments_task_reply_kind_check",
+    );
+  });
+
   for (const [name, admission] of [
     ["closing as it is answered", "closing"],
     ["gone from its thread", null],
