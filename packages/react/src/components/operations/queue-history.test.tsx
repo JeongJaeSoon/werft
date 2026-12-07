@@ -14,7 +14,11 @@ const DAY = 1440;
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
-    <WerftProvider client={{} as ApiClient} locale={locale}>
+    <WerftProvider
+      client={{} as ApiClient}
+      locale={locale}
+      renderLink={({ children }) => children}
+    >
       {node}
     </WerftProvider>,
   );

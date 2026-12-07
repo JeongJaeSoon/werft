@@ -42,6 +42,7 @@ import {
   OperationsHead,
   type OperationsTab,
   QueueFlow,
+  QueueHistoryChart,
   SessionCounts,
   sortTools,
   TOOL_DETAIL_CALLS,
@@ -210,19 +211,25 @@ function ExecutionQueue() {
   });
   if (flow.isError && isApiError(flow.error, "NOT_FOUND")) return null;
   return (
-    <QueueFlow
-      flow={flow.data}
-      error={
-        flow.isError ? (
-          <Card className="py-0">
-            <LoadFailure
-              error={flow.error}
-              onRetry={() => void flow.refetch()}
-            />
-          </Card>
-        ) : undefined
-      }
-    />
+    <>
+      <QueueFlow
+        flow={flow.data}
+        error={
+          flow.isError ? (
+            <Card className="py-0">
+              <LoadFailure
+                error={flow.error}
+                onRetry={() => void flow.refetch()}
+              />
+            </Card>
+          ) : undefined
+        }
+      />
+      {/* An api from before the samples answers without them: no chart. */}
+      {flow.isError || (flow.data && !flow.data.history) ? null : (
+        <QueueHistoryChart history={flow.data?.history} />
+      )}
+    </>
   );
 }
 
