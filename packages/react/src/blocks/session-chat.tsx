@@ -7,6 +7,8 @@ import {
   presentTurnEvent,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   unrestoredPathsOf,
@@ -67,6 +69,11 @@ export type ChatItem =
         readonly error: boolean;
       } | null;
       readonly withheld?: true;
+      /**
+       * The turn stopped before this call to go on in a new turn: the call
+       * was refused, not run, and nothing failed.
+       */
+      readonly notRun?: true;
     }
   | {
       /**
@@ -124,6 +131,8 @@ export function chatItems(
   });
   const heldReplies = new Set<string>();
   const tools = new Map<string, number>();
+  /** Each turn's last tool call, by its place in `items`. */
+  const lastCall = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
   for (const frame of events) {
@@ -274,6 +283,7 @@ export function chatItems(
       }
       if (call !== null && !tools.has(call.id)) {
         tools.set(call.id, items.length);
+        if (frame.turnId !== null) lastCall.set(frame.turnId, items.length);
         items.push({
           kind: "tool",
           id: `tool:${call.id}`,
@@ -298,6 +308,7 @@ export function chatItems(
     }
     if (call !== null && !tools.has(call.id)) {
       tools.set(call.id, items.length);
+      if (frame.turnId !== null) lastCall.set(frame.turnId, items.length);
       items.push({
         kind: "tool",
         id: `tool:${call.id}`,
@@ -309,6 +320,23 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
+    // A turn that stopped between two steps to go on in a new turn ends on
+    // the call it was stopped before: the engine records the refusal as an
+    // error result, but the call never ran and the next turn takes it up.
+    if (
+      turn.status === "interrupted" &&
+      (turn.terminal_reason === TURN_SLOT_YIELDED_REASON ||
+        turn.terminal_reason === TURN_RAN_LONG_REASON)
+    ) {
+      const index = lastCall.get(turn.turn_id);
+      const call = index === undefined ? undefined : items[index];
+      if (index !== undefined && call?.kind === "tool" && call.result?.error)
+        items[index] = {
+          ...call,
+          result: { ...call.result, error: false },
+          notRun: true,
+        };
+    }
     if (turn.status !== "failed") continue;
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({
@@ -491,6 +519,8 @@ export function SessionChat({
                     status={
                       call.result?.error ? (
                         <Badge variant="red">{t("session.chat.failed")}</Badge>
+                      ) : call.notRun ? (
+                        <Badge variant="gray">{t("session.chat.notRun")}</Badge>
                       ) : call.result === null && working ? (
                         <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                           {t("session.chat.running")}
