@@ -611,6 +611,14 @@ export function createPostgresConversationCalls(
           if (conversation?.kind !== "dm") {
             return { outcome: "unknown_conversation" };
           }
+          const [earlier] = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns
+              WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
+                AND sources @> ${JSON.stringify({ direct: [{ input_id: input.inputId }] })}::jsonb
+              LIMIT 1`),
+          );
+          if (earlier !== undefined) return { outcome: "duplicate" };
           // The input's row first: a second start of it waits here and then
           // finds the first one's turn.
           const [taken] = rowsOf(
@@ -625,14 +633,6 @@ export function createPostgresConversationCalls(
               FOR UPDATE`),
           );
           if (taken === undefined) return { outcome: "unknown_input" };
-          const [earlier] = rowsOf(
-            await tx.execute(sql`
-              SELECT 1 FROM conversation_turns
-              WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
-                AND sources @> ${JSON.stringify({ direct: [{ input_id: input.inputId }] })}::jsonb
-              LIMIT 1`),
-          );
-          if (earlier !== undefined) return { outcome: "duplicate" };
           // Under the share of the agent's row taken first: a change of the
           // rollout or the status writes that row, so one waits for the other.
           const [agent] = await tx
