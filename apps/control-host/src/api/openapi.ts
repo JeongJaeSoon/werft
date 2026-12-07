@@ -105,6 +105,7 @@ import {
   discoverWorkspaceMcpServerResponseSchema,
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
+  dmTopicParamsSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
@@ -175,6 +176,8 @@ import {
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listCredentialBindingsResponseSchema,
+  listDmTopicsQuerySchema,
+  listDmTopicsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -300,6 +303,8 @@ import {
   putWorkspaceMcpOAuthClientRequestSchema,
   putWorkspaceMcpToolsRequestSchema,
   putWorkspaceMcpToolsResponseSchema,
+  readDmTopicQuerySchema,
+  readDmTopicResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   receiptIdParamsSchema,
@@ -495,6 +500,8 @@ const requestComponents = {
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
+  ListDmTopicsQuery: listDmTopicsQuerySchema,
+  ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
@@ -894,6 +901,8 @@ const responseComponents = {
   ListSlackBindingsResponse: listSlackBindingsResponseSchema,
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
+  ListDmTopicsResponse: listDmTopicsResponseSchema,
+  ReadDmTopicResponse: readDmTopicResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
@@ -7641,6 +7650,96 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/dm/topics",
+    operationId: "listDmTopics",
+    tag: "Agents",
+    summary: "The caller's own DM topics with the agent, newest first",
+    description:
+      "The topics of the signed-in person's own DM with the agent, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, the page is empty; nothing is created. Each item says when the topic started, its `last_activity_at` (the latest of its start, a web message taken, a turn started or ended), its `first_message`: `source` `web` (written in the console) or `slack`, and for a web one its `preview`, the first line with text cut to 200 characters; a Slack message's text is never read here, so its `preview` is null and its `body_state` `not_loaded`. `open` is true while a turn of the topic waits or runs: read again until it is false. `last_turn` is the newest turn's `state` (`waiting`, `running` or `ended`), `decision` and `end_reason`, as GET /v1/agents/{id}/dm/topics/{topic_id} gives them; null before any turn. `slack_thread` links the Slack thread once the topic has one. Only Werft's own rows are read; Slack is not called. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListDmTopicsQuery",
+    success: {
+      status: 200,
+      schema: "ListDmTopicsResponse",
+      description: "A page of the caller's own DM topics with the agent.",
+      example: {
+        items: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000d1",
+            started_at: "2026-12-07T05:02:00.000Z",
+            last_activity_at: "2026-12-07T05:02:09.000Z",
+            first_message: {
+              source: "web",
+              preview: "How is the staging deploy configured?",
+              body_state: null,
+            },
+            open: false,
+            last_turn: {
+              state: "ended",
+              decision: "reply",
+              end_reason: "decided",
+            },
+            slack_thread: null,
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/dm/topics/{topic_id}",
+    operationId: "readDmTopic",
+    tag: "Agents",
+    summary: "One of the caller's own DM topics: its messages and turns",
+    description:
+      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text; a Slack message's is not stored, so its `body` is null and `body_state` says why (`not_loaded` here; `loading`, `unavailable` and `deleted` are kept for when Slack is read). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why from the agent as it is now: `agent_deleted`, `agent_archived`, `agent_paused`, `rollout_not_on`, `no_active_release`, `connection_unavailable`, or `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text. `topic.open` is true while a turn waits or runs: read again until it is false. Only Werft's own rows are read; Slack is not called. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ReadDmTopicQuery",
+    success: {
+      status: 200,
+      schema: "ReadDmTopicResponse",
+      description: "The topic and a page of its messages, oldest first.",
+      example: {
+        topic: {
+          id: "019a0000-0000-7000-8000-0000000000d1",
+          started_at: "2026-12-07T05:02:00.000Z",
+          open: false,
+          slack_thread: null,
+        },
+        messages: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            source: "web",
+            sent_at: "2026-12-07T05:02:00.000Z",
+            body: "How is the staging deploy configured?",
+            body_state: null,
+            slack: null,
+            mirror: "not_target",
+            not_started: null,
+            turns: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000c1",
+                attempt: 1,
+                state: "ended",
+                waiting: null,
+                started_at: "2026-12-07T05:02:00.000Z",
+                ended_at: "2026-12-07T05:02:09.000Z",
+                decision: "reply",
+                end_reason: "decided",
+                answer: "The staging deploy reads its settings from …",
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/memory/refusals",
     operationId: "listMemoryHarvestRefusals",
     tag: "Agents",
@@ -10867,6 +10966,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "slack-bindings/{binding_id}": "The Slack binding's id.",
   "teams/{team_id}": "The team's id.",
   "tools/{name}": "The tool's name as its `tool_use` event recorded it.",
+  "topics/{topic_id}":
+    "The topic's id, as GET /v1/agents/{id}/dm/topics gives it.",
   "turns/{turn_id}": "The turn's id.",
   "users/{user_id}": "The user's id.",
   "variables/{name}": "The variable's name.",
@@ -10977,6 +11078,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
     path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
   )
     return eraseMemoryRevisionParamsSchema;
+  if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
+    return dmTopicParamsSchema;
+  }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))

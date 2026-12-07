@@ -912,6 +912,7 @@ const conversationConsole = conversationConsoleRoutes({
   db,
   authorization,
   agents: agentStore,
+  catalog,
 });
 const memoryConsole = memoryConsoleRoutes({
   db,

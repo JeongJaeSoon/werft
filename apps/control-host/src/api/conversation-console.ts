@@ -1,25 +1,41 @@
-import { createPostgresConversationTurnListStore } from "@werft-ai/db";
+import {
+  createPostgresConversationTurnListStore,
+  createPostgresDirectMessageReadStore,
+} from "@werft-ai/db";
 import {
   type AgentStore,
   type AuthorizationPolicy,
   createConversationTurnListService,
+  createDirectMessageReadService,
+  type SessionCatalog,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
+import { installedRuntimeKinds } from "./catalog-config.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 
-/** The console's routes on an agent's conversations. */
+/** The console's routes on an agent's conversations, a person's own DMs among them. */
 export function conversationConsoleRoutes(deps: {
   db: Parameters<typeof createPostgresConversationTurnListStore>[0];
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
+  catalog: Pick<SessionCatalog, "connections">;
 }): (router: ApiRouter) => void {
-  const { db, authorization, agents } = deps;
+  const { db, authorization, agents, catalog } = deps;
   const turnList = createConversationTurnListService({
     authorization,
     agents,
     store: createPostgresConversationTurnListStore(db),
   });
+  const directMessages = createDirectMessageReadService({
+    authorization,
+    agents,
+    catalog,
+    runtimeKinds: installedRuntimeKinds,
+    store: createPostgresDirectMessageReadStore(db),
+  });
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
+    registerDirectMessageRoutes(router, directMessages);
   };
 }

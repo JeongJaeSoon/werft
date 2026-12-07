@@ -1,0 +1,203 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  listDmTopicsResponseSchema,
+  readDmTopicResponseSchema,
+} from "@werft-ai/contracts";
+import {
+  type DirectMessageReadService,
+  InvalidCursorError,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { registerDirectMessageRoutes } from "./direct-messages.ts";
+
+const createApiApp = recordRouteErrors(
+  "routes/surface/direct-messages.test.ts",
+);
+
+const WORKSPACE = randomUUID();
+const AGENT = randomUUID();
+const TOPIC = randomUUID();
+const owner = { "X-Owner-Id": WORKSPACE };
+const listPath = `/v1/agents/${AGENT}/dm/topics`;
+const topicPath = `${listPath}/${TOPIC}`;
+
+const PAGE = listDmTopicsResponseSchema.parse({
+  items: [
+    {
+      id: TOPIC,
+      started_at: "2026-12-07T05:02:00.000Z",
+      last_activity_at: "2026-12-07T05:02:09.000Z",
+      first_message: {
+        source: "slack",
+        preview: null,
+        body_state: "not_loaded",
+      },
+      open: true,
+      last_turn: { state: "waiting", decision: null, end_reason: null },
+      slack_thread: null,
+    },
+  ],
+  next_cursor: "eyJ4IjoxfQ",
+});
+
+const TOPIC_READ = readDmTopicResponseSchema.parse({
+  topic: {
+    id: TOPIC,
+    started_at: "2026-12-07T05:02:00.000Z",
+    open: false,
+    slack_thread: null,
+  },
+  messages: [
+    {
+      id: randomUUID(),
+      source: "web",
+      sent_at: "2026-12-07T05:02:00.000Z",
+      body: "hello",
+      body_state: null,
+      slack: null,
+      mirror: "not_target",
+      not_started: { reason: "rollout_not_on" },
+      turns: [],
+    },
+  ],
+  next_cursor: null,
+});
+
+type Service = Pick<DirectMessageReadService, "listTopics" | "readTopic">;
+
+function app(service: Partial<Service>) {
+  const refuse = async () => {
+    throw new Error("not expected");
+  };
+  return createApiApp({
+    authMode: "none",
+    registerRoutes: (router) =>
+      registerDirectMessageRoutes(router, {
+        listTopics: service.listTopics ?? refuse,
+        readTopic: service.readTopic ?? refuse,
+      }),
+  });
+}
+
+describe("GET /v1/agents/{id}/dm/topics", () => {
+  test("answers the service's page for the agent and query given", async () => {
+    const asked: Parameters<Service["listTopics"]>[] = [];
+    const response = await app({
+      listTopics: async (...args) => {
+        asked.push(args);
+        return PAGE;
+      },
+    }).request(`${listPath}?limit=2&cursor=abc`, { headers: owner });
+    expect(response.status).toBe(200);
+    expect(listDmTopicsResponseSchema.parse(await response.json())).toEqual(
+      PAGE,
+    );
+    expect(asked.map(([, agentId, query]) => [agentId, query])).toEqual([
+      [AGENT, { limit: 2, cursor: "abc" }],
+    ]);
+  });
+
+  test("refuses a bad query or agent id before the service", async () => {
+    let called = false;
+    const listTopics: Service["listTopics"] = async () => {
+      called = true;
+      return PAGE;
+    };
+    for (const url of [`${listPath}?limit=101`, `${listPath}?limit=0`]) {
+      const response = await app({ listTopics }).request(url, {
+        headers: owner,
+      });
+      expect(response.status).toBe(400);
+    }
+    const response = await app({ listTopics }).request(
+      "/v1/agents/not-a-uuid/dm/topics",
+      { headers: owner },
+    );
+    expect(response.status).toBe(404);
+    expect(called).toBe(false);
+  });
+
+  test("keeps the service's refusals: cursor, a key or no person, store down", async () => {
+    const cursor = await app({
+      listTopics: async () => {
+        throw new InvalidCursorError();
+      },
+    }).request(`${listPath}?cursor=forged`, { headers: owner });
+    expect(cursor.status).toBe(400);
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await app({
+        listTopics: async () => {
+          throw new SessionServiceError(code, "refused");
+        },
+      }).request(listPath, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("GET /v1/agents/{id}/dm/topics/{topic_id}", () => {
+  test("answers the service's topic for the agent, topic and query given", async () => {
+    const asked: Parameters<Service["readTopic"]>[] = [];
+    const response = await app({
+      readTopic: async (...args) => {
+        asked.push(args);
+        return TOPIC_READ;
+      },
+    }).request(`${topicPath}?limit=3`, { headers: owner });
+    expect(response.status).toBe(200);
+    expect(readDmTopicResponseSchema.parse(await response.json())).toEqual(
+      TOPIC_READ,
+    );
+    expect(
+      asked.map(([, agentId, topicId, query]) => [agentId, topicId, query]),
+    ).toEqual([[AGENT, TOPIC, { limit: 3 }]]);
+  });
+
+  test("refuses a bad query, agent or topic id before the service", async () => {
+    let called = false;
+    const readTopic: Service["readTopic"] = async () => {
+      called = true;
+      return TOPIC_READ;
+    };
+    const bad = await app({ readTopic }).request(`${topicPath}?limit=500`, {
+      headers: owner,
+    });
+    expect(bad.status).toBe(400);
+    for (const url of [
+      `${listPath}/not-a-topic`,
+      `/v1/agents/not-a-uuid/dm/topics/${TOPIC}`,
+    ]) {
+      const response = await app({ readTopic }).request(url, {
+        headers: owner,
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(called).toBe(false);
+  });
+
+  test("keeps the service's refusals: cursor, a key, another's topic, store down", async () => {
+    const cursor = await app({
+      readTopic: async () => {
+        throw new InvalidCursorError();
+      },
+    }).request(`${topicPath}?cursor=forged`, { headers: owner });
+    expect(cursor.status).toBe(400);
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await app({
+        readTopic: async () => {
+          throw new SessionServiceError(code, "refused");
+        },
+      }).request(topicPath, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});

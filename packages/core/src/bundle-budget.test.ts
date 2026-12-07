@@ -142,8 +142,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // takes none of them. The default install of a skill and of a workspace
   // MCP server (the field on each, their requests and answers, and two
   // receipt operations) put ./forms at 168,712 (8 over), so it takes 128
-  // bytes more; ./schemas, at 171,609, fits.
-  "./schemas": 167 * 1024 + 640,
+  // bytes more; ./schemas, at 171,609, fits. A person's own direct message
+  // topics and a topic's messages with their turns put ./schemas 81 bytes
+  // over that 171,609 (42 over its budget), so it takes 128 bytes more.
+  "./schemas": 167 * 1024 + 768,
   "./forms": 164 * 1024 + 896,
 };
 
