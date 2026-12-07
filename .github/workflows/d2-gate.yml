@@ -109,6 +109,10 @@ jobs:
               echo "no verdict: the gate stopped before its tests (see the d2-gate-record artifact)"
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      # run.sh removes the images it built; what compose pulled stays.
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
       # Build, compose, worker and suite logs. vars.sh stays behind: it holds
       # the run's API key.
       - if: always()
