@@ -5,6 +5,7 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  type SessionEgressDenial,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
@@ -71,8 +72,9 @@ export type ChatItem =
   | {
       /**
        * A line written into the session: background work the worker stopped,
-       * a turn that parked or whose requests lapsed unanswered, or a request
-       * refused because no one may answer it.
+       * a turn that parked or whose requests lapsed unanswered, a request
+       * refused because no one may answer it, or a destination the egress
+       * proxy refused.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -94,6 +96,8 @@ export function chatItems(
   events: readonly SessionEventFrame[],
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
+  /** Lines no event carries, such as refused destinations, put in by time. */
+  notices: readonly Extract<ChatItem, { kind: "notice" }>[] = [],
 ): ChatItem[] {
   // A frame marked withheld withholds its whole turn, its instruction and
   // the frames streamed before the delete too, whatever turns were read.
@@ -333,6 +337,7 @@ export function chatItems(
       });
     }
   }
+  items.push(...notices);
   // Stable: a turn's message stays ahead of the events it started.
   return items
     .map((item, index) => ({ item, index }))
@@ -366,6 +371,8 @@ export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
+  /** Destinations the egress proxy refused, from `useSessionEgressDenials`. */
+  readonly egressDenials?: readonly SessionEgressDenial[];
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -391,6 +398,7 @@ export function SessionChat({
   events,
   state,
   turns,
+  egressDenials,
   agentName,
   working = false,
   after,
@@ -401,8 +409,21 @@ export function SessionChat({
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const items = useMemo(
-    () => chatItems(events, turns, formatMessage),
-    [events, turns, formatMessage],
+    () =>
+      chatItems(
+        events,
+        turns,
+        formatMessage,
+        (egressDenials ?? []).map((denial) => ({
+          kind: "notice",
+          id: `denial:${denial.turn_id ?? ""}:${denial.host}:${denial.port}:${denial.created_at}`,
+          at: denial.created_at,
+          text: t("session.chat.egressDenied", {
+            destination: `${denial.host}:${denial.port}`,
+          }),
+        })),
+      ),
+    [events, turns, egressDenials, formatMessage, t],
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]

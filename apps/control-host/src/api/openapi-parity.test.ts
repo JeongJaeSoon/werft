@@ -23,6 +23,7 @@ import type {
   CredentialBindingService,
   DirectMessageReadService,
   DmSettingsService,
+  EgressDenialReadService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -34,7 +35,6 @@ import type {
   InterruptService,
   InviteService,
   InviteStore,
-  EgressDenialReadService,
   JudgmentReviewService,
   LinkedAccountService,
   MemberService,
@@ -126,6 +126,7 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -148,7 +149,6 @@ import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
-import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";

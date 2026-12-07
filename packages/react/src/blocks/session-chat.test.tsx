@@ -93,6 +93,44 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ],
   );
 
+describe("chatItems with lines no event carries", () => {
+  test("a refused destination goes in at the time it was refused", () => {
+    expect(
+      shape(
+        chatItems(
+          EVENTS,
+          [turn("1", "Ask", null), turn("2", "Follow-up", null)],
+          () => "",
+          [
+            {
+              kind: "notice",
+              id: "denial:1:api.example.com:443",
+              at: "2026-11-23T01:01:30.000Z",
+              text: "Blocked destination: api.example.com:443 (not on the allow list)",
+            },
+          ],
+        ),
+      ),
+    ).toEqual([
+      ["user", "Ask", null],
+      ["reply", "Secret answer", false],
+      [
+        "tool",
+        "Read",
+        { path: "secret" },
+        { text: "Secret file", error: false },
+        false,
+      ],
+      [
+        "notice",
+        "Blocked destination: api.example.com:443 (not on the allow list)",
+      ],
+      ["user", "Follow-up", null],
+      ["reply", "Second answer", false],
+    ]);
+  });
+});
+
 describe("chatItems for a turn whose Slack message was deleted", () => {
   const format = () => "";
 

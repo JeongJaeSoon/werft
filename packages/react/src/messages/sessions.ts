@@ -205,6 +205,7 @@ export const sessionsKo = {
   "session.chat.tools": "도구 호출 {count}개",
   "session.chat.tools.one": "도구 호출 1개",
   "session.chat.agent": "에이전트",
+  "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
   "session.sourceDeleted": "Slack에서 삭제됨",
   "session.chat.running": "실행 중",
@@ -640,6 +641,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.tools": "{count} tool calls",
   "session.chat.tools.one": "1 tool call",
   "session.chat.agent": "Agent",
+  "session.chat.egressDenied":
+    "Blocked destination: {destination} (not on the allow list)",
   "session.preview": "Preview",
   "session.sourceDeleted": "Deleted in Slack",
   "session.chat.running": "Running",
@@ -1073,6 +1076,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.tools": "ツール呼び出し {count} 件",
   "session.chat.tools.one": "ツール呼び出し 1 件",
   "session.chat.agent": "エージェント",
+  "session.chat.egressDenied":
+    "ブロックした宛先: {destination}（許可リストにありません）",
   "session.preview": "プレビュー",
   "session.sourceDeleted": "Slack で削除済み",
   "session.chat.running": "実行中",

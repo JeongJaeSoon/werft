@@ -29,6 +29,8 @@ PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [D
 
 감사 행은 이 role로 지울 수 없다. `receipts`의 행은 지우는 길이 없다. `authz_decisions`와 `tool_call_audits`는 보존 기간이 지난 행만, migration이 만든 함수(`authz_decisions_expire`, `tool_call_audits_expire`)가 지운다. reconciler가 그 함수를 부른다. 함수는 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`, 기본 90일)을 따르되 30일 안의 행은 지우지 않고, 이 30일은 함수 안에 있어 앱이 낮추지 못한다. 그래서 앱을 거쳐 DB에 닿은 SQL도 30일 안의 감사 행은 지우지 못한다. 30일보다 오래된 행은 워크스페이스의 보존 기간을 낮춘 SQL이 그 함수로 지울 수 있다. 업그레이드 도중 앞선 release의 control-host가 도는 동안에는 두 표의 `DELETE`가 남는다. 그 release는 행을 직접 지우기 때문이다. 새 release의 migrate가 함수를 만든 뒤부터 거둔다.
 
+egress proxy가 막은 주소(`egress_denials`)는 감사 표가 아니라 이 role이 지울 수 있지만, 실행 시도가 끝나도 지우지 않고 같은 보존 기간(`audit_retention_days`, 30일 바닥 포함)이 지난 행만 reconciler가 지운다.
+
 비밀번호는 `POSTGRES_APP_PASSWORD`다. `POSTGRES_PASSWORD`와 같으면 migrate가 거절한다. 앱이 그 값을 알면 superuser로 붙을 수 있기 때문이다. migrate는 돌 때마다 role의 비밀번호를 이 값에 맞추고, SQL에는 비밀번호가 아니라 SCRAM-SHA-256 verifier만 싣는다. role에 저장된 설정(`ALTER ROLE … SET`. role은 자기 설정을 스스로 저장할 수 있다)과 연결 수 제한도 그때마다 기본값으로 되돌린다.
 
 `werft_app`이 다른 role의 구성원이면(예: `pg_read_server_files`) migrate가 그 role의 이름을 대며 멈춘다. 그 membership을 거둔 뒤 다시 올린다. 백업은 권한을 담지 않으며(`pg_dump --no-privileges`), 복원이 끝에 돌리는 migrate가 role과 권한을 다시 만든다.

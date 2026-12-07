@@ -169,9 +169,9 @@ export * from "./sessions/database-server-addresses.ts";
 export {
   createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
-  expireEgressDenials,
   type EgressDenialOutcome,
   type EgressDenialReport,
+  expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";

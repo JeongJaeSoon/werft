@@ -15,7 +15,7 @@ function service(options: {
   agentId: string | null;
   refuse?: { action: string; reason: string };
 }) {
-  const asked: { action: string; kind: string; id: string }[] = [];
+  const asked: { action: string; kind: string; id: string | null }[] = [];
   const listed: { cursor?: string; limit: number }[] = [];
   const read = createEgressDenialReadService({
     authorization: {
@@ -25,15 +25,16 @@ function service(options: {
           kind: request.resource.kind,
           id: request.resource.id,
         });
-        return (
-          options.refuse?.action === request.action
-            ? {
-                outcome: "deny",
-                reason_code: options.refuse.reason,
-                effective_scopes: [],
-              }
-            : { outcome: "allow", reason_code: "ok" }
-        ) as unknown as AuthorizationDecision;
+        return (options.refuse?.action === request.action
+          ? {
+              outcome: "deny",
+              reason_code: options.refuse.reason,
+              effective_scopes: [],
+            }
+          : {
+              outcome: "allow",
+              reason_code: "ok",
+            }) as unknown as AuthorizationDecision;
       },
     },
     store: {

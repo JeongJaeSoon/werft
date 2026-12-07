@@ -66,7 +66,9 @@ async function refusedDaysAgo(sessionId: string, host: string, days: number) {
 }
 
 async function hostsLeft(): Promise<string[]> {
-  const rows = await db.select({ host: egressDenials.host }).from(egressDenials);
+  const rows = await db
+    .select({ host: egressDenials.host })
+    .from(egressDenials);
   return rows.map((row) => row.host).sort();
 }
 

@@ -155,9 +155,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./schemas, at 172,107, fits. A conversation turn's place, reason, read
   // tools and withheld flag and the turn's own read (its messages' body
   // states and answer) put ./schemas at 172,273 (113 over) and ./forms at
-  // 169,272 (56 over), so each takes 128 bytes more.
-  "./schemas": 168 * 1024 + 256,
-  "./forms": 165 * 1024 + 384,
+  // 169,272 (56 over), so each takes 128 bytes more. A session's refused
+  // egress destinations (their read, its page and the read action) put
+  // ./schemas at 172,320 (32 over) and ./forms at 169,374 (30 over), so each
+  // takes 128 bytes more.
+  "./schemas": 168 * 1024 + 384,
+  "./forms": 165 * 1024 + 512,
 };
 
 test("every entry has a budget", () => {

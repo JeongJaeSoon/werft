@@ -8,7 +8,9 @@ import {
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSessionEgressDenialRoutes } from "./egress-denials.ts";
 
-const createApiApp = recordRouteErrors("routes/sessions/egress-denials.test.ts");
+const createApiApp = recordRouteErrors(
+  "routes/sessions/egress-denials.test.ts",
+);
 
 const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();

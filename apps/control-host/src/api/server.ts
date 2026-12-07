@@ -47,7 +47,6 @@ import {
   createPostgresInviteStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentEgress,
-  createPostgresEgressDenialRead,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
@@ -171,7 +170,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createEgressDenialReadService,
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
@@ -333,6 +331,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress-denial-routes.ts";
 import {
   createEgressDenialHandler,
   routeEgressDenials,
@@ -490,7 +489,6 @@ import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
-import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
@@ -1312,9 +1310,8 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a
-// minute on: a component that reported just after the first ask is not
-// called stuck.
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
@@ -1931,8 +1928,7 @@ const skillRepositories =
           ),
       });
 if (skillRepositories !== undefined) {
-  // A repository's listing and every skill switched on in it, about once a
-  // day.
+  // A repository's listing and every skill switched on in it, about daily.
   const daily = () => {
     void skillRepositories.daily().catch((error: unknown) =>
       logger.warn("The daily skill repository check failed", {
@@ -2480,13 +2476,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
-    registerSessionEgressDenialRoutes(
-      router,
-      createEgressDenialReadService({
-        authorization,
-        store: createPostgresEgressDenialRead(db),
-      }),
-    );
+    egressDenialRoutes({ db, authorization })(router);
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
