@@ -316,7 +316,7 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     );
   }
   await ownerSend("PATCH", "/v1/installation-config", {
-    conversation_slots: conversationSlotsOf(chat),
+    conversation_slots: chat.slots,
   });
   return channels;
 }
