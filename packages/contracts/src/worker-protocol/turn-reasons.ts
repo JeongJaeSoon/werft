@@ -36,6 +36,12 @@ export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
  */
 export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 
+/**
+ * The reason a DM turn not started yet ends with when its agent's one-to-one
+ * conversations are turned off: it is not tried again.
+ */
+export const DM_TURNED_OFF_REASON = "dm_turned_off";
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,

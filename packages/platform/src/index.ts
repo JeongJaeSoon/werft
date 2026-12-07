@@ -7,6 +7,8 @@ export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
 export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
+export * from "./agents/dm-settings.ts";
+export * from "./agents/ports/dm-settings-store.ts";
 export * from "./agents/release-ids.ts";
 export * from "./agents/instructions-head.ts";
 export * from "./agents/release-instructions.ts";

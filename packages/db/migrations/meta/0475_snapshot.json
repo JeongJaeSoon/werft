@@ -1,5 +1,5 @@
 {
-  "id": "8a2cb794-7fd9-4c27-ba9a-d93b3f719a26",
+  "id": "5b0e8e3c-f118-4028-b0f1-f42994059342",
   "prevId": "edb85e5c-dc16-4cbc-a7a7-aae545f37c5d",
   "version": "7",
   "dialect": "postgresql",
@@ -2634,6 +2634,13 @@
         },
         "auto_model_migration": {
           "name": "auto_model_migration",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "dm_enabled": {
+          "name": "dm_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -15260,12 +15267,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "first_header_ms": {
-          "name": "first_header_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",

@@ -1796,12 +1796,11 @@ export const sessions = pgTable(
     // came after. Any commit clears an advisory one.
     checkpointPendingAttemptId: text("checkpoint_pending_attempt_id"),
     // The earlier revision the session was last restored from because the
-    // pointer's own checkpoint was damaged. While set, the
-    // session's state is that revision's, not the pointer's; the next
-    // committed checkpoint, or another attempt restoring the pointer,
-    // clears it. The attempt column names the attempt that was last handed
-    // a restore plan on the current pointer, fallback or not: that attempt
-    // is held to the base it was given.
+    // pointer's own checkpoint was damaged. While set, the session's state is
+    // that revision's, not the pointer's; the next committed checkpoint, or
+    // another attempt restoring the pointer, clears it. The attempt column
+    // names the attempt that was last handed a restore plan on the current
+    // pointer, fallback or not: that attempt is held to the base it was given.
     checkpointFallbackRevision: integer("checkpoint_fallback_revision"),
     checkpointRestoreAttemptId: text("checkpoint_restore_attempt_id"),
     // Set by a start_fresh recovery decision: the last turn that
@@ -4887,6 +4886,7 @@ export const agents = pgTable(
      */
     packagesEnabled: boolean("packages_enabled").notNull().default(false),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
+    dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.

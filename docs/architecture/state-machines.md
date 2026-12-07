@@ -1,6 +1,6 @@
 # 상태 기계
 
-다섯 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
+여섯 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일, 개인 대화 설정)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
 
 절에는 세 가지를 적는다.
 
@@ -1086,7 +1086,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M4 | 시도가 `no_decision`으로 끝남, 나간 것이 있음 | 실패 문구 한 줄, 스레드 active | 시도 횟수와 상관없음 | 턴 끝내기 pass |
 | M5 | 다시 시도할 수 있는 시도(마지막 시도가 아님)가 끝났고 그 호출이 `in_flight` | 그대로(기다림) | 끝난 때부터 30초 안 | 턴 끝내기 pass |
 | M6 | M5의 기다림 | M1(호출이 보고됨) 또는 M4(30초가 지남) | — | 턴 끝내기 pass |
-| M7 | 시도가 `emergency_stopped`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 됨 | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
+| M7 | 시도가 `emergency_stopped`나 `dm_turned_off`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 되거나 DM의 개인 대화가 꺼짐(6절) | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
 | M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번. 다시 쓴 시도는 큐에서 topic의 자리를 기다린다(3절 "턴 큐"의 `queued` → `leased` 조건). 기다린 시간으로는 끝나지 않고, 실패 문구도 나지 않는다 | 나간 것이 없음 | 턴 끝내기 pass |
 | M9 | 시도가 큐에서 runtime이나 자리를 기다림(`queued`), 또는 runtime이 쥐고 돌림(`leased`) | 그대로. pass는 그 시도를 집지 않고(`due`), 집었더라도 끝내지 않는다. 스레드는 처리 중 그대로 | 기다린 시간과 상관없음. 끝은 큐가 낸다(`not_taken`, `lease_expired`, runtime의 보고). 부른 멘션의 시도는 runtime이 없으면 받을 시간(`PERSON_TURN_TAKE_MS`, 30분)이 지나야 `not_taken`으로 끝난다 | 턴 끝내기 pass |
 | M10 | 멘션·DM의 시도가 큐에서 기다림(`queued`), 그 글을 받은 때(첫 시도를 쓴 때)부터 `MENTION_TURN_WAIT_LINE_MS`(10초)가 지남. 다시 쓴 시도도 첫 시도부터 잰다 | 스레드에 기다림 안내 한 줄(`mentionWaiting`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로 | 그 글에 기다림 안내도 다시 시도 안내도 아직 없음, 같은 스레드에서 기다림 안내를 받은 다른 글이 아직 큐에 있거나 돌고 있지 않음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님. 참여 스레드 답글, 들은 글, 운영자 턴은 멘션 engagement가 없어 해당하지 않는다 | 턴 끝내기 pass(끝낸 시도를 다 본 뒤) |
@@ -1687,7 +1687,7 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 
 ### 내릴 때(`on` → `shadow`·`off`)
 
-같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 운영자 턴이 아닌 대화 턴(출처 `m2`, 요청자 종류가 `operator`가 아님: Slack 턴과 웹 입력 턴) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 웹 입력 턴의 발급도 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 `rollout_off`로 답한다(3절 "웹 입력 턴의 시작"). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
+같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 운영자 턴이 아닌 대화 턴(출처 `m2`, 요청자 종류가 `operator`가 아님: Slack 턴과 웹 입력 턴) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 개인 대화를 끄면 같은 함수가 DM 대화의 턴만 같은 순서로 `dm_turned_off`로 끝낸다(6절). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 웹 입력 턴의 발급도 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 `rollout_off`로 답한다(3절 "웹 입력 턴의 시작"). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
 
 취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 웹 입력 턴은 Slack 설치가 없어 줄을 쓰지 않고 `untold_threads`에도 세지 않는다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
 
@@ -1777,3 +1777,50 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 - 거절한 파일의 본문은 어디에도 남지 않는다. 같은 본문은 한 줄로 모인다. 시험: "a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body".
 - `size` 거절 줄은 어느 본문이 넘었는지를 `cause`로 남긴다: 넘긴 본문이나 크기 때문에 이름만 넘긴 것은 `handed_in`, 다른 세션의 변경과 합친 본문은 `merged`, 줄을 맞추지 못해 따로 둔 판은 `held_apart`다. `size`가 아닌 사유는 `null`이다. `cause`는 거절을 적는 한 곳(`recordRefusal`)에서만 정한다. 0448보다 앞의 줄은 `null`로 남고 다시 채우지 않는다. CHECK(`memory_harvest_refusals_cause_check`)는 `null`이거나, `size` 줄의 세 값 가운데 하나만 받는다. 섞인 판: `cause`를 모르는 control host는 그 칸 없이 쓰고, 그 줄은 `null`이다. `cause`를 아는 control host가 0448 전의 DB를 읽으면 `cause` 없는 줄로 읽지 않고 오류가 난다. migrate가 앱보다 먼저 돌므로 지원하는 배포에서는 생기지 않는다. 시험: `packages/db/src/memory/memory-store.test.ts`의 "a size refusal records which body was over: the one handed in or only named, the merged one, or the one held apart; any other reason records none", `packages/db/src/memory-refusal-cause-migration.test.ts`의 "every row from before stays, with no cause", "a control host from before writes beside it, its rows with no cause, and its upsert keeps a cause a newer one recorded", "a cause is one of three, and only on a size refusal", "the migration runs again over itself", "a control host with the cause reads a database from before as an error, never as rows with no cause".
 - 따로 둔 판(`scan_status` `quarantined`)은 읽기만 한다: 목록, 판 하나의 본문, `MEMORY.md`의 크기(본문 없이). 같은 경로와 본문 해시의 `size` 거절이 있으면 까닭은 `held_apart`, 없으면 `instructions`다. 폴더의 현재 판과 다른 에이전트의 판은 없는 것(404)으로 답한다. 시험: `apps/control-host/src/api/memory-refusals.test.ts`의 "an admin and the agent's admin read its held revisions, newest first, each with why it is held, page by page, and no other agent's", "one held revision is read with its body; the folder's own revision, another agent's or none is NOT_FOUND", "the index file's size is read against what a session loads, never its body; a folder without one reads null".
+
+## 6. 개인 대화 설정
+
+에이전트의 `dm_enabled`(켜짐, 꺼짐)다. 새 에이전트는 켜짐으로 시작한다. 바꾸는 길은 `PUT /v1/agents/{id}/dm/settings`와, 앞 릴리스의 콘솔이 쓰는 `PUT …/slack-bindings`의 DM 줄(채널 없음) 저장 두 가지다. 둘 다 같은 transaction에서 `writeDmEnabled`(`packages/db/src/agents/dm-enabled.ts`)를 지난다. 바꿀 수 있는 사람은 그 에이전트를 관리하는 사람(`agent.manage`: 워크스페이스 admin과 에이전트 admin)뿐이고, API 키로는 바꾸지 못한다. 값이 바뀔 때마다 `set_agent_dm_enabled` receipt를 하나 쓴다. receipt에는 `dm_enabled_before`·`dm_enabled_after`·`cancelled_turns`·`untold_threads`가 실린다.
+
+DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`를 이 값으로 계산하고, 쓸 때는 살아 있는 DM 줄의 `mode`에도 같은 값을 쓴다. 앞 릴리스의 서버가 두 릴리스 동안 그 줄을 읽기 때문이다. 같은 값을 다시 저장해도 줄은 이 값으로 맞춘다.
+
+### 전이 표
+
+이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 2 × 바랄 값 2 × 누가 2: 워크스페이스 admin, 에이전트를 관리하지 않는 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says: a manager's change ends the DM turns not started when it turns them off, one receipt per change; a non-manager changes nothing" 하나가 돈다.
+
+| 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
+| --- | --- | --- | --- | --- |
+| 켜짐 | 꺼짐 | 시작하지 않은 DM 대화 턴을 `dm_turned_off`로 끝낸다(아래 "끌 때"). 그 턴의 스레드마다 한 줄을 넣는다 | 에이전트를 관리하는 사람(웹 API, 앞 릴리스 콘솔의 DM 줄 저장) | "off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", "a console of the release before saving the DM row off turns them off, with both receipts" |
+| 꺼짐 | 켜짐 | 끝낸 턴은 되살리지 않고 줄도 더 넣지 않는다. 다음 DM부터 받는다 | 같음 | "on again revives nothing and tells nothing more" |
+| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 끝내지 않는다. 살아 있는 DM 줄의 `mode`만 이 값으로 맞춘다 | 같음 | "the value already stored writes no receipt and ends nothing", "a DM row a server of the release before turned is brought back to the setting by a save of the same value" |
+
+### 막을 전이
+
+| 전이 | 거절 | 시험 |
+| --- | --- | --- |
+| 에이전트를 관리하지 않는 사람의 변경 | 403 `role`. 아무것도 바꾸지 않는다 | "a member who does not manage the agent is refused and nothing changes", `packages/platform/src/agents/dm-settings.test.ts`의 "a member who does not manage the agent, and an admin's key, are refused before the body is read" |
+| 워크스페이스에서 빠진 사람의 변경 | 403. 아무것도 바꾸지 않는다 | "a person no longer in the workspace is refused" |
+| API 키의 변경 | 403 `role`. 아무것도 바꾸지 않고 본문도 읽지 않는다 | `packages/platform/src/agents/dm-settings.test.ts`의 "a member who does not manage the agent, and an admin's key, are refused before the body is read" |
+
+### 끌 때(켜짐 → 꺼짐)
+
+같은 transaction에서 `endUnstartedAgentTurns`가 rollout을 내릴 때와 같은 순서(큐 잠금 → permit → 턴)로, 이 에이전트의 DM 대화(`conversations.kind = 'dm'`)에 속한 Slack 대화 턴 가운데 시작하지 않은 것을 끝낸다. 큐 행의 결과는 `{"outcome":"failed","reason":"dm_turned_off"}`다. 결정 없이 끝나 다시 시도를 기다리던 DM 시도(`endWaitingDmTries`)도 같은 이유로 닫고 맡겨 둔 입력을 지운다. `dm_turned_off`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 에이전트 줄을 공유 잠금으로 다시 읽어, DM 대화인데 꺼져 있으면 턴을 쓰지 않고 그 이벤트를 다시 보게 한다(`CarriedInboundChanged`). 다시 시도 발급은 아무 말 없이 놓는다(`rollout_off`). 그래서 끈 것이 커밋된 뒤에 시작하는 DM 턴은 없다. `leased`(시작한) 턴과 세션의 작업은 끝까지 돈다. 채널 턴과 웹 입력 턴(`slack_installation_id`가 없음)은 건드리지 않는다.
+
+끝낸 턴의 스레드마다 한 줄(`dmOff`: "이 에이전트는 지금 개인 대화를 받지 않아요")을 `tellCancelledThreads`로 넣는다(`conversation_reply`, 키 `dm_turned_off_notice:<턴 id>`). 묶음, 언어, savepoint, `untold_threads`는 4절 "내릴 때"와 같다.
+
+### 꺼진 동안 온 DM(Slack)
+
+사람이 DM을 보내면, rollout 값, 스레드의 열린 작업, 멈춤 말과 상관없이 턴도 세션 입력도 판단도 만들지 않는다. 쓴 사람에게 그 스레드에 회색 Werft 줄(`dmOff`)을 쓴 사람의 언어로 하루(UTC)에 한 번 단다. 다른 조직의 사람에게는 아무것도 말하지 않는다. 판정은 `dmOffHandling`(`packages/adapters/chat/slack/src/slack-thread-day-lines.ts`)이다.
+
+시험: `packages/adapters/chat/slack/src/slack-thread-day-lines.test.ts`의 "every DM mode and writer: only off stops the DM, and only someone from another organization hears nothing", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "one-to-one conversations off, rollout on: a person's DM is no turn and no session, and is told once a day in their language"(`shadow`, `off`도 같은 이름), "one-to-one conversations off: a reply in a DM thread bound to open work is not taken, the work keeps its turns, and the writer is told", "one-to-one conversations off: a DM from someone of another organization is told nothing", "one-to-one conversations on again: the next DM is a turn as before", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "with one-to-one conversations turned off since, a DM mention's first try writes no turn and is looked at again; a channel mention's is issued", "with one-to-one conversations turned off since, a DM mention's next try is let go with nothing written".
+
+### 지킬 성질
+
+- 살아 있는 DM 줄을 읽으면 `mode`는 언제나 이 값이다. 채널 줄은 제 `mode`를 읽는다. 시험: "a DM row read carries the setting as its mode, whatever the row holds, and a channel row its own", "the first DM of an agent with them off writes its DM row off".
+- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each value held, value asked and caller goes as the table says: a manager's change ends the DM turns not started when it turns them off, one receipt per change; a non-manager changes nothing".
+- 철회된 DM 줄은 건드리지 않는다. 시험: "each live DM row takes the setting's mode, off and on again; a revoked row is left".
+- 처음 값은 migration이 정한다. 살아 있는 DM 줄 가운데 하나라도 `off`면 꺼짐, 그 밖(설치 없음 포함)은 켜짐이다. 시험: `packages/db/src/agent-dm-enabled-migration.test.ts`의 "a live DM row off turns it off", "of two installs, one DM row off turns it off", "an agent with no Slack install keeps it on", "a revoked DM row off is not read".
+
+### 한계
+
+- 업그레이드하는 동안(앞 릴리스 서버와 새 서버가 함께 돌 때) 앞 릴리스 서버가 DM 줄만 바꾸면 이 값은 바뀌지 않는다. 업그레이드 뒤 같은 값을 다시 저장하면 줄이 이 값으로 돌아온다.
