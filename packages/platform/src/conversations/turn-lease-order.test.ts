@@ -163,19 +163,19 @@ describe("the order a lease tries waiting turns in", () => {
     expect(ids(waiting)).toEqual(given);
   });
 
-  test("a question asked in a work thread, the agent's turn queued as called, and a person's mention wait in the order queued, whichever came first", () => {
-    const question = (seq: number) =>
-      candidate("question", "called", leaseRequester("agent", "G"), seq);
+  test("a By The Way question, the agent's turn queued as called, and a person's mention wait in the order queued, whichever came first", () => {
+    const btw = (seq: number) =>
+      candidate("btw", "called", leaseRequester("agent", "G"), seq);
     const mention = (seq: number) =>
       candidate("mention", "called", leaseRequester("user", "U"), seq);
 
-    expect(ids(leaseOrder([mention(2), question(1)], new Map()))).toEqual([
-      "question",
+    expect(ids(leaseOrder([mention(2), btw(1)], new Map()))).toEqual([
+      "btw",
       "mention",
     ]);
-    expect(ids(leaseOrder([question(2), mention(1)], new Map()))).toEqual([
+    expect(ids(leaseOrder([btw(2), mention(1)], new Map()))).toEqual([
       "mention",
-      "question",
+      "btw",
     ]);
   });
 

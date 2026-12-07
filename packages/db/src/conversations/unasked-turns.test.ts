@@ -420,7 +420,7 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
   });
 
   for (const [kind, outcome, turns] of [
-    ["ask", "issued", 1],
+    ["btw", "issued", 1],
     ["tell", "duplicate", 0],
   ] as const) {
     test(`a reply of work going on that spoke (m1_to_task), M1 judging it ${kind}: ${outcome}`, async () => {
@@ -447,7 +447,7 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     let error: unknown;
     try {
       await client.query(
-        "UPDATE conversation_judgments SET task_reply_kind = 'ask' WHERE id = $1",
+        "UPDATE conversation_judgments SET task_reply_kind = 'btw' WHERE id = $1",
         [judgmentId],
       );
     } catch (thrown) {

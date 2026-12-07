@@ -340,10 +340,10 @@ describe("a reply that spoke (v1-b/U1)", () => {
     ).toEqual([closedSince.id]);
   });
 
-  test("a reply held for its work going on that only asks is answered in its thread, as a question a person waits on", async () => {
+  test("By The Way: a reply held for its work going on that only asks is answered in its thread, as a question a person waits on", async () => {
     const claim = claimOf("m1_to_task", true, true);
-    const spoken = await run([claim], new Set(), "ask");
-    expect(spoken.map((each) => [each.judgmentId, each.asked])).toEqual([
+    const spoken = await run([claim], new Set(), "btw");
+    expect(spoken.map((each) => [each.judgmentId, each.btw])).toEqual([
       [claim.id, true],
     ]);
   });
@@ -355,9 +355,9 @@ describe("a reply that spoke (v1-b/U1)", () => {
     expect(await run([claimOf("m1_to_task", true, true)])).toEqual([]);
   });
 
-  test("a reply that only asks, but its session took it, makes no turn here", async () => {
+  test("By The Way: a reply that only asks, but its session took it, makes no turn here", async () => {
     expect(
-      await run([claimOf("m1_to_task", true, false)], new Set(), "ask"),
+      await run([claimOf("m1_to_task", true, false)], new Set(), "btw"),
     ).toEqual([]);
   });
 
@@ -471,10 +471,10 @@ describe("createUnsolicitedTurnSpeaker", () => {
     ]);
   });
 
-  test("a question asked in a thread of work going on is queued as called, as a mention", async () => {
+  test("a By The Way question asked in a thread of work going on is queued as called, as a mention", async () => {
     const turnId = conversationTurnIdSchema.parse(randomUUID());
     const { speaker, requests } = speakerWith({ outcome: "queued", turnId });
-    await speaker.speak({ ...spokenOf(), grade: "m1_to_task", asked: true });
+    await speaker.speak({ ...spokenOf(), grade: "m1_to_task", btw: true });
     await speaker.speak({ ...spokenOf(), grade: "m1_to_task" });
     expect(requests.map((request) => request.priorityClass)).toEqual([
       "called",

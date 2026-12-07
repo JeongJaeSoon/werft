@@ -99,8 +99,8 @@ export function m1System(instructions: string, grade?: JudgmentGrade): string {
     ...(task
       ? [
           "The [now] message is a reply in the thread of a task the agent is working on.",
-          'With "speak", also say what it asks: "ask" when it only asks something the agent can answer from what it can read (a question, where the task stands), without the task doing or changing anything; "tell" when it asks the task to do, change, stop or add something. When you are not sure, "tell".',
-          'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": "ask" or "tell" with "speak", null with "quiet", "summary": the line or null}.',
+          'With "speak", also say what it asks: "btw" (by the way) when it only asks something the agent can answer from what it can read (a question, where the task stands), without the task doing or changing anything; "tell" when it asks the task to do, change, stop or add something. When you are not sure, "tell".',
+          'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": "btw" or "tell" with "speak", null with "quiet", "summary": the line or null}.',
         ]
       : [
           'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "summary": the line or null}.',
@@ -145,7 +145,7 @@ const answerSchema = z
     decision: z.enum(M1_DECISION_VALUES),
     reason: z.enum(M1_MODEL_REASON_VALUES),
     reply_to: z.string().max(32).nullable().optional(),
-    // Any word: one that is not "ask" reads as "tell" (`taskReplyKindOf`),
+    // Any word: one that is not "btw" reads as "tell" (`taskReplyKindOf`),
     // so an odd word costs the reply no judgment.
     kind: z.string().max(32).nullable().optional(),
     summary: z.string().nullable().optional(),
@@ -163,7 +163,7 @@ export type M1Answer = {
 /** What a reply of work going on asks, as an answer that spoke says: unsure is `tell`. */
 export const taskReplyKindOf = (
   answer: Pick<M1Answer, "kind">,
-): TaskReplyKind => (answer.kind === "ask" ? "ask" : "tell");
+): TaskReplyKind => (answer.kind === "btw" ? "btw" : "tell");
 
 /** The model's answer in its one shape, or null for anything else. */
 export function parseM1Answer(text: string): M1Answer | null {

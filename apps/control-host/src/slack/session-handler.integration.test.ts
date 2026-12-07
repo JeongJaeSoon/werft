@@ -11627,11 +11627,11 @@ describe.each(ENGINES)(
         .set({ nextAttemptAt: sql`now()` })
         .where(eq(slackInboundEvents.status, "received"));
 
-    // `ask` and `tell`: a speak that says what the reply asks; `speak` says
-    // nothing of it, as an older judgment did.
+    // `btw` (By The Way) and `tell`: a speak that says what the reply asks;
+    // `speak` says nothing of it, as an older judgment did.
     type Said =
       | "speak"
-      | "ask"
+      | "btw"
       | "tell"
       | "quiet"
       | "failed"
@@ -11640,7 +11640,7 @@ describe.each(ENGINES)(
     const judge = (said: Said): M1Judge => ({
       judge: async (subject) => {
         if (said === "throws") throw new Error("the model is down");
-        const spoke = said === "speak" || said === "ask" || said === "tell";
+        const spoke = said === "speak" || said === "btw" || said === "tell";
         const verdict = spoke
           ? ({
               outcome: "judged",
@@ -11669,7 +11669,7 @@ describe.each(ENGINES)(
             verdict,
             refs: subject.posts.map((post) => post.ts),
             target: spoke ? (subject.posts[0]?.ts ?? null) : null,
-            ...(said === "ask" || said === "tell"
+            ...(said === "btw" || said === "tell"
               ? { taskReplyKind: said }
               : {}),
             sources: { keys: [], overflow: false },
@@ -13069,14 +13069,14 @@ describe.each(ENGINES)(
             .from(schema.conversationJudgments)
         ).map((row) => row.kind);
 
-      test("work open, a reply that only asks: one unasked turn answers it, and the work never hears it", async () => {
+      test("By The Way: work open, a reply that only asks: one unasked turn answers it, and the work never hears it", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(fixture, reply("where is the task now?"));
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         const { speaker, outcomes } = issuing();
-        expect((await judgeReplies("ask", speaker)).judged).toBe(1);
+        expect((await judgeReplies("btw", speaker)).judged).toBe(1);
         expect(outcomes).toEqual(["issued"]);
-        expect(await kindOf()).toEqual(["ask"]);
+        expect(await kindOf()).toEqual(["btw"]);
         await due();
         expect(await drain(handle)).toMatchObject({
           processed: 1,
@@ -13112,12 +13112,12 @@ describe.each(ENGINES)(
         expect(await unaskedTurns()).toEqual([]);
       });
 
-      test("work open, a reply that only asks, no turn made of it (not_started): the work takes it", async () => {
+      test("By The Way: work open, a reply that only asks, no turn made of it (not_started): the work takes it", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(fixture, reply("where is the task now?"));
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         const answers = schema.createPostgresJudgmentAnswers(db);
-        await judgeReplies("ask", {
+        await judgeReplies("btw", {
           speak: (spoken) =>
             answers.notStarted(spoken.judgmentId, "not_started"),
         });
@@ -13130,12 +13130,12 @@ describe.each(ENGINES)(
         expect(await unaskedTurns()).toEqual([]);
       });
 
-      test("work open, a reply that only asks whose turn is not made within the wait: it waits for it, then the work takes it", async () => {
+      test("By The Way: work open, a reply that only asks whose turn is not made within the wait: it waits for it, then the work takes it", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(fixture, reply("where is the task now?"));
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         // Its speaker never got to it.
-        await judgeReplies("ask");
+        await judgeReplies("btw");
         await due();
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
@@ -13150,7 +13150,7 @@ describe.each(ENGINES)(
         ]);
       });
 
-      test("work open, a mention that only asks: one unasked turn answers it, and the work never hears it", async () => {
+      test("By The Way: work open, a mention that only asks: one unasked turn answers it, and the work never hears it", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(
           fixture,
@@ -13164,7 +13164,7 @@ describe.each(ENGINES)(
           expect.objectContaining({ grade: "m1_to_task", outcome: null }),
         ]);
         const { speaker, outcomes } = issuing();
-        await judgeReplies("ask", speaker);
+        await judgeReplies("btw", speaker);
         expect(outcomes).toEqual(["issued"]);
         await due();
         expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });

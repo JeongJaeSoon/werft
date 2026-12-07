@@ -331,10 +331,11 @@ export type M1Spoken = {
   };
   context: { ts: string; body: string }[];
   /**
-   * A question asked in the thread of work going on (`m1_to_task`, `ask`): a
-   * person waits on it, so its turn waits in line as a mention's does.
+   * By The Way: a question asked in the thread of work going on
+   * (`m1_to_task`, `btw`). A person waits on it, so its turn waits in line as
+   * a mention's does.
    */
-  asked?: true;
+  btw?: true;
 };
 
 /**
@@ -618,7 +619,7 @@ type ReplyJudgmentDeps = {
    * agent took part in (`m1_engaged`), or one held in a thread of work done
    * (`m1`). A reply a session took is the session's to answer, and a reply of
    * work going on (`m1_to_task`) goes to its work, unless it only asks
-   * (`ask`): a conversation turn answers that one, and the work never hears
+   * (`btw`): a conversation turn answers that one, and the work never hears
    * it. One whose work closed while it waited is offered too, and the write
    * makes its turn only if the work is closed then.
    */
@@ -727,8 +728,8 @@ async function judgeReply(
       run.judged += 1;
       const target = spokenTarget(record, claimed.subject.posts);
       const { subject } = claimed;
-      const asked =
-        subject.grade === "m1_to_task" && record?.taskReplyKind === "ask";
+      const btw =
+        subject.grade === "m1_to_task" && record?.taskReplyKind === "btw";
       if (
         deps.speaker !== undefined &&
         target !== null &&
@@ -736,7 +737,7 @@ async function judgeReply(
           (subject.grade === "m1" && claimed.held === true) ||
           (subject.grade === "m1_to_task" &&
             claimed.held === true &&
-            (asked || (await deps.store.heldWorkClosed(claimed.id))))) &&
+            (btw || (await deps.store.heldWorkClosed(claimed.id))))) &&
         subject.topicId !== null
       ) {
         await speakSafely(deps.speaker, deps.logger, {
@@ -754,7 +755,7 @@ async function judgeReply(
             body: target.body,
           },
           context: [],
-          ...(asked ? { asked: true as const } : {}),
+          ...(btw ? { btw: true as const } : {}),
         });
       }
     } else if (written === "dropped") run.dropped += 1;

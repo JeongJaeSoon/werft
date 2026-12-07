@@ -401,7 +401,7 @@ export type MentionTurnStart =
  */
 export type UnsolicitedTurnRequest = {
   judgmentId: ConversationJudgmentId;
-  /** `called`: a question in a work thread; else a reply's or a batch's. */
+  /** `called`: By The Way's; else a reply's or a batch's. */
   priorityClass: ConversationTurnPriorityClass;
   workspaceId: string;
   agentId: string;
@@ -511,7 +511,7 @@ export function createUnsolicitedTurnSpeaker(deps: {
           : await deps.start({
               judgmentId: spoken.judgmentId,
               priorityClass:
-                spoken.asked === true
+                spoken.btw === true
                   ? "called"
                   : spoken.grade === "buffer_m1"
                     ? "overheard"

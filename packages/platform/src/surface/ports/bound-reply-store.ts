@@ -10,10 +10,10 @@ import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 /**
  * Where a person's unmentioned reply in a thread bound to work goes, once the
  * agent's rollout is `on`: `waiting` for M1's judgment, held with its text, or,
- * when M1 judged that it only asks, for the unasked turn that answers it in
- * place of the work; `session`, the work's turn, as M1 spoke to a reply that
- * tells the work something, could not judge it within the wait, or no turn
- * was made of a reply that asks; `quiet`, nowhere, as M1 kept quiet within it
+ * when M1 judged it By The Way (it only asks), for the unasked turn that
+ * answers it in place of the work; `session`, the work's turn, as M1 spoke to
+ * a reply that tells the work something, could not judge it within the wait,
+ * or no turn was made of a By The Way reply; `quiet`, nowhere, as M1 kept quiet within it
  * or an unasked turn answered it. `edited`: the work's turn on the held text,
  * which an edit changed since the post.
  */
@@ -149,8 +149,8 @@ export interface BoundReplyStore {
    * it is given up and the work takes the reply. Nothing held (the gate
    * closed, the channel stopped listening, a mark came first, the buffer's
    * limit took it) is `session` too, and a post held once is not held
-   * again. A reply M1 kept quiet loses its held text. One M1 judged to only
-   * ask waits, within the wait from its verdict, for its unasked turn; with
+   * again. A reply M1 kept quiet loses its held text. One M1 judged By The
+   * Way waits, within the wait from its verdict, for its unasked turn; with
    * none made by then it is `session` too.
    */
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;

@@ -161,8 +161,8 @@ describe("parseM1Answer", () => {
 
   test("takes a kind of any word, which costs the answer nothing", () => {
     expect(
-      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"ask"}'),
-    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "ask" });
+      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"btw"}'),
+    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "btw" });
     expect(
       parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"hmm"}'),
     ).toEqual({ decision: "speak", reason: "needs_agent", kind: "hmm" });
@@ -572,20 +572,20 @@ describe("createM1Judge", () => {
       return { record: judged.record, system: runs[0]?.system };
     };
 
-    test("is asked what it asks; a speak that says ask records ask", async () => {
+    test("is asked what it asks; a speak that says btw records btw (By The Way)", async () => {
       const { record, system } = await judgedWith({
         decision: "speak",
         reason: "needs_agent",
-        kind: "ask",
+        kind: "btw",
       });
-      expect(record?.taskReplyKind).toBe("ask");
+      expect(record?.taskReplyKind).toBe("btw");
       expect(system).toBe(m1System("", "m1_to_task"));
-      expect(system).toContain('"kind": "ask" or "tell" with "speak"');
+      expect(system).toContain('"kind": "btw" or "tell" with "speak"');
       expect(system).toContain('When you are not sure, "tell".');
     });
 
     test("a speak that says tell, says nothing, or says another word records tell", async () => {
-      for (const kind of ["tell", undefined, null, "maybe", "ASK"]) {
+      for (const kind of ["tell", undefined, null, "maybe", "ask", "BTW"]) {
         const { record } = await judgedWith({
           decision: "speak",
           reason: "needs_agent",
@@ -601,13 +601,13 @@ describe("createM1Judge", () => {
           await judgedWith({
             decision: "quiet",
             reason: "unclear",
-            kind: "ask",
+            kind: "btw",
           })
         ).record?.taskReplyKind,
       ).toBeUndefined();
       for (const grade of ["m1", "m1_engaged"] as const) {
         const { record, system } = await judgedWith(
-          { decision: "speak", reason: "needs_agent", kind: "ask" },
+          { decision: "speak", reason: "needs_agent", kind: "btw" },
           grade,
         );
         expect(record?.taskReplyKind).toBeUndefined();

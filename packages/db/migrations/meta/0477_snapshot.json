@@ -7147,7 +7147,7 @@
         },
         "conversation_judgments_task_reply_kind_check": {
           "name": "conversation_judgments_task_reply_kind_check",
-          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('ask','tell') AND \"conversation_judgments\".\"grade\" = 'm1_to_task' AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
+          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell') AND \"conversation_judgments\".\"grade\" = 'm1_to_task' AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
         }
       },
       "isRLSEnabled": false

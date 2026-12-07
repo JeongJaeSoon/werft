@@ -328,11 +328,12 @@ export type M1Decision = (typeof M1_DECISION_VALUES)[number];
 
 /**
  * What a reply in a thread of work going on (`m1_to_task`) that M1 spoke to
- * asks: `ask`, only something the agent answers from what it can read, which
- * a conversation turn answers as it answers a mention; `tell`, something the
- * work is to do or change, which goes to the work. Anything unsure is `tell`.
+ * asks: `btw` (By The Way), only something the agent answers from what it can
+ * read, which a conversation turn answers as it answers a mention; `tell`,
+ * something the work is to do or change, which goes to the work. Anything
+ * unsure is `tell`.
  */
-export const TASK_REPLY_KIND_VALUES = ["ask", "tell"] as const;
+export const TASK_REPLY_KIND_VALUES = ["btw", "tell"] as const;
 export type TaskReplyKind = (typeof TASK_REPLY_KIND_VALUES)[number];
 
 /** The reasons the model picks one of. */
