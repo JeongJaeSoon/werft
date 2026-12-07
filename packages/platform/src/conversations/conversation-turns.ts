@@ -698,6 +698,13 @@ export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
  * line: nothing failed.
  */
 export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
+/**
+ * How long after a mention came in its try waits in its queue before its
+ * thread is told, once for the mention, that it will be answered after what
+ * came first. The try
+ * waits on however long that is: nothing ends it for waiting.
+ */
+export const MENTION_TURN_WAIT_LINE_MS = 10_000;
 
 /** Where a mention turn stands as a try of its input. */
 export type MentionTurnAttempt = {
@@ -721,11 +728,12 @@ export type MentionTurnAttempt = {
 };
 
 /**
- * A thread line a mention's try ends on: `retrying` once per input, as it is
- * tried again; `failed` once its last try ended with no decision; `budget`, the
- * account's refusal, with no try again.
+ * A thread line of a mention's try: `waiting` once per input, as a try still
+ * waits for its slot, unless `retrying` came first; `retrying` once per input, as it is tried again;
+ * `failed` once its last try ended with no decision; `budget`, the account's
+ * refusal, with no try again.
  */
-export type MentionTurnLine = "retrying" | "failed" | "budget";
+export type MentionTurnLine = "waiting" | "retrying" | "failed" | "budget";
 
 /** A mention's input, as its next try is written from it. */
 export type MentionTurnRetryRequest = MentionTurnRequest & {
@@ -747,6 +755,17 @@ export interface MentionTurnRetryStore {
     turnId: ConversationTurnId,
     line: MentionTurnLine,
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
+  /**
+   * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
+   * after the mention came in (its first try was written), by `at`, oldest
+   * first: none whose input has its `waiting` or `retrying` line written, nor
+   * one of a thread whose other mention, told it waits, is still queued or out.
+   */
+  waitedPast(
+    waitMs: number,
+    limit: number,
+    at: Date,
+  ): Promise<ConversationTurnId[]>;
   /** Lets go of the input the try kept for one after it. */
   letGo(turnId: ConversationTurnId): Promise<void>;
 }
@@ -779,6 +798,8 @@ export type MentionTurnEndings = {
   routed: number;
   /** Turns that put a 👀 on the message that called them. */
   reacted: number;
+  /** Mention tries still waiting for a slot whose thread was told so. */
+  waiting: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
   /** Mention turns ended on the failure line, their tries used up or unsafe to repeat. */
@@ -867,6 +888,7 @@ export async function endMentionTurns(deps: {
     spawned: 0,
     routed: 0,
     reacted: 0,
+    waiting: 0,
     retried: 0,
     gaveUp: 0,
     budgetRefused: 0,
@@ -1066,6 +1088,27 @@ export async function endMentionTurns(deps: {
       result.failed += 1;
       deps.logger.warn("Mention turn ending failed; tried again", {
         ...ids,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+  }
+  if (Date.now() >= deps.deadline) return result;
+  // After the endings: a try this pass ended is no longer waiting. Each line
+  // is keyed by its input, so a pass beside this one adds none.
+  for (const turnId of await deps.retries.waitedPast(
+    MENTION_TURN_WAIT_LINE_MS,
+    deps.limit,
+    now(),
+  )) {
+    if (Date.now() >= deps.deadline) return result;
+    try {
+      if ((await deps.retries.tell(turnId, "waiting")) === "enqueued") {
+        result.waiting += 1;
+      }
+    } catch (error) {
+      result.failed += 1;
+      deps.logger.warn("Mention turn waiting line failed; tried again", {
+        turn_id: turnId,
         error_name: error instanceof Error ? error.name : "UnknownError",
       });
     }
