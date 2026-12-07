@@ -28,7 +28,7 @@ import {
 } from "./service-errors.ts";
 
 // Linking an agent to its Slack app is part of installing that app for the
-// agent: `binding.manage` on the agent, which owner, admin and that agent's
+// agent: `binding.manage` on the agent, which a workspace admin and that agent's
 // admins hold.
 const ACTION = "binding.manage";
 const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];

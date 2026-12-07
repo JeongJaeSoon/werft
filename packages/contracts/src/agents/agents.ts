@@ -462,7 +462,7 @@ export const agentSchema = z
     /**
      * No one live administers the agent now: no admin of its own, no live
      * member of an admin team or of its managing team (of the holding team,
-     * no live lead). Workspace owners and admins do not count.
+     * no live lead). Workspace admins do not count.
      */
     ownerless: z.boolean(),
     /**
@@ -1606,7 +1606,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's owners and admins see it.",
+    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it.",
 });
 
 /** Creates the agent and its first version; nothing is released. */

@@ -10,7 +10,7 @@ import type { TeamActor } from "../../access-control/ports/team-store.ts";
 
 type Write = { actor: TeamActor; receiptId: string };
 
-/** The actor is no longer a live owner or admin when the write commits. */
+/** The actor is no longer a live admin when the write commits. */
 type Inactive = { outcome: "actor_inactive" };
 
 /** A rule's category or type is not a non-archived one of the workspace. */
