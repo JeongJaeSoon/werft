@@ -669,9 +669,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         AND ${replyFresh(at)}
         AND (j.waiting_until IS NULL OR j.waiting_until <= ${at})`;
       for (;;) {
-        // A thread's waiting replies taken together, each `m1_engaged` one
-        // held to the cap, in one transaction: claims of one channel count
-        // each other one at a time.
+        // A thread's waiting replies taken together in one transaction;
+        // every `m1_engaged` one is judged, however many the channel had in
+        // the hour.
         const taken = await db.transaction(async (tx) => {
           // The first waiting reply of its thread: one with an earlier reply
           // still open, taken or not, is that one's judge's to take. A
