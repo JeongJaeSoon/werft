@@ -301,7 +301,9 @@ async function agentInSlack({
   await createPostgresSlackAppStore(db, key).storeBotToken({
     workspaceId,
     slackAppId,
-    scopes: [...BOT_SCOPES],
+    // im:write joins BOT_SCOPES with the web DM's write route; the DM
+    // mirror's own tests take it from an admin's grant meanwhile.
+    scopes: [...BOT_SCOPES, "im:write"],
     botToken: BOT_CREDENTIAL,
   });
   await registerSlackInstallation(db, {
@@ -1887,8 +1889,15 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         conversationId: ownerDm.id,
       });
       expect(receipt.slackMirror).toBe("pending");
-      // No placed topic of the owner's: the input waits.
-      expect(await outbox().unmirroredInputs(10)).toEqual([]);
+      // No placed topic of the owner's: the owner's own DM is to be opened,
+      // never the other person's channel.
+      expect(await outbox().unmirroredInputs(10)).toEqual([
+        expect.objectContaining({
+          inputId: receipt.inputId,
+          place: "open_dm",
+          dmUserId: PERSON,
+        }),
+      ]);
 
       await conversations().findOrCreateThreadTopic(ownerDm.id, {
         teamId: TEAM,
@@ -1898,10 +1907,96 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       expect(await outbox().unmirroredInputs(10)).toEqual([
         expect.objectContaining({
           inputId: receipt.inputId,
+          place: "known",
           channelId: "D0OWNER",
           threadTs: "",
           senderSlackUserId: PERSON,
         }),
+      ]);
+    });
+
+    const ownerDmOf = async (fixture: Fixture) =>
+      conversations().findOrCreateConversation({
+        kind: "dm",
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        personUserId: await ownerOf(),
+      });
+    const mirrorOf = async (inputId: string) =>
+      (await mirrors()).filter((row) => row.inputId === inputId);
+    const mirrorStateOf = async (inputId: string) =>
+      (
+        await query<{ slack_mirror: string }>(sql`
+          SELECT slack_mirror FROM conversation_inputs
+          WHERE id = ${inputId}::uuid`)
+      )[0]?.slack_mirror;
+
+    test("only when the person wrote first from the web: their first web message opens the app's DM with them (im:write) and goes to its top", async () => {
+      const fixture = await agentInSlack();
+      const receipt = await webInput(fixture, {
+        conversationId: (await ownerDmOf(fixture)).id,
+      });
+
+      await outboxPass();
+      const dmChannel = `D${PERSON.slice(1)}`;
+      const [mirror, ...more] = await mirrorOf(receipt.inputId);
+      expect(more).toEqual([]);
+      expect(mirror).toMatchObject({
+        channelId: dmChannel,
+        threadTs: "",
+        status: "sent",
+      });
+      // The post placed the topic, so the next message needs no open.
+      expect(await topicOf(receipt.topicId)).toMatchObject({
+        slack_team_id: TEAM,
+        slack_channel_id: dmChannel,
+        slack_thread_ts: mirror?.slackTs ?? "",
+      });
+    });
+
+    test("an install without im:write leaves the person's web message on the web (not_target) and opens no DM", async () => {
+      const fixture = await agentInSlack();
+      await db.execute(sql`
+        UPDATE slack_apps SET bot_scopes = array_remove(bot_scopes, 'im:write')
+        WHERE id = ${fixture.slackAppId}::uuid`);
+      const receipt = await webInput(fixture, {
+        conversationId: (await ownerDmOf(fixture)).id,
+      });
+      expect(receipt.slackMirror).toBe("pending");
+
+      await outboxPass();
+      expect(await mirrorOf(receipt.inputId)).toEqual([]);
+      expect(await mirrorStateOf(receipt.inputId)).toBe("not_target");
+    });
+
+    test("while the agent's Slack DM is turned off, a web DM message is not mirrored, nor later once it is on again; a new one then is", async () => {
+      const fixture = await agentInSlack();
+      const [install] = await query<{ id: string }>(sql`
+        SELECT i.id::text FROM slack_installations i
+        JOIN slack_apps a ON a.app_id = i.app_id
+        WHERE a.id = ${fixture.slackAppId}::uuid`);
+      await createPostgresSurfaceBindingStore(db).ensureDmBinding(
+        install?.id ?? "",
+      );
+      const setDm = (mode: "on" | "off") =>
+        db.execute(sql`
+          UPDATE surface_bindings SET mode = ${mode}
+          WHERE installation_id = ${install?.id ?? ""}::uuid
+            AND surface_kind = 'dm' AND revoked_at IS NULL`);
+      const dm = await ownerDmOf(fixture);
+      await setDm("off");
+      const held = await webInput(fixture, { conversationId: dm.id });
+
+      await outboxPass();
+      expect(await mirrorOf(held.inputId)).toEqual([]);
+      expect(await mirrorStateOf(held.inputId)).toBe("not_target");
+
+      await setDm("on");
+      const after = await webInput(fixture, { conversationId: dm.id });
+      await outboxPass();
+      expect(await mirrorOf(held.inputId)).toEqual([]);
+      expect(await mirrorOf(after.inputId)).toEqual([
+        expect.objectContaining({ status: "sent", threadTs: "" }),
       ]);
     });
 

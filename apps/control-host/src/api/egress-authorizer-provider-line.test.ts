@@ -24,10 +24,14 @@ import {
   EGRESS_ASK_AGAIN_HEADER,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_EXCHANGE_ID_HEADER,
+  EGRESS_PROVIDER_ASKED_AGAIN_HEADER,
   EGRESS_PROVIDER_LINE_HEADER,
+  EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER,
   EGRESS_PROVIDER_RETRY_AFTER_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
+  EGRESS_UNCACHED_REQUEST_BYTES_HEADER,
   EGRESS_USAGE_PATH,
+  PROVIDER_REQUEST_TOO_LARGE,
 } from "./egress-authorizer.ts";
 
 // A model call's grant question while its provider holds calls back: the
@@ -273,7 +277,130 @@ describe("a model call's grant question and the provider's line", () => {
         model: usage.model,
         retryAfterSeconds: 9,
         exchangeId: refused,
+        askedAgain: false,
       },
     ]);
+  });
+
+  test("a conversation call's 429 is kept before its report ends the call, and one the proxy asks again is kept as asked again", async () => {
+    const order: string[] = [];
+    const authorize = authorizer({
+      gateway: {
+        ...gateway,
+        recordMeteredCallUsage: async () => {
+          order.push("ended");
+          return { costUsd: 0, pricedBy: "table" };
+        },
+      },
+      recordThrottle: async (throttle) => {
+        await Bun.sleep(20);
+        order.push(
+          `kept askedAgain=${throttle.askedAgain} gives=${throttle.minuteInputTokens}`,
+        );
+      },
+    });
+    const report = {
+      exchange_id: crypto.randomUUID(),
+      conversation_call_id: crypto.randomUUID(),
+      usage: {
+        model: "claude-haiku-5",
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_creation_1h_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        estimated: false,
+      },
+    };
+    const answered = await post(
+      authorize,
+      report,
+      {
+        [EGRESS_PROVIDER_STATUS_HEADER]: "429",
+        [EGRESS_PROVIDER_RETRY_AFTER_HEADER]: "9",
+        [EGRESS_PROVIDER_ASKED_AGAIN_HEADER]: "1",
+        [EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER]: "50000",
+      },
+      EGRESS_USAGE_PATH,
+    );
+    expect(answered.status).toBe(200);
+    expect(order).toEqual(["kept askedAgain=true gives=50000", "ended"]);
+  });
+
+  test("a conversation call its provider answered as too large is kept so before its report ends it, and leaves the line", async () => {
+    const order: string[] = [];
+    const authorize = authorizer({
+      gateway: {
+        ...gateway,
+        recordMeteredCallUsage: async () => {
+          order.push("ended");
+          return { costUsd: 0, pricedBy: "table" };
+        },
+      },
+      callTooLarge: async (callId) => {
+        await Bun.sleep(20);
+        order.push(`too large ${callId}`);
+      },
+      providerCallAnswered: async (exchangeId) =>
+        void order.push(`left ${exchangeId}`),
+      recordThrottle: async () => void order.push("kept"),
+    });
+    const report = {
+      exchange_id: crypto.randomUUID(),
+      conversation_call_id: crypto.randomUUID(),
+      usage: {
+        model: "claude-haiku-5",
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_creation_1h_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        estimated: false,
+      },
+    };
+    const answered = await post(
+      authorize,
+      report,
+      { [EGRESS_PROVIDER_STATUS_HEADER]: "413" },
+      EGRESS_USAGE_PATH,
+    );
+    expect(answered.status).toBe(200);
+    expect(order).toEqual([
+      `too large ${report.conversation_call_id}`,
+      `left ${report.exchange_id}`,
+      "ended",
+    ]);
+  });
+
+  test("a granted call is told the grade it stands in, and a waiting one found too large is refused as that, with the bytes the proxy told", async () => {
+    const asked: unknown[] = [];
+    let answer: ProviderLineAnswer = { go: true, grade: "second" };
+    const authorize = authorizer({
+      askProviderLine: async (_asker, _exchangeId, uncachedBytes) => {
+        asked.push(uncachedBytes);
+        return answer;
+      },
+    });
+    const { claim, question } = await heldBack();
+    const granted = await post(authorize, question, holding());
+    expect(granted.status).toBe(200);
+    expect(await granted.json()).toMatchObject({
+      session_id: claim.session_id,
+      provider_line: "second",
+    });
+    // A proxy that does not hold is told no grade: it would ask nothing again.
+    const plain = await post(authorize, question);
+    expect(await plain.json()).not.toHaveProperty("provider_line");
+
+    answer = { go: false, tooLarge: true };
+    const refused = await post(authorize, question, {
+      ...holding(),
+      [EGRESS_UNCACHED_REQUEST_BYTES_HEADER]: "4096000",
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({
+      details: { reason_code: PROVIDER_REQUEST_TOO_LARGE },
+    });
+    expect(asked).toEqual([undefined, 4_096_000]);
   });
 });

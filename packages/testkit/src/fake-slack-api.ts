@@ -658,6 +658,21 @@ export function createFakeSlackWebApi(
       return { channel: { id: listed.id, is_member: true } };
     },
 
+    // The app's DM with one person, the same D channel each time; a token
+    // whose scopes are known needs im:write, as Slack's does.
+    "conversations.open"(context) {
+      installedBot(context);
+      const held = tokenScopes.get(context.token ?? "");
+      if (held !== undefined && !held.split(",").includes("im:write")) {
+        throw new SlackError("missing_scope");
+      }
+      const user = context.params.users;
+      if (!user || !/^[UW][A-Z0-9]+$/.test(user)) {
+        throw new SlackError("user_not_found");
+      }
+      return { channel: { id: `D${user.slice(1)}` } };
+    },
+
     // Posted, but the answer names no message: Slack holds it all the same.
     "chat.postMessage"(context) {
       const ts = post("chat.postMessage", context, null);
