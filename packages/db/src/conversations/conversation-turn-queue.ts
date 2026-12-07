@@ -251,6 +251,18 @@ export async function keptTurnRequest(
   }
 }
 
+/** Who waits on a turn, as its queue row reads; null for none. */
+export async function turnPriorityClassOf(
+  db: Database,
+  turnId: ConversationTurnId,
+): Promise<ConversationTurnPriorityClass | null> {
+  const [row] = await db
+    .select({ priorityClass: queue.priorityClass })
+    .from(queue)
+    .where(eq(queue.turnId, turnId));
+  return row?.priorityClass ?? null;
+}
+
 /** Lets go of the request a turn kept, whatever its task's effect did. */
 export async function releaseKeptTurnRequest(
   tx: Database,

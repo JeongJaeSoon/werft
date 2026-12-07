@@ -766,6 +766,7 @@ async function rerunUnknownTurn(
       prependedTurn: old.prependedTurn,
       prependSkipReason: old.prependSkipReason,
       sentByPerson: old.sentByPerson,
+      fromPersonMessage: old.fromPersonMessage,
       ...(await carriedTurnQueue(tx, sessionId, old)),
     })
     .returning({ id: turns.id });
