@@ -6,8 +6,11 @@ import type {
 import type { SourcePlace } from "./source-sets.ts";
 import {
   createThreadPostTexts,
+  THREAD_POST_TEXT_PAGES,
   THREAD_POST_TEXT_TIMING,
 } from "./thread-post-texts.ts";
+
+type ReadInput = Parameters<ConversationThreadReader["read"]>[0];
 
 const THREAD: SourcePlace = {
   teamId: "T0DM",
@@ -30,20 +33,55 @@ const bot = (ts: string, text: string) => ({
 const read = (
   messages: ReturnType<typeof person | typeof bot>[],
   withheld = 0,
-): ConversationThreadRead => ({ outcome: "read", messages, withheld });
+): Extract<ConversationThreadRead, { outcome: "read" }> => ({
+  outcome: "read",
+  messages,
+  withheld,
+});
+
+/**
+ * A thread as Slack pages it: the posts within `oldest`..`latest`, `limit`
+ * a page, `next` the index the following page starts at.
+ */
+const paged =
+  (posts: ReturnType<typeof person | typeof bot>[]) =>
+  (input: ReadInput): ConversationThreadRead => {
+    const inRange = posts.filter(
+      (post) =>
+        (input.oldest === undefined || post.ts >= input.oldest) &&
+        (input.latest === undefined || post.ts <= input.latest),
+    );
+    const start = input.cursor === undefined ? 0 : Number(input.cursor);
+    const end = start + input.limit;
+    return {
+      ...read(inRange.slice(start, end)),
+      ...(end < inRange.length ? { next: String(end) } : {}),
+    };
+  };
+
+// The i-th second of the thread: a person's post, then the agent's answer.
+const at = (i: number, fraction: string) =>
+  `${1765083600 + i}.${fraction.padStart(6, "0")}`;
+const talk = (people: number) =>
+  Array.from({ length: people }, (_, i) => [
+    person(at(i, "100"), `mine ${i}`),
+    bot(at(i, "200"), `answer ${i}`),
+  ]).flat();
 
 /** A reader whose every read answers with `answer()` once `hold` lets it. */
 function setup(
-  answer: () => ConversationThreadRead | Promise<ConversationThreadRead>,
+  answer: (
+    input: ReadInput,
+  ) => ConversationThreadRead | Promise<ConversationThreadRead>,
   timing: Partial<typeof THREAD_POST_TEXT_TIMING> = {},
 ) {
   let clock = START;
-  const asked: Parameters<ConversationThreadReader["read"]>[0][] = [];
+  const asked: ReadInput[] = [];
   const warned: unknown[] = [];
   const threads: ConversationThreadReader = {
     async read(input) {
       asked.push(input);
-      return answer();
+      return answer(input);
     },
   };
   const texts = createThreadPostTexts({
@@ -55,11 +93,14 @@ function setup(
   const ask = (
     posts: { ts: string; sentAt?: string }[],
     thread: SourcePlace = THREAD,
+    ids: { workspaceId: string; agentId: string } = {
+      workspaceId: "w-1",
+      agentId: "agent-1",
+    },
   ) =>
     texts
       .texts({
-        workspaceId: "w-1",
-        agentId: "agent-1",
+        ...ids,
         thread,
         posts: posts.map((post) => ({
           ts: post.ts,
@@ -104,9 +145,13 @@ describe("createThreadPostTexts", () => {
     });
   });
 
-  test("reads from the earliest post asked, a page of 50", async () => {
+  test("reads from the earliest post asked to the newest, a page of 50", async () => {
     const { ask, asked } = setup(() => read([]));
-    await ask([{ ts: "1765083605.000100" }, { ts: "1765083601.000900" }]);
+    await ask([
+      { ts: "1765083605.000100" },
+      { ts: "1765083601.000900" },
+      { ts: "1765083603.000100" },
+    ]);
     expect(asked).toEqual([
       {
         workspaceId: "w-1",
@@ -114,8 +159,169 @@ describe("createThreadPostTexts", () => {
         thread: THREAD,
         limit: 50,
         oldest: "1765083601.000900",
+        latest: "1765083605.000100",
       },
     ]);
+  });
+
+  test("a thread past 50 posts is read page by page to the newest post asked: every post asked is read or deleted", async () => {
+    // 30 posts of mine, each followed by the agent's answer: 60 in all.
+    const thread = talk(30).filter((post) => post.ts !== at(12, "100"));
+    const { ask, asked, pass } = setup(paged(thread));
+    const mine = Array.from({ length: 30 }, (_, i) => ({ ts: at(i, "100") }));
+    const expected = Object.fromEntries(
+      mine.map(({ ts }, i) => [
+        ts,
+        i === 12
+          ? ({ state: "deleted" } as const)
+          : ({ state: "read", text: `mine ${i}` } as const),
+      ]),
+    );
+    expect(await ask(mine)).toEqual(expected);
+    expect(asked.map((input) => input.cursor)).toEqual([undefined, "50"]);
+    expect(
+      asked.every(
+        (input) =>
+          input.oldest === at(0, "100") && input.latest === at(29, "100"),
+      ),
+    ).toBe(true);
+    pass(THREAD_POST_TEXT_TIMING.freshMs);
+    expect(await ask(mine)).toEqual(expected);
+  });
+
+  test(`a read goes through ${THREAD_POST_TEXT_PAGES} pages at most: a post past them is not_loaded, one within them read or deleted`, async () => {
+    expect(THREAD_POST_TEXT_PAGES).toBe(4);
+    // 150 posts of mine and their answers: 300, six pages.
+    const thread = talk(150).filter((post) => post.ts !== at(3, "100"));
+    const { ask, asked } = setup(paged(thread));
+    const answer = await ask([
+      { ts: at(0, "100") },
+      { ts: at(3, "100") },
+      { ts: at(100, "100") },
+      { ts: at(101, "100") },
+      { ts: at(149, "100") },
+    ]);
+    expect(answer).toEqual({
+      [at(0, "100")]: { state: "read", text: "mine 0" },
+      [at(3, "100")]: { state: "deleted" },
+      // The 200th post the four pages give, the one deleted aside.
+      [at(100, "100")]: { state: "read", text: "mine 100" },
+      [at(101, "100")]: { state: "not_loaded" },
+      [at(149, "100")]: { state: "not_loaded" },
+    });
+    expect(asked.map((input) => input.cursor)).toEqual([
+      undefined,
+      "50",
+      "100",
+      "150",
+    ]);
+  });
+
+  test("a read its pages ran out on answers an ask from the same post; one from a later post reads again", async () => {
+    const { ask, asked } = setup(paged(talk(150)));
+    await ask([{ ts: at(0, "100") }, { ts: at(149, "100") }]);
+    expect(asked).toHaveLength(THREAD_POST_TEXT_PAGES);
+    expect(await ask([{ ts: at(0, "100") }, { ts: at(149, "100") }])).toEqual({
+      [at(0, "100")]: { state: "read", text: "mine 0" },
+      [at(149, "100")]: { state: "not_loaded" },
+    });
+    expect(await ask([{ ts: at(50, "100") }])).toEqual({
+      [at(50, "100")]: { state: "read", text: "mine 50" },
+    });
+    expect(asked).toHaveLength(THREAD_POST_TEXT_PAGES);
+    expect(await ask([{ ts: at(140, "100") }, { ts: at(149, "100") }])).toEqual(
+      {
+        [at(140, "100")]: { state: "read", text: "mine 140" },
+        [at(149, "100")]: { state: "read", text: "mine 149" },
+      },
+    );
+    expect(asked).toHaveLength(THREAD_POST_TEXT_PAGES + 1);
+  });
+
+  test("a read stops once every post asked is read, though the range goes on", async () => {
+    const { ask, asked } = setup(() => ({
+      ...read([person("1765083600.000100", "from me")]),
+      next: "more",
+    }));
+    expect(await ask([{ ts: "1765083600.000100" }])).toEqual({
+      "1765083600.000100": { state: "read", text: "from me" },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test("a page that came short, posts that are no one's writing left out, but goes on is not the thread's end", async () => {
+    // Slack paged 50; the reader left out joins and the like, giving three.
+    const { ask, asked } = setup((input) =>
+      input.cursor === undefined
+        ? {
+            ...read([
+              person("1765083600.000100", "first"),
+              bot("1765083600.000200", "answer"),
+              person("1765083601.000100", "second"),
+            ]),
+            next: "page-2",
+          }
+        : read([person("1765083660.000100", "after the joins")]),
+    );
+    expect(
+      await ask([{ ts: "1765083600.000100" }, { ts: "1765083660.000100" }]),
+    ).toEqual({
+      "1765083600.000100": { state: "read", text: "first" },
+      "1765083660.000100": { state: "read", text: "after the joins" },
+    });
+    expect(asked.map((input) => input.cursor)).toEqual([undefined, "page-2"]);
+  });
+
+  test("a 429 while paging leaves every post unavailable, and Slack is not asked again for as long as it said", async () => {
+    const { ask, asked, pass } = setup((input) =>
+      input.cursor === undefined
+        ? { ...read([person("1765083600.000100", "from me")]), next: "2" }
+        : { outcome: "rate_limited", retryAfterMs: 30_000 },
+    );
+    const posts = [{ ts: "1765083600.000100" }, { ts: "1765083700.000100" }];
+    expect(await ask(posts)).toEqual({
+      "1765083600.000100": { state: "unavailable" },
+      "1765083700.000100": { state: "unavailable" },
+    });
+    expect(asked.map((input) => input.cursor)).toEqual([undefined, "2"]);
+    pass(30_000 - 1);
+    await ask(posts);
+    expect(asked).toHaveLength(2);
+    pass(1);
+    await ask(posts);
+    expect(asked.map((input) => input.cursor)).toEqual([
+      undefined,
+      "2",
+      undefined,
+      "2",
+    ]);
+  });
+
+  test("a held read answers only a newest post it reached up to; a later one is read again", async () => {
+    const { ask, asked } = setup(paged(talk(3)));
+    await ask([{ ts: at(0, "100") }]);
+    expect(await ask([{ ts: at(0, "100") }, { ts: at(2, "100") }])).toEqual({
+      [at(0, "100")]: { state: "read", text: "mine 0" },
+      [at(2, "100")]: { state: "read", text: "mine 2" },
+    });
+    expect(asked.map((input) => input.latest)).toEqual([
+      at(0, "100"),
+      at(2, "100"),
+    ]);
+  });
+
+  test("a read is held for its own workspace and agent: another's ask of the same thread reads Slack", async () => {
+    const { ask, asked } = setup(() =>
+      read([person("1765083600.000100", "from me")]),
+    );
+    const post = [{ ts: "1765083600.000100" }];
+    await ask(post, THREAD, { workspaceId: "w-1", agentId: "agent-1" });
+    await ask(post, THREAD, { workspaceId: "w-1", agentId: "agent-2" });
+    await ask(post, THREAD, { workspaceId: "w-2", agentId: "agent-1" });
+    await ask(post, THREAD, { workspaceId: "w-1", agentId: "agent-1" });
+    expect(
+      asked.map((input) => `${input.workspaceId} ${input.agentId}`),
+    ).toEqual(["w-1 agent-1", "w-1 agent-2", "w-2 agent-1"]);
   });
 
   test("a fresh read answers again without Slack; one past its time is read again", async () => {
@@ -225,6 +431,25 @@ describe("createThreadPostTexts", () => {
     expect(asked).toHaveLength(2);
   });
 
+  test("a 429 asking for 30 s is not asked again for 30 s; one asking for 0 s for 10 s", async () => {
+    for (const [retryAfterMs, standsMs] of [
+      [30_000, 30_000],
+      [0, THREAD_POST_TEXT_TIMING.failedMs],
+    ] as const) {
+      const { ask, asked, pass } = setup(() => ({
+        outcome: "rate_limited",
+        retryAfterMs,
+      }));
+      await ask([{ ts: "1765083600.000100" }]);
+      pass(standsMs - 1);
+      await ask([{ ts: "1765083600.000100" }]);
+      expect(asked).toHaveLength(1);
+      pass(1);
+      await ask([{ ts: "1765083600.000100" }]);
+      expect(asked).toHaveLength(2);
+    }
+  });
+
   test("an unreadable thread, a shared one, or a read that throws is unavailable; the throw is logged without its text", async () => {
     for (const outcome of ["unavailable", "external_shared"] as const) {
       const { ask } = setup(() => ({ outcome }));
@@ -254,12 +479,15 @@ describe("createThreadPostTexts", () => {
       [read([], 0), "deleted"],
       [read([person("1765083600.000300", "later")], 1), "unavailable"],
       [
-        read(
-          Array.from({ length: 50 }, (_, i) =>
-            person(`1765083500.${String(i).padStart(6, "0")}`, "earlier"),
+        {
+          ...read(
+            Array.from({ length: 50 }, (_, i) =>
+              person(`1765083500.${String(i).padStart(6, "0")}`, "earlier"),
+            ),
           ),
-        ),
-        "unavailable",
+          next: "more",
+        },
+        "not_loaded",
       ],
     ];
     for (const [answer, state] of cases) {

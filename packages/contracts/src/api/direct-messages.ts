@@ -27,7 +27,9 @@ export const DM_MESSAGE_SOURCE_VALUES = ["web", "slack"] as const;
 
 /**
  * Why a message comes with no body. `not_loaded`: Slack's text is not read
- * for this answer; a Slack message's preview in the topic list is always so.
+ * for this answer; a Slack message's preview in the topic list is always so,
+ * and in a topic's read a Slack message the thread's read did not get to
+ * (a smaller `limit` or a `cursor` asks of fewer at once).
  * `unavailable`: a web message whose kept text is gone, in the topic list's
  * preview and a topic's read alike, or a Slack message a topic's read could
  * not read from Slack. `loading`: a topic's read did not wait out a slow
