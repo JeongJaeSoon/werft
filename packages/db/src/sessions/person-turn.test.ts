@@ -10,9 +10,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { providerCallGradeOf } from "../conversations/provider-call-grade.ts";
+import { askProviderLineFor } from "../conversations/provider-line-ask.ts";
+import { keepProviderThrottle } from "../limits/provider-throttles.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { apiKeys, turns } from "../schema.ts";
+import { apiKeys, providerCallLine, turns } from "../schema.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import {
   type SlackAcceptanceStage,
@@ -24,6 +26,7 @@ import {
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { personTurn } from "./queue-keys.ts";
+import { sessionCallTargetOf } from "./session-connection.ts";
 
 // Whether a person sent a turn's input themselves, as each entrance writes
 // it: such a turn waits in line as short work however long its session ran.
@@ -62,6 +65,12 @@ async function fromPersonMessage(sessionId: string) {
 
 /** The grade of a model call the session's last turn makes as it runs. */
 async function lastTurnCallGrade(sessionId: string) {
+  const attemptId = await lastTurnRunning(sessionId);
+  return providerCallGradeOf(db, { sessionId, attemptId });
+}
+
+/** The session's last turn as an attempt runs it; that attempt's id. */
+async function lastTurnRunning(sessionId: string) {
   const attemptId = randomUUID();
   const [last] = await db
     .select({ sequence: turns.sequence })
@@ -78,7 +87,7 @@ async function lastTurnCallGrade(sessionId: string) {
         eq(turns.sequence, last?.sequence ?? 0),
       ),
     );
-  return providerCallGradeOf(db, { sessionId, attemptId });
+  return attemptId;
 }
 
 async function started(
@@ -235,6 +244,51 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     expect(await sentByPerson(sessionId)).toEqual([true, false]);
     expect(await fromPersonMessage(sessionId)).toEqual([false, true]);
     expect(await lastTurnCallGrade(sessionId)).toBe("first");
+  });
+
+  test("a task turn's model calls stand in the provider's line as one row of its turn, in the turn's grade", async () => {
+    const s = await slackAcceptanceStage(db);
+    const person = await started(slackStart(s));
+    const agentKey = await key(s.workspaceId, "agent", { agentId: s.agentId });
+    const own = await started(apiStart(s, agentKey));
+    const target = await sessionCallTargetOf(db, person);
+    await keepProviderThrottle(db, {
+      connectionId: target?.connectionId as string,
+      model: target?.model as string,
+      retryAfterSeconds: 30,
+    });
+    const asks = {
+      sessionId: person,
+      attemptId: await lastTurnRunning(person),
+    };
+    // The engine's call, and the same call sent again as a new exchange.
+    for (let sent = 0; sent < 2; sent += 1) {
+      expect(await askProviderLineFor(db, asks, randomUUID())).toMatchObject({
+        go: false,
+        grade: "first",
+      });
+    }
+    expect(
+      await askProviderLineFor(
+        db,
+        { sessionId: own, attemptId: await lastTurnRunning(own) },
+        randomUUID(),
+      ),
+    ).toMatchObject({ go: false, grade: "second" });
+    const [personTurnRow] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, person));
+    const line = await db
+      .select({ key: providerCallLine.lineKey, grade: providerCallLine.grade })
+      .from(providerCallLine)
+      .orderBy(asc(providerCallLine.grade));
+    expect(line).toHaveLength(2);
+    expect(line[0]).toEqual({
+      key: `turn:${personTurnRow?.id}`,
+      grade: "first",
+    });
+    expect(line[1]?.grade).toBe("second");
   });
 });
 

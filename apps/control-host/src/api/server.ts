@@ -100,6 +100,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  createProviderLine,
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
@@ -115,7 +116,6 @@ import {
   recordEgressDenial,
   recordInstallationHostsHeld,
   recordPackageHold,
-  recordProviderThrottle,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -2225,7 +2225,7 @@ const authorizerListener =
                   recordAccountRefusal: (refusal) =>
                     recordBudgetAccountRefusal(db, refusal),
                   recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
-                  recordThrottle: (call) => recordProviderThrottle(db, call),
+                  ...createProviderLine(db),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {

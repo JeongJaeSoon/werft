@@ -98,6 +98,7 @@ export async function runningTurnPersonFlags(
 ) {
   const [turn] = await db
     .select({
+      id: turns.id,
       sentByPerson: turns.sentByPerson,
       fromPersonMessage: turns.fromPersonMessage,
     })

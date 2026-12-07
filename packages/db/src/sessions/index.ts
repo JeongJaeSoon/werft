@@ -89,6 +89,7 @@ export {
 } from "./room-wait.ts";
 export {
   sessionCallTarget,
+  sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
 export type {

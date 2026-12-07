@@ -210,6 +210,7 @@ import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
   PricedBy,
+  ProviderCallGrade,
   ProviderUsage,
   SecretOwnerRef,
   StoredMemoryHarvestAnswer,
@@ -3963,8 +3964,37 @@ export const providerThrottles = pgTable(
     firstThrottledAt: timestamp("first_throttled_at", {
       withTimezone: true,
     }).notNull(),
+    // When the line's head was let out to try the provider after its last
+    // 429; null until one is, and again at the next 429.
+    probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
+);
+
+// Model calls waiting their turn on a connection and model a provider held
+// back: one row a caller's turn, named by a key that says nothing here.
+// waiting_since is its first ask and stays through later tries; passed_at
+// and the exchange are set while a call of it is out. The database's times.
+export const providerCallLine = pgTable(
+  "provider_call_line",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    lineKey: text("line_key").notNull(),
+    grade: text().$type<ProviderCallGrade>().notNull(),
+    waitingSince: timestamp("waiting_since", { withTimezone: true }).notNull(),
+    lastAskedAt: timestamp("last_asked_at", { withTimezone: true }).notNull(),
+    passedAt: timestamp("passed_at", { withTimezone: true }),
+    passedExchangeId: uuid("passed_exchange_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.model, table.lineKey] }),
+    index("provider_call_line_exchange_idx").on(table.passedExchangeId),
+    check(
+      "provider_call_line_grade_check",
+      sql`${table.grade} IN ('first', 'second')`,
+    ),
+  ],
 );
 
 // A NaN cost passes `>= 0` (PostgreSQL sorts it above every number) and

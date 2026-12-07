@@ -25,8 +25,11 @@ export {
   endedAttemptExchanges,
   lockProviderExchange,
 } from "./provider-exchanges.ts";
+export { askProviderLine, providerCallAnswered } from "./provider-line.ts";
 export {
+  type ProviderThrottleReport,
   type ProviderThrottleRow,
   providerThrottledNow,
   readProviderThrottles,
+  recordProviderThrottle,
 } from "./provider-throttles.ts";

@@ -1,0 +1,79 @@
+import type { ProviderCallGrade } from "./provider-call-grade.ts";
+
+/**
+ * The line model calls stand in while a provider holds a connection and
+ * model back (its 429 with a retry-after). Every time here is in one place,
+ * and none is a setting.
+ */
+
+/** How long after the provider's wait ran out the line still stands. */
+export const PROVIDER_LINE_CALM_MS = 5_000;
+/**
+ * A row not asked about for this long holds no other back: its caller is
+ * between tries, or gone. It keeps its place for when it asks again.
+ */
+export const PROVIDER_LINE_ASKING_MS = 15_000;
+/** How long a row nobody asks about keeps its place. */
+export const PROVIDER_LINE_PLACE_KEPT_MS = 10 * 60_000;
+/**
+ * How long after the head was let out with no 429 from the provider it is
+ * taken to be through: a provider refuses a call it has no room for as soon
+ * as it gets it.
+ */
+export const PROVIDER_LINE_HEAD_QUIET_MS = 2_000;
+/**
+ * A waiting call asks again this long after, times the rows ahead of it.
+ * It is also how fast a flowing line sends on one connection and model
+ * (about four calls a second): raised, short work behind the line starts
+ * later by minutes.
+ */
+export const PROVIDER_LINE_ASK_STEP_MS = 250;
+/** The longest a waiting call is told to stay away before asking again. */
+export const PROVIDER_LINE_ASK_AGAIN_LONGEST_MS = 5_000;
+
+export type ProviderLineAnswer =
+  | { go: true }
+  | { go: false; grade: ProviderCallGrade; askAgainMs: number };
+
+const askAgain = (ms: number) =>
+  Math.round(
+    Math.min(
+      PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
+      Math.max(PROVIDER_LINE_ASK_STEP_MS, ms),
+    ),
+  );
+
+/**
+ * Whether a call that asks may go now. While the provider's wait runs, none.
+ * After it, the head alone (the row of the first grade that waited longest,
+ * then of the second) is let out to try the provider; once it has been out
+ * for the quiet time with no 429, the rest follow in the same order, each
+ * when no row ahead of it still waits. A 429 starts this over from the head:
+ * no call goes ahead of an earlier one of its grade because it is smaller.
+ */
+export function providerLineAnswer(asked: {
+  grade: ProviderCallGrade;
+  /** Milliseconds of the provider's wait left; none when at or below zero. */
+  waitLeftMs: number;
+  /**
+   * The rows still asking that go before this one: every one of the first
+   * grade for a second-grade call, and the ones of its own grade that have
+   * waited longer.
+   */
+  ahead: number;
+  /** Since the head was let out after the last 429; null when none was. */
+  headOutMs: number | null;
+}): ProviderLineAnswer {
+  const wait = (ms: number): ProviderLineAnswer => ({
+    go: false,
+    grade: asked.grade,
+    askAgainMs: askAgain(ms),
+  });
+  const behind = asked.ahead * PROVIDER_LINE_ASK_STEP_MS;
+  if (asked.waitLeftMs > 0) return wait(Math.max(asked.waitLeftMs, behind));
+  if (asked.ahead > 0) return wait(behind);
+  if (asked.headOutMs === null) return { go: true };
+  return asked.headOutMs < PROVIDER_LINE_HEAD_QUIET_MS
+    ? wait(PROVIDER_LINE_HEAD_QUIET_MS - asked.headOutMs)
+    : { go: true };
+}
