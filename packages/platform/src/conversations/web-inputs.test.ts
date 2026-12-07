@@ -89,6 +89,18 @@ describe("why a web input's turn does not start", () => {
   });
 
   test("every set of refusals that hold gives the earliest of them in the order", () => {
+    // The order as decided, written out: the constant is held to it, and
+    // every set's answer is read from it, not from the constant.
+    const ORDER = [
+      "unknown_agent",
+      "archived",
+      "paused",
+      "rollout_off",
+      "no_active_release",
+      "connection_unavailable",
+      "too_long",
+    ] as const;
+    expect(WEB_INPUT_TURN_REFUSAL_ORDER).toEqual(ORDER);
     const standingOf = (held: ReadonlySet<string>): WebInputTurnStanding => ({
       agent: held.has("unknown_agent")
         ? null
@@ -105,22 +117,17 @@ describe("why a web input's turn does not start", () => {
       tooLong: held.has("too_long"),
     });
     let sets = 0;
-    for (
-      let mask = 0;
-      mask < 2 ** WEB_INPUT_TURN_REFUSAL_ORDER.length;
-      mask++
-    ) {
-      const held = new Set(
-        WEB_INPUT_TURN_REFUSAL_ORDER.filter((_, i) => (mask >> i) & 1),
-      );
+    for (let mask = 0; mask < 2 ** ORDER.length; mask++) {
+      const held = new Set(ORDER.filter((_, i) => (mask >> i) & 1));
       // One status at a time: archived stands for both.
       if (held.has("archived") && held.has("paused")) continue;
       sets += 1;
       expect(webInputTurnRefusal(standingOf(held)), [...held].join("+")).toBe(
-        WEB_INPUT_TURN_REFUSAL_ORDER.find((cause) => held.has(cause)) ?? null,
+        ORDER.find((cause) => held.has(cause)) ?? null,
       );
     }
-    expect(sets).toBe(96);
+    // All sets but the quarter holding both statuses.
+    expect(sets).toBe((2 ** ORDER.length * 3) / 4);
   });
 });
 
