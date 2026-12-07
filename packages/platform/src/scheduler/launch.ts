@@ -4,7 +4,6 @@ import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {
-  longShare,
   type PlannedLaunch,
   planLaunches,
   SEAT_RULES,
@@ -559,7 +558,6 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     turnSec: long.longTurnSec,
     sessionSec: long.longSessionSec,
   };
-  const longSlots = longShare(options.slotLimit, long.longSharePercent);
   const demand = await store.inspectDemand({
     limit: options.slotLimit,
     longWork,
@@ -744,42 +742,28 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
       }
-      const { launches, heldBack } = planLaunches({
+      const { launches } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
         ownerSharePercent,
-        longSharePercent: long.longSharePercent,
-        longRunning: page.longRunning,
-        longHeld: page.longHeld,
         owners: page.owners,
         waiting: page.waiting,
-        othersInLine: seen.length + (page.truncated ? 1 : 0),
         now: at,
         ...(entrusted === undefined ? {} : { entrusted }),
       });
       entrusted = 0;
-      // Held back for this pass: read again, they would be held back again.
-      seen.push(...heldBack);
       for (const launch of launches) {
         seen.push(launch.sessionId);
         yield launch;
       }
-      const judged = launches.length + heldBack.length;
-      if (judged === page.waiting.length && !page.truncated) return;
+      if (launches.length === page.waiting.length && !page.truncated) return;
       limit = free > 0 ? free : await stillToCount();
       if (limit <= 0) return;
       lock.throwIfAborted();
       page = await store.inspectDemand({ limit, excluding: seen, longWork });
     }
   };
-  for await (const {
-    sessionId,
-    owner,
-    source,
-    long: isLong,
-    carriesYield,
-    freeSlotOnly,
-  } of eligible()) {
+  for await (const { sessionId, owner, source } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
@@ -787,7 +771,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
     if (free <= 0) {
-      if (!returnedForRoom.has(sessionId) && !freeSlotOnly) blocked += 1;
+      if (!returnedForRoom.has(sessionId)) blocked += 1;
       continue;
     }
     const retractedImages =
@@ -809,9 +793,6 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       sessionId,
       queue: { owner, source },
       slotLimit: options.slotLimit,
-      ...(isLong || carriesYield
-        ? { long: { ...longWork, slots: longSlots } }
-        : {}),
     });
     if (stored === null) continue;
     free -= 1;
