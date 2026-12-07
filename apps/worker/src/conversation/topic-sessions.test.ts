@@ -34,9 +34,12 @@ const topic = () => crypto.randomUUID() as ConversationTopicId;
  * An engine module whose every run answers each input it is sent with
  * `reply(input)`, or ends the turn in error when that is null; it counts
  * starts and closes, and keeps what each run was sent and the process
- * observer it was started under.
+ * observer it was started under. Each run's `ready` waits on `ready()`.
  */
-function engine(reply: (text: string) => string | null = () => "ok") {
+function engine(
+  reply: (text: string) => string | null = () => "ok",
+  ready: () => Promise<void> = async () => {},
+) {
   const runs: { sent: string[]; closed: boolean }[] = [];
   const observers: RuntimeHostDeps["processObserver"][] = [];
   const module = {
@@ -54,7 +57,10 @@ function engine(reply: (text: string) => string | null = () => "ok") {
         const waiting: ((event: RuntimeEvent[]) => void)[] = [];
         const queued: RuntimeEvent[][] = [];
         return {
-          ready: async () => ({}),
+          ready: async () => {
+            await ready();
+            return {};
+          },
           send: ({ message }: { message: string }) => {
             record.sent.push(message);
             const answer = reply(message);
@@ -135,9 +141,15 @@ function turnOf(
   });
 }
 
-function setup(options: { maxBytes?: number; room?: number } = {}) {
+function setup(
+  options: {
+    maxBytes?: number;
+    room?: number;
+    ready?: () => Promise<void>;
+  } = {},
+) {
   let clock = 0;
-  const e = engine();
+  const e = engine(undefined, options.ready);
   const relay = fakePermitRelay();
   const sessions = new TopicSessions(new TopicDirectories(root), relay, {
     now: () => clock,
@@ -377,13 +389,35 @@ describe("the runtime's sessions", () => {
   });
 
   test("turns of more topics than the room, all held at once, each get a session: none is dropped under its turn", async () => {
-    const s = setup({ room: 2 });
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    let arrived = () => {};
+    const s = setup({
+      room: 2,
+      ready: () => {
+        arrived();
+        return gate;
+      },
+    });
     const topics = [topic(), topic(), topic()];
-    for (const t of topics) s.sessions.hold(t);
+    const turns = [];
+    // One topic at a time, each once the turn before runs in its session:
+    // file I/O never decides the order, and no turn ends before all run.
+    for (const t of topics) {
+      const here = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      turns.push(s.run(turnOf(t, "hi")));
+      await here;
+    }
+    // The third was opened past the room while the other two were held.
+    expect(s.sessions.size).toBe(3);
+    expect(s.runs.map((run) => run.closed)).toEqual([false, false, false]);
 
-    const results = await Promise.all(
-      topics.map((t) => s.run(turnOf(t, "hi"))),
-    );
+    go();
+    const results = await Promise.all(turns);
 
     expect(results.map((result) => result.outcome)).toEqual([
       "completed",
