@@ -10,11 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  defaultGitRunner,
-  GIT_OUTPUT_LIMIT_BYTES,
-  type GitResourceLimits,
-} from "./git-runner.ts";
+import type { GitResourceLimits } from "./git-process.ts";
+import { defaultGitRunner, GIT_OUTPUT_LIMIT_BYTES } from "./git-runner.ts";
 
 const linux = process.platform === "linux";
 

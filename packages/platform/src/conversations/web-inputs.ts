@@ -132,6 +132,38 @@ export type WebInputTurns = {
   start(request: WebInputTurnRequest): Promise<WebInputTurnStart>;
 };
 
+/** A web input's try, as its next try is written from it. */
+export type WebInputTurnRetryRequest = WebInputTurnRequest & {
+  /** The attempt of the try it follows. */
+  attempt: number;
+};
+
+/** Where a web input's next try is written from. */
+export interface WebInputTurnRetryRequests {
+  /**
+   * The input of the turn's try, its text as the person wrote it: null when
+   * its text is gone; `moved` when the try is not the input's newest, a next
+   * one written already; `off` when the agent's rollout is no longer on.
+   */
+  webRequestOf(
+    turnId: ConversationTurnId,
+  ): Promise<WebInputTurnRetryRequest | "moved" | "off" | null>;
+  /**
+   * The input of a try its writer never queued, under the try's own attempt:
+   * null when its text is gone, `off` when the agent's rollout is not on.
+   * Whether the try may be queued again is the start's to judge.
+   */
+  webRequeueOf(
+    turnId: ConversationTurnId,
+  ): Promise<WebInputTurnRetryRequest | "off" | null>;
+}
+
+/** What starting a web input's next try did. */
+export type WebInputTurnRetryStart =
+  | WebInputTurnStart
+  // The try kept no text to try again with.
+  | { outcome: "input_gone" };
+
 export type ReceiveWebInput = {
   grant: ConversationPostGrant | null;
   workspaceId: string;

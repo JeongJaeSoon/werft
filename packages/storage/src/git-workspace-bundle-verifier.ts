@@ -16,7 +16,7 @@ import {
   type GitCommandResult,
   type GitCommandRunner,
   type GitResourceLimits,
-} from "./git-runner.ts";
+} from "@werft-ai/system";
 
 export type GitWorkspaceBundleVerifierOptions = {
   readonly gitRunner?: GitCommandRunner;

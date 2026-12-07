@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   LOG_TAIL_READ_BYTES,
   readLogTail,
+  withoutSecrets,
 } from "./execution-backend-common.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -22,4 +23,14 @@ test("a read that hit the cut is asked again for fewer lines, and the last cut o
   expect(asked).toEqual([200, 20, 1]);
   expect(tail?.startsWith("xxx")).toBe(true);
   expect(tail?.endsWith("its end was not read]\n")).toBe(true);
+});
+
+test("a secret that appears twice in an error message is redacted both times", () => {
+  const error = withoutSecrets(
+    new Error("start fake-nonce-1 failed; retry with fake-nonce-1 refused"),
+    ["fake-nonce-1"],
+  );
+  expect((error as Error).message).toBe(
+    "start [redacted] failed; retry with [redacted] refused",
+  );
 });

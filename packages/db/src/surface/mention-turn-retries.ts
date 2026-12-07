@@ -1,10 +1,13 @@
 import {
   type ConversationCallRefusedBy,
+  type ConversationId,
   type ConversationInputId,
+  type ConversationTopicId,
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  type UserId,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -16,6 +19,8 @@ import type {
   MentionTurnRetryStore,
   SecretKey,
   StoredSourceSet,
+  WebInputTurnRetryRequest,
+  WebInputTurnRetryRequests,
 } from "@werft-ai/platform";
 import {
   asWerftNotice,
@@ -25,6 +30,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   countedTries,
+  inputTexts,
   keptTurnRequest,
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
@@ -59,7 +65,9 @@ const waitNoticeKeyOf = (inputId: SQL) =>
 export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
-): MentionTurnRetryStore & MentionTurnRetryRequests {
+): MentionTurnRetryStore &
+  MentionTurnRetryRequests &
+  WebInputTurnRetryRequests {
   return {
     async attemptOf(turnId): Promise<MentionTurnAttempt | null> {
       const [row] = rowsOf<{
@@ -139,6 +147,7 @@ export function createPostgresMentionTurnRetries(
         stopped: boolean;
         engaged: boolean;
         queued: boolean;
+        rollout: string;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -171,7 +180,9 @@ export function createPostgresMentionTurnRetries(
                   AND o.created_at >= t.ended_at)) AS stopped,
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id AND e.kind = 'mention') AS engaged,
-            coalesce(q.state = 'queued', false) AS queued
+            coalesce(q.state = 'queued', false) AS queued,
+            (SELECT a.conversation_rollout FROM agents a
+              WHERE a.id = t.agent_id) AS rollout
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -197,7 +208,9 @@ export function createPostgresMentionTurnRetries(
       if (
         turn.stopped ||
         (line !== "retrying" && !turn.engaged) ||
-        (line === "waiting" && !turn.queued)
+        (line === "waiting" && !turn.queued) ||
+        // Never queued as the rollout went down: its lowering's to tell.
+        (line === "unfinished" && turn.rollout !== "on")
       ) {
         return "silent";
       }
@@ -215,15 +228,17 @@ export function createPostgresMentionTurnRetries(
                 ? "mentionTooLarge"
                 : line === "expired"
                   ? "mentionExpired"
-                  : turn.refused_by === "unknown_price_tokens"
-                    ? "unknownPriceTokens"
-                    : turn.user_root === false
-                      ? turn.unknown_price_too
-                        ? "budgetAccountTeamAndUnknownPrice"
-                        : "budgetAccountTeam"
-                      : turn.unknown_price_too
-                        ? "budgetAccountUserAndUnknownPrice"
-                        : "budgetAccountUser";
+                  : line === "unfinished"
+                    ? "mentionUnfinished"
+                    : turn.refused_by === "unknown_price_tokens"
+                      ? "unknownPriceTokens"
+                      : turn.user_root === false
+                        ? turn.unknown_price_too
+                          ? "budgetAccountTeamAndUnknownPrice"
+                          : "budgetAccountTeam"
+                        : turn.unknown_price_too
+                          ? "budgetAccountUserAndUnknownPrice"
+                          : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
@@ -361,6 +376,106 @@ export function createPostgresMentionTurnRetries(
         inputId: turn.input_id,
         attempt: Number(turn.attempt),
       } as MentionTurnRetryRequest;
+    },
+
+    async webRequestOf(
+      turnId,
+    ): Promise<WebInputTurnRetryRequest | "moved" | "off" | null> {
+      // The text from the input's own turn row, where it was taken: a web
+      // input is kept as written, so no sealed copy is held for a next try.
+      const [turn] = rowsOf<{
+        workspace_id: string;
+        agent_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
+        requester_id: UserId;
+        input_id: ConversationInputId;
+        attempt: number;
+        written: number;
+        rollout: string;
+      }>(
+        await db.execute(sql`
+          SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
+            t.requester_id, q.input_id, q.attempt,
+            a.conversation_rollout AS rollout,
+            (SELECT count(*)::int FROM conversation_turns n
+              WHERE n.topic_id = t.topic_id AND n.origin = 'm2'
+                AND n.sources @> jsonb_build_object('direct',
+                  jsonb_build_array(jsonb_build_object('input_id', q.input_id::text))))
+              AS written
+          FROM conversation_turns t
+          JOIN conversation_turn_queue q ON q.turn_id = t.id
+          JOIN agents a ON a.id = t.agent_id
+          WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
+            AND t.requester_kind = 'user'
+            AND t.slack_installation_id IS NULL`),
+      );
+      if (turn === undefined) return null;
+      // Each try is the input's next turn: one whose attempt is not how many
+      // there are has a try after it.
+      if (Number(turn.written) !== Number(turn.attempt)) return "moved";
+      if (turn.rollout !== "on") return "off";
+      const text = (await inputTexts(db, [turn.input_id])).get(turn.input_id);
+      if (text === undefined) return null;
+      return {
+        workspaceId: turn.workspace_id,
+        agentId: turn.agent_id,
+        conversationId: turn.conversation_id,
+        topicId: turn.topic_id,
+        inputId: turn.input_id,
+        requesterUserId: turn.requester_id,
+        text,
+        attempt: Number(turn.attempt),
+      };
+    },
+
+    async webRequeueOf(
+      turnId,
+    ): Promise<WebInputTurnRetryRequest | "off" | null> {
+      // Read with no queue row: the input from the turn's one source, and
+      // the attempt from how many of the input's turns came up to it.
+      const [turn] = rowsOf<{
+        workspace_id: string;
+        agent_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
+        requester_id: UserId;
+        input_id: ConversationInputId | null;
+        attempt: number;
+        rollout: string;
+      }>(
+        await db.execute(sql`
+          SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
+            t.requester_id, a.conversation_rollout AS rollout,
+            t.sources -> 'direct' -> 0 ->> 'input_id' AS input_id,
+            (SELECT count(*)::int FROM conversation_turns n
+              WHERE n.topic_id = t.topic_id AND n.origin = 'm2'
+                AND n.sources @> jsonb_build_object('direct',
+                  jsonb_build_array(jsonb_build_object('input_id',
+                    t.sources -> 'direct' -> 0 ->> 'input_id')))
+                AND n.created_at <= t.created_at)
+              AS attempt
+          FROM conversation_turns t
+          JOIN agents a ON a.id = t.agent_id
+          WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
+            AND t.requester_kind = 'user'
+            AND t.slack_installation_id IS NULL`),
+      );
+      if (turn === undefined || turn.input_id === null) return null;
+      const inputId = turn.input_id;
+      const text = (await inputTexts(db, [inputId])).get(inputId);
+      if (text === undefined) return null;
+      if (turn.rollout !== "on") return "off";
+      return {
+        workspaceId: turn.workspace_id,
+        agentId: turn.agent_id,
+        conversationId: turn.conversation_id,
+        topicId: turn.topic_id,
+        inputId,
+        requesterUserId: turn.requester_id,
+        text,
+        attempt: Number(turn.attempt),
+      };
     },
   };
 }
