@@ -26,6 +26,15 @@ export type InstallationUsage = {
   archivedEventsUpdatedAt: Date | null;
 };
 
+/** The execution queue over the window ending at `readAt`, read at once. */
+export type ExecutionQueueFlowRecord = {
+  readAt: Date;
+  /** Turns a worker ran that ended in the window. */
+  endedTurns: number;
+  /** Over the turns a worker took in the window; null when it took none. */
+  claimWaitP95Ms: number | null;
+};
+
 /**
  * One session's spend and the turns behind it, read in one statement so the
  * amount and the counts describe the same moment: a finalize landing between
@@ -391,6 +400,7 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
 export interface UsageReader {
   /** `budget` judges which sessions the scheduler's line holds. */
   installationUsage(budget: SessionBudget): Promise<InstallationUsage>;
+  executionQueueFlow(windowSec: number): Promise<ExecutionQueueFlowRecord>;
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
   /** null when the session is not visible to the owner. */

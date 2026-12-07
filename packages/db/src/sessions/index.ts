@@ -14,6 +14,7 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
+export { executionQueueFlow } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
