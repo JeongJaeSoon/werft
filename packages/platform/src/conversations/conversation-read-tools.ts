@@ -175,6 +175,8 @@ export function createConversationReadTools(deps: {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
       thread: turn.thread,
+      // The turn's conversation row, whose topic the thread is.
+      dm: turn.place.kind === "dm",
       limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
     });
     switch (read.outcome) {

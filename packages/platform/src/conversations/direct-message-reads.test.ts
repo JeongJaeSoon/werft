@@ -122,6 +122,8 @@ function world(
   messages: () => DmMessage[] = () => [webMessage([endedTurn()])],
   options: {
     slackThread?: SourcePlace | null;
+    /** What the topic's row says of it; a DM's unless given. */
+    dm?: boolean;
     answer?: (ts: string) => ThreadPostText;
   } = {},
 ) {
@@ -178,6 +180,7 @@ function world(
       return {
         agentId: dm.agentId,
         thread: dm.slackThread,
+        dm: options.dm ?? true,
         topic: {
           id: dm.topicId,
           started_at: new Date(0).toISOString(),
@@ -502,6 +505,7 @@ describe("a web message no turn answered", () => {
         topic: async () => ({
           agentId: AGENT,
           thread: null,
+          dm: true,
           topic: {
             id: topicId,
             started_at: new Date(0).toISOString(),
@@ -692,12 +696,20 @@ describe("a Slack message's text in a topic's read", () => {
           channelId: "D0DM",
           ts: "1765083600.000100",
         },
+        dm: true,
         posts: [
           { ts: "1765083600.000100", sentAt: "1970-01-01T00:00:01.000Z" },
           { ts: "1765083602.000300", sentAt: "1970-01-01T00:00:02.000Z" },
         ],
       },
     ]);
+  });
+
+  test("a topic its row does not hold to be a DM's is read from Slack as no DM", async () => {
+    const { dmOf, service, slackAsked } = world(topicOf, { dm: false });
+    const mine = dmOf(AGENT, USERS.member);
+    await service.readTopic(caller("member"), AGENT, mine.topicId, query);
+    expect(slackAsked.map((asked) => asked.dm)).toEqual([false]);
   });
 
   test("a post Slack is slow on, could not give, or no longer has says so with no body", async () => {
@@ -805,6 +817,7 @@ describe("a Slack message's text in a topic's read", () => {
         topic: async () => ({
           agentId: AGENT,
           thread: THREAD,
+          dm: true,
           topic: {
             id: topicId,
             started_at: new Date(0).toISOString(),
