@@ -1,5 +1,5 @@
 {
-  "id": "2fdddd34-ae21-4546-8e7f-1f77e6661802",
+  "id": "508adf5c-907e-462b-a772-3c4043dd3960",
   "prevId": "7eed6637-e384-4250-9480-ec73c88d9231",
   "version": "7",
   "dialect": "postgresql",
@@ -2634,13 +2634,6 @@
         },
         "auto_model_migration": {
           "name": "auto_model_migration",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "dm_enabled": {
-          "name": "dm_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -5985,6 +5978,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "asked_again": {
+          "name": "asked_again",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "conversation_turn_id": {
           "name": "conversation_turn_id",
           "type": "uuid",
@@ -7392,6 +7391,20 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
+        },
+        "waited_on_provider": {
+          "name": "waited_on_provider",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "call_too_large": {
+          "name": "call_too_large",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -15066,6 +15079,18 @@
         },
         "probe_out_at": {
           "name": "probe_out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minute_input_tokens": {
+          "name": "minute_input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_out_at": {
+          "name": "last_out_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

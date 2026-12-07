@@ -402,6 +402,7 @@ async function drainFixture(
     closeFinishedLinks: async () => 0,
     unpostedInstructions: async () => [],
     unmirroredInputs: async () => [],
+    dropInputMirror: async () => false,
     unansweredTurns: async () => [],
     afterTurnReplies: async () => [],
     promptCard: async () => null,
@@ -426,6 +427,9 @@ async function drainFixture(
   };
   const slack: Parameters<typeof drainSlackOutbox>[0]["slack"] = {
     setStatus: async () => {},
+    openDirectMessage: async () => {
+      throw new Error("no DM is opened here");
+    },
     userImage: async (_token, userId) => {
       effects.push(["userImage", userId]);
       return "https://images.example/owner.png";

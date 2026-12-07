@@ -10,6 +10,7 @@ import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.t
 import {
   endMentionTurns,
   MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
   type MentionTurnDue,
 } from "./conversation-turns.ts";
@@ -71,6 +72,8 @@ function pass(
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
           callInFlight: false,
+          waitedOnProvider: false,
+          callTooLarge: false,
           waitedOut: false,
           ...options.attempt,
         }),
@@ -173,6 +176,58 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual([]);
     expect(calls).toContain(`retry ${turn.turnId}`);
     expect(result).toMatchObject({ retried: 1, gaveUp: 0, reset: 0 });
+  });
+
+  test("a try that ended waiting on its provider is written again after the wait for a place, uncounted, and never ends on the failure line", async () => {
+    const cases = [
+      // As many counted tries as end an input, were this one counted.
+      [{ attempt: 40, counted: MENTION_TURN_ATTEMPTS }, HOUR_MS, 1],
+      // The wait for a place, not the longer one between failed tries.
+      [{ attempt: 3, counted: 2 }, MENTION_TURN_PLACE_RETRY_MS + 1_000, 1],
+      [{ attempt: 3, counted: 2 }, MENTION_TURN_PLACE_RETRY_MS - 2_000, 0],
+    ] as const;
+    for (const [attempt, endedAgoMs, retried] of cases) {
+      const turn = dueOf({ ageMs: HOUR_MS });
+      const { run, calls } = pass([turn], {
+        queued: { outcome: "failed", reason: "engine_failed" },
+        attempt: {
+          ...attempt,
+          waitedOnProvider: true,
+          endedAt: new Date(Date.now() - endedAgoMs),
+        },
+      });
+
+      const result = await run();
+
+      expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual(
+        [],
+      );
+      expect([endedAgoMs, result.retried, result.gaveUp]).toEqual([
+        endedAgoMs,
+        retried,
+        0,
+      ]);
+    }
+  });
+
+  test("a first try whose call was larger than all its provider gives is told so and not tried again, though it also waited on the provider", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "failed", reason: "engine_failed" },
+      attempt: {
+        attempt: 1,
+        counted: 1,
+        callTooLarge: true,
+        waitedOnProvider: true,
+      },
+    });
+
+    const result = await run();
+
+    expect(calls).toContain(`tell too_large ${turn.turnId}`);
+    expect(calls).not.toContain(`retry ${turn.turnId}`);
+    expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual([]);
+    expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
   });
 
   test("a try that waited out its take time untaken ends on the line to call again: no try after it, its input let go, its thread set back", async () => {

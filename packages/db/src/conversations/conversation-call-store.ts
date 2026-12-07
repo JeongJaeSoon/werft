@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  agentStatusSchema,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationCallRefusedBy,
@@ -20,9 +21,11 @@ import {
   type ConversationTurnPermitInput,
   type ConversationTurnPermitIssue,
   type ConversationUnsolicitedTurnIssue,
+  type ConversationWebInputTurnIssue,
   chooseBudgetAccount,
   placeSource,
   storedSourceSet,
+  webInputTurnRefusal,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -38,6 +41,7 @@ import {
   requesterUserOf,
   reserveBudgetIn,
   turnCallOfExchangeIn,
+  turnCallsAskedAgainIn,
   unknownPriceJudgeIn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -604,6 +608,98 @@ export function createPostgresConversationCalls(
         });
     },
 
+    issueWebInputTurnAtomic(input) {
+      const sources = storedSourceSet({
+        direct: [{ inputId: input.inputId, place: null }],
+        inherited: [],
+        overflow: false,
+      });
+      return db.transaction(
+        async (tx): Promise<ConversationWebInputTurnIssue> => {
+          await shareAgentRow(tx, input.agentId);
+          const refused = await turnScopeIn(tx, input);
+          if (refused !== null) return refused;
+          // A DM's alone: a channel's web input would need the channel's
+          // binding and listening judged, which no web path does yet. No
+          // binding's emergency stop is read for a DM either: the stop is
+          // a Slack place's, and the agent as a whole stops by its status.
+          const [conversation] = await tx
+            .select({ kind: conversations.kind })
+            .from(conversations)
+            .where(eq(conversations.id, input.conversationId));
+          if (conversation?.kind !== "dm") {
+            return { outcome: "unknown_conversation" };
+          }
+          // The input's row first: a second start of it waits here and then
+          // finds the first one's turn.
+          const [taken] = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_inputs
+              WHERE id = ${input.inputId}::uuid
+                AND topic_id = ${input.topicId}::uuid
+                AND agent_id = ${input.agentId}::uuid
+                AND requester_kind = 'user'
+                AND requester_id = ${input.requesterUserId.toLowerCase()}
+                AND client_message_id IS NOT NULL
+              FOR UPDATE`),
+          );
+          if (taken === undefined) return { outcome: "unknown_input" };
+          const [earlier] = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns
+              WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
+                AND sources @> ${JSON.stringify({ direct: [{ input_id: input.inputId }] })}::jsonb
+              LIMIT 1`),
+          );
+          if (earlier !== undefined) return { outcome: "duplicate" };
+          // Under the share of the agent's row taken first: a change of the
+          // rollout or the status writes that row, so one waits for the other.
+          const [agent] = await tx
+            .select({
+              rollout: agents.conversationRollout,
+              status: agents.status,
+            })
+            .from(agents)
+            .where(eq(agents.id, input.agentId));
+          // In the order the start judged before writing, where the
+          // release, its connection and the text passed.
+          const refusal = webInputTurnRefusal({
+            agent:
+              agent === undefined
+                ? null
+                : {
+                    status: agentStatusSchema.parse(agent.status),
+                    rollout: agent.rollout,
+                  },
+            release: true,
+            connection: true,
+            tooLong: false,
+          });
+          if (refusal === "unknown_agent" || refusal === "rollout_off") {
+            return { outcome: refusal };
+          }
+          if (refusal !== null) return { outcome: "agent_inactive" };
+          await tx.insert(conversationTurns).values({
+            id: input.turnId,
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            conversationId: input.conversationId,
+            topicId: input.topicId,
+            origin: "m2",
+            state: "running",
+            requesterKind: "user",
+            requesterId: input.requesterUserId,
+            sources,
+            releaseId: input.releaseId,
+          });
+          return insertTurnPermitIn(tx, input, {
+            kind: "user",
+            userId: input.requesterUserId,
+          });
+        },
+      );
+    },
+
     issueUnsolicitedTurnAtomic(input) {
       const sources = storedSourceSet({
         direct: input.sources.map((ts) =>
@@ -835,11 +931,16 @@ export function createPostgresConversationCalls(
           const [taken] = await callOfExchangeIn(tx, input.exchangeId);
           if (taken) return { outcome: "invalid_token" };
           // The server's own count of the turn's calls, behind the runtime's:
-          // one past it is refused before anything is held.
-          if (permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT) {
+          // one past it is refused before anything is held. A call the proxy
+          // asked again is one the engine never saw end, and is left out.
+          if (
+            permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT &&
+            permit.calls - (await turnCallsAskedAgainIn(tx, permit.turnId)) >=
+              CONVERSATION_TURN_MODEL_CALL_LIMIT
+          ) {
             await tx
               .update(p)
-              .set({ refusal: "turn_limit" })
+              .set({ refusal: "turn_limit", waitedOnProvider: false })
               .where(eq(p.turnId, permit.turnId));
             return { outcome: "turn_limited", turnId: permit.turnId };
           }
@@ -967,9 +1068,10 @@ export function createPostgresConversationCalls(
           });
           if (!row)
             throw new Error("conversation call row missing after insert");
+          // The call goes to its provider: the turn waits on it no longer.
           await tx
             .update(p)
-            .set({ calls: permit.calls + 1 })
+            .set({ calls: permit.calls + 1, waitedOnProvider: false })
             .where(eq(p.turnId, permit.turnId));
           return { outcome: "ok", turnId: permit.turnId, ...row };
         },

@@ -264,7 +264,8 @@ test("two mentions of one thread that pass the wait together name only the earli
   expect(await waitedPast()).toEqual([earlier.turn, elsewhere.turn]);
 });
 
-test("a waiting line is told of a try waiting in its queue; of one handed out or ended since, whose answer may be next, it says nothing", async () => {
+/** A topic with a Slack thread to say a line in. */
+async function threadOf(): Promise<string> {
   const topic = randomUUID();
   await client.query(
     `INSERT INTO conversation_topics (id, workspace_id, agent_id,
@@ -284,6 +285,11 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
      VALUES ($1, $2, 'agent', $3, 'creating', 'A0WAIT', 'https://example.test')`,
     [randomUUID(), WORKSPACE, AGENT],
   );
+  return topic;
+}
+
+test("a waiting line is told of a try waiting in its queue; of one handed out or ended since, whose answer may be next, it says nothing", async () => {
+  const topic = await threadOf();
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
@@ -295,6 +301,36 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(await retries.tell(leased.turn, "waiting")).toBe("silent");
   expect(await retries.tell(ended.turn, "waiting")).toBe("silent");
   expect(await retries.tell(queued.turn, "waiting")).toBe("enqueued");
+});
+
+test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {
+  const topic = await threadOf();
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const ended = await tryOf({
+    ageMs: 30_000,
+    topic,
+    state: "ended",
+    line: MENTION_RETRY_NOTICE_KEY_PREFIX,
+  });
+
+  expect(await retries.tell(ended.turn, "too_large")).toBe("enqueued");
+  const { rows } = await client.query<{ own: boolean; text: string }>(
+    `SELECT dedupe_key NOT LIKE $2 AS own, body->>'text' AS text
+     FROM slack_outbox WHERE conversation_turn_id = $1 AND body <> '{}'`,
+    [ended.turn, `${MENTION_RETRY_NOTICE_KEY_PREFIX}%`],
+  );
+  expect(rows).toEqual([
+    {
+      own: true,
+      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionTooLarge,
+    },
+  ]);
+  // Said once for the turn, and something of the try: no try again follows.
+  expect(await retries.tell(ended.turn, "too_large")).toBe("duplicate");
+  expect((await retries.attemptOf(ended.turn))?.wentOut).toBe(true);
 });
 
 test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
@@ -378,30 +414,6 @@ async function endedTry(c: {
     );
   }
   return turn;
-}
-
-/** A thread of the agent's Slack app to tell lines in. */
-async function threadOf() {
-  const topic = randomUUID();
-  await client.query(
-    `INSERT INTO conversation_topics (id, workspace_id, agent_id,
-       conversation_id, conversation_kind, slack_team_id, slack_channel_id,
-       slack_thread_ts)
-     VALUES ($1, $2, $3, $4, 'channel', 'T1', 'C1', '100.1')`,
-    [topic, WORKSPACE, AGENT, CONVERSATION],
-  );
-  await client.query(
-    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
-     VALUES ($1, $2, 'A0EXPIRED', 'T1')`,
-    [INSTALLATION, WORKSPACE],
-  );
-  await client.query(
-    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
-       redirect_url)
-     VALUES ($1, $2, 'agent', $3, 'creating', 'A0EXPIRED', 'https://example.test')`,
-    [randomUUID(), WORKSPACE, AGENT],
-  );
-  return topic;
 }
 
 const retriesOf = () =>

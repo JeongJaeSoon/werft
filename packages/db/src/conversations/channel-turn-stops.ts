@@ -93,7 +93,7 @@ export async function stopChannelConversationTurns(
 }
 
 /**
- * The agent's Slack turns not started yet end with no decision for
+ * The agent's Slack and web turns not started yet end with no decision for
  * `reason`: one queued, and one written but not queued yet (the
  * queue then finds it ended and never queues it). A turn a runtime leased
  * goes on to its answer, as a task session does. The queue's lock first, as
@@ -120,8 +120,9 @@ export async function endUnstartedAgentTurns(
       LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
       WHERE ct.agent_id = ${agentId}::uuid
         AND ct.origin = 'm2'
-        -- A Slack turn's, not an operator's, which the rollout does not gate.
-        AND ct.slack_installation_id IS NOT NULL
+        -- A Slack or web turn's, not an operator's, which the rollout does
+        -- not gate.
+        AND ct.requester_kind <> 'operator'
         AND ct.state = 'running'
         AND (q.turn_id IS NULL OR q.state = 'queued')
         ${inDm}

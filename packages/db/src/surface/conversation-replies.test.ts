@@ -192,6 +192,44 @@ describe("a conversation turn's reply decision", () => {
     expect(await rowsOfTurn(turnId)).toEqual([]);
   });
 
+  test("only when the person wrote first: the agent's answer in a DM topic Slack has not placed opens no DM and gets no row, even for a linked person and an app holding im:write", async () => {
+    const dm = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [dm, WORKSPACE, AGENT, PERSON],
+    );
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0ADA', 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, PERSON, TEAM],
+    );
+    await client.query(
+      "UPDATE slack_apps SET bot_scopes = ARRAY['chat:write', 'im:write'] WHERE id = $1",
+      [SLACK_APP],
+    );
+    const topic = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind) VALUES ($1, $2, $3, $4, 'dm')",
+      [topic, WORKSPACE, AGENT, dm],
+    );
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $6, 'reply', 'asked', 'Here it is.', $7, now())`,
+      [turnId, WORKSPACE, AGENT, dm, topic, PERSON, INSTALL],
+    );
+    try {
+      expect(await replies().post(turnId)).toBe("no_thread");
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+      // Nor is a DM to open offered for it: no message of the person's.
+      expect(await outbox().unmirroredInputs(10)).toEqual([]);
+    } finally {
+      await client.query(
+        "UPDATE slack_apps SET bot_scopes = NULL WHERE id = $1",
+        [SLACK_APP],
+      );
+    }
+  });
+
   test("names no requester it cannot read", async () => {
     const turnId = await turnOf({
       threadTs: nextTs(),

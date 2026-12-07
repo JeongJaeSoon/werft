@@ -27,3 +27,11 @@ export {
 } from "./dm-rows.ts";
 export { judgedReplyThreads, repliesJudgedOnTopic } from "./m1-judgments.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";
+export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+export {
+  agentAppDmOpenGranted,
+  agentAppInstallJoin,
+  agentInstalledIn,
+  SLACK_DM_OPEN_SCOPE,
+  slackDmTurnedOff,
+} from "./slack-input-mirrors.ts";
