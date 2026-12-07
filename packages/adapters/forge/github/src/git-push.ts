@@ -3,12 +3,14 @@ import { join } from "node:path";
 import type { GitPushInput, GitPushResult, Pushable } from "@werft-ai/platform";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
-  defaultGitRunner,
-  type GitCommandRunner,
-  type GitResourceLimits,
   gitRefNameAcceptable,
   rangeAttribution,
 } from "@werft-ai/storage";
+import {
+  defaultGitRunner,
+  type GitCommandRunner,
+  type GitResourceLimits,
+} from "@werft-ai/system";
 import {
   filesAddingInternalRoute,
   INTERNAL_ROUTE_PICKAXE,

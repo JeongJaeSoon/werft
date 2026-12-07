@@ -4757,14 +4757,14 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// Nothing reads or writes it any more. It stays one release so an API from the
+// release before, still beating during a rolling upgrade, finds the table its
+// heartbeat writes; a later migration drops it.
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // Stamped by whoever heartbeats, from its own TTL; the orphan reconciler
-  // compares against this and holds no TTL of its own, so a TTL set on one
-  // process cannot be judged by another's.
   leaseExpiresAt: timestamp("lease_expires_at", {
     withTimezone: true,
   }).notNull(),
@@ -6346,6 +6346,8 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When the turn-ending pass queued this unqueued web try again, once.
+    requeuedAt: timestamp("requeued_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -6388,6 +6390,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NOT NULL AND ${table.origin} = 'm2'`,
+      ),
+    // The same walk of a web input's turns, not ended yet: these alone.
+    index("conversation_turns_web_status_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")

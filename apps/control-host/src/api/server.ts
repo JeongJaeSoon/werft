@@ -28,7 +28,6 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
-  createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -154,7 +153,6 @@ import {
   createConversationCalls,
   createConversationReadTools,
   createConversationRuntimeTurns,
-  createConversationTurnListService,
   createCredentialBindingService,
   createDecisionsClient,
   createEnvVariableService,
@@ -198,6 +196,7 @@ import {
   createSurfaceBindingService,
   createTaskClose,
   createTeamService,
+  createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
   createUnsolicitedTurnSpeaker,
@@ -256,7 +255,6 @@ import {
   wireSlackInteractions,
   wireSlackServices,
   wireSlackSessionPlace,
-  wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
@@ -310,6 +308,7 @@ import {
   privateConnectionOutbound,
   publicUpstreamJudge,
 } from "./connection-network.ts";
+import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   assertConversationTurnDispatch,
   conversationRuntimeBearer,
@@ -481,7 +480,6 @@ import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
-import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -794,6 +792,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
+  threads: slackThreads,
 } = wireSlackBot({
   apiUrl: slackApiUrlFrom(process.env),
   appStore: slackAppStore,
@@ -910,10 +909,12 @@ const slackJudgments = createJudgmentReviewService({
   authorization,
   store: createPostgresJudgmentReviewStore(db),
 });
-const conversationTurnList = createConversationTurnListService({
+const conversationConsole = conversationConsoleRoutes({
+  db,
   authorization,
   agents: agentStore,
-  store: createPostgresConversationTurnListStore(db),
+  catalog,
+  postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const memoryConsole = memoryConsoleRoutes({
   db,
@@ -2004,13 +2005,7 @@ const conversationTurns = createConversationRuntimeTurns({
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
   store: conversationReadToolStore,
-  threads: wireSlackThreadReader({
-    apiUrl: slackApiUrlFrom(process.env),
-    appStore: slackAppStore,
-    secrets: slackSecretStore,
-    bindings: surfaceBindingStore,
-    logger,
-  }),
+  threads: slackThreads,
   door: slackChannelMembers,
   contexts: topicTurnContexts,
 });
@@ -2482,7 +2477,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
-    registerConversationTurnRoutes(router, conversationTurnList);
+    conversationConsole(router);
     memoryConsole(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });

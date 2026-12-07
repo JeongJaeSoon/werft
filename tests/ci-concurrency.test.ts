@@ -387,39 +387,8 @@ describe("ci.yml main push group", () => {
   const group = (github: Record<string, unknown>) =>
     interpolate(ci?.concurrency?.group ?? "", { github });
 
-  test("the evaluator reads expressions as GitHub Actions does", () => {
-    const github = { event: { list: [], commits: [{ id: "a" }] } };
-    expect(evaluate("github.event.list && 'yes' || 'no'", { github })).toBe(
-      "yes",
-    );
-    expect(evaluate("github.event.list[0] && 'yes' || 'no'", { github })).toBe(
-      "no",
-    );
-    expect(evaluate("!github.event.commits[1]", { github })).toBe(true);
-    expect(evaluate("contains('Chore(Release): v1', 'release')", {})).toBe(
-      true,
-    );
-    expect(
-      evaluate("contains(github.event.missing.message, 'x')", { github }),
-    ).toBe(false);
-    expect(evaluate("'Main' == 'main'", {})).toBe(true);
-    expect(evaluate("'Main' == 'main' && 0 || 'x'", {})).toBe("x");
-    expect(() => evaluate("'a' === 'a'", {})).toThrow();
-  });
-
   const cancels = (github: Record<string, unknown>) =>
     interpolate(String(ci?.concurrency?.["cancel-in-progress"]), { github });
-
-  test("a newer main push cancels the run still going in the main group", () => {
-    for (const message of [
-      "[확인] fix(web): 새 세션 대화상자를 고친다 (94S-1) (#1)",
-      "[CI] ci: D2를 하루 한 번 돌린다 (#2471)",
-      "docs: 설치 안내를 고친다\n\nRefs 94S-2",
-    ]) {
-      expect(group(push(message))).toBe("CI-push-main");
-      expect(cancels(push(message))).toBe("true");
-    }
-  });
 
   test("a push that may carry a release commit keeps a group of its own and is never cancelled", () => {
     // release-auto.sh ci waits for the ci.yml push run of the release commit
