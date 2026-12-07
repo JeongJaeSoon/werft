@@ -102,6 +102,7 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
+| `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_throttles` | `limits` | Kiel |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
