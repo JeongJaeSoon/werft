@@ -277,8 +277,11 @@ export async function editBufferedMessage(
 /**
  * Keeps the agent's `limit` newest held messages of the channel (by Slack
  * ts) and removes the rest whole, adding how many went to the channel's
- * overflow count. Holds of one agent and channel take this in turn, so
- * however many commit at once the channel never keeps more than `limit`.
+ * overflow count. A reply still waiting for its judgment
+ * (`awaitingReplyJudgment`) is neither removed nor counted, so it never
+ * makes an overheard message go sooner. Holds of one agent and channel take
+ * this in turn, so however many commit at once the channel never keeps more
+ * than `limit` of the rest.
  */
 async function keepChannelLimit(
   tx: Database,
@@ -293,6 +296,7 @@ async function keepChannelLimit(
     sql`i.id IN (
       SELECT o.id FROM conversation_inputs o
       WHERE o.buffer_expires_at IS NOT NULL
+        AND NOT ${awaitingReplyJudgment(sql`o.id`)}
         AND o.agent_id = ${channel.agentId}::uuid
         AND o.slack_team_id = ${channel.teamId}
         AND o.slack_channel_id = ${channel.channelId}

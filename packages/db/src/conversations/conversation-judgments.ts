@@ -29,11 +29,12 @@ export function heldForReply(): SQL {
  * Whether a buffered row (alias `i`) is a person's reply in a thread the
  * agent took part in (`m1`, `m1_engaged`) still waiting for its judgment: a
  * person's own message, kept past the buffer's time until it is judged.
+ * `inputId` is the row's id column, `i.id` for a row aliased `i`.
  */
-export function awaitingReplyJudgment(): SQL {
+export function awaitingReplyJudgment(inputId: SQL = sql`i.id`): SQL {
   return sql`EXISTS (
   SELECT 1 FROM conversation_judgments j
-  WHERE j.input_id = i.id AND j.outcome IS NULL
+  WHERE j.input_id = ${inputId} AND j.outcome IS NULL
     AND j.grade IN ('m1', 'm1_engaged'))`;
 }
 
