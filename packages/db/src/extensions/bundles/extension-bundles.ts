@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import {
-  ENDED_SESSION_STATUSES,
-  type GitHubRepositoryId,
-  type SkillAvailability,
-  type WorkspaceRole,
+import type {
+  GitHubRepositoryId,
+  SkillAvailability,
+  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   BundleManifest,
@@ -33,7 +32,6 @@ import {
   isNull,
   lt,
   ne,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -46,11 +44,11 @@ import type { Database } from "../../queries.ts";
 import {
   extensionAttachments,
   extensionBundles,
-  sessions,
   skillGitSources,
   skillRepositories,
   skillRepositorySkills,
 } from "../../schema.ts";
+import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
   engineTwinOf,
@@ -287,26 +285,6 @@ async function reread(tx: Database, id: string): Promise<Row> {
     .limit(1);
   if (!row) throw new Error("extension bundle vanished in its tx");
   return row;
-}
-
-/** A version a session that has not ended was started with. */
-async function liveSessionRuns(
-  tx: Database,
-  workspaceId: string,
-  bundleId: string,
-): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: sessions.id })
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.ownerId, workspaceId),
-        notInArray(sessions.status, [...ENDED_SESSION_STATUSES]),
-        sql`${sessions.extensions} @> ${JSON.stringify([{ bundle_id: bundleId }])}::jsonb`,
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
 }
 
 /**
@@ -1516,7 +1494,9 @@ export function createPostgresExtensionBundleStore(
         if (attached) return { outcome: "attached" };
         // Following attachments point at it; revert or reject it first.
         if (row.current) return { outcome: "current" };
-        if (await liveSessionRuns(tx, input.workspaceId, row.id)) {
+        // A version a session that has not ended was started with.
+        const pins = await liveSessionsPinning(tx, input.workspaceId, [row.id]);
+        if (pins.length > 0) {
           return { outcome: "in_use" };
         }
         const [updated] = await tx
