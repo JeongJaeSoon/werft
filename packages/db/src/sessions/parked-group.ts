@@ -87,6 +87,9 @@ export type ParkedGroupResult =
       // The parked turns whose group lapsed unanswered under a system park
       // and stays paused, for a person to answer or write to.
       expiredHeld?: number[];
+      // Every parked turn the system park still holds paused after this
+      // call: a lapsed request of it still takes an answer.
+      held?: number[];
     }
   | { outcome: "pending_requests_open"; waitingFor: number };
 
@@ -166,14 +169,15 @@ function waitingIn(rows: GroupRow[], at: Date): number {
 }
 
 /**
- * Parked requests whose deadline passed unanswered: closed and settled as
- * expired, which is a denial, in one write with the `input_wait` record
- * that says so. Nobody is left to settle them otherwise.
+ * Parked requests whose deadline passed unanswered, closed and settled as
+ * expired: the request ids of each parked turn. Nobody is left to settle
+ * them otherwise; the caller records the `input_wait` stage that says what
+ * became of them.
  */
-async function expireLapsedParked(
+async function settleLapsedParked(
   tx: Database,
   input: { sessionId: string; turnRowId?: number; at: Date },
-): Promise<Set<number>> {
+): Promise<Map<number, string[]>> {
   const expired = await tx
     .update(pendingRequests)
     .set({
@@ -197,16 +201,48 @@ async function expireLapsedParked(
       requestId: pendingRequests.requestId,
       turnId: pendingRequests.turnId,
     });
-  const ids = expired.map((row) => row.requestId).sort();
-  const turnIds = new Set(expired.map((row) => row.turnId));
+  const lapsed = new Map<number, string[]>();
+  for (const row of expired) {
+    lapsed.set(row.turnId, [...(lapsed.get(row.turnId) ?? []), row.requestId]);
+  }
+  return lapsed;
+}
+
+/**
+ * The `input_wait` record of lapsed requests: `expired` when they count as
+ * declined, `held` when the system park keeps the session paused on them
+ * and they still take an answer.
+ */
+async function recordLapsed(
+  tx: Database,
+  input: {
+    sessionId: string;
+    lapsed: Map<number, string[]>;
+    stage: "expired" | "held";
+    at: Date;
+  },
+) {
+  const turnIds = [...input.lapsed.keys()];
   await recordInputWaitStage(tx, {
     sessionId: input.sessionId,
-    stage: "expired",
-    requestIds: ids,
-    turnRowId: turnIds.size === 1 ? ([...turnIds][0] ?? null) : null,
+    stage: input.stage,
+    requestIds: [...input.lapsed.values()].flat().sort(),
+    turnRowId: turnIds.length === 1 ? (turnIds[0] ?? null) : null,
     now: input.at,
   });
-  return turnIds;
+}
+
+/** Lapsed requests of a turn carried on: settled and recorded as declined. */
+async function expireLapsedParked(
+  tx: Database,
+  input: { sessionId: string; turnRowId: number; at: Date },
+) {
+  await recordLapsed(tx, {
+    sessionId: input.sessionId,
+    lapsed: await settleLapsedParked(tx, input),
+    stage: "expired",
+    at: input.at,
+  });
 }
 
 /**
@@ -303,6 +339,7 @@ export async function closeParkedGroup(
   let refusedBy: CallerLimitDimension | undefined;
   let lastAnswered: GroupRow | undefined;
   const expiredHeld: number[] = [];
+  const held: number[] = [];
   for (const [index, group] of groups.entries()) {
     const answered = group.rows
       .filter((row) => row.answeredAt !== null)
@@ -320,6 +357,7 @@ export async function closeParkedGroup(
       woken,
     });
     if (outcome === "hold") {
+      if (parkedBySystem) held.push(group.turnRowId);
       if (parkedBySystem && state === "expired") {
         expiredHeld.push(group.turnRowId);
       }
@@ -340,7 +378,10 @@ export async function closeParkedGroup(
     continued += 1;
     lastAnswered = answered.at(-1) ?? lastAnswered;
   }
-  const lapsed = expiredHeld.length === 0 ? {} : { expiredHeld };
+  const lapsed = {
+    ...(expiredHeld.length === 0 ? {} : { expiredHeld }),
+    ...(held.length === 0 ? {} : { held }),
+  };
   if (!parkedBySystem) {
     return {
       outcome: "ok",
@@ -1004,7 +1045,7 @@ export async function expireParkedGroups(
         return false;
       }
       const at = await dbNow(tx);
-      const lapsed = await expireLapsedParked(tx, { sessionId, at });
+      const lapsed = await settleLapsedParked(tx, { sessionId, at });
       if (lapsed.size === 0) return false;
       const closed = await closeParkedGroup(
         tx,
@@ -1012,6 +1053,19 @@ export async function expireParkedGroups(
         { by: "expiry", at },
         sources,
       );
+      const held = new Set(closed.outcome === "ok" ? closed.held : []);
+      for (const stage of ["expired", "held"] as const) {
+        await recordLapsed(tx, {
+          sessionId,
+          lapsed: new Map(
+            [...lapsed].filter(
+              ([turn]) => held.has(turn) === (stage === "held"),
+            ),
+          ),
+          stage,
+          at,
+        });
+      }
       if (closed.outcome === "ok" && tellExpired !== undefined) {
         // A group held by an earlier pass was told then.
         for (const turnRowId of closed.expiredHeld ?? []) {

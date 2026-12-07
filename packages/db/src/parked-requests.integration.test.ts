@@ -2897,6 +2897,15 @@ integration("parked pending requests on PostgreSQL", () => {
       "Bash call: nobody answered before it expired, so it is denied.",
     );
     expect((await sessionRow(mixed.sessionId)).admissionState).toBe("resuming");
+    // Carried on with the denial: its record says it counts as declined.
+    expect(
+      (await systemEvents(mixed.sessionId)).map((event) => event.payload),
+    ).toContainEqual({
+      type: "system",
+      subtype: "input_wait",
+      stage: "expired",
+      request_ids: [lapsed],
+    });
 
     const silent = await parked();
     await lapse(silent.requestId);
@@ -2917,7 +2926,7 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toContainEqual({
       type: "system",
       subtype: "input_wait",
-      stage: "expired",
+      stage: "held",
       request_ids: [silent.requestId],
     });
     expect(

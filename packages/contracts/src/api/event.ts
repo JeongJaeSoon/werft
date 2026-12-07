@@ -167,10 +167,16 @@ export const noApproverEventDataSchema = z
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last
-// requests expire, `lost` when the worker that held them went away first.
-// It reports a stage of the wait; each request's own outcome is still the
-// question and status events'.
-export const INPUT_WAIT_STAGE_VALUES = ["parked", "expired", "lost"] as const;
+// requests expire, `held` when they expire while the platform's park keeps
+// the session paused on them, still taking an answer, `lost` when the worker
+// that held them went away first. It reports a stage of the wait; each
+// request's own outcome is still the question and status events'.
+export const INPUT_WAIT_STAGE_VALUES = [
+  "parked",
+  "expired",
+  "held",
+  "lost",
+] as const;
 export const inputWaitEventDataSchema = z
   .object({
     type: z.literal("system"),

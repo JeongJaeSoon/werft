@@ -23,6 +23,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   attempts,
+  events,
   memberships,
   pendingRequests,
   permissionGrants,
@@ -661,6 +662,30 @@ describe("a park every request of which expired unanswered", () => {
       open: true,
     });
     expect(await judged(expiresAt)).toEqual({ held: true, open: false });
+  });
+
+  test("its record says the request is held for an answer, while one a person's input carries on lapsed says declined", async () => {
+    const stages = async (sessionId: string) =>
+      (
+        await db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(
+            and(eq(events.sessionId, sessionId), eq(events.type, "system")),
+          )
+          .orderBy(asc(events.id))
+      )
+        .map((row) => row.payload as { subtype?: string; stage?: string })
+        .filter((data) => data.subtype === "input_wait")
+        .map((data) => data.stage);
+
+    const held = await expiredPark();
+    expect(await stages(held.sessionId)).toEqual(["parked", "held"]);
+
+    const woken = await parked();
+    await lapse(woken.requestId);
+    await sendAs(await person(), woken.sessionId, "go on");
+    expect(await stages(woken.sessionId)).toEqual(["parked", "expired"]);
   });
 
   test("a person's input wakes it: the turn goes on with the denial, then the input, and the session resumes", async () => {
