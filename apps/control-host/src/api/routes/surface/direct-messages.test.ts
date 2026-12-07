@@ -158,6 +158,44 @@ describe("GET /v1/agents/{id}/dm/topics/{topic_id}", () => {
     ).toEqual([[AGENT, TOPIC, { limit: 3 }]]);
   });
 
+  test("answers 200 with Slack messages as read, slow, unreadable or deleted", async () => {
+    const slackMessage = (
+      ts: string,
+      body: string | null,
+      body_state: "loading" | "unavailable" | "deleted" | null,
+    ) => ({
+      id: randomUUID(),
+      source: "slack",
+      sent_at: "2026-12-07T05:02:00.000Z",
+      body,
+      body_state,
+      slack: { ts, url: `https://slack.com/archives/D0DM/p${ts}` },
+      mirror: null,
+      not_started: null,
+      turns: [],
+    });
+    const withSlack = readDmTopicResponseSchema.parse({
+      ...TOPIC_READ,
+      messages: [
+        slackMessage("1765083600.000100", "from Slack", null),
+        slackMessage("1765083601.000100", null, "loading"),
+        slackMessage("1765083602.000100", null, "unavailable"),
+        slackMessage("1765083603.000100", null, "deleted"),
+      ],
+    });
+    const response = await app({
+      readTopic: async () => withSlack,
+    }).request(topicPath, { headers: owner });
+    expect(response.status).toBe(200);
+    const body = readDmTopicResponseSchema.parse(await response.json());
+    expect(body.messages.map((m) => [m.body, m.body_state])).toEqual([
+      ["from Slack", null],
+      [null, "loading"],
+      [null, "unavailable"],
+      [null, "deleted"],
+    ]);
+  });
+
   test("refuses a bad query, agent or topic id before the service", async () => {
     let called = false;
     const readTopic: Service["readTopic"] = async () => {
