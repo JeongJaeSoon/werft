@@ -7,7 +7,7 @@ import {
 import {
   longShare,
   type OwnerFacts,
-  ownerShare,
+  ownerThreshold,
   SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
@@ -22,7 +22,7 @@ const NOW_S = 10_000;
 const at = (seconds: number) => new Date(T0 + seconds * 1_000);
 const HOLD_S = SEAT_RULES.slotHoldSec;
 const HOLD_MS = HOLD_S * 1_000;
-/** Ten slots at the default share: one slot is an owner's share. */
+/** Ten slots at the default percent: an owner runs many from one slot. */
 const SLOTS = 100 / SEAT_RULES.ownerSharePercent;
 const owner = (key: string) => queueOwnerKeySchema.parse(key);
 const CHAT = queueSourceKeySchema.parse("chat");
@@ -77,8 +77,8 @@ describe("returnsSlotAtTurnEnd", () => {
     expect(holdSecondsFor({ slotHoldSec: 0 })).toBe(0);
   });
 
-  test("a worker of an owner past its share hands its slot back at once when an owner under its share would be picked", () => {
-    expect(ownerShare(SLOTS)).toBe(1);
+  test("a worker of an owner running many hands its slot back at once when an owner running fewer would be picked", () => {
+    expect(ownerThreshold(SLOTS)).toBe(1);
     expect(
       returnsSlotAtTurnEnd(
         asked({
@@ -135,7 +135,7 @@ describe("returnsSlotAtTurnEnd", () => {
     ).toBe(false);
   });
 
-  test("a session inside its share that held its slot less than the hold time keeps it", () => {
+  test("a session running few that held its slot less than the hold time keeps it", () => {
     expect(
       returnsSlotAtTurnEnd(
         asked({
@@ -231,9 +231,9 @@ describe("returnsSlotAtTurnEnd", () => {
     ).toBe(true);
   });
 
-  test("past its share and under the hold time, a slot goes only to another owner under its share", () => {
-    // Four slots at the default share: one slot is an owner's share.
-    expect(ownerShare(4)).toBe(1);
+  test("running many and under the hold time, a slot goes only to another owner running fewer", () => {
+    // Four slots at the default percent: an owner runs many from one slot.
+    expect(ownerThreshold(4)).toBe(1);
     const handsBack = (otherRuns: number) =>
       returnsSlotAtTurnEnd(
         asked({
@@ -243,12 +243,12 @@ describe("returnsSlotAtTurnEnd", () => {
           heldMs: HOLD_MS - 1,
         }),
       );
-    // The other owner runs its share: it would only borrow the slot.
+    // The other owner runs one too: it runs many as well.
     expect(handsBack(1)).toBe(false);
     expect(handsBack(0)).toBe(true);
   });
 
-  test("the installation's own share is the one a turn's end judges by", () => {
+  test("the installation's own percent is the one a turn's end judges by", () => {
     const handsBack = (ownerSharePercent: number) =>
       returnsSlotAtTurnEnd(
         asked({
@@ -258,9 +258,9 @@ describe("returnsSlotAtTurnEnd", () => {
           heldMs: 0,
         }),
       );
-    // At the default share two slots are past it; at 20% they are inside.
+    // At the default percent two slots are many; at 20% they are not.
     expect(handsBack(SEAT_RULES.ownerSharePercent)).toBe(true);
-    expect(ownerShare(SLOTS, 20)).toBe(2);
+    expect(ownerThreshold(SLOTS, 20)).toBe(2);
     expect(handsBack(20)).toBe(false);
   });
 
@@ -290,7 +290,7 @@ describe("returnsSlotAtTurnEnd", () => {
       expect(held({}, false)).toBe(false);
     });
 
-    test("a long session inside its share keeps its slot under the hold time", () => {
+    test("a long session running few keeps its slot under the hold time", () => {
       expect(held({ heldMs: HOLD_MS - 1 }, true)).toBe(false);
     });
 
@@ -354,14 +354,14 @@ describe("returnsSlotAtTurnEnd", () => {
   test("returnsSlotAtTurnEnd answers every cell of the table and hands back in five", () => {
     const PICKED = ["no one", "its owner's other session", "another owner"];
     const HELD = ["under the hold time", "the hold time"];
-    const SHARE = ["inside its share", "past its share"];
+    const RUNNING = ["running few", "running many"];
     const SEATS = ["short", "enough"];
     const COVERED = ["covered", "uncovered"];
     const handedBack: string[] = [];
     let cells = 0;
     for (const picked of PICKED) {
       for (const held of HELD) {
-        for (const share of SHARE) {
+        for (const running of RUNNING) {
           for (const seats of SEATS) {
             for (const covered of COVERED) {
               cells += 1;
@@ -374,7 +374,7 @@ describe("returnsSlotAtTurnEnd", () => {
               const answer = returnsSlotAtTurnEnd(
                 asked({
                   owners: [
-                    runs("agent:me", share === "past its share" ? 2 : 1),
+                    runs("agent:me", running === "running many" ? 2 : 1),
                     runs("agent:new", 0),
                   ],
                   waiting,
@@ -385,7 +385,7 @@ describe("returnsSlotAtTurnEnd", () => {
               );
               if (answer) {
                 handedBack.push(
-                  [picked, held, share, seats, covered].join(", "),
+                  [picked, held, running, seats, covered].join(", "),
                 );
               }
             }
@@ -396,11 +396,11 @@ describe("returnsSlotAtTurnEnd", () => {
     expect(cells).toBe(48);
     expect(handedBack.sort()).toEqual(
       [
-        "another owner, under the hold time, past its share, short, covered",
-        "another owner, the hold time, past its share, short, covered",
-        "another owner, the hold time, inside its share, short, covered",
-        "its owner's other session, the hold time, inside its share, short, covered",
-        "its owner's other session, the hold time, past its share, short, covered",
+        "another owner, under the hold time, running many, short, covered",
+        "another owner, the hold time, running many, short, covered",
+        "another owner, the hold time, running few, short, covered",
+        "its owner's other session, the hold time, running few, short, covered",
+        "its owner's other session, the hold time, running many, short, covered",
       ].sort(),
     );
   });

@@ -14,7 +14,7 @@ import {
   type LaunchPlan,
   longShare,
   type OwnerFacts,
-  ownerShare,
+  ownerThreshold,
   planLaunches,
   SEAT_RULES,
   type Vacate,
@@ -86,7 +86,7 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, a share is 10% of the slots and never under one, a slot is held 120 s, long work is a turn open 300 s or a session that ran 1800 s in a day and is newly given 70% of the slots, and a yielded slot is kept for its short session 30 s", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a turn open 300 s or a session that ran 1800 s in a day and is newly given 70% of the slots, and a yielded slot is kept for its short session 30 s", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
@@ -100,12 +100,12 @@ describe("planLaunches", () => {
       turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
       yieldEntrustMs: 30_000,
     });
-    expect([0, 1, 10, 19, 20, 2_000].map((slots) => ownerShare(slots))).toEqual(
-      [1, 1, 1, 1, 2, 200],
-    );
-    // The installation's own share, when it saved one.
-    expect(ownerShare(20, 50)).toBe(10);
-    expect(ownerShare(3, 1)).toBe(1);
+    expect(
+      [0, 1, 10, 19, 20, 2_000].map((slots) => ownerThreshold(slots)),
+    ).toEqual([1, 1, 1, 1, 2, 200]);
+    // The installation's own percent, when it saved one.
+    expect(ownerThreshold(20, 50)).toBe(10);
+    expect(ownerThreshold(3, 1)).toBe(1);
     expect([0, 1, 3, 10, 2_000].map((slots) => longShare(slots))).toEqual([
       1, 1, 2, 7, 1_400,
     ]);
@@ -213,13 +213,13 @@ describe("planLaunches", () => {
     }
   });
 
-  test("a pick past its owner's share is marked borrowed; every pick counts as one more run", () => {
+  test("a pick whose owner already runs the threshold is marked as running many; every pick counts as one more run", () => {
     const l = line();
-    const slotsForShareOfOne = 100 / SEAT_RULES.ownerSharePercent;
-    expect(ownerShare(slotsForShareOfOne)).toBe(1);
+    const slotsForThresholdOfOne = 100 / SEAT_RULES.ownerSharePercent;
+    expect(ownerThreshold(slotsForThresholdOfOne)).toBe(1);
     const planned = planLaunches({
       seats: 10,
-      slotLimit: slotsForShareOfOne,
+      slotLimit: slotsForThresholdOfOne,
       owners: [facts("agent:a", 0), facts("agent:b", 1)],
       waiting: [
         l.waiting("a1", "agent:a", 0),
@@ -228,7 +228,7 @@ describe("planLaunches", () => {
       ],
     });
     expect(
-      planned.launches.map((p) => [l.name(p.sessionId), p.borrowed]),
+      planned.launches.map((p) => [l.name(p.sessionId), p.ownerRunsMany]),
     ).toEqual([
       ["a1", false],
       ["a2", true],

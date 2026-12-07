@@ -205,7 +205,8 @@ export async function handsSlotBack(
     );
     if (seat === undefined) return false;
     // A launch from before the reservation time was kept has held its slot
-    // for no time anyone can tell: only its owner's share can give it back.
+    // for no time anyone can tell: only its owner running many can give it
+    // back.
     const heldMs = seat.held_ms ?? 0;
     const settings = {
       slotLimit: seats.slotLimit,
