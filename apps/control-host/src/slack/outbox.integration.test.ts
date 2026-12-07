@@ -3890,6 +3890,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
                 {
                   type: "mrkdwn",
                   text: `${SLACK_OUTBOX_MESSAGES.en.notice}${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
+                  verbatim: true,
                 },
               ],
             },
