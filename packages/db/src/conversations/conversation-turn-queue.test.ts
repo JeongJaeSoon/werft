@@ -1577,6 +1577,100 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     }, 60_000);
   });
 
+  describe("a late judge's write whose claim another replica takes between its read and its write", () => {
+    const LAPSE_MS = 120_000;
+    /** The store of a judge on `s`, before whose write `between` commits. */
+    const judgeAcross = (
+      s: Awaited<ReturnType<typeof scene>>,
+      between: () => Promise<unknown>,
+    ) => {
+      let crossed = false;
+      const db = new Proxy(s.db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (prop === "transaction" && !crossed) {
+            return async (...args: Parameters<Database["transaction"]>) => {
+              crossed = true;
+              await between();
+              return target.transaction(...args);
+            };
+          }
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      return createPostgresM1JudgmentStore(db);
+    };
+    const claimOf = async (s: Awaited<ReturnType<typeof scene>>, id: string) =>
+      (
+        await s.client.query<{ claim: string | null; outcome: string | null }>(
+          "SELECT claimed_at::text AS claim, outcome FROM conversation_judgments WHERE id = $1",
+          [id],
+        )
+      ).rows[0];
+
+    test("leaves the new claim and writes nothing, given back or judged, and the new claim's judge writes once", async () => {
+      const s = await scene(fixed);
+      const { input } = await s.repliedThread();
+      const claimAt = (ms: number) =>
+        s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+      const [a] = await claimAt(0);
+      if (a === undefined || a.claim === undefined) throw new Error("a");
+
+      // A gives its reply back late; B's claim commits before A's write.
+      let b: Awaited<ReturnType<typeof claimAt>>[number] | undefined;
+      const giveBack = await judgeAcross(s, async () => {
+        [b] = await claimAt(LAPSE_MS);
+      }).finishReply(a.id, null, {
+        claim: a.claim,
+        waitedOut: { ...a.subject, askAgainAt: s.at(LAPSE_MS + 10_000) },
+      });
+      if (b === undefined || b.claim === undefined) throw new Error("b");
+      expect(b.id).toBe(a.id);
+      expect(giveBack).toBe("released");
+      expect(await claimOf(s, a.id)).toEqual({ claim: b.claim, outcome: null });
+      expect((await lineOf(s, input))?.waiting_until).toBeNull();
+
+      // B writes its judgment late; C's claim commits before B's write.
+      const record = {
+        verdict: {
+          outcome: "judged" as const,
+          decision: "quiet" as const,
+          reason: "unclear" as const,
+        },
+        refs: b.subject.posts.map((post) => post.ts),
+        sources: { keys: [], overflow: false },
+        releaseId: null as never,
+        callKey: `${input}:m1` as never,
+        attempts: 1,
+        summary: null,
+        target: null,
+      };
+      let c: Awaited<ReturnType<typeof claimAt>>[number] | undefined;
+      const lateWrite = await judgeAcross(s, async () => {
+        [c] = await claimAt(2 * LAPSE_MS);
+      }).finishReply(b.id, record, { claim: b.claim });
+      if (c === undefined || c.claim === undefined) throw new Error("c");
+      expect(lateWrite).toBe("released");
+      expect(await claimOf(s, a.id)).toEqual({ claim: c.claim, outcome: null });
+      expect(await recordedAs(s, a.id)).toEqual([
+        { outcome: null, decision: null, reason: null, attempts: 0 },
+      ]);
+      expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+
+      expect(await s.store.finishReply(c.id, record, { claim: c.claim })).toBe(
+        "written",
+      );
+      expect(
+        (
+          await s.client.query(
+            "SELECT count(*)::int AS n FROM conversation_judgments WHERE outcome IS NOT NULL AND call_key = $1",
+            [`${input}:m1`],
+          )
+        ).rows,
+      ).toEqual([{ n: 1 }]);
+    }, 60_000);
+  });
+
   test("a thread's waited-out first reply, a person's in a thread the agent took part in, goes back in line ahead of the second, both unclaimed, and once its provider's wait is over a later look claims both in their order", async () => {
     const s = await scene(fixed);
     const { thread } = await s.repliedThread();

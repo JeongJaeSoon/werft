@@ -921,11 +921,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
     },
 
     async finishReply(id, record, options = {}) {
-      const [row] = rowsOf<WaitingRow & { claim: string | null }>(
+      const [row] = rowsOf<WaitingRow>(
         await db.execute(sql`
           SELECT id, workspace_id, agent_id, grade, slack_team_id,
-            slack_channel_id, input_id, refs, ${heldInput},
-            claimed_at::text AS claim
+            slack_channel_id, input_id, refs, ${heldInput}
           FROM conversation_judgments j
           WHERE id = ${id}::uuid AND outcome IS NULL`),
       );
@@ -948,12 +947,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         await unclaimRest(db);
         return "dropped";
       }
-      // A judge's late write, its claim let go since (a dead judge's, as a
-      // claim's look takes it) and maybe taken by another: it writes nothing
-      // and touches nothing, the claim's now is the one that judges.
-      if (options.claim !== undefined && row.claim !== options.claim) {
-        return "released";
-      }
       const place = {
         workspaceId: row.workspace_id,
         agentId: row.agent_id,
@@ -961,6 +954,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         channelId: row.slack_channel_id,
       };
       return db.transaction(async (tx) => {
+        if (options.claim !== undefined) {
+          // A judge's late write, its claim let go since (a dead judge's, as
+          // a claim's look takes it) and maybe taken by another: it writes
+          // nothing and touches nothing, the claim's now is the one that
+          // judges. Read under the row's lock, so a claim another replica
+          // committed after the read above is seen, and none comes after.
+          const [locked] = rowsOf<{ claim: string | null }>(
+            await tx.execute(sql`
+              SELECT claimed_at::text AS claim FROM conversation_judgments
+              WHERE id = ${id}::uuid AND outcome IS NULL FOR UPDATE`),
+          );
+          if (locked === undefined) return "dropped";
+          if (locked.claim !== options.claim) return "released";
+        }
         // However it ends, the reply's judgment gives its slot back.
         await tellSlotFreed(tx);
         const [ts] = row.refs;
