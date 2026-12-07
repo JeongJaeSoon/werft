@@ -1023,10 +1023,10 @@ describe("limitValueOf", () => {
         "session_archive_after_days",
         "session_archive_dry_run",
         "turn_yield_enabled",
-        // Taken and ignored until the next release drops it.
+        // Taken and ignored until the next release drops them.
         "queued_input_limit_per_session",
-        // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
+        // Not on this screen yet: saved through the API.
         "pending_request_park_after_sec",
         "parked_request_ttl_sec",
         "timed_park_enabled",

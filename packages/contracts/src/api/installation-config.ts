@@ -16,10 +16,7 @@ export const SESSION_COST_LIMIT_USD_MAX = 1_000_000;
 export const SESSION_ARCHIVE_AFTER_DAYS_MIN = 30;
 export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
 
-/**
- * Unmentioned Slack messages one agent holds per channel for the judgment; past
- * it the oldest go. Set from the shadow records.
- */
+/** The default of `judgment_buffer_limit_per_channel`, which nothing enforces. */
 export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
 
 /** Per api process and minute, for each Slack events limit. */
@@ -175,7 +172,11 @@ export const INSTALLATION_CONFIG = {
       .max(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX),
     default: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   },
-  /** Held unmentioned Slack messages per agent and channel; the oldest go past it. */
+  /**
+   * Taken and saved, and enforced nowhere: a channel's held unmentioned
+   * messages wait for their judgment however many there are. Kept for the
+   * clients that still send or read it; the next release drops it.
+   */
   judgment_buffer_limit_per_channel: {
     schema: z.number().int().min(1).max(100_000),
     default: JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,

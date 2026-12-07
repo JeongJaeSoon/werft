@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import { type JudgmentBatch, runJudgmentBatches } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -129,7 +126,6 @@ integration("judgment batches across workers", () => {
           ts,
           buffered: { body: "chatter", slackUserId: "U0PERSON" },
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     await pool.query(
@@ -441,7 +437,6 @@ integration("judgment batches across workers", () => {
             ts: fresh,
             buffered: { body: "new", slackUserId: "U0PERSON" },
           },
-          JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
         ),
       );
       await Promise.all([

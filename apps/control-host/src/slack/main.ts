@@ -170,16 +170,12 @@ export function slackRoleSettings(environment: Environment): {
   };
 }
 
-/** The inbox a pass drains, holding to the installation's buffer limit. */
+/** The inbox a pass drains. */
 export function slackInbox(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
 ) {
-  const config = installationConfigOf(db, logger);
-  return createPostgresSlackInboundEventStore(db, {
-    bufferLimit: () => config.get("judgment_buffer_limit_per_channel"),
-    logger,
-  });
+  return createPostgresSlackInboundEventStore(db, { logger });
 }
 
 export function slackRoleStartup(environment: Environment): {
@@ -285,12 +281,7 @@ export function slackSessionHandler(deps: {
     sessionLinks: createPostgresSessionLinkStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
-    boundReplies: createPostgresBoundReplyStore(db, {
-      bufferLimit: () =>
-        installationConfigOf(db, logger).get(
-          "judgment_buffer_limit_per_channel",
-        ),
-    }),
+    boundReplies: createPostgresBoundReplyStore(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
