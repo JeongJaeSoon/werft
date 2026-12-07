@@ -184,7 +184,6 @@ export const baseline: Baseline = {
     "packages/db/src/surface/slack-outbox.ts": 3034,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2701,
-    "packages/platform/src/extensions/skills/skill-repositories.ts": 1694,
     "packages/platform/src/sessions/session-service.ts": 1941,
     "packages/platform/src/workers/worker-gateway.ts": 4127,
   },
