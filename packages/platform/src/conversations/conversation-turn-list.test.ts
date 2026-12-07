@@ -4,12 +4,12 @@ import {
   INITIATOR_ROOT_KINDS,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { SessionServiceError } from "../access-control/index.ts";
 import type { AgentRecord } from "../agents/ports/agent-store.ts";
 import {
   type ConversationTurnListStore,
   createConversationTurnListService,
 } from "./conversation-turn-list.ts";
-import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000021";
 const AGENT = "019a0000-0000-7000-8000-000000000022";

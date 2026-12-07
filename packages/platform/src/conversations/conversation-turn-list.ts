@@ -3,10 +3,13 @@ import {
   type ListConversationTurnsQuery,
   type ListConversationTurnsResponse,
 } from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  requirePermitted,
+} from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
-import { NOT_FOUND } from "./service-errors.ts";
 
 /** An agent's conversation turns, for its admins; no text. */
 export interface ConversationTurnListStore {
