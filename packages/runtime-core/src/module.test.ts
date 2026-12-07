@@ -38,9 +38,11 @@ describe("RuntimeRegistry", () => {
   test("refuses a kind nobody installed, naming what is", () => {
     const registry = new RuntimeRegistry([moduleFor("claude_agent_sdk")]);
 
-    expect(() => registry.require("pi_coding_agent")).toThrow(
+    // A kind only a newer contract names.
+    const other = "other_runtime" as string as RuntimeDescriptor["kind"];
+    expect(() => registry.require(other)).toThrow(
       new UnsupportedRuntime(
-        "This worker runs claude_agent_sdk, not pi_coding_agent",
+        "This worker runs claude_agent_sdk, not other_runtime",
       ),
     );
   });

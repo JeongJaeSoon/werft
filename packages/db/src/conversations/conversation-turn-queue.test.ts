@@ -84,6 +84,30 @@ describe("the conversation turn queue in the database (0355)", () => {
     expect(createPostgresConversationTurnQueue(db, key()).durable).toBe(true);
   }, 60_000);
 
+  test("two API processes answer the same runtime report, whichever one the runtime asked", async () => {
+    const { db } = await database();
+    const first = createPostgresConversationTurnQueue(db, key());
+    const second = createPostgresConversationTurnQueue(db, key());
+    expect(await second.runtimeReport()).toBeNull();
+
+    await first.reportRuntime({
+      turnsAtOnce: 30,
+      reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+    });
+    expect(await second.runtimeReport()).toEqual({
+      turnsAtOnce: 30,
+      reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+    });
+    await second.reportRuntime({
+      turnsAtOnce: 8,
+      reportedAt: new Date("2026-12-08T03:00:20.000Z"),
+    });
+    expect(await first.runtimeReport()).toEqual({
+      turnsAtOnce: 8,
+      reportedAt: new Date("2026-12-08T03:00:20.000Z"),
+    });
+  }, 60_000);
+
   test("holds the waiting turn sealed, and keeps its input alone once the turn is leased", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);

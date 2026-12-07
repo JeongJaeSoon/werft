@@ -315,12 +315,14 @@ conversationRuntime:
   enabled: false
   # Above the few seconds it takes to cut a running turn and report it.
   terminationGracePeriodSeconds: 30
-  # Up to 8 topic sessions (CONVERSATION_TOPIC_SESSION_LIMIT), each an engine
-  # process kept between turns: one idle after a turn measured about 215Mi
-  # RSS. 8 x 215Mi, the loop, the topics' in-memory directory (256Mi) and a
-  # margin. Requested in full, so the Pod is never squeezed below it. Up to 8
-  # turns of different topics run at once: in a Linux container 8 engines
-  # alive used about 1.2Gi, and 8 topics starting at once peaked at 1.9Gi.
+  # The runtime reads its memory limit at start and runs (limit - 512Mi) /
+  # 250Mi turns of different topics at once, keeping as many topic sessions,
+  # each an engine process kept between turns: one idle after a turn measured
+  # about 215Mi RSS, 250Mi with a margin; 512Mi is the loop, the topics'
+  # in-memory directory (256Mi) and the process. 2560Mi gives 8: in a Linux
+  # container 8 engines alive used about 1.2Gi, and 8 topics starting at once
+  # peaked at 1.9Gi. Raise the memory for more turns at once (8Gi gives 30).
+  # Requested in full, so the Pod is never squeezed below it.
   resources:
     requests: {cpu: 100m, memory: 2560Mi}
     limits: {memory: 2560Mi}

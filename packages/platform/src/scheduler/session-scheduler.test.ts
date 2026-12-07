@@ -1426,7 +1426,7 @@ describe("worker image per session", () => {
         imageRuntime: current,
       });
       const codexSession = on(store, "codex_app_server");
-      const unknown = on(store, "pi_coding_agent");
+      const unknown = on(store, "other_runtime");
       const unnamed = store.addUnassigned(1)[0] as string;
       const claudeSession = on(store, "claude_agent_sdk");
       store.pointers.set(unknown, {

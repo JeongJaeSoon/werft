@@ -61,23 +61,24 @@ export type SlotWork =
   | { kind: "turn" }
   | {
       kind: "judgment";
-      /** Called turns that could be handed out now, still waiting. */
-      calledWaiting: number;
+      /** Called and engaged turns a lease could hand out now, waiting. */
+      waitingAhead: number;
     };
 
 /**
  * Whether `work` may take a slot now. A turn of any class takes any free
  * slot: none is kept back, and who goes first when slots run short is
  * `leaseOrder`'s. A judgment, taken apart from the turns' lease, leaves the
- * free slots to the called turns waiting for them, as a lease would hand
- * those out first.
+ * free slots to the called and engaged turns waiting for them: a person who
+ * called the agent, or replied in a thread it is in, goes before a judgment.
+ * An overheard turn keeps none from it.
  */
 export function slotFree(
   work: SlotWork,
   inUse: SlotsInUse,
   slots: number,
 ): boolean {
-  const left = work.kind === "judgment" ? work.calledWaiting : 0;
+  const left = work.kind === "judgment" ? work.waitingAhead : 0;
   return inUse.total + left < slots;
 }
 

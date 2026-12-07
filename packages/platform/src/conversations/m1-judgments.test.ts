@@ -364,21 +364,6 @@ describe("createM1BatchJudge", () => {
     await createM1BatchJudge({ judge, store }).judge(batchOf("1.1"));
     expect(recorded).toEqual([]);
   });
-
-  test("a rate-limited batch is recorded quiet, its posts kept, no call", async () => {
-    const judge = judgeOf(async () => {
-      throw new Error("not called");
-    });
-    const { recorded, store } = batchStore();
-    await createM1BatchJudge({ judge, store }).rateLimited(batchOf("1.1"));
-    expect(judge.subjects).toEqual([]);
-    expect(recorded[0]?.record.verdict).toEqual({
-      outcome: "not_called",
-      decision: "quiet",
-      reason: "rate_limited",
-    });
-    expect(recorded[0]?.judged).toEqual([]);
-  });
 });
 
 describe("the summary line (a1/J8)", () => {
@@ -698,7 +683,6 @@ describe("runJudgmentBatches with a deferred batch", () => {
               }
             : { modelCalled: true, left: [] };
         },
-        rateLimited: async () => {},
       },
       logger: quietLogger,
       deadline: Number.POSITIVE_INFINITY,
@@ -708,7 +692,7 @@ describe("runJudgmentBatches with a deferred batch", () => {
     expect(asked).toEqual([[], skip, skip]);
     expect(failed).toEqual([]);
     expect(finished).toHaveLength(2);
-    expect(run).toEqual({ judged: 2, rateLimited: 0, failed: 0 });
+    expect(run).toEqual({ judged: 2, failed: 0 });
   });
 });
 
@@ -738,11 +722,10 @@ describe("runReplyJudgments", () => {
     return { store, finished };
   }
 
-  function claimOf(rateLimited = false): ClaimedReplyJudgment {
+  function claimOf(): ClaimedReplyJudgment {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",
@@ -880,25 +863,6 @@ describe("runReplyJudgments", () => {
     expect(run).toEqual({ judged: 0, dropped: 1, voided: 0 });
   });
 
-  test("a rate-limited reply is recorded quiet without a call", async () => {
-    const { store, finished } = replyStore([claimOf(true)]);
-    const judge = judgeOf(async () => {
-      throw new Error("not called");
-    });
-    await runReplyJudgments({
-      store,
-      judge,
-      logger: quietLogger,
-      deadline: Number.POSITIVE_INFINITY,
-    });
-    expect(judge.subjects).toEqual([]);
-    expect(finished[0]?.record?.verdict).toEqual({
-      outcome: "not_called",
-      decision: "quiet",
-      reason: "rate_limited",
-    });
-  });
-
   test("a judge that throws drops the reply and logs no text", async () => {
     const claim = claimOf();
     const { store, finished } = replyStore([claim]);
@@ -994,7 +958,6 @@ describe("createM1JudgmentRunner", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited: false,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",
@@ -1401,7 +1364,7 @@ describe("createM1JudgmentRunner", () => {
       new Promise((resolve) => setTimeout(resolve, ms));
     /** What a pass a waiting judgment held on to is seen as, half a second on. */
     const held = () => settle(500).then(() => "held by the wait" as const);
-    const none = { judged: 0, rateLimited: 0, failed: 0 };
+    const none = { judged: 0, failed: 0 };
     const noReply = { judged: 0, dropped: 0, voided: 0 };
 
     /**

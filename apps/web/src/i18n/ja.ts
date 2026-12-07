@@ -232,13 +232,6 @@ export const slackJa = {
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
-  "slack.capColumn": "1時間の判断数",
-  "slack.capOf": "{channel}の1時間の判断上限",
-  "slack.capRange": "1から{max}までの整数で指定してください。",
-  "slack.capSaved":
-    "1時間の判断上限を保存しました。次のまとまりから適用されます。",
-  "slack.capFailed":
-    "{channel}の1時間の判断上限を保存できませんでした。{reason}",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
     "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",

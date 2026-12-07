@@ -49,6 +49,13 @@ export type ConversationTurnReport =
   // The holder reported this turn before, with another result.
   | "conflict";
 
+/** What the runtime that last asked for a turn said, and when it asked. */
+export type ConversationRuntimeReport = {
+  /** How many turns it runs at once; null when it did not say. */
+  turnsAtOnce: number | null;
+  reportedAt: Date;
+};
+
 export type EnqueueConversationTurn = {
   /**
    * The input the turn answers and which try at it this is, from 1: one
@@ -121,6 +128,10 @@ export interface ConversationTurnQueue {
     result: ConversationTurnResult;
     now: Date;
   }): Promise<ConversationTurnReport>;
+  /** Keeps what a runtime asking for a turn says, over what any said before. */
+  reportRuntime(report: ConversationRuntimeReport): Promise<void>;
+  /** The last runtime report kept; null when no runtime ever asked. */
+  runtimeReport(): Promise<ConversationRuntimeReport | null>;
   /** How the turn ended, `pending` until it has, null for a turn never queued. */
   outcome(
     turnId: ConversationTurnId,

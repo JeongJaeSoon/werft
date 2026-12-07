@@ -62,6 +62,7 @@
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_inputs` | `conversations` | Wache |
+| `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |

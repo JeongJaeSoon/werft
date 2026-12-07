@@ -26,11 +26,7 @@ export const agentIdentityStep = z.object({
   description: trimmed(agentDescriptionSchema),
 });
 
-export {
-  githubAppWarnings,
-  RUNTIME_KIND_VALUES,
-  RUNTIME_KINDS_WITH_SKILLS,
-} from "@werft-ai/contracts";
+export { githubAppWarnings, RUNTIME_KIND_VALUES } from "@werft-ai/contracts";
 
 export const inviteStep = z.object({
   email: trimmed(createInviteRequestSchema.shape.email),
