@@ -1,10 +1,7 @@
 import type { SessionStatus } from "@werft-ai/contracts";
-import type {
-  ActingManager,
-  MemberRecord,
-} from "../../ports/identity-store.ts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
+import type { ActingManager, MemberRecord } from "./identity-store.ts";
 
 /** A workspace membership, or the account across every workspace. */
 export type AccessScope = "membership" | "account";

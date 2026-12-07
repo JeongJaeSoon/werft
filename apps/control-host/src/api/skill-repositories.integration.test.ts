@@ -5,6 +5,7 @@ import * as schema from "@werft-ai/db";
 import {
   agents,
   createPostgresExtensionBundleStore,
+  createPostgresSkillDefaultInstallStore,
   createPostgresSkillRepositoryStore,
   extensionBundles,
   memberships,
@@ -133,6 +134,7 @@ integration("skill repositories against fake GitHub", () => {
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
       gate: inProcessSkillGate(),
+      defaultInstalls: createPostgresSkillDefaultInstallStore(db),
       repositoryAccess: (workspaceId, name) =>
         service.readableForApproval(workspaceId, name),
     });

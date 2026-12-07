@@ -21,7 +21,7 @@ import type {
 import type {
   FenceRejection,
   WorkerFence,
-} from "../../ports/worker-unit-of-work.ts";
+} from "../../workers/ports/worker-unit-of-work.ts";
 import type { ApprovalPlace } from "./session-share-store.ts";
 
 export type AnswerRequestInput = {

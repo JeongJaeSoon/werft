@@ -3396,6 +3396,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/mcp-servers/{id}/default-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set whether new agents start with a workspace MCP server on
+         * @description Admins signed in to the console as a person; never an API key. `default_install: true` (every server's value until changed) gives an agent created from now on the server on; `false` creates it with the server off. An agent created while the server's connection is not active also starts with it off, whatever this says. Agents that exist keep their own choice: nothing here turns the server on or off for them. There is no limit on how many servers are on by default. Writes a `set_workspace_mcp_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.
+         *
+         *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["putWorkspaceMcpDefaultInstall"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/skills": {
         parameters: {
             query?: never;
@@ -3701,6 +3723,28 @@ export interface paths {
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         delete: operations["deleteWorkspaceSkillAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/skills/{name}/default-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set whether new agents start with a skill
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `default_install: true` gives an agent created from now on the skill, attached to it and following the skill's current version (`required`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. `name` must be one a version was registered under (404 otherwise). Writes a `set_skill_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.
+         *
+         *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["putSkillDefaultInstall"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9400,7 +9444,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_agent_memory_access" | "set_memory_ceiling" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_agent_memory_access" | "set_memory_ceiling" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -13458,6 +13502,7 @@ export interface components {
                 hint: "readOnlyHint" | "destructiveHint" | "idempotentHint" | "openWorldHint" | "annotations";
                 value: string;
             } | null;
+            default_install: boolean;
             created_by: {
                 /** Format: uuid */
                 user_id: string;
@@ -13657,6 +13702,7 @@ export interface components {
                     /** @enum {string} */
                     mode: "required" | "forbidden";
                 } | null;
+                default_install: boolean;
             }[];
         };
         RegisterSkillRequest: {
@@ -15661,6 +15707,14 @@ export interface components {
             /** @description Null when nothing was attached to take back. */
             receipt_id: string | null;
         };
+        PutSkillDefaultInstallRequest: {
+            default_install: boolean;
+        };
+        SkillDefaultInstallResponse: {
+            name: string;
+            default_install: boolean;
+            receipt_id: string | null;
+        };
         AgentSkillList: {
             items: {
                 name: string;
@@ -15741,6 +15795,13 @@ export interface components {
             };
         };
         PutWorkspaceMcpToolsResponse: {
+            server: components["schemas"]["WorkspaceMcpServer"];
+            receipt_id: string | null;
+        };
+        PutWorkspaceMcpDefaultInstallRequest: {
+            default_install: boolean;
+        };
+        PutWorkspaceMcpDefaultInstallResponse: {
             server: components["schemas"]["WorkspaceMcpServer"];
             receipt_id: string | null;
         };
@@ -38574,6 +38635,7 @@ export interface operations {
                      *           "tools_skipped": 0,
                      *           "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *           "tools_unlistable": null,
+                     *           "default_install": true,
                      *           "created_by": {
                      *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "display_name": "Ada"
@@ -38694,6 +38756,7 @@ export interface operations {
                      *       "tools_skipped": 0,
                      *       "tools_read_at": null,
                      *       "tools_unlistable": null,
+                     *       "default_install": true,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -39138,6 +39201,7 @@ export interface operations {
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *       "tools_unlistable": null,
+                     *       "default_install": true,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -39332,6 +39396,7 @@ export interface operations {
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *       "tools_unlistable": null,
+                     *       "default_install": true,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -39655,6 +39720,7 @@ export interface operations {
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *       "tools_unlistable": null,
+                     *       "default_install": true,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -39841,6 +39907,7 @@ export interface operations {
                      *         "tools_skipped": 0,
                      *         "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *         "tools_unlistable": null,
+                     *         "default_install": true,
                      *         "created_by": {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "display_name": "Ada"
@@ -40016,6 +40083,7 @@ export interface operations {
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *       "tools_unlistable": null,
+                     *       "default_install": true,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -40202,6 +40270,7 @@ export interface operations {
                      *         "tools_skipped": 0,
                      *         "tools_read_at": "2026-11-15T01:00:01.000Z",
                      *         "tools_unlistable": null,
+                     *         "default_install": true,
                      *         "created_by": {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "display_name": "Ada"
@@ -40212,6 +40281,207 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["PutWorkspaceMcpToolsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    putWorkspaceMcpDefaultInstall: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The MCP server's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "default_install": false
+                 *     }
+                 */
+                "application/json": components["schemas"]["PutWorkspaceMcpDefaultInstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved; the server as it is now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "server": {
+                     *         "id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                     *         "name": "tracker",
+                     *         "url": "https://mcp.example.com/v1/mcp",
+                     *         "auth_kind": "oauth",
+                     *         "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
+                     *         "oauth": {
+                     *           "issuer": "https://auth.example.com",
+                     *           "scope": "read:issues write:issues offline_access",
+                     *           "client_registration": "dcr",
+                     *           "client_id": "werft-example-client",
+                     *           "has_client_secret": false,
+                     *           "dcr_supported": true
+                     *         },
+                     *         "bearer": null,
+                     *         "connection": {
+                     *           "state": "active",
+                     *           "reauth_reason": null,
+                     *           "connected_by": {
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *             "display_name": "Ada"
+                     *           },
+                     *           "connected_at": "2026-11-15T01:00:00.000Z",
+                     *           "granted_scope": "read:issues write:issues offline_access",
+                     *           "access_expires_at": "2026-11-15T02:00:00.000Z"
+                     *         },
+                     *         "tool_default": "read_only",
+                     *         "tools": [
+                     *           {
+                     *             "name": "search_issues",
+                     *             "description": "Search issues by text.",
+                     *             "read_only": true,
+                     *             "choice": null,
+                     *             "allowed": true
+                     *           },
+                     *           {
+                     *             "name": "close_issue",
+                     *             "description": "Close an issue.",
+                     *             "read_only": false,
+                     *             "choice": null,
+                     *             "allowed": false
+                     *           }
+                     *         ],
+                     *         "tools_skipped": 0,
+                     *         "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *         "tools_unlistable": null,
+                     *         "default_install": false,
+                     *         "created_by": {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada"
+                     *         },
+                     *         "created_at": "2026-11-15T00:59:00.000Z"
+                     *       },
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PutWorkspaceMcpDefaultInstallResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
@@ -40373,7 +40643,8 @@ export interface operations {
                      *             "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
                      *             "follows": true,
                      *             "mode": "required"
-                     *           }
+                     *           },
+                     *           "default_install": false
                      *         }
                      *       ]
                      *     }
@@ -43137,6 +43408,156 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    putSkillDefaultInstall: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The skill's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "default_install": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["PutSkillDefaultInstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved; the skill's value as it is now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "name": "research",
+                     *       "default_install": true,
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SkillDefaultInstallResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

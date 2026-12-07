@@ -2,19 +2,21 @@ import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import {
   type ExecutionIncarnation,
   WORKER_LEASE_LOST_END_REASON,
-} from "../ports/worker-unit-of-work.ts";
-import {
-  fieldsOf,
-  messageOf,
-  type PassContext,
-  refOf,
-} from "./pass-context.ts";
+} from "../workers/ports/worker-unit-of-work.ts";
+import { fieldsOf, messageOf, type PassWith, refOf } from "./pass-context.ts";
 import type {
   ExecutionObservation,
   ExecutionRef,
   TerminateExecutionResult,
 } from "./ports/execution-backend.ts";
 import type { ActiveExecution } from "./ports/scheduler-store.ts";
+
+type KillPass = PassWith<
+  | "confirmExecutionGone"
+  | "desiredStateOf"
+  | "recordLeaseGivenUp"
+  | "recordObservation"
+>;
 
 /**
  * What an exit said beyond that the execution is gone: a worker's own word
@@ -31,7 +33,7 @@ export function exitEndReason(
 // The snapshot is checked first, then the row: a terminate that committed
 // after listActiveExecutions still gets its kill this pass.
 export async function killRequested(
-  ctx: PassContext,
+  ctx: KillPass,
   execution: ActiveExecution,
 ): Promise<boolean> {
   if (execution.desiredState === "terminated") return true;
@@ -47,7 +49,7 @@ export async function killRequested(
  * well while a worker that gave its lease up waits for that lease to run out.
  */
 export async function confirmGone(
-  ctx: PassContext,
+  ctx: KillPass,
   execution: ExecutionRef & { sessionId: string },
   incarnation: ExecutionIncarnation | null,
   endReason?: string,
@@ -93,7 +95,7 @@ export async function confirmGone(
  * tries again and the receipt's deadline keeps running.
  */
 export async function kill(
-  ctx: PassContext,
+  ctx: KillPass,
   execution: ExecutionRef & { sessionId: string } & Partial<
       Pick<ActiveExecution, "observedAt" | "observedState" | "providerRef">
     >,

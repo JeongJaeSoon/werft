@@ -251,6 +251,7 @@ describe("ci-reuse.sh", () => {
     expect(r.code).toBe(0);
     expect(r.outputs).toEqual({
       reused: "https://github.invalid/runs/11",
+      unit_parts: "",
       helm: "true",
       // The PR plan left k8s-smoke out; the push still runs it.
       k8s: "false",
@@ -324,6 +325,7 @@ describe("ci-reuse.sh", () => {
     expect(r.code).toBe(0);
     expect(r.outputs).toEqual({
       reused: "",
+      unit_parts: "",
       helm: "false",
       k8s: "false",
       sdk_pack: "false",
@@ -573,18 +575,68 @@ describe("ci-reuse.sh", () => {
     }
   });
 
-  test("a web-only plan also needs the PR's unit shards", () => {
+  describe("a web-only plan and the PR's unit parts", () => {
     const surface = JSON.stringify(["surface"]);
-    hit();
-    refused(run({ DOMAINS: surface }), "check (<part>)");
-    answer({
-      jobs: {
-        jobs: [...fullJobs(), job("check (packages)", "Tests of this part")],
-      },
-    });
-    expect(run({ DOMAINS: surface }).outputs.reused).toBe(
-      "https://github.invalid/runs/11",
+    const labels = ["packages", "unit: db", "unit: worker, web", "unit: other"];
+    // What a main push plans: every part but the surface files.
+    const planned = JSON.stringify(
+      labels.map((part) => ({ part, unit: part })),
     );
+    const web = (parts: string[]) => [
+      ...fullJobs(),
+      ...parts.map((part) => job(`check (${part})`, "Tests of this part")),
+    ];
+
+    test("needs at least one part that passed", () => {
+      hit();
+      refused(run({ DOMAINS: surface, UNIT_PARTS: planned }), "check (<part>)");
+      answer({
+        jobs: {
+          jobs: [
+            ...fullJobs(),
+            job("check (packages)", "Tests of this part", "failure"),
+          ],
+        },
+      });
+      refused(
+        run({ DOMAINS: surface, UNIT_PARTS: planned }),
+        "check (packages) Tests of this part",
+      );
+    });
+
+    test("reuses the parts the PR run had and runs the ones it lacked", () => {
+      hit();
+      answer({
+        jobs: { jobs: web(["packages", "unit: worker, web", "unit: other"]) },
+      });
+      const r = run({ DOMAINS: surface, UNIT_PARTS: planned });
+      expect(r.outputs.reused).toBe("https://github.invalid/runs/11");
+      expect(JSON.parse(r.outputs.unit_parts ?? "null")).toEqual([
+        { part: "unit: db", unit: "unit: db" },
+      ]);
+    });
+
+    test("runs no part when the PR run had them all", () => {
+      hit();
+      answer({ jobs: { jobs: web(labels) } });
+      const r = run({ DOMAINS: surface, UNIT_PARTS: planned });
+      expect(r.outputs.reused).toBe("https://github.invalid/runs/11");
+      expect(r.outputs.unit_parts).toBe("[]");
+    });
+
+    test("a plan that is not web-only plans no part", () => {
+      hit();
+      expect(run().outputs.unit_parts).toBe("");
+    });
+
+    test("a web-only plan without the unit matrix is malformed", () => {
+      hit();
+      for (const matrix of ["", "[]", "{}", '[{"unit":"x"}]', "nope"]) {
+        const r = run({ DOMAINS: surface, UNIT_PARTS: matrix });
+        expect(r.code).toBe(2);
+        expect(r.why).toContain("UNIT_PARTS is not the planned unit matrix");
+      }
+    });
   });
 
   test("a documentation-only push has nothing to reuse", () => {

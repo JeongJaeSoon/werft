@@ -118,6 +118,33 @@ export function bucketFrom(
   };
 }
 
+/** One request the bucket turned away: numbered from 1, so a reader can tell what fell off the log. */
+export type Refusal = {
+  n: number;
+  at: string;
+  spec_id: string | null;
+  class: number | null;
+};
+
+/** The latest `keep` refusals; `after(n)` gives the ones numbered past n, oldest first. */
+export function createRefusalLog(keep: number, now = () => new Date()) {
+  const kept: Refusal[] = [];
+  let count = 0;
+  return {
+    add(specId: string | null, cls: number | null) {
+      count += 1;
+      kept.push({
+        n: count,
+        at: now().toISOString(),
+        spec_id: specId,
+        class: cls,
+      });
+      if (kept.length > keep) kept.splice(0, kept.length - keep);
+    },
+    after: (seen: number) => kept.filter((refusal) => refusal.n > seen),
+  };
+}
+
 /** The provider's answer to a request the bucket refused. */
 export function rateLimitResponse(retryAfterSec: number): Response {
   return Response.json(

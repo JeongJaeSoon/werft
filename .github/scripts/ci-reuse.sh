@@ -25,6 +25,8 @@
 #
 # Prints `key=value` lines for GITHUB_OUTPUT:
 #   reused       the URL of the PR run reused, empty when nothing is
+#   unit_parts   on a reused web-only plan, the JSON matrix of unit parts the PR
+#                run lacked (`[]` when it had them all); empty otherwise
 #   helm k8s sdk_pack demo ui_pack   true when that job's PR result is reused
 # and one line on stderr saying why, with the values it rests on (PR number, PR
 # run id, PR head sha, the pushed tree and the tree the run recorded). Any doubt
@@ -37,7 +39,9 @@
 #      GITHUB_SHA (the pushed commit, checked out), BEFORE_SHA (the push's
 #      before), and the plan: TESTS PRODUCT QUICKSTART HELM K8S SDK_PACK DEMO UI_PACK
 #      DOMAINS (JSON array), DOCS_ONLY, and with TESTS=true INTEGRATION_MATRIX
-#      (the planned integration-domain matrix, one {domain, name} per job).
+#      (the planned integration-domain matrix, one {domain, name} per job) and,
+#      on DOMAINS=["surface"], UNIT_PARTS (the planned unit matrix, one
+#      {part, unit} per part).
 set -euo pipefail
 
 : "${GH_REPO:?}" "${GITHUB_SHA:?}"
@@ -60,6 +64,14 @@ if [ "$TESTS" = true ]; then
     || { echo "::error::ci-reuse.sh: INTEGRATION_MATRIX is not the planned matrix" >&2; exit 2; }
 fi
 
+# The unit parts a web-only push plans (unit-part.ts matrix): the ones the PR
+# run lacked come back as `unit_parts`.
+if [ "$TESTS" = true ] && [ "$domains" = '["surface"]' ]; then
+  jq -e 'type == "array" and length > 0 and all(.[]; (.part | type == "string"))' \
+    <<<"${UNIT_PARTS:-}" >/dev/null 2>&1 \
+    || { echo "::error::ci-reuse.sh: UNIT_PARTS is not the planned unit matrix" >&2; exit 2; }
+fi
+
 number='' pr_head='' run_id='' tested='' pushed_tree=''
 # What the decision rests on, for the one line it leaves in the run log.
 facts() {
@@ -68,7 +80,7 @@ facts() {
 
 none() {
   echo "ci-reuse: full plan: $* [$(facts)]" >&2
-  printf '%s\n' reused= helm=false k8s=false sdk_pack=false demo=false ui_pack=false
+  printf '%s\n' reused= unit_parts= helm=false k8s=false sdk_pack=false demo=false ui_pack=false
   exit 0
 }
 
@@ -144,6 +156,7 @@ job_passed() {
 }
 
 core=true
+unit_parts=
 missing=
 need() { "$@" || { core=false; missing="${missing:+$missing, }${*:2}"; }; }
 # Typecheck and lint: the push skips its own static job on reuse.
@@ -152,13 +165,19 @@ if [ "$TESTS" = true ]; then
   while IFS= read -r domain; do
     domain_passed "$domain" || { core=false; missing="${missing:+$missing, }integration (${domain})"; }
   done < <(jq -r '.[]' <<<"$domains")
-  # A web-only plan runs the other unit tests as `check (<part>)` shards.
+  # A web-only plan runs the other unit tests as `check (<part>)` shards. The
+  # PR run narrowed them to the parts its changed paths reach, and a push plans
+  # every part: the parts it had are reused (each must have passed), and the
+  # push runs the ones it lacked, which no run has tested.
   if [ "$domains" = '["surface"]' ]; then
     parts=$(jq -r '[.[] | select((.name | startswith("check (")) and .name != "check (static)") | .name] | .[]' <<<"$jobs")
     [ -n "$parts" ] || { core=false; missing="${missing:+$missing, }check (<part>)"; }
     while IFS= read -r part; do
       [ -n "$part" ] && need step_passed "$part" "Tests of this part"
     done <<<"$parts"
+    unit_parts=$(jq -c --argjson jobs "$jobs" '
+      [.[] | select("check (\(.part))" as $name
+        | [$jobs[] | select(.name == $name)] | length == 0)]' <<<"$UNIT_PARTS")
   fi
 fi
 if [ "$PRODUCT" = true ]; then
@@ -183,4 +202,4 @@ helm=false k8s=false sdk_pack=false demo=false ui_pack=false
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
 
 echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} demo=${demo} ui_pack=${ui_pack}) [$(facts)]" >&2
-printf '%s\n' "reused=${run_url}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "demo=${demo}" "ui_pack=${ui_pack}"
+printf '%s\n' "reused=${run_url}" "unit_parts=${unit_parts}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "demo=${demo}" "ui_pack=${ui_pack}"

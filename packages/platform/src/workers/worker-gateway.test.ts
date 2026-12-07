@@ -24,16 +24,6 @@ import {
 } from "../github/ports/github-gate.ts";
 import type { GitHubConnectionResolver } from "../github/service/github-connection-resolver.ts";
 import { createGitHubGate } from "../github/service/github-gate.ts";
-import type {
-  ClaimInput,
-  EgressAuthorization,
-  FailResumeInput,
-  NextInputInput,
-  ReadyInput,
-  RestoreBaseInput,
-  RestoreBaseResult,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import {
   TEST_CONNECTION_ID,
   testBinding,
@@ -43,6 +33,16 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
+import type {
+  ClaimInput,
+  EgressAuthorization,
+  FailResumeInput,
+  NextInputInput,
+  ReadyInput,
+  RestoreBaseInput,
+  RestoreBaseResult,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,

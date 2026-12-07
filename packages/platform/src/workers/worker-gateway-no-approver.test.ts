@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { turnNoApprover } from "../access-control/approvers.ts";
-import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import type {
   RegisterPendingInput,
   WorkerPendingStore,
@@ -14,6 +13,7 @@ import type {
   ChannelMemberCheckable,
 } from "../surface/ports/channel-member-checkable.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
 
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";

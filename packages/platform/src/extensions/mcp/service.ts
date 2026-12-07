@@ -7,6 +7,8 @@ import {
   type DiscoverWorkspaceMcpServerResponse,
   isStorableIdentifier,
   type PutWorkspaceMcpBearerTokenRequest,
+  type PutWorkspaceMcpDefaultInstallRequest,
+  type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
@@ -262,6 +264,7 @@ export function workspaceMcpServerViewOf(
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     tools_unlistable: unlistableView(record.toolsUnlistable),
+    default_install: record.defaultInstall,
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
@@ -1011,6 +1014,23 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           { field: `tool_choices.${saved.tool}`, reason_code: "tool_unknown" },
         );
       }
+      if (saved.outcome !== "saved") throw notDone(saved.outcome);
+      return { server: view(saved.record), receipt_id: saved.receiptId };
+    },
+
+    /** Whether an agent created from now on starts with the server on. */
+    async putDefaultInstall(
+      caller: Caller,
+      serverId: string,
+      request: PutWorkspaceMcpDefaultInstallRequest,
+    ): Promise<PutWorkspaceMcpDefaultInstallResponse> {
+      const check = await manager(caller);
+      const saved = await store.setDefaultInstall({
+        ...check,
+        workspaceId: caller.ownerId,
+        serverId,
+        defaultInstall: request.default_install,
+      });
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
     },

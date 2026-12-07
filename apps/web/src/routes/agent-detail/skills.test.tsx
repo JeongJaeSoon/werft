@@ -71,6 +71,7 @@ function librarySkill(name: string, n: number): Skill {
     versions: [version(name, n)],
     attachable_version_ids: [version(name, n).id],
     workspace_attachment: null,
+    default_install: false,
   };
 }
 

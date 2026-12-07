@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
 import { withoutDeniedTools } from "../catalog/catalog.ts";
-import type {
-  WorkerBinding,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import {
   testBinding,
   testCatalog,
   testSpecSource,
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type {
+  WorkerBinding,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 const TOOLS = ["Read", "Bash", "Write"];

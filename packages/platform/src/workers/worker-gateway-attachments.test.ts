@@ -15,7 +15,6 @@ import type {
   GitHubSessionContext,
 } from "../github/ports/github-gate.ts";
 import { createGitHubGate } from "../github/service/github-gate.ts";
-import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import type { RepositoryPinStore } from "../sessions/ports/repository-attachments.ts";
 import { createRepositoryAttachmentService } from "../sessions/repository-attachment-service.ts";
@@ -23,6 +22,7 @@ import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
 import { memoryAttachmentStore } from "../testing/repository-attachment-fakes.ts";
+import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";

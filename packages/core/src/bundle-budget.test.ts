@@ -139,11 +139,14 @@ const BUDGET_BYTES: Record<string, number> = {
   // budget), so each takes 128 bytes more. The execution queue's last-hour
   // figures put ./schemas 46 bytes over main's 171,485 (11 over that), so
   // it takes 128 bytes more; ./forms reads them from their own subpath and
-  // takes none of them. A pending request's expired flag, a message's
-  // resumed and the Slack notices that say a task stays paused past its
-  // expiry put ./schemas 271 bytes over main's 171,531 (154 over that) and
-  // ./forms 281 bytes over main's 168,614 (191 over that), so each takes
-  // 256 bytes more.
+  // takes none of them. The default install of a skill and of a workspace
+  // MCP server (the field on each, their requests and answers, and two
+  // receipt operations) put ./forms at 168,712 (8 over), so it takes 128
+  // bytes more; ./schemas, at 171,609, fits. A pending request's expired
+  // flag, a message's resumed and the Slack notices that say a task stays
+  // paused past its expiry put ./schemas 283 bytes over that 171,609 (244
+  // over its budget), so it takes 256 bytes more, and ./forms 233 bytes over
+  // that 168,712 (113 over its budget), so it takes 128 bytes more.
   "./schemas": 167 * 1024 + 896,
   "./forms": 165 * 1024,
 };

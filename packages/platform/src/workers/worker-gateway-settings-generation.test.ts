@@ -9,10 +9,6 @@ import type {
   ConversationCallAuthorization,
   ConversationCallStore,
 } from "../conversations/ports/conversation-call-store.ts";
-import type {
-  EgressAuthorization,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import type { JudgmentEgressStore } from "../sessions/achievements/achievement-judgment-store.ts";
 import { JUDGMENT_TOKEN_PREFIX } from "../sessions/achievements/judgment-token.ts";
 import {
@@ -27,6 +23,10 @@ import {
 } from "../sessions/session-titler.ts";
 import { testConnection } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type {
+  EgressAuthorization,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";

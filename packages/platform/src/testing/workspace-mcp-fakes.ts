@@ -324,6 +324,7 @@ export function memoryWorkspaceMcpStore(
           toolDefault: "read_only",
           toolsReadOnly: [],
           toolChoices: {},
+          defaultInstall: true,
           createdBy: personOf(input.actorUserId),
           createdAt: new Date("2026-11-15T00:00:00.000Z"),
           connection:
@@ -566,6 +567,18 @@ export function memoryWorkspaceMcpStore(
           JSON.stringify(input.choices);
       stored.record.toolDefault = input.toolDefault;
       stored.record.toolChoices = { ...input.choices };
+      return {
+        outcome: "saved",
+        record: copy(stored),
+        receiptId: same ? null : crypto.randomUUID(),
+      };
+    },
+    async setDefaultInstall(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const same = stored.record.defaultInstall === input.defaultInstall;
+      stored.record.defaultInstall = input.defaultInstall;
       return {
         outcome: "saved",
         record: copy(stored),
