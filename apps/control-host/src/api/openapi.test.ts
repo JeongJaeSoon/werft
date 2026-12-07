@@ -575,6 +575,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/credential-bindings",
         "/v1/agents/{id}/credential-bindings/{binding_id}",
         "/v1/agents/{id}/dm/settings",
+        "/v1/agents/{id}/dm/topics",
+        "/v1/agents/{id}/dm/topics/{topic_id}",
         "/v1/agents/{id}/usage",
         "/v1/agents/{id}/caller-limits",
         "/v1/agents/{id}/variables",
