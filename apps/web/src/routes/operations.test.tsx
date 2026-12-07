@@ -473,6 +473,48 @@ describe("사용량·한도", () => {
       ).toHaveLength(1);
     });
 
+    test("history가 오면 시간별 그래프를 그리고, 기록 없는 분은 선이 끊긴 빈칸이다", async () => {
+      setSystemTime(NOW);
+      const inLine = [...Array<number | null>(1437).fill(null), 2, null, 5];
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () =>
+          json(200, {
+            ...FLOW,
+            history: {
+              from: "2026-10-23T12:41:00.000Z",
+              minute_sec: 60,
+              sessions_in_line: inLine,
+              execution_slots_used: inLine.map((v) => (v === null ? null : 1)),
+              execution_slot_limit: inLine.map((v) => (v === null ? null : 4)),
+            },
+          }),
+        ...usageRoutes,
+      });
+      const section = await screen.findByRole("region", {
+        name: "시간별 실행 대기열",
+      });
+      const chart = await within(section).findByRole("img", {
+        name: "최근 24시간 슬롯을 기다리는 세션 수. 지금 5, 가장 많을 때 5, 동시 실행 슬롯 4.",
+      });
+      const line = chart.querySelector('[data-series="in-line"]');
+      expect(line?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      expect(statCard("끝난 턴")?.textContent).toContain("42");
+    });
+
+    test("history 없는 옛 api면 그래프만 빠지고 두 칸은 남는다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () => json(200, FLOW),
+        ...usageRoutes,
+      });
+      await screen.findByText("8.2초");
+      expect(screen.queryByText("시간별 실행 대기열")).toBeNull();
+    });
+
     test("잰 턴이 없으면 두 칸 모두 0이 아니라 잴 수 없음이다", async () => {
       setSystemTime(NOW);
       renderAt("/operations", {
