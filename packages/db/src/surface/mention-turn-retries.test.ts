@@ -7,7 +7,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresMentionTurnRetries } from "./mention-turn-retries.ts";
+import {
+  createPostgresMentionTurnRetries,
+  MENTION_RETRY_NOTICE_KEY_PREFIX,
+  MENTION_WAIT_NOTICE_KEY_PREFIX,
+} from "./mention-turn-retries.ts";
 
 let client: PGlite;
 let db: Database;
@@ -85,121 +89,191 @@ test("a mention's next try is read with its turn's install, its message, its req
   });
 });
 
-test("the tries to tell they wait: mention tries in their queue 10 s or more, none with its input's waiting or retrying line, none unasked or out to a runtime; the waiting line is no part of its try", async () => {
-  const at = new Date("2026-12-07T03:00:00.000Z");
-  const secret = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
-  let posted = 0;
-  // One try per case: its age at `at`, its queue state, how it was called,
-  // and the line its input already has.
-  const tryOf = async (c: {
-    ageMs: number;
-    state?: "queued" | "leased";
-    mention?: boolean;
-    line?:
-      | "mention_wait_notice:"
-      | "mention_retry_notice:"
-      | "conversation_reply:";
-  }) => {
-    const turn = conversationTurnIdSchema.parse(randomUUID());
-    const input = randomUUID();
+// The pass's clock in the tests below: the tries are written by it.
+const AT = new Date("2026-12-07T03:00:00.000Z");
+const WAIT_MS = 10_000;
+let posted = 0;
+
+/**
+ * A try of a mention's input: its queue row, written `ageMs` before AT, its
+ * engagement (a mention's by default, which a retry moves to the newest
+ * try), and the thread line its input already has.
+ */
+async function tryOf(c: {
+  ageMs: number;
+  input?: string;
+  topic?: string;
+  attempt?: number;
+  state?: "queued" | "leased" | "ended";
+  engagement?: "mention" | "reply" | null;
+  requesterKind?: "user" | "operator";
+  priorityClass?: "called" | "engaged" | "overheard";
+  line?: string;
+}) {
+  const turn = conversationTurnIdSchema.parse(randomUUID());
+  const input = c.input ?? randomUUID();
+  const topic = c.topic ?? randomUUID();
+  const written = new Date(AT.getTime() - c.ageMs).toISOString();
+  await client.query(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
+       topic_id, origin, state, requester_kind, requester_id,
+       slack_installation_id, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, $7, $8, $9)`,
+    [
+      turn,
+      WORKSPACE,
+      AGENT,
+      CONVERSATION,
+      topic,
+      c.requesterKind ?? "user",
+      PERSON,
+      INSTALLATION,
+      written,
+    ],
+  );
+  const state = c.state ?? "queued";
+  // A waiting try holds its sealed turn; what it says is not read here.
+  const sealed = state === "queued" ? randomBytes(12) : null;
+  await client.query(
+    `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+       state, take_by, take_ms, priority_class, requester_kind, requester_id,
+       lease_id, runtime_id, lease_expires_at, turn_nonce, turn_ciphertext,
+       outcome, ended_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, now(), 0, $6, $14, $15, $7, $8, $9, $10, $10,
+       $11, $12, $13)`,
+    [
+      turn,
+      input,
+      c.attempt ?? 1,
+      topic,
+      state,
+      c.priorityClass ?? "called",
+      state === "leased" ? randomUUID() : null,
+      state === "leased" ? randomUUID() : null,
+      state === "leased" ? AT : null,
+      sealed,
+      state === "ended"
+        ? JSON.stringify({ outcome: "failed", reason: "engine_failed" })
+        : null,
+      state === "ended" ? written : null,
+      written,
+      c.requesterKind ?? "user",
+      PERSON,
+    ],
+  );
+  const engagement = c.engagement === undefined ? "mention" : c.engagement;
+  if (engagement !== null) {
     posted += 1;
-    await client.query(
-      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
-         topic_id, origin, state, requester_kind, requester_id,
-         slack_installation_id, created_at)
-       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7, $8)`,
-      [
-        turn,
-        WORKSPACE,
-        AGENT,
-        CONVERSATION,
-        randomUUID(),
-        PERSON,
-        INSTALLATION,
-        new Date(at.getTime() - c.ageMs).toISOString(),
-      ],
-    );
-    await client.query(
-      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
-         state, take_by, take_ms, lease_id, runtime_id, lease_expires_at,
-         turn_nonce, turn_ciphertext)
-       VALUES ($1, $2, 1, $3, $4, now(), 0, $5, $6, $7, $8, $8)`,
-      // A waiting try holds its sealed turn; what it says is not read here.
-      c.state === "leased"
-        ? [
-            turn,
-            input,
-            randomUUID(),
-            "leased",
-            randomUUID(),
-            randomUUID(),
-            at,
-            null,
-          ]
-        : [
-            turn,
-            input,
-            randomUUID(),
-            "queued",
-            null,
-            null,
-            null,
-            randomBytes(12),
-          ],
-    );
     await client.query(
       `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
          channel_id, ts, kind, conversation_turn_id)
        VALUES ($1, $2, 'T1', 'C1', $3, $4, $5)`,
-      [
-        WORKSPACE,
-        AGENT,
-        `100.${posted}`,
-        c.mention === false ? "reply" : "mention",
-        turn,
-      ],
+      [WORKSPACE, AGENT, `100.${posted}`, engagement, turn],
     );
-    if (c.line !== undefined) {
-      await client.query(
-        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
-           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-           conversation_turn_id)
-         VALUES ($1, $2, $3, $4, $5, 'conversation_reply', 'C1', '100.1', '{}',
-           $6, $7)`,
-        [
-          randomUUID(),
-          WORKSPACE,
-          AGENT,
-          randomUUID(),
-          INSTALLATION,
-          `${c.line}${input}`,
-          turn,
-        ],
-      );
-    }
-    return turn;
-  };
-  const waited = await tryOf({ ageMs: 10_000 });
+  }
+  if (c.line !== undefined) await lineOf(turn, `${c.line}${input}`);
+  return { turn, input };
+}
+
+async function lineOf(turn: string, dedupeKey: string) {
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       conversation_turn_id)
+     VALUES ($1, $2, $3, $4, $5, 'conversation_reply', 'C1', '100.1', '{}',
+       $6, $7)`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      AGENT,
+      randomUUID(),
+      INSTALLATION,
+      dedupeKey,
+      turn,
+    ],
+  );
+}
+
+const waitedPast = (limit = 10) =>
+  createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  ).waitedPast(WAIT_MS, limit, AT);
+
+test("a mention waiting in its queue is named to tell once 10 s have passed since it came in, not before, oldest first and no more than the limit", async () => {
+  const waited = await tryOf({ ageMs: WAIT_MS });
   const older = await tryOf({ ageMs: 60 * 60_000 });
-  await tryOf({ ageMs: 9_999 });
-  await tryOf({ ageMs: 30_000, state: "leased" });
-  await tryOf({ ageMs: 30_000, mention: false });
-  const waitLined = await tryOf({
+  await tryOf({ ageMs: WAIT_MS - 1 });
+
+  expect(await waitedPast()).toEqual([older.turn, waited.turn]);
+  expect(await waitedPast(1)).toEqual([older.turn]);
+});
+
+test("a mention's try again waits from when the mention came in, its first try, not from when the try again was written", async () => {
+  const first = await tryOf({
     ageMs: 30_000,
-    line: "mention_wait_notice:",
+    state: "ended",
+    engagement: null,
   });
-  await tryOf({ ageMs: 30_000, line: "mention_retry_notice:" });
+  const again = await tryOf({
+    ageMs: 1_000,
+    input: first.input,
+    attempt: 2,
+  });
+
+  expect(await waitedPast()).toEqual([again.turn]);
+});
+
+test("a mention is told it waits once: one whose input has the waiting line, or the line that it is tried again, is not named again", async () => {
+  const told = await tryOf({ ageMs: 30_000 });
+  await lineOf(told.turn, `${MENTION_WAIT_NOTICE_KEY_PREFIX}${told.input}`);
+  // Tried again since, the next try waiting past 10 s too.
+  await tryOf({ ageMs: 1_000, input: told.input, attempt: 2 });
+  await tryOf({ ageMs: 30_000, line: MENTION_RETRY_NOTICE_KEY_PREFIX });
+
+  expect(await waitedPast()).toEqual([]);
+});
+
+test("a second mention waiting in a thread whose wait was told already is not named, while the told one is queued or out; one in another thread is", async () => {
+  const topic = randomUUID();
+  for (const state of ["queued", "leased"] as const) {
+    const first = await tryOf({ ageMs: 40_000, topic, state });
+    await lineOf(first.turn, `${MENTION_WAIT_NOTICE_KEY_PREFIX}${first.input}`);
+  }
+  await tryOf({ ageMs: 20_000, topic });
+  const elsewhere = await tryOf({ ageMs: 20_000 });
+
+  expect(await waitedPast()).toEqual([elsewhere.turn]);
+});
+
+test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
+  await tryOf({ ageMs: 30_000, engagement: "reply", priorityClass: "engaged" });
+  await tryOf({ ageMs: 30_000, engagement: null, priorityClass: "overheard" });
+  await tryOf({ ageMs: 30_000, engagement: null, requesterKind: "operator" });
+  await tryOf({ ageMs: 30_000, state: "leased" });
+
+  expect(await waitedPast()).toEqual([]);
+});
+
+test("the waiting line is keyed under the retry line's prefix, so no slack role reads it as something of the try: one told it waits that ends with no decision is tried again", async () => {
+  expect(
+    MENTION_WAIT_NOTICE_KEY_PREFIX.startsWith(MENTION_RETRY_NOTICE_KEY_PREFIX),
+  ).toBe(true);
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const waited = await tryOf({
+    ageMs: 30_000,
+    line: MENTION_WAIT_NOTICE_KEY_PREFIX,
+  });
+  // A row of the try's own, its answer, is something of it.
   const answered = await tryOf({
     ageMs: 30_000,
     state: "leased",
     line: "conversation_reply:",
   });
 
-  const retries = createPostgresMentionTurnRetries(db, secret);
-  expect(await retries.waitedPast(10_000, 10, at)).toEqual([older, waited]);
-  // A line on the wait is no part of the try: one that then ends with no
-  // decision is tried again. A row of the try's own (its answer) is.
-  expect((await retries.attemptOf(waitLined))?.wentOut).toBe(false);
-  expect((await retries.attemptOf(answered))?.wentOut).toBe(true);
-  expect(await retries.waitedPast(10_000, 1, at)).toEqual([older]);
+  expect((await retries.attemptOf(waited.turn))?.wentOut).toBe(false);
+  expect((await retries.attemptOf(answered.turn))?.wentOut).toBe(true);
 });

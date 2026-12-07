@@ -36,14 +36,16 @@ import {
 export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
 const retryNoticeKey = (inputId: ConversationInputId) =>
   `${MENTION_RETRY_NOTICE_KEY_PREFIX}${inputId}`;
-/** A mention's "answered after what came first" line: one per input. */
-export const MENTION_WAIT_NOTICE_KEY_PREFIX = "mention_wait_notice:";
+/**
+ * A mention's "answered after what came first" line: one per input. Under
+ * the retry line's prefix, so every slack role, an older one too, reads it
+ * as a line about the try, not one of it.
+ */
+export const MENTION_WAIT_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}wait:`;
 const waitNoticeKey = (inputId: ConversationInputId) =>
   `${MENTION_WAIT_NOTICE_KEY_PREFIX}${inputId}`;
-// A line about the try, not of it: none says the try did anything.
-const ofTheTry = (key: SQL) => sql`(
-  left(${key}, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length}) <> ${MENTION_RETRY_NOTICE_KEY_PREFIX}
-  AND left(${key}, ${MENTION_WAIT_NOTICE_KEY_PREFIX.length}) <> ${MENTION_WAIT_NOTICE_KEY_PREFIX})`;
+const waitNoticeKeyOf = (inputId: SQL) =>
+  sql`${MENTION_WAIT_NOTICE_KEY_PREFIX} || ${inputId}::text`;
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
@@ -70,7 +72,8 @@ export function createPostgresMentionTurnRetries(
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
                 WHERE o.conversation_turn_id = t.id
-                  AND ${ofTheTry(sql`o.dedupe_key`)})
+                  AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
+                    <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})
               -- A call whose report came past the wait counts as one still
               -- out then, whichever pass reads it.
               OR EXISTS (SELECT 1 FROM conversation_calls c
@@ -233,16 +236,28 @@ export function createPostgresMentionTurnRetries(
           JOIN conversation_turn_queue q ON q.turn_id = t.id
           WHERE q.state = 'queued' AND t.origin = 'm2'
             AND t.slack_installation_id IS NOT NULL
-            AND t.created_at <= ${at.toISOString()}::timestamptz
-              - ${waitMs}::int * interval '1 millisecond'
+            -- From when the mention came in, its first try: a try again
+            -- does not start the wait over.
+            AND (SELECT min(f.created_at) FROM conversation_turn_queue f
+                WHERE f.input_id = q.input_id)
+              <= ${at.toISOString()}::timestamptz
+                - ${waitMs}::int * interval '1 millisecond'
+            -- A mention or DM: a reply in a thread it is in, an overheard
+            -- post and an operator's turn hold no mention.
             AND EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
             -- One line on the wait per mention; none once its thread was
             -- told it is tried again, which says it is on its way.
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.dedupe_key IN (
-                ${MENTION_WAIT_NOTICE_KEY_PREFIX} || q.input_id::text,
+                ${waitNoticeKeyOf(sql`q.input_id`)},
                 ${MENTION_RETRY_NOTICE_KEY_PREFIX} || q.input_id::text))
+            -- One line per wait of the thread: none while a mention of it
+            -- told so is still queued or out.
+            AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue w
+              JOIN slack_outbox o ON o.dedupe_key = ${waitNoticeKeyOf(sql`w.input_id`)}
+              WHERE w.topic_id = q.topic_id AND w.ended_at IS NULL
+                AND w.input_id <> q.input_id)
           ORDER BY t.created_at
           LIMIT ${limit}`),
       ).map((row) => row.id);
