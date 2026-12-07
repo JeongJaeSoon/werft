@@ -1980,9 +1980,9 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       );
       const setDm = (mode: "on" | "off") =>
         db.execute(sql`
-          UPDATE surface_bindings SET mode = ${mode}
-          WHERE installation_id = ${install?.id ?? ""}::uuid
-            AND surface_kind = 'dm' AND revoked_at IS NULL`);
+          UPDATE agents SET dm_enabled = ${mode === "on"}
+          WHERE id = (SELECT agent_id FROM slack_apps
+            WHERE id = ${fixture.slackAppId}::uuid)`);
       const dm = await ownerDmOf(fixture);
       await setDm("off");
       const held = await webInput(fixture, { conversationId: dm.id });

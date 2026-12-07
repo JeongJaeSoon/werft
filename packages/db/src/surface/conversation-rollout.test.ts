@@ -5,12 +5,20 @@ import {
   type ConversationInputId,
   type ConversationTopicId,
   type ConversationTurnId,
+  DEFAULT_SURFACE_CEILING,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
-import { type QueuedConversationTurn, SecretKey } from "@werft-ai/platform";
+import {
+  MANAGEMENT_ROLES,
+  type Principal,
+  type QueuedConversationTurn,
+  SecretKey,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
+import { setAgentDmEnabled } from "../agents/dm-enabled.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -1062,5 +1070,347 @@ describe("the pre-deploy check for raised agents the approval held closed", () =
     expect(await check()).toEqual([agentId]);
     await forceRollout("off");
     expect(await check()).toEqual([]);
+  });
+});
+
+// docs/architecture/state-machines.md, 개인 대화 설정.
+describe("the agent's one-to-one conversations", () => {
+  const principalOf = (userId: string): Principal => ({
+    ownerId: ws.id,
+    requestId: randomUUID(),
+    actor: {
+      principal: { kind: "user", id: userId },
+      userId,
+      workspaceId: ws.id,
+      apiKeyId: null,
+    },
+  });
+  const setDm = (enabled: boolean, userId = ws.admin) =>
+    setAgentDmEnabled(db, {
+      workspaceId: ws.id,
+      agentId,
+      enabled,
+      principal: principalOf(userId),
+      managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
+    });
+  const settingNow = async () =>
+    (
+      await client.query<{ dm_enabled: boolean }>(
+        "SELECT dm_enabled FROM agents WHERE id = $1",
+        [agentId],
+      )
+    ).rows[0]?.dm_enabled;
+  const dmReceipts = async () =>
+    (
+      await client.query<{ result: Record<string, unknown> }>(
+        `SELECT result FROM receipts
+         WHERE operation = 'set_agent_dm_enabled'
+           AND target_ref->'resource'->>'id' = $1
+         ORDER BY created_at, id`,
+        [agentId],
+      )
+    ).rows.map((row) => row.result);
+  /** The person's DM conversation and a thread of it. */
+  const dmThread = async (threadTs: string) => {
+    const dm = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "dm",
+      workspaceId: ws.id,
+      agentId,
+      personUserId: ws.member,
+    });
+    return { conversation: dm.id, topic: await threadTopic(threadTs, dm.id) };
+  };
+  /** A DM try that ended with no decision and keeps its input to be tried again. */
+  const waitingTry = async (at: { conversation: string; topic: string }) => {
+    const id = await slackTurn("none", "slack", at);
+    await client.query(
+      "UPDATE conversation_turns SET state = 'no_decision', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+         state, take_by, take_ms, turn_nonce, turn_ciphertext,
+         input_kept_until, outcome, ended_at)
+       VALUES ($1, $2, 1, $3, 'ended', now(), 60000, '\\x01', '\\x02',
+         now() + interval '1 hour',
+         '{"outcome":"failed","reason":"not_taken"}', now())`,
+      [id, randomUUID(), at.topic],
+    );
+    return id;
+  };
+  const dmRow = async (status: "ready" | "revoked") => {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, surface_kind, mode, ceiling_actions,
+        ceiling_disclosure, status, revoked_at)
+       VALUES ($1, $2, $3, 'slack', $4, 'dm', 'on', '{}', 'full', $5,
+         CASE WHEN $5 = 'revoked' THEN now() END)`,
+      [id, ws.id, agentId, installationId, status],
+    );
+    return id;
+  };
+  const rowModes = async () =>
+    (
+      await client.query<{ status: string; mode: string }>(
+        `SELECT status, mode FROM surface_bindings
+         WHERE agent_id = $1 AND surface_kind = 'dm' ORDER BY status`,
+        [agentId],
+      )
+    ).rows;
+
+  beforeEach(async () => {
+    await slackApp();
+  });
+
+  test("a new agent has them on", async () => {
+    expect(await settingNow()).toBe(true);
+  });
+
+  test("each value held, value asked and caller goes as the table says: a manager's change ends the DM turns not started when it turns them off, one receipt per change; a non-manager changes nothing", async () => {
+    let thread = 500;
+    const seen: string[] = [];
+    for (const before of [true, false])
+      for (const asked of [true, false])
+        for (const who of ["admin", "member"] as const) {
+          await client.query(
+            "UPDATE agents SET dm_enabled = $2 WHERE id = $1",
+            [agentId, before],
+          );
+          thread += 1;
+          const queued = await slackTurn(
+            "queued",
+            "slack",
+            await dmThread(`${thread}.000000`),
+          );
+          const receipts = (await dmReceipts()).length;
+          const answer = await setDm(asked, ws[who]);
+          const turn = await turnNow(queued);
+          seen.push(
+            `${before ? "on" : "off"} → ${asked ? "on" : "off"} by ${who}: ${answer.outcome}, ${(await settingNow()) ? "on" : "off"}, receipts +${(await dmReceipts()).length - receipts}, turn ${turn?.queue}`,
+          );
+          // Each cell starts with nothing queued of the cell before.
+          await client.query(
+            'UPDATE conversation_turn_queue SET state = \'ended\', outcome = \'{"outcome":"failed","reason":"not_taken"}\', ended_at = now(), turn_nonce = NULL, turn_ciphertext = NULL WHERE state = \'queued\'',
+          );
+        }
+    expect(seen).toEqual([
+      "on → on by admin: saved, on, receipts +0, turn queued",
+      "on → on by member: outranked, on, receipts +0, turn queued",
+      "on → off by admin: saved, off, receipts +1, turn ended",
+      "on → off by member: outranked, on, receipts +0, turn queued",
+      "off → on by admin: saved, on, receipts +1, turn queued",
+      "off → on by member: outranked, off, receipts +0, turn queued",
+      "off → off by admin: saved, off, receipts +0, turn queued",
+      "off → off by member: outranked, off, receipts +0, turn queued",
+    ]);
+  });
+
+  test("off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", async () => {
+    const first = await dmThread("400.000000");
+    const queued = await slackTurn("queued", "slack", first);
+    const unqueued = await slackTurn("none", "slack", first);
+    const leased = await slackTurn("leased", "slack", first);
+    const second = await dmThread("500.000000");
+    const waiting = await waitingTry(second);
+    const channel = await slackTurn("queued");
+    const web = await slackTurn("queued", "web", first);
+    expect(await setDm(false)).toMatchObject({ outcome: "saved" });
+    expect(await settingNow()).toBe(false);
+    for (const id of [queued, unqueued]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "no_decision",
+        permit_open: false,
+      });
+    }
+    expect(await turnNow(queued)).toMatchObject({
+      queue: "ended",
+      outcome: { outcome: "failed", reason: "dm_turned_off" },
+      sealed: false,
+    });
+    expect(await turnNow(waiting)).toMatchObject({
+      state: "no_decision",
+      queue: "ended",
+      outcome: { outcome: "failed", reason: "dm_turned_off" },
+      sealed: false,
+    });
+    expect(await turnNow(leased)).toMatchObject({
+      state: "running",
+      queue: "leased",
+      permit_open: true,
+    });
+    for (const id of [channel, web]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "running",
+        queue: "queued",
+        sealed: true,
+      });
+    }
+    const lines = await threadLines();
+    expect(
+      lines.map(({ turn_id: _, dedupe_key: __, ...line }) => line),
+    ).toEqual([
+      {
+        kind: "conversation_reply",
+        channel_id: "D0PERSON",
+        thread_ts: "400.000000",
+        text: "This agent is not taking one-to-one conversations right now",
+        locale: "en",
+        look: "notice",
+      },
+      {
+        kind: "conversation_reply",
+        channel_id: "D0PERSON",
+        thread_ts: "500.000000",
+        text: "This agent is not taking one-to-one conversations right now",
+        locale: "en",
+        look: "notice",
+      },
+    ]);
+    expect([queued, unqueued]).toContain(lines[0]?.turn_id ?? "");
+    expect(lines[0]?.dedupe_key).toBe(
+      `dm_turned_off_notice:${lines[0]?.turn_id}`,
+    );
+    expect(lines[1]?.turn_id).toBe(waiting);
+    expect(await dmReceipts()).toEqual([
+      {
+        dm_enabled_before: true,
+        dm_enabled_after: false,
+        cancelled_turns: 3,
+        untold_threads: 0,
+      },
+    ]);
+  });
+
+  test("on again revives nothing and tells nothing more", async () => {
+    const at = await dmThread("400.000000");
+    const cancelled = await slackTurn("queued", "slack", at);
+    await setDm(false);
+    expect(await setDm(true)).toMatchObject({ outcome: "saved" });
+    expect(await settingNow()).toBe(true);
+    expect(await turnNow(cancelled)).toMatchObject({
+      state: "no_decision",
+      outcome: { outcome: "failed", reason: "dm_turned_off" },
+    });
+    expect(await threadLines()).toHaveLength(1);
+    expect((await dmReceipts()).at(-1)).toEqual({
+      dm_enabled_before: false,
+      dm_enabled_after: true,
+      cancelled_turns: 0,
+      untold_threads: 0,
+    });
+  });
+
+  test("the value already stored writes no receipt and ends nothing", async () => {
+    const at = await dmThread("400.000000");
+    const queued = await slackTurn("queued", "slack", at);
+    expect(await setDm(true)).toEqual({ outcome: "saved", receiptId: null });
+    expect(await turnNow(queued)).toMatchObject({
+      state: "running",
+      queue: "queued",
+    });
+    expect(await dmReceipts()).toEqual([]);
+  });
+
+  test("each live DM row takes the setting's mode, off and on again; a revoked row is left", async () => {
+    await dmRow("ready");
+    await dmRow("revoked");
+    await setDm(false);
+    expect(await rowModes()).toEqual([
+      { status: "ready", mode: "off" },
+      { status: "revoked", mode: "on" },
+    ]);
+    await setDm(true);
+    expect(await rowModes()).toEqual([
+      { status: "ready", mode: "on" },
+      { status: "revoked", mode: "on" },
+    ]);
+  });
+
+  test("a DM row a server of the release before turned is brought back to the setting by a save of the same value", async () => {
+    await dmRow("ready");
+    await client.query(
+      "UPDATE surface_bindings SET mode = 'off' WHERE agent_id = $1 AND surface_kind = 'dm'",
+      [agentId],
+    );
+    expect(await setDm(true)).toEqual({ outcome: "saved", receiptId: null });
+    expect(await rowModes()).toEqual([{ status: "ready", mode: "on" }]);
+  });
+
+  test("a member who does not manage the agent is refused and nothing changes", async () => {
+    const at = await dmThread("400.000000");
+    const queued = await slackTurn("queued", "slack", at);
+    expect(await setDm(false, ws.member)).toEqual({ outcome: "outranked" });
+    expect(await settingNow()).toBe(true);
+    expect(await turnNow(queued)).toMatchObject({ queue: "queued" });
+    expect(await dmReceipts()).toEqual([]);
+  });
+
+  test("a person no longer in the workspace is refused", async () => {
+    await client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [ws.member],
+    );
+    expect(await setDm(false, ws.member)).toEqual({
+      outcome: "actor_inactive",
+    });
+    expect(await settingNow()).toBe(true);
+  });
+
+  test("a DM row read carries the setting as its mode, whatever the row holds, and a channel row its own", async () => {
+    const store = createPostgresSurfaceBindingStore(db);
+    await dmRow("ready");
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      agentId,
+    ]);
+    const modes = (await store.list(ws.id, agentId, 10)).map((binding) => ({
+      kind: binding.channelKind,
+      mode: binding.mode,
+    }));
+    expect(modes).toEqual([
+      { kind: "public_channel", mode: "on" },
+      { kind: "dm", mode: "off" },
+    ]);
+    expect((await store.ensureDmBinding(installationId))?.mode).toBe("off");
+  });
+
+  test("the first DM of an agent with them off writes its DM row off", async () => {
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      agentId,
+    ]);
+    const store = createPostgresSurfaceBindingStore(db);
+    expect((await store.ensureDmBinding(installationId))?.mode).toBe("off");
+    expect(await rowModes()).toEqual([{ status: "ready", mode: "off" }]);
+  });
+
+  test("a console of the release before saving the DM row off turns them off, with both receipts", async () => {
+    const at = await dmThread("400.000000");
+    const queued = await slackTurn("queued", "slack", at);
+    const saved = await createPostgresSurfaceBindingStore(db).set({
+      principal: principalOf(ws.admin),
+      workspaceId: ws.id,
+      agentId,
+      channelId: null,
+      channelKind: "dm",
+      mode: "off",
+      home: false,
+      ceiling: DEFAULT_SURFACE_CEILING,
+      managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
+    });
+    expect(saved).toMatchObject({ outcome: "set", binding: { mode: "off" } });
+    expect(await settingNow()).toBe(false);
+    expect(await turnNow(queued)).toMatchObject({
+      outcome: { outcome: "failed", reason: "dm_turned_off" },
+    });
+    expect(await dmReceipts()).toEqual([
+      {
+        dm_enabled_before: true,
+        dm_enabled_after: false,
+        cancelled_turns: 1,
+        untold_threads: 0,
+      },
+    ]);
   });
 });

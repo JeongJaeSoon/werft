@@ -231,6 +231,12 @@ class MentionEngaged extends Error {}
 /** Thrown to take back an unasked turn whose judgment another one took first. */
 class JudgmentTaken extends Error {}
 
+/** A DM conversation of an agent with one-to-one conversations off. */
+const dmOffIn = (conversationId: string) =>
+  sql<boolean>`NOT ${agents.dmEnabled} AND EXISTS (
+    SELECT 1 FROM conversations c
+    WHERE c.id = ${conversationId}::uuid AND c.kind = 'dm')`;
+
 /**
  * Why a turn cannot be written in its scope, or null when it can: the agent,
  * its conversation, and the topic, held so the buffer does not drop it
@@ -448,26 +454,35 @@ export function createPostgresConversationCalls(
           // the rollout writes the agent's row: one waits for the other.
           if (input.retryOf === undefined) {
             const [agent] = await tx
-              .select({ rollout: agents.conversationRollout })
+              .select({
+                rollout: agents.conversationRollout,
+                dmOff: dmOffIn(input.conversationId),
+              })
               .from(agents)
               .where(eq(agents.id, input.agentId))
               .for("share");
             // The receive path read it on without a lock. Lowered since, the
             // mention is looked at again and takes the way the rollout now
-            // gives it, never a turn that started after the lowering.
-            if (agent?.rollout !== "on") {
+            // gives it, never a turn that started after the lowering; so
+            // too a DM once one-to-one conversations are off.
+            if (agent?.rollout !== "on" || agent.dmOff) {
               throw new CarriedInboundChanged(
-                "The agent's rollout went down before its mention's turn",
+                "The agent's rollout or its DMs went off before its mention's turn",
               );
             }
           }
           if (input.retryOf !== undefined) {
             const [agent] = await tx
-              .select({ rollout: agents.conversationRollout })
+              .select({
+                rollout: agents.conversationRollout,
+                dmOff: dmOffIn(input.conversationId),
+              })
               .from(agents)
               .where(eq(agents.id, input.agentId))
               .for("share");
-            if (agent?.rollout !== "on")
+            // A DM's try with one-to-one conversations off goes as one under
+            // a rollout off: let go, nothing said.
+            if (agent?.rollout !== "on" || agent.dmOff)
               return { outcome: "rollout_off" as const };
             // The try it follows must still be ended as its pass read it,
             // read after the binding's lock, so after any stop: one a stop
@@ -477,7 +492,8 @@ export function createPostgresConversationCalls(
             const [before] = rowsOf<{ followed: boolean }>(
               await tx.execute(sql`
                 SELECT state = 'ended'
-                  AND outcome ->> 'reason' IS DISTINCT FROM 'emergency_stopped'
+                  AND coalesce(outcome ->> 'reason', '')
+                    NOT IN ('emergency_stopped', 'dm_turned_off')
                   -- Nor one whose last line another pass wrote.
                   AND NOT EXISTS (SELECT 1 FROM slack_outbox o
                     WHERE o.dedupe_key = ${conversationReplyDedupeKey(input.retryOf)}) AS followed

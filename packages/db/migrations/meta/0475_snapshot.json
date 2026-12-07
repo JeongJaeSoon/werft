@@ -1,6 +1,6 @@
 {
-  "id": "edb85e5c-dc16-4cbc-a7a7-aae545f37c5d",
-  "prevId": "508adf5c-907e-462b-a772-3c4043dd3960",
+  "id": "5b0e8e3c-f118-4028-b0f1-f42994059342",
+  "prevId": "edb85e5c-dc16-4cbc-a7a7-aae545f37c5d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2634,6 +2634,13 @@
         },
         "auto_model_migration": {
           "name": "auto_model_migration",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "dm_enabled": {
+          "name": "dm_enabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
