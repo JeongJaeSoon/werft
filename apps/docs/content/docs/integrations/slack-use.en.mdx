@@ -43,7 +43,7 @@ When each report is posted, and the exceptions, are in [Task reports](/integrati
 - **Turn down**: switch to **Listen quietly** or **Off**. Conversation turns that have not started are cancelled, and each of their threads gets one line, once: `This agent is turned off right now, so your request could not be handled.`
 - **Turn off one channel**: switch off its **In use** toggle in **Connected channels**, or set **Listening** to **Not listening**. Listening settings apply once the conversation switch is on.
 - **Stop a channel right away**: **Emergency stop** in **Connected channels** immediately stops what the agent was doing in that channel and turns the channel off. Running work is cut off and posts not yet sent are cancelled. The channel is told that an admin stopped the agent. In a private channel, a person who is in the channel now can also lift the stop, giving a reason. Only that connection's stop is lifted, and a connection an admin had turned off stays off when the stop is lifted. Another install's connection in the same Slack team keeps its own stop, which still holds the channel, until it is lifted too.
-- **Turn off DMs**: switch off **Receive DMs** under **Basic**.
+- **Turn off DMs**: switch off **Receive DMs** under **Basic**. The switch is the agent's one-to-one conversation setting: once it is off, DM requests not started yet end unhandled, and their thread gets `This agent is not taking one-to-one conversations right now`. Work already running goes on to its end. A DM written while it is off is not handled, and its writer gets the same line once a day. A DM from someone in another organization gets no line.
 
 ## Stop a task
 

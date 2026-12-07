@@ -10354,6 +10354,102 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toEqual([]);
     });
 
+    // docs/architecture/state-machines.md, 6. 개인 대화 설정: a DM while off.
+    const dmsOff = (fixture: Fixture, dmEnabled: boolean) =>
+      db
+        .update(agents)
+        .set({ dmEnabled })
+        .where(eq(agents.id, fixture.agentId));
+    const dmOffLines = (
+      records: { threadTs: string; onceKey: string; notice: unknown }[],
+    ) =>
+      records.map(({ threadTs, onceKey, notice }) => ({
+        day: onceKey.slice(-10),
+        threadTs,
+        notice,
+      }));
+
+    for (const rollout of ["on", "shadow", "off"] as const) {
+      test(`one-to-one conversations off, rollout ${rollout}: a person's DM is no turn and no session, and is told once a day in their language`, async () => {
+        const fixture = await agentInSlack("main", { rollout });
+        await dmsOff(fixture, false);
+        const { handle, notices, threadNotices } = handler();
+        await deliver(fixture, dmPost("100.000100"));
+        await deliver(fixture, dmPost("150.000100"));
+        await deliver(fixture, dmPost("86500.000100"));
+        await drain(handle);
+        expect(await mentionTurnsOf(fixture)).toEqual([]);
+        expect(await sessionsOf(fixture)).toEqual([]);
+        expect(dmOffLines(threadNotices)).toEqual([
+          {
+            day: "1970-01-01",
+            threadTs: "100.000100",
+            notice: { message: "dmOff" },
+          },
+          {
+            day: "1970-01-02",
+            threadTs: "86500.000100",
+            notice: { message: "dmOff" },
+          },
+        ]);
+        expect(threadNotices.map((line) => line.readerSlackUserId)).toEqual([
+          PERSON,
+          PERSON,
+        ]);
+        expect(notices).toEqual([]);
+      });
+    }
+
+    test("one-to-one conversations off: a reply in a DM thread bound to open work is not taken, the work keeps its turns, and the writer is told", async () => {
+      const fixture = await agentInSlack("main", { rollout: "off" });
+      const { handle, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100"));
+      await drain(handle);
+      await dmsOff(fixture, false);
+      await deliver(fixture, dmPost("100.000300", { thread_ts: "100.000100" }));
+      await drain(handle);
+      const [session, ...more] = await sessionsOf(fixture);
+      expect(more).toEqual([]);
+      expect((await turnsOf(session?.id)).map((turn) => turn.sequence)).toEqual(
+        [1],
+      );
+      expect(dmOffLines(threadNotices)).toEqual([
+        {
+          day: "1970-01-01",
+          threadTs: "100.000100",
+          notice: { message: "dmOff" },
+        },
+      ]);
+    });
+
+    test("one-to-one conversations off: a DM from someone of another organization is told nothing", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await dmsOff(fixture, false);
+      slack.users.set("U0OUTSIDER", { teamId: "T0ELSEWHERE" });
+      const { handle, notices, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100", { user: "U0OUTSIDER" }));
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(threadNotices).toEqual([]);
+      expect(notices).toEqual([]);
+    });
+
+    test("one-to-one conversations on again: the next DM is a turn as before", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await dmsOff(fixture, false);
+      const { handle, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100"));
+      await drain(handle);
+      await dmsOff(fixture, true);
+      await deliver(fixture, dmPost("200.000100"));
+      await drain(handle);
+      expect(
+        (await mentionTurnsOf(fixture)).map((turn) => turn.threadTs),
+      ).toEqual(["200.000100"]);
+      expect(threadNotices).toHaveLength(1);
+    });
+
     for (const rollout of ["off", "shadow"] as const) {
       test(`rollout ${rollout}: a DM opens its session as before, and no conversation turn`, async () => {
         const fixture = await agentInSlack("main", { rollout });

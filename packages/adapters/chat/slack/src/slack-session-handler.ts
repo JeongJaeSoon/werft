@@ -102,6 +102,7 @@ import {
   stoppedWorkLocale,
   stoppedWorkNotice,
 } from "./slack-stopped-work.ts";
+import { dmOffHandling, lineOnceADay } from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 // A message's place in the forms Slack gives it, which the session's origin
@@ -417,8 +418,7 @@ export type SlackSessionHandlerDeps = {
   /**
    * Slack names no repository, so a session starts as `releaseStartable`
    * says; true when it cannot (no usable repository, a repository outside the
-   * workspace ceiling, or GitHub
-   * settings that cannot be read).
+   * workspace ceiling, or GitHub settings that cannot be read).
    */
   releaseRepositoryUnusable(
     workspaceId: string,
@@ -853,8 +853,7 @@ export function createSlackSessionHandler(
     /**
      * Who asks of the replies taken together: the first request by a person
      * the thread's session lets submit leads the turn, under its own
-     * decision. A request by anyone else is context. Null when no
-     * one may ask.
+     * decision. A request by anyone else is context. Null when no one may ask.
      */
     const leadOf = async (
       posts: (Omit<BatchPost, "role" | "requester"> & {
@@ -1400,7 +1399,9 @@ export function createSlackSessionHandler(
       // Only where the bot may still speak: an agent stop over a channel
       // archived, left or waiting for approval says nothing there.
       const notice = dm
-        ? undefined
+        ? live.mode === "off"
+          ? "dmOff"
+          : undefined
         : handling.handling === "drop_with_off_notice"
           ? "channelOff"
           : handling.handling === "lifecycle_stopped" &&
@@ -2435,6 +2436,32 @@ export function createSlackSessionHandler(
       deps.logger.info("Slack bot is gone or no bot; mention ignored", ids);
       return;
     }
+    const dayLine = (
+      message: SlackNoticeMessage,
+      how: Pick<Parameters<typeof lineOnceADay>[1], "alone" | "inReaderLocale">,
+      at = threadTs,
+    ) =>
+      lineOnceADay(deps.notices, {
+        ...agent,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs: at,
+        slackUserId: event.user,
+        ts: event.ts,
+        message,
+        ...how,
+      });
+    const dmOff = dm
+      ? dmOffHandling({
+          dmMode: binding?.mode ?? null,
+          userKind: slackUserKindOf(user, claim.teamId),
+        })
+      : "as_before";
+    if (dmOff !== "as_before") {
+      if (dmOff === "tell") await dayLine("dmOff", { inReaderLocale: true });
+      return;
+    }
     // A channel waiting for approval tells a mention outside any thread
     // beside it in the channel: an ephemeral line in the thread the mention
     // would start shows nowhere its writer looks.
@@ -2447,9 +2474,8 @@ export function createSlackSessionHandler(
       text: SlackNotice,
       wait?: { id: string; revision: number },
     ) => {
-      // Someone talking unmentioned did not ask the agent, so a
-      // refusal is not theirs to read on every message. A bot reads no
-      // ephemeral message.
+      // Someone talking unmentioned did not ask the agent, so a refusal is
+      // not theirs to read on every message. A bot reads no ephemeral message.
       if ((found === null && !mentioned && !dm) || fromBot) return;
       await deps.notices.record({
         workspaceId: agent.workspaceId,
@@ -2476,29 +2502,16 @@ export function createSlackSessionHandler(
       !dm &&
       !fromBot &&
       mentionHandling !== "current_path";
-    const tellOnceADay = async (
+    const tellOnceADay = (
       message: "channelUnbound" | "pendingApproval",
       reason: string,
       linkUrl?: string,
-    ) => {
-      const day = new Date(Number(event.ts) * 1000).toISOString().slice(0, 10);
-      await deps.notices.record({
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs: noticeThreadTs(message),
-        slackUserId: event.user,
-        reason,
-        notice: {
-          message,
-          ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
-        },
-        onceKey: `${agent.installationId}:${event.channel}:${event.user}:${message}:${day}`,
-      });
-    };
+    ) =>
+      dayLine(
+        message,
+        { alone: { reason, ...(linkUrl === undefined ? {} : { linkUrl }) } },
+        noticeThreadTs(message),
+      );
 
     // The bot left a channel this event was queued for: the receipt says so
     // instead of "processed"; nothing is taken or said.
@@ -2666,20 +2679,7 @@ export function createSlackSessionHandler(
       ) {
         return;
       }
-      const day = new Date(Number(event.ts) * 1000).toISOString().slice(0, 10);
-      await deps.notices.recordInThread({
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-        sessionId: null,
-        sessionLinkId: null,
-        notice: { message: mentionTable.notice },
-        onceKey: `${agent.installationId}:${event.channel}:${event.user}:${mentionTable.notice}:${day}`,
-      });
+      await dayLine(mentionTable.notice, {});
       return;
     }
 

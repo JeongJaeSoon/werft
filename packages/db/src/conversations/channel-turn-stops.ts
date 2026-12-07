@@ -98,13 +98,21 @@ export async function stopChannelConversationTurns(
  * queue then finds it ended and never queues it). A turn a runtime leased
  * goes on to its answer, as a task session does. The queue's lock first, as
  * every queue change takes it, then each turn's permit before the turn, as a
- * turn's end takes them. Answers the turns it ended.
+ * turn's end takes them. Answers the turns it ended. `dmOnly`: only the
+ * Slack turns of the agent's DM conversations; its channel and web turns go
+ * on.
  */
 export async function endUnstartedAgentTurns(
   tx: Database,
   agentId: string,
   reason: string,
+  options: { dmOnly?: boolean } = {},
 ): Promise<string[]> {
+  const inDm = options.dmOnly
+    ? sql`AND ct.slack_installation_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM conversations c
+          WHERE c.id = ct.conversation_id AND c.kind = 'dm')`
+    : sql``;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
   );
@@ -119,6 +127,7 @@ export async function endUnstartedAgentTurns(
         AND ct.requester_kind <> 'operator'
         AND ct.state = 'running'
         AND (q.turn_id IS NULL OR q.state = 'queued')
+        ${inDm}
       ORDER BY ct.id`),
   ).map((row) => row.id);
   if (unstarted.length === 0) return [];
@@ -154,6 +163,32 @@ export async function endUnstartedAgentTurns(
     WHERE turn_id IN (${endedIds}) AND state = 'queued'
     RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
   return ended;
+}
+
+/**
+ * The agent's DM tries that ended with no decision and keep their input to
+ * be tried again end for `reason`: none follows, and their input goes.
+ * Under the queue's lock, taken by `endUnstartedAgentTurns` first.
+ */
+export async function endWaitingDmTries(
+  tx: Database,
+  agentId: string,
+  reason: string,
+): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
+      turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
+    FROM conversation_turns ct
+    JOIN conversations c ON c.id = ct.conversation_id
+    WHERE q.turn_id = ct.id AND q.state = 'ended'
+      AND q.turn_ciphertext IS NOT NULL
+      AND ct.origin = 'm2' AND ct.state = 'no_decision'
+      AND ct.slack_installation_id IS NOT NULL
+      AND ct.agent_id = ${agentId}::uuid AND c.kind = 'dm'
+    RETURNING q.turn_id::text AS id`),
+  ).map((row) => row.id);
 }
 
 /**

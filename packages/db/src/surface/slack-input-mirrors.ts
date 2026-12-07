@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { dmModeOf } from "../agents/index.ts";
 
 /** The scope `conversations.open` needs to open a person's DM with the app. */
 export const SLACK_DM_OPEN_SCOPE = "im:write";
@@ -40,14 +41,10 @@ export function agentInstalledIn(on: {
 }
 
 /**
- * Whether the agent's DM in this install is turned off (its live DM binding
- * is `off`): then nothing of a web DM goes to Slack, the person's messages
- * nor the agent's answers, and what was kept back is not sent once it is on
- * again. Every path that mirrors the web into a Slack DM asks this one place.
+ * Whether the agent's one-to-one conversations are turned off: then nothing
+ * of a web DM goes to Slack, the person's messages nor the agent's answers,
+ * and what was kept back is not sent once they are on again. Every path that
+ * mirrors the web into a Slack DM asks this one place.
  */
-export const slackDmTurnedOff = (installationId: SQL, agentId: SQL) => sql`
-  EXISTS (
-    SELECT 1 FROM surface_bindings dmb
-    WHERE dmb.installation_id = ${installationId} AND dmb.agent_id = ${agentId}
-      AND dmb.surface_kind = 'dm' AND dmb.revoked_at IS NULL
-      AND dmb.mode = 'off')`;
+export const slackDmTurnedOff = (agentId: SQL) =>
+  sql`(${dmModeOf(agentId)} = 'off')`;

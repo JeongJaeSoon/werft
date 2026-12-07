@@ -142,6 +142,7 @@ export function agentOf(
     activation_revision: row.activationRevision,
     auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
+    dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,
     ownerless_since: row.ownerlessSince?.toISOString() ?? null,

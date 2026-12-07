@@ -22,6 +22,7 @@ import type {
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
+  DmSettingsService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -97,6 +98,7 @@ import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-reque
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -218,6 +220,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
+      registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,
