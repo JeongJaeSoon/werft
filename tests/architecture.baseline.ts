@@ -158,7 +158,7 @@ export const baseline: Baseline = {
   ],
   lineCap: {
     "apps/control-host/src/api/server.ts": 2675,
-    "apps/egress-proxy/src/credential.ts": 4324,
+    "apps/egress-proxy/src/credential.ts": 4315,
     "apps/web/src/i18n/agents.ts": 1619,
     "apps/web/src/i18n/skills.ts": 1656,
     "apps/web/src/routes/achievement-rules.tsx": 1792,
@@ -183,7 +183,7 @@ export const baseline: Baseline = {
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2377,
     "packages/platform/src/sessions/session-service.ts": 1941,
-    "packages/platform/src/workers/worker-gateway.ts": 4127,
+    "packages/platform/src/workers/worker-gateway.ts": 4125,
   },
 };
 

@@ -257,6 +257,9 @@ export type ProviderUsageInput = {
   };
   // The price data `priceFor` reads, recorded with the call.
   priceVersion?: string;
+  // How long the answer's head took from the request's going, when the
+  // proxy said: a time, and nothing of the request or the answer.
+  firstHeaderMs?: number | undefined;
 };
 
 export type ProviderUsageResult =
