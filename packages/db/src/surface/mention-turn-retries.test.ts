@@ -246,6 +246,48 @@ test("a second mention waiting in a thread whose wait was told already is not na
   expect(await waitedPast()).toEqual([elsewhere.turn]);
 });
 
+test("two mentions of one thread that pass the wait together name only the earlier one, the thread's wait told by one line; another thread's is named too", async () => {
+  const topic = randomUUID();
+  const earlier = await tryOf({ ageMs: 40_000, topic });
+  await tryOf({ ageMs: 30_000, topic });
+  const elsewhere = await tryOf({ ageMs: 20_000 });
+
+  expect(await waitedPast()).toEqual([earlier.turn, elsewhere.turn]);
+});
+
+test("a waiting line is told of a try waiting in its queue; of one handed out or ended since, whose answer may be next, it says nothing", async () => {
+  const topic = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+       conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+       slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', 'T1', 'C1', '100.1')`,
+    [topic, WORKSPACE, AGENT, CONVERSATION],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0WAIT', 'T1')`,
+    [INSTALLATION, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'creating', 'A0WAIT', 'https://example.test')`,
+    [randomUUID(), WORKSPACE, AGENT],
+  );
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const queued = await tryOf({ ageMs: 30_000, topic });
+  const leased = await tryOf({ ageMs: 30_000, topic, state: "leased" });
+  const ended = await tryOf({ ageMs: 30_000, topic, state: "ended" });
+
+  expect(await retries.tell(leased.turn, "waiting")).toBe("silent");
+  expect(await retries.tell(ended.turn, "waiting")).toBe("silent");
+  expect(await retries.tell(queued.turn, "waiting")).toBe("enqueued");
+});
+
 test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
   await tryOf({ ageMs: 30_000, engagement: "reply", priorityClass: "engaged" });
   await tryOf({ ageMs: 30_000, engagement: null, priorityClass: "overheard" });

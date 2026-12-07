@@ -232,7 +232,11 @@ export function createPostgresMentionTurnRetries(
     async waitedPast(waitMs, limit, at) {
       return rowsOf<{ id: ConversationTurnId }>(
         await db.execute(sql`
-          SELECT t.id FROM conversation_turns t
+          -- One per thread, its earliest: two mentions of a thread that
+          -- pass the wait together are told by one line, not two.
+          SELECT id FROM (
+          SELECT DISTINCT ON (q.topic_id) t.id, t.created_at
+          FROM conversation_turns t
           JOIN conversation_turn_queue q ON q.turn_id = t.id
           WHERE q.state = 'queued' AND t.origin = 'm2'
             AND t.slack_installation_id IS NOT NULL
@@ -258,7 +262,8 @@ export function createPostgresMentionTurnRetries(
               JOIN slack_outbox o ON o.dedupe_key = ${waitNoticeKeyOf(sql`w.input_id`)}
               WHERE w.topic_id = q.topic_id AND w.ended_at IS NULL
                 AND w.input_id <> q.input_id)
-          ORDER BY t.created_at
+          ORDER BY q.topic_id, t.created_at, t.id) first_of_thread
+          ORDER BY created_at
           LIMIT ${limit}`),
       ).map((row) => row.id);
     },
