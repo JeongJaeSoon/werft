@@ -260,6 +260,10 @@ test("a conversation turn of a requester kind this release does not know is no m
     unpriced_calls: 0,
     slack_thread: null,
     thread_task_session_id: null,
+    place: "channel",
+    decision_reason: null,
+    read_tools: null,
+    withheld: false,
   };
   const validate =
     contractValidators.responses?.["GET /v1/agents/{id}/conversation-turns"];
@@ -291,6 +295,10 @@ test("a conversation turn of an empty requester kind passes the validator and a 
     unpriced_calls: 0,
     slack_thread: null,
     thread_task_session_id: null,
+    place: "dm",
+    decision_reason: null,
+    read_tools: [],
+    withheld: true,
   };
   const body = { items: [turn], next_cursor: null };
   expect(

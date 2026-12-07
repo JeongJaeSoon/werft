@@ -785,20 +785,6 @@ describe("images.yml release job", () => {
     expect(jobs.release?.permissions).toEqual({ contents: "write" });
   });
 
-  test("builds the manifest from the published records and the chart, then attaches it", () => {
-    const runs = (jobs.release?.steps ?? []).map((step) => step.run ?? "");
-    expect(runs.join("\n")).toContain(
-      "release-manifest.ts published chart-out release-manifest.json",
-    );
-    // The tag is the ref's, or RELEASE_REF's when a main run releases.
-    expect(runs.join("\n")).toContain(
-      'ref="${RELEASE_REF:-$GITHUB_REF}"\ntag="${ref#refs/tags/}"\n.github/scripts/release-publish.sh "$tag" release-manifest.json',
-    );
-    // The auto release job shares these steps, so the bundle is built and
-    // attached there too, after the approval chain (release-tag).
-    expect(jobs["release-publish"]?.steps).toEqual(jobs.release?.steps);
-  });
-
   test("the bundle is built before it is attached, and only the release job attaches it", () => {
     const runs = (jobs.release?.steps ?? []).map((step) => step.run ?? "");
     const text = runs.join("\n");

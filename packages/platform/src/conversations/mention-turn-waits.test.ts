@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationTurnCallRefusal,
   type ConversationTurnId,
+  type ConversationTurnState,
   conversationInputIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
@@ -13,23 +14,37 @@ import {
   MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
   type MentionTurnDue,
+  type WebInputTurnDue,
 } from "./conversation-turns.ts";
+import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 const quiet = { info: () => {}, warn: () => {} };
 const HOUR_MS = 60 * 60_000;
 
 /** One pass over `due`, each turn's queue answering `queued`. */
 function pass(
-  due: MentionTurnDue[],
+  due: (MentionTurnDue | WebInputTurnDue)[],
   options: {
     queued: ConversationTurnOutcome | "pending" | null;
     refusal?: ConversationTurnCallRefusal;
     attempt?: Partial<MentionTurnAttempt>;
     /** The tries waitedPast() names. */
     waited?: ConversationTurnId[];
+    /** What a web turn's next try does. */
+    retriedWeb?: WebInputTurnRetryStart["outcome"];
+    /** What queuing again a web try its writer never queued does. */
+    requeuedWeb?: WebInputTurnRetryStart["outcome"];
+    /** Whether the pass ended it, or it had ended before; the pass unless said. */
+    ended?: "recorded" | "already_ended";
+    /** How the turn ended; no decision unless said. */
+    state?: ConversationTurnState;
   },
 ) {
   const calls: string[] = [];
+  // A web turn has no Slack thread, so its store says no line goes out.
+  const web = new Set(
+    due.filter((turn) => "web" in turn).map((turn) => turn.turnId),
+  );
   const log =
     (name: string) =>
     async (turnId: ConversationTurnId): Promise<never> => {
@@ -60,7 +75,11 @@ function pass(
       calls: {
         endTurn: async (turnId) => {
           calls.push(`endTurn ${turnId}`);
-          return { state: "no_decision", refusal: options.refusal ?? null };
+          return {
+            ended: options.ended ?? "recorded",
+            state: options.state ?? "no_decision",
+            refusal: options.refusal ?? null,
+          };
         },
       },
       retries: {
@@ -79,7 +98,7 @@ function pass(
         }),
         tell: async (turnId, line) => {
           calls.push(`tell ${line} ${turnId}`);
-          return "enqueued";
+          return web.has(turnId) ? "no_thread" : "enqueued";
         },
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
@@ -102,6 +121,24 @@ function pass(
           outcome: "queued",
           turnId: conversationTurnIdSchema.parse(randomUUID()),
         };
+      },
+      retryWeb: async (turnId, queuing) => {
+        await queuing();
+        calls.push(`retryWeb ${turnId}`);
+        const outcome = options.retriedWeb ?? "queued";
+        return outcome === "queued"
+          ? {
+              outcome,
+              turnId: conversationTurnIdSchema.parse(randomUUID()),
+            }
+          : ({ outcome } as WebInputTurnRetryStart);
+      },
+      requeueWeb: async (turnId) => {
+        calls.push(`requeueWeb ${turnId}`);
+        const outcome = options.requeuedWeb ?? "queued";
+        return outcome === "queued"
+          ? { outcome, turnId }
+          : ({ outcome } as WebInputTurnRetryStart);
       },
       setStatus: async (turn) => {
         calls.push(`setStatus ${turn.thread.threadTs}`);
@@ -293,6 +330,244 @@ describe("endMentionTurns and a turn that waits for its place", () => {
       // Nothing is said in Slack for it either way.
       expect(calls.filter((call) => call.startsWith("tell"))).toEqual([]);
       expect(result).toMatchObject({ unasked: 1, stale: stale ? 1 : 0 });
+    }
+  });
+});
+
+const webDueOf = (
+  ageMs = 60_000,
+  requeuedAgoMs: number | null = null,
+  running = true,
+): WebInputTurnDue => ({
+  turnId: conversationTurnIdSchema.parse(randomUUID()),
+  workspaceId: randomUUID(),
+  agentId: randomUUID(),
+  createdAt: new Date(Date.now() - ageMs),
+  web: true,
+  requeuedAt:
+    requeuedAgoMs === null ? null : new Date(Date.now() - requeuedAgoMs),
+  running,
+});
+
+// What only a Slack turn does: its 👀, its task, its thread's status.
+const slackOnly = (calls: string[]) =>
+  calls.filter((call) =>
+    /^(react|spawn|route|claimReset|setStatus|retry) /.test(call),
+  );
+
+describe("endMentionTurns and a web input's turn", () => {
+  test("a web turn that ended is ended once: its permit closed, its answer posted where it can be, no thread status sent, marked done", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(result).toMatchObject({ ended: 1, reset: 0, retried: 0 });
+  });
+
+  test("a web turn that ended with no decision is tried again with its input, the next attempt, and no line goes to Slack", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "failed", reason: "engine_failed" },
+    });
+
+    const result = await run();
+
+    expect(calls).toContain(`retryWeb ${turn.turnId}`);
+    // The retry line is asked of the store, which has no thread to say it in.
+    expect(calls).toContain(`tell retrying ${turn.turnId}`);
+    expect(slackOnly(calls)).toEqual([]);
+    // Ended once its next try is written: not picked again.
+    expect(calls).toContain(`confirmReset ${turn.turnId}`);
+    expect(result).toMatchObject({ retried: 1, gaveUp: 0, reset: 0 });
+  });
+
+  test("a web turn's third try that ended with no decision is the last: no fourth, and it is marked done", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: untaken,
+      attempt: { attempt: 3, counted: MENTION_TURN_ATTEMPTS },
+    });
+
+    const result = await run();
+
+    expect(calls).not.toContain(`retryWeb ${turn.turnId}`);
+    expect(slackOnly(calls)).toEqual([]);
+    expect(calls).toContain(`confirmReset ${turn.turnId}`);
+    // Its failure line has no thread: nothing is counted as said.
+    expect(result).toMatchObject({ retried: 0, gaveUp: 0, ended: 1 });
+  });
+
+  test("a web turn a budget account refused, or one cancelled as the rollout left on, is not tried again", async () => {
+    const cases = [
+      [{ outcome: "failed", reason: "engine_failed" }, "budget"],
+      [{ outcome: "failed", reason: "rollout_lowered" }, undefined],
+    ] as const;
+    for (const [queued, refusal] of cases) {
+      const turn = webDueOf();
+      const { run, calls } = pass([turn], {
+        queued,
+        ...(refusal === undefined ? {} : { refusal }),
+      });
+
+      const result = await run();
+
+      expect([queued.reason, calls]).toEqual([
+        queued.reason,
+        expect.not.arrayContaining([`retryWeb ${turn.turnId}`]),
+      ]);
+      expect(slackOnly(calls)).toEqual([]);
+      expect(calls).toContain(`confirmReset ${turn.turnId}`);
+      expect(result).toMatchObject({ retried: 0, budgetRefused: 0 });
+    }
+  });
+
+  test("a web turn still in its queue is left there, however long it waits", async () => {
+    const turn = webDueOf(HOUR_MS);
+    const { run, calls } = pass([turn], { queued: "pending" });
+
+    const result = await run();
+
+    expect(calls).toEqual(["waitedPast 10000"]);
+    expect(result).toMatchObject({ ended: 0, retried: 0 });
+  });
+});
+
+describe("a try its writer never queued", () => {
+  test("a web try past its take time with no queue row is queued again, the same turn, not ended", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], { queued: null });
+
+    const result = await run();
+
+    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, "waitedPast 10000"]);
+    expect(result).toMatchObject({ requeued: 1, ended: 0, retried: 0 });
+  });
+
+  test("a web try queued again since by another pass, or by its writer, is left as it is", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: null,
+      requeuedWeb: "duplicate",
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, "waitedPast 10000"]);
+    expect(result).toMatchObject({ requeued: 0, ended: 0 });
+  });
+
+  test("a web try its writer never queued that ended since, not running, is marked done when queuing it again says duplicate: not left due", async () => {
+    const turn = webDueOf(60_000, null, false);
+    const { run, calls } = pass([turn], {
+      queued: null,
+      requeuedWeb: "duplicate",
+      ended: "already_ended",
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual([
+      `requeueWeb ${turn.turnId}`,
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(result).toMatchObject({ requeued: 0, ended: 1, retried: 0 });
+  });
+
+  test("a web try still within its take time, or within one since it was queued again, is waited for", async () => {
+    for (const turn of [webDueOf(10_000), webDueOf(HOUR_MS, 10_000)]) {
+      const { run, calls } = pass([turn], { queued: null });
+
+      const result = await run();
+
+      expect(calls).toEqual(["waitedPast 10000"]);
+      expect(result).toMatchObject({ requeued: 0, ended: 0 });
+    }
+  });
+
+  test("a web try missed again once queued again is ended with nothing tried and no line to Slack, as is one that cannot be queued again", async () => {
+    const cases = [
+      [webDueOf(HOUR_MS, 60_000), undefined],
+      [webDueOf(), "rollout_off"],
+      [webDueOf(), "input_gone"],
+    ] as const;
+    for (const [turn, requeued] of cases) {
+      const { run, calls } = pass([turn], {
+        queued: null,
+        ...(requeued === undefined ? {} : { requeuedWeb: requeued }),
+      });
+
+      const result = await run();
+
+      expect([requeued, calls]).toEqual([
+        requeued,
+        [
+          ...(requeued === undefined ? [] : [`requeueWeb ${turn.turnId}`]),
+          `endTurn ${turn.turnId}`,
+          `reply ${turn.turnId}`,
+          `confirmReset ${turn.turnId}`,
+          "waitedPast 10000",
+        ],
+      ]);
+      expect(result).toMatchObject({ requeued: 0, ended: 1, retried: 0 });
+    }
+  });
+
+  test("a mention's try past its take time with no queue row ends on the line to send it again, once, then its thread is set back", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass([turn], { queued: null });
+
+    const result = await run();
+
+    expect(calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `react ${turn.turnId}`,
+      `spawn ${turn.turnId}`,
+      `route ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `tell unfinished ${turn.turnId}`,
+      `claimReset ${turn.turnId}`,
+      `setStatus ${turn.thread.threadTs}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(result).toMatchObject({ unfinished: 1, retried: 0, gaveUp: 0 });
+  });
+
+  test("a mention's try that ended otherwise, or that a delete or a stop ended before its queue held it, gets no such line", async () => {
+    const cases = [
+      [
+        { outcome: "failed", reason: "engine_failed" },
+        "no_decision",
+        "recorded",
+      ],
+      [null, "voided_by_delete", "already_ended"],
+      [null, "no_decision", "already_ended"],
+    ] as const;
+    for (const [queued, state, ended] of cases) {
+      const turn = dueOf();
+      const { run, calls } = pass([turn], { queued, state, ended });
+
+      const result = await run();
+
+      expect([state, ended, calls]).toEqual([
+        state,
+        ended,
+        expect.not.arrayContaining([`tell unfinished ${turn.turnId}`]),
+      ]);
+      expect(result).toMatchObject({ unfinished: 0 });
     }
   });
 });

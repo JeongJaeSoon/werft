@@ -45,8 +45,15 @@ export const M1_RECHECK_MS = 1_000;
  */
 export const M1_ASK_AGAIN_LONGEST_MS = 300_000;
 
-/** The wait after the `streak`th refusal in a row with no wait asked for. */
-function askAgainAfter(streak: number): number {
+/**
+ * The wait after the `streak`th rate limit in a row that asked for
+ * `askedMs` (0: no wait asked for): as asked, from the second in a row on
+ * no sooner than a mention turn's; else that wait, doubled with each.
+ */
+export function askAgainAfter(streak: number, askedMs: number): number {
+  if (askedMs > 0) {
+    return Math.max(askedMs, streak > 1 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0);
+  }
   return Math.min(
     MENTION_TURN_RETRY_DELAYS_MS[1] * 2 ** Math.max(streak - 1, 0),
     M1_ASK_AGAIN_LONGEST_MS,
@@ -565,14 +572,7 @@ export function createM1Judge(deps: Deps) {
               // asks for a short wait is not asked in a loop either.
               limited += 1;
               streak += 1;
-              const asked = result.retryAfterMs ?? 0;
-              const pause =
-                asked > 0
-                  ? Math.max(
-                      asked,
-                      streak > 1 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
-                    )
-                  : askAgainAfter(streak);
+              const pause = askAgainAfter(streak, result.retryAfterMs ?? 0);
               askAgainAt = new Date(clock() + pause);
               // The limit is no failure of the judgment, however often it
               // comes: it waits, and what ends the wait is the time what it

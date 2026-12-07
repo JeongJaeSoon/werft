@@ -7,7 +7,10 @@ import {
   slackChannelNoticeDedupeKey,
   slackChannelNoticeText,
 } from "./slack-channel-notice.ts";
-import { slackOutboxText } from "./slack-outbox-render.ts";
+import {
+  slackOutboxPresentation,
+  slackOutboxText,
+} from "./slack-outbox-render.ts";
 
 const TARGET = {
   workspaceId: "019a0000-0000-7000-8000-0000000000f1",
@@ -62,12 +65,48 @@ describe("channel notice", () => {
         surfaceUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: { text: slackChannelNoticeText() },
+        body: { text: slackChannelNoticeText(), locale: "ko" },
         dedupeKey:
           "channel-notice:019a0000-0000-7000-8000-0000000000a1:T0ACME:C0GENERAL:3",
       },
     ]);
     expect(slackChannelNoticeDedupeKey(TARGET)).toBe(rows[0]?.dedupeKey ?? "");
+  });
+
+  test("the grey line opens with the Korean notice prefix, like the other notices", async () => {
+    const rows: SurfaceOutboxEntry[] = [];
+    await enqueueSlackChannelNotices({
+      outbox: {
+        unnoticedChannels: async () => [TARGET],
+        enqueue: async (entry) => {
+          rows.push(entry);
+          return "enqueued";
+        },
+      },
+      limit: 1,
+    });
+    const [row] = rows;
+    if (row === undefined) throw new Error("no row enqueued");
+    const presentation = slackOutboxPresentation({
+      kind: row.kind,
+      body: row.body,
+    });
+    expect(presentation).toEqual({
+      kind: "blocks",
+      fallback: true,
+      blocks: [
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: "ℹ️ Werft 안내 · 이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.\nこのチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
+              verbatim: true,
+            },
+          ],
+        },
+      ],
+    });
   });
 
   test("a later attempt after failed rows takes a key of its own", () => {

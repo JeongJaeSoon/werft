@@ -349,12 +349,36 @@ describe("slackOutboxPresentation", () => {
     expect(slackOutboxText(body)).not.toContain("```");
   });
 
-  test.each(["instruction", "failure_notice", "notice"] as const)(
-    "a table in %s stays text without explicit blocks",
+  test("a table in an instruction stays text without explicit blocks", () => {
+    expect(
+      slackOutboxPresentation(
+        claim({ kind: "instruction", body: { text: TABLE_REPLY } }),
+      ),
+    ).toEqual({ kind: "text" });
+  });
+
+  test.each(["failure_notice", "notice"] as const)(
+    "a table in %s is one grey line of its rows, never a table block",
     (kind) => {
-      expect(
-        slackOutboxPresentation(claim({ kind, body: { text: TABLE_REPLY } })),
-      ).toEqual({ kind: "text" });
+      const presentation = slackOutboxPresentation(
+        claim({ kind, body: { text: TABLE_REPLY } }),
+      );
+      expect(presentation).toEqual({
+        kind: "blocks",
+        blocks: [
+          {
+            type: "context",
+            elements: [
+              {
+                type: "mrkdwn",
+                text: `ℹ️ Werft notice · ${slackOutboxText({ text: TABLE_REPLY })}`,
+                verbatim: true,
+              },
+            ],
+          },
+        ],
+        fallback: true,
+      });
     },
   );
 
@@ -402,6 +426,7 @@ async function drainFixture(
     closeFinishedLinks: async () => 0,
     unpostedInstructions: async () => [],
     unmirroredInputs: async () => [],
+    dropInputMirror: async () => false,
     unansweredTurns: async () => [],
     afterTurnReplies: async () => [],
     promptCard: async () => null,
@@ -426,6 +451,9 @@ async function drainFixture(
   };
   const slack: Parameters<typeof drainSlackOutbox>[0]["slack"] = {
     setStatus: async () => {},
+    openDirectMessage: async () => {
+      throw new Error("no DM is opened here");
+    },
     userImage: async (_token, userId) => {
       effects.push(["userImage", userId]);
       return "https://images.example/owner.png";

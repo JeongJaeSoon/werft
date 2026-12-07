@@ -7,7 +7,7 @@ import {
   githubRefNamesAgentBranch,
   storedAgentGitHubFeaturesSchema,
   storedGitHubFeaturesSchema,
-} from "../access-control/github-settings.ts";
+} from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
@@ -446,6 +446,8 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
+    dm_enabled: z.boolean(),
     /**
      * Always null, as nothing moves. Kept for clients of earlier versions,
      * and with its shape: the typed client drops a field that is only null.
@@ -1615,10 +1617,7 @@ export const createAgentRequestSchema = z
     description: agentDescriptionInputSchema
       .transform((description) => description ?? undefined)
       .optional(),
-    /**
-     * Admins name any live team; anyone else only a team they are
-     * in.
-     */
+    /** Admins name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
         issue.input === undefined ? "managing_team_id is required" : undefined,

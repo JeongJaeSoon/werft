@@ -7,7 +7,7 @@ import type { SeatSettings } from "../workers/ports/worker-unit-of-work.ts";
 import {
   entrustedSeats,
   type OwnerFacts,
-  ownerShare,
+  ownerThreshold,
   planLaunches,
   type WaitingSession,
 } from "./launch-order.ts";
@@ -58,7 +58,7 @@ export type TurnEndFacts = {
 
 /**
  * What can be told before the line is read: a slot held under the hold
- * time goes back only from an owner past its share. `running` is what the
+ * time goes back only from an owner that runs many. `running` is what the
  * session's owner runs, this slot included.
  */
 export function slotMayGoBack(
@@ -69,7 +69,7 @@ export function slotMayGoBack(
 ): boolean {
   return (
     facts.heldMs >= facts.holdMs ||
-    facts.running > ownerShare(facts.slotLimit, facts.ownerSharePercent)
+    facts.running > ownerThreshold(facts.slotLimit, facts.ownerSharePercent)
   );
 }
 
@@ -79,8 +79,9 @@ export function slotMayGoBack(
  * own: the free slots and the ones on their way back go to the front of the
  * line first, and then, as if this slot were free too, whoever the order
  * picks takes it. Picked itself, or no one, the session keeps the slot.
- * Another owner under its share takes it at once from an owner past its
- * own; anyone else only once the slot was held the hold time. Long work
+ * Another owner running fewer than `ownerThreshold` takes it at once from
+ * an owner that runs many; anyone else only once the slot was held the
+ * hold time. Long work
  * the long share holds back is a candidate only for a long session's slot,
  * and a session whose last launch gave its slot back after waiting for room
  * is none until `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` has passed since.
@@ -146,9 +147,9 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
   if (picked === undefined || picked.sessionId === session.sessionId) {
     return false;
   }
-  // Under the hold time only an owner past its share got this far.
+  // Under the hold time only an owner that runs many got this far.
   return (
     facts.heldMs >= facts.holdMs ||
-    (picked.owner !== session.owner && !picked.borrowed)
+    (picked.owner !== session.owner && !picked.ownerRunsMany)
   );
 }
