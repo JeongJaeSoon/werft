@@ -458,7 +458,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
     slack: Map<
       string,
       | { state: "read"; text: string }
-      | { state: "loading" | "unavailable" | "deleted" }
+      | { state: "loading" | "unavailable" | "deleted" | "not_loaded" }
     >,
     texts: {
       inputs?: Map<ConversationInputId, string>;
@@ -485,7 +485,12 @@ describe("a turn's message as Slack or Werft gives it", () => {
   }
 
   test("Slack's word on a post is its body state", async () => {
-    for (const state of ["loading", "unavailable", "deleted"] as const) {
+    for (const state of [
+      "loading",
+      "unavailable",
+      "deleted",
+      "not_loaded",
+    ] as const) {
       const read = await one({}, new Map([["1764000000.000100", { state }]]), {
         answer: "답",
       });
