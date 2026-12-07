@@ -112,6 +112,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
             workspaceId,
             agentId: read.agentId,
             thread,
+            dm: read.dm,
             posts,
           });
     return messages.map((message): DmMessage => {

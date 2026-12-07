@@ -1,0 +1,62 @@
+import {
+  ACTOR_INACTIVE,
+  NOT_FOUND,
+  SessionServiceError,
+} from "../../access-control/index.ts";
+import { WorkspaceMcpRemoteError } from "./remote.ts";
+
+export const refused = (reasonCode: string, message: string) =>
+  new SessionServiceError("BAD_REQUEST", message, undefined, {
+    reason_code: reasonCode,
+  });
+
+/** A refusal from the remote server, by what the admin can do about it. */
+function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
+  if (error.reason === "installation_hosts_pending") {
+    return new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      error.message,
+      undefined,
+      { reason_code: error.reason },
+    );
+  }
+  if (error.reason === "unreachable" || error.reason === "mcp_failed") {
+    return new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      error.message,
+      undefined,
+      {
+        reason_code: `mcp_${error.reason === "unreachable" ? "unreachable" : "failed"}`,
+      },
+    );
+  }
+  return new SessionServiceError("BAD_REQUEST", error.message, undefined, {
+    reason_code: error.reason,
+    ...(error.oauthError === null ? {} : { oauth_error: error.oauthError }),
+  });
+}
+
+/** Asked of a server that takes no credential: a token, OAuth, a disconnect. */
+export const NO_CREDENTIAL = () =>
+  refused(
+    "no_credential",
+    "This server takes no credential: there is nothing to set or take out",
+  );
+
+export const notDone = (outcome: "not_found" | "actor_inactive") =>
+  outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
+
+export const CONNECTION_CHANGED = () =>
+  refused(
+    "connection_changed",
+    "The server's connection changed while this was under way; try again",
+  );
+
+export async function remoteCall<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof WorkspaceMcpRemoteError) throw remoteRefusal(error);
+    throw error;
+  }
+}
