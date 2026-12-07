@@ -879,17 +879,26 @@ describe("judgment batches", () => {
         ],
       );
     };
-    /** A called turn of its own topic, waiting to be leased. */
-    const waitingCalled = async () => {
+    /** A turn of its own topic, waiting to be leased. */
+    const waiting = async (
+      priorityClass: "called" | "engaged" | "overheard",
+    ) => {
       await client.query(
         `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
            topic_id, state, take_by, take_ms, priority_class, requester_kind,
            requester_id, turn_nonce, turn_ciphertext)
-         VALUES ($1, $2, 1, $3, 'queued', $4, 30000, 'called', 'user',
-           'U0WAITS', '\\x00', '\\x00')`,
-        [randomUUID(), randomUUID(), randomUUID(), at(10 * MIN).toISOString()],
+         VALUES ($1, $2, 1, $3, 'queued', $4, 30000, $5, 'agent',
+           'agent-slot', '\\x00', '\\x00')`,
+        [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          at(10 * MIN).toISOString(),
+          priorityClass,
+        ],
       );
     };
+    const waitingCalled = () => waiting("called");
     const close = (ms: number, slots: number) =>
       createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), slots });
 
@@ -921,6 +930,24 @@ describe("judgment batches", () => {
       // Two taken and two waiting: four slots leave none for the batch.
       expect(await close(15 * SEC, 4)).toBeNull();
       expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
+    });
+
+    test("a batch leaves the last free slot to an engaged turn waiting, and closes once one is left over", async () => {
+      const ts = await post(0);
+      await leased("called");
+      await waiting("engaged");
+
+      expect(await close(15 * SEC, 2)).toBeNull();
+      expect(await heldTs()).toEqual([ts]);
+      expect(tsOf((await close(15 * SEC, 3))?.batch)).toEqual([ts]);
+    });
+
+    test("an overheard turn waiting keeps no slot from a batch", async () => {
+      const ts = await post(0);
+      await leased("called");
+      await waiting("overheard");
+
+      expect(tsOf((await close(15 * SEC, 2))?.batch)).toEqual([ts]);
     });
 
     test("a judging batch is counted as a slot taken, until it ends", async () => {
