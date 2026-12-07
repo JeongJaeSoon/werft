@@ -340,7 +340,7 @@ async function flowingLine(count: number): Promise<string[]> {
   return keys.slice(1);
 }
 
-test("once the head is through, the calls behind it go one send interval apart in the order they stood, not all at once", async () => {
+test("once the head is through, of the calls behind it asked in one moment one goes, and the next is told what is left of the send interval", async () => {
   const behind = await flowingLine(30);
   const answers = [];
   for (const key of behind) answers.push(await ask(key));
@@ -352,32 +352,35 @@ test("once the head is through, the calls behind it go one send interval apart i
   const told = next !== undefined && "askAgainMs" in next ? next.askAgainMs : 0;
   expect(told).toBeGreaterThan(0);
   expect(told).toBeLessThanOrEqual(PROVIDER_LINE_SEND_INTERVAL_MS);
-
-  // Four callers that each ask again when told, as a proxy holding them does.
-  const callers = behind.slice(1, 5);
-  const outAt = async (key: string): Promise<number> => {
-    for (;;) {
-      const answer = await ask(key);
-      if (answer.go) {
-        const [row] = await db
-          .select({
-            at: sql<string>`extract(epoch FROM ${providerThrottles.lastOutAt}) * 1000`,
-          })
-          .from(providerThrottles);
-        return Number(row?.at);
-      }
-      await Bun.sleep("askAgainMs" in answer ? answer.askAgainMs : 0);
-    }
-  };
-  const times = await Promise.all(callers.map(outAt));
-  expect(times).toEqual([...times].sort((a, b) => a - b));
-  for (const [at, time] of times.entries()) {
-    if (at === 0) continue;
-    expect(time - (times[at - 1] as number)).toBeGreaterThanOrEqual(
-      PROVIDER_LINE_SEND_INTERVAL_MS,
-    );
-  }
 });
+
+// The callers far back are all told the longest wait, so they wake together:
+// what each read of the line before its turn came is stale by then.
+test("a line whose callers all wake in one moment, each asking again when told as a proxy holding it does, empties one send interval apart in the order they stood", async () => {
+  const behind = await flowingLine(30);
+  await Promise.all(
+    behind.map(async (key) => {
+      for (;;) {
+        const answer = await ask(key);
+        if (answer.go) return;
+        await Bun.sleep("askAgainMs" in answer ? answer.askAgainMs : 0);
+      }
+    }),
+  );
+  const { rows } = await client.query<{ key: string; gap: number | null }>(
+    `SELECT line_key AS key,
+       (extract(epoch FROM passed_at - lag(passed_at) OVER (ORDER BY passed_at)) * 1000)::float8 AS gap
+     FROM provider_call_line
+     WHERE passed_at IS NOT NULL AND line_key <> 'turn-00'
+     ORDER BY passed_at`,
+  );
+  expect(rows.map((row) => row.key)).toEqual(behind);
+  const gaps = rows.slice(1).map((row) => row.gap as number);
+  expect(gaps).toHaveLength(28);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(
+    PROVIDER_LINE_SEND_INTERVAL_MS,
+  );
+}, 30_000);
 
 test("two authorizers asking one connection and model's line keep one send interval between them: the time is the database's", async () => {
   const [second, third, fourth] = await flowingLine(4);

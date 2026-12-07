@@ -111,10 +111,14 @@ export function providerLineAnswer(asked: {
   ) {
     return wait(PROVIDER_LINE_HEAD_QUIET_MS - asked.headOutMs);
   }
-  // Its turn has come; it goes at the next send time, told to the ms.
+  // Its turn has come; it goes at the next send time, told to the ms, and
+  // no later than the longest wait should the clock have gone back.
   const early =
     PROVIDER_LINE_SEND_INTERVAL_MS - (asked.sinceLastOutMs ?? Infinity);
-  return early > 0
-    ? { go: false, grade: asked.grade, askAgainMs: Math.ceil(early) }
-    : { go: true };
+  if (early <= 0) return { go: true };
+  const askAgainMs = Math.min(
+    PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
+    Math.ceil(early),
+  );
+  return { go: false, grade: asked.grade, askAgainMs };
 }

@@ -57,6 +57,20 @@ describe("providerLineAnswer", () => {
     }
   });
 
+  test("a last send the clock puts in the future tells a call to ask again no later than the longest wait", () => {
+    expect(
+      providerLineAnswer({
+        ...head,
+        headOutMs: 60_000,
+        sinceLastOutMs: -60_000,
+      }),
+    ).toEqual({
+      go: false,
+      grade: "first",
+      askAgainMs: PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
+    });
+  });
+
   test("the head let out after a 429 keeps the send interval too", () => {
     expect(
       providerLineAnswer({ ...head, headOutMs: null, sinceLastOutMs: 100 }),
