@@ -86,29 +86,56 @@ export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
  * port a row goes through: `notify` a Notifiable, `decision` an Approvable,
  * `direct` the sender's own path. `aiLabelled`: it goes out as the agent's
  * own words, and so ends with the AI line; an instruction and its mirror are
- * a person's words under their name, and a reaction is no post. A new kind
- * has to say.
+ * a person's words under their name, and a reaction is no post. `look`:
+ * `notice`, Werft's own line, shown as one small grey line with no AI line;
+ * `answer`, shown as the agent's message (a card keeps its own blocks either
+ * way). A row's body can turn a single line of an `answer` kind to `notice`
+ * (`asWerftNotice`). A new kind has to say all three.
  */
 export const SURFACE_OUTBOX_KIND_TABLE = {
-  instruction: { send: "direct", aiLabelled: false },
-  reply: { send: "direct", aiLabelled: true },
-  notice: { send: "notify", aiLabelled: true },
-  failure_notice: { send: "notify", aiLabelled: true },
-  input_notice: { send: "decision", aiLabelled: true },
-  welcome: { send: "direct", aiLabelled: true },
-  action_notice: { send: "notify", aiLabelled: true },
-  model_notice: { send: "notify", aiLabelled: true },
-  input_mirror: { send: "direct", aiLabelled: false },
-  channel_notice: { send: "direct", aiLabelled: true },
-  progress: { send: "direct", aiLabelled: true },
-  reaction: { send: "direct", aiLabelled: false },
-  conversation_reply: { send: "direct", aiLabelled: true },
-  emergency_stop_notice: { send: "direct", aiLabelled: true },
-  approval_dm: { send: "notify", aiLabelled: true },
-} as const satisfies Record<
+  instruction: { send: "direct", aiLabelled: false, look: "answer" },
+  reply: { send: "direct", aiLabelled: true, look: "answer" },
+  notice: { send: "notify", aiLabelled: true, look: "notice" },
+  failure_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_notice: { send: "decision", aiLabelled: true, look: "answer" },
+  welcome: { send: "direct", aiLabelled: true, look: "answer" },
+  action_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  model_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_mirror: { send: "direct", aiLabelled: false, look: "answer" },
+  channel_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  progress: { send: "direct", aiLabelled: true, look: "answer" },
+  reaction: { send: "direct", aiLabelled: false, look: "answer" },
+  conversation_reply: { send: "direct", aiLabelled: true, look: "answer" },
+  emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
+} as const satisfies SurfaceOutboxKindTable;
+
+/** Every kind's row of the table; a kind missing any column does not compile. */
+export type SurfaceOutboxKindTable = Record<
   SurfaceOutboxKind,
-  { send: "notify" | "decision" | "direct"; aiLabelled: boolean }
+  {
+    send: "notify" | "decision" | "direct";
+    aiLabelled: boolean;
+    look: SurfaceOutboxLook;
+  }
 >;
+
+export type SurfaceOutboxLook = "answer" | "notice";
+
+/** How a row is shown: its body's mark, else its kind's. */
+export function surfaceOutboxLook(row: {
+  kind: SurfaceOutboxKind;
+  body: Pick<SurfaceOutboxBody, "look">;
+}): SurfaceOutboxLook {
+  return row.body.look ?? SURFACE_OUTBOX_KIND_TABLE[row.kind].look;
+}
+
+/** The body of a line Werft itself says, shown as a notice whatever its kind. */
+export function asWerftNotice<B extends SurfaceOutboxBody>(
+  body: B,
+): B & { look: "notice" } {
+  return { ...body, look: "notice" };
+}
 
 type SurfaceOutboxSend =
   (typeof SURFACE_OUTBOX_KIND_TABLE)[SurfaceOutboxKind]["send"];
@@ -192,6 +219,8 @@ export type SurfaceOutboxBody = {
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
+  /** A line of Werft's own in a kind that is otherwise the agent's words. */
+  look?: "notice";
   sender?: { username: string; slack_user_id?: string };
   /**
    * The person a `conversation_reply` answers, by their Werft name, for its
@@ -508,9 +537,12 @@ export type SurfaceUnpostedInstruction = SurfaceLinkedTurnTarget & {
 };
 
 /**
- * A web input still owed its Slack mirror, and where the mirror goes: its
- * topic's thread, or, for a topic Slack has not placed (`threadTs` ""), the
- * top of its channel, or of the person's DM a placed topic of theirs names.
+ * A web input still owed its Slack mirror, and where the mirror goes.
+ * `known`: its topic's thread, or, for a topic Slack has not placed
+ * (`threadTs` ""), the top of its channel, or of the person's DM a placed
+ * topic of theirs names. `open_dm`: a DM no topic has placed yet, which the
+ * app may open with `dmUserId` (`im:write`). `web_only`: a DM input that
+ * stays on the web, since the DM is turned off or the app may not open it.
  */
 export type UnmirroredWebInput = {
   inputId: ConversationInputId;
@@ -518,14 +550,16 @@ export type UnmirroredWebInput = {
   agentId: string;
   slackAppId: string;
   installationId: string;
-  channelId: string;
-  threadTs: string;
   body: string;
   senderName: string | null;
   /** The sender's Slack account in the installation's team, if linked. */
   senderSlackUserId: string | null;
   locale: UserLocale | null;
-};
+} & (
+  | { place: "known"; channelId: string; threadTs: string }
+  | { place: "open_dm"; dmUserId: string }
+  | { place: "web_only"; reason: "dm_off" | "no_dm_scope" }
+);
 
 /**
  * A request of a live linked session that a person can still settle, with
@@ -915,9 +949,17 @@ export interface SurfaceOutboxStore {
    */
   unmirroredInputs(limit: number): Promise<UnmirroredWebInput[]>;
   /**
+   * The input stays on the web: an input still `pending` with no post and
+   * no mirror row becomes `not_target`, and the rows held for its thread
+   * close. False when it was no longer such an input.
+   */
+  dropInputMirror(inputId: ConversationInputId): Promise<boolean>;
+  /**
    * Closes, unsent, the rows held for a web input's thread longer than
    * `holdMs` (`failed`, `input_unplaced`); an input still unplaced is
-   * marked `unconfirmed`. No new thread is opened for them.
+   * marked `unconfirmed`. No new thread is opened for them. So is a web
+   * input received longer than `holdMs` ago that no mirror row was enqueued
+   * for: Slack is asked nothing more for it.
    */
   closeOverdueHeld(holdMs: number): Promise<number>;
   /**
@@ -1065,9 +1107,13 @@ export type SurfaceOutboxWriter = Pick<
   "enqueue" | "readerLocale"
 >;
 
-/** What a pass finds still to say: turns, requests, progress, notices. */
+/**
+ * What a pass finds still to say: turns, requests, progress, notices; and a
+ * web input it leaves on the web instead.
+ */
 export type SurfaceOutboxDue = Pick<
   SurfaceOutboxStore,
+  | "dropInputMirror"
   | "unansweredTurns"
   | "afterTurnReplies"
   | "capacityWaits"

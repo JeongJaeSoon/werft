@@ -73,6 +73,48 @@ describe("chat.postEphemeral", () => {
   });
 });
 
+describe("conversations.open", () => {
+  const openWith = (answer: unknown) => {
+    const calls: { url: string; body: string }[] = [];
+    const api = createSlackBotApi({
+      apiUrl: "http://slack.invalid/api",
+      fetch: (async (url: string, init: RequestInit) => {
+        calls.push({ url, body: String(init.body) });
+        return Response.json(answer);
+      }) as unknown as typeof fetch,
+    });
+    return {
+      calls,
+      open: () => api.openDirectMessage("xoxb-fixture", "U0ADA"),
+    };
+  };
+
+  test("opens the app's DM with that one person and gives its D channel", async () => {
+    const { calls, open } = openWith({ ok: true, channel: { id: "D0ADA" } });
+    expect(await open()).toBe("D0ADA");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toEndWith("/conversations.open");
+    expect(new URLSearchParams(calls[0]?.body).get("users")).toBe("U0ADA");
+  });
+
+  test("an answer naming no DM channel is no answer to post into", async () => {
+    for (const channel of [{ id: "C0OPS" }, {}]) {
+      const { open } = openWith({ ok: true, channel });
+      await expect(open()).rejects.toThrow();
+    }
+  });
+
+  test("a refusal is Slack's answer, with its code", async () => {
+    const { open } = openWith({ ok: false, error: "missing_scope" });
+    const error = await open().then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(SlackApiError);
+    expect(error).toMatchObject({ code: "missing_scope", answered: true });
+  });
+});
+
 describe("the bot token's scopes", () => {
   const scopesOf = (headers: Record<string, string>) =>
     createSlackConfigApi({

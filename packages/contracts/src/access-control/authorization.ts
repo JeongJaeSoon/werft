@@ -353,7 +353,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
-  // the workspace's owner and admins.
+  // the workspace's admins.
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",

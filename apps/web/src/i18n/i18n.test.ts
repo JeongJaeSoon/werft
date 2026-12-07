@@ -268,6 +268,18 @@ describe("i18n", () => {
     );
   });
 
+  test("the workspace memory ceiling hint names admins alone, in every locale", () => {
+    expect(ko["memoryAccess.ceiling.hint"]).toBe(
+      "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
+    );
+    expect(en["memoryAccess.ceiling.hint"]).toBe(
+      "No agent's memory works above this ceiling. Admins can change it.",
+    );
+    expect(ja["memoryAccess.ceiling.hint"]).toBe(
+      "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+    );
+  });
+
   test("menu paths use one separator, '>', in every locale", () => {
     // The public docs write menu paths with ">"; a "›" here reads as a
     // different menu.

@@ -23,6 +23,8 @@ export type ProviderLineCall = {
   grade: ProviderCallGrade;
   /** The proxy's exchange that asks. */
   exchangeId: string;
+  /** providerLineAnswer's `uncachedBytes`. */
+  uncachedBytes?: number | undefined;
 };
 
 const ms = (value: number) => sql`${value}::int * interval '1 millisecond'`;
@@ -49,7 +51,8 @@ export async function lockProviderLine(
  * clock. No line stands while the provider's last wait ran out a while ago
  * and no row asks: the call goes and nothing is written. Otherwise the call
  * takes its row, or finds the one its turn stood in before with the time it
- * first waited from, and goes only in its turn.
+ * first waited from, and goes only in its turn, a send interval after the
+ * call the line let out before it.
  */
 export async function askProviderLine(
   db: Database,
@@ -92,14 +95,20 @@ export async function askProviderLine(
     const [state] = rowsOf<{
       wait_left_ms: number | string | null;
       head_out_ms: number | string | null;
+      since_last_out_ms: number | string | null;
+      minute_input_tokens: number | string | null;
       ahead: number;
     }>(
       await tx.execute(sql`
         SELECT
+          (SELECT pt.minute_input_tokens
+            FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS minute_input_tokens,
           (SELECT extract(epoch FROM pt.throttled_until - clock_timestamp()) * 1000
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS wait_left_ms,
           (SELECT extract(epoch FROM clock_timestamp() - pt.probe_out_at) * 1000
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS head_out_ms,
+          (SELECT extract(epoch FROM clock_timestamp() - pt.last_out_at) * 1000
+            FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS since_last_out_ms,
           (SELECT count(*)::int FROM ${providerCallLine} o, ${providerCallLine} me
             WHERE ${here(sql`me`)} AND me.line_key = ${call.key}
               AND ${here(sql`o`)} AND o.line_key <> me.line_key
@@ -109,21 +118,35 @@ export async function askProviderLine(
                   AND (o.waiting_since, o.line_key) < (me.waiting_since, me.line_key)))
           ) AS ahead`),
     );
-    const headOutMs = state?.head_out_ms ?? null;
+    const told = (value: number | string | null | undefined) =>
+      value == null ? null : Number(value);
     const answer = providerLineAnswer({
       grade: call.grade,
       waitLeftMs: Number(state?.wait_left_ms ?? 0),
       ahead: state?.ahead ?? 0,
-      headOutMs: headOutMs === null ? null : Number(headOutMs),
+      headOutMs: told(state?.head_out_ms),
+      uncachedBytes: call.uncachedBytes,
+      minuteInputTokens: told(state?.minute_input_tokens),
+      sinceLastOutMs: told(state?.since_last_out_ms),
     });
+    if ("tooLarge" in answer) {
+      // It leaves the line, so no row waits behind a call that never goes.
+      await tx.execute(sql`
+        DELETE FROM ${providerCallLine} l
+        WHERE ${here(sql`l`)} AND l.line_key = ${call.key}`);
+    }
     if (!answer.go) return answer;
     await tx.execute(sql`
       UPDATE ${providerCallLine} l
       SET passed_at = clock_timestamp(), passed_exchange_id = ${call.exchangeId}::uuid
       WHERE ${here(sql`l`)} AND l.line_key = ${call.key}`);
+    // The line's one clock for its send interval: every authorizer reads
+    // and writes it here, under the line's lock.
     await tx.execute(sql`
-      UPDATE ${providerThrottles} pt SET probe_out_at = clock_timestamp()
-      WHERE ${here(sql`pt`)} AND pt.probe_out_at IS NULL`);
+      UPDATE ${providerThrottles} pt
+      SET last_out_at = clock_timestamp(),
+        probe_out_at = COALESCE(pt.probe_out_at, clock_timestamp())
+      WHERE ${here(sql`pt`)}`);
     return answer;
   });
 }

@@ -159,13 +159,16 @@ export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 /**
  * How many tries of an input count, up to the given attempt: one its permit
  * refused for want of a place (a concurrency limit) is waited out, not
- * counted. A try's permit kept with its turn, as every try's is.
+ * counted, and neither is one that ended waiting on its provider (told to
+ * wait its turn in the provider's line, or answered 429). A try's permit kept
+ * with its turn, as every try's is.
  */
 export const countedTries = (inputId: SQL, attempt: SQL) => sql`(
   SELECT count(*)::int FROM conversation_turn_queue c
   LEFT JOIN conversation_turn_permits cp ON cp.turn_id = c.turn_id
   WHERE c.input_id = ${inputId} AND c.attempt <= ${attempt}
-    AND cp.refusal IS DISTINCT FROM 'concurrency')`;
+    AND cp.refusal IS DISTINCT FROM 'concurrency'
+    AND cp.waited_on_provider IS NOT TRUE)`;
 
 // A turn ending keeps its sealed input only when what is sealed is the input
 // alone (a lease seals it so; an end before one reseals it right after) and it
@@ -205,7 +208,8 @@ function outcomeOf(stored: unknown): ConversationTurnOutcome {
       stored.reason === "stale" ||
       stored.reason === "lease_expired" ||
       stored.reason === "emergency_stopped" ||
-      stored.reason === "rollout_lowered") &&
+      stored.reason === "rollout_lowered" ||
+      stored.reason === "dm_turned_off") &&
     Object.keys(stored).length === 2
   ) {
     return { outcome: "failed", reason: stored.reason };
