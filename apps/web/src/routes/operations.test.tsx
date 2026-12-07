@@ -444,6 +444,95 @@ describe("사용량·한도", () => {
     ).toStartWith("?scope=installation&");
   });
 
+  describe("개요의 실행 대기열", () => {
+    const FLOW = {
+      window_sec: 3600,
+      refreshed_at: "2026-10-24T12:40:00.000Z",
+      ended_turns: 42,
+      claim_wait_p95_ms: 8200,
+    };
+    const statCard = (label: string) =>
+      screen.getByText(label).closest("[data-slot='stat-card']");
+
+    test("owner: /v1/execution-queue의 끝난 턴 수와 대기 p95를 slot 줄 아래에 보인다", async () => {
+      setSystemTime(NOW);
+      const { api } = renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () => json(200, FLOW),
+        ...usageRoutes,
+      });
+      const section = await screen.findByRole("region", {
+        name: "실행 대기열 · 최근 1시간",
+      });
+      await within(section).findByText("42");
+      expect(statCard("끝난 턴")?.textContent).toContain("42");
+      expect(statCard("대기 시간 p95")?.textContent).toContain("8.2초");
+      expect(
+        api.calls.filter((call) => call.path === "/v1/execution-queue"),
+      ).toHaveLength(1);
+    });
+
+    test("잰 턴이 없으면 두 칸 모두 0이 아니라 잴 수 없음이다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () =>
+          json(200, { ...FLOW, ended_turns: null, claim_wait_p95_ms: null }),
+        ...usageRoutes,
+      });
+      expect(await screen.findAllByText("잴 수 없음")).toHaveLength(2);
+    });
+
+    test("옛 api(404)면 두 칸만 빠지고 slot 줄과 나머지 개요는 남는다", async () => {
+      setSystemTime(NOW);
+      const { api } = renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () =>
+          apiError(404, "NOT_FOUND", "Not found"),
+        ...usageRoutes,
+      });
+      expect(
+        await screen.findByText("동시 실행 슬롯 · 설치 전체"),
+      ).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/execution-queue"),
+        ).toBe(true),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText("실행 대기열 · 최근 1시간")).toBeNull(),
+      );
+      expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+      expect(await screen.findByText("release-notes-writer")).toBeTruthy();
+    });
+
+    test("읽지 못하면 그 자리에만 실패와 다시 시도가 나오고, 다시 시도하면 값이 선다", async () => {
+      setSystemTime(NOW);
+      let fail = true;
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () =>
+          fail ? apiError(500, "internal", "boom") : json(200, FLOW),
+        ...usageRoutes,
+      });
+      const retry = await screen.findByRole("button", { name: "다시 시도" });
+      const section = screen.getByRole("region", {
+        name: "실행 대기열 · 최근 1시간",
+      });
+      expect(within(section).getByRole("button", { name: "다시 시도" })).toBe(
+        retry,
+      );
+      expect(screen.getByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
+      fail = false;
+      await (await setupUser()).click(retry);
+      await within(section).findByText("8.2초");
+    });
+  });
+
   for (const [role, who] of [["member", memberMe]] as const) {
     test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 한도 탭은 있다`, async () => {
       setSystemTime(NOW);
@@ -461,6 +550,10 @@ describe("사용량·한도", () => {
       expect(screen.queryByRole("group", { name: "집계 범위" })).toBeNull();
       expect(screen.queryByText("동시 실행 슬롯 · 설치 전체")).toBeNull();
       expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
+      expect(
+        api.calls.some((call) => call.path === "/v1/execution-queue"),
+      ).toBe(false);
+      expect(screen.queryByText("실행 대기열 · 최근 1시간")).toBeNull();
       expect(
         api.calls
           .filter((call) => call.path.startsWith("/v1/usage/"))
