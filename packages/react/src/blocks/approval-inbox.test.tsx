@@ -877,7 +877,7 @@ describe("ApprovalInbox", () => {
     ["hold", "hold"],
     ["칸 없음(옛 서버)", undefined],
   ] as const) {
-    test(`만료 뒤 멈춰 있는 park 묶음(${label})은 거절로 보고 이어 간다고 말하지 않고, 누군가 다시 시작할 때까지 멈춰 있다고 말한다`, async () => {
+    test(`만료 뒤 멈춰 있는 park 묶음(${label})은 거절로 보고 이어 간다고 말하지 않고, 기한 안의 답이 이어 가며 기한이 지나면 누군가 다시 시작할 때까지 멈춰 있다고 말한다`, async () => {
       const parked: PendingRequest = {
         ...permission("req_1", "Bash"),
         state: "parked",
@@ -900,9 +900,7 @@ describe("ApprovalInbox", () => {
             /^Paused while waiting for an answer. An answer by /,
           )
         ).textContent,
-      ).toMatch(
-        / carries it on; with none, it stays paused until someone resumes it.$/,
-      );
+      ).toMatch(/ carries it on\.$/);
       expect(view.queryByText(/counts as declined/)).toBeNull();
       view.unmount();
       const lapsed = renderInbox({
@@ -922,6 +920,38 @@ describe("ApprovalInbox", () => {
       lapsed.unmount();
     });
   }
+
+  test("기한이 지나 일시 정지한 채 답을 받는 요청은 지금 답하면 이어 간다고 말하고, 허용 단추가 그대로 보낸다", async () => {
+    const user = await setupUser();
+    const view = renderInbox({
+      open: [],
+      body: (
+        <PendingAnswers
+          sessionId={SESSION_ID}
+          items={[
+            {
+              ...permission("req_1", "Bash"),
+              state: "parked",
+              expires_at: "2020-01-01T00:00:00.000Z",
+              on_expiry: "hold",
+              expired: true,
+            },
+          ]}
+          continueIn="session"
+        />
+      ),
+    });
+    await view.findByText(
+      "Paused because the deadline passed. Answer now to carry it on.",
+    );
+    expect(view.queryByText(/Nobody answered/)).toBeNull();
+    await user.click(view.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(view.posted).toHaveLength(1));
+    expect(view.posted[0]?.body).toMatchObject({
+      request_id: "req_1",
+      kind: "permission",
+    });
+  });
 
   test("대기 목록을 다시 읽으면 내게 온 이유도 다시 읽는다", async () => {
     const view = renderInbox({

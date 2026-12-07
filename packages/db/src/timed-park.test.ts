@@ -975,7 +975,7 @@ describe("a timed park nobody answers before it expires", () => {
       .where(eq(turnContinuations.parkedTurnId, parkedTurnRowId));
   }
 
-  test("carries the turn on with the denial, the pause lifts, and no grant is made", async () => {
+  test("stays paused for a person: the request expires, nothing is carried on, and no grant is made", async () => {
     const parked = await parkedByClock();
     await lapse(parked.requestId);
 
@@ -984,15 +984,10 @@ describe("a timed park nobody answers before it expires", () => {
     ]);
 
     expect((await row(parked.requestId)).settledOutcome).toBe("expired");
-    const carried = await continuationsOf(parked.turnRowId);
-    expect(carried).toHaveLength(1);
-    expect(carried[0]?.status).toBe("queued");
-    expect(carried[0]?.message).toContain(
-      "Bash call: nobody answered before it expired, so it is denied.",
-    );
+    expect(await continuationsOf(parked.turnRowId)).toEqual([]);
     expect(await admission(parked.sessionId)).toEqual({
-      admission: "resuming",
-      pauseReason: null,
+      admission: "paused",
+      pauseReason: "awaiting_input",
     });
     expect(
       await db
@@ -1000,23 +995,27 @@ describe("a timed park nobody answers before it expires", () => {
         .from(permissionGrants)
         .where(eq(permissionGrants.sessionId, parked.sessionId)),
     ).toEqual([]);
+    // Held, it is no candidate for the next pass.
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([]);
   });
 
-  test("a false saved for the retired switch does not leave an all-expired system park paused: the turn is carried on", async () => {
-    const parked = await parkedByClock();
-    await saveRetiredSwitch(false);
-    await lapse(parked.requestId);
+  test("whatever is saved for the retired switch, an all-expired system park stays paused", async () => {
+    for (const saved of [false, true]) {
+      const parked = await parkedByClock();
+      await saveRetiredSwitch(saved);
+      await lapse(parked.requestId);
 
-    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([
-      parked.sessionId,
-    ]);
+      expect(await expireParkedGroups(db, EXPIRY_PASS)).toContain(
+        parked.sessionId,
+      );
 
-    expect((await row(parked.requestId)).settledOutcome).toBe("expired");
-    expect(await continuationsOf(parked.turnRowId)).toHaveLength(1);
-    expect(await admission(parked.sessionId)).toEqual({
-      admission: "resuming",
-      pauseReason: null,
-    });
+      expect((await row(parked.requestId)).settledOutcome).toBe("expired");
+      expect(await continuationsOf(parked.turnRowId)).toEqual([]);
+      expect(await admission(parked.sessionId)).toEqual({
+        admission: "paused",
+        pauseReason: "awaiting_input",
+      });
+    }
   });
 
   test("a park a person took over stays paused when its requests expire", async () => {

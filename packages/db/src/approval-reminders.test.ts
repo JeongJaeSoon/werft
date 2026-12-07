@@ -806,20 +806,14 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
     await client.exec("SET session_replication_role = DEFAULT");
   };
 
-  test("a system park carries on, whatever is saved for the retired switch; a person's pause holds; a drain park carries on", async () => {
+  test("a system park holds, whatever is saved for the retired switch; so does a person's pause; a drain park carries on", async () => {
     const w = await world({ channel: "web", thread: false });
     await w.parkedAgo(MINUTE);
     await asked(w.sessionId);
     const owner = w.workspaceId;
-    expect(await onExpiry(w.sessionId, owner)).toEqual([
-      "carry_on",
-      "carry_on",
-    ]);
-    await saveRetiredSwitch(false);
-    expect(await onExpiry(w.sessionId, owner)).toEqual([
-      "carry_on",
-      "carry_on",
-    ]);
+    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
+    await saveRetiredSwitch(true);
+    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
     // A person took the pause over.
     await db
       .update(sessions)
@@ -845,7 +839,7 @@ describe("a parked group that lapses with no answer", () => {
       .set({ expiresAt: sql`now() - interval '1 minute'` })
       .where(eq(pendingRequests.sessionId, sessionId));
 
-  test("a console session's requester is told in a DM that it was declined and to carry on in its session on the web", async () => {
+  test("a console session's requester is told in a DM that it expired and the task is paused, to answer it or carry on in its session on the web", async () => {
     const w = await world({ channel: "web", thread: false });
     await lapse(w.sessionId);
     expect(await expireParkedGroups(db, PASS)).toEqual([w.sessionId]);
@@ -872,7 +866,7 @@ describe("a parked group that lapses with no answer", () => {
     ).toEqual([["pending", null]]);
   });
 
-  test("a DM session's requester is told in its thread to carry on there", async () => {
+  test("a DM session's requester is told in its thread that the task is paused, to answer it or carry on there", async () => {
     const w = await world({ channel: "slack", thread: true });
     await lapse(w.sessionId);
     await expireParkedGroups(db, PASS);
@@ -896,9 +890,9 @@ describe("a parked group that lapses with no answer", () => {
     ).toEqual([["pending", null]]);
   });
 
-  test("a false saved for the retired switch leaves no group held untold: the requester is told it expired", async () => {
+  test("whatever is saved for the retired switch, no group held at its expiry is left untold: the requester is told it is paused", async () => {
     const w = await world({ channel: "slack", thread: true });
-    await saveRetiredSwitch(false);
+    await saveRetiredSwitch(true);
     await lapse(w.sessionId);
     await expireParkedGroups(db, PASS);
     expect(
