@@ -29,6 +29,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { writeDmEnabled } from "../agents/index.ts";
 import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import {
   deleteChannelSummary,
@@ -46,10 +47,12 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  bindingModeRead,
   cancelChannelPosts,
   channelBindingKind,
   endChannelStop,
   enqueueEmergencyStopNotice,
+  insertDmBindingRow,
   lockChannelKind,
   lockChannelSessions,
   lockStopScope,
@@ -75,7 +78,7 @@ const columns = {
   installationId: surfaceBindings.installationId,
   channelId: surfaceBindings.externalSurfaceId,
   channelKind: surfaceBindings.surfaceKind,
-  mode: surfaceBindings.mode,
+  mode: bindingModeRead(),
   listen: surfaceBindings.listen,
   m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
   reportMode: surfaceBindings.reportMode,
@@ -295,6 +298,12 @@ async function set(
           createdBy: right.userId,
           createdAt: DB_NOW,
         });
+      }
+      // The DM row a console of the release before saves is the agent's
+      // one-to-one setting, which the row read below carries as its mode.
+      if (input.channelId === null) {
+        const enabled = input.mode === "on";
+        await writeDmEnabled(tx, { ...input, workspaceId, agentId, enabled });
       }
       const [row] = await tx
         .select(columns)
@@ -636,22 +645,7 @@ export function createPostgresSurfaceBindingStore(
         .from(surfaceBindings)
         .where(channelOf(id, null))
         .limit(1);
-      if (!live) {
-        const { actions, disclosure } = DEFAULT_SURFACE_CEILING;
-        await db.execute(sql`
-          INSERT INTO ${surfaceBindings} (id, workspace_id, agent_id, surface,
-            installation_id, surface_kind, mode, ceiling_actions,
-            ceiling_disclosure)
-          SELECT ${randomUUID()}, i.workspace_id, i.agent_id, 'slack',
-            i.installation_id, 'dm', 'on',
-            ARRAY[${sql.join(
-              actions.map((action) => sql`${action}`),
-              sql`, `,
-            )}]::text[], ${disclosure}
-          FROM ${agentIdentities} i
-          WHERE i.installation_id = ${id} AND i.status = 'active'
-          ON CONFLICT DO NOTHING`);
-      }
+      if (!live) await insertDmBindingRow(db, id);
       return resolveSlackChannel(db, id, null);
     },
     async ensureInvitedChannel(installationId, channelId, channelKind) {
@@ -1618,7 +1612,7 @@ async function channelNotFound(
 }
 
 // Only the agent's admins decide, in person, read again under lock: a
-// workspace owner or admin who does not administer the agent is refused like
+// workspace admin who does not administer the agent is refused like
 // anyone else, so the check `callerHoldsRight` makes (role or agent admin)
 // is not used, and a key is refused even when its creator is an admin.
 async function resolve(

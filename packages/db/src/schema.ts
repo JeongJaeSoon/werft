@@ -1796,12 +1796,11 @@ export const sessions = pgTable(
     // came after. Any commit clears an advisory one.
     checkpointPendingAttemptId: text("checkpoint_pending_attempt_id"),
     // The earlier revision the session was last restored from because the
-    // pointer's own checkpoint was damaged. While set, the
-    // session's state is that revision's, not the pointer's; the next
-    // committed checkpoint, or another attempt restoring the pointer,
-    // clears it. The attempt column names the attempt that was last handed
-    // a restore plan on the current pointer, fallback or not: that attempt
-    // is held to the base it was given.
+    // pointer's own checkpoint was damaged. While set, the session's state is
+    // that revision's, not the pointer's; the next committed checkpoint, or
+    // another attempt restoring the pointer, clears it. The attempt column
+    // names the attempt that was last handed a restore plan on the current
+    // pointer, fallback or not: that attempt is held to the base it was given.
     checkpointFallbackRevision: integer("checkpoint_fallback_revision"),
     checkpointRestoreAttemptId: text("checkpoint_restore_attempt_id"),
     // Set by a start_fresh recovery decision: the last turn that
@@ -4757,14 +4756,14 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// Nothing reads or writes it any more. It stays one release so an API from the
+// release before, still beating during a rolling upgrade, finds the table its
+// heartbeat writes; a later migration drops it.
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // Stamped by whoever heartbeats, from its own TTL; the orphan reconciler
-  // compares against this and holds no TTL of its own, so a TTL set on one
-  // process cannot be judged by another's.
   leaseExpiresAt: timestamp("lease_expires_at", {
     withTimezone: true,
   }).notNull(),
@@ -4887,6 +4886,7 @@ export const agents = pgTable(
      */
     packagesEnabled: boolean("packages_enabled").notNull().default(false),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
+    dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.
@@ -6346,6 +6346,8 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When the turn-ending pass queued this unqueued web try again, once.
+    requeuedAt: timestamp("requeued_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -6388,6 +6390,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NOT NULL AND ${table.origin} = 'm2'`,
+      ),
+    // The same walk of a web input's turns, not ended yet: these alone.
+    index("conversation_turns_web_status_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")
@@ -6507,11 +6515,11 @@ export const conversationTurnPermits = pgTable(
     // Every call's key; its attempt is the call's number in the turn.
     callKey: text("call_key").$type<ConversationCallKey>().notNull(),
     calls: integer().notNull().default(0),
-    // The read tools' calls made on it, the one refused past the limit too,
-    // and its thread reads; a 429 sets the reads to the limit, so none
-    // follows in the turn.
+    // Read tool calls (the refused one too), thread reads (a 429 sets them to
+    // the limit) and the names of the tools it used; null on an older permit.
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
+    readTools: text("read_tools").array().default(sql`'{}'::text[]`),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),

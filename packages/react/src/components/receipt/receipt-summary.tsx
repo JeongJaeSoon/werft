@@ -99,6 +99,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_achievement_judge: "성과 판정 설정 변경",
   set_web_fetch_preflight: "WebFetch 사전 도메인 확인 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",
+  set_agent_dm_enabled: "에이전트 개인 대화 설정 변경",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
   set_audit_retention: "감사 기록 보존 기간 변경",
   rejudge_session: "성과 다시 판정",

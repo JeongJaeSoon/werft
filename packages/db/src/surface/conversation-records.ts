@@ -199,7 +199,7 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
  * its own input goes on. A receipt keeps who, which conversation and how many
  * rows. Calling again removes nothing more and writes nothing, but stops what
  * a failure after an earlier commit left running. `by` is the email of an
- * owner or admin of the conversation's workspace.
+ * admin of the conversation's workspace.
  */
 export async function deleteConversationRecords(
   db: Database,

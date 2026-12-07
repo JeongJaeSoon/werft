@@ -31,7 +31,7 @@ export type TeamDetail = Team & { members: TeamMember[] };
 
 /**
  * Who is changing a team. Each write re-reads, under a share lock, that this
- * person is still a live owner or admin of `workspaceId`.
+ * person is still a live admin of `workspaceId`.
  */
 export type TeamActor = {
   principal: Principal;

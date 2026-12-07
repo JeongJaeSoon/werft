@@ -147,7 +147,7 @@ async function mention(appended: { resumed?: true }) {
       channelKind: async () => "channel",
       channelPlace: async () => ({ kind: "channel" }),
       userInfo: async () => ({ id: "U1", teamId: "T1" }),
-      threadReplies: async () => [],
+      threadReplies: async () => ({ messages: [], nextCursor: null }),
       permalink: async () => "https://slack.example/p",
     },
     boundReplies: {

@@ -66,7 +66,7 @@ scripts/local.sh status
 
 - postgres(+ 한 번 도는 `migrate`), localstack(SeaweedFS S3), fake-git(샘플 저장소 `agent/sample-app`을 내주는 GitHub App 모의 서버), fake-messages·fake-mcp(`--fake-model`일 때만), egress-proxy
 - `api`(`127.0.0.1:3000`)와 `scheduler`(5초마다 한 pass로 세션마다 worker 컨테이너를 띄운다)
-- `reconciler`(pass가 끝날 때마다 10초 쉬고 다음 pass를 돈다. lease가 만료된 세션과 orphan 세션을 다시 queue에 넣거나 복구 대상으로 표시하고, 기한을 넘긴 interrupt·terminate receipt를 `unknown`으로 마감한다. 사용량 API가 읽는 도구 호출 표도 이 pass가 채운다)
+- `reconciler`(pass가 끝날 때마다 10초 쉬고 다음 pass를 돈다. lease가 만료된 세션을 다시 queue에 넣거나 복구 대상으로 표시하고, 기한을 넘긴 interrupt·terminate receipt를 `unknown`으로 마감한다. 사용량 API가 읽는 도구 호출 표도 이 pass가 채운다)
 - `worker`는 상주하지 않는다. 이미지 빌드와 `claude --version` 확인만 하고 끝난다. 실제 워커는 scheduler가 세션마다 띄운다
 
 `key`는 API 컨테이너 안에서 key CLI(`apps/control-host/src/api/keys.ts`)를 돌린다. key는 stdout에 **한 번만** 출력되고, 폐기할 때 쓰는 key id는 stderr의 `key_id …` 줄에 나온다. 위 `echo`는 발급됐는지만 앞 12자로 확인한다. `demo-key`는 데모 owner(`demo-owner@example.test`)의 개인 key를 workspace `demo`에 발급한다(`key --workspace <workspace id> --personal <user id>`와 같다). 세션은 언제나 에이전트 release로 만들므로, `demo-release release-notes`가 데모 에이전트 `release-notes`의 활성 release id를 읽어 `WERFT_AGENT_RELEASE_ID`에 넣는다. 둘 다 `up --fake-model`이 만든 데모 데이터를 읽기만 한다. `--scopes`는 필수이며 위 목록이 전부다. 복구 결정(`sessions:recover`)을 빼면 ⑨의 recovery 호출이 403이다.
@@ -82,13 +82,13 @@ scripts/local.sh status
 | owner | `demo-owner@example.test` | `demo-local-only` |
 | member | `demo-member@example.test` | `demo-local-only` |
 
-- 사용자가 없는 설치에서는 데모 owner가 첫 owner가 되고 workspace `demo`(이름 `Demo`)가 생긴다. 이미 owner가 있는 설치에서는 살아 있는 owner가 그 workspace로 초대하고 수락한 것과 같게 더한다.
+- 사용자가 없는 설치에서는 데모 owner가 첫 admin이 되고 workspace `demo`(이름 `Demo`)가 생긴다. 이미 admin이 있는 설치에서는 살아 있는 admin이 그 workspace로 초대하고 수락한 것과 같게 더한다.
 - 같은 이메일의 사용자가 이미 있으면 건드리지 않는다. 비밀번호나 역할을 바꿨어도 그대로 둔다. 그래서 `up`을 다시 돌려도 중복이나 데이터 변화가 없다.
 - 계정을 만든 뒤 데모 owner가 가져온 설정 문서의 `"stored": true` 값을 API(`POST /v1/installation/settings/{connections|repositories}/{id}/credential`)로 넣는다(`scripts/lib/seed-credentials.sh`). `--fake-model`이면 fake 모델 연결의 자리표시 key, 옵션이 없으면 셸의 `ANTHROPIC_API_KEY`(있을 때만), 둘 다 fake GitHub App의 키다. 값은 fake-git 컨테이너의 stdin으로만 간다.
-- 이미 떠 있는 스택에는 `scripts/local.sh demo-accounts`가 빠진 계정만 더한다. `LOCAL_DEMO_ACCOUNTS=0 scripts/local.sh up --fake-model`은 계정을 만들지 않고 값도 넣지 않는다. 그때는 첫 owner를 만든 뒤 콘솔에서 넣거나, 그 owner의 세션 cookie(`__Host-werft_session=…`)를 stdin 첫 줄로 주고 `scripts/local.sh store-keys`를 실행한다. 첫 owner를 직접 만들 때는 이렇게 띄우고, `docker compose --profile apps exec -T api bun run apps/control-host/src/main.ts admin bootstrap-owner --email <owner-email> --out /tmp/owner-link.json`이 컨테이너 안 파일에 쓰는 일회용 설정 링크를 연다(파일은 `exec -T api cat`으로 읽고 지운다. 데모 owner가 있으면 링크를 만들지 않는다).
+- 이미 떠 있는 스택에는 `scripts/local.sh demo-accounts`가 빠진 계정만 더한다. `LOCAL_DEMO_ACCOUNTS=0 scripts/local.sh up --fake-model`은 계정을 만들지 않고 값도 넣지 않는다. 그때는 첫 admin을 만든 뒤 콘솔에서 넣거나, 그 admin의 세션 cookie(`__Host-werft_session=…`)를 stdin 첫 줄로 주고 `scripts/local.sh store-keys`를 실행한다. 첫 admin을 직접 만들 때는 이렇게 띄우고, `docker compose --profile apps exec -T api bun run apps/control-host/src/main.ts admin bootstrap-owner --email <owner-email> --out /tmp/owner-link.json`이 컨테이너 안 파일에 쓰는 일회용 설정 링크를 연다(파일은 `exec -T api cat`으로 읽고 지운다. 데모 owner가 있으면 링크를 만들지 않는다).
 - 만들지 않는 조건: Docker가 이 머신의 것이 아니거나(`DOCKER_HOST`나 지금 docker context의 주소가 `unix://`·`npipe://`가 아님) 떠 있는 api 컨테이너가 게시한 포트 중 하나라도 loopback(`127.0.0.1`·`[::1]`) 밖에 열려 있으면 `local.sh: demo accounts not added: …`를 출력하고 계정 없이 `up`을 마친다.
 - 계정을 쓰는 CLI(`apps/control-host/src/api/demo-accounts.ts`)도 스스로 거부한다. `DEMO_ACCOUNTS=local`(`local.sh`만 넘긴다)이 없거나, Kubernetes 안(`KUBERNETES_SERVICE_HOST`)이거나, `DATABASE_URL`의 host가 compose의 `postgres`나 이 머신(`localhost`·`127.0.0.1`·`[::1]`)이 아니거나 query(`?host=` 등 연결 대상을 바꿀 수 있는 옵션)가 붙어 있으면 아무것도 쓰지 않고 exit 2로 끝난다.
-- 사용자는 있는데 살아 있는 owner가 없는 설치도 거부한다. 그 상태의 bootstrap은 복구여서 모든 세션을 끝낸다.
+- 사용자는 있는데 살아 있는 admin이 없는 설치도 거부한다. 그 상태의 bootstrap은 복구여서 모든 세션을 끝낸다.
 
 `--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/api/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 활성화하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 작업 중, 권한 요청 대기, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 작업 중·권한 요청 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 작업 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 작업 중으로 남고, 질문·권한 요청은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·작업 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 연동 계정(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
 
@@ -186,7 +186,7 @@ REQ=$(get "/v1/sessions/$SID/pending-requests" | jq -r '.items[0].request_id')
 { "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Write", "input": { "content": "alpha\n", "file_path": ".claude/hello.txt" }, "expires_at": "…" } ] }
 ```
 
-요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 owner가 웹 콘솔의 설정 > 워크스페이스 > 실행 한도("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
+요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 admin이 웹 콘솔의 설정 > 워크스페이스 > 실행 한도("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
 
 ### ④ 응답
 
@@ -198,7 +198,7 @@ get "/v1/sessions/$SID/turns/1" | jq -e '.status == "completed"'
 get_as "/v1/receipts/$(echo "$answer" | jq -r .receipt_id)" | jq '{operation, status}'
 ```
 
-답은 웹에 로그인한 사람으로 보낸다. 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 그래서 세션을 연 key(1장의 `KEY`)의 주인인 데모 owner로 `POST /v1/auth/login`에 로그인해 받은 세션 cookie(`OWNER_COOKIE`)로 답한다. cookie로 보내는 GET 외의 요청에는 `X-Requested-With: werft-web` 헤더가 필요하다. 답할 수 있는 사람은 turn을 요청한 사람(개인 key로 연 세션이면 그 key의 주인), 그 에이전트의 관리자, workspace owner·admin이다. 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에는 `reason`을 실을 수 없다(400 `note_not_accepted`). `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
+답은 웹에 로그인한 사람으로 보낸다. 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 그래서 세션을 연 key(1장의 `KEY`)의 주인인 데모 owner로 `POST /v1/auth/login`에 로그인해 받은 세션 cookie(`OWNER_COOKIE`)로 답한다. cookie로 보내는 GET 외의 요청에는 `X-Requested-With: werft-web` 헤더가 필요하다. 답할 수 있는 사람은 turn을 요청한 사람(개인 key로 연 세션이면 그 key의 주인), 그 에이전트의 관리자, workspace admin이다. 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에는 `reason`을 실을 수 없다(400 `note_not_accepted`). `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
 
 ### ⑤ 후속 메시지
 

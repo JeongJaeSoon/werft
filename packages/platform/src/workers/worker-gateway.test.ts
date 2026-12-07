@@ -3532,6 +3532,7 @@ describe("a conversation call's usage report", () => {
       authorizeAtomic: unused,
       issueTurnPermitAtomic: unused,
       issueMentionTurnAtomic: unused,
+      issueWebInputTurnAtomic: unused,
       issueUnsolicitedTurnAtomic: unused,
       peekTurnCall: unused,
       authorizeTurnCallAtomic: unused,
