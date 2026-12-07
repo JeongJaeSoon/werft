@@ -4,6 +4,7 @@ import {
   runtimeProviderOf,
   storedCredentials,
 } from "../testing/catalog-fakes.ts";
+import { repositoryBinding } from "./bindings.ts";
 import {
   BILLING_NONE_ENDPOINT_MESSAGE,
   billingFitsEndpoint,
@@ -12,19 +13,18 @@ import {
   CONNECTION_ENDPOINT_DEFAULTS,
   catalogConnectionsSchema,
   catalogProviderSchema,
-  connectionModels,
   describeConfigError,
   type JudgeProvider,
-  judgeUpstreamOf,
-  providerUpstreamOf,
-  repositoryBinding,
-  repositoryUpstreamOf,
-  resolveProvider,
-  resolveSessionCatalog,
-  runtimeKindOfProvider,
   sessionCatalogConfigSchema,
   sessionCatalogView,
 } from "./catalog.ts";
+import { resolveProvider, resolveSessionCatalog } from "./credentials.ts";
+import {
+  judgeUpstreamOf,
+  providerUpstreamOf,
+  repositoryUpstreamOf,
+} from "./egress-upstreams.ts";
+import { connectionModels, runtimeKindOfProvider } from "./startable.ts";
 
 // What an operator writes: the credential is a reference, never a value.
 const provider = {

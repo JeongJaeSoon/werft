@@ -10,7 +10,7 @@ import {
   WERFT_MCP_ENDPOINT,
   werftMcpBinding,
   workspaceMcpBinding,
-} from "../catalog/catalog.ts";
+} from "../catalog/bindings.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import {
   testBinding,
