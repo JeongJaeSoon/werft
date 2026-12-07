@@ -1138,6 +1138,8 @@ D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 �
 
 Slack 멘션 턴이 결정 없이(`no_decision`) 끝나면, slack 역할의 턴 끝내기 pass가 같은 글로 다시 시도한다. 시도는 `conversation_turn_queue`의 한 줄이다. 같은 `input_id`에 `attempt`를 하나 올린 새 turn을 쓰고, 멘션(`conversation_engagements`)을 새 turn으로 옮긴다. 앞 turn은 그 자리에서 끝난 것으로 표시해 다시 집지 않는다.
 
+그 전에 runtime이 같은 turn 안에서 한 번 더 묻는다. 엔진이 결정 도구 없이 턴을 깨끗이 끝내면, runtime은 같은 세션에 결정만 한 번 다시 묻는다. 이미 읽은 맥락을 그대로 쓰고, 그 물음에서는 결정 도구만 부를 수 있다(엔진의 도구 사전 검사가 다른 도구를 거절한다). 그래도 결정이 없으면 runtime은 결정 없는 `completed`를 보고하고, turn은 `no_decision`으로 끝나 아래 시도로 간다. turn이 `running`인 동안의 일이라 전이는 바뀌지 않는다. 시험: `apps/worker/src/conversation/turn-runner.test.ts`의 `is asked once more in the same session, for its decision alone, and the reply it then makes is the turn's`, `asked again and still undecided, ends with no decision as before, and is not asked a third time`.
+
 "밖으로 나간 것"은 다음 가운데 하나다. 나간 것이 있는 시도는 다시 하지 않는다. 같은 말이나 도구 효과가 두 번 나갈 수 있어서다.
 
 - turn에 결정이나 작업 효과(`decision`, `task_effect`)가 적혔다.
