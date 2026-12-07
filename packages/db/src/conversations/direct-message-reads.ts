@@ -438,7 +438,7 @@ export function createPostgresDirectMessageReadStore(
       const [oldest] = page;
       return {
         agentId: topic.agent_id,
-        slackThread:
+        thread:
           topic.slack_team_id === null ||
           topic.slack_channel_id === null ||
           topic.slack_thread_ts === null

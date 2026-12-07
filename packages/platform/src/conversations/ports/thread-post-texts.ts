@@ -1,20 +1,20 @@
 import type { SourcePlace } from "../source-sets.ts";
 
 /**
- * A Slack post's text as Slack holds it now: `loading` while a slow read
- * goes on, `unavailable` when Slack could not be read or would not say,
+ * A chat post's text as the chat holds it now: `loading` while a slow read
+ * goes on, `unavailable` when the chat could not be read or would not say,
  * `deleted` when the thread was read and the post is no longer in it.
  */
-export type SlackMessageText =
+export type ThreadPostText =
   | { state: "read"; text: string }
   | { state: "loading" | "unavailable" | "deleted" };
 
 /**
- * People's Slack posts in one thread, read from Slack each time and never
+ * People's posts in one chat thread, read from the chat each time and never
  * stored. The caller names only a thread and posts it was allowed to read;
  * nothing here judges who may read them.
  */
-export interface SlackMessageTexts {
+export interface ThreadPostTexts {
   /** Keyed by each post's ts. */
   texts(input: {
     workspaceId: string;
@@ -22,5 +22,5 @@ export interface SlackMessageTexts {
     thread: SourcePlace;
     /** `sentAt`: when Werft took it, an ISO timestamp. */
     posts: { ts: string; sentAt: string }[];
-  }): Promise<Map<string, SlackMessageText>>;
+  }): Promise<Map<string, ThreadPostText>>;
 }

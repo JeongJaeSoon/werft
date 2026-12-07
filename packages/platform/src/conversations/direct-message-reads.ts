@@ -26,9 +26,9 @@ import {
 } from "../catalog/index.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
 import type {
-  SlackMessageText,
-  SlackMessageTexts,
-} from "./ports/slack-message-texts.ts";
+  ThreadPostText,
+  ThreadPostTexts,
+} from "./ports/thread-post-texts.ts";
 
 /**
  * The decision a DM read stands on: the person's own `conversation.view`, or
@@ -46,7 +46,7 @@ export type ConversationReadGrant = {
 
 type ReadDeps = {
   store: DirectMessageReadStore;
-  slackTexts: SlackMessageTexts;
+  postTexts: ThreadPostTexts;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs, as a turn's start checks them. */
@@ -72,16 +72,16 @@ function requireGrant(grant: ConversationReadGrant | null): ConversationId {
  * of the person's own DM and an audit read alike.
  */
 export function createDirectMessageReads(deps: ReadDeps) {
-  const { store, slackTexts, agents, catalog, runtimeKinds } = deps;
+  const { store, postTexts, agents, catalog, runtimeKinds } = deps;
 
-  // The person's own read alone: what an audit read shows of Slack's text
-  // is not decided yet, so it reads none.
-  async function withSlackTexts(
+  // The person's own read alone: what an audit read shows of the chat's
+  // text is not decided yet, so it reads none.
+  async function withPostTexts(
     action: ConversationReadGrant["action"] | undefined,
     workspaceId: string,
     read: NonNullable<Awaited<ReturnType<DirectMessageReadStore["topic"]>>>,
   ): Promise<DmMessage[]> {
-    const { messages, slackThread } = read;
+    const { messages, thread } = read;
     if (action !== "conversation.view") return messages;
     const posts = messages.flatMap((message) =>
       message.source === "slack" && message.slack !== null
@@ -89,12 +89,12 @@ export function createDirectMessageReads(deps: ReadDeps) {
         : [],
     );
     const texts =
-      slackThread === null || posts.length === 0
-        ? new Map<string, SlackMessageText>()
-        : await slackTexts.texts({
+      thread === null || posts.length === 0
+        ? new Map<string, ThreadPostText>()
+        : await postTexts.texts({
             workspaceId,
             agentId: read.agentId,
-            thread: slackThread,
+            thread,
             posts,
           });
     return messages.map((message): DmMessage => {
@@ -169,7 +169,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
       const reason = read.messages.some(unanswered)
         ? await notStartedReason(workspaceId, read.agentId)
         : null;
-      const messages = await withSlackTexts(grant?.action, workspaceId, read);
+      const messages = await withPostTexts(grant?.action, workspaceId, read);
       return {
         topic: read.topic,
         messages: messages.map((message) =>

@@ -331,7 +331,7 @@ describe("a DM topic's messages", () => {
       url: "https://slack.com/archives/D0DM/p1765083600000100",
     });
     expect(read?.agentId).toBe(AGENT);
-    expect(read?.slackThread).toEqual({
+    expect(read?.thread).toEqual({
       teamId: "T0DM",
       channelId: "D0DM",
       ts: "1765083600.000100",
@@ -343,7 +343,7 @@ describe("a DM topic's messages", () => {
     const t = await topic(c);
     await webInput(c, t, "only here", { second: 1, mirror: "not_target" });
     const read = await readTopic(c, t);
-    expect(read?.slackThread).toBeNull();
+    expect(read?.thread).toBeNull();
     expect(read?.topic.slack_thread).toBeNull();
   });
 
@@ -653,7 +653,7 @@ describe("the DM read service on these rows", () => {
           return base.topic(input);
         },
       },
-      slackTexts: {
+      postTexts: {
         texts: async () => {
           read.push("slack");
           return new Map();

@@ -37,6 +37,7 @@ function readerWith(options: {
         calls.push(
           `conversations.replies ${input.channelId} ${input.threadTs} ${input.limit} ${token === BOT}`,
         );
+        if (input.oldest !== undefined) calls.push(`oldest ${input.oldest}`);
         if (options.posts instanceof Error) throw options.posts;
         return options.posts ?? [];
       },
@@ -165,6 +166,22 @@ describe("createSlackThreadReader", () => {
     expect(read).toMatchObject({
       messages: [{ text: "a && b &lt;" }, { text: "x < y" }],
     });
+  });
+
+  test("reads from the ts it is given on, and from the thread's start when given none", async () => {
+    const from = readerWith({});
+    await from.reader.read({ ...asked, oldest: "100.5" });
+    expect(from.calls).toEqual([
+      "sharing C0OPS",
+      "conversations.replies C0OPS 100.0 50 true",
+      "oldest 100.5",
+    ]);
+    const whole = readerWith({});
+    await whole.reader.read(asked);
+    expect(whole.calls).toEqual([
+      "sharing C0OPS",
+      "conversations.replies C0OPS 100.0 50 true",
+    ]);
   });
 
   test("a channel another organization shares, or whose sharing Slack would not tell, is not read", async () => {
