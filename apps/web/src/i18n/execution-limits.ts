@@ -104,12 +104,12 @@ export const executionLimitsKo = {
   "limits.tokens.invalid":
     "0부터 {max}까지의 정수를 적으세요. 0이면 토큰 한도가 없습니다.",
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
-  "limits.share.title": "실행 몫",
+  "limits.share.title": "먼저 내주는 기준",
   "limits.share.hint":
-    "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 모자랄 때 몫 안의 사람이나 에이전트가 먼저 받는 차례를 정할 뿐, 몫을 넘었다고 거절하지 않습니다. 몫은 아무리 작아도 한 자리입니다.",
+    "사람 한 명이나 에이전트 하나가 실행 자리를 이 비율 이상 쓰면, 자리가 모자랄 때 그 주인이 먼저 내줍니다. 누구의 일도 거절하지 않습니다. 기준은 아무리 작아도 한 자리입니다.",
   "limits.share.detail":
-    "몫을 넘겨 쓴 자리는 몫 아래의 다른 사람이나 에이전트가 기다리면 턴이 끝날 때 바로 돌려줍니다.",
-  "limits.share.label": "한 주인의 실행 몫 (%)",
+    "자리를 많이 쓰는 주인은 더 적게 쓰는 다른 사람이나 에이전트가 기다리면, 자리 지키는 시간을 기다리지 않고 턴이 끝날 때 바로 자리를 내줍니다.",
+  "limits.share.label": "한 주인의 먼저 내주는 기준 (%)",
   "limits.share.unit": "%",
   "limits.share.value": "{value}%",
   "limits.share.refused":
@@ -117,7 +117,7 @@ export const executionLimitsKo = {
   "limits.share.applies":
     "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.share.invalid": "1부터 {max}까지의 정수(%)를 적으세요.",
-  "limits.share.saved": "실행 몫을 저장했습니다.",
+  "limits.share.saved": "먼저 내주는 기준을 저장했습니다.",
   "limits.hold.title": "자리 지키는 시간",
   "limits.hold.hint":
     "실행 자리가 모두 찼을 때, 자리를 받은 세션이 턴이 끝나도 그 자리를 지키는 가장 긴 시간입니다. 0이면 턴이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룹니다.",
@@ -408,12 +408,12 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "Enter a whole number from 0 to {max}. With 0 there is no token limit.",
     "limits.tokens.saved": "Saved the session token limit.",
-    "limits.share.title": "Execution share",
+    "limits.share.title": "Give-way threshold",
     "limits.share.hint":
-      "The part of the execution slots one person or one agent uses without giving way. It only orders who is served first when slots run short: past it nothing is refused. A share is never under one slot.",
+      "When one person or one agent runs this part of the execution slots or more, it gives way first when slots run short. Nobody's work is refused. The threshold is never under one slot.",
     "limits.share.detail":
-      "A slot used past the share goes back at the end of its turn as soon as another person or agent under its share waits for one.",
-    "limits.share.label": "Execution share per owner (%)",
+      "An owner running that many hands a slot at once at the end of its turn, without the slot hold time, when another person or agent running fewer waits for one.",
+    "limits.share.label": "Give-way threshold per owner (%)",
     "limits.share.unit": "%",
     "limits.share.value": "{value}%",
     "limits.share.refused":
@@ -421,7 +421,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.share.applies":
       "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
     "limits.share.invalid": "Enter a whole number from 1 to {max}.",
-    "limits.share.saved": "Saved the execution share.",
+    "limits.share.saved": "Saved the give-way threshold.",
     "limits.hold.title": "Slot hold time",
     "limits.hold.hint":
       "While every execution slot is taken, the longest a session keeps the slot it was given after a turn ends. At 0 it competes for the slot again at the end of every turn.",
@@ -717,12 +717,12 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "0 から {max} までの整数を入力してください。0 ならトークンの上限はありません。",
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
-    "limits.share.title": "実行枠の取り分",
+    "limits.share.title": "先に譲る基準",
     "limits.share.hint":
-      "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が足りないときに取り分に満たない人やエージェントが先に受け取る順番を決めるだけで、取り分を超えても断りません。取り分は最低でも 1 枠です。",
+      "1 人または 1 つのエージェントが実行枠をこの割合以上使っていると、枠が足りないときにその所有者から先に譲ります。だれの仕事も断りません。基準は最低でも 1 枠です。",
     "limits.share.detail":
-      "取り分を超えて使った枠は、取り分に満たない他の人やエージェントが待っていると、ターンの終わりにすぐ返します。",
-    "limits.share.label": "所有者ごとの実行枠の取り分 (%)",
+      "多く使っている所有者は、より少なく使っている他の人やエージェントが待っていると、枠を保つ時間を待たずにターンの終わりにすぐ枠を譲ります。",
+    "limits.share.label": "所有者ごとの先に譲る基準 (%)",
     "limits.share.unit": "%",
     "limits.share.value": "{value}%",
     "limits.share.refused":
@@ -730,7 +730,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.share.applies":
       "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
     "limits.share.invalid": "1 から {max} までの整数を入力してください。",
-    "limits.share.saved": "実行枠の取り分を保存しました。",
+    "limits.share.saved": "先に譲る基準を保存しました。",
     "limits.hold.title": "枠を保つ時間",
     "limits.hold.hint":
       "実行枠がすべて埋まっているとき、枠を受け取ったセッションがターンの終わった後もその枠を保つ最長の時間です。0 にすると、ターンが終わるたびに待っている他の仕事と順番を争います。",

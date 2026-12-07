@@ -188,7 +188,8 @@ export type SchedulerOptions = {
   workerLimits?: Setting<WorkerLimits>;
   slotLimit: number;
   /**
-   * One owner's share of the slots in percent, read once per pass; left
+   * The percent of the slots from which an owner runs many (`ownerThreshold`),
+   * read once per pass; left
    * out, `SEAT_RULES.ownerSharePercent`. While a read fails nothing is
    * launched.
    */

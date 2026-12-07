@@ -548,7 +548,7 @@ export async function launchFailed(
 export async function fillSlots(ctx: PassContext): Promise<void> {
   const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
   // Read once, before anything is reserved: a pass that cannot read it
-  // launches nothing rather than order the line by a share nobody chose.
+  // launches nothing rather than order the line by a threshold nobody chose.
   const ownerSharePercent = await readSetting(
     options.ownerSharePercent ?? SEAT_RULES.ownerSharePercent,
   );

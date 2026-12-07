@@ -15,7 +15,7 @@ import {
 import {
   longShare,
   type OwnerFacts,
-  ownerShare,
+  ownerThreshold,
   SEAT_RULES,
 } from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
@@ -6552,13 +6552,14 @@ describe("a full slot limit", () => {
     ]);
   });
 
-  test("with no slot free a session past its owner's share first in line asks an idle worker to stop, and so does the one behind it", async () => {
+  test("with no slot free a session whose owner already runs slots, first in line, asks an idle worker to stop, and so does the one behind it", async () => {
     const h = harness(2);
     const older = idleWorker(h, "idle-a", 1_000);
     const newer = idleWorker(h, "idle-b", 2_000);
     h.store.addUnassigned(2);
-    // The owners of both sessions in line already run their share elsewhere.
-    ownersRunning(h, () => ownerShare(2));
+    // The owners of both sessions in line already run slots elsewhere, as
+    // many as the per-owner percent setting counts for two slots.
+    ownersRunning(h, () => ownerThreshold(2));
 
     const summary = await h.run();
 
@@ -6566,7 +6567,7 @@ describe("a full slot limit", () => {
     expect(summary.idleWorkersStopped).toEqual([older.ref, newer.ref]);
   });
 
-  test("the installation's own share does not change how many idle workers a full line asks to stop", async () => {
+  test("the installation's per-owner percent setting does not change how many idle workers a full line asks to stop", async () => {
     const pass = async (ownerSharePercent?: number) => {
       const h = harness(
         10,
@@ -6577,19 +6578,21 @@ describe("a full slot limit", () => {
       ownersRunning(h, () => 1);
       return (await h.run()).idleWorkersStopped.length;
     };
-    // One slot is the default share of ten and two is 20%'s: the owner
-    // running one is past its share at the default only.
-    expect(ownerShare(10)).toBe(1);
-    expect(ownerShare(10, 20)).toBe(2);
+    // Of ten slots the default percent counts one and 20% counts two: the
+    // owner running one reaches that count at the default only.
+    expect(ownerThreshold(10)).toBe(1);
+    expect(ownerThreshold(10, 20)).toBe(2);
     expect(await pass()).toBe(1);
     expect(await pass(20)).toBe(1);
   });
 
-  test("an idle worker's slot goes to the session under its owner's share before the one past its share ahead of it in line", async () => {
+  test("an idle worker's slot goes to the session whose owner runs fewer before the one whose owner runs more ahead of it in line", async () => {
     const h = harness(1);
     const idle = idleWorker(h, "idle-a", 1_000);
     const [past, under] = h.store.addUnassigned(2);
-    ownersRunning(h, (sessionId) => (sessionId === past ? ownerShare(1) : 0));
+    ownersRunning(h, (sessionId) =>
+      sessionId === past ? ownerThreshold(1) : 0,
+    );
 
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
     const container = h.backend.containers.get(nameOf(idle.ref));
@@ -7026,7 +7029,7 @@ describe("turns asked to yield", () => {
     expect(long.asked).toBe(false);
   });
 
-  test("a session past its owner's share asks an idle worker to stop and no turn to yield: the slot coming back is counted once", async () => {
+  test("a session whose owner already runs slots asks an idle worker to stop and no turn to yield: the slot coming back is counted once", async () => {
     const h = harness(3, { turnYield: async () => YIELD });
     const long = runningTurn(h, "busy-long", LONG_S);
     // The long turn's owner runs one more slot, so it runs more than the
@@ -7045,7 +7048,7 @@ describe("turns asked to yield", () => {
       sessionId: idle.sessionId,
     });
     h.store.addUnassigned(1);
-    ownersRunning(h, () => ownerShare(3), [
+    ownersRunning(h, () => ownerThreshold(3), [
       { owner: long.owner, running: 2, releasedAt: null, lastSource: null },
     ]);
 
@@ -7334,20 +7337,22 @@ describe("turns that hold a slot while they wait on a person", () => {
     expect(h.store.parksHastened).toEqual([next.sessionId]);
   });
 
-  test("with no slot free a session past its owner's share brings a park forward too", async () => {
+  test("with no slot free a session whose owner already runs slots brings a park forward too", async () => {
     const h = harness(1);
     const wait = waitingTurn(h, "wait-a", 1_000);
     h.store.addUnassigned(1);
-    ownersRunning(h, () => ownerShare(1));
+    ownersRunning(h, () => ownerThreshold(1));
 
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
   });
 
-  test("a parking turn's slot goes to the session under its owner's share before the one past its share ahead of it in line", async () => {
+  test("a parking turn's slot goes to the session whose owner runs fewer before the one whose owner runs more ahead of it in line", async () => {
     const h = harness(1);
     const wait = waitingTurn(h, "wait-a", 1_000);
     const [past, under] = h.store.addUnassigned(2);
-    ownersRunning(h, (sessionId) => (sessionId === past ? ownerShare(1) : 0));
+    ownersRunning(h, (sessionId) =>
+      sessionId === past ? ownerThreshold(1) : 0,
+    );
 
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
     // The turn parked and its worker went.
