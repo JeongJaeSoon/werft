@@ -68,6 +68,7 @@ import {
   outboxSources,
   servedTitle,
 } from "../conversations/index.ts";
+import { providerThrottledNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -120,6 +121,7 @@ import {
   requestsAskedIn,
   sessionAlias,
   sessionAwaitsRecovery,
+  sessionCallTarget,
   sessionClosed,
   sessionIsTask,
   sessionLimitOfTurn,
@@ -1909,17 +1911,15 @@ export function createPostgresSlackOutboxStore(
                 )                   || ${closedReasonMark(sessionAlias("sessions"))} END,
                 -- A worker waiting for room, as the session's wait_reason reads it.
                 ${capacityWaitMark(session, waitedMs)},
-                -- Waiting on a person, as the session's public status reads
-                -- it: a parked request leaves no turn in flight. Numbered by
-                -- the lowest turn with a request still answerable, so a turn
-                -- queued behind it changes nothing.
+                -- Waiting on a person, as the session's public status reads it: a parked request leaves no turn in flight.
+                -- Numbered by the lowest turn with a request still answerable, so a turn queued behind it changes nothing.
                 CASE WHEN ${sessionNeedsInput(db)} THEN 'needs_input:' || (
                   ${firstAnswerableTurn(db, session)}
                 ) END,
+                CASE WHEN ${providerThrottledNow(sessionCallTarget(sessionAlias("sessions")))} THEN 'provider_wait:' || substring(${unfinishedTurnMark(session)} FROM '^running:(.*)$') END, -- a running turn while the provider's 429 still says to wait
                 -- A stored needs_input from before reads like running.
                 ${unfinishedTurnMark(session)},
-                -- Nothing unfinished: only a message Slack holds is told so,
-                -- so a first post still waiting is not overtaken by it.
+                -- Nothing unfinished: only a message Slack holds is told so, so a first post still waiting is not overtaken by it.
                 CASE WHEN EXISTS (
                   SELECT 1 FROM ${t} s
                   WHERE s.installation_id = session_links.installation_id
