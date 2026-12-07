@@ -67,7 +67,6 @@ import {
   connectionModels,
   connectionOf,
   placementRefusal,
-  repositoryInCeiling,
   runtimeVersionAccepted,
   type SessionCatalogView,
 } from "../catalog/index.ts";
@@ -88,7 +87,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
-import { additionalRepositoryAllowed } from "./additional-repositories.ts";
+import { adminContactsFrom } from "./admin-contacts.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   RecoveryDecisionResult,
@@ -118,6 +117,7 @@ import {
 } from "./receipt-agent-refs.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
+import { startRepositoryRefusal } from "./start-repositories.ts";
 
 export const viewerOf = (actor: Caller): SessionViewer => ({
   userId: actor.actor?.userId ?? null,
@@ -503,20 +503,9 @@ export function createSessionService(deps: {
 
   // Who can fix what a session lacks: the agent's administrators.
   async function adminContactsOf(workspaceId: string, agentId: string) {
-    const admins = (
-      (await deps.credentials?.contacts(workspaceId, agentId)) ?? []
-    ).map((contact) => ({
-      user_id: contact.userId,
-      display_name: contact.displayName,
-      email: contact.email,
-    }));
-    return {
-      admins,
-      admin_link:
-        admins.length === 0
-          ? null
-          : `mailto:${admins.map((admin) => encodeURIComponent(admin.email)).join(",")}`,
-    };
+    return adminContactsFrom(
+      (await deps.credentials?.contacts(workspaceId, agentId)) ?? [],
+    );
   }
 
   // The name that is missing is not in the answer: the requester is not the
@@ -1011,60 +1000,23 @@ export function createSessionService(deps: {
         policy,
         release.repository_id,
       );
-      // The gate would refuse its every token; refused here instead of at
-      // the first clone.
-      const notAllowed = (message: string) =>
-        new SessionServiceError("GITHUB_REFUSED", message, undefined, {
+      const sent = input.body.attached_repository_ids;
+      const refusal = await startRepositoryRefusal(catalog, {
+        policy,
+        repositoryId,
+        sent,
+        repositoryCeiling: async () =>
+          (await deps.releases?.repositoryCeiling(actor.ownerId)) ?? null,
+      });
+      if (refusal !== null) {
+        throw new SessionServiceError("GITHUB_REFUSED", refusal, undefined, {
           reason_code: "repository_not_allowed",
           receipt_id: null,
         });
-      if (
-        (policy.source === "agent" && policy.settings === "invalid") ||
-        (repositoryId !== null &&
-          policy.settings !== null &&
-          (policy.settings === "invalid" ||
-            !policy.settings.repositories.includes(repositoryId)))
-      ) {
-        throw notAllowed(
-          "The agent's GitHub settings do not include this repository",
-        );
       }
-      const repositoryCeiling =
-        (await deps.releases?.repositoryCeiling(actor.ownerId)) ?? null;
-      if (
-        repositoryId !== null &&
-        !repositoryInCeiling(catalog, repositoryCeiling, repositoryId)
-      ) {
-        throw notAllowed("The workspace does not allow this repository");
-      }
-      const sent = input.body.attached_repository_ids;
       // Omitted, a session starts with none attached and attaches what it
       // needs.
       const attached = sent ?? [];
-      if (sent !== undefined) {
-        // The switch is read at every use, not here, as for the session's
-        // own repository above.
-        const refused = sent.find(
-          (id) =>
-            additionalRepositoryAllowed(
-              catalog,
-              {
-                repositoryId,
-                attached: null,
-                policySource: policy.source,
-                github: policy.settings,
-                repositoryCeiling,
-                githubEnabled: true,
-              },
-              id,
-            ) === null,
-        );
-        if (refused !== undefined) {
-          throw notAllowed(
-            `Repository ${refused} is the session's own, or not one the agent's GitHub settings and the workspace allow`,
-          );
-        }
-      }
       // A model the connection does not offer, or a repository the catalog
       // no longer holds, is refused; a replay of an earlier acceptance still
       // succeeds.

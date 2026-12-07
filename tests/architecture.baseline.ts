@@ -185,7 +185,7 @@ export const baseline: Baseline = {
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2701,
     "packages/platform/src/extensions/skills/skill-repositories.ts": 1694,
-    "packages/platform/src/sessions/session-service.ts": 1941,
+    "packages/platform/src/sessions/session-service.ts": 1893,
     "packages/platform/src/workers/worker-gateway.ts": 4127,
   },
 };
