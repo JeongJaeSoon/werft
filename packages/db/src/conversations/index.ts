@@ -11,6 +11,7 @@ export {
   type ChannelTurnPlace,
   channelConversationIds,
   endUnstartedAgentTurns,
+  endWaitingDmTries,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
 export { threadTopicInputs } from "./conversation-inputs.ts";

@@ -932,13 +932,15 @@ export async function endMentionTurns(deps: {
     at: Date,
   ): Promise<"retried" | "wait" | "told" | "none"> {
     // Never queued, decided, voided by a delete, stopped by an admin, or
-    // cancelled as the rollout left on: nothing is said (an unasked
-    // judgment's failure, M1, never comes here).
+    // cancelled as the rollout left on or one-to-one conversations were turned
+    // off: nothing is said (an unasked judgment's failure, M1, never comes
+    // here).
     if (outcome === undefined || ended.state !== "no_decision") return "none";
     if (
       "reason" in outcome &&
       (outcome.reason === "emergency_stopped" ||
-        outcome.reason === "rollout_lowered")
+        outcome.reason === "rollout_lowered" ||
+        outcome.reason === "dm_turned_off")
     ) {
       return "none";
     }

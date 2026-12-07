@@ -205,7 +205,8 @@ function outcomeOf(stored: unknown): ConversationTurnOutcome {
       stored.reason === "stale" ||
       stored.reason === "lease_expired" ||
       stored.reason === "emergency_stopped" ||
-      stored.reason === "rollout_lowered") &&
+      stored.reason === "rollout_lowered" ||
+      stored.reason === "dm_turned_off") &&
     Object.keys(stored).length === 2
   ) {
     return { outcome: "failed", reason: stored.reason };

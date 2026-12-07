@@ -201,6 +201,7 @@ export function agentServer({
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
+        dm_enabled: true,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,
         ownerless_since: ownerlessSince ?? null,

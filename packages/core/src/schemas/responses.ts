@@ -11,6 +11,7 @@ import {
   agentAdminsViewSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
+  agentDmSettingsSchema,
   agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
@@ -540,6 +541,7 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
   "GET /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
   "PUT /v1/agents/{id}/memory-access": agentMemoryAccessResponseSchema,
+  "PUT /v1/agents/{id}/dm/settings": agentDmSettingsSchema,
   "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase":

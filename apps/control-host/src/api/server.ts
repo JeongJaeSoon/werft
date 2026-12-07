@@ -264,6 +264,7 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
+import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -377,7 +378,6 @@ import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
-import { memoryConsoleRoutes } from "./memory-console.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
@@ -915,7 +915,7 @@ const conversationTurnList = createConversationTurnListService({
   agents: agentStore,
   store: createPostgresConversationTurnListStore(db),
 });
-const memoryConsole = memoryConsoleRoutes({
+const agentSettings = agentSettingRoutes({
   db,
   authorization,
   agents: agentStore,
@@ -2483,7 +2483,7 @@ const app = createApiApp({
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
     registerConversationTurnRoutes(router, conversationTurnList);
-    memoryConsole(router);
+    agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {

@@ -466,6 +466,65 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(await db.select().from(schema.conversationTurnPermits)).toEqual([]);
   });
 
+  test("with one-to-one conversations turned off since, a DM mention's first try writes no turn and is looked at again; a channel mention's is issued", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await fixtureAgent(db, {
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      conversationRollout: "on",
+      dmEnabled: false,
+    });
+    const reserve = conversationCallReserve(LIMITS);
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "person_default" },
+      { costUsd: null, tokens: reserve.tokens * 100 },
+    );
+    const firstTry = async (channelId: string, kind: "channel" | "dm") => {
+      const conversationId = await conversation(
+        AGENT,
+        kind === "dm" ? null : channelId,
+      );
+      const place = await topic(AGENT, conversationId, channelId, kind);
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+      return createPostgresConversationCalls(db).issueMentionTurnAtomic({
+        turnId,
+        tokenHash: hashConversationCallToken(
+          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+        ),
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId,
+        topicId: place.id,
+        requesterUserId: USER,
+        installationId: randomUUID(),
+        message: { teamId: TEAM, channelId, ts: place.ts ?? "" },
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+      });
+    };
+    await expect(firstTry("D0DM", "dm")).rejects.toBeInstanceOf(
+      CarriedInboundChanged,
+    );
+    expect(
+      await db
+        .select({ id: schema.conversationTurns.id })
+        .from(schema.conversationTurns),
+    ).toEqual([]);
+    expect((await firstTry(PUBLIC, "channel")).outcome).toBe("issued");
+  });
+
   test("pages newest first, ties by id, each turn once across pages", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);

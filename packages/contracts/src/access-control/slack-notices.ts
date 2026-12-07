@@ -74,6 +74,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention the agent does not hear (handling table rows 1 and 7, and
   // section 10's agent stops), once a day per person in the channel.
   channelOff: "이 채널에서는 꺼져 있어요",
+  // A person's DM to an agent with one-to-one conversations off, once a day
+  // per person; also a DM turn's thread that the turning off ended unanswered.
+  dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   agentInactive:
     "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
@@ -305,6 +308,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
     channelOff: "このチャンネルではオフになっています",
+    dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
     channelUnbound:
@@ -474,6 +478,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
+    dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
     channelUnbound:
       "This channel isn't connected to this agent yet. Ask a workspace admin to connect it in the agent's Slack tab",
