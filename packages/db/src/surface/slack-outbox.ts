@@ -85,12 +85,12 @@ import {
 } from "../schema.ts";
 import {
   actionableNow,
-  actionableRequest,
   actorOfTurn,
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  answerableRequest,
   answerableTurnAt,
   answerSurfaceOf,
   answersSaid,
@@ -554,7 +554,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
   CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
-    ${actionableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
+    ${answerableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
     SELECT 1 FROM push_requests p
     WHERE p.id::text = ${promptRequestId(row, "push:")}

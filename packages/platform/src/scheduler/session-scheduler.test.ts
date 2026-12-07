@@ -220,6 +220,13 @@ class MemoryStore implements SchedulerStore {
     return [...this.executions.values()].filter((e) => !e.slotReleased);
   }
 
+  /** The slot limit of each queue sample written, in order. */
+  readonly queueSamples: number[] = [];
+
+  async recordQueueSample(slotLimit: number): Promise<void> {
+    this.queueSamples.push(slotLimit);
+  }
+
   async inspectDemand({
     limit,
     excluding = [],
@@ -5208,6 +5215,56 @@ describe("runScheduler launch failures", () => {
     await expect(
       runScheduler({ ...base, launchRetryCapMs: Number.NaN }),
     ).rejects.toThrow("launchRetryCapMs");
+  });
+});
+
+describe("queue samples", () => {
+  test("a pass ends with one sample carrying its slot limit", async () => {
+    const { run, store } = harness(3);
+    store.addUnassigned(5);
+    await run();
+    expect(store.queueSamples).toEqual([3]);
+    await run();
+    expect(store.queueSamples).toEqual([3, 3]);
+  });
+
+  test("a pass that cannot take the lock, and the reclaim entry points, write none", async () => {
+    const { reclaim, run, store, backend, logger } = harness();
+    store.locked = true;
+    expect((await run()).skipped).toBe(true);
+    store.locked = false;
+    await reclaim();
+    await reclaimNetworks({ backend, logger, store });
+    expect(store.queueSamples).toEqual([]);
+  });
+
+  test("a sample that throws leaves the pass going to its end with the same summary, and says so once", async () => {
+    const plain = harness(3);
+    plain.store.addUnassigned(5);
+    const failing = harness(3);
+    failing.store.addUnassigned(5);
+    failing.store.recordQueueSample = async () => {
+      throw new Error("sample refused");
+    };
+
+    const expected = await plain.run();
+    const summary = await failing.run();
+
+    expect(summary).toEqual(expected);
+    expect(summary.launched).toHaveLength(3);
+    expect(failing.backend.containers.size).toBe(3);
+    expect(
+      failing.records.filter((r) => r.message === "Queue sample not recorded"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "Queue sample not recorded",
+        fields: { error: "sample refused" },
+      },
+    ]);
+    expect(
+      failing.records.some((r) => r.message === "Scheduling pass completed"),
+    ).toBe(true);
   });
 });
 
