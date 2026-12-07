@@ -300,6 +300,7 @@ describe("a package test does not walk above packages/", () => {
       `readdirSync(import.meta.dir); readFileSync(path.join(import.meta.dir, "../../../docs/a.json"))`,
       "readdirSync(import.meta.dir); readFileSync(`${import.meta.dir}/../../../docs/a.json`)",
       `readdirSync(import.meta.dir); readFileSync(new URL("../../../docs/a.json", import.meta.url))`,
+      `readdirSync(import.meta.dir); readFileSync(fileURLToPath(new URL("../../../docs/a.json", import.meta.url)))`,
       `readdirSync(import.meta.dir); new Bun.Glob("*").scanSync({ cwd: join(import.meta.dir, "../migrations") })`,
       `readdirSync(new URL("../migrations/", import.meta.url))`,
       `readdirSync(import.meta.dir + "/../migrations")`,
