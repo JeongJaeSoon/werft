@@ -62,6 +62,11 @@ export type ClaimedReplyJudgment = {
    * up unjudged, so its judgment waits no longer.
    */
   freshTill: Date;
+  /**
+   * The last ledger attempt of the reply's judgment calls so far, from a
+   * judgment that waited out its claim; its judgment again calls on past it.
+   */
+  lastAttempt?: number;
 };
 
 /** A post a judgment read, with the text it read. */
@@ -94,6 +99,8 @@ export type M1BatchWrite =
 export type M1ReplyWrite =
   | "written"
   | "dropped"
+  /** Waited out, a person's reply in a thread the agent took part in: back in line, unjudged and uncounted. */
+  | "released"
   | {
       voided: JudgmentVoidedReason;
       rejudge: (Pick<M1Post, "body" | "editMark"> & { readAt: string }) | null;
@@ -169,7 +176,10 @@ export interface M1JudgmentStore {
    * the judgment again, which is not repeated. `waitedOut`, with no record:
    * its judgment waited till the reply was worth none, so it is given up as
    * a reply never claimed in time is, and the other claimed replies of its
-   * thread, named as its row may be gone, wait unclaimed again.
+   * thread, named as its row may be gone, wait unclaimed again. A person's
+   * reply in a thread the agent took part in is never given up so: it waits
+   * unclaimed again at its place in line (`released`), not taken before
+   * `askAgainAt`.
    */
   finishReply(
     id: ConversationJudgmentId,
@@ -178,7 +188,9 @@ export interface M1JudgmentStore {
       read?: Pick<M1Post, "body" | "editMark">;
       final?: boolean;
       readAt?: string;
-      waitedOut?: Pick<M1Subject, "agentId" | "topicId">;
+      waitedOut?: Pick<M1Subject, "agentId" | "topicId"> & {
+        askAgainAt?: Date;
+      };
     },
   ): Promise<M1ReplyWrite>;
   /**
@@ -619,6 +631,7 @@ async function judgeReply(
   let claimed = first;
   let lost = false;
   let waitedOut = false;
+  let askAgainAt: Date | undefined;
   const judge = async (claimed: ClaimedReplyJudgment, rejudge: boolean) => {
     const wait = waitOn(
       deps.store,
@@ -631,8 +644,12 @@ async function judgeReply(
       const judgment = await deps.judge.judge(claimed.subject, {
         rejudge,
         wait,
+        ...(claimed.lastAttempt === undefined
+          ? {}
+          : { firstAttempt: claimed.lastAttempt + 1 }),
       });
       waitedOut ||= judgment.waitedOut === true;
+      askAgainAt = judgment.askAgainAt ?? askAgainAt;
       return judgment.record;
     } catch (error) {
       deps.logger.warn("Reply judgment failed", {
@@ -644,6 +661,15 @@ async function judgeReply(
       lost ||= wait.lost;
     }
   };
+  const waitedOutOf = () =>
+    waitedOut
+      ? {
+          waitedOut:
+            askAgainAt === undefined
+              ? claimed.subject
+              : { ...claimed.subject, askAgainAt },
+        }
+      : {};
   {
     let record = claimed.rateLimited
       ? m1NotCalled(claimed.subject, "rate_limited", null)
@@ -656,7 +682,7 @@ async function judgeReply(
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
       // One that lost its wait holds no slot to be judged again with.
       ...(lost ? { final: true } : {}),
-      ...(waitedOut ? { waitedOut: claimed.subject } : {}),
+      ...waitedOutOf(),
     });
     if (typeof written === "object" && record !== null) {
       logVoided(deps.logger, record, written.voided);
@@ -675,7 +701,7 @@ async function judgeReply(
           read,
           readAt,
           final: true,
-          ...(waitedOut ? { waitedOut: claimed.subject } : {}),
+          ...waitedOutOf(),
         });
         if (typeof written === "object" && record !== null) {
           logVoided(deps.logger, record, written.voided);
@@ -714,7 +740,7 @@ async function judgeReply(
         });
       }
     } else if (written === "dropped") run.dropped += 1;
-    else run.voided += 1;
+    else if (written !== "released") run.voided += 1;
   }
   return !lost && !waitedOut;
 }

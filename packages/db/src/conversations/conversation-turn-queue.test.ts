@@ -1218,13 +1218,14 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     expect((await again(13_000)).map((each) => each.id)).toEqual([second.id]);
   }, 60_000);
 
-  /** M1's judge over the scene: a 429, then `answer`, on a clock of its own. */
+  /** M1's judge over the scene: `limited` 429s, then `answer`, on a clock of its own. */
   function judging(
     s: Awaited<ReturnType<typeof scene>>,
     now: Date,
     answer: { decision: "quiet" | "speak"; reason: string },
     whileAsleep: (ms: number, nth: number) => Promise<void>,
     gate: Parameters<typeof createM1Judge>[0]["gate"] = async () => true,
+    limited = 1,
   ) {
     let elapsed = 0;
     const calls: number[] = [];
@@ -1256,7 +1257,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         run: (async (input: { attempt: number }) => {
           calls.push(input.attempt);
           seen.push(await s.inUse());
-          return calls.length === 1
+          return calls.length <= limited
             ? {
                 outcome: "provider_error",
                 callId: crypto.randomUUID(),
@@ -1278,7 +1279,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         elapsed += ms;
       },
     });
-    const run = () =>
+    const run = (deadline = Number.POSITIVE_INFINITY) =>
       runReplyJudgments({
         store: {
           ...s.store,
@@ -1297,7 +1298,7 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
           },
         },
         logger: { warn: () => {}, info: () => {} },
-        deadline: Number.POSITIVE_INFINITY,
+        deadline,
         slots: SLOTS,
       });
     const recorded = async (input: string) =>
@@ -1391,35 +1392,100 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     ]);
   }, 60_000);
 
-  test("through its judge: with no slot freed till the reply's two minutes are up, the judgment has waited it out after one call: the reply is given up as one never claimed in time is, its text and its row gone, nothing recorded failed, and no slot held", async () => {
+  /** Whether the reply's judgment is claimed, and till when it waits unclaimed. */
+  const lineOf = async (s: Awaited<ReturnType<typeof scene>>, input: string) =>
+    (
+      await s.client.query<{ claimed: boolean; waiting_until: Date | null }>(
+        "SELECT claimed_at IS NOT NULL AS claimed, waiting_until FROM conversation_judgments WHERE input_id = $1",
+        [input],
+      )
+    ).rows[0];
+  const QUIET = { decision: "quiet", reason: "unclear" } as const;
+
+  test("through its judge: with no slot freed for two minutes after its claim, a person's reply in a thread the agent took part in whose judgment waited out its claim goes back in line, its text and its row kept, nothing recorded or counted dropped, no slot held, and asked again no sooner than the provider's wait", async () => {
     const now = new Date();
     const s = await scene(now);
     const { input } = await s.repliedThread();
     await heldSince(s, input, now);
-    const judged = judging(
-      s,
-      now,
-      { decision: "quiet", reason: "unclear" },
-      async (_ms, nth) => {
-        if (nth === 1) await s.twoTurnsOut(1_000);
-      },
-    );
+    const judged = judging(s, now, QUIET, async (_ms, nth) => {
+      if (nth === 1) await s.twoTurnsOut(1_000);
+    });
     const run = await judged.run();
 
-    // Its wait, then an ask each second till the two minutes.
-    expect(judged.sleeps).toEqual([
-      10_000,
-      ...Array((JUDGMENT_BATCH_DEADLINE_MS - 10_000) / 1_000).fill(1_000),
-    ]);
     expect(judged.calls).toEqual([1]);
     expect(Math.max(...judged.seen)).toBe(2);
     expect(await s.inUse()).toBe(2);
-    expect(run).toEqual({ judged: 0, dropped: 1, voided: 0 });
+    expect(run).toEqual({ judged: 0, dropped: 0, voided: 0 });
     expect(await judged.recorded(input)).toEqual([]);
-    expect(await rowsOfReply(s, input)).toEqual({ judgments: 0, held: 0 });
+    expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+    // The 429 came at once and asked for the mention turn's ten seconds.
+    const line = await lineOf(s, input);
+    expect(line?.claimed).toBe(false);
+    expect(new Date(line?.waiting_until ?? 0).getTime()).toBe(
+      now.getTime() + 10_000,
+    );
   }, 60_000);
 
-  test("a thread's second claimed reply goes back unclaimed when the first was waited out, and is claimed again by a later look", async () => {
+  test("through its judge: a person's reply whose provider answers 429 past its claim's two minutes is kept and not dropped, another thread's reply is judged meanwhile, and once the provider's wait is over it is judged once, numbered on past the ledger's calls, its record counting that one call", async () => {
+    const now = new Date();
+    const s = await scene(now);
+    const { thread, input } = await s.repliedThread();
+    await heldSince(s, input, now);
+    const limitedOut = judging(
+      s,
+      now,
+      QUIET,
+      async () => {},
+      undefined,
+      Number.POSITIVE_INFINITY,
+    );
+    // A pass taking it again at once would call again at once, past this.
+    expect(await limitedOut.run(Date.now() + 15_000)).toEqual({
+      judged: 0,
+      dropped: 0,
+      voided: 0,
+    });
+    const made = limitedOut.calls.length;
+    expect(made).toBeGreaterThanOrEqual(12);
+    expect(limitedOut.calls).toEqual(
+      Array.from({ length: made }, (_, n) => n + 1),
+    );
+    expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+    expect((await lineOf(s, input))?.claimed).toBe(false);
+    // The calls the executor recorded, the last of them as the ledger has it.
+    const { scope } = thread;
+    await s.db.execute(sql`
+      INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+        root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+        state, exchange_id, expires_at, started_at, ended_at,
+        conversation_id, call_class, call_key, attempt)
+      VALUES (${crypto.randomUUID()}::uuid, ${scope.workspace_id}::uuid,
+        ${scope.agent_id}::uuid, decode(md5(random()::text), 'hex'), 'none',
+        'conn', '/v1/messages', 'claude-haiku-5', 1, 1, 'resolved',
+        ${crypto.randomUUID()}, now(), now(), now(),
+        ${scope.conversation_id}::uuid, 'm1', ${`${input}:m1`}, ${made})`);
+
+    const other = await s.repliedThread();
+    const meanwhile = judging(s, now, QUIET, async () => {}, undefined, 0);
+    expect(await meanwhile.run()).toEqual({ judged: 1, dropped: 0, voided: 0 });
+    expect(await meanwhile.recorded(other.input)).toEqual([
+      { outcome: "judged", decision: "quiet", reason: "unclear", attempts: 1 },
+    ]);
+    expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+
+    await s.client.query(
+      "UPDATE conversation_judgments SET waiting_until = now() - interval '1 second' WHERE input_id = $1",
+      [input],
+    );
+    const after = judging(s, now, QUIET, async () => {}, undefined, 0);
+    expect(await after.run()).toEqual({ judged: 1, dropped: 0, voided: 0 });
+    expect(after.calls).toEqual([made + 1]);
+    expect(await after.recorded(input)).toEqual([
+      { outcome: "judged", decision: "quiet", reason: "unclear", attempts: 1 },
+    ]);
+  }, 60_000);
+
+  test("a thread's waited-out first reply, a person's in a thread the agent took part in, goes back in line ahead of the second, both unclaimed, and once its provider's wait is over a later look claims both in their order", async () => {
     const s = await scene(fixed);
     const { thread } = await s.repliedThread();
     await heldReply(s.db, thread);
@@ -1430,21 +1496,27 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     if (first === undefined || second === undefined) throw new Error("two");
 
     expect(
-      await s.store.finishReply(first.id, null, { waitedOut: first.subject }),
-    ).toBe("dropped");
+      await s.store.finishReply(first.id, null, {
+        waitedOut: { ...first.subject, askAgainAt: s.at(10_000) },
+      }),
+    ).toBe("released");
     expect(
       (
         await s.client.query(
           "SELECT id, claimed_at IS NOT NULL AS claimed FROM conversation_judgments ORDER BY created_at, id",
         )
       ).rows,
-    ).toEqual([{ id: second.id, claimed: false }]);
+    ).toEqual([
+      { id: first.id, claimed: false },
+      { id: second.id, claimed: false },
+    ]);
     expect(await s.inUse(1_000)).toBe(0);
-    expect(
-      (await s.store.claimReplies({ now: s.at(1_000), slots: SLOTS })).map(
+    const look = async (ms: number) =>
+      (await s.store.claimReplies({ now: s.at(ms), slots: SLOTS })).map(
         (each) => each.id,
-      ),
-    ).toEqual([second.id]);
+      );
+    expect(await look(9_000)).toEqual([]);
+    expect(await look(10_000)).toEqual([first.id, second.id]);
   }, 60_000);
 
   test("a reply of work going on (m1_to_task) whose judgment waited it out keeps its record for its work, failed as timed out like one given up unclaimed, not as a provider's error", async () => {

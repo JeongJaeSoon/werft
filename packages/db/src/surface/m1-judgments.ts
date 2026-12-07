@@ -18,6 +18,7 @@ import {
   type M1JudgmentStore,
   type M1Place,
   type M1Record,
+  m1CallKey,
   type SummaryFoldStore,
   storedSourceSet,
 } from "@werft-ai/platform";
@@ -47,6 +48,7 @@ import {
   turnOutOnTopic,
   turnOutOnTopicSince,
 } from "../conversations/index.ts";
+import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, joinTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -665,8 +667,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               ),
               sql`, `,
             )})`;
+      // A released reply keeps its place in line (created_at), taken no
+      // sooner than the provider's wait it was in ends.
       const waiting = sql`j.outcome IS NULL AND j.claimed_at IS NULL
-        AND ${replyFresh(at)}`;
+        AND ${replyFresh(at)}
+        AND (j.waiting_until IS NULL OR j.waiting_until <= ${at})`;
       for (;;) {
         // A thread's waiting replies taken together, each `m1_engaged` one
         // held to the cap, in one transaction: claims of one channel count
@@ -768,7 +773,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               rateLimited = await atCap(tx, row, at);
             }
             await tx.execute(sql`
-              UPDATE conversation_judgments SET claimed_at = ${at}
+              UPDATE conversation_judgments
+              SET claimed_at = ${at}, waiting_until = NULL
               WHERE id = ${row.id}::uuid`);
             thread.push({ row, rateLimited });
           }
@@ -823,11 +829,17 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             );
             continue;
           }
+          // Calls of an earlier judgment of it that waited out its claim.
+          const lastAttempt = await lastAttemptOfKeys(db, {
+            agentId: row.agent_id,
+            callKeys: [m1CallKey(inputId), m1CallKey(inputId, true)],
+          });
           const claimed: ClaimedReplyJudgment = {
             id: row.id,
             rateLimited,
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
+            ...(lastAttempt === 0 ? {} : { lastAttempt }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
               workspaceId: row.workspace_id,
@@ -952,6 +964,23 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   ? sql`(SELECT claimed_at FROM conversation_judgments WHERE id = ${id}::uuid)`
                   : sql`${options.readAt}::timestamptz`,
               );
+        if (
+          record === null &&
+          options.waitedOut !== undefined &&
+          row.grade !== "m1_to_task"
+        ) {
+          // A person's reply in a thread the agent took part in is never
+          // given up for its age: unclaimed at its place in line, its text
+          // kept, nothing recorded.
+          const until = options.waitedOut.askAgainAt;
+          await tx.execute(sql`
+            UPDATE conversation_judgments
+            SET claimed_at = NULL,
+              waiting_until = ${until === undefined ? sql`NULL` : stamp(until)}
+            WHERE id = ${id}::uuid AND outcome IS NULL`);
+          await unclaimRest(tx);
+          return "released";
+        }
         if (record === null && options.waitedOut !== undefined) {
           // Given up as a reply never claimed in time is, its judgment rows
           // locked after its text, as every drop locks them.

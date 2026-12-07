@@ -256,6 +256,11 @@ export type M1Judgment = {
    * drops what it judged as what was never judged in time is dropped.
    */
   waitedOut?: true;
+  /**
+   * With `waitedOut`: when the provider's last asked wait ends. What is
+   * judged again later is asked no sooner.
+   */
+  askAgainAt?: Date;
 };
 
 /**
@@ -347,7 +352,16 @@ export function createM1Judge(deps: Deps) {
   return {
     async judge(
       subject: M1Subject,
-      options: { rejudge?: boolean; wait: M1Wait },
+      options: {
+        rejudge?: boolean;
+        wait: M1Wait;
+        /**
+         * The ledger attempt its first call takes: past those an earlier
+         * judgment of the same reply already made, which one key and
+         * attempt name once.
+         */
+        firstAttempt?: number;
+      },
     ): Promise<M1Judgment> {
       const none = { record: null, left: [], modelCalled: false };
       if (!(await deps.gate(subject))) return none;
@@ -463,8 +477,11 @@ export function createM1Judge(deps: Deps) {
       // Calls the provider's limit refused, and calls that failed otherwise.
       let limited = 0;
       let faults = 0;
-      for (let attempt = 1; ; attempt += 1) {
-        if (attempt > 1 && !(await deps.gate(subject))) {
+      // The end of the provider's last asked wait.
+      let askAgainAt: Date | undefined;
+      const first = options.firstAttempt ?? 1;
+      for (let attempt = first; ; attempt += 1) {
+        if (attempt > first && !(await deps.gate(subject))) {
           // Closed while it waited out the limit, no call of it having
           // failed: stopped before the model, as its write records a gate
           // found closed.
@@ -528,6 +545,7 @@ export function createM1Judge(deps: Deps) {
                 limited > 0 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
               );
               limited += 1;
+              askAgainAt = new Date(clock() + pause);
               // The limit is no failure of the judgment, however often it
               // comes: it waits, and what ends the wait is the time what it
               // judges is worth a judgment, alone.
@@ -539,7 +557,13 @@ export function createM1Judge(deps: Deps) {
               }
               const back = await takeBack(wait);
               if (back === "waited_out") {
-                return { record: null, left, modelCalled, waitedOut: true };
+                return {
+                  record: null,
+                  left,
+                  modelCalled,
+                  waitedOut: true,
+                  askAgainAt,
+                };
               }
               if (back) continue;
               // Its thread's one call place went to a turn, which read the
