@@ -566,7 +566,7 @@ export function buildSdkOptions(
                 const guard = ledger.admissionGuard;
                 if (guard === undefined || guard === passed) break;
                 try {
-                  await guard(input.tool_use_id);
+                  await ledger.throughGuard(input.tool_use_id, guard);
                 } catch {
                   return deny(ADMISSION_GUARD_REFUSED, "hook_deny");
                 }

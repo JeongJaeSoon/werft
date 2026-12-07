@@ -10,6 +10,7 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import { WorkerHost } from "./worker-host.ts";
+import { INTERRUPT_CAPTURE_MS } from "./yield-preflight.ts";
 
 const timeouts: WorkerTimeouts = {
   answerPollIntervalMs: 2,
@@ -87,8 +88,14 @@ function host(
   run: ScriptedRun,
   checkpoints: Partial<WorkerCheckpointPort> = {},
   engines?: EngineExitWatch,
+  extra: {
+    times?: Partial<WorkerTimeouts>;
+    now?: () => Date;
+    log?: string[];
+  } = {},
 ) {
   const gateway = new FakeWorkerGateway();
+  const log = extra.log ?? [];
   const worker = new WorkerHost({
     checkpoints: {
       restorePlan: async () => ({ mode: "new" }),
@@ -107,11 +114,16 @@ function host(
     },
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
-    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    logger: {
+      info: (event) => log.push(event),
+      warn: (event) => log.push(event),
+      error: (event) => log.push(event),
+    },
     runtimes: { launcherFor: () => ({ start: () => run }) },
-    timeouts,
+    timeouts: { ...timeouts, ...extra.times },
     workspace: noWorkspace,
     ...(engines === undefined ? {} : { engines }),
+    ...(extra.now === undefined ? {} : { now: extra.now }),
   });
   return { gateway, worker };
 }
@@ -299,6 +311,100 @@ describe("WorkerHost yield preflight", () => {
     expect(gateway.finalized[0]?.checkpoint).toBeNull();
     expect(gateway.checkpointCommits.map((call) => call.turn_id)).toEqual([
       "1",
+    ]);
+  });
+});
+
+/**
+ * Starts turn 1 with a short turn time on a clock the test moves, and
+ * returns once the worker's own ask stands at the gate.
+ */
+async function ranLong(
+  run: ScriptedRun,
+  checkpoints: Partial<WorkerCheckpointPort>,
+  engines?: EngineExitWatch,
+) {
+  const clock = { ms: Date.now() };
+  const log: string[] = [];
+  const made = host(run, checkpoints, engines, {
+    times: { maxTurnMs: 30 },
+    now: () => new Date(clock.ms),
+    log,
+  });
+  made.gateway.enqueue("go");
+  const loop = made.worker.runLoop();
+  await waitFor(() => run.inputs.length === 1, "the input");
+  await waitFor(() => run.admissionGuard !== undefined, "the gate");
+  await waitFor(
+    () => log.includes("worker.boundary_stop.asked"),
+    "the worker's own ask",
+  );
+  return { ...made, clock, log, loop };
+}
+
+describe("WorkerHost yield preflight on a turn that ran long", () => {
+  test("a process in the workspace holds the worker's own stop: tools are admitted, no gateway is told, the preflight is not run again for 30 seconds, and the turn stops as ran_long at the first tool after that once the process is gone", async () => {
+    const { run, state } = stoppableRun();
+    const { engines, found } = workspaceProcesses([4242]);
+    const scans = { count: 0 };
+    const descendants = engines.descendants;
+    engines.descendants = async () => {
+      scans.count += 1;
+      return (await descendants?.()) ?? [];
+    };
+    const { gateway, clock, log, loop } = await ranLong(run, {}, engines);
+
+    expect(await run.admit("c1")).toBe(true);
+    expect(scans.count).toBe(1);
+    expect(log).toContain("worker.turn.long_run_waits");
+
+    found.pids = [];
+    clock.ms += INTERRUPT_CAPTURE_MS - 1;
+    expect(await run.admit("c2")).toBe(true);
+    expect(scans.count).toBe(1);
+    expect(state.interrupts).toBe(0);
+
+    clock.ms += 1;
+    expect(await run.admit("c3")).toBe(false);
+    expect(scans.count).toBe(2);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(1);
+    expect(declines(gateway)).toEqual([]);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "ran_long" },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+  });
+
+  test("a preflight that throws holds the worker's own stop the same way: kept for 30 seconds, then judged again", async () => {
+    const { run, state } = stoppableRun();
+    const calls = { preflight: 0, fails: true };
+    const { gateway, clock, loop } = await ranLong(run, {
+      workspaceRefused: async () => {
+        calls.preflight += 1;
+        if (calls.fails) throw new Error("ENOSPC: no space left on device");
+        return undefined;
+      },
+    });
+
+    expect(await run.admit("c1")).toBe(true);
+    calls.fails = false;
+    clock.ms += INTERRUPT_CAPTURE_MS - 1;
+    expect(await run.admit("c2")).toBe(true);
+    expect(calls.preflight).toBe(1);
+
+    clock.ms += 1;
+    expect(await run.admit("c3")).toBe(false);
+    expect(calls.preflight).toBe(2);
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(1);
+    expect(declines(gateway)).toEqual([]);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "ran_long" },
     ]);
   });
 });

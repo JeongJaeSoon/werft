@@ -1,4 +1,5 @@
 import type { AgentRun } from "@werft-ai/runtime-core";
+import { type BoundaryStopAsk, LONG_RUN_STOP_REASON } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
@@ -17,14 +18,41 @@ type StopHost = {
   >;
   engines?: Pick<EngineExitWatch, "descendants" | "commands"> | undefined;
   timeouts: Pick<WorkerTimeouts, "interruptCaptureMs">;
+  now?: (() => Date) | undefined;
 };
+
+/** What last held a worker's own ask back, and when it was judged. */
+const held = new WeakMap<BoundaryStopAsk, { why: string; at: number }>();
 
 /**
  * Why a turn stopped before its next tool would leave no checkpoint, judged
  * before the stop: the run takes none, the transcript is past what one
  * holds, or the capture after the stop would refuse or run out of time.
+ * The worker's own ask is judged before every tool and declines no turn,
+ * so what held it back stands for `INTERRUPT_CAPTURE_MS` before the
+ * workspace is read with git again.
  */
 export async function stopUncovered(
+  run: Pick<AgentRun, "ready">,
+  resume: string,
+  host: StopHost,
+  ask?: BoundaryStopAsk,
+): Promise<string | undefined> {
+  const own = ask?.reason === LONG_RUN_STOP_REASON ? ask : undefined;
+  const at = (host.now?.() ?? new Date()).getTime();
+  const last = own === undefined ? undefined : held.get(own);
+  if (last !== undefined && at - last.at < INTERRUPT_CAPTURE_MS) {
+    return last.why;
+  }
+  const why = await uncoveredNow(run, resume, host);
+  if (own !== undefined) {
+    if (why === undefined) held.delete(own);
+    else held.set(own, { why, at });
+  }
+  return why;
+}
+
+async function uncoveredNow(
   run: Pick<AgentRun, "ready">,
   resume: string,
   host: StopHost,
