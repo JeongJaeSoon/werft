@@ -2,7 +2,7 @@ import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import {
   type ExecutionIncarnation,
   WORKER_LEASE_LOST_END_REASON,
-} from "../ports/worker-unit-of-work.ts";
+} from "../workers/ports/worker-unit-of-work.ts";
 import {
   fieldsOf,
   messageOf,

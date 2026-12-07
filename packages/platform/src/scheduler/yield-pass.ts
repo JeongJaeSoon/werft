@@ -2,7 +2,7 @@ import {
   InstallationConfigUnavailableError,
   readSetting,
 } from "../limits/index.ts";
-import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
+import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { SEAT_RULES, type WaitingSession } from "./launch-order.ts";
 import {
   DEFAULT_TURN_YIELDS_PER_PASS,

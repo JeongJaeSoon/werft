@@ -7,7 +7,7 @@ import {
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
-import type { ExecutionIncarnation } from "../ports/worker-unit-of-work.ts";
+import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
 import {
   hashWorkerToken,
   launchNonceFingerprint,

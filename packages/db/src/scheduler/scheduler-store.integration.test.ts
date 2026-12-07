@@ -3,7 +3,10 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSchedulerStore } from "../index.ts";
+import {
+  acquireSchedulerPassLock,
+  createPostgresSchedulerStore,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   executions,
@@ -57,6 +60,21 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     const again = await store.acquirePassLock();
     expect(again).not.toBeNull();
     await again?.release();
+  });
+
+  test("a job's pass lock taken without a store and a scheduler pass's lock exclude each other", async () => {
+    const store = createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: () => pool.connect(),
+    });
+    const job = await acquireSchedulerPassLock(() => pool.connect());
+    expect(job).not.toBeNull();
+    expect(await store.acquirePassLock()).toBeNull();
+    await job?.release();
+    const pass = await store.acquirePassLock();
+    expect(pass).not.toBeNull();
+    expect(await acquireSchedulerPassLock(() => pool.connect())).toBeNull();
+    await pass?.release();
   });
 
   test("a pass lock whose connection the server drops says so, and is free for the next pass", async () => {

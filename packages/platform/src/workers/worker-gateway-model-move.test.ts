@@ -5,11 +5,6 @@ import {
   githubMcpToolNames,
 } from "@werft-ai/contracts";
 import type { CatalogConnection } from "../catalog/catalog.ts";
-import type {
-  ClaimInput,
-  WorkerBinding,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import {
   testBinding,
   testCatalog,
@@ -21,6 +16,11 @@ import {
   LEGACY_CONFIG_TOKEN,
   storableLegacyConfig,
 } from "./legacy-runtime-configs.ts";
+import type {
+  ClaimInput,
+  WorkerBinding,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import {
   createWorkerGateway,
   earlierGitHubServers,
