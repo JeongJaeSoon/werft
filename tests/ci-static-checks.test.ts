@@ -213,6 +213,21 @@ test("static checks write no bun cache and report independent failures", () => {
   expect(workflow.jobs.changes?.outputs?.unit_parts).toBe(
     `\${{ steps.reuse.outputs.unit_parts || steps.units.outputs.matrix }}`,
   );
+  // A reused run starts the parts its PR run lacked, as the web-only plan
+  // runs them (surface files left out), and none when it had them all.
+  expect(parts?.if?.replace(/\s+/g, " ")).toContain(
+    "needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]'",
+  );
+  expect(
+    parts?.steps.find((step) => step.name === "Tests of this part")?.env
+      ?.DOMAINS,
+  ).toBe(
+    `\${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}`,
+  );
+  expect(
+    workflow.jobs.changes?.steps.find((step) => step.id === "reuse")?.env
+      ?.UNIT_PARTS,
+  ).toBe(`\${{ steps.units.outputs.matrix }}`);
   expect(workflow.jobs.changes?.outputs?.sdk_pack).toBe(
     `\${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}`,
   );
