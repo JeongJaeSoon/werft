@@ -989,7 +989,7 @@ describe("judgment batches", () => {
         return { run, calls, inUse, records, batches, ended: () => elapsed };
       }
 
-      test("429 after 429 with a slot free all along: each is waited, three of them and a retry-after of a minute, and the batch is judged on the call after them, 80 seconds after its first", async () => {
+      test("429 after 429 with a slot free all along: each is waited, three of them, the second asking for no wait and so doubling the first's, and a retry-after of a minute, and the batch is judged on the call after them, 90 seconds after its first", async () => {
         await post(0);
 
         const judged = await judgedAt15s([
@@ -999,7 +999,7 @@ describe("judgment batches", () => {
           "quiet",
         ]);
 
-        expect(judged.calls).toEqual([15 * SEC, 25 * SEC, 35 * SEC, 95 * SEC]);
+        expect(judged.calls).toEqual([15 * SEC, 25 * SEC, 45 * SEC, 105 * SEC]);
         expect(judged.records).toEqual([
           { outcome: "judged", reason: "unclear", attempts: 4 },
         ]);
@@ -1016,9 +1016,10 @@ describe("judgment batches", () => {
 
         const judged = await judgedAt15s([]);
 
-        // A call each ten seconds, the last five seconds before its time.
+        // A call after a wait twice the last, from ten seconds, the last
+        // fifteen seconds before its time.
         expect(judged.calls).toEqual(
-          Array.from({ length: 17 }, (_, n) => (15 + 10 * n) * SEC),
+          [15, 25, 45, 85, 165].map((seconds) => seconds * SEC),
         );
         expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
         expect(judged.records).toEqual([]);
@@ -1283,7 +1284,7 @@ describe("judgment batches", () => {
         };
       }
 
-      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no slot; once the limit is gone that one is judged too, on its fifth call", async () => {
+      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no slot; once the limit is gone that one is judged too, on its fourth call", async () => {
         const other = await otherAgent();
         await post(-15 * SEC);
         const scene = replica();
@@ -1305,7 +1306,7 @@ describe("judgment batches", () => {
               .total,
           };
           scene.limit.on = false;
-          await scene.advance(40 * SEC);
+          await scene.advance(70 * SEC);
           await until(async () => (await states())[CHANNEL] === "judged");
         } finally {
           await scene.end();
@@ -1316,16 +1317,15 @@ describe("judgment batches", () => {
           calls: [
             [LIMITED, 0],
             [LIMITED, 10 * SEC],
-            [LIMITED, 20 * SEC],
             [LIMITED, 30 * SEC],
             [FREE, 35 * SEC],
           ],
           states: { [CHANNEL]: "judging", [other.channelId]: "judged" },
           inUse: 0,
         });
-        expect(scene.calls.slice(5)).toEqual([[LIMITED, 40 * SEC]]);
+        expect(scene.calls.slice(4)).toEqual([[LIMITED, 70 * SEC]]);
         expect(await records()).toEqual([
-          { slack_channel_id: CHANNEL, outcome: "judged", attempts: 5 },
+          { slack_channel_id: CHANNEL, outcome: "judged", attempts: 4 },
           { slack_channel_id: other.channelId, outcome: "judged", attempts: 1 },
         ]);
         expect(await heldTs()).toEqual([]);
@@ -1379,11 +1379,11 @@ describe("judgment batches", () => {
           },
           inUse: 0,
         });
-        // The other agent's one call; the two channels' seventeen each.
+        // The other agent's one call; the two channels' five each.
         expect(
           scene.calls.filter(([connection]) => connection === FREE),
         ).toEqual([[FREE, 0]]);
-        expect(scene.calls).toHaveLength(1 + 2 * 17);
+        expect(scene.calls).toHaveLength(1 + 2 * 5);
         expect(await records()).toEqual([
           { slack_channel_id: other.channelId, outcome: "judged", attempts: 1 },
         ]);
@@ -1394,7 +1394,7 @@ describe("judgment batches", () => {
         });
       }, 60_000);
 
-      test("left in the waiting line with 429 after 429, out of any pass, the batch still goes unjudged once its post is three minutes old: seventeen calls, its post out of the buffer and counted crowded out, no judgment recorded", async () => {
+      test("left in the waiting line with 429 after 429, out of any pass, the batch still goes unjudged once its post is three minutes old: five calls, its post out of the buffer and counted crowded out, no judgment recorded", async () => {
         await post(-15 * SEC);
         const scene = replica();
         let ended = false;
@@ -1410,7 +1410,7 @@ describe("judgment batches", () => {
 
         expect(ended).toBe(true);
         expect(scene.calls).toEqual(
-          Array.from({ length: 17 }, (_, n) => [LIMITED, 10 * n * SEC]),
+          [0, 10, 30, 70, 150].map((seconds) => [LIMITED, seconds * SEC]),
         );
         expect(await records()).toEqual([]);
         expect(await heldTs()).toEqual([]);
