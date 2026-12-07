@@ -239,6 +239,17 @@ describe("assert-no-docker-hub-images.sh", () => {
   test("fails when the daemon cannot be listed", () => {
     expect(check("", "exit 3").code).not.toBe(0);
   });
+
+  test("runs after the tests in every Docker job", () => {
+    const steps = (job: string) =>
+      JSON.stringify(ci.jobs[job]?.steps ?? []).includes(
+        "assert-no-docker-hub-images.sh",
+      );
+    expect(steps("integration-domain")).toBe(true);
+    expect(steps("workspace-quota")).toBe(true);
+    expect(steps("e2e")).toBe(true);
+    expect(steps("quickstart")).toBe(true);
+  });
 });
 
 describe("ci.yml", () => {
@@ -446,7 +457,11 @@ describe("the D2 gate workflow", () => {
   // d2-gate.yml runs scripts/d2-gate/run.sh on the product stack
   // with the e2e overlay, and the gate's own services with one of its own.
   const OVERLAY = "scripts/d2-gate/compose.ci-mirror.yml";
+  type Step = { env?: Record<string, string>; run?: string };
   const text = read(".github/workflows/d2-gate.yml");
+  const steps = (
+    Bun.YAML.parse(text) as { jobs: Record<string, { steps: Step[] }> }
+  ).jobs["d2-gate"]?.steps;
   const images = (path: string) =>
     Object.fromEntries(
       Object.entries(
@@ -507,12 +522,21 @@ describe("the D2 gate workflow", () => {
     );
     expect(gone).toEqual([]);
   });
+
+  test("lays both overlays over the stack, and checks nothing came from Docker Hub", () => {
+    const gate = steps?.find((step) => step.run === "scripts/d2-gate/run.sh");
+    expect(gate?.env?.D2_GATE_COMPOSE_OVERRIDE).toBe(
+      `tests/e2e/compose.ci-mirror.yml:${OVERLAY}`,
+    );
+    expect(text).toContain("assert-no-docker-hub-images.sh docker");
+  });
 });
 
 describe("the Keycloak login workflow", () => {
   // keycloak-login.yml starts the product stack with infra/compose.keycloak.yml
   // and lays the e2e overlays and a Keycloak one of its own over it.
   const OVERLAY = "tests/e2e/compose.ci-keycloak.yml";
+  const text = read(".github/workflows/keycloak-login.yml");
   const keycloak = (path: string) =>
     (
       Bun.YAML.parse(read(path)) as {
@@ -526,5 +550,12 @@ describe("the Keycloak login workflow", () => {
     expect(keycloak("infra/compose.keycloak.yml")).toBe(
       entry && `${shortName(entry.source)}:${entry.tag}@${entry.digest}`,
     );
+  });
+
+  test("lays the overlays over the stack, and checks nothing came from Docker Hub", () => {
+    expect(text).toContain(
+      `tests/e2e/compose.ci-mirror.yml ${CACHE_OVERLAY} ${OVERLAY}`,
+    );
+    expect(text).toContain("assert-no-docker-hub-images.sh docker");
   });
 });

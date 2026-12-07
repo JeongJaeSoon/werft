@@ -148,6 +148,13 @@ describe("app Dockerfiles", () => {
     ]);
   });
 
+  test("the image smoke counts test and demo files in every published image", () => {
+    const smoke = read(".github/scripts/image-smoke.sh");
+    expect(smoke).toContain('assert_published_tree "$image"');
+    expect(smoke).toContain("image-prune.sh --list /app");
+    expect(smoke).toContain("Module not found");
+  });
+
   test("all of them share one base digest", () => {
     expect(new Set(apps.map((app) => basePins[app].pin)).size).toBe(1);
   });
@@ -1393,6 +1400,29 @@ esac
         jobs["publish-main"]?.steps.find((s) => s.with?.["cache-from"])?.with?.[
           "cache-from"
         ],
+      );
+    });
+
+    test("nothing of one arch overwrites the other's", () => {
+      const perArch = `${expression("matrix.app")}-${expression("matrix.arch")}`;
+      const uploads = (job: Job | undefined) =>
+        (job?.steps ?? [])
+          .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+          .map((step) => [step.with?.name, step.with?.path]);
+      expect(uploads(jobs.build)).toEqual([
+        [`vulnerabilities-${perArch}`, `vulnerabilities/${perArch}.*`],
+        [`image-digest-${perArch}`, `digests/${perArch}.json`],
+      ]);
+      expect(uploads(jobs.publish)).toEqual([
+        [`arch-digest-${perArch}`, `arch-staged/${perArch}.json`],
+        [`debian-sources-${perArch}`, `debian-sources/${perArch}.md`],
+      ]);
+      expect(runsOf(jobs.publish)).toContain(
+        "staging=$" +
+          "{name}:staging-$" +
+          "{GITHUB_RUN_ID}-$" +
+          "{GITHUB_RUN_ATTEMPT}-$" +
+          '{ARCH}"',
       );
     });
 
