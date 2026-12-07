@@ -269,6 +269,12 @@ export type UsageRecentAchievementRecord = {
   sessionCostUsd: string;
   /** The session's achievements in force (`auto` and `confirmed`). */
   sessionAchievementCount: number;
+  /**
+   * A pull request row's merge, by what it did to the files, as its outcome
+   * recorded it; null for any other row or one not recorded. Counts only, so
+   * a hidden row keeps them.
+   */
+  fileChanges: { added: number; modified: number; removed: number } | null;
 } & (
   | {
       hidden: false;

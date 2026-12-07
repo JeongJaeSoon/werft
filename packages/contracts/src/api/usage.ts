@@ -14,6 +14,7 @@ import {
   achievementReviewStateSchema,
   achievementRuleJudgeSchema,
 } from "./achievements.ts";
+import { pullRequestFileChangesSchema } from "./session-outcome.ts";
 
 const countSchema = z.number().int().nonnegative();
 
@@ -584,14 +585,8 @@ const usageOutcomeFiguresSchema = z.object({
   // recorded_pr_count of merged_pr_count, by what the merge did to each; the
   // rest were merged before this was recorded or not listed whole. Optional,
   // so an answer from a server older than the field parses.
-  merged_pr_file_changes: z
-    .object({
-      added: countSchema,
-      modified: countSchema,
-      removed: countSchema,
-      recorded_pr_count: countSchema,
-    })
-    .strict()
+  merged_pr_file_changes: pullRequestFileChangesSchema
+    .extend({ recorded_pr_count: countSchema })
     .optional(),
   // Only the sessions with a merged pull request.
   cost_of_merged_sessions_usd: costUsdSchema,
@@ -670,6 +665,9 @@ const recentAchievementShape = {
   agent_name: z.string().nullable(),
   session_cost_usd: costUsdSchema,
   session_achievement_count: countSchema,
+  // A pull request row's merge, as its outcome recorded it; null for any
+  // other row. Counts only, so a hidden row keeps them.
+  file_changes: pullRequestFileChangesSchema.nullable().optional(),
 };
 
 const PULL_REQUEST_PATH =

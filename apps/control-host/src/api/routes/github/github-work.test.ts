@@ -932,6 +932,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
       deletions: 1,
       changed_files: 1,
       commits: 1,
+      file_changes: { added: 0, modified: 1, removed: 0 },
     },
     created_at: "2026-10-31T00:00:00.000Z",
   };

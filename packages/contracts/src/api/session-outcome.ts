@@ -42,6 +42,19 @@ export const sessionOutcomeCheckErrorSchema = z.enum(
 );
 
 /**
+ * A merged pull request's files by what the merge did to each, read once at
+ * the merge. Null until then, and for one merged before they were recorded or
+ * not listed whole; absent from a server older than the field.
+ */
+export const pullRequestFileChangesSchema = z
+  .object({
+    added: z.number().int().nonnegative(),
+    modified: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/**
  * A pull request outcome's metadata. `adopted` is true when the platform
  * answered a pull request it did not create (one already open for the
  * session's branch), null when that is unknown (a row filled in later). The
@@ -59,6 +72,7 @@ export const githubPullRequestOutcomeMetadataSchema = z.object({
   deletions: z.number().int().nonnegative().nullable(),
   changed_files: z.number().int().nonnegative().nullable(),
   commits: z.number().int().nonnegative().nullable(),
+  file_changes: pullRequestFileChangesSchema.nullable().optional(),
 });
 
 /**
@@ -130,6 +144,9 @@ export type SessionOutcomeCheckError =
   (typeof SESSION_OUTCOME_CHECK_ERROR_VALUES)[number];
 export type GitHubPullRequestOutcomeMetadata = z.infer<
   typeof githubPullRequestOutcomeMetadataSchema
+>;
+export type PullRequestFileChanges = z.infer<
+  typeof pullRequestFileChangesSchema
 >;
 export type GitHubReviewOutcomeMetadata = z.infer<
   typeof githubReviewOutcomeMetadataSchema

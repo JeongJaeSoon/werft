@@ -537,6 +537,7 @@ export function createUsageService(deps: {
             agent_name: row.agentName,
             session_cost_usd: row.sessionCostUsd,
             session_achievement_count: row.sessionAchievementCount,
+            file_changes: row.fileChanges,
           };
           return row.hidden
             ? {
