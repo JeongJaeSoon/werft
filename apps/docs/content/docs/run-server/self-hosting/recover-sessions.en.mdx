@@ -36,7 +36,7 @@ docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
 
 Identify the container through this installation's status and project label. Use its actual installation environment, not a development database address. The second command changes the database: run it only after reviewing the first command's results.
 
-Read recent results in the same container's `/tmp/reconciler-status.json` and `Reconciler pass completed`/`Reconciler pass failed` logs. The reconciler has no Docker socket. It records the epoch fence and `desired_state = terminated` in the database; the scheduler removes containers and confirms absence. A successful reconciler pass therefore does not prove container removal. Each overlapping pass rechecks every write under a row lock, avoiding duplicate handling of the same lease, interrupt, or orphan.
+Read recent results in the same container's `/tmp/reconciler-status.json` and `Reconciler pass completed`/`Reconciler pass failed` logs. The reconciler has no Docker socket. It records the epoch fence and `desired_state = terminated` in the database; the scheduler removes containers and confirms absence. A successful reconciler pass therefore does not prove container removal. Each overlapping pass rechecks every write under a row lock, avoiding duplicate handling of the same lease or interrupt.
 
 <a id="격리-계약-변경을-적용할-때" />
 ### Apply isolation contract changes

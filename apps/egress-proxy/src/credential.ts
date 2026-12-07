@@ -53,6 +53,26 @@ import {
   normalizeHost,
   refusedAddress,
 } from "./policy.ts";
+import {
+  answeredInLine,
+  caughtRounds,
+  hasReasonCode,
+  heldInLine,
+  holdClock,
+  isUndecided,
+  LINE_HOLD_MS,
+  type LineGrade,
+  lineGradeOf,
+  lineHeaders,
+  lineWait,
+  outageHold,
+  PROVIDER_REQUEST_TOO_LARGE,
+  requestTooLargeReply,
+  tooLargeIfMinuteFree,
+  undecidedMessage,
+  undecidedOf,
+  waitingHeaders,
+} from "./provider-line-hold.ts";
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
@@ -752,6 +772,11 @@ export type EgressGrant = {
    * days (package-age.ts). Absent, the registry is relayed as it answers.
    */
   minReleaseAgeDays?: number;
+  /**
+   * A model call's grade in its provider's line (provider-line-hold.ts):
+   * its 429 is then kept from the engine and the call asked for again.
+   */
+  providerLine?: LineGrade;
 };
 
 type RequestLimits = {
@@ -874,6 +899,7 @@ export function parseGrant(
     upstream,
     request_limits,
     min_release_age_days,
+    provider_line,
   } = body as Record<string, unknown>;
   const requestLimits =
     request_limits === undefined ? undefined : requestLimitsOf(request_limits);
@@ -972,6 +998,9 @@ export function parseGrant(
     ...(min_release_age_days === undefined
       ? {}
       : { minReleaseAgeDays: min_release_age_days as number }),
+    ...(provider_line === "first" || provider_line === "second"
+      ? { providerLine: provider_line }
+      : {}),
   };
 }
 
@@ -1449,6 +1478,8 @@ export type CredentialProxyOptions = {
    * how long any request's body may stop arriving.
    */
   undecidedHold?: { ms?: number; backoffMs?: readonly number[]; max?: number };
+  /** How long a call is held for its turn, by grade (LINE_HOLD_MS). */
+  lineHoldMs?: Readonly<Record<LineGrade, number>>;
   /** Roots for https upstreams; tests name a private CA. */
   upstreamCa?: string;
 };
@@ -1458,24 +1489,33 @@ export type CredentialProxyServer = {
   stop(): void;
 };
 
+type Refused = {
+  kind: "refused";
+  status: number;
+  budgetExceeded?: true;
+  // A person stopped the turn the call is for: an answer, not a fault.
+  turnStopped?: true;
+  // The session's agent has the public package registries off.
+  packagesOff?: PackagesOff;
+  receiptId?: string;
+  // Larger than all its provider gives in a minute: no wait lets it go.
+  tooLarge?: true;
+};
+/**
+ * The authorizer could not read the store it decides from, or told the call
+ * to wait its turn in its provider's line. Neither a grant nor a refusal:
+ * nothing goes upstream on it, and the same question may get an answer a
+ * moment later, or when the answer said to ask again.
+ */
+type Undecided = {
+  kind: "undecided";
+  reasonCode?: string;
+  askAgainMs?: number;
+};
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
-  | {
-      kind: "refused";
-      status: number;
-      budgetExceeded?: true;
-      // A person stopped the turn the call is for: an answer, not a fault.
-      turnStopped?: true;
-      // The session's agent has the public package registries off.
-      packagesOff?: PackagesOff;
-      receiptId?: string;
-    }
-  /**
-   * The authorizer could not read the store it decides from. Neither a
-   * grant nor a refusal: nothing goes upstream on it, and the same question
-   * may get an answer a moment later.
-   */
-  | { kind: "undecided"; reasonCode?: string };
+  | Refused
+  | Undecided;
 
 const RECEIPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1486,66 +1526,6 @@ function receiptOf(body: unknown): string | null {
   return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
     ? receipt_id
     : null;
-}
-
-/**
- * Asks again for a call the authorizer could not decide, until it decides,
- * the hold is spent or the exchange ends. Undecided then. No ask is sent or
- * outlasts the hold, and past it only a refusal is still taken for an
- * answer: a grant that came too late is asked for afresh by the next try.
- */
-export async function decidedWithin(
-  ask: (withinMs: number) => Promise<Authorized>,
-  hold: { ms: number; backoffMs: readonly number[] },
-  clock: {
-    now: () => number;
-    /** Resolves early once the exchange has ended. */
-    sleep: (ms: number) => Promise<unknown>;
-    ended: () => boolean;
-  },
-  /** The undecided answer that started the hold. */
-  first?: Authorized,
-): Promise<Authorized> {
-  const until = clock.now() + hold.ms;
-  // The newest undecided answer, whose reason the hold ends on.
-  let last: Authorized = first ?? { kind: "undecided" };
-  for (let asked = 0; ; asked += 1) {
-    const wait = Math.min(
-      hold.backoffMs[Math.min(asked, hold.backoffMs.length - 1)] ?? 0,
-      until - clock.now(),
-    );
-    if (wait <= 0) return last;
-    await clock.sleep(wait);
-    const left = until - clock.now();
-    if (clock.ended() || left <= 0) return last;
-    const again = await ask(left);
-    if (again.kind === "undecided") {
-      // An ask the hold cut says nothing new: the reason before it stands.
-      if (again.reasonCode !== undefined) last = again;
-      continue;
-    }
-    const refused = again.kind === "refused" && again.status !== 503;
-    return refused || clock.now() < until ? again : last;
-  }
-}
-
-const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-
-/** The reason an undecided answer names, when it is one a log may carry. */
-function undecidedReasonOf(body: unknown): string | undefined {
-  if (typeof body !== "object" || body === null) return undefined;
-  const { details } = body as { details?: unknown };
-  if (typeof details !== "object" || details === null) return undefined;
-  const { reason_code } = details as { reason_code?: unknown };
-  return typeof reason_code === "string" && REASON_CODE.test(reason_code)
-    ? reason_code
-    : undefined;
-}
-
-function isUndecided(body: unknown): boolean {
-  if (typeof body !== "object" || body === null) return false;
-  const { code, retryable } = body as { code?: unknown; retryable?: unknown };
-  return code === "BACKEND_UNAVAILABLE" && retryable === true;
 }
 
 type PackagesOff = { agentId: string | null; cause: string | null };
@@ -1565,16 +1545,6 @@ function packagesOffOf(body: unknown): PackagesOff {
         ? cause
         : null,
   };
-}
-
-function hasReasonCode(body: unknown, reasonCode: string): boolean {
-  if (typeof body !== "object" || body === null) return false;
-  const { details } = body as { details?: unknown };
-  return (
-    typeof details === "object" &&
-    details !== null &&
-    (details as { reason_code?: unknown }).reason_code === reasonCode
-  );
 }
 
 function isBudgetRefusal(body: unknown): boolean {
@@ -1604,10 +1574,12 @@ export function startCredentialProxy(
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
-  const holdBackoffMs =
-    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
-  const maxHeld = options.undecidedHold?.max ?? DEFAULT_MAX_UNDECIDED_HELD;
-  let held = 0;
+  const lineHoldMs = options.lineHoldMs ?? LINE_HOLD_MS;
+  const heldForDecision = outageHold(
+    options.undecidedHold?.max ?? DEFAULT_MAX_UNDECIDED_HELD,
+    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS,
+    logger,
+  );
   const authorizeUrl = new URL("/authorize", options.authorizer.url);
   const authorizerHost =
     hostKey(authorizeUrl.hostname) ?? normalizeHost(authorizeUrl.hostname);
@@ -1659,14 +1631,8 @@ export function startCredentialProxy(
     purpose: EgressPurpose,
     reasonCode?: string,
   ): Response {
-    // Said apart from the provider's own failures: the call never left, and
-    // the operator's status names the cause.
-    return retryLater(
-      purpose,
-      reasonCode === "installation_hosts_pending"
-        ? "installation_hosts_pending: the installation address list is not ready, so the call was not sent; retry in a few seconds"
-        : "egress authorization unavailable; retry in a few seconds",
-    );
+    // The operator's status names the cause.
+    return retryLater(purpose, undecidedMessage(reasonCode));
   }
 
   function stalledReply(
@@ -1682,36 +1648,6 @@ export function startCredentialProxy(
     // sent after it would be read as the body's remainder.
     response.headers.set("connection", "close");
     return response;
-  }
-
-  /** `decidedWithin` for one more held call, or undecided at once over the cap. */
-  async function heldForDecision(
-    ask: (withinMs: number) => Promise<Authorized>,
-    ends: AbortSignal,
-    ms: number,
-    first: Authorized,
-  ): Promise<Authorized> {
-    if (held >= maxHeld) {
-      logger.warn("Not holding an undecided provider call: too many held", {
-        held,
-      });
-      return first;
-    }
-    held += 1;
-    try {
-      return await decidedWithin(
-        ask,
-        { ms, backoffMs: holdBackoffMs },
-        {
-          now: () => performance.now(),
-          sleep: (ms) => untilEnded(Bun.sleep(ms), ends).catch(() => {}),
-          ended: () => ends.aborted,
-        },
-        first,
-      );
-    } finally {
-      held -= 1;
-    }
   }
 
   function builtinUnavailable(): Response {
@@ -1771,6 +1707,8 @@ export function startCredentialProxy(
     exchangeId: string,
     /** What is left of a hold; the ask is cut there if that comes first. */
     withinMs = Number.POSITIVE_INFINITY,
+    /** A Messages call's headers for the line (provider-line-hold.ts). */
+    line: Record<string, string> = {},
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
@@ -1784,7 +1722,7 @@ export function startCredentialProxy(
           // would hold a registered upstream to the operator's list.
           "x-werft-egress-features": EGRESS_FEATURES,
           ...(purpose === "provider"
-            ? { "x-werft-exchange-id": exchangeId }
+            ? { "x-werft-exchange-id": exchangeId, ...line }
             : {}),
         },
         body: JSON.stringify({ token, purpose, ...question }),
@@ -1814,14 +1752,15 @@ export function startCredentialProxy(
           ? await response.json().catch(() => null)
           : await response.body?.cancel();
       if (response.status === 503 && isUndecided(refusal)) {
-        const reasonCode = undecidedReasonOf(refusal);
+        const undecided = undecidedOf(refusal, response.headers);
+        // A call told to wait its turn is decided; each ask of it says so.
+        if (lineGradeOf(undecided) !== null) return undecided;
+        const { reasonCode } = undecided;
         logger.warn("Egress authorizer could not decide", {
           purpose,
           ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
         });
-        return reasonCode === undefined
-          ? { kind: "undecided" }
-          : { kind: "undecided", reasonCode };
+        return undecided;
       }
       const status = [401, 403, 409].includes(response.status)
         ? response.status
@@ -1834,6 +1773,12 @@ export function startCredentialProxy(
       }
       if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
+      }
+      if (
+        status === 403 &&
+        hasReasonCode(refusal, PROVIDER_REQUEST_TOO_LARGE)
+      ) {
+        return { kind: "refused", status, tooLarge: true };
       }
       if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
         return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
@@ -1894,6 +1839,7 @@ export function startCredentialProxy(
     exchangeId: string,
     usage: MessagesUsage,
     provider?: Response,
+    askedAgain = false,
   ): Promise<void> {
     const charged = chargedOf(grant);
     const fields = { ...charged, exchange_id: exchangeId, model: usage.model };
@@ -1906,7 +1852,7 @@ export function startCredentialProxy(
           headers: {
             authorization: `Bearer ${options.authorizer.token}`,
             "content-type": "application/json",
-            ...providerStatusHeaders(provider),
+            ...providerStatusHeaders(provider, askedAgain),
           },
           body,
           redirect: "error",
@@ -2911,10 +2857,12 @@ export function startCredentialProxy(
     // newest of them got no answer, so its deny list may be behind.
     // `again` asks the authorizer for its hosts as they are now and takes
     // what it holds off; false when it could not tell them.
+    // `caught`: its answer is kept from the worker (caughtWaitMs).
     since?: {
       denied: () => readonly string[];
       unsure: () => boolean;
       again?: () => Promise<boolean>;
+      caught?: (provider: Response) => boolean;
     },
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
@@ -3162,13 +3110,18 @@ export function startCredentialProxy(
       });
       return reply(502, "upstream connection failed", route.purpose);
     }
+    if (grant.providerLine !== undefined) {
+      response = await tooLargeIfMinuteFree(response);
+    }
     logger.info("Credential route", { ...fields, status: response.status });
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response);
+    const caught = !response.ok && since?.caught?.(response) === true;
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.conversationCallId !== null) {
-      await reportUsage(grant, exchangeId, unbilledUsage(sent), response);
+      const unbilled = unbilledUsage(sent);
+      await reportUsage(grant, exchangeId, unbilled, response, caught);
     }
     let presigned: string[] = [];
     if (route.lfs !== undefined && response.ok) {
@@ -3588,7 +3541,8 @@ export function startCredentialProxy(
         exchangeDeadline(exchangeTimeoutMs),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
-      const exchangeId = crypto.randomUUID();
+      // A call asked for again after a caught 429 is a new exchange.
+      let exchangeId = crypto.randomUUID();
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
       let ended = false;
@@ -3740,42 +3694,31 @@ export function startCredentialProxy(
           }
           whole = Promise.resolve(batch);
         }
+        let line = lineHeaders(route);
         const ask = (withinMs?: number) =>
-          authorize(token, route.purpose, question, exchangeId, withinMs);
+          authorize(token, route.purpose, question, exchangeId, withinMs, line);
         const askedAt = performance.now();
-        let authorized = await Promise.race([ask(), bodyStalled]);
-        if (authorized.kind === "undecided" && route.purpose === "provider") {
-          // Silent for the whole hold, so the idle clock is moved past it.
-          server.timeout(
-            request,
-            UNAUTHORIZED_IDLE_SECONDS + Math.ceil(holdMs / 1000),
-          );
-          authorized = await Promise.race([
-            // The first ask is part of the hold, not ahead of it.
-            heldForDecision(
-              ask,
-              ends,
-              holdMs - (performance.now() - askedAt),
-              authorized,
-            ),
-            bodyStalled,
-          ]);
-        }
-        bodyStall.signal.throwIfAborted();
-        if (authorized.kind === "undecided") {
-          release();
-          return undecidedReply(route.purpose, authorized.reasonCode);
-        }
-        if (authorized.kind === "refused") {
-          release();
-          if (authorized.budgetExceeded && route.purpose === "provider") {
+        const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
+        // Held for its turn, the idle clock off (the exchange's deadline
+        // bounds it); a waiting call's later asks say how large it is.
+        let sized: Promise<Record<string, string>> | undefined;
+        const inLine = async (waiting: Undecided, grade: LineGrade) => {
+          server.timeout(request, 0);
+          sized ??= Promise.resolve(whole).then(waitingHeaders);
+          line = await sized;
+          return heldInLine(ask, waiting, askedAt + lineHoldMs[grade], clock);
+        };
+        const unauthorized = (answer: Undecided | Refused): Response => {
+          if (answer.kind === "undecided") {
+            return undecidedReply(route.purpose, answer.reasonCode);
+          }
+          if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
-          if (authorized.turnStopped) {
-            return turnStoppedReply(route.purpose);
-          }
-          if (authorized.packagesOff !== undefined) {
-            const { agentId, cause } = authorized.packagesOff;
+          if (answer.turnStopped) return turnStoppedReply(route.purpose);
+          if (answer.tooLarge) return requestTooLargeReply();
+          if (answer.packagesOff !== undefined) {
+            const { agentId, cause } = answer.packagesOff;
             // A log line, not a receipt: clients retry a refusal (Bundler
             // four times), and the authorizer's log holds the decision.
             logger.info("Credential route packages off", {
@@ -3796,12 +3739,46 @@ export function startCredentialProxy(
             return refused;
           }
           return reply(
-            authorized.status,
-            authorized.receiptId === undefined
+            answer.status,
+            answer.receiptId === undefined
               ? "egress token refused"
-              : `egress denied: credential_unbound (receipt ${authorized.receiptId})`,
+              : `egress denied: credential_unbound (receipt ${answer.receiptId})`,
             route.purpose,
           );
+        };
+        let authorized = await Promise.race([ask(), bodyStalled]);
+        if (
+          authorized.kind === "undecided" &&
+          route.purpose === "provider" &&
+          lineGradeOf(authorized) === null
+        ) {
+          // Silent for the whole hold, so the idle clock is moved past it.
+          server.timeout(
+            request,
+            UNAUTHORIZED_IDLE_SECONDS + Math.ceil(holdMs / 1000),
+          );
+          authorized = await Promise.race([
+            // The first ask is part of the hold, not ahead of it.
+            heldForDecision(
+              ask,
+              clock,
+              holdMs - (performance.now() - askedAt),
+              authorized,
+            ),
+            bodyStalled,
+          ]);
+        }
+        const grade = lineGradeOf(authorized);
+        if (authorized.kind === "undecided" && grade !== null) {
+          authorized = await Promise.race([
+            inLine(authorized, grade),
+            bodyStalled,
+          ]);
+        }
+        bodyStall.signal.throwIfAborted();
+        if (authorized.kind !== "granted") {
+          release();
+          return unauthorized(authorized);
         }
         // A judgment's grant charges no session, and a session's no
         // judgment: either on the other's route is an authorizer fault.
@@ -3890,35 +3867,57 @@ export function startCredentialProxy(
               cut: async () => entry && toLedger({ op: "cut", ...entry }),
             }
           : undefined;
-        const response = await exchange(
-          request,
-          route,
-          authorized.grant,
-          client,
-          ends,
-          whole,
-          streamed,
-          exchangeId,
-          ledger,
-          {
-            denied: () => [...deniedSince],
-            unsure: () => unsure,
-            again: async () => {
-              const now = await deniedNow();
-              if (ended || now === null) return false;
-              for (const host of now) deniedSince.add(host);
-              return true;
+        // The call's grant as last asked for, and its 429s kept from the worker.
+        let grant = authorized.grant;
+        const rounds = caughtRounds(askedAt, clock.ended, lineHoldMs);
+        const sent = () =>
+          exchange(
+            request,
+            route,
+            grant,
+            client,
+            ends,
+            whole,
+            streamed,
+            exchangeId,
+            ledger,
+            {
+              denied: () => [...deniedSince],
+              unsure: () => unsure,
+              again: async () => {
+                const now = await deniedNow();
+                if (ended || now === null) return false;
+                for (const host of now) deniedSince.add(host);
+                return true;
+              },
+              caught: (provider) => rounds.caught(provider, grant.providerLine),
             },
-          },
-          options.reportPackageHold === undefined
-            ? undefined
-            : (hold) =>
-                options.reportPackageHold?.({
-                  ...hold,
-                  token,
-                  attemptId: authorized.grant.attemptId,
-                }),
-        );
+            options.reportPackageHold === undefined
+              ? undefined
+              : (hold) =>
+                  options.reportPackageHold?.({
+                    ...hold,
+                    token,
+                    attemptId: authorized.grant.attemptId,
+                  }),
+          );
+        // The exchange a caught 429 answered is over: the call waits its turn
+        // and goes as a new one, with its own ledger entry and regrants.
+        const askedAgain = async (waitMs: number) => {
+          const grade = grant.providerLine ?? "second";
+          clearTimeout(regrant);
+          exchangeId = crypto.randomUUID();
+          opened = false;
+          entry = null;
+          const again = await inLine(lineWait(grade, waitMs), grade);
+          if (again.kind !== "granted") return unauthorized(again);
+          grant = again.grant;
+          grantedAt = performance.now();
+          unsure = false;
+          watchGrant(grant);
+          return null;
+        };
+        const response = await answeredInLine(sent, rounds.taken, askedAgain);
         const relayed = new Response(tracked(response.body, release), {
           status: response.status,
           headers: response.headers,

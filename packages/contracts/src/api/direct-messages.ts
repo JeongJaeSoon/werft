@@ -76,8 +76,10 @@ export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];
 
 /**
  * Why a web message no turn answered was not started, read from the agent as
- * it is now, since the refusal itself is not kept. `can_start`: nothing stops
- * it now, so sending it again under its client message id starts it.
+ * it is now and the message's text, since the refusal itself is not kept: the
+ * first that a web input's turn start would refuse it for, in that start's
+ * order. `too_long`: its text is past a turn's input. `can_start`: nothing
+ * stops it now, so sending it again under its client message id starts it.
  */
 export const DM_NOT_STARTED_REASON_VALUES = [
   "agent_deleted",
@@ -86,6 +88,7 @@ export const DM_NOT_STARTED_REASON_VALUES = [
   "rollout_not_on",
   "no_active_release",
   "connection_unavailable",
+  "too_long",
   "can_start",
 ] as const;
 export type DmNotStartedReason = (typeof DM_NOT_STARTED_REASON_VALUES)[number];
