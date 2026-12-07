@@ -129,6 +129,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
     const paths = {
       packages: "packages/a.test.ts",
       "packages-db": "packages/db/a.test.ts",
+      "packages-db-sessions": "packages/db/src/sessions/a.test.ts",
       "worker-web": "apps/web/a.test.ts",
       "control-slack": "apps/control-host/src/slack/a.test.ts",
       rest: "tests/a.test.ts",
