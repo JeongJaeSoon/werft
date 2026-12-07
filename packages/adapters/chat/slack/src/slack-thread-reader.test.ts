@@ -3,6 +3,19 @@ import type {
   SlackChannelSharing,
   SlackUnheardReason,
 } from "@werft-ai/contracts";
+import {
+  conversationIdSchema,
+  conversationRuntimeIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+  conversationTurnLeaseIdSchema,
+} from "@werft-ai/contracts";
+import {
+  type ConversationToolTurn,
+  createConversationReadTools,
+  createThreadPostTexts,
+  READ_TOOL_DATA_NOTE,
+} from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
 import { createSlackAudience } from "./slack-audience.ts";
 import {
@@ -26,6 +39,7 @@ const asked = {
 function readerWith(options: {
   sharing?: SlackChannelSharing | null;
   posts?: SlackThreadMessage[] | Error;
+  nextCursor?: string;
   unheard?: Record<string, SlackUnheardReason>;
   token?: string | null;
 }) {
@@ -37,8 +51,14 @@ function readerWith(options: {
         calls.push(
           `conversations.replies ${input.channelId} ${input.threadTs} ${input.limit} ${token === BOT}`,
         );
+        if (input.oldest !== undefined) calls.push(`oldest ${input.oldest}`);
+        if (input.latest !== undefined) calls.push(`latest ${input.latest}`);
+        if (input.cursor !== undefined) calls.push(`cursor ${input.cursor}`);
         if (options.posts instanceof Error) throw options.posts;
-        return options.posts ?? [];
+        return {
+          messages: options.posts ?? [],
+          nextCursor: options.nextCursor ?? null,
+        };
       },
     },
     audience: {
@@ -94,21 +114,40 @@ describe("threadReplies", () => {
       threadTs: "100.000001",
       limit: 2,
     });
-    expect(read).toEqual([
-      { ts: "100.000001", user: "U0ASKER", text: "first" },
-      {
-        ts: "100.000002",
-        user: "U0NEW",
-        subtype: "channel_join",
-        text: "joined",
-      },
-    ]);
+    expect(read).toEqual({
+      messages: [
+        { ts: "100.000001", user: "U0ASKER", text: "first" },
+        {
+          ts: "100.000002",
+          user: "U0NEW",
+          subtype: "channel_join",
+          text: "joined",
+        },
+      ],
+      nextCursor: expect.any(String),
+    });
+    const after = await api.threadReplies(token, {
+      channelId: "C0OPS",
+      threadTs: "100.000001",
+      limit: 2,
+      cursor: read.nextCursor ?? "",
+    });
+    expect(after).toEqual({
+      messages: [
+        expect.objectContaining({ text: "the answer", botId: "B0READER" }),
+      ],
+      nextCursor: null,
+    });
     const all = await api.threadReplies(token, {
       channelId: "C0OPS",
       threadTs: "100.000001",
       limit: 50,
     });
-    expect(all.at(-1)).toMatchObject({ text: "the answer", botId: "B0READER" });
+    expect(all.messages.at(-1)).toMatchObject({
+      text: "the answer",
+      botId: "B0READER",
+    });
+    expect(all.nextCursor).toBeNull();
     slack.rateLimit("conversations.replies", 30);
     await expect(
       api.threadReplies(token, {
@@ -167,6 +206,56 @@ describe("createSlackThreadReader", () => {
     });
   });
 
+  test("reads from the ts it is given on, and from the thread's start when given none", async () => {
+    const from = readerWith({});
+    await from.reader.read({ ...asked, oldest: "100.5" });
+    expect(from.calls).toEqual([
+      "sharing C0OPS",
+      "conversations.replies C0OPS 100.0 50 true",
+      "oldest 100.5",
+    ]);
+    const whole = readerWith({});
+    await whole.reader.read(asked);
+    expect(whole.calls).toEqual([
+      "sharing C0OPS",
+      "conversations.replies C0OPS 100.0 50 true",
+    ]);
+  });
+
+  test("reads up to the ts it is given and from the cursor it is given; a page with more says where it goes on", async () => {
+    const { reader, calls } = readerWith({
+      posts: [{ ts: "100.0", user: "U0ASKER", text: "first" }],
+      nextCursor: "dXNlcjpVMDYxTkZUVDI=",
+    });
+    expect(
+      await reader.read({
+        ...asked,
+        oldest: "100.0",
+        latest: "200.0",
+        cursor: "page-2",
+      }),
+    ).toEqual({
+      outcome: "read",
+      messages: [
+        {
+          ts: "100.0",
+          author: { kind: "person", slackUserId: "U0ASKER" },
+          text: "first",
+        },
+      ],
+      withheld: 0,
+      next: "dXNlcjpVMDYxTkZUVDI=",
+    });
+    expect(calls).toEqual([
+      "sharing C0OPS",
+      "conversations.replies C0OPS 100.0 50 true",
+      "oldest 100.0",
+      "latest 200.0",
+      "cursor page-2",
+      "author U0ASKER T0ACME",
+    ]);
+  });
+
   test("a channel another organization shares, or whose sharing Slack would not tell, is not read", async () => {
     for (const [sharing, outcome] of [
       ["external", "external_shared"],
@@ -178,10 +267,45 @@ describe("createSlackThreadReader", () => {
     }
   });
 
-  test("a 429 says so; another failure, or no bot token, is unavailable", async () => {
+  test("a thread Werft holds to be a one-to-one DM is read with no ask whether it is shared; one not held so is asked", async () => {
+    const posts = [{ ts: "100.0", user: "U0ME", text: "mine" }];
+    const held = readerWith({ sharing: null, posts });
+    expect(await held.reader.read({ ...asked, dm: true })).toEqual({
+      outcome: "read",
+      messages: [
+        {
+          ts: "100.0",
+          author: { kind: "person", slackUserId: "U0ME" },
+          text: "mine",
+        },
+      ],
+      withheld: 0,
+    });
+    expect(held.calls).toEqual([
+      "conversations.replies C0OPS 100.0 50 true",
+      "author U0ME T0ACME",
+    ]);
+    for (const dm of [false, undefined]) {
+      const unheld = readerWith({ sharing: null, posts });
+      expect(
+        await unheld.reader.read({
+          ...asked,
+          ...(dm === undefined ? {} : { dm }),
+        }),
+      ).toEqual({ outcome: "unavailable" });
+      expect(unheld.calls).toEqual(["sharing C0OPS"]);
+    }
+  });
+
+  test("a 429 says so, with the wait Slack named; another failure, or no bot token, is unavailable", async () => {
     expect(
       await readerWith({
         posts: new SlackRateLimitedError("conversations.replies", 30),
+      }).reader.read(asked),
+    ).toEqual({ outcome: "rate_limited", retryAfterMs: 30_000 });
+    expect(
+      await readerWith({
+        posts: new SlackRateLimitedError("conversations.replies", 60, false),
       }).reader.read(asked),
     ).toEqual({ outcome: "rate_limited" });
     const failed = readerWith({
@@ -213,7 +337,10 @@ describe("createSlackThreadReader", () => {
         slack: {
           async threadReplies() {
             calls.push("conversations.replies");
-            return [{ ts: "100.0", user: "U0ASKER", text: "first" }];
+            return {
+              messages: [{ ts: "100.0", user: "U0ASKER", text: "first" }],
+              nextCursor: null,
+            };
           },
         },
         audience: createSlackAudience({
@@ -236,7 +363,10 @@ describe("createSlackThreadReader", () => {
         botToken: async () => BOT,
         logger: { warn: (_message, fields) => warned.push(fields) },
       });
-      expect(await reader.read(asked)).toEqual({ outcome: "rate_limited" });
+      expect(await reader.read(asked)).toEqual({
+        outcome: "rate_limited",
+        retryAfterMs: 30_000,
+      });
       expect(calls).toEqual(
         limited === "conversations.info"
           ? ["conversations.info"]
@@ -244,5 +374,349 @@ describe("createSlackThreadReader", () => {
       );
       expect(warned).toEqual([]);
     }
+  });
+});
+
+describe("a DM topic's Slack posts over the Slack API", () => {
+  const DM = { teamId: "T0ACME", channelId: "D0ME", ts: "1765083600.000100" };
+  // The i-th second of the thread: my post, then the agent's answer.
+  const at = (i: number, fraction: string) =>
+    `${1765083600 + i}.${fraction.padStart(6, "0")}`;
+
+  function topic(
+    people: number,
+    place: typeof DM = DM,
+    options: { infoAnswers?: boolean } = {},
+  ) {
+    const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
+    const token = fakeSlackValue("xoxb");
+    slack.apps.set("A0DM", {
+      appId: "A0DM",
+      clientId: "1.1",
+      clientSecret: fakeSlackValue("client"),
+      signingSecret: fakeSlackValue("signing"),
+      manifest: {},
+      botTokens: [token],
+    });
+    slack.threads.set(
+      `${place.channelId}/${place.ts}`,
+      Array.from({ length: people }, (_, i) => [
+        { ts: at(i, "100"), user: "U0ME", text: `mine ${i}` },
+        { ts: at(i, "200"), botId: "B0DM", text: `answer ${i}` },
+      ]).flat(),
+    );
+    const api = createSlackBotApi({
+      apiUrl: "http://slack.test/api",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+        (await slack.handle(new Request(input, init))) ??
+        new Response("not found", { status: 404 })) as typeof fetch,
+    });
+    const warned: unknown[] = [];
+    const logger = {
+      warn: (_message: string, fields?: Record<string, unknown>) => {
+        warned.push(fields);
+      },
+    };
+    const texts = createThreadPostTexts({
+      threads: createSlackThreadReader({
+        slack: api,
+        audience: createSlackAudience({
+          // As the demo app's token: im:history but no im:read, so Slack
+          // will not say whether a DM, or a private channel, is shared;
+          // `infoAnswers`, an app it does tell.
+          slack: options.infoAnswers
+            ? api
+            : {
+                ...api,
+                channelSharing: () =>
+                  Promise.reject(
+                    new SlackApiError(
+                      "conversations.info",
+                      "missing_scope",
+                      true,
+                    ),
+                  ),
+              },
+          bindings: { recordExternalShared: async () => true },
+          logger,
+        }),
+        botToken: async () => token,
+        logger,
+      }),
+      logger,
+    });
+    const replies = () =>
+      slack.calls.filter((call) => call.method === "conversations.replies");
+    const ask = (people: number[], dm = true) =>
+      texts
+        .texts({
+          workspaceId: "w-1",
+          agentId: "agent-1",
+          thread: place,
+          dm,
+          posts: people.map((i) => ({
+            ts: at(i, "100"),
+            sentAt: "2026-12-07T00:00:00.000Z",
+          })),
+        })
+        .then((map) => Object.fromEntries(map));
+    return { slack, ask, replies, warned };
+  }
+
+  test("Slack will not say whether it is shared: a DM topic's posts are read; a thread not held to be a DM, or a private channel's, is unavailable", async () => {
+    const dm = topic(2);
+    expect(await dm.ask([0, 1])).toEqual({
+      "1765083600.000100": { state: "read", text: "mine 0" },
+      "1765083601.000100": { state: "read", text: "mine 1" },
+    });
+    expect(dm.warned).toEqual([]);
+
+    const unheld = topic(2);
+    expect(await unheld.ask([0], false)).toEqual({
+      "1765083600.000100": { state: "unavailable" },
+    });
+    expect(unheld.replies()).toEqual([]);
+    expect(unheld.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: "agent-1",
+        channel_id: "D0ME",
+        slack_error: "missing_scope",
+      },
+    ]);
+
+    const secret = topic(2, {
+      teamId: "T0ACME",
+      channelId: "G0SECRET",
+      ts: "1765083600.000100",
+    });
+    expect(await secret.ask([0], false)).toEqual({
+      "1765083600.000100": { state: "unavailable" },
+    });
+    expect(secret.replies()).toEqual([]);
+    expect(secret.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: "agent-1",
+        channel_id: "G0SECRET",
+        slack_error: "missing_scope",
+      },
+    ]);
+  });
+
+  test("30 posts of mine, each with the agent's answer: every one asked is read, the newest too", async () => {
+    const { slack, ask, replies } = topic(30);
+    slack.threads.set(
+      `${DM.channelId}/${DM.ts}`,
+      (slack.threads.get(`${DM.channelId}/${DM.ts}`) ?? []).filter(
+        (post) => post.ts !== at(20, "100"),
+      ),
+    );
+    const mine = Array.from({ length: 30 }, (_, i) => i);
+    expect(await ask(mine)).toEqual(
+      Object.fromEntries(
+        mine.map((i) => [
+          at(i, "100"),
+          i === 20
+            ? { state: "deleted" }
+            : { state: "read", text: `mine ${i}` },
+        ]),
+      ),
+    );
+    expect(replies()).toHaveLength(2);
+  });
+
+  test("a topic too long for four pages leaves its newest posts not_loaded; asking of fewer reads them", async () => {
+    const { ask, replies } = topic(110);
+    const answer = await ask([0, 99, 100, 109]);
+    expect(answer).toEqual({
+      [at(0, "100")]: { state: "read", text: "mine 0" },
+      [at(99, "100")]: { state: "read", text: "mine 99" },
+      [at(100, "100")]: { state: "not_loaded" },
+      [at(109, "100")]: { state: "not_loaded" },
+    });
+    expect(replies()).toHaveLength(4);
+    expect(await ask([100, 109])).toEqual({
+      [at(100, "100")]: { state: "read", text: "mine 100" },
+      [at(109, "100")]: { state: "read", text: "mine 109" },
+    });
+  });
+
+  test("a read of four pages asks the channel's sharing once: one conversations.info, four conversations.replies, one users.info", async () => {
+    const { slack, ask } = topic(
+      110,
+      { teamId: "T0ACME", channelId: "C0ME", ts: "1765083600.000100" },
+      { infoAnswers: true },
+    );
+    await ask([0, 109], false);
+    const asked: Record<string, number> = {};
+    for (const call of slack.calls) {
+      asked[call.method] = (asked[call.method] ?? 0) + 1;
+    }
+    expect(asked).toEqual({
+      "conversations.info": 1,
+      "conversations.replies": 4,
+      "users.info": 1,
+    });
+  });
+
+  test("a 429 on the second page leaves every post asked unavailable", async () => {
+    const { slack, ask, replies } = topic(30);
+    slack.rateLimit("conversations.replies", 30, 1, 1);
+    expect(await ask([0, 29])).toEqual({
+      [at(0, "100")]: { state: "unavailable" },
+      [at(29, "100")]: { state: "unavailable" },
+    });
+    expect(replies()).toHaveLength(2);
+  });
+});
+
+describe("a conversation turn's read_thread over the Slack API", () => {
+  const TS = "1765083600.000100";
+
+  /** One turn's read_thread, on an app Slack will not tell whether it is shared. */
+  async function readThread(
+    channelId: string,
+    place: ConversationToolTurn["place"],
+  ) {
+    const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
+    const token = fakeSlackValue("xoxb");
+    slack.apps.set("A0TURN", {
+      appId: "A0TURN",
+      clientId: "1.1",
+      clientSecret: fakeSlackValue("client"),
+      signingSecret: fakeSlackValue("signing"),
+      manifest: {},
+      botTokens: [token],
+    });
+    slack.threads.set(`${channelId}/${TS}`, [
+      { ts: TS, user: "U0ME", text: "mine" },
+      { ts: "1765083600.000200", botId: "B0TURN", text: "answer" },
+    ]);
+    const api = createSlackBotApi({
+      apiUrl: "http://slack.test/api",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+        (await slack.handle(new Request(input, init))) ??
+        new Response("not found", { status: 404 })) as typeof fetch,
+    });
+    const warned: unknown[] = [];
+    const logger = {
+      warn: (_message: string, fields?: Record<string, unknown>) => {
+        warned.push(fields);
+      },
+    };
+    const turn: ConversationToolTurn = {
+      turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
+      workspaceId: crypto.randomUUID(),
+      agentId: crypto.randomUUID(),
+      conversationId: conversationIdSchema.parse(crypto.randomUUID()),
+      topicId: conversationTopicIdSchema.parse(crypto.randomUUID()),
+      requester: { kind: "slack_user", id: "U0ME" },
+      installationId: "install-1",
+      place,
+      thread: { teamId: "T0ACME", channelId, ts: TS },
+    };
+    const unused = () => Promise.reject(new Error("not asked here"));
+    const tools = createConversationReadTools({
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        recordDecision: unused,
+        closeThreadReads: unused,
+        addDirectSources: async () => true,
+        deletedAmong: async () => [],
+        endedTurns: unused,
+        openTasks: unused,
+        previousTurn: unused,
+      },
+      threads: createSlackThreadReader({
+        slack: api,
+        audience: createSlackAudience({
+          slack: {
+            ...api,
+            channelSharing: () =>
+              Promise.reject(
+                new SlackApiError("conversations.info", "missing_scope", true),
+              ),
+          },
+          bindings: { recordExternalShared: async () => true },
+          logger,
+        }),
+        botToken: async () => token,
+        logger,
+      }),
+      door: {
+        membership: async () => "member",
+        slackMembership: async () => "member",
+      },
+      contexts: { channelSummary: unused },
+    });
+    const answered = await tools.call({
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      turnId: turn.turnId,
+      leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+      tool: "read_thread",
+    });
+    return { answered, warned };
+  }
+
+  test("a DM turn reads its thread's posts; a turn with no DM behind it, or a private channel's, is unavailable", async () => {
+    const dm = await readThread("D0ME", {
+      kind: "dm",
+      personUserId: crypto.randomUUID(),
+    });
+    expect(dm.answered.outcome).toBe("read");
+    expect(
+      dm.answered.outcome === "read" ? JSON.parse(dm.answered.text) : null,
+    ).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "thread",
+      messages: [
+        { ts: "1765083600.000100", author: "U0ME", text: "mine" },
+        { ts: "1765083600.000200", author: "bot", text: "answer" },
+      ],
+    });
+    expect(dm.warned).toEqual([]);
+
+    const unheld = await readThread("D0ME", {
+      kind: "channel",
+      teamId: "T0ACME",
+      channelId: "D0ME",
+      private: false,
+    });
+    expect(unheld.answered).toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+    expect(unheld.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: expect.any(String),
+        channel_id: "D0ME",
+        slack_error: "missing_scope",
+      },
+    ]);
+
+    const secret = await readThread("G0SECRET", {
+      kind: "channel",
+      teamId: "T0ACME",
+      channelId: "G0SECRET",
+      private: true,
+    });
+    expect(secret.answered).toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+    expect(secret.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: expect.any(String),
+        channel_id: "G0SECRET",
+        slack_error: "missing_scope",
+      },
+    ]);
   });
 });

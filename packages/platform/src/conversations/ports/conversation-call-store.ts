@@ -6,6 +6,7 @@ import type {
   ConversationCallKey,
   ConversationCallRefusedBy,
   ConversationId,
+  ConversationInputId,
   ConversationJudgmentId,
   ConversationKind,
   ConversationTopicId,
@@ -14,6 +15,7 @@ import type {
   ConversationTurnLimit,
   ConversationTurnLimitSide,
   ConversationTurnState,
+  UserId,
 } from "@werft-ai/contracts";
 import type {
   BudgetAmount,
@@ -71,6 +73,15 @@ export interface ConversationCallStore {
   issueMentionTurnAtomic(
     input: ConversationMentionTurnInput,
   ): Promise<ConversationMentionTurnIssue>;
+  /**
+   * A person's input taken from the web, in their DM with the agent, as a
+   * conversation turn: writes the turn `running` with the input as its one
+   * source, and its permit, together or not at all, and only while the
+   * agent is active with its rollout `on`. An input with a turn adds nothing.
+   */
+  issueWebInputTurnAtomic(
+    input: ConversationWebInputTurnInput,
+  ): Promise<ConversationWebInputTurnIssue>;
   /**
    * The agent's unasked turn of a judgment that spoke: writes the
    * turn `running`, the agent its requester and root none, its sources
@@ -328,6 +339,38 @@ export type ConversationMentionTurnInput = Omit<
     inboundEventIds: readonly string[];
   };
 };
+
+export type ConversationWebInputTurnInput = Omit<
+  ConversationTurnPermitInput,
+  "requester" | "root"
+> & {
+  /** Who wrote the input, signed in: the turn's requester and its budget root. */
+  requesterUserId: UserId;
+  /** The input taken: the turn's one source, written by that person in its topic. */
+  inputId: ConversationInputId;
+  /**
+   * The input's try this turn follows, tried again: written only while that
+   * try is the input's newest; `duplicate` once another follows it.
+   */
+  retryOf?: ConversationTurnId;
+  /**
+   * `turnId` is the input's try its writer never queued, still running:
+   * its permit takes this token in place of the one lost, and the turn is
+   * marked queued again, once. `duplicate` once it was, or it is queued or
+   * ended; nothing else is written.
+   */
+  requeue?: true;
+};
+
+export type ConversationWebInputTurnIssue =
+  | ConversationTurnPermitIssue
+  // The input has its turn already, or the try followed has its next.
+  | { outcome: "duplicate" }
+  // No web input of that person in that topic.
+  | { outcome: "unknown_input" }
+  | { outcome: "rollout_off" }
+  // The agent is paused or archived.
+  | { outcome: "agent_inactive" };
 
 export type ConversationUnsolicitedTurnInput = Omit<
   ConversationTurnPermitInput,

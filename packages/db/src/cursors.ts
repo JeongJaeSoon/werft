@@ -72,6 +72,24 @@ export function decodeCreatedAtCursor(value: string): CreatedAtCursor {
   );
 }
 
+// A DM topic's messages page on (when, id), the time in whole microseconds
+// since the epoch, as the database's exact extract gives it.
+export type MicrosCursor = { us: string; id: string };
+
+export function encodeMicrosCursor(cursor: MicrosCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeMicrosCursor(value: string): MicrosCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.us === "string" &&
+    /^\d{1,20}$/.test(parsed.us) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? { us: parsed.us, id: parsed.id as string }
+      : undefined,
+  );
+}
+
 // The audit log pages two tables on (at, kind, id), newest first. `at` is
 // the UTC text the reader renders, microseconds included.
 export type AuditCursor = {

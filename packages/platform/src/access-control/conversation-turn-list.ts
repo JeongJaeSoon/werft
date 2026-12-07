@@ -1,14 +1,46 @@
 import {
+  type ConversationInputId,
+  type ConversationTurnBodyState,
+  type ConversationTurnId,
+  type ConversationTurnItem,
   INITIATOR_ROOT_KINDS,
   type ListConversationTurnsQuery,
   type ListConversationTurnsResponse,
+  type ReadConversationTurnResponse,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
+import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import {
+  permitted,
+  requirePermitted,
+  wouldAllow,
+} from "./require-permitted.ts";
 import { NOT_FOUND } from "./service-errors.ts";
 
-/** An agent's conversation turns, for its admins; no text. */
+/** A listed turn as stored: its reason as written, whoever reads it. */
+export type StoredConversationTurn = {
+  item: Omit<ConversationTurnItem, "withheld">;
+  conversationId: string;
+  /** A DM, or a channel no binding calls public: its text is not every admin's. */
+  closed: boolean;
+};
+
+/** One turn with what it answered, still without any text. */
+export type StoredConversationTurnDetail = StoredConversationTurn & {
+  /** The topic's chat thread; null for a web topic the chat has not placed. */
+  thread: { teamId: string; channelId: string; ts: string } | null;
+  message: {
+    id: ConversationInputId;
+    source: "web" | "slack";
+    sentAt: string;
+    /** Where the chat holds the message; null for one only Werft has. */
+    post: { channelId: string; ts: string } | null;
+  } | null;
+};
+
+/** An agent's conversation turns, for its admins. */
 export interface ConversationTurnListStore {
   /**
    * Newest first by start, then id; with `rootKinds`, only turns charged to
@@ -20,38 +52,67 @@ export interface ConversationTurnListStore {
     rootKinds: readonly string[] | null;
     cursor: string | undefined;
     limit: number;
+  }): Promise<{ items: StoredConversationTurn[]; nextCursor: string | null }>;
+  /** A turn the page would list, by id; null for any other. */
+  turn(input: {
+    workspaceId: string;
+    agentId: string;
+    turnId: ConversationTurnId;
+  }): Promise<StoredConversationTurnDetail | null>;
+  /** Werft's own text: web messages' kept text and a turn's answer. */
+  texts(input: {
+    inputIds: readonly ConversationInputId[];
+    turnId: ConversationTurnId | null;
   }): Promise<{
-    items: ListConversationTurnsResponse["items"];
-    nextCursor: string | null;
+    inputs: Map<ConversationInputId, string>;
+    answer: string | null;
   }>;
 }
 
 /**
  * Who reads an agent's conversation turns: owners, admins and the agent's
  * admins, every place's alike, a DM's and a private channel's too (the owner's
- * call): what is shown is metadata, never anyone's text.
+ * call), as metadata, the tools a turn used included. What was said (people's
+ * messages, the answer, the agent's reason) is the conversation's: a DM's its
+ * person's alone, a private channel's its members' now, as conversation.view
+ * judges; a refusal there withholds the text and reads none of it.
  */
 export function createConversationTurnListService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   store: ConversationTurnListStore;
+  postTexts: ThreadPostTexts;
 }) {
-  const { authorization, agents, store } = deps;
+  const { authorization, agents, store, postTexts } = deps;
+
+  async function readAgent(caller: Caller, agentId: string) {
+    await requirePermitted(authorization, caller, "conversation_turn.read", {
+      kind: "agent",
+      id: agentId,
+    });
+    // A manager is allowed whatever the id names; a deleted agent's turns
+    // are not listed either.
+    if ((await agents.get(caller.ownerId, agentId)) === null) {
+      throw NOT_FOUND();
+    }
+  }
+
+  const shown = (
+    row: StoredConversationTurn,
+    withheld: boolean,
+  ): ConversationTurnItem => ({
+    ...row.item,
+    decision_reason: withheld ? null : row.item.decision_reason,
+    withheld,
+  });
+
   return {
     async listConversationTurns(
       caller: Caller,
       agentId: string,
       query: ListConversationTurnsQuery,
     ): Promise<ListConversationTurnsResponse> {
-      await requirePermitted(authorization, caller, "conversation_turn.read", {
-        kind: "agent",
-        id: agentId,
-      });
-      // A manager is allowed whatever the id names; a deleted agent's turns
-      // are not listed either.
-      if ((await agents.get(caller.ownerId, agentId)) === null) {
-        throw NOT_FOUND();
-      }
+      await readAgent(caller, agentId);
       const page = await store.page({
         workspaceId: caller.ownerId,
         agentId,
@@ -62,7 +123,119 @@ export function createConversationTurnListService(deps: {
         cursor: query.cursor,
         limit: query.limit,
       });
-      return { items: page.items, next_cursor: page.nextCursor };
+      // Once per closed conversation on the page; a list offers a line, so
+      // the decision is not kept, as the turn's own read keeps it.
+      const viewable = new Map<string, boolean>();
+      const items: ConversationTurnItem[] = [];
+      for (const row of page.items) {
+        let open = !row.closed;
+        if (row.closed) {
+          const known = viewable.get(row.conversationId);
+          open =
+            known ??
+            (await wouldAllow(authorization, caller, "conversation.view", {
+              kind: "conversation",
+              id: row.conversationId,
+            }));
+          viewable.set(row.conversationId, open);
+        }
+        items.push(shown(row, !open));
+      }
+      return { items, next_cursor: page.nextCursor };
+    },
+
+    async readConversationTurn(
+      caller: Caller,
+      agentId: string,
+      turnId: ConversationTurnId,
+    ): Promise<ReadConversationTurnResponse> {
+      await readAgent(caller, agentId);
+      const row = await store.turn({
+        workspaceId: caller.ownerId,
+        agentId,
+        turnId,
+      });
+      if (row === null) throw NOT_FOUND();
+      const withheld =
+        row.closed &&
+        !(await permitted(authorization, caller, "conversation.view", {
+          kind: "conversation",
+          id: row.conversationId,
+        }));
+      const { message } = row;
+      const replied = row.item.decision === "reply";
+      const link = message?.post
+        ? {
+            ts: message.post.ts,
+            url: slackMessageUrl(message.post.channelId, message.post.ts),
+          }
+        : null;
+      if (withheld) {
+        return {
+          turn: shown(row, true),
+          messages: message
+            ? [
+                {
+                  id: message.id,
+                  source: message.source,
+                  sent_at: message.sentAt,
+                  body: null,
+                  body_state: "withheld",
+                  slack: link,
+                },
+              ]
+            : [],
+          answer: replied ? { body: null, body_state: "withheld" } : null,
+        };
+      }
+      const texts = await store.texts({
+        inputIds: message?.source === "web" ? [message.id] : [],
+        turnId: replied ? row.item.id : null,
+      });
+      let body: string | null = null;
+      let bodyState: ConversationTurnBodyState | null = null;
+      if (message?.source === "web") {
+        body = texts.inputs.get(message.id) ?? null;
+        bodyState = body === null ? "unavailable" : null;
+      } else if (message !== null) {
+        // A chat message is read from the chat each time and never kept.
+        const read =
+          row.thread === null || message.post === null
+            ? undefined
+            : (
+                await postTexts.texts({
+                  workspaceId: caller.ownerId,
+                  agentId,
+                  thread: row.thread,
+                  // The turn's conversation row, whose topic the thread is.
+                  dm: row.item.place === "dm",
+                  posts: [{ ts: message.post.ts, sentAt: message.sentAt }],
+                })
+              ).get(message.post.ts);
+        if (read?.state === "read") body = read.text;
+        else bodyState = read?.state ?? "unavailable";
+      }
+      return {
+        turn: shown(row, false),
+        messages: message
+          ? [
+              {
+                id: message.id,
+                source: message.source,
+                sent_at: message.sentAt,
+                body,
+                body_state: bodyState,
+                slack: link,
+              },
+            ]
+          : [],
+        answer: replied
+          ? {
+              body: texts.answer,
+              body_state: texts.answer === null ? "unavailable" : null,
+            }
+          : null,
+      };
     },
   };
 }
