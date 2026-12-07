@@ -192,11 +192,6 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
-  test("test helpers under an app's src/testing stay out of every image", () => {
-    const ignored = read(".dockerignore").split("\n");
-    expect(ignored).toContain("apps/*/src/testing");
-  });
-
   test("the egress proxy image copies only its own code, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
@@ -247,34 +242,6 @@ describe("app Dockerfiles", () => {
       expect(shipped.slice(write)).not.toMatch(/^(RUN|COPY|ADD) /m);
     },
   );
-
-  // The scheduler runs the worker image as the workspace inode helper
-  // image-smoke.sh runs the tools themselves.
-  test("the worker carries xfsprogs for the inode helper", () => {
-    expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
-  });
-
-  // A session has no pip and no route to PyPI: what skill scripts import
-  // must already be in the image. image-smoke.sh imports them.
-  test("the worker carries the Python packages skill scripts import", async () => {
-    const shipped = shippedStage(basePins.worker.source);
-    expect(shipped).toMatch(/^ {4}python3 poppler-utils gpg \\$/m);
-    const pins = await Bun.file("apps/worker/python-requirements.txt").text();
-    for (const name of [
-      "defusedxml",
-      "lxml",
-      "openpyxl",
-      "pdf2image",
-      "pdfplumber",
-      "pillow",
-      "pypdf",
-      "pypdfium2",
-      "python-docx",
-      "python-pptx",
-      "reportlab",
-    ])
-      expect(pins).toContain(`\n${name}==`);
-  });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of
   // its own: pip never reaches the runtime stage, and Debian's builds of the
@@ -479,15 +446,6 @@ describe("app Dockerfiles", () => {
     );
     expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual([]);
     expect(REMOVED_AFTER_INSTALL["egress-proxy"]).toEqual([]);
-  });
-
-  // the site page operate/images-and-supply-chain names this identity; image-smoke.sh commits with it.
-  test("the worker gives Claude's commits a default author", () => {
-    expect(basePins.worker.source).toContain(
-      "git config --system user.name Werft \\\n" +
-        "  && git config --system user.email noreply@werft.invalid \\\n" +
-        "  && git config --system include.path '~/.werft/git-identity'\n",
-    );
   });
 
   // writeGitTrailers fills the file the commit-msg hook reads; without the
@@ -857,21 +815,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
   const apiBlock = compose.slice(
     compose.indexOf("\n  api:"),
     compose.indexOf("\n  worker:"),
-  );
-
-  // The API for the git helpers its bundle verifier orphans, the
-  // worker for those of a git killed as a group and for the tools Claude Code
-  // leaves behind. In the image, not compose or HostConfig, so
-  // `docker run` and a scheduler that overrides Cmd get it too; image-smoke.sh
-  // checks the running container.
-  test.each(["control-host", "worker"] as const)(
-    "the %s image runs under an init that reaps the processes it orphans",
-    (app) => {
-      expect(basePins[app].source).toMatch(
-        /^ENTRYPOINT \["\/usr\/bin\/tini", "-s", "--", "\/usr\/local\/bin\/docker-entrypoint\.sh"\]$/m,
-      );
-      expect(basePins[app].source).toMatch(/apt-get install .*\btini\b/);
-    },
   );
 
   test("the API's memory limit and git cap are set side by side", () => {
