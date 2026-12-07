@@ -26,6 +26,7 @@ const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   failed: "session.steps.state.failed",
   cut_off: "session.steps.state.cut_off",
   stopped: "session.steps.state.stopped",
+  went_on: "session.steps.state.went_on",
   unknown: "session.steps.state.unknown",
 };
 
@@ -41,6 +42,7 @@ const STATE_TONE: Record<
   failed: "red",
   cut_off: "red",
   stopped: "gray",
+  went_on: "gray",
   unknown: "gray",
 };
 
