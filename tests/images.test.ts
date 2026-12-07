@@ -106,6 +106,48 @@ describe("app Dockerfiles", () => {
       );
   });
 
+  // Published images are the default target and images.yml names it; the
+  // local stack's extras live in a target nothing publishes.
+  test.each(apps)("%s ends in a release stage", (app) => {
+    const source = basePins[app].source;
+    expect(source.trimEnd().split("\n").at(-1)).toBe("FROM runtime AS release");
+    expect(source.match(/^FROM .* AS (local|release)$/gm)).toEqual(
+      app === "control-host"
+        ? ["FROM runtime AS local", "FROM runtime AS release"]
+        : ["FROM runtime AS release"],
+    );
+  });
+
+  test.each(installingApps)(
+    "%s prunes test and demo sources before the shipped stage",
+    (app) => {
+      const source = basePins[app].source;
+      expect(source).toMatch(
+        /^FROM deps AS pruned\nRUN --mount=type=bind,source=scripts\/image-prune\.sh,target=\/tmp\/image-prune\.sh \\\n {2}sh \/tmp\/image-prune\.sh --delete \/app$/m,
+      );
+      expect(source).toContain(
+        "COPY --from=pruned --chown=1000:1000 /app /app",
+      );
+      expect(source).not.toContain(
+        "COPY --from=deps --chown=1000:1000 /app /app",
+      );
+    },
+  );
+
+  test("the control-host local target adds back only testkit and the demo tools", () => {
+    const source = basePins["control-host"].source;
+    const local = source.slice(
+      source.indexOf("FROM runtime AS local"),
+      source.indexOf("FROM runtime AS release"),
+    );
+    expect(local.match(/^(COPY|RUN) .*$/gm)).toEqual([
+      "COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit",
+      "COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/api/demo-accounts.ts /app/apps/control-host/src/api/demo-data.ts /app/apps/control-host/src/api/",
+      // fake-git's App key file, on a volume or emptyDir mounted over it.
+      "RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/fake-github",
+    ]);
+  });
+
   test("the image smoke counts test and demo files in every published image", () => {
     const smoke = read(".github/scripts/image-smoke.sh");
     expect(smoke).toContain('assert_published_tree "$image"');
@@ -443,6 +485,12 @@ describe("app Dockerfiles", () => {
 describe("compose and workflow agree with the Dockerfiles", () => {
   const compose = read(CORE);
 
+  test.each(apps)("compose builds %s from apps/%s/Dockerfile", (app) => {
+    expect(read(LOCAL_LAYERS[1])).toContain(
+      `dockerfile: apps/${app}/Dockerfile`,
+    );
+  });
+
   test("compose gives the API longer to stop than its drain takes", () => {
     const apiBlock = compose.slice(compose.indexOf("\n  api:"));
     const graceSeconds = Number(
@@ -478,6 +526,17 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     for (const app of apps) {
       expect(compose).toContain(`:-werft-${app}:dev}`);
     }
+  });
+
+  test("no two services build the same image tag", () => {
+    // Two builds exporting one tag race: "image ... already exists".
+    const services = localStack();
+    const built = Object.values(services)
+      .filter((service) => service.build && service.image)
+      .map((service) => service.image);
+    expect(new Set(built).size).toBe(built.length);
+    expect(services.scheduler?.build).toBeUndefined();
+    expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
   test.each(["scheduler", "reconciler", "slack"] as const)(
@@ -618,6 +677,16 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ?.environment;
     const gateForward = forward.flatMap((name) => listOf(gate?.[name]));
     expect(gateForward).toEqual(["gate-gateway:3000"]);
+  });
+
+  test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
+    for (const file of readdirSync(join(root, "infra"))) {
+      if (file.endsWith(".yml"))
+        expect(read(`infra/${file}`)).not.toMatch(/gitea\/gitea|GITEA__/);
+    }
+    expect(servicesOf(CORE)["fake-git"]).toBeUndefined();
+    expect(layeredServices(TEST_OPS_LAYERS)["fake-git"]).toBeUndefined();
+    expect(localStack()["fake-git"]).toBeDefined();
   });
 
   // Session records keep the repo_url they started with, so the catalogs,
@@ -778,6 +847,63 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(reconcilerBlock).not.toContain("docker.sock");
     expect(reconcilerBlock).not.toContain("DOCKER_HOST");
     expect(reconcilerBlock).not.toMatch(/^ {4}volumes:/m);
+  });
+
+  test("the reconciler runs by default as a supervised loop in the apps profile", () => {
+    expect(reconcilerBlock.length).toBeGreaterThan(0);
+    expect(reconcilerBlock).toContain('profiles: ["apps"]');
+    // It runs the image the api service builds rather than building the
+    // same tag a second time, which races the api build on export.
+    const { api, reconciler } = localStack();
+    expect(api?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
+    expect(reconciler?.build).toBeUndefined();
+    expect(reconciler?.image).toBe(api?.image);
+    // It refuses to start with HEARTBEAT_TTL_SEC set, which an env file
+    // shared with the API would hand it; nor does it listen on anything.
+    expect(reconcilerBlock).not.toContain("env_file");
+    expect(reconcilerBlock).not.toContain("HEARTBEAT_TTL_SEC:");
+    expect(reconcilerBlock).not.toMatch(/^ {4}ports:/m);
+  });
+
+  test("maintenance runs checkpoint GC and the session archive on the api's image and env", () => {
+    const { api, maintenance, migrate } = layeredServices<
+      ComposeService & { profiles?: string[] }
+    >(LOCAL_LAYERS);
+    expect(maintenance?.build).toBeUndefined();
+    expect(maintenance?.image).toBe(api?.image);
+    expect(maintenance?.profiles).toEqual(["apps"]);
+    expect(maintenance?.restart).toBe("unless-stopped");
+    const script = maintenance?.command?.join(" ") ?? "";
+    expect(script).toContain("apps/control-host/src/api/checkpoint-gc.ts");
+    expect(script).toContain("apps/control-host/src/api/session-archive.ts");
+    // A restart keeps the weekly slot instead of starting a fresh week.
+    expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
+    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(
+      ":-604800}",
+    );
+    // The archive's days and dry run are the console's; migrate carries a
+    // value set the old way in, and a blank one is unset.
+    for (const key of [
+      "SESSION_ARCHIVE_AFTER_DAYS",
+      "SESSION_ARCHIVE_DRY_RUN",
+    ] as const) {
+      expect(maintenance?.environment).not.toHaveProperty(key);
+      expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+    }
+    // The bucket settings it reads are the api's, so both see one store.
+    for (const key of [
+      "AWS_ENDPOINT_URL",
+      "AWS_REGION",
+      "S3_BUCKET",
+      "CHECKPOINT_OBJECT_PROTECTION",
+      "DATABASE_URL",
+    ]) {
+      expect(maintenance?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    expect(maintenance?.volumes).toBeUndefined();
+    expect(maintenance?.ports).toBeUndefined();
+    const testOps = layeredServices<ComposeService>(TEST_OPS_LAYERS);
+    expect(testOps.maintenance?.image).toBe(testOps.api?.image);
   });
 
   test("the workspace TTLs are the console's: migrate carries them, the scheduler no longer reads them", () => {
@@ -3362,6 +3488,28 @@ describe("compose layers", () => {
     expect(agent?.volumes).toContain(
       "/var/run/docker.sock:/var/run/docker.sock:ro",
     );
+  });
+
+  test("the Datadog overlay adds unified service tags without entering either default layer", () => {
+    expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
+    expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
+    const overlay = composeServices(DATADOG_OVERLAY);
+    for (const service of [
+      "api",
+      "scheduler",
+      "reconciler",
+      "egress-proxy",
+      "postgres",
+    ]) {
+      expect(overlay[service]?.labels).toEqual(
+        expect.objectContaining({
+          "com.datadoghq.tags.service": service,
+          "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
+          "com.datadoghq.tags.version":
+            expect.stringContaining("${DD_VERSION:"),
+        }),
+      );
+    }
   });
 
   test(
