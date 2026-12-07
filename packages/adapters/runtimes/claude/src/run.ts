@@ -402,6 +402,7 @@ export class ClaudeSdkRun implements DriverRun {
           this.correlationId,
           `sdk:${cursor}`,
           isEngineInit(native) ? this.toolDescriptions() : undefined,
+          (toolUseId) => this.ledger.notRun(toolUseId),
         );
         cursor += 1;
       }

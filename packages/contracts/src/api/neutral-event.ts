@@ -159,6 +159,7 @@ export function eventToolResult(data: unknown): ToolResult | null {
     tool_call_id: result.tool_call_id,
     is_error: result.is_error,
     text: result.text,
+    ...(result.not_run === true ? { not_run: true } : {}),
   };
 }
 
