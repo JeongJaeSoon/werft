@@ -19,6 +19,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
+  asWerftNotice,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
@@ -340,7 +341,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
-    if (label === undefined || presentation.kind !== "blocks") {
+    if (presentation.kind !== "blocks") {
       return deps.slack.postEphemeral(botToken, target);
     }
     const response = await deps.slack.postEphemeral(botToken, {
@@ -425,7 +426,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         ? row
         : {
             ...row,
-            body: { ...row.body, text: emptied(kept) ? empty : kept },
+            body: emptied(kept)
+              ? asWerftNotice({ ...row.body, text: empty })
+              : { ...row.body, text: kept },
           };
     const logDropped = () => {
       if (dropped.size === 0) return;
@@ -483,13 +486,22 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       modelLink === undefined
         ? claim.body
         : { ...claim.body, link_url: modelLink };
-    const label = slackOutboxAiLabel(claim, postedAs?.aiLabel);
-    const suffix = slackAiLabelSuffix(body.locale, label);
+    const reserve = slackAiLabelSuffix(
+      body.locale,
+      slackOutboxAiLabel(claim, postedAs?.aiLabel),
+    ).length;
     const rendered =
       claim.kind === "input_notice" && claim.body.blocks !== undefined
         ? claim.body.text
-        : slackOutboxText(body, guard, suffix.length);
-    const shown = emptied(rendered) ? { ...body, text: empty } : body;
+        : slackOutboxText(body, guard, reserve);
+    const shown = emptied(rendered)
+      ? asWerftNotice({ ...body, text: empty })
+      : body;
+    const label = slackOutboxAiLabel(
+      { kind: claim.kind, body: shown },
+      postedAs?.aiLabel,
+    );
+    const suffix = slackAiLabelSuffix(body.locale, label);
     const answer =
       shown === body ? rendered : slackOutboxText(shown, guard, suffix.length);
     // The notification, and the post when blocks cannot carry it.

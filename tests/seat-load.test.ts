@@ -14,6 +14,7 @@ import {
   mentionText,
   postText,
   replyText,
+  setUpChat,
   slackUserOf,
   stats,
 } from "../scripts/seat-load/company-chat.ts";
@@ -700,6 +701,108 @@ describe("seat-load company scenes", () => {
       3,
     );
     expect(modelOnlyNotes(s32).join("\n")).not.toContain("least conversation");
+  });
+
+  describe("setUpChat's requests", () => {
+    type Sent = { method: string; path: string; body: unknown };
+
+    // Answers every call setUpChat makes, and records the ones it sends.
+    const runSetUp = async (slots: number) => {
+      const sent: Sent[] = [];
+      const realFetch = globalThis.fetch;
+      const json = (body: unknown, status = 200, headers = new Headers()) =>
+        new Response(JSON.stringify(body), { status, headers });
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        const body =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        sent.push({ method, path: url.pathname, body });
+        if (url.pathname === "/fake/config-tokens")
+          return json({ refresh_token: "r" });
+        if (url.pathname === "/fake/channels")
+          return json({ channels: [{ id: "C1" }] });
+        if (url.pathname === "/fake/oauth/authorize")
+          return json({ state: "s", code: "c" });
+        if (url.pathname.endsWith("/slack/app") && method === "GET")
+          return json({ slack_app: { app_id: "A1" } });
+        if (url.pathname.endsWith("/slack/install/start"))
+          return json({ authorize_url: "http://slack.test/oauth?x=1" });
+        if (url.pathname === "/v1/linked-accounts/slack/start") {
+          const headers = new Headers();
+          headers.append("set-cookie", "werft_slack_link=l; Path=/");
+          return json(
+            { authorize_url: "http://slack.test/consent?y=1" },
+            200,
+            headers,
+          );
+        }
+        if (url.pathname === "/consent")
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://app.test/back?code=c&state=s" },
+          });
+        if (url.pathname === "/v1/linked-accounts/slack/callback")
+          return json({}, 201);
+        return json({});
+      }) as typeof fetch;
+      try {
+        const chat = parseScenario(companyScene()).chat as NonNullable<
+          ReturnType<typeof parseScenario>["chat"]
+        >;
+        await setUpChat({
+          apiUrl: "http://api.test",
+          slackUrl: "http://slack.test",
+          owner: { cookie: "owner" },
+          workspaceId: "w",
+          teamId: "t",
+          tag: "abc",
+          chat: { ...chat, slots },
+          makeAgent: async () => ({ agentId: "ag" }),
+          person: () => ({ cookie: "member" }),
+        });
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      return sent;
+    };
+
+    test("a chat of 3 people and 2 channels makes channels of exactly those 3 users and links 3 members", async () => {
+      const sent = await runSetUp(1);
+      const channelCalls = sent.filter((r) => r.path === "/fake/channels");
+      expect(channelCalls).toHaveLength(2);
+      for (const call of channelCalls)
+        expect(
+          (call.body as { channels: { user_ids: string[] }[] }).channels[0]
+            ?.user_ids,
+        ).toEqual(["UABCP0", "UABCP1", "UABCP2"]);
+      expect(
+        sent.filter((r) => r.path === "/v1/linked-accounts/slack/callback"),
+      ).toHaveLength(3);
+      expect(sent.filter((r) => r.path === "/consent")).toHaveLength(3);
+    });
+
+    test("setUpChat patches conversation_slots to 2 for chat.slots 1 (s16) and to 3 for chat.slots 3", async () => {
+      const patches = async (slots: number) =>
+        (await runSetUp(slots)).filter((r) => r.method === "PATCH");
+      expect(await patches(1)).toEqual([
+        {
+          method: "PATCH",
+          path: "/v1/installation-config",
+          body: { conversation_slots: 2 },
+        },
+      ]);
+      expect(await patches(3)).toEqual([
+        {
+          method: "PATCH",
+          path: "/v1/installation-config",
+          body: { conversation_slots: 3 },
+        },
+      ]);
+    });
   });
 
   test("a company turn calls the model every req_gap_sec, each call carrying the group's tokens and class", () => {

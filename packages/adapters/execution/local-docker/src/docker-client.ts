@@ -4,6 +4,7 @@
  * calls and the request bodies are the audit trail for what a worker
  * container gets and what network it is allowed onto.
  */
+import { BackendApiError, BackendTimeoutError } from "@werft-ai/platform";
 
 export const DEFAULT_DOCKER_HOST = "unix:///var/run/docker.sock";
 export const DEFAULT_DOCKER_API_VERSION = "v1.44";
@@ -35,25 +36,16 @@ export function parseDockerHost(host: string): DockerEndpoint {
 export const DEFAULT_DOCKER_REQUEST_TIMEOUT_MS = 30_000;
 
 /** The daemon accepted the connection but did not answer within the deadline. */
-export class DockerTimeoutError extends Error {
-  constructor(
-    readonly method: string,
-    readonly path: string,
-    readonly timeoutMs: number,
-  ) {
-    super(`Docker API ${method} ${path} did not answer within ${timeoutMs}ms`);
+export class DockerTimeoutError extends BackendTimeoutError {
+  constructor(method: string, path: string, timeoutMs: number) {
+    super("Docker", method, path, timeoutMs);
     this.name = "DockerTimeoutError";
   }
 }
 
-export class DockerApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly method: string,
-    readonly path: string,
-    readonly body: string,
-  ) {
-    super(`Docker API ${method} ${path} failed with ${status}: ${body}`);
+export class DockerApiError extends BackendApiError {
+  constructor(status: number, method: string, path: string, body: string) {
+    super("Docker", status, method, path, body);
     this.name = "DockerApiError";
   }
 }

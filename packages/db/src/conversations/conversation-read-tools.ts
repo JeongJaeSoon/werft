@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TURN_THREAD_READ_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationDecision,
@@ -164,12 +165,28 @@ export function createPostgresConversationReadToolStore(
           input.tool === "read_thread" &&
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           row.thread_reads < CONVERSATION_TURN_THREAD_READ_LIMIT;
+        const admitted =
+          toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
+          (input.tool !== "read_thread" || readsThread);
+        // A decision tool counts the same, but only a read tool's name is
+        // what the turn read.
+        const named =
+          admitted &&
+          (CONVERSATION_READ_TOOL_VALUES as readonly string[]).includes(
+            input.tool,
+          );
         // The call past the limit is counted too, which is how the turn's end
-        // knows the server refused one.
+        // knows the server refused one. Only an admitted read's name is kept,
+        // once; a permit from before the names were kept stays null.
         await tx.execute(sql`
           UPDATE conversation_turn_permits
           SET tool_calls = ${toolCalls},
-            thread_reads = thread_reads + ${readsThread ? 1 : 0}
+            thread_reads = thread_reads + ${readsThread ? 1 : 0},
+            read_tools = CASE
+              WHEN ${named} AND read_tools IS NOT NULL
+                AND NOT ${input.tool} = ANY(read_tools)
+              THEN array_append(read_tools, ${input.tool}::text)
+              ELSE read_tools END
           WHERE turn_id = ${input.turnId}::uuid`);
         if (toolCalls > CONVERSATION_TURN_TOOL_CALL_LIMIT) {
           return { outcome: "tool_call_limit" };

@@ -2744,6 +2744,106 @@ describe("a turn that yielded keeps its place in the long share until it is back
     expect(read.get(stopped)).toEqual({ long: true, carriesYield: undefined });
     expect(read.size).toBe(3);
   });
+
+  describe("back over the long share, it waits only behind other work in line: the line's order and the reservation under its lock say the same", () => {
+    // Two slots and a long share of one.
+    const TWO = 2;
+    const reserveBack = (sessionId: string) =>
+      store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: TWO,
+        long: { ...LONG, slots: 1 },
+      });
+    const planned = async (seats = 1) => {
+      const line = await store.inspectDemand({ limit: 20 });
+      const plan = planLaunches({
+        seats,
+        slotLimit: TWO,
+        longSharePercent: 1,
+        longRunning: line.longRunning,
+        longHeld: line.longHeld,
+        owners: line.owners,
+        waiting: line.waiting,
+      });
+      return plan.launches.map((launch) => `${launch.sessionId}`);
+    };
+
+    test("a long turn holds one slot and no one else is in line: the session coming back is planned the free slot and reserved it", async () => {
+      expect(longShare(TWO, 1)).toBe(1);
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+
+      const line = await store.inspectDemand({ limit: 20 });
+      expect([line.longRunning, line.longHeld]).toEqual([2, 1]);
+      expect(await planned()).toEqual([back]);
+      expect(await reserveBack(back)).not.toBeNull();
+    });
+
+    test("with a short session in line the short session is planned the free slot, and the session coming back is neither planned nor reserved", async () => {
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const short = await insertUnassigned();
+
+      expect(await planned()).toEqual([short]);
+      expect(await reserveBack(back)).toBeNull();
+    });
+
+    test("with a person's turn in line the person's turn is planned the free slot, and the session coming back is neither planned nor reserved", async () => {
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const person = await insertUnassigned();
+      await db.insert(turns).values({
+        sessionId: person,
+        sequence: 1,
+        message: "from a person",
+        status: "queued",
+        sentByPerson: true,
+      });
+
+      expect(await planned()).toEqual([person]);
+      expect(await reserveBack(back)).toBeNull();
+    });
+
+    test("with other long work in line no one is planned the free slot, and the session coming back is not reserved", async () => {
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      await newLongInLine();
+
+      expect(await planned()).toEqual([]);
+      expect(await reserveBack(back)).toBeNull();
+    });
+
+    test("with another session coming back in line neither is planned the free slot nor reserved", async () => {
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const other = await yieldedInLine(SEAT_RULES.longSessionSec);
+
+      expect(await planned()).toEqual([]);
+      expect(await reserveBack(back)).toBeNull();
+      expect(await reserveBack(other)).toBeNull();
+    });
+
+    test("a session in line by the time it is reserved is counted under the lock: planned alone, it is not reserved", async () => {
+      await longTurnRunning();
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      expect(await planned()).toEqual([back]);
+      await insertUnassigned();
+
+      expect(await reserveBack(back)).toBeNull();
+    });
+
+    test("within the share it is planned and reserved whoever else is in line", async () => {
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const short = await insertUnassigned();
+      await newLongInLine();
+
+      expect((await planned(TWO)).sort()).toEqual([back, short].sort());
+      expect(await reserveBack(back)).not.toBeNull();
+    });
+  });
 });
 
 function sha256(value: string): Uint8Array {

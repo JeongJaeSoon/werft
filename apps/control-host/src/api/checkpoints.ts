@@ -31,7 +31,6 @@ import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   describeBucketEncryption,
   describeBucketProtection,
-  type GitCommandRunner,
   type ObjectRouteSigner,
   objectRouteHost,
   S3_METADATA_REQUEST_TIMEOUT_MS,
@@ -42,6 +41,7 @@ import {
   type StorageS3Settings,
   storageS3Credentials,
 } from "@werft-ai/storage";
+import type { GitCommandRunner } from "@werft-ai/system";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 
 /** Where a protected-commits call that trusted held versions is recorded. */

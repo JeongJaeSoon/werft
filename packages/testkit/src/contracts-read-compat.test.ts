@@ -113,6 +113,10 @@ const turn = (requester: object) => ({
   unpriced_calls: 0,
   slack_thread: null,
   thread_task_session_id: null,
+  place: "channel",
+  decision_reason: null,
+  read_tools: null,
+  withheld: false,
 });
 
 const READ_SCHEMAS: readonly ReadSchema[] = [
