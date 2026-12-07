@@ -10,6 +10,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BudgetChoice,
   type BuiltinMcpGrant,
+  CONVERSATION_CALL_TOKEN_PREFIX,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   GITHUB_MCP_UPSTREAM_PATH,
   hashConversationCallToken,
@@ -84,6 +85,12 @@ export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
 export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
 // On the answer that tells such a call to wait: when to ask again.
 export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+// On that answer for a judgment's or a summary's one-call token: its caller
+// waits, not the proxy, which hands the wait on at once. Asked of a proxy
+// that says EGRESS_LINE_CALLER_WAITS among its features; one from before
+// would hold the call past what its caller waits.
+export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
 // On a conversation call's report of a 429: the proxy kept the answer from
 // the engine and asks the call again in its place.
 export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
@@ -120,10 +127,14 @@ export function throttleSecondsOf(headers: Headers): number | null {
     ? Number(retryAfter)
     : null;
 }
-/** Whose model call asks the line: a session's attempt, or a turn's permit. */
+/**
+ * Whose model call asks the line: a session's attempt, a turn's permit, or
+ * a one-call conversation call.
+ */
 type ProviderLineAsker =
   | { sessionId: string; attemptId: string }
-  | { turnPermitTokenHash: Uint8Array };
+  | { turnPermitTokenHash: Uint8Array }
+  | { conversationCallTokenHash: Uint8Array };
 // A token, a purpose and, for the object store, one S3 request line and its
 // headers; anything bigger is not a request from the proxy.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -781,6 +792,24 @@ export function createEgressAuthorizer(deps: {
       if (asked instanceof Response) return asked;
       line = asked;
     }
+    // A judgment's or a summary's call was reserved when it was issued: it
+    // waits with its caller, which gives back its place and its topic
+    // meanwhile. Its grade is not on its grant: its token is bound to one
+    // exchange, so the proxy could not ask it again after a 429; its
+    // caller's next attempt finds its place in the line instead.
+    if (
+      lineOf !== undefined &&
+      body.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX) &&
+      proxyKeepsTo(request, EGRESS_LINE_CALLER_WAITS)
+    ) {
+      const asked = await lineAsked(
+        { conversationCallTokenHash: hashConversationCallToken(body.token) },
+        lineOf,
+        request,
+        { [EGRESS_LINE_CALLER_WAITS_HEADER]: "1" },
+      );
+      if (asked instanceof Response) return asked;
+    }
     const called = await deps.gateway.authorizeMeteredCallEgress({
       token: body.token,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
@@ -892,6 +921,7 @@ export function createEgressAuthorizer(deps: {
     asker: ProviderLineAsker,
     exchangeId: string,
     request: Request,
+    waitHeaders: Record<string, string> = {},
   ): Promise<Response | ProviderCallGrade | undefined> {
     const answer = await deps
       .askProviderLine?.(
@@ -914,7 +944,7 @@ export function createEgressAuthorizer(deps: {
     return undecided(
       "The provider holds calls on this connection back; the call waits its turn",
       `provider_line_${answer.grade}`,
-      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs) },
+      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs), ...waitHeaders },
     );
   }
 

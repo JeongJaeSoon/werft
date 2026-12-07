@@ -94,12 +94,16 @@
 - 15초 동안 묻지 않은 행은 뒤를 막지 않는다. 자리는 10분 동안 지킨다.
 - 줄을 읽지 못하면 호출을 그대로 보낸다.
 
-시간 값은 `packages/platform/src/limits/provider-line.ts` 한 곳에 있다. 설정 키는 없다. 엿들은 글 판정과 요약 호출, 세션 제목 호출은 줄에 서지 않는다.
+시간 값은 `packages/platform/src/limits/provider-line.ts` 한 곳에 있다. 설정 키는 없다. 세션 제목 호출은 줄에 서지 않는다.
+
+엿들은 글 판정(m1)과 요약 호출은 둘째 등급으로 선다. 한 행은 그 호출의 call key다. 같은 판정이나 같은 fold의 다음 attempt는 같은 key로 부르므로 처음 선 자리로 돌아간다. 이 호출은 proxy가 잡아 두지 않고 부른 쪽이 기다린다(아래). control-host는 proxy가 `x-werft-egress-features`에 `line-caller-waits`를 알릴 때만 이 호출을 줄에 세운다. 그렇지 않은 proxy의 물음에는 전처럼 답한다.
 
 ### proxy가 호출을 잡아 두는 동안
 
 egress proxy(`apps/egress-proxy/src/provider-line-hold.ts`)는 `/v1/messages` 호출의 승인 물음에 줄 header를 붙인다. 기다리라는 답을 받으면 worker의 요청을 쥔 채, 답이 알려 준 때에 같은 exchange로 다시 묻는다.
 
+- 판정과 요약 호출은 잡아 두지 않는다. 한 번만 쓰는 대화 호출 token은 첫 exchange에 묶여, 같은 token으로 다시 묻지 못한다. control-host는 이 호출의 기다리라는 답에 `x-werft-line-caller-waits: 1`을 붙인다. proxy는 곧바로 429로 답하고, `x-werft-provider-line`에 등급을, `retry-after`에 다시 물을 때까지의 초(올림, 최소 1)를 붙인다. 이 429는 모델 회사의 429로 보고하지 않는다.
+- 부른 쪽은 그 호출을 돌려주고 `retry-after`만큼 기다린 뒤, 같은 call key의 다음 attempt로 다시 부른다. 판정은 이 429를 실패로 세지 않는다. 요약은 채널 요약을 쥔 2분에서 마지막 호출과 쓰기에 둘 시간을 뺀 안에서만 다시 부른다. 그 뒤에 끝나는 기다림이면 이번 fold는 실패로 끝나고 요약은 그대로 남는다.
 - 잡아 두는 시간은 첫 물음부터 센다. 첫째 등급은 240초, 둘째 등급은 120초다. 송신 간격을 기다리는 시간도 이 안에 든다. 엔진이 답의 첫 바이트를 기다리는 시간(6분) 안이다. 그때까지 차례가 오지 않으면 503으로 답하고, 엔진은 그것을 시도 한 번으로 센다.
 - 줄에서 기다리는 호출은 control-host가 답하지 못할 때 잡아 두는 호출 수(outage hold)에 들지 않는다. 기다리는 동안에는 요청의 idle 시계를 끄고, exchange의 기한만 둔다.
 - 나간 호출에 모델 회사가 초 단위 `retry-after`가 붙은 429로 답하면, proxy는 그 답을 엔진에 넘기지 않는다. 그 시간만큼 기다린 뒤 줄에 다시 묻고, 차례가 오면 쥐고 있던 본문을 새 exchange로 다시 보낸다. 엔진의 재시도 횟수는 줄지 않는다. 대화 turn의 호출이면 그 429의 호출은 turn의 모델 호출 수에 넣지 않는다.

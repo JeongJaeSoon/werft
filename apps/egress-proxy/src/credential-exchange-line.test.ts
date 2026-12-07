@@ -402,6 +402,57 @@ describe("a model call past the proxy's slots", () => {
     up.letAllGo();
     expect((await held).status).toBe(200);
   }, 30_000);
+
+  test("a judgment's call and a summary's call past every slot, told to wait with their callers, are each answered 429 inside the 25 s their callers wait", async () => {
+    const up = provider();
+    const judgment = `wec_${randomBytes(18).toString("hex")}`;
+    const summary = `wec_${randomBytes(18).toString("hex")}`;
+    const auth = authorizer((asked) =>
+      asked.token === judgment || asked.token === summary
+        ? Response.json(
+            {
+              code: "BACKEND_UNAVAILABLE",
+              message: "the call waits its turn",
+              retryable: true,
+              details: { reason_code: "provider_line_second" },
+            },
+            {
+              status: 503,
+              headers: {
+                "x-werft-ask-again-ms": "2500",
+                "x-werft-line-caller-waits": "1",
+              },
+            },
+          )
+        : sessionGrant(up.port),
+    );
+    const lineHoldMs = { conversation: 60_000, first: 60_000, second: 60_000 };
+    const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
+    up.hold();
+    const held = messages(server.port, tokenOf());
+    await until(() => up.bodies.length === 1);
+    const startedAt = performance.now();
+    const answeredBy25s = (callToken: string) =>
+      Promise.race([
+        messages(server.port, callToken),
+        Bun.sleep(25_000).then(() => null),
+      ]);
+
+    const answers = await Promise.all([
+      answeredBy25s(judgment),
+      answeredBy25s(summary),
+    ]);
+
+    expect(performance.now() - startedAt).toBeLessThan(25_000);
+    for (const response of answers) {
+      expect(response?.status).toBe(429);
+      expect(response?.headers.get("x-werft-provider-line")).toBe("second");
+      expect(response?.headers.get("retry-after")).toBe("3");
+    }
+    expect(up.bodies).toHaveLength(1);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  }, 30_000);
 });
 
 describe("request body bytes in flight", () => {

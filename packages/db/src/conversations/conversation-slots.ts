@@ -57,13 +57,14 @@ export async function slotsInUse(tx: Database, at: SQL): Promise<SlotsInUse> {
 }
 
 /**
- * The called turns a lease could hand out at `at`: each free topic's first
- * waiting turn, as a lease reads it, of class `called` (or none, as an older
- * API image queued it), whose wait is not over. A topic whose one call place
- * is taken (a call in progress, its replies judged) is left out, as a lease
- * passes it by: its turn could not run, and no slot is kept for it.
+ * The turns a lease could hand out at `at` ahead of a judgment: each free
+ * topic's first waiting turn, as a lease reads it, of class `called` (or
+ * none, as an older API image queued it) or `engaged`, whose wait is not
+ * over. A topic whose one call place is taken (a call in progress, its
+ * replies judged) is left out, as a lease passes it by: its turn could not
+ * run, and no slot is kept for it.
  */
-async function calledWaiting(tx: Database, at: SQL): Promise<number> {
+async function waitingAhead(tx: Database, at: SQL): Promise<number> {
   const [row] = rowsOf<{ waiting: number }>(
     await tx.execute(sql`
       SELECT count(*)::int AS waiting FROM (
@@ -77,7 +78,8 @@ async function calledWaiting(tx: Database, at: SQL): Promise<number> {
             SELECT 1 FROM conversation_turn_queue leased
             WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
         ORDER BY q.topic_id, q.seq) head
-      WHERE (head.priority_class IS NULL OR head.priority_class = 'called')
+      WHERE (head.priority_class IS NULL
+          OR head.priority_class IN ('called', 'engaged'))
         AND NOT ${topicCallInProgress(sql`head.topic_id`)}
         AND NOT ${repliesJudgedOnTopic(sql`head.topic_id`, sql`${at} - ${deadline}`, at)}
         AND ${at} < greatest(
@@ -104,7 +106,7 @@ export async function judgmentSlotFree(
   await lockSlots(tx);
   const inUse = await slotsInUse(tx, at);
   return slotFree(
-    { kind: "judgment", calledWaiting: await calledWaiting(tx, at) },
+    { kind: "judgment", waitingAhead: await waitingAhead(tx, at) },
     inUse,
     slots,
   );

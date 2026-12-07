@@ -6,14 +6,15 @@ import {
   withStoredNeutralFields,
   workerEventSchema,
 } from "@werft-ai/contracts";
-import type { EventCodec } from "@werft-ai/runtime-core";
+import type { EventCodec, RuntimeKind } from "@werft-ai/runtime-core";
 import { createNeutralizer, neutralFieldsOf } from "./event-codecs.ts";
 
 // A second engine with an event shape of its own, in the fields the contract
 // keeps opaque (`message`, a result's or a tool result's own keys): its codec
-// reads them, no consumer outside it does.
+// reads them, no consumer outside it does. It takes the one kind the contract
+// names, since a result's neutral `runtime.kind` is checked against it.
 const secondEngine: EventCodec = {
-  kind: "pi_coding_agent",
+  kind: "claude_agent_sdk",
   withNeutralFields(event) {
     const data = event.data as Record<string, unknown>;
     const item = (data.item ?? data.message) as
@@ -42,7 +43,7 @@ const secondEngine: EventCodec = {
                     tokens: item.tokens,
                   },
                   runtime: {
-                    kind: "pi_coding_agent",
+                    kind: "claude_agent_sdk",
                     session_ref: item.thread,
                   },
                 }
@@ -91,20 +92,21 @@ describe("createNeutralizer", () => {
     });
     const [said] = stream;
     expect(
-      neutralize("pi_coding_agent", said as SessionEventPayload).data,
+      neutralize("claude_agent_sdk", said as SessionEventPayload).data,
     ).toMatchObject({ text: "Looking." });
-    // No spec, or a kind with no codec.
-    for (const kind of [null, "claude_agent_sdk"] as const) {
+    // No spec, or a kind with no codec (one only a newer contract names).
+    const other = "other_runtime" as string as RuntimeKind;
+    for (const kind of [null, other]) {
       expect(neutralize(kind, said as SessionEventPayload)).toBe(
         said as SessionEventPayload,
       );
     }
-    expect(unknown).toEqual([null, "claude_agent_sdk"]);
+    expect(unknown).toEqual([null, "other_runtime"]);
   });
 
   test("fields the contract refuses are not added, with a warning", () => {
     const broken: EventCodec = {
-      kind: "pi_coding_agent",
+      kind: "claude_agent_sdk",
       withNeutralFields: (event) =>
         ({
           ...event,
@@ -116,8 +118,8 @@ describe("createNeutralizer", () => {
     const neutralize = createNeutralizer([broken], {
       refused: (kind, event) => refused.push(`${kind} ${event}`),
     });
-    expect(neutralize("pi_coding_agent", said)).toBe(said);
-    expect(refused).toEqual(["pi_coding_agent assistant"]);
+    expect(neutralize("claude_agent_sdk", said)).toBe(said);
+    expect(refused).toEqual(["claude_agent_sdk assistant"]);
   });
 
   test("a second engine's stream reads through the neutral fields alone", () => {
@@ -134,7 +136,7 @@ describe("createNeutralizer", () => {
         source_sequence: index + 1,
         occurred_at: "2026-10-27T00:00:00.000Z",
       });
-      const neutral = neutralFieldsOf(neutralize, "pi_coding_agent", event);
+      const neutral = neutralFieldsOf(neutralize, "claude_agent_sdk", event);
       return sessionEventPayloadSchema.parse({
         event: event.event,
         data: withStoredNeutralFields(event.data, neutral),
