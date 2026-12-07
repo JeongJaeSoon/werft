@@ -20,6 +20,7 @@ import type {
 import {
   asWerftNotice,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -68,6 +69,7 @@ export function createPostgresMentionTurnRetries(
         ended_at: Date | string | null;
         went_out: boolean;
         call_in_flight: boolean;
+        waited_out: boolean;
       }>(
         await db.execute(sql`
           SELECT q.input_id, q.attempt, q.ended_at,
@@ -85,7 +87,13 @@ export function createPostgresMentionTurnRetries(
                     + ${MENTION_TURN_CALL_SETTLE_WAIT_MS} * interval '1 millisecond')) AS went_out,
             EXISTS (SELECT 1 FROM conversation_calls c
               WHERE c.conversation_turn_id = t.id
-                AND c.state = 'in_flight') AS call_in_flight
+                AND c.state = 'in_flight') AS call_in_flight,
+            -- Queued for a person's wait (not an older slack role's 30 s)
+            -- and ended by it: an untaken end at a lease, a seal no key
+            -- opens, comes before it.
+            coalesce(q.outcome ->> 'reason' = 'not_taken'
+              AND q.take_ms >= ${PERSON_TURN_TAKE_MS}
+              AND q.ended_at >= q.take_by, false) AS waited_out
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
           WHERE q.turn_id = ${turnId}::uuid AND t.origin = 'm2'
@@ -101,6 +109,7 @@ export function createPostgresMentionTurnRetries(
         endedAt: row.ended_at === null ? null : new Date(row.ended_at),
         wentOut: row.went_out,
         callInFlight: row.call_in_flight,
+        waitedOut: row.waited_out,
       };
     },
 
@@ -168,7 +177,7 @@ export function createPostgresMentionTurnRetries(
         turn.slack_app_id === null ||
         turn.channel_id === null ||
         !turn.thread_ts ||
-        (line !== "failed" && line !== "budget" && turn.input_id === null)
+        ((line === "waiting" || line === "retrying") && turn.input_id === null)
       ) {
         return "no_thread";
       }
@@ -193,15 +202,17 @@ export function createPostgresMentionTurnRetries(
             ? "mentionRetrying"
             : line === "failed"
               ? "mentionFailed"
-              : turn.refused_by === "unknown_price_tokens"
-                ? "unknownPriceTokens"
-                : turn.user_root === false
-                  ? turn.unknown_price_too
-                    ? "budgetAccountTeamAndUnknownPrice"
-                    : "budgetAccountTeam"
-                  : turn.unknown_price_too
-                    ? "budgetAccountUserAndUnknownPrice"
-                    : "budgetAccountUser";
+              : line === "expired"
+                ? "mentionExpired"
+                : turn.refused_by === "unknown_price_tokens"
+                  ? "unknownPriceTokens"
+                  : turn.user_root === false
+                    ? turn.unknown_price_too
+                      ? "budgetAccountTeamAndUnknownPrice"
+                      : "budgetAccountTeam"
+                    : turn.unknown_price_too
+                      ? "budgetAccountUserAndUnknownPrice"
+                      : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
@@ -220,7 +231,7 @@ export function createPostgresMentionTurnRetries(
         }),
         // The last line is the turn's one line, as its answer would be.
         dedupeKey:
-          turn.input_id === null || line === "failed" || line === "budget"
+          turn.input_id === null || (line !== "waiting" && line !== "retrying")
             ? conversationReplyDedupeKey(turnId)
             : line === "waiting"
               ? waitNoticeKey(turn.input_id)
