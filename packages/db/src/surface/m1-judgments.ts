@@ -25,14 +25,17 @@ import { type SQL, sql } from "drizzle-orm";
 import { conversationGate } from "../agents/index.ts";
 import {
   appendChannelSummaryLines,
+  batchWaitingUntil,
   channelMarksSettledAt,
   createChannelSummaryFoldStore,
   dropBufferedInputs,
   dropTopicIfEmpty,
+  dropWaitedOutInputs,
   engagedJudgmentsInWindow,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
+  lockJudgingBatch,
   lockTurnTopic,
   m1ChannelCap,
   type ReadChanges,
@@ -42,6 +45,7 @@ import {
   tellSlotFreed,
   threadWorkAdmission,
   turnOutOnTopic,
+  turnOutOnTopicSince,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, joinTurn } from "../sessions/index.ts";
@@ -49,14 +53,21 @@ import { rowsOf } from "../statement-rows.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
+const stamp = (date: Date) => sql`${date.toISOString()}::timestamptz`;
+
 /**
- * Whether a waiting reply's judgment (alias `j`) at `at` is still worth
- * making: a reply of work going on as long as the buffer holds it, which then
- * goes on to the work; a person's reply in a thread the agent took part in
- * until it is judged, its text kept for it (`awaitingReplyJudgment`).
+ * How long a waiting reply's judgment (alias `j`) is worth making: a reply
+ * of work going on as long as the buffer holds it, which then goes on to the
+ * work; null for a person's reply in a thread the agent took part in, kept
+ * until it is judged (`awaitingReplyJudgment`). Built when asked: the
+ * buffer's time is another module's, not yet set while this one loads.
  */
-const replyFresh = (at: SQL) => sql`(j.grade <> 'm1_to_task'
-  OR j.created_at > ${at} - ${secs(JUDGMENT_BUFFER_TTL_MS)})`;
+const replyFreshFor = () => sql`CASE
+  WHEN j.grade = 'm1_to_task' THEN ${secs(JUDGMENT_BUFFER_TTL_MS)} END`;
+
+/** Whether a waiting reply's judgment (alias `j`) is still worth making at `at`. */
+const replyFresh = (at: SQL) =>
+  sql`((j.created_at > ${at} - ${replyFreshFor()}) IS NOT FALSE)`;
 
 /**
  * The gate a judgment passes before its call and again before its record:
@@ -91,26 +102,33 @@ async function gateOpenIn(
 }
 
 /**
- * The threads whose replies are being judged, claimed after `since`, as a
- * count in SQL. A thread's replies are judged one after another, so a thread
- * takes one of the installation's slots.
+ * The threads whose replies are being judged at `at`, claimed after `since`
+ * and not waiting out a 429, as a count in SQL. A thread's replies are judged
+ * one after another, so a thread takes one of the installation's slots.
  */
-export const judgedReplyThreads = (since: SQL) => sql`(
+export const judgedReplyThreads = (since: SQL, at: SQL) => sql`(
   SELECT count(DISTINCT j.agent_id::text || ':'
       || COALESCE(i.topic_id::text, j.id::text))::int
   FROM conversation_judgments j
   LEFT JOIN conversation_inputs i ON i.id = j.input_id
-  WHERE j.outcome IS NULL AND j.claimed_at > ${since})`;
+  WHERE j.outcome IS NULL AND j.claimed_at > ${since}
+    AND (j.waiting_until IS NULL OR j.waiting_until <= ${at}))`;
 
 /**
- * Whether replies of the topic's thread are being judged, claimed after
- * `since`, in SQL: their judgment's call takes the topic's one call place.
+ * Whether replies of the topic's thread are being judged at `at`, claimed
+ * after `since` and not waiting out a 429, in SQL: their judgment's call
+ * takes the topic's one call place.
  */
-export const repliesJudgedOnTopic = (topicId: SQL, since: SQL) => sql`EXISTS (
+export const repliesJudgedOnTopic = (
+  topicId: SQL,
+  since: SQL,
+  at: SQL,
+) => sql`EXISTS (
   SELECT 1 FROM conversation_judgments judged
   JOIN conversation_inputs judged_input ON judged_input.id = judged.input_id
   WHERE judged_input.topic_id = ${topicId}
-    AND judged.outcome IS NULL AND judged.claimed_at > ${since})`;
+    AND judged.outcome IS NULL AND judged.claimed_at > ${since}
+    AND (judged.waiting_until IS NULL OR judged.waiting_until <= ${at}))`;
 
 /**
  * The gate a reply's waiting judgment is written under, in the transaction
@@ -354,8 +372,124 @@ async function channelThere(
  * of work going on keeps its row for the turn that takes it.
  */
 export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
+  // The claimed replies of the reply's thread: one judge judges them in turn.
+  const claimedThreadOf = (reply: string) => sql`
+    j.outcome IS NULL AND j.claimed_at IS NOT NULL
+    AND j.agent_id = (SELECT agent_id FROM conversation_judgments
+      WHERE id = ${reply}::uuid)
+    AND (j.id = ${reply}::uuid OR j.input_id IN (
+      SELECT thread_input.id FROM conversation_inputs thread_input
+      WHERE thread_input.topic_id = (
+        SELECT reply_input.topic_id
+        FROM conversation_judgments reply_judgment
+        JOIN conversation_inputs reply_input
+          ON reply_input.id = reply_judgment.input_id
+        WHERE reply_judgment.id = ${reply}::uuid)))`;
   return {
     gateOpen: (place) => gateOpenIn(db, place, false),
+
+    async waiting(on, until) {
+      await db.transaction(async (tx) => {
+        if ("batch" in on) {
+          await batchWaitingUntil(tx, on.batch, stamp(until));
+        } else {
+          await tx.execute(sql`
+            UPDATE conversation_judgments j
+            SET waiting_until = ${stamp(until)}
+            WHERE ${claimedThreadOf(on.reply)}`);
+        }
+        await tellSlotFreed(tx);
+      });
+    },
+
+    async waited(on, line = {}) {
+      const at = line.now === undefined ? sql`now()` : stamp(line.now);
+      // What it holds, given back till `until`; null: taken back. A batch
+      // taken back keeps the time it was, which its judge's deadline is
+      // counted from; a thread's replies keep their claim's.
+      const giveBack = async (tx: Database, until: SQL | null) => {
+        if ("batch" in on) {
+          await batchWaitingUntil(tx, on.batch, until ?? at);
+          return;
+        }
+        await tx.execute(sql`
+          UPDATE conversation_judgments j
+          SET waiting_until = ${until ?? sql`NULL`}
+          WHERE ${claimedThreadOf(on.reply)}`);
+      };
+      // The thread's other claimed replies of one that ends without its
+      // retry wait unclaimed again: their claim asks for the slot and the
+      // thread anew, and reads what was said meanwhile.
+      const unclaimRest = async (tx: Database) => {
+        if ("batch" in on) return;
+        await tx.execute(sql`
+          UPDATE conversation_judgments j
+          SET claimed_at = NULL, waiting_until = NULL
+          WHERE ${claimedThreadOf(on.reply)} AND j.id <> ${on.reply}::uuid`);
+      };
+      // It asks not counted itself, as a claim does: given back before the
+      // ask, in a statement of its own. A row written twice in one
+      // transaction has its key checks made again, and those would wait
+      // under the slots' lock.
+      if (line.slots !== undefined) await giveBack(db, stamp(line.until));
+      return db.transaction(async (tx) => {
+        if ("reply" in on) {
+          const [thread] = rowsOf<{ topic_id: string | null }>(
+            await tx.execute(sql`
+              SELECT i.topic_id::text AS topic_id
+              FROM conversation_judgments j
+              JOIN conversation_inputs i ON i.id = j.input_id
+              WHERE j.id = ${on.reply}::uuid`),
+          );
+          if (thread?.topic_id != null) {
+            // Under the topic's lock a lease takes: one handed out since is
+            // seen here, and the thread taken back is seen by the next lease.
+            // Claimed, the thread had no turn out: one out still or ended
+            // since the claim was handed out while it waited, and read the
+            // thread as the judgment's context no longer does.
+            await lockTurnTopic(tx, thread.topic_id);
+            const [turn] = rowsOf<{ out: boolean }>(
+              await tx.execute(sql`
+                SELECT ${turnOutOnTopicSince(
+                  sql`${thread.topic_id}::uuid`,
+                  sql`(SELECT claimed_at FROM conversation_judgments
+                    WHERE id = ${on.reply}::uuid)`,
+                )} AS out`),
+            );
+            if (turn?.out === true) {
+              // It holds nothing more, till its judge's deadline, by when
+              // it has ended: it makes no other call.
+              await unclaimRest(tx);
+              await giveBack(
+                tx,
+                sql`j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`,
+              );
+              await tellSlotFreed(tx);
+              return false;
+            }
+          }
+        }
+        if (line.slots !== undefined) {
+          // Its rows are locked before the slots' lock, which is taken last:
+          // the write that takes them back waits on nothing under it.
+          if ("batch" in on) await lockJudgingBatch(tx, on.batch);
+          else {
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_judgments j
+              WHERE ${claimedThreadOf(on.reply)} FOR UPDATE OF j`);
+          }
+          if (!(await judgmentSlotFree(tx, at, line.slots))) {
+            // A lease that counted it back in its slot meanwhile looks again.
+            await tellSlotFreed(tx);
+            return "waiting";
+          }
+        }
+        await giveBack(tx, null);
+        return true;
+      });
+    },
+
+    dropWaitedOut: (batch, posts) => dropWaitedOutInputs(db, batch, posts),
 
     async writeSummaryLine(batch, line) {
       try {
@@ -653,10 +787,17 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   received_at: Date | string;
                   body: string | null;
                   edit_mark: string | null;
+                  fresh_till: Date | string | null;
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
+                    -- When a later claim's look gives the reply up: as long
+                    -- as it is fresh, or its judge is taken to have died.
+                    (SELECT least(j.created_at + ${replyFreshFor()},
+                        j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
+                      FROM conversation_judgments j
+                      WHERE j.id = ${row.id}::uuid) AS fresh_till,
                     -- In one snapshot with the text, for the write's check.
                     (SELECT m.marked_at::text FROM edited_sources m
                       WHERE m.workspace_id = i.workspace_id
@@ -686,6 +827,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             id: row.id,
             rateLimited,
             held: row.held,
+            freshTill: new Date(post.fresh_till ?? 0),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
               workspaceId: row.workspace_id,
@@ -757,7 +899,25 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           FROM conversation_judgments j
           WHERE id = ${id}::uuid AND outcome IS NULL`),
       );
-      if (row === undefined) return "dropped";
+      // The other claimed replies of the thread of a reply waited out,
+      // which its judge leaves unjudged, wait unclaimed again.
+      const unclaimRest = async (tx: Database) => {
+        const thread = options.waitedOut;
+        if (thread === undefined || thread.topicId === null) return;
+        await tx.execute(sql`
+          UPDATE conversation_judgments j
+          SET claimed_at = NULL, waiting_until = NULL
+          WHERE j.outcome IS NULL AND j.claimed_at IS NOT NULL
+            AND j.agent_id = ${thread.agentId}::uuid AND j.id <> ${id}::uuid
+            AND j.input_id IN (
+              SELECT thread_input.id FROM conversation_inputs thread_input
+              WHERE thread_input.topic_id = ${thread.topicId}::uuid)`);
+      };
+      if (row === undefined) {
+        // Given up already, by a claim's look at the same moment.
+        await unclaimRest(db);
+        return "dropped";
+      }
       const place = {
         workspaceId: row.workspace_id,
         agentId: row.agent_id,
@@ -792,6 +952,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   ? sql`(SELECT claimed_at FROM conversation_judgments WHERE id = ${id}::uuid)`
                   : sql`${options.readAt}::timestamptz`,
               );
+        if (record === null && options.waitedOut !== undefined) {
+          // Given up as a reply never claimed in time is, its judgment rows
+          // locked after its text, as every drop locks them.
+          await dropReply(tx, row, { outcome: "failed", reason: "timed_out" });
+          await unclaimRest(tx);
+          return "dropped";
+        }
         if (record === null) {
           await dropReply(tx, row, {
             outcome: "failed",

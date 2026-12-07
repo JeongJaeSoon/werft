@@ -39,6 +39,8 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_tool_calls` | gauge | `tool`, `outcome` | Tool calls grouped by current outcome: `ok`, `failed`, `denied`, `unknown` (no result yet) |
 | `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | Tokens measured at provider calls. `kind`: `input`, `output`, `cache_read`, `cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | Estimated provider cost (USD), excluding Kubernetes infrastructure costs |
+| `werft_provider_throttled` | gauge | `connection`, `model` | 1 while the retry-after on the provider's last 429 has not run out, else 0. Under `model="other"`, the number of folded models in that state |
+| `werft_provider_throttles_total` | counter | `connection`, `model` | 429 answers the provider gave a call with a retry-after in seconds |
 | `werft_launch_queue_sessions` | gauge | None | Sessions waiting for worker launch |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | None | Longest session wait in the launch queue; 0 when empty |
 | `werft_sessions_waiting_for_capacity` | gauge | None | Sessions whose worker Pod is up but has no node with room, so it waits to start. Kubernetes has marked the Pod `Unschedulable`. On Docker, also sessions whose worker cannot be built because the daemon holds `EXECUTION_NETWORK_LIMIT` worker networks |
@@ -89,6 +91,14 @@ The first matching row determines `state`. Each session matches exactly one row,
   - summary includes session costs from before per-call records existed (before migration 0169, `session_pre_metering_cost`); metrics do not.
 - Tokens sum per-call values from `provider_usage`. `cache_creation` includes all cache writes, including 1-hour cache writes.
 
+<a id="provider-429" />
+### Provider 429s
+
+- The egress-proxy passes the provider's status and `retry-after` to the control-host, which keeps one row per connection and model of the call. Session calls and conversation calls are both counted.
+- Only answers with status 429 and a `retry-after` in whole seconds count. A `retry-after` in date form, or a 429 without one, is not counted.
+- The wait's end is taken from the database clock. A later 429 whose wait ends earlier does not shorten a later end already kept.
+- When keeping a 429 fails, the call and its answer are unchanged, and the control-host logs `Provider 429 not kept` (warn).
+
 <a id="대기열" />
 ### Queues
 
@@ -111,6 +121,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 - `state`, `status`, `admission`, `outcome`, `priced_by`, `kind`, and `le` have fixed value sets.
 - `code` is one of `200`, `400`, `401`, `408`, `413`, `429`, `500`, `503`, and `other`. Any other status is counted as `other`.
 - `image` is a worker image reference from the installation's configuration. Its values are bounded by the images that still have sessions.
+- `connection` is a provider connection name from the installation's configuration. Its values are bounded by the connections configured.
 - `tool` and `model` come from data. MCP tools `mcp__<server>__<tool>` collapse to `mcp__<server>`. The first 100 tool names and 50 model names keep their names in order of appearance; the rest become `other`. Rows are not deleted, so named values usually remain. However, once the cap is full, a late projection row (`tool`) or late-committed row (`model`, where `recorded_at` is transaction start time) with an earlier timestamp can swap a name with `other`. The displaced series stops, the newly named series starts, and `other` may jump or look like a reset.
 - Tests: the cardinality test checks label names, absence of id-shaped values, and caps.
 

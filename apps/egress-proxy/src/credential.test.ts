@@ -1026,6 +1026,12 @@ type UsageReport = {
   usage: Record<string, unknown>;
 };
 
+type ProviderHeaders = {
+  path: "/usage" | "/exchanges";
+  status: string | null;
+  retryAfter: string | null;
+};
+
 describe("decidedWithin", () => {
   const undecided: Authorized = { kind: "undecided" };
   const granted: Authorized = { kind: "granted", grant: {} as EgressGrant };
@@ -1226,12 +1232,21 @@ describe("startCredentialProxy", () => {
     features: Array<string | null>;
     reported: UsageReport[];
     ledgered: LedgerRequest[];
+    /** Each /usage and /exchanges report's provider status headers, in order. */
+    provider: ProviderHeaders[];
   } {
     const asked: Array<{ token: string; purpose: string; path?: string }> = [];
     const exchanges: Array<string | null> = [];
     const features: Array<string | null> = [];
     const reported: UsageReport[] = [];
     const ledgered: LedgerRequest[] = [];
+    const provider: ProviderHeaders[] = [];
+    const providerOf = (request: Request, path: ProviderHeaders["path"]) =>
+      provider.push({
+        path,
+        status: request.headers.get("x-werft-provider-status"),
+        retryAfter: request.headers.get("x-werft-provider-retry-after"),
+      });
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -1245,10 +1260,12 @@ describe("startCredentialProxy", () => {
           return hostsAnswer();
         }
         if (new URL(request.url).pathname === "/usage") {
+          providerOf(request, "/usage");
           reported.push((await request.json()) as UsageReport);
           return usageAnswer();
         }
         if (new URL(request.url).pathname === "/exchanges") {
+          providerOf(request, "/exchanges");
           const call = request.headers.get("x-werft-exchange-call");
           ledgered.push({
             ...((await request.json()) as LedgerRequest),
@@ -1274,6 +1291,7 @@ describe("startCredentialProxy", () => {
       features,
       reported,
       ledgered,
+      provider,
     };
   }
 
@@ -1650,6 +1668,83 @@ describe("startCredentialProxy", () => {
     });
   });
 
+  test("a conversation call the provider answered 429 is reported with the provider's status and retry-after, and its caller gets the answer unchanged", async () => {
+    const body = JSON.stringify({
+      type: "error",
+      error: { type: "rate_limit_error", message: "slow down" },
+    });
+    const up = upstream(
+      () =>
+        new Response(body, {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "7" },
+        }),
+    );
+    const auth = authorizer(() =>
+      Response.json({
+        conversation_call_id: "call-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        request_limits: {
+          path: "/v1/messages",
+          model: "m-call",
+          max_tokens: 64,
+          max_request_bytes: 80,
+        },
+      }),
+    );
+    const server = proxy(auth.url, up.port);
+    const response = await messages(server.port, {
+      path: "/provider/v1/messages",
+      body: '{"model":"m-call","max_tokens":64,"messages":[]}',
+    });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(await response.text()).toBe(body);
+    expect(auth.reported).toHaveLength(1);
+    expect(auth.provider).toEqual([
+      { path: "/usage", status: "429", retryAfter: "7" },
+    ]);
+  });
+
+  test("a conversation call the provider answered is reported without provider status headers", async () => {
+    const up = upstream(() =>
+      Response.json({
+        type: "message",
+        model: "m-call",
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    );
+    const auth = authorizer(() =>
+      Response.json({
+        conversation_call_id: "call-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        request_limits: {
+          path: "/v1/messages",
+          model: "m-call",
+          max_tokens: 64,
+          max_request_bytes: 80,
+        },
+      }),
+    );
+    const server = proxy(auth.url, up.port);
+    const response = await messages(server.port, {
+      path: "/provider/v1/messages",
+      body: '{"model":"m-call","max_tokens":64,"messages":[]}',
+    });
+    expect(response.status).toBe(200);
+    await response.text();
+    await until(() => auth.reported.length === 1);
+    expect(auth.provider).toEqual([
+      { path: "/usage", status: null, retryAfter: null },
+    ]);
+  });
+
   test("a conversation call's grant takes the engine's ?beta=true, which a title's does not", async () => {
     const up = upstream(() =>
       Response.json({
@@ -1924,6 +2019,59 @@ describe("startCredentialProxy", () => {
         });
       }
     }, 20_000);
+
+    test("a release after the upstream's error carries its status and retry-after; the worker gets the answer unchanged", async () => {
+      const limited = JSON.stringify({
+        type: "error",
+        error: { type: "rate_limit_error", message: "slow down" },
+      });
+      for (const [answer, release] of [
+        [
+          () =>
+            new Response(limited, {
+              status: 429,
+              headers: {
+                "content-type": "application/json",
+                "retry-after": "7",
+              },
+            }),
+          { status: "429", retryAfter: "7" },
+        ],
+        [() => answered(500), { status: "500", retryAfter: null }],
+      ] as const) {
+        const up = upstream(answer);
+        const auth = authorizer(provider(up));
+        const server = proxy(auth.url, up.port);
+        const response = await messages(server.port);
+        const expected = answer();
+        expect(response.status).toBe(expected.status);
+        expect(response.headers.get("retry-after")).toBe(
+          expected.headers.get("retry-after"),
+        );
+        expect(await response.text()).toBe(await expected.text());
+        await until(() => auth.ledgered.length === 2);
+        expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "release"]);
+        expect(auth.provider).toEqual([
+          { path: "/exchanges", status: null, retryAfter: null },
+          { path: "/exchanges", ...release },
+        ]);
+      }
+    }, 20_000);
+
+    test("a release the proxy makes on its own carries no provider status", async () => {
+      const up = upstream(() => answered());
+      const auth = authorizer(provider(up), undefined, () =>
+        Response.json({ state: "failed" }, { status: 500 }),
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      await response.text();
+      await until(() => auth.ledgered.length === 2);
+      expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "release"]);
+      expect(auth.provider.map((one) => one.status)).toEqual([null, null]);
+      expect(up.seen).toEqual([]);
+    });
 
     test("a call whose upstream refused the connection or failed its certificate is released", async () => {
       const closed = Bun.serve({

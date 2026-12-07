@@ -101,6 +101,7 @@ describe("slackProgressMessage", () => {
   test.each([
     ["capacity_wait:exec-1:0", "capacityWait"],
     ["needs_input:2", "progressNeedsInput"],
+    ["provider_wait:2", "progressProviderWait"],
     ["running:2", "progressRunning"],
     ["queued:1", "progressQueued"],
     ["idle:3", "progressIdle"],
@@ -112,6 +113,22 @@ describe("slackProgressMessage", () => {
         { type: "section", text: { type: "mrkdwn", text: shown.text } },
       ]);
     }
+  });
+
+  test("a provider's wait is told in the server's own words in each language", () => {
+    const shown = (locale: UserLocale) =>
+      slackProgressMessage({
+        locale,
+        state: "provider_wait:4",
+        startedAt: null,
+      }).text;
+    expect(shown("ko")).toBe("모델 회사 한도에 걸려 잠시 기다리는 중이에요");
+    expect(shown("en")).toBe(
+      "Waiting a moment: the model provider's rate limit was reached",
+    );
+    expect(shown("ja")).toBe(
+      "モデル提供元の上限に達したため、少し待っています",
+    );
   });
 
   test("labels the start, drawn relative by Slack, absolute in its fallback", () => {

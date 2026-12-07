@@ -12,7 +12,8 @@ export const JUDGMENT_BATCH_QUIET_MS = 15_000;
 export const JUDGMENT_BATCH_MAX_WAIT_MS = 60_000;
 /**
  * A judging batch not ended by then is taken as failed: its judge died. Past
- * a judgment's 60 seconds, so a slow one is not ended under it.
+ * a judgment's 60 seconds, so a slow one is not ended under it; counted from
+ * its wait's end when it waited, on the provider's limit or for a slot.
  */
 export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
 /**

@@ -140,6 +140,16 @@ export const turnOutOnTopic = (topicId: SQL, at: SQL) => sql`EXISTS (
     AND out_turn.lease_expires_at > ${at})`;
 
 /**
+ * Whether a turn of the topic was handed out and is out still, or ended
+ * after `since`, in SQL: asked of a time no turn of the topic was out at, a
+ * turn handed out since then.
+ */
+export const turnOutOnTopicSince = (topicId: SQL, since: SQL) => sql`EXISTS (
+  SELECT 1 FROM conversation_turn_queue since_turn
+  WHERE since_turn.topic_id = ${topicId} AND since_turn.lease_id IS NOT NULL
+    AND (since_turn.state = 'leased' OR since_turn.ended_at > ${since}))`;
+
+/**
  * How long a turn that ended on spawn_task, or on route_to_task, keeps its
  * request for its task's effect: the effect pass's window to try again. Past it
  * the request is let go, and the effect fails without it.
@@ -771,6 +781,7 @@ export function createPostgresConversationTurnQueue(
               OR ${repliesJudgedOnTopic(
                 sql`${topicId}::uuid`,
                 sql`${at} - ${JUDGMENT_BATCH_DEADLINE_MS}::int * interval '1 millisecond'`,
+                at,
               )}) AS taken`),
         );
         if (place?.taken === true) return null;

@@ -440,9 +440,19 @@ describe("the provider exchange ledger route", () => {
   // Room for a few of these reserves; a test narrows it to none.
   let budget: SessionBudget;
 
+  // What the authorizer asked to keep of a provider's 429, and how.
+  let throttles: Parameters<typeof schema.recordProviderThrottle>[1][];
+  let keeping: Promise<unknown>[];
+  let keepThrottle: (
+    throttle: Parameters<typeof schema.recordProviderThrottle>[1],
+  ) => Promise<unknown>;
+
   beforeEach(() => {
     budget = { costUsd: 25, tokens: null };
     records = [];
+    throttles = [];
+    keeping = [];
+    keepThrottle = (throttle) => schema.recordProviderThrottle(db, throttle);
     withLedger = createEgressAuthorizer({
       gateway,
       logger: createLogger({
@@ -451,11 +461,20 @@ describe("the provider exchange ledger route", () => {
       exchanges: createProviderExchangeLedger(db, {
         admits: async () => admitsReservations(budget),
       }),
+      recordThrottle: (throttle) => {
+        throttles.push(throttle);
+        const kept = keepThrottle(throttle);
+        keeping.push(kept.catch(() => {}));
+        return kept;
+      },
       token: AUTHORIZER_TOKEN,
     });
   });
 
-  function send(body: unknown, options: { bearer?: string | null } = {}) {
+  function send(
+    body: unknown,
+    options: { bearer?: string | null; headers?: Record<string, string> } = {},
+  ) {
     const bearer =
       options.bearer === undefined ? AUTHORIZER_TOKEN : options.bearer;
     return withLedger(
@@ -464,6 +483,7 @@ describe("the provider exchange ledger route", () => {
         headers: {
           "content-type": "application/json",
           ...(bearer === null ? {} : { authorization: `Bearer ${bearer}` }),
+          ...options.headers,
         },
         body: JSON.stringify(body),
       }),
@@ -908,6 +928,149 @@ describe("the provider exchange ledger route", () => {
       attempt_id: "att-missing",
     });
     expect(missing.status).toBe(404);
+  });
+
+  describe("a provider's 429 beside a release", () => {
+    const limited = (retryAfter: string) => ({
+      "x-werft-provider-status": "429",
+      "x-werft-provider-retry-after": retryAfter,
+    });
+
+    async function throttleRows() {
+      return db
+        .select({
+          connectionId: schema.providerThrottles.connectionId,
+          model: schema.providerThrottles.model,
+          count: schema.providerThrottles.throttledCount,
+          // Whole seconds from the last 429 to the end of its wait.
+          waitSeconds: sql<number>`round(extract(epoch FROM ${schema.providerThrottles.throttledUntil} - ${schema.providerThrottles.lastThrottledAt}))::int`,
+        })
+        .from(schema.providerThrottles);
+    }
+
+    async function connectionOf(sessionId: string) {
+      const [row] = await db
+        .select({
+          id: sql<string>`${schema.sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId));
+      if (row === undefined) throw new Error("no such session");
+      return row.id;
+    }
+
+    async function callOf() {
+      const claim = await claimed(db, gateway);
+      return {
+        claim,
+        call: (exchangeId = crypto.randomUUID()) => ({
+          exchange_id: exchangeId,
+          session_id: claim.session_id,
+          attempt_id: claim.attempt_id,
+          reserve,
+        }),
+      };
+    }
+
+    test("is kept on the session's connection and the call's model, and the release is answered as one without it", async () => {
+      const { claim, call } = await callOf();
+      const plain = await send({ op: "release", ...call() });
+      const with429 = await send(
+        { op: "release", ...call() },
+        { headers: limited("7") },
+      );
+      expect(with429.status).toBe(plain.status);
+      expect(await with429.json()).toEqual(await plain.json());
+      await Promise.all(keeping);
+      const connectionId = await connectionOf(claim.session_id);
+      expect(connectionId).toBeString();
+      expect(await throttleRows()).toEqual([
+        { connectionId, model: reserve.model, count: 1, waitSeconds: 7 },
+      ]);
+      // The ledger marks both releases alike.
+      const rows = await ledgerRows();
+      expect(rows.map((row) => row.releasedAt !== null)).toEqual([true, true]);
+    });
+
+    test("a later 429 adds to the count and never brings the end of the wait earlier", async () => {
+      const { call } = await callOf();
+      await send({ op: "release", ...call() }, { headers: limited("60") });
+      await Promise.all(keeping);
+      await send({ op: "release", ...call() }, { headers: limited("5") });
+      await Promise.all(keeping);
+      const [row] = await throttleRows();
+      expect(row?.count).toBe(2);
+      expect(row?.waitSeconds).toBeGreaterThanOrEqual(55);
+    });
+
+    test("keeps nothing for another status, or a 429 with no wait in whole seconds", async () => {
+      const { call } = await callOf();
+      for (const headers of [
+        {},
+        {
+          "x-werft-provider-status": "500",
+          "x-werft-provider-retry-after": "7",
+        },
+        { "x-werft-provider-status": "429" },
+        limited("Wed, 21 Oct 2026 07:28:00 GMT"),
+        limited("1.5"),
+        limited("-1"),
+        limited("1234567"),
+      ]) {
+        const released = await send({ op: "release", ...call() }, { headers });
+        expect(released.status).toBe(200);
+      }
+      expect(throttles).toEqual([]);
+      expect(await throttleRows()).toEqual([]);
+    });
+
+    test("keeps nothing on an open, a renewal or a cut", async () => {
+      const { call } = await callOf();
+      const opened = call();
+      expect(
+        (await send({ op: "open", ...opened }, { headers: limited("7") }))
+          .status,
+      ).toBe(201);
+      await send(
+        { op: "renew", exchange_id: opened.exchange_id },
+        { headers: limited("7") },
+      );
+      await send({ op: "cut", ...opened }, { headers: limited("7") });
+      expect(throttles).toEqual([]);
+    });
+
+    test("one that cannot be kept is logged, and the release is answered the same", async () => {
+      keepThrottle = async () => {
+        throw new Error("storage down");
+      };
+      const { call } = await callOf();
+      const released = await send(
+        { op: "release", ...call() },
+        { headers: limited("7") },
+      );
+      expect(released.status).toBe(200);
+      expect(await released.json()).toEqual({ state: "released" });
+      await Promise.all(keeping);
+      expect(
+        records.find((record) => record.message === "Provider 429 not kept")
+          ?.fields,
+      ).toEqual({ model: reserve.model, error: "Error" });
+    });
+
+    test("one for no such session keeps nothing, and the release is answered 404 as before", async () => {
+      const { call } = await callOf();
+      const missing = await send(
+        {
+          op: "release",
+          ...call(),
+          session_id: crypto.randomUUID(),
+        },
+        { headers: limited("7") },
+      );
+      expect(missing.status).toBe(404);
+      await Promise.all(keeping);
+      expect(await throttleRows()).toEqual([]);
+    });
   });
 });
 
