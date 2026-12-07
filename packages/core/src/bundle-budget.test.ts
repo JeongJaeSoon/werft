@@ -136,8 +136,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms, at 168,512, fits. The home timeline's query and items (their
   // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over
   // its budget) and ./forms 102 bytes over that 168,512 (38 over its
-  // budget), so each takes 128 bytes more.
-  "./schemas": 167 * 1024 + 512,
+  // budget), so each takes 128 bytes more. The execution queue's last-hour
+  // figures put ./schemas 46 bytes over main's 171,485 (11 over that), so
+  // it takes 128 bytes more; ./forms reads them from their own subpath and
+  // takes none of them.
+  "./schemas": 167 * 1024 + 640,
   "./forms": 164 * 1024 + 768,
 };
 

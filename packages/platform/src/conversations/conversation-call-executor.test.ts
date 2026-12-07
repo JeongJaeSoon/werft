@@ -237,6 +237,27 @@ describe("createConversationCallExecutor", () => {
         result: { outcome: "provider_error", status: 429, retryable: true },
       },
       {
+        answer: () => ({
+          ...answered(429, { error: { message: ANSWER } }),
+          headers: new Headers({ "retry-after": "7" }),
+        }),
+        result: {
+          outcome: "provider_error",
+          status: 429,
+          retryable: true,
+          retryAfterMs: 7_000,
+        },
+      },
+      {
+        answer: () => ({
+          ...answered(429, { error: { message: ANSWER } }),
+          headers: new Headers({
+            "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
+          }),
+        }),
+        result: { outcome: "provider_error", status: 429, retryable: true },
+      },
+      {
         answer: () => answered(400, { error: { message: ANSWER } }),
         result: { outcome: "provider_error", status: 400, retryable: false },
       },

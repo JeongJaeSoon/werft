@@ -5716,6 +5716,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/execution-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the execution queue moved over the last hour
+         * @description Only the workspace's admins, signed in, read it, as `GET /v1/limits`: any other member gets 403. Every owner's turns count; the window is the 3600 seconds before `refreshed_at`.
+         *
+         *     `ended_turns` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.
+         *
+         *     `claim_wait_p95_ms` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: `GET /v1/limits` gives how many wait (`usage.queued_input_count`, `usage.sessions_in_line`).
+         *
+         *     Each figure is null, not 0, when no turn is behind it.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["getExecutionQueueFlow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage/summary": {
         parameters: {
             query?: never;
@@ -11395,6 +11423,13 @@ export interface components {
             };
         };
         LimitsResponse: components["schemas"]["InstallationLimitsResponse"] | components["schemas"]["MemberLimitsResponse"];
+        ExecutionQueueFlow: {
+            window_sec: number;
+            /** Format: date-time */
+            refreshed_at: string;
+            ended_turns: number | null;
+            claim_wait_p95_ms: number | null;
+        };
         UsageSummaryResponse: {
             /** @enum {string} */
             scope: "installation" | "me" | "agent";
@@ -58089,6 +58124,82 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getExecutionQueueFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The queue's figures as of `refreshed_at`. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "window_sec": 3600,
+                     *       "refreshed_at": "2026-10-11T08:15:43.000Z",
+                     *       "ended_turns": 42,
+                     *       "claim_wait_p95_ms": 8150
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ExecutionQueueFlow"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

@@ -55,6 +55,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import {
+  executionQueueFlow,
   lineCounts,
   toolCallDays,
   toolCallPage,
@@ -244,10 +245,9 @@ function periodBounds(period: { since: Date; until?: Date }) {
   return { since, until };
 }
 
-// On a 90-day installation read JIT spent longer compiling than the
-// aggregate took to run, so it is off for that one transaction. Measured by
-// packages/db/bench/usage-reads.ts, deleted in 06c9dc351 (read it at
-// 06c9dc351^).
+// On a 90-day installation JIT spent longer compiling than the aggregate ran,
+// so it is off for that one transaction. Measured by
+// packages/db/bench/usage-reads.ts, deleted in 06c9dc351 (see 06c9dc351^).
 async function executeWithoutJit<Row>(db: Database, query: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
@@ -867,6 +867,7 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
+    executionQueueFlow: (windowSec) => executionQueueFlow(db, windowSec),
     async installationUsage(budget) {
       const [row] = await db
         .select({
@@ -1400,8 +1401,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       };
     },
 
-    // From the reconciler's projection: calls made since its last pass do
-    // not count yet.
+    // The reconciler's projection: calls since its last pass do not count yet.
     async usagePeople(reach, period) {
       const { since, until } = periodBounds(period);
       // Every place's calls alike, a DM's and a private channel's too: what
