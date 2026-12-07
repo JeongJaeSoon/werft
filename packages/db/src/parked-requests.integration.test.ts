@@ -455,7 +455,8 @@ integration("parked pending requests on PostgreSQL", () => {
       countedIdle: 0,
     });
 
-    // Expired, it is answerable no more and the session reads idle again.
+    // Expired, it is counted no more and the session reads idle again; the
+    // park still holding the session lists it, answerable as expired.
     await db
       .update(pendingRequests)
       .set({ expiresAt: sql`now() - interval '1 second'` })
@@ -463,15 +464,15 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(await reads(owner, sessionId)).toEqual({
       status: "idle",
       count: 0,
-      listed: [],
+      listed: [requestId],
       filteredNeedsInput: 0,
       filteredIdle: 1,
       countedNeedsInput: 0,
       countedIdle: 1,
     });
-    expect(await failure(answer(owner, sessionId, requestId))).toBe(
-      "REQUEST_EXPIRED",
-    );
+    expect(await answer(owner, sessionId, requestId)).toMatchObject({
+      resumed: true,
+    });
   });
 
   test("execution-gone closes the waiting request and keeps the parked one", async () => {
@@ -2630,16 +2631,21 @@ integration("parked pending requests on PostgreSQL", () => {
         sendAs(person, sessionId),
       ]);
 
-      expect(sent.outcome).toBe("accepted");
-      const inputWoke =
-        sent.outcome === "accepted" && sent.response.resumed === true;
+      const inputWoke = sent.outcome === "accepted";
       const carried = await continuations(turnRowId);
       expect(carried).toHaveLength(1);
       expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
       if (inputWoke) {
+        expect(sent.response.resumed).toBe(true);
         expect(answered).toBe("REQUEST_EXPIRED");
         expect(carried[0]?.message).toContain("denied");
       } else {
+        // The answer woke it: the input meets a resuming session, refused
+        // as any input is until the resume lands.
+        expect(sent).toEqual({
+          outcome: "rejected",
+          admissionState: "resuming",
+        });
         expect(answered).toMatchObject({ resumed: true });
         expect(carried[0]?.message).toContain("allowed");
       }
