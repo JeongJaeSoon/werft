@@ -33,6 +33,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import {
   conversationTurnQueueFixture,
   heldReply,
@@ -1695,6 +1696,95 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
           )
         ).rows,
       ).toEqual([{ input_id: input }]);
+    }, 60_000);
+
+    test("a late judgment its reply's edit or delete voids writes no voided row and changes nothing, and the new claim keeps the reply", async () => {
+      for (const change of ["edited", "deleted"] as const) {
+        const s = await scene(fixed);
+        const { thread, input } = await s.repliedThread();
+        const claimAt = (ms: number) =>
+          s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+        const [a] = await claimAt(0);
+        if (a === undefined || a.claim === undefined) throw new Error("a");
+        const refs = a.subject.posts.map((post) => post.ts);
+        const [ts] = refs;
+        if (ts === undefined) throw new Error("ts");
+
+        // The reply changes while A's model reads it.
+        const marks = createPostgresSlackSourceMarkStore(s.db);
+        const mark = {
+          workspaceId: thread.scope.workspace_id,
+          teamId: "T0QUEUE",
+          channelId: "C0QUEUE",
+          ts,
+          at: new Date(),
+        };
+        if (change === "edited") await marks.markEdited(mark, "after");
+        else await marks.markDeleted(mark);
+        const before = await s.client.query<Record<string, unknown>>(
+          "SELECT * FROM conversation_judgments ORDER BY id",
+        );
+        const inputsBefore = await s.client.query(
+          "SELECT id, body, buffer_expires_at FROM conversation_inputs ORDER BY id",
+        );
+
+        // Another replica's claim commits before A's write. No look claims a
+        // deleted reply, so there the claim is written as one would be.
+        let taken: string | undefined;
+        const late = await judgeAcross(s, async () => {
+          if (change === "edited") {
+            const [b] = await claimAt(LAPSE_MS);
+            taken = b?.claim;
+            return;
+          }
+          const claimed = await s.client.query<{ claim: string }>(
+            "UPDATE conversation_judgments SET claimed_at = $1 WHERE id = $2 RETURNING claimed_at::text AS claim",
+            [s.at(LAPSE_MS).toISOString(), a.id],
+          );
+          taken = claimed.rows[0]?.claim;
+        }).finishReply(
+          a.id,
+          {
+            verdict: {
+              outcome: "judged" as const,
+              decision: "quiet" as const,
+              reason: "unclear" as const,
+            },
+            refs,
+            sources: { keys: [], overflow: false },
+            releaseId: null as never,
+            callKey: `${input}:m1` as never,
+            attempts: 1,
+            summary: null,
+            target: null,
+          },
+          { claim: a.claim, read: { body: "a reply", editMark: null } },
+        );
+        if (taken === undefined) throw new Error(change);
+        expect([change, late]).toEqual([change, "released"]);
+        // Only the other claim changed the rows; A wrote no voided row.
+        const after = await s.client.query<Record<string, unknown>>(
+          "SELECT * FROM conversation_judgments ORDER BY id",
+        );
+        expect(after.rows).toEqual(
+          before.rows.map((row) =>
+            row.id === a.id
+              ? {
+                  ...row,
+                  claimed_at: after.rows.find((r) => r.id === a.id)?.claimed_at,
+                }
+              : row,
+          ),
+        );
+        expect(await claimOf(s, a.id)).toEqual({ claim: taken, outcome: null });
+        expect(
+          (
+            await s.client.query(
+              "SELECT id, body, buffer_expires_at FROM conversation_inputs ORDER BY id",
+            )
+          ).rows,
+        ).toEqual(inputsBefore.rows);
+      }
     }, 60_000);
   });
 
