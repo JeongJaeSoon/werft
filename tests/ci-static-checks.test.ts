@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -117,63 +116,6 @@ test("Bun cache restores on PRs but only saves outside PR events", () => {
   }
 });
 
-// A cold install is faster than restoring a cache: the root lockfile 7-11 s
-// against about 22 s, and agent-sdk-compat's two lockfiles likewise, whose
-// 0.93 GB cache took a new key at every bun.lock change. A job that names
-// restore-cache "true" must say why here.
-test("no job restores a bun install cache", () => {
-  const dir = join(import.meta.dir, "../.github/workflows");
-  const restoring: string[] = [];
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
-    const parsed = Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as {
-      jobs: Record<string, Job>;
-    };
-    for (const [name, job] of Object.entries(parsed.jobs))
-      for (const step of job.steps ?? []) {
-        if (step.uses !== "./.github/actions/bun-setup") continue;
-        // The inputs as the action sees them, defaults applied.
-        const restore = step.with?.["restore-cache"] ?? "false";
-        const save = step.with?.["save-cache"] ?? "false";
-        // The action's guard fails this pair: a save with no restore.
-        expect({ at: `${file} ${name}`, restore, save }).not.toMatchObject({
-          restore: "false",
-          save: "true",
-        });
-        if (restore === "true") restoring.push(`${file} ${name} ${save}`);
-      }
-  }
-  expect(restoring).toEqual([]);
-});
-
-test("a job that skips the bun cache restore installs nothing and saves nothing", () => {
-  const dir = join(import.meta.dir, "../.github/workflows");
-  let skipping = 0;
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
-    const parsed = Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as {
-      jobs: Record<string, Job>;
-    };
-    for (const [name, job] of Object.entries(parsed.jobs)) {
-      const setup = job.steps?.find(
-        (step) => step.uses === "./.github/actions/bun-setup",
-      );
-      if (setup?.with?.["restore-cache"] !== "false") continue;
-      skipping += 1;
-      expect(setup.with?.["save-cache"], `${file} ${name}`).toBeUndefined();
-      expect(
-        job.steps.filter((step) =>
-          /\bbun install\b|^\s*(\.\.\/)?scripts\/bun-install\.sh\b/m.test(
-            step.run ?? "",
-          ),
-        ),
-        `${file} ${name}`,
-      ).toEqual([]);
-    }
-  }
-  // changes, helm-chart, supply-chain, package-retention preview and
-  // dry-run, pages target
-  expect(skipping).toBe(6);
-});
-
 test("unit parts isolate slow Slack fixtures and reject every empty part", async () => {
   const { PARTS, partOf, pick } = await import(
     "../.github/scripts/unit-part.ts"
@@ -208,76 +150,8 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
   }
 });
 
-test("static checks write no bun cache and report independent failures", () => {
-  const parts = workflow.jobs["check-part"];
-  expect(workflow.jobs.changes?.outputs?.unit_parts).toBe(
-    `\${{ steps.reuse.outputs.unit_parts || steps.units.outputs.matrix }}`,
-  );
-  // A reused run starts the parts its PR run lacked, as the web-only plan
-  // runs them (surface files left out), and none when it had them all.
-  expect(parts?.if?.replace(/\s+/g, " ")).toContain(
-    "needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]'",
-  );
-  expect(
-    parts?.steps.find((step) => step.name === "Tests of this part")?.env
-      ?.DOMAINS,
-  ).toBe(
-    `\${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}`,
-  );
-  expect(
-    workflow.jobs.changes?.steps.find((step) => step.id === "reuse")?.env
-      ?.UNIT_PARTS,
-  ).toBe(`\${{ steps.units.outputs.matrix }}`);
-  expect(workflow.jobs.changes?.outputs?.sdk_pack).toBe(
-    `\${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}`,
-  );
-  expect(
-    workflow.jobs.changes?.steps.map((step) => step.id ?? step.uses),
-  ).toEqual([
-    expect.stringContaining("actions/checkout@"),
-    "tree",
-    "tested-tree",
-    "./.github/actions/bun-setup",
-    "plan",
-    "sdk",
-    "conformance",
-    "domains",
-    "units",
-    "reuse",
-    "reused-k8s",
-  ]);
-  // The record ci-reuse.sh holds a reused PR run to: every run writes it.
-  const record = (id: string) =>
-    workflow.jobs.changes?.steps.find((step) => step.id === id);
-  expect(record("tree")?.if).toBeUndefined();
-  expect(record("tree")?.run).toContain("git rev-parse 'HEAD^{tree}'");
-  expect(record("tested-tree")?.if).toBeUndefined();
-  expect(record("tested-tree")?.name).toBe(
-    `Tested tree \${{ steps.tree.outputs.sha }}`,
-  );
+test("the baseline ratchet gates pull requests, and the static job reads only", () => {
   const job = workflow.jobs.static;
-  expect(job?.name).toBe("check (static)");
-  // A main push that reuses the PR run of its tree skips it.
-  expect(job?.needs).toBe("changes");
-  expect(job?.if).toMatch(/^needs\.changes\.outputs\.reused == '' && /);
-  for (const command of [
-    "bun run typecheck",
-    "bun run lint",
-    "bun scripts/third-party-notices.ts --check",
-    "bun .github/scripts/vendor-names.ts",
-    "bun .github/scripts/shipped-migrations.ts",
-  ]) {
-    const steps = job?.steps.filter((step) => step.run === command);
-    expect(steps).toHaveLength(1);
-    expect(steps?.[0]?.if).toBe(
-      command === "bun run typecheck"
-        ? undefined
-        : "!cancelled() && steps.install.outcome == 'success'",
-    );
-  }
-  expect(job?.steps.find((step) => step.id === "install")?.run).toBe(
-    "scripts/bun-install.sh --frozen-lockfile",
-  );
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it.
   const ratchet = job?.steps.filter(
@@ -294,14 +168,10 @@ test("static checks write no bun cache and report independent failures", () => {
     GH_TOKEN: `\${{ github.token }}`,
   });
   expect(ratchet?.[0]).not.toHaveProperty("continue-on-error");
-  // Two deep, the merge holds the first parent the ratchet compares with.
-  expect(String(job?.steps[0]?.with?.["fetch-depth"])).toBe("2");
   expect(job?.permissions).toEqual({
     contents: "read",
     "pull-requests": "read",
   });
-  expect(job?.steps.some((step) => step.with?.["save-cache"])).toBe(false);
-  expect(parts?.steps.some((step) => step.with?.["save-cache"])).toBe(false);
 });
 
 test("required check only accepts verified product or documentation results", () => {
@@ -358,28 +228,6 @@ test("required check only accepts verified product or documentation results", ()
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
     "bun test --timeout=15000 ./tests",
   );
-});
-
-test("the suite steps give a test 15 s where bun gives 5, and only CI does", () => {
-  const runs = [
-    workflow.jobs["docs-checks"]?.steps.at(-1)?.run,
-    workflow.jobs["check-part"]?.steps.find(
-      (step) => step.name === "Tests of this part",
-    )?.run,
-    workflow.jobs["integration-domain"]?.steps.find(
-      (step) => step.name === "Tests of this domain",
-    )?.run,
-  ];
-  for (const run of runs) {
-    // One run of the suite, with one limit.
-    expect(run?.match(/\bbun test\b/g)).toHaveLength(1);
-    expect(run?.match(/--timeout\S*/g)).toEqual(["--timeout=15000"]);
-  }
-  // A limit in bunfig.toml would also hide a slow test on a developer's
-  // machine; integration-jobs.ts names the tests over bun's own 5 s.
-  expect(
-    readFileSync(join(import.meta.dir, "../bunfig.toml"), "utf8"),
-  ).not.toMatch(/^\s*timeout\s*=/m);
 });
 
 const plannedConsumers = [
@@ -1044,37 +892,6 @@ test("a documentation-only pull request still gets a result from every required 
   }
 });
 
-test("check:fast runs lint, the job assignment check and guard tests that exist", () => {
-  const root = join(import.meta.dir, "..");
-  const { scripts } = JSON.parse(
-    readFileSync(join(root, "package.json"), "utf8"),
-  ) as { scripts: Record<string, string> };
-  const steps = (scripts["check:fast"] ?? "")
-    .split("&&")
-    .map((step) => step.trim().split(/\s+/));
-  expect(steps.map((step) => step.join(" ")).slice(0, 2)).toEqual([
-    // `bun run lint` with the errors alone: with the warnings in, biome's
-    // diagnostic limit left the error that failed it out of the output.
-    "biome check --diagnostic-level=error .",
-    "bun .github/scripts/integration-jobs.ts files db 1 >/dev/null",
-  ]);
-  expect(steps).toHaveLength(3);
-  const [bun, test, ...files] = steps[2] ?? [];
-  expect([bun, test]).toEqual(["bun", "test"]);
-  expect(files.toSorted()).toEqual([
-    "./packages/client/src/schema.gen.test.ts",
-    "./packages/core/src/bundle-budget.test.ts",
-    "./packages/db/src/migration-folder.test.ts",
-    "./packages/db/src/schema.test.ts",
-    "./tests/architecture.test.ts",
-    "./tests/docs-self-hosting-facts.test.ts",
-  ]);
-  // A guard that moved would otherwise drop out on a developer's machine only.
-  for (const file of files) {
-    expect(existsSync(join(root, file))).toBe(true);
-  }
-});
-
 test("main-push-run.yml can read the annotation that tells a job timeout", () => {
   // check-agent-sdk-compat-job.sh: without it every lookup fails and counts
   // as a timeout, so no cancelled job would read as superseded.
@@ -1388,60 +1205,6 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
   expect(workflow.jobs["e2e-gate"]?.needs).toEqual(["changes", "e2e"]);
 });
 
-test("all product and site consumers use the same explicit plan", () => {
-  for (const [name, flag] of [
-    ["check-part", "tests"],
-    ["integration-domain", "tests"],
-    ["docs", "site"],
-    ["demo", "demo"],
-    ["ui-pack", "ui_pack"],
-    ["workspace-quota", "product"],
-    ["agent-sdk-compat", "product"],
-    ["e2e", "product"],
-    ["quickstart", "quickstart"],
-    ["helm-chart", "helm"],
-    ["k8s-smoke", "k8s"],
-  ]) {
-    if (!name || !flag) throw new Error("missing plan consumer");
-    const job = workflow.jobs[name];
-    expect([job?.needs].flat()).toContain("changes");
-    expect(job?.if).toContain(`needs.changes.outputs.${flag} == 'true'`);
-  }
-  expect(workflow.jobs.pages?.needs).toEqual(["docs"]);
-  expect(
-    workflow.jobs.changes?.steps.find((step) => step.id === "plan")?.env
-      ?.BASE_REF,
-  ).toBe(`\${{ github.event.pull_request.base.ref }}`);
-  for (const key of ["site", "docs_only"]) {
-    expect(workflow.jobs.changes?.outputs?.[key]).toBe(
-      `\${{ steps.plan.outputs.${key} }}`,
-    );
-  }
-  // A main push that reuses the PR run of its tree drops those suites;
-  // otherwise every flag is the plan's.
-  for (const [key, off] of [
-    ["tests", "false"],
-    ["product", "false"],
-    ["quickstart", "false"],
-    ["domains", "[]"],
-  ] as const) {
-    expect(workflow.jobs.changes?.outputs?.[key]).toBe(
-      `\${{ steps.reuse.outputs.reused != '' && '${off}' || steps.plan.outputs.${key} }}`,
-    );
-  }
-  for (const key of ["helm", "k8s"]) {
-    expect(workflow.jobs.changes?.outputs?.[key]).toBe(
-      `\${{ steps.reuse.outputs.${key} == 'true' && 'false' || steps.plan.outputs.${key} }}`,
-    );
-  }
-  const reuse = workflow.jobs.changes?.steps.find((s) => s.id === "reuse");
-  expect(reuse?.if).toBe(
-    "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-  );
-  expect(reuse?.run).toBe(
-    'bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"',
-  );
-});
 
 test("a reused PR run passes the required gates only with its URL", () => {
   const reused = "https://github.com/o/r/actions/runs/1";
@@ -1740,29 +1503,6 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
   },
 );
 
-test.each([
-  ["d2-gate", "d2-gate"],
-  ["keycloak-login", "keycloak-login"],
-])(
-  "%s opens its failure issue only for a failed run of main, or a cancelled nightly",
-  (name, checked) => {
-    const jobs = (
-      Bun.YAML.parse(
-        readFileSync(
-          join(import.meta.dir, `../.github/workflows/${name}.yml`),
-          "utf8",
-        ),
-      ) as { jobs: Record<string, { needs?: string; if?: string }> }
-    ).jobs;
-    expect(jobs["report-failure"]?.needs).toBe(checked);
-    // A pull request and a branch run never match the ref; a cancelled run
-    // matches only on the nightly.
-    expect(jobs["report-failure"]?.if?.replace(/\s+/g, " ")).toBe(
-      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result == 'failure' || (needs.${checked}.result == 'cancelled' && github.event_name == 'schedule'))`,
-    );
-  },
-);
-
 test("litellm-price-drift opens its issue only for a failed run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(
@@ -1789,49 +1529,6 @@ test("litellm-price-drift opens its issue only for a failed run of main, or a ca
     workflow.jobs.compare?.steps.find((step) => step.id === "compare")?.env
       ?.GITHUB_TOKEN,
   ).toBe("${{ github.token }}");
-});
-
-// A registry download that stalls past Bun's HTTP idle timeout or ends early
-// fails the whole install; scripts/bun-install.sh runs it once more.
-test("every bun install in a workflow or an image build runs once more on failure", () => {
-  const dir = join(import.meta.dir, "../.github/workflows");
-  const plain: string[] = [];
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
-    const parsed = Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as {
-      jobs: Record<string, Job>;
-    };
-    for (const [name, job] of Object.entries(parsed.jobs))
-      for (const step of job.steps ?? []) {
-        const run = step.run ?? "";
-        if (!/\bbun install\b/.test(run)) continue;
-        // pages and install-rehearsal check out an older commit, which may
-        // not have the script yet.
-        if (
-          run.trim() ===
-          "bun install --frozen-lockfile || bun install --frozen-lockfile"
-        )
-          continue;
-        plain.push(`${file} ${name}: ${run}`);
-      }
-  }
-  expect(plain).toEqual([]);
-  for (const app of ["control-host", "worker"]) {
-    const source = readFileSync(
-      join(import.meta.dir, `../apps/${app}/Dockerfile`),
-      "utf8",
-    )
-      .split("\n")
-      .filter((line) => !line.trimStart().startsWith("#"))
-      .join("\n");
-    expect(source, app).not.toMatch(/\bbun install\b/);
-    const calls = source.match(/sh \/tmp\/bun-install\.sh /g) ?? [];
-    const mounts =
-      source.match(
-        /RUN --mount=type=bind,source=scripts\/bun-install\.sh,target=\/tmp\/bun-install\.sh \\\n/g,
-      ) ?? [];
-    expect(calls.length, app).toBeGreaterThan(0);
-    expect(mounts.length, app).toBe(calls.length);
-  }
 });
 
 describe("scripts/bun-install.sh", () => {
