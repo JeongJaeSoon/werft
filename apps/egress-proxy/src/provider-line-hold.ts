@@ -11,6 +11,14 @@ export const PROVIDER_LINE_HEADER = "x-werft-provider-line";
 /** On the authorizer's answer that tells a call to wait: when to ask again. */
 export const ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 /**
+ * On that answer for a call whose caller waits its turn itself (a
+ * judgment's or a summary's, which gives back its place meanwhile): it is
+ * handed on at once, never held here.
+ */
+export const LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+/** The feature mark that says this proxy hands such a wait on at once. */
+export const LINE_CALLER_WAITS = "line-caller-waits";
+/**
  * On a waiting call's later questions, of a request with nothing marked for
  * the provider's cache: the bytes of its text (uncachedTextBytes).
  */
@@ -33,10 +41,18 @@ export const LINE_HOLD_MS: Readonly<Record<LineGrade, number>> = {
 /** How soon a waiting call asks again when its answer named no time. */
 const ASK_AGAIN_MS = 1_000;
 
-type Undecided = {
+/**
+ * The authorizer could not read the store it decides from, or told the call
+ * to wait its turn in its provider's line. Neither a grant nor a refusal:
+ * nothing goes upstream on it, and the same question may get an answer a
+ * moment later, or when the answer said to ask again.
+ */
+export type Undecided = {
   kind: "undecided";
   reasonCode?: string;
   askAgainMs?: number;
+  /** Told to wait, and its caller waits its turn itself: never held here. */
+  callerWaits?: true;
 };
 type Answer =
   | { kind: "granted" }
@@ -91,7 +107,37 @@ export function undecidedOf(body: unknown, headers: Headers): Undecided {
     ...(askAgain !== null && /^\d{1,6}$/.test(askAgain)
       ? { askAgainMs: Number(askAgain) }
       : {}),
+    ...(headers.get(LINE_CALLER_WAITS_HEADER) === "1"
+      ? { callerWaits: true as const }
+      : {}),
   };
+}
+
+/** The grade a call told to wait is held here in; null for any other. */
+export const heldGradeOf = (answer: Answer): LineGrade | null =>
+  answer.kind === "undecided" && answer.callerWaits === true
+    ? null
+    : lineGradeOf(answer);
+
+/**
+ * The answer to a call told to wait whose caller waits its turn itself: a
+ * 429 its caller reads as the provider's own, which it waits out with its
+ * place given back (a 5xx would reach it bare), naming its grade
+ * (PROVIDER_LINE_HEADER) and when to ask again in whole seconds, at least
+ * one. Null for any other answer.
+ */
+export function callerWaitsReply(answer: Undecided): Response | null {
+  const grade = lineGradeOf(answer);
+  if (answer.callerWaits !== true || grade === null) return null;
+  const askAgainMs = answer.askAgainMs ?? ASK_AGAIN_MS;
+  return new Response(`${undecidedMessage(answer.reasonCode)}\n`, {
+    status: 429,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      [PROVIDER_LINE_HEADER]: grade,
+      "retry-after": String(Math.max(1, Math.ceil(askAgainMs / 1_000))),
+    },
+  });
 }
 
 /** What a worker is told of a call answered undecided. */
