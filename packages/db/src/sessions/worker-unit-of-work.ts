@@ -203,7 +203,6 @@ import {
   recordCutOff,
 } from "./cut-off-input.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
-import { deleteAttemptEgressDenials } from "./egress-denials.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
@@ -2293,7 +2292,6 @@ async function issueCredentials(
 }
 
 async function revokeCredentials(tx: Database, attemptId: string, now: Date) {
-  await deleteAttemptEgressDenials(tx, attemptId);
   await tx
     .update(workerCredentials)
     .set({ revokedAt: now })

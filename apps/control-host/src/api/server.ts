@@ -47,6 +47,7 @@ import {
   createPostgresInviteStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentEgress,
+  createPostgresEgressDenialRead,
   createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
@@ -170,6 +171,7 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
+  createEgressDenialReadService,
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
@@ -488,6 +490,7 @@ import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
@@ -2477,6 +2480,13 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
+    registerSessionEgressDenialRoutes(
+      router,
+      createEgressDenialReadService({
+        authorization,
+        store: createPostgresEgressDenialRead(db),
+      }),
+    );
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);

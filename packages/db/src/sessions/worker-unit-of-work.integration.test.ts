@@ -920,16 +920,16 @@ integration("worker gateway on PostgreSQL", () => {
       EGRESS_DENIALS_PER_ATTEMPT,
     );
 
-    // The attempt's end revokes the token and takes its rows with it.
+    // The attempt's end revokes the token; its rows stay for the record.
     await gateway.release(principalOf(claimed), {
       ...scopeOf(claimed),
       reason: "idle_timeout",
     });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(50);
     expect(await report("example.com")).toBe("invalid_token");
   });
 
-  test("the lease sweep takes a lost attempt's refusals with its tokens", async () => {
+  test("the lease sweep revokes a lost attempt's tokens and keeps its refusals", async () => {
     const { claimed } = await claimAndDeliver(partitionFor("egress-sweep"));
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
@@ -947,13 +947,15 @@ integration("worker gateway on PostgreSQL", () => {
     );
     const swept = await reconcileExpiredLeases(db, { limit: 1 });
     expect(swept.map((lease) => lease.attemptId)).toEqual([claimed.attempt_id]);
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([
+      { host: "example.com", port: 443 },
+    ]);
     expect((await recordEgressDenial(db, report)).outcome).toBe(
       "invalid_token",
     );
   });
 
-  test("refusals left by a control-host that ended the attempt without them go on the next sweep", async () => {
+  test("refusals of an attempt a control-host from before ended stay through the next sweep", async () => {
     const { claimed } = await claimAndDeliver(partitionFor("egress-leftover"));
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
@@ -968,7 +970,7 @@ integration("worker gateway on PostgreSQL", () => {
     };
     expect((await recordEgressDenial(db, report)).outcome).toBe("recorded");
     // What a release from before egress_denials does: the attempt ends and
-    // its tokens are revoked, and the rows stay.
+    // its tokens are revoked, and the rows stay. No sweep takes them since.
     await pool.query(
       "UPDATE attempts SET state = 'exited', ended_at = now() WHERE id = $1",
       [claimed.attempt_id],
@@ -979,7 +981,7 @@ integration("worker gateway on PostgreSQL", () => {
     );
     expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(1);
     await reconcileExpiredLeases(db, { limit: 1 });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(1);
   });
 
   test("a fence change not yet committed does not hold the check up, and refuses once committed", async () => {

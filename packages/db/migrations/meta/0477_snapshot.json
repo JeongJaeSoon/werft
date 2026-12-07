@@ -1,6 +1,6 @@
 {
-  "id": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
-  "prevId": "5b0e8e3c-f118-4028-b0f1-f42994059342",
+  "id": "1aa8a39e-a2ee-4a1b-a0dd-2fdbcdd13b4d",
+  "prevId": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8713,7 +8713,44 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "egress_denials_created_at_idx": {
+          "name": "egress_denials_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_denials_session_idx": {
+          "name": "egress_denials_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "egress_denials_session_id_sessions_id_fk": {
           "name": "egress_denials_session_id_sessions_id_fk",
