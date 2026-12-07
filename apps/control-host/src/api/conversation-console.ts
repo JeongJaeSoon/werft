@@ -35,6 +35,7 @@ export function conversationConsoleRoutes(deps: {
     agents,
     catalog,
     runtimeKinds: installedRuntimeKinds,
+    slackTexts,
     store: createPostgresDirectMessageReadStore(db),
   });
   return (router) => {
