@@ -12,6 +12,7 @@ import {
   achievementTypes,
   agentReleases,
   sessionAchievements,
+  sessionOutcomes,
   sessionShares,
   sessions,
 } from "../schema.ts";
@@ -43,6 +44,7 @@ describe("recent achievements of a session the viewer may not read", () => {
     review: randomUUID(),
     file: randomUUID(),
     issue: randomUUID(),
+    hiddenPr: randomUUID(),
     merged: randomUUID(),
     confirmed: randomUUID(),
     waiting: randomUUID(),
@@ -92,6 +94,7 @@ describe("recent achievements of a session the viewer may not read", () => {
       evidenceKind: string;
       reviewState: string;
     },
+    evidenceId?: string,
   ) {
     await db.insert(sessionAchievements).values({
       id,
@@ -103,7 +106,8 @@ describe("recent achievements of a session the viewer may not read", () => {
       ruleFamilyId: ruleId,
       typeId,
       evidenceId:
-        row.evidenceKind === "out_file" ? "out/plan.md" : randomUUID(),
+        evidenceId ??
+        (row.evidenceKind === "out_file" ? "out/plan.md" : randomUUID()),
       judge: "always",
       judgmentId: randomUUID(),
       createdAt: new Date(
@@ -111,6 +115,29 @@ describe("recent achievements of a session the viewer may not read", () => {
       ),
       ...row,
     });
+  }
+
+  // A pull request outcome; files are null until the merge recorded them.
+  async function outcome(
+    sessionId: string,
+    number: number,
+    state: "open" | "merged",
+    files: readonly [number, number, number] | null,
+  ) {
+    const id = randomUUID();
+    await db.insert(sessionOutcomes).values({
+      id,
+      ownerId: workspace,
+      sessionId,
+      type: "github_pull_request",
+      url: `https://github.com/acme/app/pull/${number}`,
+      state,
+      stateChangedAt: new Date("2026-10-20T10:00:00Z"),
+      filesAdded: files?.[0] ?? null,
+      filesModified: files?.[1] ?? null,
+      filesRemoved: files?.[2] ?? null,
+    });
+    return id;
   }
 
   const read = (recentLimit = 20) =>
@@ -200,24 +227,54 @@ describe("recent achievements of a session the viewer may not read", () => {
       evidenceKind: "github_pull_request",
       reviewState: "auto",
     });
-    await achievement(ids.merged, shown, 20, {
-      title: "acme/app#1",
-      link: "https://github.com/acme/app/pull/1",
-      evidenceKind: "github_pull_request",
-      reviewState: "auto",
-    });
-    await achievement(ids.confirmed, shown, 10, {
-      title: "acme/app#2",
-      link: "https://github.com/acme/app/pull/2",
-      evidenceKind: "github_pull_request",
-      reviewState: "confirmed",
-    });
-    await achievement(ids.waiting, shown, 5, {
-      title: "acme/app#3",
-      link: "https://github.com/acme/app/pull/3",
-      evidenceKind: "github_pull_request",
-      reviewState: "needs_review",
-    });
+    await achievement(
+      ids.hiddenPr,
+      hidden,
+      25,
+      {
+        title: "Secret pull request",
+        link: "https://github.com/acme/app/pull/8",
+        evidenceKind: "github_pull_request",
+        reviewState: "auto",
+      },
+      await outcome(hidden, 8, "merged", [1, 0, 3]),
+    );
+    await achievement(
+      ids.merged,
+      shown,
+      20,
+      {
+        title: "acme/app#1",
+        link: "https://github.com/acme/app/pull/1",
+        evidenceKind: "github_pull_request",
+        reviewState: "auto",
+      },
+      await outcome(shown, 1, "merged", [4, 2, 1]),
+    );
+    await achievement(
+      ids.confirmed,
+      shown,
+      10,
+      {
+        title: "acme/app#2",
+        link: "https://github.com/acme/app/pull/2",
+        evidenceKind: "github_pull_request",
+        reviewState: "confirmed",
+      },
+      await outcome(shown, 2, "merged", [0, 0, 0]),
+    );
+    await achievement(
+      ids.waiting,
+      shown,
+      5,
+      {
+        title: "acme/app#3",
+        link: "https://github.com/acme/app/pull/3",
+        evidenceKind: "github_pull_request",
+        reviewState: "needs_review",
+      },
+      await outcome(shown, 3, "open", null),
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -231,6 +288,7 @@ describe("recent achievements of a session the viewer may not read", () => {
       ids.review,
       ids.file,
       ids.issue,
+      ids.hiddenPr,
     ]);
     for (const entry of rows) {
       expect(Object.keys(entry)).not.toContain("sessionId");
@@ -286,7 +344,7 @@ describe("recent achievements of a session the viewer may not read", () => {
       agentId,
       "Bot",
       "2.500000",
-      3,
+      4,
     ]);
     // Its needs_review row is not in force.
     expect(meta(ids.merged)).toEqual([
@@ -297,6 +355,40 @@ describe("recent achievements of a session the viewer may not read", () => {
       "1.250000",
       2,
     ]);
+  });
+
+  test("a pull request row carries its merge's file changes, and a hidden one keeps them", async () => {
+    const { recent } = await read();
+    expect(row(recent, ids.merged).fileChanges).toEqual({
+      added: 4,
+      modified: 2,
+      removed: 1,
+    });
+    expect(row(recent, ids.hiddenPr)).toMatchObject({
+      hidden: true,
+      link: "https://github.com/acme/app/pull/8",
+      fileChanges: { added: 1, modified: 0, removed: 3 },
+    });
+    expect(JSON.stringify(row(recent, ids.hiddenPr))).not.toContain("Secret");
+  });
+
+  test("a merge of no files is three zeros, apart from a pull request with none recorded", async () => {
+    const { recent } = await read();
+    expect(row(recent, ids.confirmed).fileChanges).toEqual({
+      added: 0,
+      modified: 0,
+      removed: 0,
+    });
+    expect(row(recent, ids.waiting).fileChanges).toBeNull();
+  });
+
+  test("a row that is not a recorded pull request outcome has no file changes", async () => {
+    const { recent } = await read();
+    expect(
+      [ids.review, ids.file, ids.issue].map(
+        (id) => row(recent, id).fileChanges,
+      ),
+    ).toEqual([null, null, null]);
   });
 
   test("hidden rows take their place within the limit", async () => {

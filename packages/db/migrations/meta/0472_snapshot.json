@@ -1,6 +1,6 @@
 {
-  "id": "af49ace4-5951-43df-8399-83eb69a6c517",
-  "prevId": "49b9e078-0082-48d6-90f4-30eb891fb84a",
+  "id": "7eed6637-e384-4250-9480-ec73c88d9231",
+  "prevId": "af49ace4-5951-43df-8399-83eb69a6c517",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9152,6 +9152,43 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.execution_queue_samples": {
+      "name": "execution_queue_samples",
+      "schema": "",
+      "columns": {
+        "minute": {
+          "name": "minute",
+          "type": "timestamp with time zone",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sessions_in_line": {
+          "name": "sessions_in_line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_slots_used": {
+          "name": "execution_slots_used",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "execution_slot_limit": {
+          "name": "execution_slot_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

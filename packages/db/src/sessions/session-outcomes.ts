@@ -64,6 +64,16 @@ function metadataOf(row: Row): GitHubPullRequestOutcomeMetadata {
     deletions: count(value.deletions),
     changed_files: count(value.changed_files),
     commits: count(value.commits),
+    file_changes:
+      row.filesAdded === null ||
+      row.filesModified === null ||
+      row.filesRemoved === null
+        ? null
+        : {
+            added: row.filesAdded,
+            modified: row.filesModified,
+            removed: row.filesRemoved,
+          },
   };
 }
 

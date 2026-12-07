@@ -104,7 +104,7 @@ integration("judgment buffer races", () => {
     tx: Database,
     place: { channelId: string; topicId: ConversationTopicId },
     ts: string,
-    options: { limit?: number; agent?: string } = {},
+    options: { limit?: number; agent?: string; engaged?: true } = {},
   ) =>
     holdBufferedInput(
       tx,
@@ -114,6 +114,7 @@ integration("judgment buffer races", () => {
         channelId: place.channelId,
         ts,
         buffered: { body: "unheard", slackUserId: "U0PERSON" },
+        ...(options.engaged === undefined ? {} : { judgment: "m1_engaged" }),
       },
       options.limit ?? JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     );
@@ -304,6 +305,35 @@ integration("judgment buffer races", () => {
     }
     expect(await heldTsIn(place.channelId)).toEqual([tsOf(3), tsOf(4)]);
     expect(await droppedIn(place.channelId)).toBe(2);
+  });
+
+  test("an engaged reply waiting for its judgment stays when the channel goes past the limit", async () => {
+    const place = await heardChannel();
+    await db.transaction((tx) =>
+      hold(tx, place, tsOf(1), { limit: 2, engaged: true }),
+    );
+    for (let n = 2; n <= 4; n += 1) {
+      await db.transaction((tx) => hold(tx, place, tsOf(n), { limit: 2 }));
+    }
+    expect(await heldTsIn(place.channelId)).toEqual([
+      tsOf(1),
+      tsOf(3),
+      tsOf(4),
+    ]);
+  });
+
+  test("many waiting replies push no overheard post out sooner", async () => {
+    const place = await heardChannel();
+    await db.transaction((tx) => hold(tx, place, tsOf(1), { limit: 2 }));
+    await db.transaction((tx) => hold(tx, place, tsOf(2), { limit: 2 }));
+    for (let n = 3; n <= 5; n += 1) {
+      const held = await db.transaction((tx) =>
+        hold(tx, place, tsOf(n), { limit: 2, engaged: true }),
+      );
+      expect(held.dropped).toBe(0);
+    }
+    expect(await heldIn(place.channelId)).toBe(5);
+    expect(await droppedIn(place.channelId)).toBe(0);
   });
 
   test("a hold while another holds in the channel waits for it, and the two keep to the limit", async () => {

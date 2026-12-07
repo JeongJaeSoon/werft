@@ -403,6 +403,12 @@ export interface SchedulerStore {
     longWork?: LongWorkTimes;
   }): Promise<SchedulerDemand>;
   /**
+   * This minute's queue sample on the store's clock: the sessions in line,
+   * the slots held, and `slotLimit`. A minute already sampled keeps its
+   * first; samples past their keep are deleted a few at a time.
+   */
+  recordQueueSample(slotLimit: number): Promise<void>;
+  /**
    * Commits the launch intent for a session that is still eligible and a slot
    * is free, or returns null when either no longer holds (raced by a claim,
    * another launch, or another scheduler pass).

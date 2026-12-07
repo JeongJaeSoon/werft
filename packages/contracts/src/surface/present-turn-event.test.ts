@@ -524,6 +524,23 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "input_wait" }] });
   });
 
+  test("requests that lapsed while the park holds the session say they still take an answer; those that count as declined say so", () => {
+    const lapsed = (stage: string) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "input_wait",
+          stage,
+          request_ids: ["toolu_1"],
+        },
+      }).summary;
+    expect(lapsed("held")).toEqual([{ key: "session.event.inputWaitHeld" }]);
+    expect(lapsed("expired")).toEqual([
+      { key: "session.event.inputWaitExpired" },
+    ]);
+  });
+
   test("paths a restore left out are named, those of an unsafe shape dropped, with the count of all", () => {
     expect(
       presentTurnEvent({

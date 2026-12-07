@@ -307,6 +307,23 @@ export function conversationCallOfKeyIn(
     );
 }
 
+/** The agent's last attempt of any of the keys, whatever its state; 0 for none. */
+export async function lastAttemptOfKeys(
+  db: Database,
+  input: { agentId: string; callKeys: readonly ConversationCallKey[] },
+): Promise<number> {
+  const [row] = await db
+    .select({ attempt: sql<number | null>`max(${conversationCalls.attempt})` })
+    .from(conversationCalls)
+    .where(
+      and(
+        eq(conversationCalls.agentId, input.agentId),
+        inArray(conversationCalls.callKey, [...input.callKeys]),
+      ),
+    );
+  return Number(row?.attempt ?? 0);
+}
+
 type NewConversationCall = PgInsertValue<typeof conversationCalls>;
 
 /** Records an issued call, its reservation already written in `tx`. */

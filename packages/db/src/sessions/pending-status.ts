@@ -7,13 +7,21 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
+  notExists,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import type { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { attempts, pendingRequests, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  pendingRequests,
+  sessions,
+  turnContinuations,
+  turns,
+} from "../schema.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 
 /**
@@ -39,7 +47,9 @@ const STATEMENT_NOW = sql<Date>`statement_timestamp()`;
 export const READ_AT = sql<string>`statement_timestamp()::text`;
 
 // A parked request outlives the attempt that asked: its turn ended with a
-// checkpoint, and the answer is what resumes it.
+// checkpoint, and the answer is what resumes it. What a client can still
+// act on before any deadline: `pending_request_count` counts these rows,
+// which the list shows beside those held after their expiry, marked so.
 export function actionable(at: Date | typeof DB_NOW) {
   return and(
     isNull(pendingRequests.resolvedAt),
@@ -49,12 +59,34 @@ export function actionable(at: Date | typeof DB_NOW) {
 }
 
 /**
- * What a client can still act on: open, unexpired, and parked or asked by a
- * live attempt. `pending_request_count` counts the same rows, so the summary
- * and the list never disagree.
+ * A parked request that lapsed unanswered while the platform's park still
+ * holds its session paused on it: its group was not carried on, so an
+ * answer still counts and carries the turn on. Shown apart from what is
+ * open (`actionable`); a session waiting on such a request reads paused,
+ * not needs_input. The statement joins the request's session.
  */
-export function actionablePendingWhere(sessionId: string) {
-  return and(eq(pendingRequests.sessionId, sessionId), actionable(DB_NOW));
+export function heldAfterExpiry(at: Date | typeof DB_NOW) {
+  return and(
+    isNotNull(pendingRequests.parkedAt),
+    isNull(pendingRequests.answeredAt),
+    or(
+      eq(pendingRequests.settledOutcome, "expired"),
+      and(
+        isNull(pendingRequests.resolvedAt),
+        lte(pendingRequests.expiresAt, at),
+      ),
+    ),
+    eq(sessions.admissionState, "paused"),
+    eq(sessions.pauseReason, "awaiting_input"),
+    notExists(
+      sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.parked_turn_id = ${pendingRequests.turnId})`,
+    ),
+  );
+}
+
+/** What a person can answer now: open, or held after its expiry. */
+export function answerable(at: Date | typeof DB_NOW) {
+  return or(actionable(at), heldAfterExpiry(at));
 }
 
 /**
@@ -133,10 +165,11 @@ export function actionableOfTurn(db: Database) {
 }
 
 /**
- * The one request the outer statement names, while a client can still
- * answer it.
+ * The one request the outer statement names, while a person can still
+ * answer it: open, or held after its expiry. What its card's buttons stay
+ * up under.
  */
-export function actionableRequest(
+export function answerableRequest(
   db: Database,
   requestId: SQL,
   sessionId: SQL,
@@ -151,7 +184,7 @@ export function actionableRequest(
       and(
         sql`${pendingRequests.requestId} = ${requestId}`,
         sql`${pendingRequests.sessionId} = ${sessionId}`,
-        actionable(STATEMENT_NOW),
+        answerable(STATEMENT_NOW),
       ),
     );
 }

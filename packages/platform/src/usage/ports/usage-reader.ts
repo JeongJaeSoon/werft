@@ -33,6 +33,18 @@ export type ExecutionQueueFlowRecord = {
   endedTurns: number;
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
+  history: ExecutionQueueHistoryRecord;
+};
+
+/**
+ * The scheduler's per-minute samples from `from`, one entry a minute up to
+ * the current one; null where no pass wrote that minute.
+ */
+export type ExecutionQueueHistoryRecord = {
+  from: Date;
+  sessionsInLine: (number | null)[];
+  executionSlotsUsed: (number | null)[];
+  executionSlotLimit: (number | null)[];
 };
 
 /**
@@ -269,6 +281,12 @@ export type UsageRecentAchievementRecord = {
   sessionCostUsd: string;
   /** The session's achievements in force (`auto` and `confirmed`). */
   sessionAchievementCount: number;
+  /**
+   * A pull request row's merge, by what it did to the files, as its outcome
+   * recorded it; null for any other row or one not recorded. Counts only, so
+   * a hidden row keeps them.
+   */
+  fileChanges: { added: number; modified: number; removed: number } | null;
 } & (
   | {
       hidden: false;

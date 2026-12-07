@@ -23,6 +23,7 @@ import {
   type UsageToolsResponse,
 } from "@werft-ai/contracts";
 import {
+  EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
   EXECUTION_QUEUE_WINDOW_SEC,
   type ExecutionQueueFlow,
 } from "@werft-ai/contracts/execution-queue";
@@ -278,6 +279,13 @@ export function createUsageService(deps: {
         refreshed_at: flow.readAt.toISOString(),
         ended_turns: flow.endedTurns === 0 ? null : flow.endedTurns,
         claim_wait_p95_ms: flow.claimWaitP95Ms,
+        history: {
+          from: flow.history.from.toISOString(),
+          minute_sec: EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
+          sessions_in_line: flow.history.sessionsInLine,
+          execution_slots_used: flow.history.executionSlotsUsed,
+          execution_slot_limit: flow.history.executionSlotLimit,
+        },
       };
     },
 
@@ -537,6 +545,7 @@ export function createUsageService(deps: {
             agent_name: row.agentName,
             session_cost_usd: row.sessionCostUsd,
             session_achievement_count: row.sessionAchievementCount,
+            file_changes: row.fileChanges,
           };
           return row.hidden
             ? {
