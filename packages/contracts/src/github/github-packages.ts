@@ -1,12 +1,12 @@
 import { z } from "zod";
 
+import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
   agentIdSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { displayNameSchema } from "./workspaces.ts";
 
 /**
  * GitHub Packages registries the egress proxy reaches with the workspace's
