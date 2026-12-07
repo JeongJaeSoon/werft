@@ -41,6 +41,10 @@ async function dmOf(options: {
   const conversationId = crypto.randomUUID();
   const slackUserId = `U${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   await client.query(
+    "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'mirror', gen_random_uuid())",
+    [agentId, workspaceId, `mirror-${agentId}`],
+  );
+  await client.query(
     "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', $4, '1.1', 'https://console.example/cb', $5)",
     [
       slackAppId,
