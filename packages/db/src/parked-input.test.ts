@@ -22,6 +22,7 @@ import {
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
+  attempts,
   memberships,
   pendingRequests,
   permissionGrants,
@@ -35,6 +36,7 @@ import {
 } from "./schema.ts";
 import { lineEntries } from "./sessions/line-facts.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
+import { actionable, heldAfterExpiry } from "./sessions/pending-status.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { rowsOf } from "./statement-rows.ts";
 import {
@@ -630,6 +632,35 @@ describe("a park every request of which expired unanswered", () => {
     expect(listed?.map((item) => item.expired)).toEqual([true]);
     expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([turn.sessionId]);
     expect((await wait())?.state).toBe("expired");
+  });
+
+  test("its request is held, not open, from the very instant it expires", async () => {
+    const turn = await parked();
+    const expiresAt = new Date(Date.now() + 60_000);
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt })
+      .where(eq(pendingRequests.requestId, turn.requestId));
+    // A WHERE reads SQL's null as false, so only true counts.
+    const judged = async (at: Date) => {
+      const [row] = await db
+        .select({
+          held: sql<boolean | null>`${heldAfterExpiry(at)}`,
+          open: sql<boolean | null>`${actionable(at)}`,
+        })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+        .where(eq(pendingRequests.requestId, turn.requestId));
+      return { held: row?.held === true, open: row?.open === true };
+    };
+
+    expect(await judged(new Date(expiresAt.getTime() - 1))).toEqual({
+      held: false,
+      open: true,
+    });
+    expect(await judged(expiresAt)).toEqual({ held: true, open: false });
   });
 
   test("a person's input wakes it: the turn goes on with the denial, then the input, and the session resumes", async () => {
