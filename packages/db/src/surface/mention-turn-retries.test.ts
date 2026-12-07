@@ -16,6 +16,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import {
   createPostgresMentionTurnRetries,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
@@ -487,4 +488,76 @@ test("the line to call again is the try's one last line, keyed as its answer wou
       },
     },
   ]);
+});
+
+test("a mention's try its writer never queued is told once, as its one line, to send it again; with the rollout not on, nothing is said", async () => {
+  const topic = randomUUID();
+  await client.query(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id,
+       conversation_rollout)
+     VALUES ($1, $2, 'notes', 'Notes', $3, 'on')`,
+    [AGENT, WORKSPACE, PERSON],
+  );
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+       conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+       slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', 'T1', 'C1', '100.1')`,
+    [topic, WORKSPACE, AGENT, CONVERSATION],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0LOST', 'T1')`,
+    [INSTALLATION, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'creating', 'A0LOST', 'https://example.test')`,
+    [randomUUID(), WORKSPACE, AGENT],
+  );
+  // Written and ended, its queue row never: no input id to key a line by.
+  const unqueued = async () => {
+    const turn = conversationTurnIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'no_decision', 'user', $6, $7, now())`,
+      [turn, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION],
+    );
+    posted += 1;
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)`,
+      [WORKSPACE, AGENT, `100.${posted}`, turn],
+    );
+    return turn;
+  };
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const lost = await unqueued();
+
+  expect(await retries.tell(lost, "unfinished")).toBe("enqueued");
+  expect(await retries.tell(lost, "unfinished")).toBe("duplicate");
+  const lines = await client.query<{ dedupe_key: string; text: string }>(
+    `SELECT dedupe_key, body ->> 'text' AS text FROM slack_outbox
+     WHERE conversation_turn_id = $1`,
+    [lost],
+  );
+  expect(lines.rows).toEqual([
+    {
+      dedupe_key: conversationReplyDedupeKey(lost),
+      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionUnfinished,
+    },
+  ]);
+
+  await client.query(
+    `UPDATE agents SET conversation_rollout = 'shadow' WHERE id = $1`,
+    [AGENT],
+  );
+  expect(await retries.tell(await unqueued(), "unfinished")).toBe("silent");
 });

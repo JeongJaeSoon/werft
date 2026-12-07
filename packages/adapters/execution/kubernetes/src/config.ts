@@ -9,7 +9,14 @@ import {
   workerMaxTurnToolCallsOf,
 } from "@werft-ai/contracts/execution";
 import { integerSetting } from "@werft-ai/contracts/settings";
-import { checkGatewayUrl, parseEgressProxyUrl } from "@werft-ai/platform";
+import {
+  checkEgressCredentialPort,
+  checkGatewayUrl,
+  checkObjectStoreAccess,
+  checkWorkerDirs,
+  checkWorkerUser,
+  parseEgressProxyUrl,
+} from "@werft-ai/platform";
 
 export type WorkerObjectStoreAccess = { bucket: string; region: string };
 
@@ -243,24 +250,9 @@ export function validateKubernetesConfig(
       "EXECUTION_K8S_WORKER_TOLERATIONS must be a JSON array of objects",
     );
   }
-  // Pod securityContext takes numbers; uid 0 in any spelling is root.
-  const [uid, gid] = config.user.split(":");
-  if (
-    !uid ||
-    !/^\d+$/.test(uid) ||
-    Number(uid) === 0 ||
-    (gid !== undefined && (!/^\d+$/.test(gid) || Number(gid) === 0))
-  ) {
-    throw new Error(
-      `Worker user ${config.user} must be a numeric non-root uid[:gid]`,
-    );
-  }
-  if (!config.homeDir.startsWith("/") || !config.workspaceDir.startsWith("/")) {
-    throw new Error("homeDir and workspaceDir must be absolute paths");
-  }
-  if (config.homeDir === config.workspaceDir) {
-    throw new Error("homeDir and workspaceDir must differ");
-  }
+  // Pod securityContext takes numbers.
+  checkWorkerUser(config.user);
+  checkWorkerDirs(config.homeDir, config.workspaceDir);
   checkGatewayUrl(config.gatewayUrl);
   // A Service name is stable across proxy restarts; a Pod address is not,
   // and the NetworkPolicy selects the proxy by label, not by address.
@@ -268,16 +260,7 @@ export function validateKubernetesConfig(
     config.egressProxyUrl,
     "the proxy Service by a host name",
   );
-  if (
-    !Number.isInteger(config.egressCredentialPort) ||
-    config.egressCredentialPort < 1 ||
-    config.egressCredentialPort > 65_535 ||
-    String(config.egressCredentialPort) === proxy.port
-  ) {
-    throw new Error(
-      `EXECUTION_EGRESS_CREDENTIAL_PORT ${config.egressCredentialPort} must be a port other than the proxy's own`,
-    );
-  }
+  checkEgressCredentialPort(config.egressCredentialPort, proxy);
   if (!VOLUME_NAME_PREFIX.test(config.volumeNamePrefix)) {
     throw new Error(
       `EXECUTION_VOLUME_NAME_PREFIX ${config.volumeNamePrefix} must be lowercase letters, digits or "-" and end with "-"`,
@@ -300,15 +283,7 @@ export function validateKubernetesConfig(
   ) {
     throw new Error("workspaceGcMinAgeMs must be a non-negative integer");
   }
-  // Names only in these messages, never the values: they end up in logs.
-  for (const [name, value] of [
-    ["AWS_REGION", config.objectStore.region],
-    ["S3_BUCKET", config.objectStore.bucket],
-  ] as const) {
-    if (value.trim() === "" || /[\s=]/.test(value)) {
-      throw new Error(`${name} must be a single non-empty token`);
-    }
-  }
+  checkObjectStoreAccess(config.objectStore);
   return config;
 }
 

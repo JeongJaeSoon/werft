@@ -7,6 +7,7 @@ import {
   conversationIdSchema,
   conversationInputIdSchema,
   conversationTopicIdSchema,
+  conversationTurnIdSchema,
   parseUserId,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -18,14 +19,12 @@ import {
   type EnqueueConversationTurn,
   type QueuedConversationTurn,
   type WebInputTurnRequest,
+  type WebInputTurnRetryRequests,
   type WebInputTurnStart,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  createWebInputConversationTurns,
-  OPERATOR_TURN_TAKE_MS,
-} from "./conversation-runtime.ts";
+import { createWebInputConversationTurns } from "./conversation-runtime.ts";
 
 const MODEL = "claude-haiku-5";
 const PERMIT = ["wct", "web-input"].join("_");
@@ -61,12 +60,22 @@ function doubles(
   options: {
     activeRelease?: unknown;
     queued?: "queued" | "duplicate" | "ended" | Error;
+    webRequest?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequestOf"]>>;
+    webRequeue?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequeueOf"]>>;
   } = {},
 ) {
   const issued: unknown[] = [];
   const ended: string[] = [];
   const queued: [QueuedConversationTurn, EnqueueConversationTurn][] = [];
   const turns = createWebInputConversationTurns({
+    ...("webRequest" in options || "webRequeue" in options
+      ? {
+          retries: {
+            webRequestOf: async () => options.webRequest ?? null,
+            webRequeueOf: async () => options.webRequeue ?? null,
+          },
+        }
+      : {}),
     calls: {
       async issueWebInputTurn(input) {
         issued.push(input);
@@ -143,9 +152,8 @@ describe("a web input's turn start", () => {
       attempt: 1,
       priorityClass: "called",
       requester: { kind: "user", id: asked.requesterUserId },
-      takeBy: new Date(
-        Date.parse("2026-12-07T00:00:00.000Z") + OPERATOR_TURN_TAKE_MS,
-      ),
+      // A person's post: 30 min for a runtime, as a mention's.
+      takeBy: new Date("2026-12-07T00:30:00.000Z"),
       now: new Date("2026-12-07T00:00:00.000Z"),
     });
     expect(d.ended).toEqual([]);
@@ -194,10 +202,103 @@ describe("a web input's turn start", () => {
     expect(await lowered.turns.start(request())).toEqual({
       outcome: "rollout_off",
     });
-    // A queue that fails leaves no permit to be used.
+  });
+
+  test("a queue that throws leaves the turn running, unqueued, for the turn-ending pass to queue again", async () => {
     const failing = doubles({ queued: new Error("queue down") });
     await expect(failing.turns.start(request())).rejects.toThrow("queue down");
-    expect(failing.ended).toHaveLength(1);
+    expect(failing.ended).toEqual([]);
+  });
+
+  test("a web try its writer never queued is queued again as the same turn under its own attempt, its permit under a new token", async () => {
+    const asked = request();
+    const d = doubles({ webRequeue: { ...asked, attempt: 2 } });
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+
+    expect(await d.turns.requeue(turnId)).toEqual({
+      outcome: "queued",
+      turnId,
+    });
+    expect(d.issued).toEqual([
+      expect.objectContaining({
+        turnId,
+        inputId: asked.inputId,
+        requeue: true,
+      }),
+    ]);
+    expect(d.queued).toEqual([
+      [
+        expect.objectContaining({ turn_id: turnId }),
+        expect.objectContaining({ inputId: asked.inputId, attempt: 2 }),
+      ],
+    ]);
+  });
+
+  test("a web try with no text kept, or its rollout not on, is not queued again", async () => {
+    for (const [webRequeue, outcome] of [
+      [null, "input_gone"],
+      ["off", "rollout_off"],
+    ] as const) {
+      const d = doubles({ webRequeue });
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+
+      expect(await d.turns.requeue(turnId)).toEqual({ outcome });
+      expect([outcome, d.issued, d.queued]).toEqual([outcome, [], []]);
+    }
+  });
+
+  test("a web turn's next try is queued as called under its input id, the next attempt, a runtime input id of its own", async () => {
+    const asked = request();
+    const d = doubles({ webRequest: { ...asked, attempt: 1 } });
+    const followed = conversationTurnIdSchema.parse(randomUUID());
+    const steps: string[] = [];
+    const started = await d.turns.retry(followed, async () => {
+      // Written, not queued yet.
+      steps.push(
+        `queuing after ${d.issued.length} issued, ${d.queued.length} queued`,
+      );
+    });
+    expect(started).toMatchObject({ outcome: "queued" });
+    expect(steps).toEqual(["queuing after 1 issued, 0 queued"]);
+    expect(d.issued).toMatchObject([
+      { inputId: asked.inputId, retryOf: followed },
+    ]);
+    const [turn, entry] = d.queued[0] ?? [];
+    expect(entry).toMatchObject({
+      inputId: asked.inputId,
+      attempt: 2,
+      priorityClass: "called",
+      requester: { kind: "user", id: asked.requesterUserId },
+    });
+    // The engine skips a message id it has seen: the next try's is new.
+    expect(turn?.input.text).toBe(asked.text);
+    expect(turn?.input.id).not.toBe(asked.inputId);
+    expect(turn?.decision_tools).toEqual(["reply", "no_reply"]);
+  });
+
+  test("a web turn not the newest try, its rollout not on, its input gone or no store to read it: no next try is written", async () => {
+    for (const [webRequest, outcome] of [
+      ["moved", "duplicate"],
+      ["off", "rollout_off"],
+      [null, "input_gone"],
+    ] as const) {
+      const d = doubles({ webRequest });
+      expect(
+        await d.turns.retry(
+          conversationTurnIdSchema.parse(randomUUID()),
+          async () => {},
+        ),
+      ).toEqual({ outcome });
+      expect(d.issued).toEqual([]);
+      expect(d.queued).toEqual([]);
+    }
+    const unread = doubles();
+    expect(
+      await unread.turns.retry(
+        conversationTurnIdSchema.parse(randomUUID()),
+        async () => {},
+      ),
+    ).toEqual({ outcome: "input_gone" });
   });
 });
 
