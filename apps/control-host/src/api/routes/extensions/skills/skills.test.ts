@@ -10,6 +10,7 @@ import {
   SKILL_UPLOAD_FILES_MAX,
   type SkillVersion,
   skillAttachmentResponseSchema,
+  skillDefaultInstallResponseSchema,
   skillListSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -141,6 +142,7 @@ describe("workspace skills", () => {
               versions: [VERSION],
               attachable_version_ids: [VERSION.id],
               workspace_attachment: null,
+              default_install: false,
             },
           ],
         }),
@@ -549,6 +551,85 @@ describe("skill revert", () => {
       (await send({ revert: fail("NOT_FOUND") }, "POST", path)).status,
     ).toBe(404);
     expect((await send({}, "POST", `${base}/Bad/revert`)).status).toBe(404);
+  });
+});
+
+describe("skill default install", () => {
+  const path = `${base}/research/default-install`;
+  const on = JSON.stringify({ default_install: true });
+
+  test("hands the name and the switch to the service and answers it with the receipt", async () => {
+    let asked: unknown;
+    const response = await send(
+      {
+        putDefaultInstall: async (_caller, name, body) => {
+          asked = { name, body };
+          return { name, default_install: true, receipt_id: VERSION_ID };
+        },
+      },
+      "PUT",
+      path,
+      on,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      skillDefaultInstallResponseSchema.parse(await response.json()),
+    ).toEqual({
+      name: "research",
+      default_install: true,
+      receipt_id: VERSION_ID,
+    });
+    expect(asked).toEqual({
+      name: "research",
+      body: { default_install: true },
+    });
+  });
+
+  test("a body that is not one boolean, a huge body or a bad name is refused before the service", async () => {
+    let called = false;
+    const service = {
+      putDefaultInstall: async () => {
+        called = true;
+        return { name: "research", default_install: true, receipt_id: null };
+      },
+    };
+    for (const bad of [
+      {},
+      { default_install: 1 },
+      { default_install: true, extra: 1 },
+    ]) {
+      expect(
+        (await send(service, "PUT", path, JSON.stringify(bad))).status,
+      ).toBe(400);
+    }
+    const huge = JSON.stringify({
+      default_install: "x".repeat(REQUEST_BODY_MAX_BYTES),
+    });
+    expect((await send(service, "PUT", path, huge)).status).toBe(413);
+    expect(
+      (await send(service, "PUT", `${base}/Bad/default-install`, on)).status,
+    ).toBe(404);
+    expect(called).toBe(false);
+  });
+
+  test("refusals keep their codes", async () => {
+    for (const [code, expected] of [
+      ["BAD_REQUEST", 400],
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await send(
+        { putDefaultInstall: fail(code) },
+        "PUT",
+        path,
+        on,
+      );
+      expect({ code, status: response.status }).toEqual({
+        code,
+        status: expected,
+      });
+    }
   });
 });
 

@@ -294,6 +294,7 @@ const librarySkill = (name: string, versionId = VERSION_ID): Skill => ({
     },
   ],
   workspace_attachment: null,
+  default_install: false,
 });
 
 const toggle = (name: string) => screen.findByRole("switch", { name });

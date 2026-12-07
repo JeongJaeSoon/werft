@@ -334,7 +334,7 @@ import {
   createEgressDenialHandler,
   routeEgressDenials,
 } from "./egress-denials.ts";
-import { extensionDepsFor } from "./extension-deps.ts";
+import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -1943,7 +1943,7 @@ const skills =
     ? undefined
     : createSkillService({
         authorization,
-        store: createPostgresExtensionBundleStore(db),
+        ...skillStoresFor(db),
         objects: skillObjects,
         hosts: skillHosts,
         gate: skillGate,

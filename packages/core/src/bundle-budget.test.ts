@@ -136,9 +136,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./forms, at 168,512, fits. The home timeline's query and items (their
   // kinds and outcomes) put ./schemas 182 bytes over that 171,269 (59 over
   // its budget) and ./forms 102 bytes over that 168,512 (38 over its
-  // budget), so each takes 128 bytes more.
-  "./schemas": 167 * 1024 + 512,
-  "./forms": 164 * 1024 + 768,
+  // budget), so each takes 128 bytes more. The default install of a skill
+  // and of a workspace MCP server (the field on each, their requests and
+  // answers, and two receipt operations) put ./schemas at 171,536 (16 over)
+  // and ./forms at 168,712 (8 over), so each takes 128 bytes more.
+  "./schemas": 167 * 1024 + 640,
+  "./forms": 164 * 1024 + 896,
 };
 
 test("every entry has a budget", () => {

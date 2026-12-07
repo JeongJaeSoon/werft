@@ -113,6 +113,7 @@ export * from "./checkpoints/ports/checkpoint-verifier.ts";
 export * from "./access-control/ports/credential-binding-store.ts";
 export * from "./access-control/ports/env-variable-store.ts";
 export * from "./extensions/ports/extension-bundle-store.ts";
+export * from "./extensions/ports/skill-default-install-store.ts";
 export * from "./extensions/ports/skill-git-source-store.ts";
 export * from "./extensions/ports/skill-repository-store.ts";
 export * from "./access-control/ports/decision-log.ts";
