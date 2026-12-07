@@ -37,7 +37,7 @@ export const configTokenInvalid = (reason: ConfigTokenReason) =>
     "CONFIG_TOKEN_INVALID",
     reason === "not_set"
       ? "No Slack App Configuration Token is set for this workspace"
-      : "Slack no longer accepts this workspace's App Configuration Token; an owner or admin must paste a new one",
+      : "Slack no longer accepts this workspace's App Configuration Token; an admin must paste a new one",
     undefined,
     { reason_code: reason },
   );

@@ -160,7 +160,7 @@ export interface SessionShareStore {
     turnId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The live members who are the workspace's owners or admins, the agent's
+   * The live members who are the workspace's admins, the agent's
    * admins, or the requester: everyone the table could name.
    */
   approverCandidates(
