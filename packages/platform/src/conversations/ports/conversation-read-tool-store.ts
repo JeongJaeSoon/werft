@@ -182,5 +182,7 @@ export interface ConversationThreadReader {
     agentId: string;
     thread: SourcePlace;
     limit: number;
+    /** Only the posts from this ts on; the thread's first post comes too. */
+    oldest?: string;
   }): Promise<ConversationThreadRead>;
 }
