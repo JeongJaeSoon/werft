@@ -47,8 +47,8 @@ type Waiter = {
 function behind(one: Place, other: Place): boolean {
   const back = (place: Place) => (place.grade === "second" ? 1 : 0);
   return back(one) === back(other)
-    ? one.since > other.since
-    : back(one) > back(other);
+    ? one.since < other.since
+    : back(one) < back(other);
 }
 
 export function createExchangeLine(options: {
