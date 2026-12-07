@@ -110,6 +110,8 @@ export * from "./access-control/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
+export * from "./conversations/direct-message-reads.ts";
+export * from "./conversations/ports/direct-message-read-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";

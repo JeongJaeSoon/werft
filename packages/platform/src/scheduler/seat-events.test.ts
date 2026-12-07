@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts/queue-keys";
 import {
   type OwnerFacts,
-  ownerShare,
+  ownerThreshold,
   planLaunches,
   SEAT_RULES,
   type WaitingSession,
@@ -62,7 +62,7 @@ const once = (owner: string) => ({ owner, kind: "once" as const });
 
 const SCENARIOS: Scenario[] = [
   {
-    name: "two owners inside their share run turn after turn; a new owner comes",
+    name: "two owners running few run turn after turn; a new owner comes",
     slots: 2,
     hold: 2,
     longestTurn: 3,
@@ -125,7 +125,7 @@ const SCENARIOS: Scenario[] = [
     worst: 4,
   },
   {
-    name: "an owner past its share (two of two slots, a share of one) and a new owner under its share",
+    name: "an owner running many (two of two slots, many from one) and a new owner running fewer",
     slots: 2,
     hold: 4,
     longestTurn: 3,
@@ -147,7 +147,7 @@ const SCENARIOS: Scenario[] = [
     worst: 12,
   },
   {
-    name: "two owners inside their share, a longer hold time and longer turns",
+    name: "two owners running few, a longer hold time and longer turns",
     slots: 2,
     hold: 4,
     longestTurn: 4,
@@ -170,7 +170,7 @@ const SCENARIOS: Scenario[] = [
     worst: 5,
   },
   {
-    name: "two owners inside their share whose turns may run long past the yield time; a new owner comes",
+    name: "two owners running few whose turns may run long past the yield time; a new owner comes",
     slots: 2,
     hold: 2,
     longestTurn: 6,
@@ -331,9 +331,9 @@ function search(scenario: Scenario) {
       }
       const mine =
         owners.find((o) => o.owner === ownerOf(slot.name))?.running ?? 0;
-      if (heldMs < holdMs && mine <= ownerShare(scenario.slots)) {
+      if (heldMs < holdMs && mine <= ownerThreshold(scenario.slots)) {
         problems.push(
-          `tick ${tick}: ${slot.name} gave its slot back inside its share before the hold time`,
+          `tick ${tick}: ${slot.name} gave its slot back running few before the hold time`,
         );
       }
       release(slot);

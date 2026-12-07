@@ -302,6 +302,11 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(await retries.tell(leased.turn, "waiting")).toBe("silent");
   expect(await retries.tell(ended.turn, "waiting")).toBe("silent");
   expect(await retries.tell(queued.turn, "waiting")).toBe("enqueued");
+  // Werft's own line, shown grey though its kind is an answer's.
+  const { rows } = await client.query<{ kind: string; look: string | null }>(
+    "SELECT kind, body->>'look' AS look FROM slack_outbox",
+  );
+  expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
 });
 
 test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {
@@ -479,6 +484,7 @@ test("the line to call again is the try's one last line, keyed as its answer wou
       body: {
         text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
         locale: DEFAULT_USER_LOCALE,
+        look: "notice",
       },
     },
   ]);
