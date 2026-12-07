@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  ConversationId,
-  ConversationInputId,
-  ConversationTopicId,
+import {
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  parseUserId,
 } from "@werft-ai/contracts";
 import type {
   ConversationInputStore,
@@ -15,6 +18,8 @@ import {
   type ConversationPostGrant,
   createWebInputService,
   type ReceiveWebInput,
+  type WebInputTurnRequest,
+  type WebInputTurnStart,
 } from "./web-inputs.ts";
 
 const allow: ConversationPostGrant = {
@@ -23,14 +28,20 @@ const allow: ConversationPostGrant = {
   decision: { outcome: "allow", reason_code: "ok" },
 };
 
+const person = parseUserId(crypto.randomUUID());
+const inputOf = crypto.randomUUID() as ConversationInputId;
+const topicOf = crypto.randomUUID() as ConversationTopicId;
+
 function harness(options: {
   member?: boolean;
   taken?: TakeWebInputResult["outcome"];
   resent?: Awaited<ReturnType<ConversationInputStore["resendMirror"]>>;
+  started?: WebInputTurnStart;
 }) {
   const keys: ConversationKey[] = [];
   const takes: TakeWebInputRequest[] = [];
   const resends: ResendMirrorRequest[] = [];
+  const starts: WebInputTurnRequest[] = [];
   const inputs: ConversationInputStore = {
     isMember: async () => options.member ?? true,
     resendMirror: async (request) => {
@@ -44,9 +55,8 @@ function harness(options: {
       return {
         outcome,
         receipt: {
-          inputId: "00000000-0000-4000-8000-000000000001" as never,
-          topicId:
-            "00000000-0000-4000-8000-000000000002" as ConversationTopicId,
+          inputId: inputOf,
+          topicId: topicOf,
           seq: 1,
           requester: { kind: "user", id: request.requesterUserId },
           slackMirror: "not_target",
@@ -62,8 +72,14 @@ function harness(options: {
       },
     },
     inputs,
+    turns: {
+      start: async (request) => {
+        starts.push(request);
+        return options.started ?? { outcome: "duplicate" };
+      },
+    },
   });
-  return { service, keys, takes, resends };
+  return { service, keys, takes, resends, starts };
 }
 
 const dmInput = (
@@ -72,7 +88,7 @@ const dmInput = (
   grant: allow,
   workspaceId: "ws",
   agentId: "a1",
-  requesterUserId: "u1",
+  requesterUserId: person,
   place: { kind: "dm" },
   topicId: null,
   clientMessageId: "msg-1",
@@ -124,20 +140,82 @@ describe("web input receipt", () => {
     expect(takes).toEqual([]);
   });
 
+  test("a body longer than a turn's input is refused before it is taken", async () => {
+    const { service, takes, keys, starts } = harness({});
+    expect(
+      await service.receive(
+        dmInput({ body: "x".repeat(CONVERSATION_TURN_TEXT_MAX + 1) }),
+      ),
+    ).toEqual({ outcome: "invalid", field: "body" });
+    expect(takes).toEqual([]);
+    expect(keys).toEqual([]);
+    expect(starts).toEqual([]);
+    expect(
+      await service.receive(
+        dmInput({ body: "x".repeat(CONVERSATION_TURN_TEXT_MAX) }),
+      ),
+    ).toMatchObject({ outcome: "taken" });
+  });
+
+  test("a taken input, and a replay of it, each ask for its turn, whose start the result carries", async () => {
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    for (const [taken, started] of [
+      ["taken", { outcome: "queued", turnId }],
+      // A replay after a start that was lost: the store makes it once.
+      ["replayed", { outcome: "queued", turnId }],
+      // A replay after a start that went: one turn, the input's.
+      ["replayed", { outcome: "duplicate" }],
+      // Refused, the input is kept and says why.
+      ["taken", { outcome: "rollout_off" }],
+      ["taken", { outcome: "agent_inactive" }],
+    ] as const) {
+      const { service, starts } = harness({ taken, started });
+      expect(await service.receive(dmInput())).toMatchObject({
+        outcome: taken,
+        receipt: { inputId: inputOf, topicId: topicOf },
+        turn: started,
+      });
+      expect(starts).toEqual([
+        {
+          workspaceId: "ws",
+          agentId: "a1",
+          conversationId: "c1" as ConversationId,
+          topicId: topicOf,
+          inputId: inputOf,
+          requesterUserId: person,
+          text: "hello",
+        },
+      ]);
+    }
+  });
+
+  test("nothing the store refuses asks for a turn", async () => {
+    for (const taken of [
+      "body_mismatch",
+      "not_member",
+      "unlinked",
+      "topic_not_found",
+    ] as const) {
+      const { service, starts } = harness({ taken });
+      await service.receive(dmInput());
+      expect(starts).toEqual([]);
+    }
+  });
+
   test("a DM is the person's conversation; the request carries the server's requester", async () => {
     const { service, keys, takes } = harness({});
     expect(await service.receive(dmInput())).toMatchObject({
       outcome: "taken",
-      receipt: { requester: { kind: "user", id: "u1" } },
+      receipt: { requester: { kind: "user", id: person } },
     });
     expect(keys).toEqual([
-      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: "u1" },
+      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: person },
     ]);
     expect(takes).toEqual([
       {
         workspaceId: "ws",
         agentId: "a1",
-        requesterUserId: "u1",
+        requesterUserId: person,
         conversationId: "c1" as ConversationId,
         topicId: null,
         clientMessageId: "msg-1" as never,

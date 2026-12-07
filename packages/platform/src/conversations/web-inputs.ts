@@ -1,10 +1,14 @@
 import {
   type AuthorizationAction,
   type AuthorizationDecision,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnDecision,
+  type ConversationTurnId,
   clientMessageIdSchema,
+  type UserId,
 } from "@werft-ai/contracts";
 import type {
   ConversationInputStore,
@@ -27,12 +31,54 @@ export type WebInputPlace =
   | { kind: "dm" }
   | { kind: "channel"; teamId: string; channelId: string };
 
+/**
+ * What a web input's turn may decide: answer or stay quiet. A task asked for
+ * from the web has no Slack thread to be bound to yet.
+ */
+export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] = [
+  "reply",
+  "no_reply",
+];
+
+/** A web input taken, to become a turn of its topic in the person's DM. */
+export type WebInputTurnRequest = {
+  workspaceId: string;
+  agentId: string;
+  conversationId: ConversationId;
+  topicId: ConversationTopicId;
+  inputId: ConversationInputId;
+  /** Who wrote it, signed in: the turn's requester. */
+  requesterUserId: UserId;
+  /** The input's text: the turn's instruction. */
+  text: string;
+};
+
+export type WebInputTurnStart =
+  | { outcome: "queued"; turnId: ConversationTurnId }
+  // The input is a turn already: the request came again.
+  | { outcome: "duplicate" }
+  | { outcome: "unknown_agent" }
+  // Not the agent's DM, or the topic not the conversation's.
+  | { outcome: "unknown_conversation" }
+  | { outcome: "unknown_input" }
+  // Paused or archived.
+  | { outcome: "agent_inactive" }
+  | { outcome: "rollout_off" }
+  | { outcome: "no_active_release" }
+  | { outcome: "connection_unavailable" }
+  | { outcome: "too_long" };
+
+/** Starts a web input's turn; one input has one turn however often asked. */
+export type WebInputTurns = {
+  start(request: WebInputTurnRequest): Promise<WebInputTurnStart>;
+};
+
 export type ReceiveWebInput = {
   grant: ConversationPostGrant | null;
   workspaceId: string;
   agentId: string;
   /** The signed-in person; the server's record, never the client's word. */
-  requesterUserId: string;
+  requesterUserId: UserId;
   place: WebInputPlace;
   /** Null opens a new topic. */
   topicId: ConversationTopicId | null;
@@ -41,7 +87,16 @@ export type ReceiveWebInput = {
 };
 
 export type ReceiveWebInputResult =
-  | { outcome: "taken" | "replayed"; receipt: WebInputReceipt }
+  | {
+      outcome: "taken" | "replayed";
+      receipt: WebInputReceipt;
+      /**
+       * What became of its turn. The input is kept whatever it says; a
+       * replay asks again, so a start lost or refused before is made once
+       * it can be.
+       */
+      turn: WebInputTurnStart;
+    }
   // The same key came with other text: a 409.
   | { outcome: "conflict" }
   | {
@@ -58,6 +113,7 @@ export type ReceiveWebInputResult =
 export function createWebInputService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   inputs: ConversationInputStore;
+  turns: WebInputTurns;
 }) {
   async function receive(
     input: ReceiveWebInput,
@@ -68,7 +124,13 @@ export function createWebInputService(deps: {
     if (!clientMessageId.success) {
       return { outcome: "invalid", field: "client_message_id" };
     }
-    if (input.body.length === 0) return { outcome: "invalid", field: "body" };
+    // Longer than a turn's input could never be answered: not kept either.
+    if (
+      input.body.length === 0 ||
+      input.body.length > CONVERSATION_TURN_TEXT_MAX
+    ) {
+      return { outcome: "invalid", field: "body" };
+    }
     if (
       input.grant?.action !== "conversation.post" ||
       input.grant.decision.outcome !== "allow"
@@ -114,8 +176,18 @@ export function createWebInputService(deps: {
     });
     switch (taken.outcome) {
       case "taken":
-      case "replayed":
-        return taken;
+      case "replayed": {
+        const turn = await deps.turns.start({
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          conversationId: conversation.id,
+          topicId: taken.receipt.topicId,
+          inputId: taken.receipt.inputId,
+          requesterUserId: input.requesterUserId,
+          text: input.body,
+        });
+        return { ...taken, turn };
+      }
       case "body_mismatch":
         return { outcome: "conflict" };
       case "not_member":
