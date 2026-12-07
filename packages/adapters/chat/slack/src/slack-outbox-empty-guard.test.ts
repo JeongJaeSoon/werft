@@ -124,7 +124,6 @@ const LABELLED = {
   taskTitle: null,
   aiLabel: LABEL,
 };
-const AI_LINE = "AI agent · Werft";
 
 describe("a row the guard empties by its cap", () => {
   test("the cap empties the text the guard is given", () => {
@@ -157,10 +156,10 @@ describe("a row the guard empties by its cap", () => {
       ["chat.postMessage", DONE],
     ],
     [
-      "a reply's post under the AI line, in blocks",
+      "a reply's post while the AI line is on, which the done line goes without",
       () => row("reply", { text: DEEP, locale: "en" }),
       LABELLED,
-      ["chat.postMessage", `${DONE}\n\n${AI_LINE}`],
+      ["chat.postMessage", DONE],
     ],
     [
       "a progress update's edit",
@@ -180,11 +179,11 @@ describe("a row the guard empties by its cap", () => {
       ["chat.postEphemeral", DONE],
     ],
     [
-      "a notice's ephemeral under the AI line, in blocks",
+      "a notice's ephemeral while the AI line is on, which a notice goes without",
       () =>
         row("notice", { text: DEEP, locale: "en" }, { surfaceUserId: "U0A" }),
       LABELLED,
-      ["chat.postEphemeral", `${DONE}\n\n${AI_LINE}`],
+      ["chat.postEphemeral", DONE],
     ],
     [
       "a notice's post in the thread",
@@ -206,23 +205,20 @@ describe("a row the guard empties by its cap", () => {
     ]);
   });
 
-  test("the blocks of a labelled post carry the done line, not an empty text", async () => {
+  // The done line is Werft's, not the agent's answer: grey, with no AI line.
+  test("the blocks of a labelled post are the done line as Werft's grey line", async () => {
     const { calls } = await send(
       row("reply", { text: DEEP, locale: "en" }),
       LABELLED,
     );
     expect(calls[0]?.input.blocks).toEqual([
       {
-        type: "section",
-        text: { type: "mrkdwn", text: DONE, verbatim: true },
-      },
-      {
         type: "context",
         elements: [
           {
-            type: "plain_text",
-            text: "AI agent · Werft · Requested by Ada",
-            emoji: false,
+            type: "mrkdwn",
+            text: `ℹ️ Werft notice · ${DONE}`,
+            verbatim: true,
           },
         ],
       },

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  ConversationId,
-  ConversationInputId,
-  ConversationTopicId,
+import {
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  parseUserId,
 } from "@werft-ai/contracts";
 import type {
   ConversationInputStore,
@@ -15,7 +18,118 @@ import {
   type ConversationPostGrant,
   createWebInputService,
   type ReceiveWebInput,
+  WEB_INPUT_TURN_REFUSAL_ORDER,
+  type WebInputTurnRequest,
+  type WebInputTurnStanding,
+  type WebInputTurnStart,
+  webInputTurnRefusal,
+  webInputTurnRefused,
 } from "./web-inputs.ts";
+
+const allowed: WebInputTurnStanding = {
+  agent: { status: "active", rollout: "on" },
+  release: true,
+  connection: true,
+  tooLong: false,
+};
+
+describe("why a web input's turn does not start", () => {
+  test("overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, the switch before the release, paused before the text", () => {
+    const cells: [WebInputTurnStanding, string, string][] = [
+      [
+        {
+          ...allowed,
+          agent: { status: "archived", rollout: "off" },
+          release: false,
+        },
+        "archived",
+        "agent_inactive",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "paused", rollout: "on" },
+          connection: false,
+        },
+        "paused",
+        "agent_inactive",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "active", rollout: "shadow" },
+          release: false,
+        },
+        "rollout_off",
+        "rollout_off",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "paused", rollout: "on" },
+          tooLong: true,
+        },
+        "paused",
+        "agent_inactive",
+      ],
+      // Deleted, the rest unread.
+      [
+        { agent: null, release: false, connection: false, tooLong: true },
+        "unknown_agent",
+        "unknown_agent",
+      ],
+    ];
+    for (const [standing, refusal, outcome] of cells) {
+      expect(webInputTurnRefusal(standing), refusal).toBe(refusal as never);
+      expect(webInputTurnRefused(refusal as never)).toEqual({
+        outcome,
+      } as never);
+    }
+    expect(webInputTurnRefusal(allowed)).toBeNull();
+  });
+
+  test("every set of refusals that hold gives the earliest of them in the order", () => {
+    // The order as decided, written out: the constant is held to it, and
+    // every set's answer is read from it, not from the constant.
+    const ORDER = [
+      "unknown_agent",
+      "archived",
+      "paused",
+      "rollout_off",
+      "no_active_release",
+      "connection_unavailable",
+      "too_long",
+    ] as const;
+    expect(WEB_INPUT_TURN_REFUSAL_ORDER).toEqual(ORDER);
+    const standingOf = (held: ReadonlySet<string>): WebInputTurnStanding => ({
+      agent: held.has("unknown_agent")
+        ? null
+        : {
+            status: held.has("archived")
+              ? "archived"
+              : held.has("paused")
+                ? "paused"
+                : "active",
+            rollout: held.has("rollout_off") ? "off" : "on",
+          },
+      release: !held.has("no_active_release"),
+      connection: !held.has("connection_unavailable"),
+      tooLong: held.has("too_long"),
+    });
+    let sets = 0;
+    for (let mask = 0; mask < 2 ** ORDER.length; mask++) {
+      const held = new Set(ORDER.filter((_, i) => (mask >> i) & 1));
+      // One status at a time: archived stands for both.
+      if (held.has("archived") && held.has("paused")) continue;
+      sets += 1;
+      expect(webInputTurnRefusal(standingOf(held)), [...held].join("+")).toBe(
+        ORDER.find((cause) => held.has(cause)) ?? null,
+      );
+    }
+    // All sets but the quarter holding both statuses.
+    expect(sets).toBe((2 ** ORDER.length * 3) / 4);
+  });
+});
 
 const allow: ConversationPostGrant = {
   action: "conversation.post",
@@ -23,14 +137,20 @@ const allow: ConversationPostGrant = {
   decision: { outcome: "allow", reason_code: "ok" },
 };
 
+const person = parseUserId(crypto.randomUUID());
+const inputOf = crypto.randomUUID() as ConversationInputId;
+const topicOf = crypto.randomUUID() as ConversationTopicId;
+
 function harness(options: {
   member?: boolean;
   taken?: TakeWebInputResult["outcome"];
   resent?: Awaited<ReturnType<ConversationInputStore["resendMirror"]>>;
+  started?: WebInputTurnStart;
 }) {
   const keys: ConversationKey[] = [];
   const takes: TakeWebInputRequest[] = [];
   const resends: ResendMirrorRequest[] = [];
+  const starts: WebInputTurnRequest[] = [];
   const inputs: ConversationInputStore = {
     isMember: async () => options.member ?? true,
     resendMirror: async (request) => {
@@ -44,9 +164,8 @@ function harness(options: {
       return {
         outcome,
         receipt: {
-          inputId: "00000000-0000-4000-8000-000000000001" as never,
-          topicId:
-            "00000000-0000-4000-8000-000000000002" as ConversationTopicId,
+          inputId: inputOf,
+          topicId: topicOf,
           seq: 1,
           requester: { kind: "user", id: request.requesterUserId },
           slackMirror: "not_target",
@@ -62,8 +181,14 @@ function harness(options: {
       },
     },
     inputs,
+    turns: {
+      start: async (request) => {
+        starts.push(request);
+        return options.started ?? { outcome: "duplicate" };
+      },
+    },
   });
-  return { service, keys, takes, resends };
+  return { service, keys, takes, resends, starts };
 }
 
 const dmInput = (
@@ -72,7 +197,7 @@ const dmInput = (
   grant: allow,
   workspaceId: "ws",
   agentId: "a1",
-  requesterUserId: "u1",
+  requesterUserId: person,
   place: { kind: "dm" },
   topicId: null,
   clientMessageId: "msg-1",
@@ -124,20 +249,82 @@ describe("web input receipt", () => {
     expect(takes).toEqual([]);
   });
 
+  test("a body longer than a turn's input is refused before it is taken", async () => {
+    const { service, takes, keys, starts } = harness({});
+    expect(
+      await service.receive(
+        dmInput({ body: "x".repeat(CONVERSATION_TURN_TEXT_MAX + 1) }),
+      ),
+    ).toEqual({ outcome: "invalid", field: "body" });
+    expect(takes).toEqual([]);
+    expect(keys).toEqual([]);
+    expect(starts).toEqual([]);
+    expect(
+      await service.receive(
+        dmInput({ body: "x".repeat(CONVERSATION_TURN_TEXT_MAX) }),
+      ),
+    ).toMatchObject({ outcome: "taken" });
+  });
+
+  test("a taken input, and a replay of it, each ask for its turn, whose start the result carries", async () => {
+    const turnId = crypto.randomUUID() as ConversationTurnId;
+    for (const [taken, started] of [
+      ["taken", { outcome: "queued", turnId }],
+      // A replay after a start that was lost: the store makes it once.
+      ["replayed", { outcome: "queued", turnId }],
+      // A replay after a start that went: one turn, the input's.
+      ["replayed", { outcome: "duplicate" }],
+      // Refused, the input is kept and says why.
+      ["taken", { outcome: "rollout_off" }],
+      ["taken", { outcome: "agent_inactive" }],
+    ] as const) {
+      const { service, starts } = harness({ taken, started });
+      expect(await service.receive(dmInput())).toMatchObject({
+        outcome: taken,
+        receipt: { inputId: inputOf, topicId: topicOf },
+        turn: started,
+      });
+      expect(starts).toEqual([
+        {
+          workspaceId: "ws",
+          agentId: "a1",
+          conversationId: "c1" as ConversationId,
+          topicId: topicOf,
+          inputId: inputOf,
+          requesterUserId: person,
+          text: "hello",
+        },
+      ]);
+    }
+  });
+
+  test("nothing the store refuses asks for a turn", async () => {
+    for (const taken of [
+      "body_mismatch",
+      "not_member",
+      "unlinked",
+      "topic_not_found",
+    ] as const) {
+      const { service, starts } = harness({ taken });
+      await service.receive(dmInput());
+      expect(starts).toEqual([]);
+    }
+  });
+
   test("a DM is the person's conversation; the request carries the server's requester", async () => {
     const { service, keys, takes } = harness({});
     expect(await service.receive(dmInput())).toMatchObject({
       outcome: "taken",
-      receipt: { requester: { kind: "user", id: "u1" } },
+      receipt: { requester: { kind: "user", id: person } },
     });
     expect(keys).toEqual([
-      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: "u1" },
+      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: person },
     ]);
     expect(takes).toEqual([
       {
         workspaceId: "ws",
         agentId: "a1",
-        requesterUserId: "u1",
+        requesterUserId: person,
         conversationId: "c1" as ConversationId,
         topicId: null,
         clientMessageId: "msg-1" as never,

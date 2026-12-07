@@ -11,7 +11,7 @@ import {
   type LongWorkSettings,
   longShare,
   type ManagedExecution,
-  ownerShare,
+  ownerThreshold,
   runScheduler,
   SEAT_RULES,
   type SeatSettings,
@@ -463,9 +463,9 @@ function turnEndReturn(open: () => Promise<Opened>) {
     opened = undefined;
   });
 
-  test("a worker of an owner past its share hands its slot back at the turn's end when another owner waits", async () => {
+  test("a worker of an owner running many hands its slot back at the turn's end when another owner waits", async () => {
     const s = await staged();
-    expect(ownerShare(2)).toBe(1);
+    expect(ownerThreshold(2)).toBe(1);
     const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
     await s.attached("agent:a", { ended: false });
     const waiting = await s.inLine("agent:b");
@@ -529,14 +529,14 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(s.backend.launched).toEqual([waiting, a1.sessionId]);
   }, 60_000);
 
-  test("an owner past its share gives a slot back before the hold time; a session inside its share keeps its slot until then", async () => {
+  test("an owner running many gives a slot back before the hold time; a session running few keeps its slot until then", async () => {
     const s = await staged();
     const a1 = await s.attached("agent:a", { ended: true });
     await s.attached("agent:a", { ended: false });
     const b1 = await s.attached("agent:b", { ended: true });
     await s.inLine("agent:new");
-    // Three slots of three, a share of one: `a` runs two, `b` one.
-    expect(ownerShare(3)).toBe(1);
+    // Three slots of three, many from one: `a` runs two, `b` one.
+    expect(ownerThreshold(3)).toBe(1);
     expect((await s.turnEnd(b1, 3)).input?.message).toBe("second input");
     expect((await s.stateOf(b1)).attempt).toBe("running");
     expect((await s.turnEnd(a1, 3)).draining).toBe(true);
@@ -633,13 +633,13 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect((await s.stateOf(idle)).drainRequestedAt).toBeNull();
   }, 60_000);
 
-  test("a turn's end judges by the installation's own share", async () => {
+  test("a turn's end judges by the installation's own percent", async () => {
     const s = await staged();
     const a1 = await s.attached("agent:a", { ended: true });
     await s.attached("agent:a", { ended: false });
     await s.inLine("agent:b");
-    // Two slots are the whole share at 100%, and past the default one.
-    expect(ownerShare(2, 100)).toBe(2);
+    // Two slots are few at 100%, and many at the default percent.
+    expect(ownerThreshold(2, 100)).toBe(2);
     const inside = await s.turnEnd(a1, 2, { ownerSharePercent: 100 });
     expect(inside.input?.message).toBe("second input");
     expect(inside.draining).toBeUndefined();
