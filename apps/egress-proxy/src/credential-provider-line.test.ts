@@ -284,6 +284,10 @@ describe("a Messages call held for its turn in the provider's line", () => {
     expect(await waiting.text()).toContain("provider_line");
     expect(auth.asked).toHaveLength(1);
     expect(up.bodies).toEqual([]);
+    // Its 429 is the line's, not the provider's: no report keeps it as a
+    // provider's 429 (noteThrottle) or moves its row (providerCallHeldBack).
+    await Bun.sleep(100);
+    expect(auth.reported).toEqual([]);
   });
 });
 
