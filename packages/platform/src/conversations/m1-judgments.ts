@@ -51,8 +51,6 @@ export type M1Place = {
 export type ClaimedReplyJudgment = {
   id: ConversationJudgmentId;
   subject: M1Subject;
-  /** Past the channel's M1 cap (counted for `m1_engaged` alone): no call. */
-  rateLimited: boolean;
   /** Held in the buffer with its text: no session's turn took the reply. */
   held?: boolean;
   /** As JudgmentBatch's: when the claim's channel marks were done. */
@@ -678,9 +676,7 @@ async function judgeReply(
         }
       : {};
   {
-    let record = claimed.rateLimited
-      ? m1NotCalled(claimed.subject, "rate_limited", null)
-      : await judge(claimed, false);
+    let record = await judge(claimed, false);
     const [post] = claimed.subject.posts;
     let written = await deps.store.finishReply(claimed.id, record, {
       ...(post === undefined

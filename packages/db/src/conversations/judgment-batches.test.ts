@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
+  conversationCallKeySchema,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
 } from "@werft-ai/contracts";
 import {
@@ -13,8 +14,11 @@ import {
   type JudgmentBatch,
   type JudgmentBatchResult,
   M1_JUDGMENTS_PER_CHANNEL_WINDOW,
+  type M1Judge,
+  type M1Spoken,
   OVERHEARD_FRESH_MS,
   runJudgmentBatches,
+  runReplyJudgments,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -363,6 +367,98 @@ describe("judgment batches", () => {
     expect((await pass(judge.judge, 301 * SEC)).judged).toBe(1);
     expect(tsOf(judge.judged.at(-1))).toEqual([over]);
     expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
+  });
+
+  describe("a person's reply in a thread the agent is in", () => {
+    /** A reply held for its own judgment; returns its ts. */
+    async function reply(): Promise<string> {
+      const ts = `300.${String(++tsSeq).padStart(6, "0")}`;
+      const held = await db.transaction((tx) =>
+        holdBufferedInput(
+          tx,
+          { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+          {
+            topicId,
+            channelId: CHANNEL,
+            ts,
+            buffered: { body: "can you look at this?", slackUserId: "U0P" },
+            judgment: "m1_engaged",
+          },
+          JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+        ),
+      );
+      expect(held.outcome).toBe("held");
+      return ts;
+    }
+
+    const speaks: M1Judge = {
+      judge: async (subject) => ({
+        record: {
+          verdict: {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          },
+          refs: subject.posts.map((each) => each.ts),
+          sources: { keys: [], overflow: false },
+          releaseId: null,
+          callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+          attempts: 1,
+          summary: null,
+          target: subject.posts[0]?.ts ?? null,
+        },
+        left: [],
+        modelCalled: true,
+      }),
+    };
+
+    async function judgeReplies() {
+      const spoken: M1Spoken[] = [];
+      const run = await runReplyJudgments({
+        store: createPostgresM1JudgmentStore(db),
+        judge: speaks,
+        speaker: { speak: async (each) => void spoken.push(each) },
+        logger: { warn: () => {}, info: () => {} },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { run, spoken: spoken.map((each) => each.target.ts) };
+    }
+
+    test("one that comes after the channel's 12 judgments in the hour is judged and answered", async () => {
+      await judgedBefore(CHANNEL, 12);
+      const ts = await reply();
+
+      expect(await judgeReplies()).toEqual({
+        run: { judged: 1, dropped: 0, voided: 0 },
+        spoken: [ts],
+      });
+      const { rows } = await client.query(
+        "SELECT grade, outcome, decision, reason FROM conversation_judgments",
+      );
+      expect(rows).toEqual([
+        {
+          grade: "m1_engaged",
+          outcome: "judged",
+          decision: "speak",
+          reason: "needs_agent",
+        },
+      ]);
+    });
+
+    test("it counts with the overheard batches: the 11 batches and a reply judged leave an overheard post past 12, unjudged", async () => {
+      await judgedBefore(CHANNEL, 11);
+      await reply();
+      expect((await judgeReplies()).run.judged).toBe(1);
+      const over = await post(0);
+      const judge = fakeJudge();
+
+      expect(await pass(judge.judge, 15 * SEC)).toEqual({
+        judged: 0,
+        rateLimited: 1,
+        failed: 0,
+      });
+      expect(tsOf(judge.rateLimited[0])).toEqual([over]);
+    });
   });
 
   test("a channel's own cap holds from its next batch; another channel keeps the starting 12", async () => {

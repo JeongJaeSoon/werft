@@ -738,11 +738,10 @@ describe("runReplyJudgments", () => {
     return { store, finished };
   }
 
-  function claimOf(rateLimited = false): ClaimedReplyJudgment {
+  function claimOf(): ClaimedReplyJudgment {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",
@@ -880,25 +879,6 @@ describe("runReplyJudgments", () => {
     expect(run).toEqual({ judged: 0, dropped: 1, voided: 0 });
   });
 
-  test("a rate-limited reply is recorded quiet without a call", async () => {
-    const { store, finished } = replyStore([claimOf(true)]);
-    const judge = judgeOf(async () => {
-      throw new Error("not called");
-    });
-    await runReplyJudgments({
-      store,
-      judge,
-      logger: quietLogger,
-      deadline: Number.POSITIVE_INFINITY,
-    });
-    expect(judge.subjects).toEqual([]);
-    expect(finished[0]?.record?.verdict).toEqual({
-      outcome: "not_called",
-      decision: "quiet",
-      reason: "rate_limited",
-    });
-  });
-
   test("a judge that throws drops the reply and logs no text", async () => {
     const claim = claimOf();
     const { store, finished } = replyStore([claim]);
@@ -994,7 +974,6 @@ describe("createM1JudgmentRunner", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited: false,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       subject: {
         grade: "m1_engaged",

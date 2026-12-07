@@ -14,7 +14,6 @@ import {
   type ClaimedReplyJudgment,
   JUDGMENT_BATCH_DEADLINE_MS,
   type JudgmentAnswerStore,
-  M1_CHANNEL_WINDOW_MS,
   type M1JudgmentStore,
   type M1Place,
   type M1Record,
@@ -32,13 +31,11 @@ import {
   dropBufferedInputs,
   dropTopicIfEmpty,
   dropWaitedOutInputs,
-  engagedJudgmentsInWindow,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
   lockJudgingBatch,
   lockTurnTopic,
-  m1ChannelCap,
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
@@ -315,8 +312,8 @@ async function dropReply(
 }
 
 /**
- * Takes the lock the channel's batches are closed under, so a batch and a
- * reply never both count the window's last place.
+ * Takes the lock the channel's batches are closed under: an engaged reply's
+ * claim counts in the window a batch reads.
  */
 async function lockChannelWindow(
   tx: Database,
@@ -325,33 +322,6 @@ async function lockChannelWindow(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('judgment_batch'), hashtext(${`${row.agent_id}:${row.slack_team_id}:${row.slack_channel_id}`}::text))`,
   );
-}
-
-/** Whether the channel's judgments at `at` have reached M1's cap. */
-async function atCap(
-  db: Database,
-  row: Pick<WaitingRow, "agent_id" | "slack_team_id" | "slack_channel_id">,
-  at: SQL,
-): Promise<boolean> {
-  const [window] = rowsOf<{ full: boolean }>(
-    await db.execute(sql`
-      SELECT ((SELECT count(*) FROM judgment_batches b
-        WHERE b.agent_id = ${row.agent_id}::uuid
-          AND b.slack_team_id = ${row.slack_team_id}
-          AND b.slack_channel_id = ${row.slack_channel_id}
-          AND b.closed_at > ${at} - ${secs(M1_CHANNEL_WINDOW_MS)}
-          AND (b.state = 'judging' OR (b.state IN ('judged', 'failed') AND b.model_called IS NOT FALSE)))
-        + ${engagedJudgmentsInWindow({
-          agentId: sql`${row.agent_id}::uuid`,
-          teamId: sql`${row.slack_team_id}`,
-          channelId: sql`${row.slack_channel_id}`,
-          at,
-        })}) >= ${m1ChannelCap({
-          agentId: sql`${row.agent_id}::uuid`,
-          channelId: sql`${row.slack_channel_id}`,
-        })} AS full`),
-  );
-  return window?.full ?? false;
 }
 
 /** A summary write that found the channel deleted, to roll it back. */
@@ -791,24 +761,21 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             }
             if (!(await judgmentSlotFree(tx, at, options.slots))) return null;
           }
-          const thread: { row: WaitingRow; rateLimited: boolean }[] = [];
-          for (const row of [head, ...rest]) {
-            let rateLimited = false;
-            if (row.grade === "m1_engaged") {
-              await lockChannelWindow(tx, row);
-              rateLimited = await atCap(tx, row, at);
-            }
+          const thread = [head, ...rest];
+          // A person's reply is judged whatever the channel's window holds;
+          // it only counts there, against the overheard batches.
+          for (const row of thread) {
+            if (row.grade === "m1_engaged") await lockChannelWindow(tx, row);
             await tx.execute(sql`
               UPDATE conversation_judgments
               SET claimed_at = ${at}, waiting_until = NULL
               WHERE id = ${row.id}::uuid`);
-            thread.push({ row, rateLimited });
           }
           return thread;
         });
         if (taken === null) return [];
         const claims: ClaimedReplyJudgment[] = [];
-        for (const { row, rateLimited } of taken) {
+        for (const row of taken) {
           const inputId = row.input_id;
           const ts = row.refs[0];
           const [post] =
@@ -866,7 +833,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           });
           const claimed: ClaimedReplyJudgment = {
             id: row.id,
-            rateLimited,
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),

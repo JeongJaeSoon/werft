@@ -249,7 +249,6 @@ describe("a reply that spoke (v1-b/U1)", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited: false,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       ...(held === undefined ? {} : { held }),
       subject: {
