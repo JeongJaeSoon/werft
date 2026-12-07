@@ -16,16 +16,21 @@
  * next scene starts clean.
  */
 import { readFile, writeFile } from "node:fs/promises";
+import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
   buildRun,
   checksOf,
   type LaunchRow,
+  type OutcomeRow,
+  type Planned,
   type RequestRow,
   type RunInput,
+  refusedRequests,
   type SessionInfo,
   type TurnRow,
+  turnResults,
 } from "./report.ts";
 import {
   bucketSpecOf,
@@ -415,6 +420,8 @@ const workLeft = new Map(
   ),
 );
 const working = (o: Opening) => (workLeft.get(o) ?? 1) > 0;
+// Every company turn sent, by spec id: its group and the scene's length for it.
+const planned: Planned = new Map();
 // A company turn a person sent: when, and the spec id its model calls carry.
 const sentTurns: { spec: string; tag: string | null; sentMs: number }[] = [];
 
@@ -431,6 +438,7 @@ function nextTurn(o: Opening): string {
     scenario.req_gap_sec,
     o.model,
   );
+  planned.set(turn.id, { tag: o.tag, seconds });
   if (!o.continuous)
     sentTurns.push({ spec: turn.id, tag: o.tag, sentMs: Date.now() });
   return turn.text;
@@ -584,6 +592,15 @@ log(`t0: ${attachedIds.length} sessions hold their slots`);
 // The fake model keeps its last 1,000 calls: read them often, keeping each
 // spec's first call (the log stamps a call once the fake's own delay is spent).
 const firstCall = new Map<string, number>();
+// The fake model's 429s, each once, read past the last one held.
+const refusals: Refusal[] = [];
+async function readRefusals() {
+  if (!scenario.provider) return;
+  const after = refusals.at(-1)?.n ?? 0;
+  const more = await fetch(`${messagesUrl}/refused?after=${after}`);
+  if (!more.ok) throw new Error(`/refused answered ${more.status}`);
+  refusals.push(...((await more.json()) as Refusal[]));
+}
 let pollingCalls = scenario.req_gap_sec !== undefined;
 const callPoll = (async () => {
   while (pollingCalls) {
@@ -596,6 +613,7 @@ const callPoll = (async () => {
       for (const entry of entries)
         if (entry.spec_id !== null && !firstCall.has(entry.spec_id))
           firstCall.set(entry.spec_id, Date.parse(entry.at));
+      await readRefusals();
     } catch (error) {
       apiErrors += 1;
       if (apiErrors <= 5) log(String(error));
@@ -636,6 +654,10 @@ await Bun.sleep(Math.max(0, stopAt - Date.now()));
 const chat = await chatDone;
 pollingCalls = false;
 await callPoll;
+await readRefusals().catch((error) => {
+  apiErrors += 1;
+  log(String(error));
+});
 
 // ---- measure, read-only
 const ids = Object.keys(sessions);
@@ -658,6 +680,14 @@ const rows = JSON.parse(
     'settled', ${epoch("settled_at")}, 'parked', ${epoch("parked_at")}, 'reason', settled_reason))
     from pending_requests where session_id = any(${list})), '[]'))`),
 ) as { turns: TurnRow[]; launches: LaunchRow[]; requests: RequestRow[] };
+// How each company turn ended; its message is the GATE-SPEC the run sent.
+const outcomes = JSON.parse(
+  await psql(`select coalesce(json_agg(json_build_object(
+    'spec_id', substring(message from '"id":"(seat-[0-9a-f-]+)"'),
+    'session_id', session_id, 'sequence', sequence, 'status', status, 'reason', terminal_reason,
+    'started', ${epoch("started_at")}, 'ended', ${epoch("ended_at")})), '[]')
+    from turns where session_id = any(${list}) and message ~ '"id":"seat-'`),
+) as OutcomeRow[];
 const hostEnd = await host();
 
 const window: [number, number] = scenario.window ?? [0, until];
@@ -741,6 +771,7 @@ const company =
     : {
         chat,
         short_by_tag: shortByTag,
+        turn_results: turnResults(outcomes, planned),
         model: scenario.provider
           ? {
               order: scenario.provider.order ?? null,
@@ -751,6 +782,7 @@ const company =
               ],
               n429: (bucket as { refused?: number } | null)?.refused ?? null,
               bucket,
+              refused_requests: refusedRequests(refusals, started, planned),
             }
           : null,
       };

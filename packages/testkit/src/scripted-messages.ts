@@ -282,19 +282,30 @@ export function firstJsonObject(text: string): string {
  * a spec that declares none, costs one request and no tokens.
  */
 export function costOf(request: RecordedRequest): RequestCost {
-  const messages = (request.body.messages ?? []) as Message[];
-  const hasTools = (request.body.tools ?? []).length > 0;
-  let spec: { usage?: GateSpec["usage"]; class?: number } | undefined;
-  try {
-    spec = hasTools ? planOf(messages)?.spec : callPlanOf(messages)?.spec;
-  } catch {
-    // An unreadable spec fails in replyFor, where the request is answered.
-  }
+  const spec = declaredSpecOf(request);
   return {
     input: spec?.usage?.input_tokens ?? 0,
     output: spec?.usage?.output_tokens ?? 0,
     class: typeof spec?.class === "number" ? spec.class : null,
   };
+}
+
+/** The id of the spec the request carries, found as `costOf` finds it; null for none. */
+export function specIdOf(request: RecordedRequest): string | null {
+  return declaredSpecOf(request)?.id ?? null;
+}
+
+function declaredSpecOf(
+  request: RecordedRequest,
+): { id: string; usage?: GateSpec["usage"]; class?: number } | undefined {
+  const messages = (request.body.messages ?? []) as Message[];
+  const hasTools = (request.body.tools ?? []).length > 0;
+  try {
+    return hasTools ? planOf(messages)?.spec : callPlanOf(messages)?.spec;
+  } catch {
+    // An unreadable spec fails in replyFor, where the request is answered.
+    return undefined;
+  }
 }
 
 export function replyFor(
