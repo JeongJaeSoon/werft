@@ -79,7 +79,7 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const denial = useAnswerForm();
-  const expired = useExpired(request.request_id, request.expires_at, now);
+  const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
   const summary =
