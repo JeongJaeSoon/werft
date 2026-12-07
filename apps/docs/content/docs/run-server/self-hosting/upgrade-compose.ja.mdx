@@ -166,7 +166,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 このリリースから、egress-proxy のメモリ上限が 512 MiB 増えました（`mem_limit` が `3072m` から `3584m`）。proxy が、object store へ送る要求本文とそれ以外の要求本文（モデル呼び出しを含む）を別々に 512 MiB ずつ数えるためです。大きな bundle を送っている間も、モデル呼び出しが本文の合計のせいで `503` を受け取ることはありません。
 
 - **ホストのメモリを 512 MiB 多く確保します。** release の compose ファイルが新しい値を持ってくるので、別に直す設定はありません。
-- **いつもの順序で上げます。** egress proxy と api はどちらを先に上げてもかまいません。migration `0475_provider_usage_first_header` は `provider_usage` に空でもよい列を 1 つ足し、表を書き直しません。`lock_timeout`（30 秒）以内にロックを取れないと失敗するので、そのときは migrate をもう一度実行します。前の proxy が残っている間はその列が空のままで、前の api は新しい proxy が送る時間を無視します。
+- **いつもの順序で上げます。** egress proxy と api はどちらを先に上げてもかまいません。migration `0476_provider_usage_first_header` は `provider_usage` に空でもよい列を 1 つ足し、表を書き直しません。`lock_timeout`（30 秒）以内にロックを取れないと失敗するので、そのときは migrate をもう一度実行します。前の proxy が残っている間はその列が空のままで、前の api は新しい proxy が送る時間を無視します。
 - **戻す。** 前の release ファイルで `upgrade` をもう一度呼びます。前の proxy は 1 つの worker の交換を 32 件までしか受けず、20 秒以内に枠が空かなければ `503` で答えます。
 
 <a id="활동-없는-작업을-내려-두는-릴리스" />
