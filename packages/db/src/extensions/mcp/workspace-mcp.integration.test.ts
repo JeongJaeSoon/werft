@@ -20,7 +20,7 @@ import {
 import { and, eq, like, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresMemberStore } from "../../access-control/members.ts";
+import { createPostgresMemberStore } from "../../index.ts";
 import * as schema from "../../schema.ts";
 import {
   memberships,
