@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_SCOPE_VALUES, type WorkspaceRole } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
+import { createInviteService, INVITE_TTL_MS } from "./invite-service.ts";
+import { type Caller, callerFor, createAuthorizationPolicy } from "./policy.ts";
 import {
   type InviteRecord,
   type InviteStore,
@@ -8,9 +10,7 @@ import {
   type MemberRecord,
   revokeRefusal,
   roleRefusal,
-} from "../ports/identity-store.ts";
-import { createInviteService, INVITE_TTL_MS } from "./invite-service.ts";
-import { type Caller, callerFor, createAuthorizationPolicy } from "./policy.ts";
+} from "./ports/identity-store.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a1";

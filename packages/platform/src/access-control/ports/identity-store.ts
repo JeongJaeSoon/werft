@@ -5,11 +5,8 @@ import type {
   WebSessionId,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal } from "../access-control/index.ts";
-import {
-  refusals,
-  type UnrecordedAllow,
-} from "../access-control/ports/decision-log.ts";
+import type { Principal } from "../index.ts";
+import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 
 export type IdentityUser = {
   id: string;
