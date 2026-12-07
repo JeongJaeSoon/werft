@@ -238,9 +238,13 @@ export const remindParkedGroups = (
  * are the session factories', so a caller of @werft-ai/db passes no part.
  */
 
-/** The acceptance of a session's input. */
+/** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
 export const createPostgresSessionUnitOfWork = (db: Database) =>
-  createSessionUnitOfWorkWithoutSurface(db, slackSessionInputParticipation);
+  createSessionUnitOfWorkWithoutSurface(
+    db,
+    slackSessionInputParticipation,
+    sessionSources,
+  );
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
 

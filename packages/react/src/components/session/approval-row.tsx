@@ -67,7 +67,7 @@ export function ApprovalRow({
   const [inputOpen, setInputOpen] = useState(false);
   const denial = useAnswerForm();
   const answering = denial.shown;
-  const expired = useExpired(request.request_id, request.expires_at, now);
+  const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
 

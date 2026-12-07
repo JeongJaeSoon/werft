@@ -45,7 +45,12 @@ const pendingRequestBase = {
   // server did with a park nobody answered.
   on_expiry: z.enum(["carry_on", "hold"]).optional().meta({
     description:
-      "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as a person takes over the pause.",
+      "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+  }),
+  // Absent from a server older than it, and on every request still open.
+  expired: z.literal(true).optional().meta({
+    description:
+      "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
   }),
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({

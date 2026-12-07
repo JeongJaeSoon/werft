@@ -142,12 +142,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // takes none of them. The default install of a skill and of a workspace
   // MCP server (the field on each, their requests and answers, and two
   // receipt operations) put ./forms at 168,712 (8 over), so it takes 128
-  // bytes more; ./schemas, at 171,609, fits. The execution queue's
+  // bytes more; ./schemas, at 171,609, fits. A pending request's expired
+  // flag, a message's resumed, the Slack notices that say a task stays
+  // paused past its expiry and the session line for requests held past it
+  // put ./schemas 331 bytes over that 171,609 (292 over its budget), so it
+  // takes 384 bytes more, and ./forms 237 bytes over that 168,712 (117 over
+  // its budget), so it takes 128 bytes more. The execution queue's
   // per-minute history (its three series, start and step) put ./schemas 98
-  // bytes over main's 171,609 (59 over that), so it takes 128 bytes more;
-  // ./forms takes none of it.
-  "./schemas": 167 * 1024 + 768,
-  "./forms": 164 * 1024 + 896,
+  // bytes over that, so it takes 128 bytes more; ./forms takes none of it.
+  "./schemas": 168 * 1024 + 128,
+  "./forms": 165 * 1024,
 };
 
 test("every entry has a budget", () => {

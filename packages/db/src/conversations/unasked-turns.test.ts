@@ -1253,3 +1253,68 @@ describe("a batch that spoke keeps its post's topic for the turn (v1-b/U1)", () 
     expect((await issued).outcome).toBe("rollout_off");
   });
 });
+
+describe("the channel's buffer limit leaves replies waiting for their judgment alone", () => {
+  const LIMIT = 2;
+  const hold = (
+    at: Place,
+    ts: string,
+    judgment?: "m1_engaged",
+  ): Promise<{ outcome: string; dropped: number }> =>
+    db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts,
+          buffered: { body: "chatter", slackUserId: "U0P" },
+          ...(judgment === undefined ? {} : { judgment }),
+        },
+        LIMIT,
+      ),
+    );
+  const heldTs = async () =>
+    (
+      await client.query<{ slack_ts: string }>(
+        "SELECT slack_ts FROM conversation_inputs WHERE buffer_expires_at IS NOT NULL ORDER BY slack_ts::numeric",
+      )
+    ).rows.map((row) => row.slack_ts);
+
+  test("an engaged reply waiting for its judgment stays when the channel goes past the limit", async () => {
+    const at = await place();
+    await hold(at, "100.000010", "m1_engaged");
+    for (const ts of ["100.000011", "100.000012", "100.000013"]) {
+      await hold(at, ts);
+    }
+    expect(await heldTs()).toEqual(["100.000010", "100.000012", "100.000013"]);
+  });
+
+  test("many waiting replies push no overheard post out sooner", async () => {
+    const at = await place();
+    await hold(at, "100.000010");
+    await hold(at, "100.000011");
+    for (const ts of ["100.000012", "100.000013", "100.000014"]) {
+      expect((await hold(at, ts, "m1_engaged")).dropped).toBe(0);
+    }
+    expect(await heldTs()).toEqual([
+      "100.000010",
+      "100.000011",
+      "100.000012",
+      "100.000013",
+      "100.000014",
+    ]);
+  });
+
+  test("a reply already judged is pushed out like any other post", async () => {
+    const at = await place();
+    await hold(at, "100.000010", "m1_engaged");
+    await client.query(
+      "UPDATE conversation_judgments SET outcome = 'not_called', decision = 'quiet', reason = 'budget_refused', judged_at = now() WHERE outcome IS NULL",
+    );
+    await hold(at, "100.000011");
+    expect((await hold(at, "100.000012")).dropped).toBe(1);
+    expect(await heldTs()).toEqual(["100.000011", "100.000012"]);
+  });
+});

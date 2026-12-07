@@ -11,19 +11,25 @@ const TIMER_MAX = 2 ** 31 - 1;
 /**
  * Whether a pending request has lapsed. A card left open past its expiry
  * must stop taking answers without waiting for the screen to render again.
- * `now` is the screen's clock in epoch ms.
+ * One the server lists as `expired` still takes them: its session stays
+ * paused on it. `now` is the screen's clock in epoch ms.
  */
 export function useExpired(
-  requestId: string,
-  expiresAtText: string,
+  request: {
+    request_id: string;
+    expires_at: string;
+    expired?: true | undefined;
+  },
   now: number,
 ): boolean {
-  const expiresAt = Date.parse(expiresAtText);
+  const requestId = request.request_id;
+  const expiresAt = Date.parse(request.expires_at);
+  const held = request.expired === true;
   const [lapsedId, setLapsedId] = useState<string | null>(null);
-  const expired = lapsedId === requestId || expiresAt <= now;
+  const expired = !held && (lapsedId === requestId || expiresAt <= now);
 
   useEffect(() => {
-    if (expired) return;
+    if (expired || held) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // `now` may be the screen's clock; the wait runs on this one.
     const deadline = Date.now() + (expiresAt - now);
@@ -36,7 +42,7 @@ export function useExpired(
     };
     wait();
     return () => clearTimeout(timer);
-  }, [expired, expiresAt, now, requestId]);
+  }, [expired, held, expiresAt, now, requestId]);
 
   return expired;
 }
