@@ -14,7 +14,6 @@ import type {
   LaunchCredentialState,
   LaunchFailureInput,
   LaunchFailureOutcome,
-  PassLock,
   ReplaceReason,
   ReserveLaunchInput,
   SchedulerStore,
@@ -90,23 +89,10 @@ import {
   type WorkerSources,
 } from "../sessions/worker-unit-of-work.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
-
-/** A connection the pass lock can live on for as long as the pass runs. */
-export type PassLockClient = {
-  query(text: string): Promise<{ rows: Array<Record<string, unknown>> }>;
-  /** An error hands the client back to be destroyed, not reused. */
-  release(error?: Error): void;
-  on(event: "end", listener: () => void): unknown;
-  on(event: "error", listener: (error: Error) => void): unknown;
-  off(event: "end", listener: () => void): unknown;
-  off(event: "error", listener: (error: Error) => void): unknown;
-};
+import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
 export type PostgresSchedulerStoreOptions = {
-  /**
-   * Hands out a dedicated client for the session-level advisory lock; the
-   * pool's regular clients would return the lock to the pool with them.
-   */
+  /** See `acquireSchedulerPassLock`. */
   connectForLock: () => Promise<PassLockClient>;
   /** Lifetime of a bootstrap nonce; matches the gateway's own default. */
   nonceTtlMs?: number;
@@ -119,8 +105,6 @@ export type PostgresSchedulerStoreOptions = {
   sessionBudget: Setting<SessionBudget>;
   logger?: StructuredLogger;
 };
-
-const PASS_LOCK_KEY = "scheduler:pass";
 
 const DESIRED_RUNNING = "running";
 
@@ -187,69 +171,7 @@ export function createPostgresSchedulerStore(
   });
   return {
     ...turnYieldStore(db),
-    async acquirePassLock(): Promise<PassLock | null> {
-      const client = await options.connectForLock();
-      // A session-level lock lives exactly as long as its connection: once
-      // the socket is gone the server has let go of it, whether or not the
-      // server has noticed yet. Watched from before the lock is taken, so a
-      // drop right after it is not missed.
-      const lost = new AbortController();
-      const onError = (error: Error) => {
-        lost.abort(
-          new Error("Scheduler pass lock connection failed", { cause: error }),
-        );
-      };
-      const onEnd = () => {
-        lost.abort(new Error("Scheduler pass lock connection ended"));
-      };
-      client.on("error", onError);
-      client.on("end", onEnd);
-      const giveBack = (error?: Error) => {
-        client.off("error", onError);
-        client.off("end", onEnd);
-        client.release(error);
-      };
-      try {
-        const result = await client.query(
-          `SELECT pg_try_advisory_lock(hashtext('${PASS_LOCK_KEY}')) AS locked`,
-        );
-        if (result.rows[0]?.locked !== true) {
-          giveBack();
-          return null;
-        }
-      } catch (error) {
-        giveBack(error instanceof Error ? error : new Error(String(error)));
-        throw error;
-      }
-      return {
-        signal: lost.signal,
-        async release() {
-          let failure: Error | undefined;
-          try {
-            if (!lost.signal.aborted) {
-              await client.query(
-                `SELECT pg_advisory_unlock(hashtext('${PASS_LOCK_KEY}'))`,
-              );
-            }
-          } catch (error) {
-            failure = error instanceof Error ? error : new Error(String(error));
-            throw error;
-          } finally {
-            // Detached only once nothing more is sent: a socket that fails
-            // during the unlock still has a listener to land on. A client
-            // that lost its connection, or may still hold the lock after a
-            // failed unlock, is destroyed rather than handed to the next
-            // caller — closing it is what makes the server let go.
-            giveBack(
-              failure ??
-                (lost.signal.aborted
-                  ? new Error("Scheduler pass lock connection lost")
-                  : undefined),
-            );
-          }
-        },
-      };
-    },
+    acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork }) {
       const [active] = await db

@@ -7,6 +7,7 @@
  * a message's wait runs from the message to its turn's start, a queue wait
  * from wanting a slot to being given one.
  */
+import type { Refusal } from "../../packages/testkit/src/fake-bucket.ts";
 import {
   type Opening,
   type Scenario,
@@ -637,4 +638,71 @@ export function checksOf(
   else put("G8", null, null, "overflow 1 or more", false);
   checks.G9 = null;
   return { checks, raw };
+}
+
+/** Every company turn the run sent, by its spec id: its group and the scene's length for it. */
+export type Planned = Map<string, { tag: string | null; seconds: number }>;
+
+/** A turn row with the spec id its message carries and how it ended (turns.status, terminal_reason). */
+export type OutcomeRow = {
+  spec_id: string;
+  session_id: string;
+  sequence: number;
+  status: string;
+  reason: string | null;
+  started: number | null;
+  ended: number | null;
+};
+
+/**
+ * Each company turn's end: whether it completed, the product's reason when
+ * not (api_error and the like), and the seconds it ran next to the scene's.
+ * A turn still queued or running when the run read it has no ran_sec.
+ */
+export function turnResults(rows: OutcomeRow[], planned: Planned) {
+  return rows.flatMap((row) => {
+    const plan = planned.get(row.spec_id);
+    if (plan === undefined) return [];
+    return [
+      {
+        spec_id: row.spec_id,
+        tag: plan.tag,
+        session_id: row.session_id,
+        sequence: row.sequence,
+        planned_sec: round(plan.seconds, 2),
+        status: row.status,
+        succeeded: row.status === "completed",
+        reason: row.reason,
+        ran_sec:
+          row.started === null || row.ended === null
+            ? null
+            : round(row.ended - row.started, 2),
+      },
+    ];
+  });
+}
+
+/**
+ * The fake model's refusals (its /refused log) as seconds from the run's
+ * start, with the order class split as the scenes split it: class 0 is work
+ * a person waits on, the rest is not. `missed` counts refusals the log let
+ * go before the run read them.
+ */
+export function refusedRequests(
+  refusals: Refusal[],
+  startedMs: number,
+  planned: Planned,
+) {
+  const sorted = [...refusals].sort((a, b) => a.n - b.n);
+  const last = sorted.at(-1)?.n ?? 0;
+  return {
+    missed: last - sorted.length,
+    requests: sorted.map((r) => ({
+      t_sec: round((Date.parse(r.at) - startedMs) / 1000, 2),
+      class: r.class,
+      person_waits: r.class === 0,
+      spec_id: r.spec_id,
+      tag: r.spec_id === null ? null : (planned.get(r.spec_id)?.tag ?? null),
+    })),
+  };
 }

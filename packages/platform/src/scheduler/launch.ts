@@ -1,6 +1,6 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { readSetting } from "../limits/index.ts";
-import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
+import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {

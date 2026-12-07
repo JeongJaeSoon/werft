@@ -3,7 +3,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { SeatSettings } from "../ports/worker-unit-of-work.ts";
+import type { SeatSettings } from "../workers/ports/worker-unit-of-work.ts";
 import {
   entrustedSeats,
   type OwnerFacts,

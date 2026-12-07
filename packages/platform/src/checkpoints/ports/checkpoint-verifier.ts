@@ -8,7 +8,7 @@ import {
   transcriptBytes,
   transcriptParts,
 } from "@werft-ai/runtime-core";
-import type { WorkerFence } from "../../ports/worker-unit-of-work.ts";
+import type { WorkerFence } from "../../workers/ports/worker-unit-of-work.ts";
 import type { ManifestVerdict } from "../checkpoint-service.ts";
 import type { CheckpointFence } from "./checkpoint-store.ts";
 

@@ -159,6 +159,7 @@ import {
   putSlackConfigTokenResponseSchema,
   putSlackSecretResponseSchema,
   putTeamBudgetLimitResponseSchema,
+  putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
@@ -192,6 +193,7 @@ import {
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   skillAttachmentResponseSchema,
+  skillDefaultInstallResponseSchema,
   skillListSchema,
   skillRepositoryDetailSchema,
   skillRepositoryListSchema,
@@ -487,6 +489,8 @@ export const responseSchemas = {
   "POST /v1/workspace/mcp-servers/{id}/tools/refresh": workspaceMcpServerSchema,
   "PUT /v1/workspace/mcp-servers/{id}/tools":
     putWorkspaceMcpToolsResponseSchema,
+  "PUT /v1/workspace/mcp-servers/{id}/default-install":
+    putWorkspaceMcpDefaultInstallResponseSchema,
   "GET /v1/workspace/skills": skillListSchema,
   "POST /v1/workspace/skills": registerSkillResponseSchema,
   "GET /v1/workspace/skill-repositories": skillRepositoryListSchema,
@@ -511,6 +515,8 @@ export const responseSchemas = {
   "POST /v1/workspace/skills/versions/{id}/archive":
     skillVersionChangeResponseSchema,
   "PUT /v1/workspace/skills/{name}/attachment": skillAttachmentResponseSchema,
+  "PUT /v1/workspace/skills/{name}/default-install":
+    skillDefaultInstallResponseSchema,
   "DELETE /v1/workspace/skills/{name}/attachment":
     skillAttachmentResponseSchema,
   "GET /v1/agents/{id}/skills": agentSkillListSchema,

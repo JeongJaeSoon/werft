@@ -5110,6 +5110,8 @@ export const workspaceMcpServers = pgTable(
      * none: every tool is a write tool until the list is read again.
      */
     toolsHintsReadAt: timestamp("tools_hints_read_at", { withTimezone: true }),
+    /** Whether an agent created from now on starts with the server on. */
+    defaultInstall: boolean("default_install").notNull().default(true),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -5207,8 +5209,8 @@ export const agentWorkspaceMcpServersOff = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     serverId: uuid("server_id").notNull(),
     /**
-     * No foreign key: the row outlives the account. Null when a migration or
-     * a save by an earlier control-host turned it off.
+     * No foreign key: the row outlives the account. Null when a migration,
+     * an earlier control-host's save or the agent's creation turned it off.
      */
     turnedOffByUserId: uuid("turned_off_by_user_id"),
     turnedOffAt: timestamp("turned_off_at", { withTimezone: true })
@@ -8183,6 +8185,31 @@ export const skillRepositories = pgTable(
     check(
       "skill_repositories_removed_check",
       sql`(${table.removedAt} IS NULL) = (${table.removedBy} IS NULL)`,
+    ),
+  ],
+);
+
+// A skill an agent created from now on starts with, by name: a skill has no
+// row of its own, only its versions (extension_bundles).
+export const skillDefaultInstalls = pgTable(
+  "skill_default_installs",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** No foreign key: the row outlives the account. */
+    setBy: uuid("set_by"),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "skill_default_installs_pk",
+      columns: [table.workspaceId, table.name],
+    }),
+    check(
+      "skill_default_installs_name_check",
+      sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,
     ),
   ],
 );

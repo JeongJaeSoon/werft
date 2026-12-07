@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import { CONVERSATION_TURN_PERMIT_TOKEN_PREFIX } from "../conversations/conversation-calls.ts";
 import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
-import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { testConnection } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 /**

@@ -2,11 +2,11 @@ import type {
   PendingControlRequest,
   PendingControlResponse,
 } from "@werft-ai/contracts";
-import type { WorkerFence } from "../ports/worker-unit-of-work.ts";
 import type {
   DeliveredControl,
   PendingControlInput,
 } from "../sessions/ports/pending-requests.ts";
+import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
 
 /** A pending-control poll as the store takes it. */
 export function pendingControlInputOf(

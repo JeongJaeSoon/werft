@@ -30,6 +30,11 @@ demo=${VERIFY_DEMO_ACCOUNTS:-0}
 default_slots=3
 [ "$demo" = 0 ] || default_slots=7
 slots=${VERIFY_SLOT_LIMIT:-$default_slots}
+# The worker-network limit counts the whole daemon, so the demo seed's six
+# worker holders need more room than the default 4 or its seventh session
+# stays queued.
+default_network_limit=4
+[ "$demo" = 0 ] || default_network_limit=8
 case "$slots" in
   '' | 0* | *[!0-9]* | ?????*) echo "up.sh: VERIFY_SLOT_LIMIT must be a positive integer below 10000 (got '$slots')" >&2; exit 1 ;;
 esac
@@ -102,7 +107,7 @@ services:
   scheduler:
     restart: "no"
     environment:
-      EXECUTION_NETWORK_LIMIT: "${VERIFY_EXECUTION_NETWORK_LIMIT:-4}"
+      EXECUTION_NETWORK_LIMIT: "${VERIFY_EXECUTION_NETWORK_LIMIT:-$default_network_limit}"
       SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1000"
       WORKER_IDLE_TIMEOUT_SEC: "${WORKER_IDLE_TIMEOUT_SEC:-120}"
   egress-proxy:

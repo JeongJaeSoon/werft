@@ -8,7 +8,7 @@ import type {
 import type {
   FenceRejection,
   WorkerFence,
-} from "../../ports/worker-unit-of-work.ts";
+} from "../../workers/ports/worker-unit-of-work.ts";
 
 /** One repository the agent attached mid-session, as its row stands. */
 export type RepositoryAttachmentRow = {
