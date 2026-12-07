@@ -36,7 +36,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_tool_calls` | gauge | `tool`, `outcome` | 도구 호출 수를 지금의 결과별로. `ok`, `failed`, `denied`, `unknown`(결과가 아직 없음) |
 | `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | provider 호출에서 잰 토큰 수. `kind`는 `input`·`output`·`cache_read`·`cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | provider 추정 비용(USD). Kubernetes 인프라 비용이 아니다 |
-| `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막 429에 적은 retry-after가 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수 |
+| `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막 429에 적은 retry-after가 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수. 1인 동안 그 연결과 모델의 호출은 줄에 서서 차례를 기다린다. 한도가 평균 수요에 가깝거나 낮으면 줄이 풀리지 않아 배경 일이 늦거나 실패한다. 모델 회사의 한도 등급을 올려야 한다 |
 | `werft_provider_throttles_total` | counter | `connection`, `model` | provider가 호출에 retry-after(초)를 붙여 답한 429 수 |
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |

@@ -1089,8 +1089,16 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M9 | 시도가 큐에서 runtime이나 자리를 기다림(`queued`), 또는 runtime이 쥐고 돌림(`leased`) | 그대로. pass는 그 시도를 집지 않고(`due`), 집었더라도 끝내지 않는다. 스레드는 처리 중 그대로 | 기다린 시간과 상관없음. 끝은 큐가 낸다(`not_taken`, `lease_expired`, runtime의 보고). 부른 멘션의 시도는 runtime이 없으면 받을 시간(`PERSON_TURN_TAKE_MS`, 30분)이 지나야 `not_taken`으로 끝난다 | 턴 끝내기 pass |
 | M10 | 멘션·DM의 시도가 큐에서 기다림(`queued`), 그 글을 받은 때(첫 시도를 쓴 때)부터 `MENTION_TURN_WAIT_LINE_MS`(10초)가 지남. 다시 쓴 시도도 첫 시도부터 잰다 | 스레드에 기다림 안내 한 줄(`mentionWaiting`, 글 하나에 한 번), 시도는 `queued` 그대로, 스레드는 처리 중 그대로 | 그 글에 기다림 안내도 다시 시도 안내도 아직 없음, 같은 스레드에서 기다림 안내를 받은 다른 글이 아직 큐에 있거나 돌고 있지 않음, 줄을 쓸 때도 시도가 `queued`, 긴급 정지가 아님. 참여 스레드 답글, 들은 글, 운영자 턴은 멘션 engagement가 없어 해당하지 않는다 | 턴 끝내기 pass(끝낸 시도를 다 본 뒤) |
 | M11 | 시도가 받을 시간을 다 기다리고 `not_taken`으로 끝남(`take_ms >= PERSON_TURN_TAKE_MS`, `ended_at >= take_by`) | 끝냄 줄 한 줄(`mentionExpired`, 키 `conversation_reply:<turn_id>`), 입력 사본 놓음, 스레드 active. 다음 시도 없음, 다시 시도 안내 없음 | 긴급 정지가 아님, 글이 지워지지 않음, 멘션이 이 시도의 것. 시도 수와 상관없음, 안내 줄이 나갔는지와 상관없음(이 갈래는 "나간 것" 검사 앞이다) | 턴 끝내기 pass |
+| M12 | 시도가 `no_decision`으로 끝남, 모델 회사를 기다리다 끝남(permit의 `waited_on_provider`) | M8과 같다: 같은 글의 다음 시도를 5초 뒤에 쓰고, 이 시도는 시도 수에 넣지 않는다. 다음 시도의 호출은 모델 회사의 줄에서 그 글이 처음 선 자리로 돌아간다 | 나간 것이 없음, 예산 거절이 아님, M11이 아님, M13이 아님 | 턴 끝내기 pass |
+| M13 | 시도가 `no_decision`으로 끝남, 그 호출이 모델 회사가 1분에 주는 양보다 큼(permit의 `call_too_large`) | "요청이 이 모델의 한도보다 커서 처리할 수 없다"는 문구 한 줄, 스레드 active. 다시 시도하지 않는다 | 예산 거절이 아님. 시도 횟수, 나간 것과 상관없음 | 턴 끝내기 pass |
 
 부른 시도는 runtime이 있는 동안 기다린 시간으로 끝나지 않는다. M10의 한 줄 뒤에도 차례가 오면 돌고, 120초 같은 끝은 없다. 끝은 지금처럼 큐가 낸다(M9). runtime이 없으면 받을 시간 30분 뒤에 큐가 끝내고, 그 시도는 M11로 간다.
+
+`waited_on_provider`는 그 시도의 호출이 마지막으로 겪은 일이 기다림일 때 참이다. 줄에서 기다리라는 답을 받았거나, 모델 회사가 초 단위 `retry-after`가 붙은 429로 답했을 때 참이 되고, 그 시도의 호출 하나가 모델 회사로 나가면 거짓으로 돌아간다. 그래서 기다린 뒤 호출이 나갔다가 다른 까닭으로 실패한 시도는 시도 수에 든다. `retry-after`가 없는 429(월 지출 한도)는 기다림으로 보지 않는다.
+
+`call_too_large`는 둘 가운데 하나일 때 참이 된다. 줄에서 기다리던 호출이 캐시 표시가 없는데 글자 수를 8로 나눈 값이 모델 회사가 1분에 주는 입력 토큰보다 컸다. 또는 모델 회사가 413으로 답했다(1분 치가 고스란히 남았다고 알리는 429는 proxy가 413으로 바꿔 넘긴다).
+
+egress proxy가 엔진에 넘기지 않고 다시 물은 429의 호출(`conversation_calls.asked_again`)은 turn의 모델 호출 수(`CONVERSATION_TURN_MODEL_CALL_LIMIT`)에 넣지 않는다. 엔진이 본 429의 호출은 전처럼 센다.
 
 ### 멘션 턴의 시도: 값
 
@@ -1100,7 +1108,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | --- | --- | --- |
 | `MENTION_TURN_ATTEMPTS` | 3 | 첫 시도를 포함한 시도 수 |
 | `MENTION_TURN_RETRY_DELAYS_MS` | 0, 10초 | 2번째, 3번째 시도 전 간격 |
-| `MENTION_TURN_PLACE_RETRY_MS` | 5초 | M8에서 자리 거절된 시도를 다시 쓰기 전 간격 |
+| `MENTION_TURN_PLACE_RETRY_MS` | 5초 | M8에서 자리 거절된 시도, M12에서 모델 회사를 기다리다 끝난 시도를 다시 쓰기 전 간격 |
 | `MENTION_TURN_CALL_SETTLE_WAIT_MS` | 30초 | M5의 기다림 상한. 주제는 호출을 하나만 받으므로, 앞 호출이 남은 채 다시 시도하면 동시성 거절이 난다 |
 | `MENTION_TURN_WAIT_LINE_MS` | 10초 | M10에서 큐에서 기다린 시도의 스레드에 기다림 안내를 다는 때. 시도를 끝내지는 않는다 |
 | `PERSON_TURN_TAKE_MS` | 30분 | 사람의 글(부른 멘션·DM, 관여한 스레드의 답글)이 runtime 없이 큐에서 기다리는 시간. 다시 쓴 시도도 같다. runtime이 있는 동안 칸을 기다리는 것은 끊지 않는다(TQ5) |
@@ -1148,6 +1156,10 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | MR36 | runtime이 없다고 부른 멘션의 시도를 30분 전에 끝내는 것(옛 MR32가 두던 약 100초 끝). runtime이 그 안에 돌아오면 그 시도를 받아 답한다 | 계약의 `a turn queued to wait 30 min with no runtime there waits it out: not ended a second before, ended untaken at it, and none takes it after`, `apps/control-host/src/api/conversation-runtime.test.ts`의 `a mention's try, first or again, is queued to wait 30 min for a runtime`, `with no runtime a mention waits 30 min in its queue, then ends once on the line to call again: no retry line, no failure line, no second try, its thread set back once`, `a runtime back 29 min after a mention came in takes it: its answer, and no line to call again` |
 | MR37 | 끝냄 줄을 두 번 다는 것, 끝냄 줄 뒤에 다음 시도를 쓰는 것. 끝냄 줄은 그 시도의 마지막 한 줄이라 답과 같은 키를 쓴다(MR23, MR24가 같은 키로 함께 지킨다) | `packages/db/src/surface/mention-turn-retries.test.ts`의 `the line to call again is the try's one last line, keyed as its answer would be: written once, and silent for a try a stop ended or whose mention moved on`, `two passes at once write one line to call again and no next try`, `a mention told at 10 s that it waits ends at 30 min on the line to call again alone: the waiting line is no part of the try` |
 | MR14 | 런타임이 끝을 보고한 뒤 pass가 끝내기 전에 긴급 정지가 끝낸 시도를, 채널을 다시 켠 뒤 다시 하는 것. 정지는 자기가 끝낸 turn의 이미 끝난 큐 줄을 사본이 있든 없든 `emergency_stopped`로 바꾸고 사본을 놓는다 | `a try its runtime reported before an emergency stop is not tried again once the channel is on` |
+| MR38 | 모델 회사를 기다리다 끝난 시도를 시도 수에 넣어 세 번 만에 실패 문구로 끝내는 것 | `packages/db/src/conversations/provider-wait.test.ts`의 `tries that each ended told to wait their turn in the provider's line are no tries of their input, however many; one whose call went is`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a try that ended waiting on its provider is written again after the wait for a place, uncounted, and never ends on the failure line` |
+| MR39 | 기다린 뒤 호출이 나간 시도를 세지 않는 것. 호출이 나가면 표시가 지워진다 | `packages/db/src/conversations/provider-wait.test.ts`의 `a try whose call its provider answered 429 is none of its input's either, until a call of it goes` |
+| MR40 | 한도보다 큰 호출로 끝난 시도를 다시 하거나 기다림으로 읽는 것. 그 문구를 다시 시도 안내의 키로 써서, 안내가 이미 나간 글에서는 문구가 빠지는 것 | `packages/db/src/surface/mention-turn-retries.test.ts`의 `a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a first try whose call was larger than all its provider gives is told so and not tried again, though it also waited on the provider`, `packages/db/src/conversations/provider-wait.test.ts`의 `a waiting try whose call is larger than all its provider gives in a minute ends on that: a counted try, not one that waits, and the try behind it goes` |
+| MR41 | proxy가 다시 물은 호출을 turn의 호출 수에 넣어 turn을 끝내는 것, 같은 보고 두 번에 호출 둘을 빼는 것 | `packages/db/src/conversations/provider-wait.test.ts`의 `calls the proxy asked again are left out of the turn's count: more of them than a turn may make refuse no call of it`와 `a call asked again and reported so twice is left out once, and a 429 the engine was handed counts: the turn's last call is still its last` |
 
 M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 시험이, M6의 M1 갈래는 `a try whose call reports within the wait is tried again`이 본다.
 
