@@ -1,6 +1,6 @@
 {
-  "id": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
-  "prevId": "5b0e8e3c-f118-4028-b0f1-f42994059342",
+  "id": "b260de05-a1d7-4f1c-89cb-1415f3bea3ea",
+  "prevId": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20703,10 +20703,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "slack_channel_member_cache_size_check": {
-          "name": "slack_channel_member_cache_size_check",
-          "value": "cardinality(\"slack_channel_member_cache\".\"member_ids\") <= 10000"
-        },
         "slack_channel_member_cache_time_check": {
           "name": "slack_channel_member_cache_time_check",
           "value": "\"slack_channel_member_cache\".\"fetched_at\" IS NOT NULL OR \"slack_channel_member_cache\".\"invalidated_at\" IS NOT NULL"

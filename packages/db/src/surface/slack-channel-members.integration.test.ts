@@ -407,20 +407,4 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         .where(eq(slackChannelMemberCache.installationId, t.installationId)),
     ).toEqual([]);
   });
-
-  test("the table refuses a list past the member limit", async () => {
-    const t = await installedAgent();
-    const ids = JSON.stringify(
-      Array.from({ length: 10_001 }, (_, i) => `U${i}`),
-    );
-    const refused = await db
-      .execute(sql`
-        INSERT INTO ${slackChannelMemberCache} (installation_id, channel_id, member_ids, fetched_at)
-        VALUES (${t.installationId}, 'G0BIG', ARRAY(SELECT jsonb_array_elements_text(${ids}::jsonb)), now())`)
-      .then(
-        () => "accepted",
-        (error: { cause?: Error }) => String(error.cause?.message ?? error),
-      );
-    expect(refused).toContain("slack_channel_member_cache_size_check");
-  });
 });

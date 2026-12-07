@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
-import {
-  SLACK_CHANNEL_MEMBER_LIMIT,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { WorkspaceRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   type ChannelSessionRow,
@@ -37,6 +34,7 @@ import {
   agentSlackBotToken,
   createSlackBotApi,
   createSlackChannelKinds,
+  readChannelMemberPages,
 } from "../wiring/chat-slack.ts";
 import {
   loadSecretKey,
@@ -151,10 +149,15 @@ export type PrivateChannelSlack = {
   kindOf(
     place: ChannelSessionPlace,
   ): Promise<{ kind: ChannelKindNow } | { unconfirmed: string }>;
-  /** Every member's Slack id; a short reason when the list cannot be read whole. */
+  /**
+   * Every member's Slack id; a short reason when the list cannot be read
+   * whole, with the pages read when Slack stopped moving forward.
+   */
   memberIds(
     place: ChannelSessionPlace,
-  ): Promise<{ memberIds: readonly string[] } | { unconfirmed: string }>;
+  ): Promise<
+    { memberIds: readonly string[] } | { unconfirmed: string; pages?: number }
+  >;
 };
 
 /** Where a reason is logged: the command's stdout is one line of JSON. */
@@ -252,20 +255,13 @@ export function slackOfAgents(deps: {
           place.agentId,
         );
         if (token === null) return { unconfirmed: "no_bot_token" };
-        const members = new Set<string>();
-        let cursor: string | null = null;
-        do {
-          const page = await api.channelMembers(token, {
-            channelId: place.channelId,
-            cursor,
-          });
-          for (const id of page.memberIds) members.add(id);
-          if (members.size > SLACK_CHANNEL_MEMBER_LIMIT) {
-            return { unconfirmed: "too_many_members" };
-          }
-          cursor = page.nextCursor;
-        } while (cursor !== null);
-        return { memberIds: [...members] };
+        const read = await readChannelMemberPages(api, token, place.channelId);
+        return "stalledAfterPages" in read
+          ? {
+              unconfirmed: "slack_cursor_stalled",
+              pages: read.stalledAfterPages,
+            }
+          : { memberIds: [...read.memberIds] };
       } catch (error) {
         return { unconfirmed: memberReasonOf(error) };
       }
@@ -302,6 +298,7 @@ async function readMembers(
       workspace_id: place.workspaceId,
       agent_id: place.agentId,
       channel_id: place.channelId,
+      ...(read.pages === undefined ? {} : { pages: String(read.pages) }),
     });
   }
   return read;

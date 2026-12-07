@@ -1,7 +1,4 @@
-import {
-  SLACK_CHANNEL_MEMBER_LIMIT,
-  SLACK_MEMBER_CACHE_TTL_MS,
-} from "@werft-ai/contracts";
+import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
   type AnswerMembership,
@@ -16,16 +13,41 @@ import { z } from "zod";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
 import { lifecycleChannelOf } from "./slack-channel-lifecycle.ts";
 import {
-  SLACK_CHANNEL_PAGE_SIZE,
   SlackApiError,
   type SlackChannelMemberApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
-const PAGE_LIMIT = Math.ceil(
-  SLACK_CHANNEL_MEMBER_LIMIT / SLACK_CHANNEL_PAGE_SIZE,
-);
+/**
+ * Every member of a channel, page after page. A cursor this read already
+ * followed, or a page that names another cursor yet adds no one, means Slack
+ * is not moving forward: the read ends there with the pages it took.
+ */
+export async function readChannelMemberPages(
+  slack: SlackChannelMemberApi,
+  botToken: string,
+  channelId: string,
+): Promise<{ memberIds: ReadonlySet<string> } | { stalledAfterPages: number }> {
+  const members = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const answer = await slack.channelMembers(botToken, { channelId, cursor });
+    pages += 1;
+    const before = members.size;
+    for (const id of answer.memberIds) members.add(id);
+    cursor = answer.nextCursor;
+    if (cursor !== null) {
+      if (members.size === before || cursors.has(cursor)) {
+        return { stalledAfterPages: pages };
+      }
+      cursors.add(cursor);
+    }
+  } while (cursor !== null);
+  return { memberIds: members };
+}
 
 /** Why a member check answered false without knowing; logged, never shown. */
 export type SlackMemberCheckUnconfirmed =
@@ -34,7 +56,7 @@ export type SlackMemberCheckUnconfirmed =
   | "rate_limited"
   | "slack_error"
   | "slack_unanswered"
-  | "too_many_members"
+  | "slack_cursor_stalled"
   | "overtaken"
   | "failed";
 
@@ -44,12 +66,11 @@ export type SlackMemberQuestion = Omit<ChannelMemberQuestion, "userId"> & {
   slackUserId: string;
 };
 
-// What waiting does not change: the person, the install or the channel
-// stays as it is until someone sets it up again.
+// What waiting does not change: the person or the install stays as it is
+// until someone sets it up again.
 const LASTING: ReadonlySet<SlackMemberCheckUnconfirmed> = new Set([
   "no_slack_link",
   "no_bot_token",
-  "too_many_members",
 ]);
 
 type MembershipRead = "member" | "not_member" | SlackMemberCheckUnconfirmed;
@@ -150,19 +171,22 @@ export function createSlackChannelMembers(deps: {
   ): Promise<ReadonlySet<string> | SlackMemberCheckUnconfirmed> {
     const botToken = await deps.botToken(ref.workspaceId, ref.agentId);
     if (botToken === null) return "no_bot_token";
-    const members = new Set<string>();
-    let cursor: string | null = null;
-    for (let page = 0; ; page += 1) {
-      if (page === PAGE_LIMIT) return "too_many_members";
-      const answer = await deps.slack.channelMembers(botToken, {
-        channelId: ref.channelId,
-        cursor,
+    const read = await readChannelMemberPages(
+      deps.slack,
+      botToken,
+      ref.channelId,
+    );
+    if ("stalledAfterPages" in read) {
+      deps.logger.warn("Slack channel member pages stopped moving", {
+        event: "slack.member_check.cursor_stalled",
+        workspace_id: ref.workspaceId,
+        agent_id: ref.agentId,
+        channel_id: ref.channelId,
+        pages: read.stalledAfterPages,
       });
-      for (const id of answer.memberIds) members.add(id);
-      if (members.size > SLACK_CHANNEL_MEMBER_LIMIT) return "too_many_members";
-      cursor = answer.nextCursor;
-      if (cursor === null) break;
+      return "slack_cursor_stalled";
     }
+    const members = read.memberIds;
     // A list the store refused was overtaken (a member event, a revoke):
     // it answers nothing, and the next question reads again.
     if (

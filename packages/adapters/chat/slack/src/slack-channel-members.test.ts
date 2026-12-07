@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  SLACK_CHANNEL_MEMBER_LIMIT,
-  SLACK_MEMBER_CACHE_TTL_MS,
-} from "@werft-ai/contracts";
+import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
 import {
   anyApprover,
   type ChannelMemberStore,
@@ -15,7 +12,10 @@ import {
   createSlackChannelMembers,
   createSlackMemberCacheInvalidator,
 } from "./slack-channel-members.ts";
-import { createSlackBotApi } from "./slack-config-api.ts";
+import {
+  createSlackBotApi,
+  type SlackChannelMemberPage,
+} from "./slack-config-api.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -379,27 +379,131 @@ describe("Slack channel member check", () => {
     expect(t.memberCalls()).toBe(2);
   });
 
-  test("a channel over the member limit is not checked and not kept", async () => {
+  test("a channel of 20,000 people is read whole, kept, and answers who is in it", async () => {
     const t = setup();
     t.inside.people = [
-      ...Array.from(
-        { length: SLACK_CHANNEL_MEMBER_LIMIT },
-        (_, i) => `U0P${i}`,
-      ),
+      ...Array.from({ length: 19_999 }, (_, i) => `U0P${i}`),
       "U0MEMBER",
     ];
 
-    expect(await t.ask(MEMBER)).toBe(false);
-    expect(t.memberCalls()).toBe(50);
+    expect(await t.ask(MEMBER)).toBe(true);
+    expect(await t.ask(STRANGER)).toBe(false);
+    expect(t.memberCalls()).toBe(101);
+    expect(t.warnings).toEqual([]);
+    const [kept] = [...t.memory.rows.values()];
+    expect(kept?.memberIds.length).toBe(20_001);
+  });
+});
+
+// Slack answering a page that does not move the read forward; every
+// question reads afresh, so each one asks Slack.
+function stalling(page: (cursor: string | null) => SlackChannelMemberPage) {
+  const now = Date.parse("2026-11-23T10:00:00.000Z");
+  const memory = memoryStore(() => now);
+  const asked: (string | null)[] = [];
+  const warnings: Record<string, unknown>[] = [];
+  const members = createSlackChannelMembers({
+    store: memory.store,
+    slack: {
+      async channelMembers(_token, input) {
+        asked.push(input.cursor);
+        return page(input.cursor);
+      },
+    },
+    botToken: async () => fakeSlackValue("xoxb"),
+    logger: { warn: (_message, fields) => warnings.push(fields ?? {}) },
+    now: () => now,
+  });
+  return { members, memory, asked, warnings };
+}
+
+describe("Slack channel member pages that stop moving", () => {
+  const question = (channelId: string) => ({
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    channelId,
+    userId: MEMBER,
+  });
+
+  test("a cursor this read already followed ends it unconfirmed, logged with the channel and the pages", async () => {
+    const t = stalling((cursor) =>
+      cursor === null
+        ? { memberIds: ["U0MEMBER"], nextCursor: "c1" }
+        : cursor === "c1"
+          ? { memberIds: ["U0OTHER1"], nextCursor: "c2" }
+          : { memberIds: ["U0OTHER2"], nextCursor: "c1" },
+    );
+
+    expect(await t.members.membership(question("G0LOOP"))).toBe("unconfirmed");
+    expect(t.asked).toEqual([null, "c1", "c2"]);
     expect(t.warnings).toEqual([
-      expect.objectContaining({ reason: "too_many_members" }),
+      {
+        event: "slack.member_check.cursor_stalled",
+        workspace_id: WORKSPACE,
+        agent_id: AGENT,
+        channel_id: "G0LOOP",
+        pages: 3,
+      },
+      expect.objectContaining({
+        event: "slack.member_check.unconfirmed",
+        reason: "slack_cursor_stalled",
+        channel_id: "G0LOOP",
+      }),
     ]);
     expect(t.memory.rows.size).toBe(0);
+    // Slack may move again: not unknowable.
+    expect(await t.members.answerMembership(question("G0LOOP"))).toBe(
+      "unconfirmed",
+    );
+  });
+
+  test("a page naming a cursor with no one in it ends the read unconfirmed", async () => {
+    const t = stalling((cursor) =>
+      cursor === null
+        ? { memberIds: [], nextCursor: "c1" }
+        : { memberIds: ["U0MEMBER"], nextCursor: null },
+    );
+
+    expect(await t.members.membership(question("G0EMPTY"))).toBe("unconfirmed");
+    expect(t.asked).toEqual([null]);
+    expect(t.warnings[0]).toEqual({
+      event: "slack.member_check.cursor_stalled",
+      workspace_id: WORKSPACE,
+      agent_id: AGENT,
+      channel_id: "G0EMPTY",
+      pages: 1,
+    });
+    expect(t.memory.rows.size).toBe(0);
+  });
+
+  test("stalled background reads give their place back: nine at once all settle", async () => {
+    const t = stalling((cursor) => ({
+      memberIds: cursor === null ? ["U0MEMBER"] : [],
+      nextCursor: "c1",
+    }));
+    const channels = Array.from({ length: 9 }, (_, i) => `G0BACK${i}`);
+
+    for (const channel of channels) {
+      expect(await t.members.cachedMembership(question(channel))).toBe(
+        "pending",
+      );
+    }
+    await t.members.idle();
+
+    expect(t.asked.length).toBe(18);
+    expect(
+      t.warnings.filter(
+        (fields) => fields.event === "slack.member_check.cursor_stalled",
+      ).length,
+    ).toBe(9);
+    expect(await t.members.cachedMembership(question("G0BACK0"))).toBe(
+      "unconfirmed",
+    );
   });
 });
 // Whether someone may answer a request: what waiting will not change (no
-// link, no bot token, a channel past the limit) is unknowable; what may
-// answer later stays unconfirmed. The other reads answer as before.
+// link, no bot token) is unknowable; what may answer later stays
+// unconfirmed. The other reads answer as before.
 describe("Slack channel member check for an answer", () => {
   const question = (t: ReturnType<typeof setup>, userId: string) => ({
     workspaceId: WORKSPACE,
@@ -427,7 +531,7 @@ describe("Slack channel member check for an answer", () => {
     });
   });
 
-  test("no Slack link, no bot token and a channel past the limit are unknowable; membership stays unconfirmed", async () => {
+  test("no Slack link and no bot token are unknowable; membership stays unconfirmed", async () => {
     const unlinked = setup();
     expect(await reads(unlinked, UNLINKED)).toEqual({
       answer: "unknowable",
@@ -445,21 +549,6 @@ describe("Slack channel member check for an answer", () => {
       membership: "unconfirmed",
       isMember: false,
     });
-
-    const crowded = setup();
-    crowded.inside.people = [
-      ...Array.from(
-        { length: SLACK_CHANNEL_MEMBER_LIMIT },
-        (_, i) => `U0P${i}`,
-      ),
-      "U0MEMBER",
-    ];
-    expect(
-      await crowded.members.answerMembership(question(crowded, MEMBER)),
-    ).toBe("unknowable");
-    expect(await crowded.members.membership(question(crowded, MEMBER))).toBe(
-      "unconfirmed",
-    );
   });
 
   test("Slack failing or rate limiting, and a store that throws, may answer later: unconfirmed", async () => {
