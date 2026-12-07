@@ -198,6 +198,39 @@ describe("WorkerHost yield preflight", () => {
     expect(state.interrupts).toBe(0);
   });
 
+  test("a preflight that throws declines once and admits every tool left in the turn", async () => {
+    const { run, state } = stoppableRun();
+    const calls = { preflight: 0 };
+    const { gateway, worker } = host(run, {
+      workspaceRefused: async () => {
+        calls.preflight += 1;
+        throw Object.assign(new Error("ENOSPC: no space left on device"), {
+          code: "ENOSPC",
+        });
+      },
+    });
+    const { loop } = await asked(run, gateway, worker);
+
+    const admitted = [
+      await run.admit("c1"),
+      await run.admit("c2"),
+      await run.admit("c3"),
+    ];
+    expect(admitted).toEqual([true, true, true]);
+    await waitFor(() => declines(gateway).length > 0, "the decline");
+    gateway.control = null;
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(declines(gateway)).toEqual(["1"]);
+    expect(calls.preflight).toBe(1);
+    expect(state.interrupts).toBe(0);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
   test("a declined turn keeps its slot and runs on to its own end on the same worker", async () => {
     const { engines, found } = workspaceProcesses([4242]);
     const { second, gateway, summary } = await declinedThenRunOn(

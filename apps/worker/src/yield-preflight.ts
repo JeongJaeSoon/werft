@@ -32,7 +32,15 @@ export async function stopUncovered(
   if (!(await run.ready()).effective.checkpoint) {
     return "The run takes no checkpoints";
   }
-  return (await host.checkpoints.parkBlocked?.(resume)) ?? stopBlocked(host);
+  const parked = await host.checkpoints.parkBlocked?.(resume);
+  if (parked !== undefined) return parked;
+  // A workspace git or the disk cannot read is no ground to refuse every
+  // tool left in the turn; it declines like any other block.
+  try {
+    return await stopBlocked(host);
+  } catch (error) {
+    return `The workspace could not be judged: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 /**
