@@ -1497,7 +1497,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 막을 전이(괄호는 그 거절을 고정하는 시험):
 
-- 한 입력에서 두 번째 턴을 내지 않는다. 입력 줄을 `FOR UPDATE`로 잡은 뒤 같은 주제에서 그 입력을 출처로 한 `m2` 턴을 찾는다(`packages/db/src/conversations/web-input-turns.test.ts` "the same input started again makes no second turn: duplicate, and nothing more is written", "two starts of one input at once make one turn"). 큐가 같은 시도를 이미 가졌으면 permit을 끝내고 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "a queue that holds the input's attempt already: the permit is ended and the start is a duplicate").
+- 한 입력에서 두 번째 턴을 내지 않는다. 입력 줄을 `FOR UPDATE`로 잡은 뒤 같은 주제에서 그 입력을 출처로 한 `m2` 턴을 찾는다. 둘째 시작이 입력 줄에서 기다렸다가 첫째의 턴을 찾는 것은 실제 PostgreSQL에서 본다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a second start of one input waits on the input's row while the first holds it, then finds the first's turn: duplicate, one turn and one permit"). PGlite는 transaction을 차례로 돌려 줄 서기를 보지 못한다. 차례로 온 두 시작은 PGlite에서 본다(`packages/db/src/conversations/web-input-turns.test.ts` "the same input started again makes no second turn: duplicate, and nothing more is written"). 큐가 같은 시도를 이미 가졌으면 permit을 끝내고 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "a queue that holds the input's attempt already: the permit is ended and the start is a duplicate").
 - 다른 사람이나 다른 주제의 입력, 없는 입력으로 턴을 내지 않는다("an input of another person or another topic, or no input, makes no turn").
 - rollout이 `on`이 아니거나 에이전트가 `paused`·`archived`면 턴도 permit도 쓰지 않는다("an agent whose rollout is not on, or which is paused or archived, gets no turn and no permit").
 - 채널 대화의 웹 입력으로 여기서 턴을 내지 않는다("a channel conversation's web input makes no turn here").
@@ -1512,7 +1512,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 웹 입력 턴의 결정 도구는 `reply`와 `no_reply`뿐이다. 큐 항목에 그 둘만 싣고, 서버도 요청자가 사람이고 Slack 설치가 없는 턴을 같은 표로 다시 본다(`packages/platform/src/conversations/conversation-read-tools.test.ts` "a web turn may answer or stay quiet, and is refused a new task or a hand-off", `apps/control-host/src/api/web-input-turns.test.ts` "a web input's turn is queued as called under its input id, attempt 1, for the person, with reply and no_reply alone").
 - 받은 입력과 다시 온 같은 요청 모두 턴 시작을 부르고, 그 결과를 받기 결과가 싣는다(`packages/platform/src/conversations/web-inputs.test.ts` "a taken input, and a replay of it, each ask for its turn, whose start the result carries"). 거절 까닭은 저장하지 않는다. 다시 온 요청이 시작을 다시 부르므로, rollout을 올린 뒤의 재전송은 턴을 낼 수 있다.
 - permit 발급은 크기 값을 검사하고, 턴 id로 호출 키를 정하며, 연결이 사라졌으면 permit을 주지 않는다(`packages/platform/src/conversations/conversation-calls-web-input.test.ts` "issueWebInputTurn checks its sizes, keys its permit by the turn, and gives no permit on a connection that is gone").
-- 잠금 순서는 에이전트(share), 주제 scope, 입력(`FOR UPDATE`), 에이전트의 rollout·상태(share) 순이다. 같은 입력의 두 시작은 입력 줄에서 줄을 선다.
+- 잠금 순서는 에이전트(share), 주제 scope, 입력(`FOR UPDATE`) 순이다. 에이전트의 rollout·상태는 처음 잡은 share 아래에서 다시 읽는다. 같은 입력의 두 시작은 입력 줄에서 줄을 선다. rollout 바꾸기와 웹 시작은 에이전트 줄에서 서로 기다리고 교착하지 않는다. 바꾸기가 먼저면 시작은 아무것도 쓰지 않고 `rollout_off`이고, 시작이 먼저면 바꾸기가 그 턴을 취소한다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a start waits on a lowering that holds its agent's row, then writes nothing: rollout_off", "a lowering waits on a start that holds its agent's row, then cancels the turn it wrote: no deadlock").
 - DM의 긴급 정지는 웹 입력 턴을 막지 않는다. 긴급 정지는 Slack binding의 것이고 DM에는 binding이 없다. 이 갈래는 발급 함수 한 곳에 있다. 에이전트 `paused`는 막는다.
 
 ### 턴 큐: 내주는 순서와 동시 실행

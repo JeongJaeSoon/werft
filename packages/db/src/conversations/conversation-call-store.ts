@@ -633,16 +633,15 @@ export function createPostgresConversationCalls(
               LIMIT 1`),
           );
           if (earlier !== undefined) return { outcome: "duplicate" };
-          // Shared, as a change of the rollout or the status writes the
-          // agent's row: one waits for the other.
+          // Under the share of the agent's row taken first: a change of the
+          // rollout or the status writes that row, so one waits for the other.
           const [agent] = await tx
             .select({
               rollout: agents.conversationRollout,
               status: agents.status,
             })
             .from(agents)
-            .where(eq(agents.id, input.agentId))
-            .for("share");
+            .where(eq(agents.id, input.agentId));
           if (agent?.status !== "active") return { outcome: "agent_inactive" };
           if (agent.rollout !== "on") return { outcome: "rollout_off" };
           await tx.insert(conversationTurns).values({
