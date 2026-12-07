@@ -170,9 +170,15 @@ export type ConversationThreadRead =
       messages: ConversationThreadMessage[];
       /** Left out: a guest's, a stranger's, or one whose author was not confirmed. */
       withheld: number;
+      /** Set when the range goes on past this page: pass it as `cursor`. */
+      next?: string;
     }
   | { outcome: "external_shared" }
-  | { outcome: "rate_limited" }
+  | {
+      outcome: "rate_limited";
+      /** What the chat asked to wait; absent when it named no wait. */
+      retryAfterMs?: number;
+    }
   | { outcome: "unavailable" };
 
 /** Reads one Slack thread with the agent's bot token. */
@@ -184,5 +190,9 @@ export interface ConversationThreadReader {
     limit: number;
     /** Only the posts from this ts on; the thread's first post comes too. */
     oldest?: string;
+    /** Only the posts up to this ts, itself included. */
+    latest?: string;
+    /** A read's `next`, with the same range: the page after it. */
+    cursor?: string;
   }): Promise<ConversationThreadRead>;
 }

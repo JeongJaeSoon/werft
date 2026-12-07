@@ -532,8 +532,16 @@ export interface SlackThreadApi {
       limit: number;
       /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
       oldest?: string;
+      /** Only the replies up to this ts, itself included. */
+      latest?: string;
+      /** A page's `nextCursor`: the next page of the same ask. */
+      cursor?: string;
     },
-  ): Promise<SlackThreadMessage[]>;
+  ): Promise<{
+    messages: SlackThreadMessage[];
+    /** Null when the range has no more. */
+    nextCursor: string | null;
+  }>;
 }
 
 /** `conversations.info`, read for whether another organization shares it. */
@@ -799,6 +807,9 @@ const threadRepliesAnswer = z.object({
       }),
     )
     .max(1000),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4096).optional() })
+    .optional(),
 });
 
 export function createSlackBotApi(
@@ -822,20 +833,28 @@ export function createSlackBotApi(
             channel: input.channelId,
             ts: input.threadTs,
             limit: String(input.limit),
-            ...(input.oldest === undefined
+            ...(input.oldest === undefined ? {} : { oldest: input.oldest }),
+            ...(input.latest === undefined ? {} : { latest: input.latest }),
+            ...(input.oldest === undefined && input.latest === undefined
               ? {}
-              : { oldest: input.oldest, inclusive: "true" }),
+              : { inclusive: "true" }),
+            ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           }),
         },
         threadRepliesAnswer,
       );
-      return answer.messages.slice(0, input.limit).map((message) => ({
-        ts: message.ts,
-        text: message.text ?? "",
-        ...(message.user === undefined ? {} : { user: message.user }),
-        ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
-        ...(message.subtype === undefined ? {} : { subtype: message.subtype }),
-      }));
+      return {
+        messages: answer.messages.slice(0, input.limit).map((message) => ({
+          ts: message.ts,
+          text: message.text ?? "",
+          ...(message.user === undefined ? {} : { user: message.user }),
+          ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
+          ...(message.subtype === undefined
+            ? {}
+            : { subtype: message.subtype }),
+        })),
+        nextCursor: answer.response_metadata?.next_cursor || null,
+      };
     },
 
     async listBots(token, cursor) {
