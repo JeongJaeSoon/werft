@@ -10,7 +10,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { SlackMessageTexts } from "../conversations/ports/slack-message-texts.ts";
+import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import {
   permitted,
@@ -29,13 +29,14 @@ export type StoredConversationTurn = {
 
 /** One turn with what it answered, still without any text. */
 export type StoredConversationTurnDetail = StoredConversationTurn & {
-  /** The topic's Slack thread; null for a web topic Slack has not placed. */
+  /** The topic's chat thread; null for a web topic the chat has not placed. */
   thread: { teamId: string; channelId: string; ts: string } | null;
   message: {
     id: ConversationInputId;
     source: "web" | "slack";
     sentAt: string;
-    slack: { channelId: string; ts: string } | null;
+    /** Where the chat holds the message; null for one only Werft has. */
+    post: { channelId: string; ts: string } | null;
   } | null;
 };
 
@@ -80,9 +81,9 @@ export function createConversationTurnListService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   store: ConversationTurnListStore;
-  slackTexts: SlackMessageTexts;
+  postTexts: ThreadPostTexts;
 }) {
-  const { authorization, agents, store, slackTexts } = deps;
+  const { authorization, agents, store, postTexts } = deps;
 
   async function readAgent(caller: Caller, agentId: string) {
     await requirePermitted(authorization, caller, "conversation_turn.read", {
@@ -163,10 +164,10 @@ export function createConversationTurnListService(deps: {
         }));
       const { message } = row;
       const replied = row.item.decision === "reply";
-      const slackLink = message?.slack
+      const link = message?.post
         ? {
-            ts: message.slack.ts,
-            url: slackMessageUrl(message.slack.channelId, message.slack.ts),
+            ts: message.post.ts,
+            url: slackMessageUrl(message.post.channelId, message.post.ts),
           }
         : null;
       if (withheld) {
@@ -180,7 +181,7 @@ export function createConversationTurnListService(deps: {
                   sent_at: message.sentAt,
                   body: null,
                   body_state: "withheld",
-                  slack: slackLink,
+                  slack: link,
                 },
               ]
             : [],
@@ -197,18 +198,18 @@ export function createConversationTurnListService(deps: {
         body = texts.inputs.get(message.id) ?? null;
         bodyState = body === null ? "unavailable" : null;
       } else if (message !== null) {
-        // A Slack message is read from Slack each time and never kept.
+        // A chat message is read from the chat each time and never kept.
         const read =
-          row.thread === null || message.slack === null
+          row.thread === null || message.post === null
             ? undefined
             : (
-                await slackTexts.texts({
+                await postTexts.texts({
                   workspaceId: caller.ownerId,
                   agentId,
                   thread: row.thread,
-                  posts: [{ ts: message.slack.ts, sentAt: message.sentAt }],
+                  posts: [{ ts: message.post.ts, sentAt: message.sentAt }],
                 })
-              ).get(message.slack.ts);
+              ).get(message.post.ts);
         if (read?.state === "read") body = read.text;
         else bodyState = read?.state ?? "unavailable";
       }
@@ -222,7 +223,7 @@ export function createConversationTurnListService(deps: {
                 sent_at: message.sentAt,
                 body,
                 body_state: bodyState,
-                slack: slackLink,
+                slack: link,
               },
             ]
           : [],

@@ -152,9 +152,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // bytes over that, so it takes 128 bytes more; ./forms takes none of it.
   // A person's own direct message topics and a topic's messages with their
   // turns put ./forms at 169,134 (174 over), so it takes 256 bytes more;
-  // ./schemas, at 172,107, fits.
-  "./schemas": 168 * 1024 + 128,
-  "./forms": 165 * 1024 + 256,
+  // ./schemas, at 172,107, fits. A conversation turn's place, reason, read
+  // tools and withheld flag and the turn's own read (its messages' body
+  // states and answer) put ./schemas at 172,273 (113 over) and ./forms at
+  // 169,272 (56 over), so each takes 128 bytes more.
+  "./schemas": 168 * 1024 + 256,
+  "./forms": 165 * 1024 + 384,
 };
 
 test("every entry has a budget", () => {

@@ -11,15 +11,14 @@ import {
 } from "@werft-ai/contracts";
 import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
 import type { AgentRecord } from "../agents/ports/agent-store.ts";
-import type { SlackMessageTexts } from "../conversations/ports/slack-message-texts.ts";
+import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
 import {
   type ConversationTurnListStore,
   createConversationTurnListService,
   type StoredConversationTurn,
   type StoredConversationTurnDetail,
 } from "./conversation-turn-list.ts";
-import { createAuthorizationPolicy } from "./policy.ts";
-import { callerFor } from "./policy.ts";
+import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type { ConversationPlaceFacts } from "./ports/conversation-access.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
@@ -56,7 +55,7 @@ function service(allow = true, exists = true) {
       turn: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
     },
-    slackTexts: { texts: async () => new Map() },
+    postTexts: { texts: async () => new Map() },
   });
   return { list, authorized, paged };
 }
@@ -201,7 +200,7 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
       id: conversationInputIdSchema.parse(randomUUID()),
       source: "slack",
       sentAt: "2026-12-07T05:00:00.000Z",
-      slack: { channelId, ts: "1764000000.000100" },
+      post: { channelId, ts: "1764000000.000100" },
     },
   };
 }
@@ -233,7 +232,7 @@ function world() {
       return { inputs: new Map(), answer: "SECRET ANSWER" };
     },
   };
-  const slackTexts: SlackMessageTexts = {
+  const postTexts: ThreadPostTexts = {
     texts: async (input) => {
       slackAsked.push(input);
       return new Map(
@@ -278,7 +277,7 @@ function world() {
       get: async () => ({ id: AGENT }) as unknown as AgentRecord,
     },
     store,
-    slackTexts,
+    postTexts,
   });
   const turn = (conversationId: string): Turn => {
     const row = rows.get(conversationId);
@@ -481,7 +480,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           answer: texts.answer ?? null,
         }),
       },
-      slackTexts: { texts: async () => slack },
+      postTexts: { texts: async () => slack },
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
   }
 
@@ -508,7 +507,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         id: inputId,
         source: "web" as const,
         sentAt: "2026-12-07T05:00:00.000Z",
-        slack: null,
+        post: null,
       },
     };
     const kept = await one(web, new Map(), {

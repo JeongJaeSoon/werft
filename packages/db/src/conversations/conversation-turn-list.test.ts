@@ -1062,7 +1062,7 @@ describe("one conversation turn, with what it answered", () => {
       id: inputId as never,
       source: "slack",
       sentAt: "2026-11-25T10:00:00.000Z",
-      slack: { channelId: PUBLIC, ts: "1764000100.000200" },
+      post: { channelId: PUBLIC, ts: "1764000100.000200" },
     });
     expect(row?.item.id as string).toBe(turnId);
     // Another agent's view of it is none.
@@ -1086,7 +1086,7 @@ describe("one conversation turn, with what it answered", () => {
     );
     const row = await detail(turnId);
     expect(row?.thread).toBeNull();
-    expect(row?.message).toMatchObject({ source: "web", slack: null });
+    expect(row?.message).toMatchObject({ source: "web", post: null });
     expect(row?.closed).toBe(true);
     expect(JSON.stringify(row)).not.toContain("배포");
 

@@ -28,7 +28,7 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     agents,
     store: createPostgresConversationTurnListStore(db),
-    slackTexts,
+    postTexts,
   });
   const directMessages = createDirectMessageReadService({
     authorization,

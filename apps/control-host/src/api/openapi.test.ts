@@ -539,6 +539,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/slack/install/start",
         "/v1/agents/{id}/slack/judgments",
         "/v1/agents/{id}/conversation-turns",
+        "/v1/agents/{id}/conversation-turns/{turn_id}",
         "/v1/agents/{id}/memory/refusals",
         "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
         "/v1/agents/{id}/memory/held",

@@ -285,7 +285,7 @@ export function createPostgresConversationTurnListStore(
                 id: message.input_id,
                 source: message.web ? "web" : "slack",
                 sentAt: iso(message.received_at),
-                slack:
+                post:
                   message.slack_channel_id && message.slack_ts
                     ? {
                         channelId: message.slack_channel_id,
