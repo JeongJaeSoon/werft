@@ -3366,7 +3366,7 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     expect(proxy?.cap_drop).toEqual(["ALL"]);
     expect(proxy?.security_opt).toEqual(["no-new-privileges:true"]);
     expect(proxy?.restart).toBe("unless-stopped");
-    expect(proxy?.mem_limit).toBe("4608m");
+    expect(proxy?.mem_limit).toBe("5120m");
     // The budget comment in compose is arithmetic over these defaults: the
     // first counted twice (the object store's bodies, model calls'), the
     // second for every other route's.

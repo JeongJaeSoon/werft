@@ -163,9 +163,9 @@ An installation upgrading to `v0.6.10` reads its to-dos in the `v0.6.10` section
 <a id="egress-proxy의-메모리-상한이-늘어난-릴리스" />
 ### Release that raises the egress proxy's memory limit
 
-From this release the egress-proxy memory limit is 1536 MiB higher (`mem_limit` from `3072m` to `4608m`). The proxy counts the request bodies it holds in three rooms: 512 MiB for bodies going to the object store, 512 MiB for model call bodies and 128 MiB for the other routes' (MCP, repository, packages, judgment). So a model call is not answered `503` for those bodies while large bundles are being uploaded or MCP and repository requests pile up. The new value takes in the proxy's memory as measured on Linux: about 1.9 bytes for each body byte held.
+From this release the egress-proxy memory limit is 2048 MiB higher (`mem_limit` from `3072m` to `5120m`). The proxy counts the request bodies it holds in three rooms: 512 MiB for bodies going to the object store, 512 MiB for model call bodies and 128 MiB for the other routes' (MCP, repository, packages, judgment). So a model call is not answered `503` for those bodies while large bundles are being uploaded or MCP and repository requests pile up. The new value takes in the proxy's memory as measured on Linux: 1.6 to 2.0 bytes for each body byte held, counted at the larger.
 
-- **Leave the host 1536 MiB more memory.** The release's compose file brings the new value, so there is no setting to change.
+- **Leave the host 2048 MiB more memory.** The release's compose file brings the new value, so there is no setting to change.
 - **Upgrade in the usual order.** The egress proxy and the api may go in either order. Migration `0477_provider_usage_first_header` adds one nullable column to `provider_usage` and rewrites no table. It fails if it cannot take its lock within `lock_timeout` (30 seconds); run migrate again then. While an earlier proxy remains the column stays empty, and an earlier api ignores the time a new proxy sends.
 - **Rolling back.** Call `upgrade` again with the earlier release file. An earlier proxy takes at most 32 exchanges from one worker, and answers `503` when no place frees within 20 seconds.
 

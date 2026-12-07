@@ -251,18 +251,18 @@ services:
     #     apps/egress-proxy/src/credential.ts)
     #     + 128 MiB of every other credential route's
     #     (DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT, request-bodies.ts))
-    #   x 1.9, the proxy's RSS per body byte held: 1024 MiB of bodies held
-    #     took its RSS from 54 to 1976 MiB (VmRSS in /proc, oven/bun:1.3.14
-    #     on Linux) = 2189 MiB
+    #   x 2.02, the most RSS per body byte held of four runs: 1024 MiB of
+    #     bodies held took the proxy's RSS from 56 to 1711-2126 MiB, 1.62 to
+    #     2.02 times (VmRSS in /proc, oven/bun:1.3.14 on Linux) = 2327 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
     #   + 2048 MiB of forward proxy queues (256 connections x 2 x 4 MiB,
     #     apps/egress-proxy/src/proxy.ts; a queue passes its cap by at most
     #     the one read that crossed it)
-    #   + 256 MiB for Bun itself = 4557 MiB, under 4608 MiB
-    # The queues are counted as bytes: neither was measured.
+    #   + 256 MiB for Bun itself = 4695 MiB, under 5120 MiB
+    # The queues are counted as bytes, the sum while they keep to their caps.
     # Change it with those caps: a limit under their sum hands the choice of
     # which exchange fails to the OOM killer.
-    mem_limit: 4608m
+    mem_limit: 5120m
 
   # `apps` profile: the sessions API and the scheduler.
   # `docker compose --profile apps up -d --build`.
