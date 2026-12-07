@@ -14,6 +14,26 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 ## v0.6.10
 
+- **운영자가 할 일: 올리기 전에 도는 턴이 끝나기를 기다린다. 올리는 동안 끊긴 턴은 `abandon` 뒤 resume으로 잇고, 첫 턴이라 checkpoint가 없으면 `start_fresh`로 잇는다.** 업그레이드는 도는 턴을 기다려 주지 않는다.
+  - 콘솔이나 API에서 `running` 턴이 0인지 본다. `backup --stop`이나 upgrade가 끊은 턴은 `outcome_unknown`이 되고, 그 세션은 `recovery_required`가 된다. 기록은 남는다.
+  - `abandon` 뒤 세션은 `stopped`이고 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다. `start_fresh`는 끊기기 전 context를 이어받지 않는다.
+- **깨지는 업그레이드 안내: 모델 자동 이전이 없어진다. 올리기 전에 연결의 사용할 모델에서 뺀 모델로 도는 에이전트를 고친다**(JeongJaeSoon/werft#2909). 그대로 올리면 그 에이전트의 세션은 다른 모델로 옮겨 가지 않고 다음 턴부터 멈춘다. 자세한 것은 아래 "운영자가 할 일"의 같은 항목에 있다.
+- **운영자가 할 일: api와 slack 역할을 함께 올리고, Slack 대화가 한산한 때 올린다**(JeongJaeSoon/werft#2907, JeongJaeSoon/werft#2956, JeongJaeSoon/werft#2965).
+  - `v0.6.9` slack replica가 섞여 도는 동안에는 에이전트가 낀 스레드의 사람 답글이 2분 뒤 판단 없이 버려질 수 있다. 새 판은 그 답글을 판단될 때까지 기다리지만, 판단자가 답글을 잡은 지 2분 안에 판단을 쓰지 못하면 `v0.6.9` replica가 그 답글을 버린다.
+  - `v0.6.9` slack 역할이 받은 멘션은 runtime이 없을 때 30분을 기다리지 않고 옛 규칙대로 약 100초 뒤 `세 번 시도했지만 답하지 못했어요`로 끝난다. 새 판이 넣은 멘션도 `v0.6.9` slack 역할은 180초 넘게 기다리면 실패로 끝낸다.
+- **운영자가 할 일: api를 web보다 먼저 올린다. 올린 뒤 열어 둔 콘솔 탭은 새로 고친다**(JeongJaeSoon/werft#2887, JeongJaeSoon/werft#2888, JeongJaeSoon/werft#2890, JeongJaeSoon/werft#2891, JeongJaeSoon/werft#2950, JeongJaeSoon/werft#2963). 새 web이 옛 api 앞에 있으면 실행 한도 화면이 새 설정을 읽지 못하고, 기본 설치 스위치를 쓸 수 없고, 운영 화면의 실행 대기열 그래프가 빠진다.
+- **운영자가 할 일: migration `0460`부터 `0473`까지 14개가 돈다. 표를 다시 쓰지 않는다. `turns`, `conversation_calls`, `conversation_judgments`에 오래 열린 transaction이 없을 때 올린다**(JeongJaeSoon/werft#2889, JeongJaeSoon/werft#2907, JeongJaeSoon/werft#2927, JeongJaeSoon/werft#2931, JeongJaeSoon/werft#2935, JeongJaeSoon/werft#2920, JeongJaeSoon/werft#2925, JeongJaeSoon/werft#2943, JeongJaeSoon/werft#2934, JeongJaeSoon/werft#2950, JeongJaeSoon/werft#2959, JeongJaeSoon/werft#2963, JeongJaeSoon/werft#2962). `v0.6.9`에서 올린 시험 설치에서는 14개가 합쳐 약 2초에 끝났고 잠금 대기는 없었다. 옛 image는 새 표와 칸을 읽지 않으므로 되돌릴 때 지울 것은 없다. 아래 항목에 따로 적지 않은 migration은 이렇다.
+  - `0460_turn_boundary_stop`: `turns`에 nullable 칸 셋과 검사 하나를 더한다. 검사는 `NOT VALID`로 더한 뒤 따로 `VALIDATE`해 쓰기를 막지 않는다. 칸을 더할 때 `lock_timeout`이 없어, `turns`에 열린 transaction이 있으면 끝날 때까지 기다린다.
+  - `0463_conversation_calls_requester_open_idx_drop`: 더는 읽지 않는 `conversation_calls`의 색인 하나를 `CONCURRENTLY`로 지워 쓰기를 기다리지 않는다. 앞선 control-host로 되돌리면 그 판은 색인 없이 같은 값을 센다. 표가 클수록 느리다.
+  - `0464_turn_sent_by_person`: `turns`에 상수 기본값(`false`) 칸 하나를 더해 행을 다시 쓰지 않는다. `lock_timeout`이 없어 `turns`에 열린 transaction이 있으면 끝날 때까지 기다리고, 그동안 뒤에 오는 `turns` 쓰기도 함께 기다린다. 시험 설치에서는 잠금을 바로 얻었다.
+  - `0465_view_marks`: 사람마다 홈 화면을 마지막으로 본 때를 두는 새 표다.
+  - `0468_judgment_waiting_until`: `conversation_judgments`와 `judgment_batches`에 nullable 칸을 하나씩 더한다. `lock_timeout`이 없다.
+  - `0472_execution_queue_samples`: 실행 대기열 길이를 분마다 한 줄 두는 새 표다(아래 항목).
+  - `lock_timeout`을 둔 것은 `0469_default_install`(5초), `0470_turn_from_person_message`와 `0473_provider_wait`(30초)다. 그 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌린다. `0466_home_timeline_indexes`는 색인을 `CONCURRENTLY`로 만든다.
+- **운영자가 할 일: scheduler가 실행 대기열 길이를 분마다 기록한다. 할 일은 없다**(JeongJaeSoon/werft#2963). scheduler pass가 분마다 한 줄(줄에 선 세션 수, 쓴 실행 slot 수, 동시 실행 slot 수)을 `execution_queue_samples`에 쓰고, 24시간 지난 줄을 지운다. 운영 화면 개요의 실행 대기열 칸 아래에 최근 24시간 그래프가 생긴다. 운영자만 본다. `v0.6.9` scheduler가 도는 동안과 scheduler가 멈춘 분은 기록이 없어 그래프에 빈칸으로 보인다. 설정 키는 없다.
+
+이 판은 실행 slot과 대화 칸이 찼을 때 일을 실패시키지 않고 줄에 세운다. 사람이 부른 멘션과 에이전트가 낀 스레드의 답글은 runtime이 없으면 30분까지 기다리고, 그 안에 답하지 못한 멘션은 `답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요` 한 줄로 끝난다(JeongJaeSoon/werft#2965). 부른 멘션이 10초 넘게 차례를 기다리면 스레드에 `앞선 요청을 처리하고 있어요. 곧 답할게요`를 한 번 남긴다(JeongJaeSoon/werft#2954). 에이전트가 낀 스레드에 사람이 멘션 없이 단 답글은 시간이 지나도 버리지 않고 판단될 때까지 기다린다(JeongJaeSoon/werft#2956). 모델 회사가 429로 호출을 돌려보내면 egress proxy가 호출을 잡아 두고, 줄이 서 있는 동안 연결과 모델마다 0.25초에 하나씩 다시 보낸다. 기다려도 지나지 못하는 큰 호출은 바로 끝낸다(JeongJaeSoon/werft#2943, JeongJaeSoon/werft#2959, JeongJaeSoon/werft#2962). 사람의 답을 기다리는 턴은 늘 park해 실행 자리를 내놓는다. 답 없이 모두 만료된 요청의 세션은 거절로 끝나지 않고 일시 정지한 채 자리를 내놓았다가, 사람이 답하거나 메시지를 보내면 이어 간다(JeongJaeSoon/werft#2914, JeongJaeSoon/werft#2944, JeongJaeSoon/werft#2957). 오래 돈 턴은 다른 주인의 세션에 slot을 양보하고(JeongJaeSoon/werft#2889, JeongJaeSoon/werft#2891), 긴 일은 slot의 70%까지만 새로 받는다(JeongJaeSoon/werft#2887). 운영 화면에는 실행 대기열의 최근 24시간 그래프가 생긴다(JeongJaeSoon/werft#2963). 스킬과 워크스페이스 MCP 서버에 기본 설치를 두어 새 에이전트에만 붙인다(JeongJaeSoon/werft#2950). `v0.6.9` Release 본문의 알려진 문제(갓 뜬 worker가 turn 없이 slot을 내놓아 `queued` turn이 시작하지 못함)를 고쳤다(JeongJaeSoon/werft#2899). 이 판에는 migration `0460`부터 `0473`까지가 있다. 위 안내와 아래 "운영자가 할 일"을 읽는다.
+
 ### 보안
 
 - **Claude 세션이 내장 MCP 서버 `werft`의 resource(설치된 판의 문서 페이지)를 사람에게 묻지 않고 목록으로 보고 읽는다**(JeongJaeSoon/werft#2919). 올리는 것 말고 따로 할 일은 없다.
@@ -46,7 +66,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 모델 회사의 429(초 단위 retry-after)는 엔진에 넘기지 않고 proxy가 그 시간 뒤에 같은 호출을 다시 보낸다. retry-after가 없는 429(월 지출 한도)와 잡아 두는 시간을 넘는 429는 전처럼 엔진에 넘긴다.
   - 모델 회사가 1분에 주는 입력 토큰보다 큰 요청은 기다려도 지나지 못하므로 413으로 끝낸다. Slack 멘션이면 스레드에 `요청이 이 모델의 한도보다 커서 처리할 수 없어요`라고 알리고 다시 시도하지 않는다.
   - Slack 멘션의 turn이 모델 회사를 기다리다 끝나면 시도 수에 넣지 않고 5초 뒤 다시 한다. 실제 오류로 끝난 시도만 세 번까지 센다.
-  - egress proxy와 api를 모두 올린 뒤에 켜진다. 한쪽만 올라간 동안에는 전과 같이 동작한다. 되돌릴 때도 한쪽만 내려가면 전과 같이 동작한다.
+  - egress proxy와 api를 모두 올린 뒤에 켜진다. 한쪽만 올라간 동안에는 전과 같이 동작한다. 되돌릴 때도 한쪽만 내려가면 전과 같이 동작한다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429는 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다.
   - migration 셋이 들어 있다. `0470_turn_from_person_message`는 `turns`에 열 하나를 더한다(기본값이 상수라 행을 다시 쓰지 않는다). `0471_provider_call_line`은 줄 표 `provider_call_line`을 만들고 `provider_throttles`에 열 하나를 더한다. `0473_provider_wait`는 `conversation_calls`, `conversation_turn_permits`, `provider_throttles`에 열을 더한다. 0470과 0473은 `lock_timeout` 30초 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌리면 된다. 옛 image는 이 표와 열을 읽지 않으므로 되돌릴 때 지울 것은 없다.
 - **모델 회사가 호출에 429로 답하면 연결과 모델별로 DB에 남기고 지표로 보인다**(JeongJaeSoon/werft#2943). 지표는 `werft_provider_throttled`(retry-after가 아직 지나지 않았으면 1)와 `werft_provider_throttles_total`이고, 라벨은 `connection`과 `model`이다. 호출과 그 답, 엔진의 재시도는 달라지지 않는다.
   - status가 429이고 retry-after가 초 단위 정수인 답만 센다. 날짜 형식이거나 retry-after가 없는 429는 세지 않는다.
@@ -69,10 +89,10 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **워크스페이스 MCP 서버를 20개로 세어 막던 상한을 없앴습니다**(JeongJaeSoon/werft#2932). 이제 서버는 세션 하나가 실어 갈 수 있는 크기인 64개까지 더할 수 있습니다. 서버는 에이전트마다 기본으로 켜지므로, 그보다 많으면 세션이 서버를 받지 못해 65번째는 전처럼 `409 MCP_SERVER_QUOTA_EXCEEDED`로 거절하고, 문구는 설정 크기를 넘는다고 알립니다. 올릴 때 할 일은 없습니다.
   - `GET /v1/workspace/mcp-servers`와 `GET /v1/agents/{id}/mcp/workspace-servers`의 응답에서 `limit` 칸이 빠졌습니다. 이 값을 읽는 스크립트는 치웁니다.
 - **사람의 답을 기다리는 턴이 실행 자리를 쥔 채 30분 뒤 거절되지 않고, 자리를 내놓고 답을 기다린다.** 시간 park가 늘 켜져 있다. 승인·질문 요청이 5분(`pending_request_park_after_sec`) 동안 답을 받지 못하면 그 턴이 park되어 세션이 일시 정지하고 자리를 돌려준다. 요청은 등록된 뒤 7일(`parked_request_ttl_sec`)까지 답을 받고, 답이 오면 세션이 다시 차례를 기다려 자리를 받아 이어 간다. 7일 동안 답이 없으면 요청은 만료되고 세션은 일시 정지한 채 자리를 쥐지 않고 남는다. 그 뒤에도 만료된 요청에 답하면(허용·거절) 이어 가고, 사람이 새 메시지를 보내거나 resume하면 요청을 거절로 보고 이어 간다. API 키와 Slack 봇의 메시지는 깨우지 않는다(JeongJaeSoon/werft#2957).
-  - 자리가 모두 찼고 자리가 나면 뜰 세션이 기다리면, 5분을 기다리지 않고 바로 park한다. 가장 오래 답을 기다린 턴부터, 기다리는 세션 수만큼만 park한다. 자리가 남으면 전처럼 5분 뒤에 park한다.
+  - 자리가 모두 찼고 자리가 나면 뜰 세션이 기다리면, 5분을 기다리지 않고 바로 park한다. 가장 오래 답을 기다린 턴부터, 기다리는 세션 수만큼만 park한다. 자리가 남으면 전처럼 5분 뒤에 park한다. 세션 주인이 한 사람뿐인 설치에서는 자리가 모두 차도 바로 park하지 않고 5분 뒤에 park한다.
   - `timed_park_enabled`는 더는 쓰지 않는다. API는 이 키를 받아 저장하지만 어디에도 읽지 않으며, 다음 릴리스에서 지운다. `false`를 저장해 둔 설치도 이번 릴리스부터 park한다. 할 일은 없고, 이 키를 보내던 스크립트는 다음 릴리스 전에 그 줄을 뺀다.
   - 시간 park를 꺼 두었던 설치(기본값)에서 달라지는 것: 5분 넘게 답이 없는 요청의 세션이 `paused`(답을 기다림)로 보이고, 요청의 만료 시각이 30분 뒤에서 7일 뒤로 바뀌고, park 때와 그 뒤에 요청자와 에이전트 관리자에게 Slack 안내가 간다. 답 없이 만료된 요청의 세션은 일시 정지한 채 사람을 기다리고, 그 요청은 대기 목록에 `expired: true`로 남아 답을 받는다.
-  - 세션 이벤트 스트림의 `input_wait` 기록에 `stage: held`가 새로 생긴다. 요청이 답 없이 만료되었지만 세션이 일시 정지한 채 그 답을 기다릴 때 쓰고, `expired`는 이제 만료된 요청이 거절로 처리될 때만 쓴다. 스트림을 읽는 스크립트는 모르는 `stage` 값을 건너뛰게 둔다. 웹 콘솔 대화에는 "기한이 지나 일시 정지했습니다…" 줄로 보이고, v0.6.9 웹 콘솔은 이 줄을 보이지 않는다.
+  - 세션 이벤트 스트림의 `input_wait` 기록에 `stage: held`가 새로 생긴다. 요청이 답 없이 만료되었지만 세션이 일시 정지한 채 그 답을 기다릴 때 쓰고, `expired`는 이제 만료된 요청이 거절로 처리될 때만 쓴다. 스트림을 읽는 스크립트는 모르는 `stage` 값을 건너뛰게 둔다. 웹 콘솔 대화에는 "기한이 지나 일시 정지했습니다…" 줄로 보인다. v0.6.9 웹 콘솔은 대화 보기에 이 줄을 보이지 않고, 타임라인에는 `system · input_wait` 한 줄로 원래 이름 그대로 보인다.
   - park할 수 없는 요청은 전처럼 30분(`pending_request_ttl_sec`)에 거절로 닫힌다. 승인 대기 checkpoint를 남기지 못한 요청, `auto` 모드에서 분류기가 거절해 사람에게 묻는 호출, park를 모르는 옛 worker의 요청이 그렇다.
   - api와 scheduler, reconciler 어느 것을 먼저 올려도 된다. 섞여 도는 동안 v0.6.9 api는 만료된 요청의 답을 409 `REQUEST_EXPIRED`로 거절하고, 그 reconciler는 답 없이 만료된 묶음을 거절로 이어 간다. 새 api를 v0.6.9 웹 콘솔로 열면 만료된 요청은 답 단추가 꺼진 채 보이고, 세션은 resume으로 이어 간다. 늦은 답은 새 웹 콘솔에서 한다. 되돌리면 `timed_park_enabled`를 다시 읽는다. 그동안 park된 요청은 7일까지 답을 받고, 그 키가 꺼져 있으면 답 없이 만료된 세션은 사람의 resume을 기다린다.
 - **환경 변수를 워크스페이스 100개, 에이전트마다 50개로 세어 막던 상한을 없앴습니다**(JeongJaeSoon/werft#2938). 이제 변수를 더할 때 `409 VARIABLE_QUOTA_EXCEEDED`로 거절하지 않습니다. 변수 하나의 이름(64자)과 값(48 KB), 세션 하나가 받는 값의 합(128 KB)은 전처럼 막습니다. 롤링 업그레이드 중 옛 api는 100/50에서 아직 409를 냅니다. 올릴 때 할 일은 없습니다.
@@ -128,6 +148,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 스킬은 `PUT /v1/workspace/skills/{name}/default-install`로 켜고 끈다. 승인된 현재 버전이 있는 스킬만 붙인다. 승인 대기 중이거나 보관된 버전뿐인 스킬, 저장소에서 숨겨지거나 빠진 스킬, 워크스페이스가 이미 붙인 스킬은 붙이지 않는다.
   - 서버 목록과 스킬 목록의 답에 `default_install`이 늘 들어간다. 켜고 끈 일은 영수증(`set_workspace_mcp_default_install`, `set_skill_default_install`)에 남는다.
   - migration 하나가 `skill_default_installs` 표와 `workspace_mcp_servers.default_install` 열(기본값 true)을 더한다. 옛 image는 둘 다 읽지 않으므로 되돌릴 때 지울 것은 없다.
+  - control-host를 `v0.6.9`로 되돌리면 꺼 둔 기본 설치가 무시되고, 그동안 만드는 새 에이전트는 모든 워크스페이스 MCP 서버를 받는다.
   - **api를 web보다 먼저 올린다.** 이 값을 보이거나 바꾸는 web 화면은 이 api가 올라간 뒤에만 쓸 수 있다.
 - **GitHub 상한 변경, 저장소의 GitHub App 고정, push 요청과 그 거절, 에이전트의 저장소 연결, 답이 풀어 준 대기 재개, 첫 관리자 설치·관리자 복구, 비밀번호 재설정 완료도 영수증에 그 요청의 id(`request_id`)를 적는다**(JeongJaeSoon/werft#2886). 올릴 때 할 일은 없다.
   - 저장소 연결은 권한 판정을 남기지 않아, `request_id`는 그 도구 호출의 id이고 이을 판정 행은 없다.
