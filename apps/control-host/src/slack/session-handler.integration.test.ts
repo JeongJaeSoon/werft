@@ -5681,9 +5681,12 @@ describe.each(ENGINES)(
           cursor: undefined,
           limit: 10,
         });
-      expect(page.items.find((item) => item.id === turn.turn_id)).toMatchObject(
-        { decision: "route_to_task", thread_task_session_id: task },
-      );
+      expect(
+        page.items.find((row) => row.item.id === turn.turn_id)?.item,
+      ).toMatchObject({
+        decision: "route_to_task",
+        thread_task_session_id: task,
+      });
       // The same turn's effect again: nothing more.
       expect(await endings()).toMatchObject({ ended: 0, routed: 0 });
       expect(await routeTasks().route(turn.turn_id)).toBe("none");

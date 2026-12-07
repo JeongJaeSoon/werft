@@ -1,6 +1,6 @@
 {
-  "id": "5b0e8e3c-f118-4028-b0f1-f42994059342",
-  "prevId": "edb85e5c-dc16-4cbc-a7a7-aae545f37c5d",
+  "id": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
+  "prevId": "5b0e8e3c-f118-4028-b0f1-f42994059342",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7374,6 +7374,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "read_tools": {
+          "name": "read_tools",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'::text[]"
         },
         "expires_at": {
           "name": "expires_at",

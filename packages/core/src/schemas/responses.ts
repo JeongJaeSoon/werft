@@ -163,6 +163,7 @@ import {
   putTeamBudgetLimitResponseSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
+  readConversationTurnResponseSchema,
   readDmTopicResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
@@ -535,6 +536,8 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack-bindings": listSlackBindingsResponseSchema,
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
+  "GET /v1/agents/{id}/conversation-turns/{turn_id}":
+    readConversationTurnResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
   "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
