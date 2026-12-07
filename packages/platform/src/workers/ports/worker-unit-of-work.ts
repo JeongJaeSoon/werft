@@ -257,6 +257,9 @@ export type ProviderUsageInput = {
   };
   // The price data `priceFor` reads, recorded with the call.
   priceVersion?: string;
+  // How long the answer's head took from the request's going, when the
+  // proxy said: a time, and nothing of the request or the answer.
+  firstHeaderMs?: number | undefined;
 };
 
 export type ProviderUsageResult =
@@ -340,9 +343,8 @@ export type SeatSettings = {
   slotHoldSec: number;
 } & LongWorkSettings;
 
-/** What makes work long, and the part of the slots it is newly given. */
+/** What makes work long. */
 export type LongWorkSettings = {
-  longSharePercent: number;
   longTurnSec: number;
   longSessionSec: number;
 };

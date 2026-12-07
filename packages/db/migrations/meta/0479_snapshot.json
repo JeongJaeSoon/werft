@@ -1,6 +1,6 @@
 {
-  "id": "db72b243-e8b2-4760-86d4-75be4e4fd756",
-  "prevId": "ecf9a2c2-fd01-48df-95d4-5e778bcf75fb",
+  "id": "0e2cff23-fa05-4467-be62-6a76fc124b08",
+  "prevId": "ce0ec7a3-8723-4baf-931f-1358e03481ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15315,6 +15315,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "first_header_ms": {
+          "name": "first_header_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",

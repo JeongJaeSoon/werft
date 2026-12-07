@@ -32,12 +32,14 @@ export type LineGrade = "first" | "second";
  * How long a call is held for its turn in the line, from its first question,
  * by its grade: a call a person waits on for longer than the rest. Both are
  * inside what an engine waits for an answer's first bytes (6 min); past it
- * the call is answered 503, or handed the 429 that came then.
+ * the call is answered 503, or handed the 429 that came then. A conversation
+ * turn's call is held no longer than its turn runs, whatever its grade.
  */
-export const LINE_HOLD_MS: Readonly<Record<LineGrade, number>> = {
+export const LINE_HOLD_MS = {
   first: 240_000,
   second: 120_000,
-};
+  conversation: 120_000,
+} as const satisfies Record<LineGrade | "conversation", number>;
 /** How soon a waiting call asks again when its answer named no time. */
 const ASK_AGAIN_MS = 1_000;
 
@@ -185,38 +187,6 @@ export async function decidedWithin<A extends Answer>(
     const refused = again.kind === "refused" && again.status !== 503;
     return refused || clock.now() < until ? again : last;
   }
-}
-
-/**
- * `decidedWithin` for the calls an outage holds, `max` of them at once: one
- * over it is answered undecided at once, so an outage's held calls leave
- * the other routes their slots.
- */
-export function outageHold(
-  max: number,
-  backoffMs: readonly number[],
-  logger: { warn(message: string, fields?: Record<string, unknown>): void },
-) {
-  let held = 0;
-  return async <A extends Answer>(
-    ask: (withinMs: number) => Promise<A>,
-    clock: HoldClock,
-    ms: number,
-    first: A,
-  ): Promise<A> => {
-    if (held >= max) {
-      logger.warn("Not holding an undecided provider call: too many held", {
-        held,
-      });
-      return first;
-    }
-    held += 1;
-    try {
-      return await decidedWithin(ask, { ms, backoffMs }, clock, first);
-    } finally {
-      held -= 1;
-    }
-  };
 }
 
 /** The headers of a Messages call's first question; none for another route. */

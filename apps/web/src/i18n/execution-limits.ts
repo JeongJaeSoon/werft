@@ -131,25 +131,11 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음에 끝나는 턴부터 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.hold.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
   "limits.hold.saved": "자리 지키는 시간을 저장했습니다.",
-  "limits.longShare.title": "긴 일 칸",
-  "limits.longShare.hint":
-    "긴 일에 새로 내주는 실행 자리의 비율입니다. 긴 일이 이만큼 자리를 쥐고 있으면 새로 뜨는 것은 짧은 일뿐입니다. 칸은 아무리 작아도 한 자리입니다.",
-  "limits.longShare.detail":
-    "이미 도는 긴 턴은 끊지 않습니다. 칸에 막힌 긴 일은 뒤의 짧은 일을 막지 않고, 긴 세션이 턴을 끝내고 자리를 내놓을 때 그 자리를 받습니다.",
-  "limits.longShare.label": "긴 일 칸 (%)",
-  "limits.longShare.unit": "%",
-  "limits.longShare.value": "{value}%",
-  "limits.longShare.refused":
-    "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
-  "limits.longShare.applies":
-    "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
-  "limits.longShare.invalid": "1부터 {max}까지의 정수(%)를 적으세요.",
-  "limits.longShare.saved": "긴 일 칸을 저장했습니다.",
   "limits.longTurn.title": "긴 턴 시간",
   "limits.longTurn.hint":
-    "턴 하나가 이만큼 열려 있으면 그 자리를 긴 일로 셉니다.",
+    "마지막으로 끝난 턴이 이만큼 돌았으면 그 세션을 긴 일로 봅니다. 턴이 끝날 때도, 줄에서 기다릴 때도 같습니다.",
   "limits.longTurn.detail":
-    "긴 일로 세어도 그 턴은 끊지 않습니다. 긴 일 칸이 얼마나 찼는지만 바뀝니다.",
+    "긴 일로 보아도 그 턴은 끊지 않습니다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 섭니다. 사람이 직접 보낸 다음 턴은 짧은 일입니다.",
   "limits.longTurn.label": "긴 턴 시간 (초)",
   "limits.longTurn.unit": "초",
   "limits.longTurn.value": "{value}초",
@@ -163,7 +149,7 @@ export const executionLimitsKo = {
   "limits.longSession.hint":
     "최근 24시간에 세션의 턴이 돈 시간을 더해 이만큼이 되면 그 세션을 긴 일로 셉니다.",
   "limits.longSession.detail":
-    "긴 세션의 다음 턴은 긴 일 칸에 자리가 있을 때 뜨고, 칸이 차 있으면 기다립니다.",
+    "긴 세션의 다음 턴은 기다리는 짧은 일이 있으면 그 뒤에 서고, 없으면 빈 자리로 바로 뜹니다.",
   "limits.longSession.label": "긴 세션 시간 (초)",
   "limits.longSession.unit": "초",
   "limits.longSession.value": "{value}초",
@@ -443,25 +429,11 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next turn that ends. No worker is restarted.",
     "limits.hold.invalid": "Enter a whole number of seconds from 0 to {max}.",
     "limits.hold.saved": "Saved the slot hold time.",
-    "limits.longShare.title": "Long work share",
-    "limits.longShare.hint":
-      "The part of the execution slots long work is newly given. While long work holds this many, only short work starts. The share is never under one slot.",
-    "limits.longShare.detail":
-      "A long turn already running is not cut. Long work the share holds back does not hold up short work behind it, and takes the slot a long session gives up at the end of a turn.",
-    "limits.longShare.label": "Long work share (%)",
-    "limits.longShare.unit": "%",
-    "limits.longShare.value": "{value}%",
-    "limits.longShare.refused":
-      "no worker is started and no new turn is handed to a worker.",
-    "limits.longShare.applies":
-      "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
-    "limits.longShare.invalid": "Enter a whole number from 1 to {max}.",
-    "limits.longShare.saved": "Saved the long work share.",
     "limits.longTurn.title": "Long turn time",
     "limits.longTurn.hint":
-      "A turn open this long makes its slot count as long work.",
+      "When the last turn that ended ran this long, its session counts as long work, at a turn's end and while it waits in line alike.",
     "limits.longTurn.detail":
-      "Counted as long work, the turn is still not cut. Only how full the long work share is changes.",
+      "Counted as long work, the turn is still not cut. Long work waits only behind short work that is waiting. A next turn a person sent is short work.",
     "limits.longTurn.label": "Long turn time (seconds)",
     "limits.longTurn.unit": "seconds",
     "limits.longTurn.value": "{value} seconds",
@@ -476,7 +448,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.hint":
       "A session whose turns ran this long in total over the last 24 hours counts as long work.",
     "limits.longSession.detail":
-      "A long session's next turn starts while the long work share has room, and waits while it is full.",
+      "A long session's next turn waits behind short work that is waiting, and starts in a free slot at once when there is none.",
     "limits.longSession.label": "Long session time (seconds)",
     "limits.longSession.unit": "seconds",
     "limits.longSession.value": "{value} seconds",
@@ -760,25 +732,11 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると 10 秒以内に、次に終わるターンから適用されます。worker を起動し直しません。",
     "limits.hold.invalid": "0 から {max} までの整数 (秒) を入力してください。",
     "limits.hold.saved": "枠を保つ時間を保存しました。",
-    "limits.longShare.title": "長い仕事の枠",
-    "limits.longShare.hint":
-      "長い仕事に新しく渡す実行枠の割合です。長い仕事がこれだけ枠を使っているあいだは、新しく起動するのは短い仕事だけです。枠は最低でも 1 枠です。",
-    "limits.longShare.detail":
-      "すでに動いている長いターンは止めません。枠で待たされた長い仕事は後ろの短い仕事を止めず、長いセッションがターンの終わりに枠を手放したときにその枠を受け取ります。",
-    "limits.longShare.label": "長い仕事の枠 (%)",
-    "limits.longShare.unit": "%",
-    "limits.longShare.value": "{value}%",
-    "limits.longShare.refused":
-      "新しい worker を起動せず、worker に新しいターンを渡しません。",
-    "limits.longShare.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
-    "limits.longShare.invalid": "1 から {max} までの整数を入力してください。",
-    "limits.longShare.saved": "長い仕事の枠を保存しました。",
     "limits.longTurn.title": "長いターンの時間",
     "limits.longTurn.hint":
-      "ターンがこれだけ開いていると、その枠を長い仕事として数えます。",
+      "最後に終わったターンがこれだけ動いたら、そのセッションを長い仕事として扱います。ターンが終わるときも、列で待つときも同じです。",
     "limits.longTurn.detail":
-      "長い仕事として数えても、そのターンは止めません。長い仕事の枠の埋まり具合だけが変わります。",
+      "長い仕事として扱っても、そのターンは止めません。長い仕事は、待っている短い仕事があるときだけその後ろに並びます。人が自分で送った次のターンは短い仕事です。",
     "limits.longTurn.label": "長いターンの時間 (秒)",
     "limits.longTurn.unit": "秒",
     "limits.longTurn.value": "{value} 秒",
@@ -793,7 +751,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longSession.hint":
       "直近 24 時間にセッションのターンが動いた時間の合計がこれに達すると、そのセッションを長い仕事として数えます。",
     "limits.longSession.detail":
-      "長いセッションの次のターンは、長い仕事の枠に空きがあれば起動し、埋まっていれば待ちます。",
+      "長いセッションの次のターンは、待っている短い仕事があればその後ろに並び、なければ空いている枠ですぐ起動します。",
     "limits.longSession.label": "長いセッションの時間 (秒)",
     "limits.longSession.unit": "秒",
     "limits.longSession.value": "{value} 秒",

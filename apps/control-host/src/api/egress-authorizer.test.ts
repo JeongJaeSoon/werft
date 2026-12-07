@@ -32,6 +32,7 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
+  EGRESS_FIRST_HEADER_MS_HEADER,
   EGRESS_PRIVATE_DENY_PATH,
   EGRESS_USAGE_PATH,
   egressAuthorizerConfigFromEnv,
@@ -421,6 +422,53 @@ describe("usage reports", () => {
     expect(retry.status).toBe(200);
     // A replay prices nothing: the answer is what was charged.
     expect(await retry.json()).toEqual({ cost_usd: 0.025, priced_by: "table" });
+  });
+
+  /** The row's time to its answer's head, of a report sent with `header`. */
+  async function firstHeaderMsOf(header: string | undefined) {
+    const claim = await claimed(db, gateway);
+    const exchangeId = crypto.randomUUID();
+    const response = await ask(
+      {
+        exchange_id: exchangeId,
+        session_id: claim.session_id,
+        attempt_id: claim.attempt_id,
+        usage: { model: "claude-opus-5", ...counts },
+      },
+      {
+        path: EGRESS_USAGE_PATH,
+        headers:
+          header === undefined
+            ? {}
+            : { [EGRESS_FIRST_HEADER_MS_HEADER]: header },
+      },
+    );
+    expect(response.status).toBe(200);
+    const [row] = await db
+      .select({ firstHeaderMs: schema.providerUsage.firstHeaderMs })
+      .from(schema.providerUsage)
+      .where(eq(schema.providerUsage.exchangeId, exchangeId));
+    return row?.firstHeaderMs;
+  }
+
+  test("a report's time to its answer's head is kept on the call's row", async () => {
+    expect(await firstHeaderMsOf("1234")).toBe(1234);
+  });
+
+  test("a report from a proxy that sends no time leaves the column null", async () => {
+    expect(await firstHeaderMsOf(undefined)).toBeNull();
+  });
+
+  test("the time column keeps digits only: a header carrying anything else, a body's text or a figure too long for it, is not kept and the report still counts", async () => {
+    for (const header of [
+      '{"messages":[{"role":"user","content":"hello"}]}',
+      "12 hello",
+      "-5",
+      "1.5",
+      "1234567890",
+    ]) {
+      expect([header, await firstHeaderMsOf(header)]).toEqual([header, null]);
+    }
   });
 });
 
