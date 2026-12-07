@@ -138,7 +138,7 @@ export function entrustedSeats(
  * lock both ask this.
  */
 export function yieldReturnWaits(othersInLine: number): boolean {
-  return othersInLine === 0;
+  return othersInLine > 0;
 }
 
 // A session that gave its slot back for room just now asked no turn to
