@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   conversationTurnLimitReached,
+  createConversationReadTools,
   hashConversationCallToken,
   placeSource,
   type SourceKey,
@@ -606,6 +607,53 @@ describe("the read tools' store on PostgreSQL", () => {
     );
     await admit(older, "read_turns");
     expect((await permitOf(older.turnId))?.readTools).toBeNull();
+  });
+
+  // The server's decision tool call, as the runtime makes it: neither a
+  // thread, a channel door nor a summary is asked on these turns.
+  const tools = () =>
+    createConversationReadTools({
+      store: store(),
+      threads: {} as never,
+      door: {} as never,
+      contexts: {} as never,
+    });
+  const FOUR: ConversationDecision[] = [
+    { tool: "reply", body: "답", reason: "asked" },
+    { tool: "no_reply", reason: "not asked" },
+    { tool: "route_to_task", task_id: randomUUID(), reason: "its task's" },
+    {
+      tool: "spawn_task",
+      goal: "write the report",
+      done_when: "the report is in the thread",
+      repository: "repo-main",
+      reason: "new work",
+    },
+  ];
+
+  test('a decision tool after a read tool leaves only the read tool\'s name: read_turns then each of the four decisions is ["read_turns"]', async () => {
+    for (const decision of FOUR) {
+      const turn = await leased();
+      await admit(turn, "read_turns");
+      await tools().decide({ ...turn, decision });
+      expect({
+        tool: decision.tool,
+        readTools: (await permitOf(turn.turnId))?.readTools,
+      }).toEqual({ tool: decision.tool, readTools: ["read_turns"] });
+    }
+  });
+
+  test("a decision tool refused as not allowed leaves no name either, and a turn that read nothing names nothing", async () => {
+    for (const decision of FOUR.slice(2)) {
+      const turn = await leased(open, {
+        requester: { kind: "agent", id: "U0BOT" },
+      });
+      expect(await tools().decide({ ...turn, decision })).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect((await permitOf(turn.turnId))?.readTools).toEqual([]);
+    }
   });
 
   test("the thirteenth tool call is refused and counted, and the turn's end records the server's tool limit", async () => {

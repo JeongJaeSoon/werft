@@ -477,6 +477,22 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     ).toBeDefined();
   });
 
+  test("a turn that read nothing has no read line on its row and says so in its detail", async () => {
+    serve(
+      [turn(1, { read_tools: [] })],
+      detail(1, { turn: turn(1, { read_tools: [] }) }),
+    );
+    const user = await setupUser();
+    const list = await table();
+    const button = await within(list).findByRole("button", {
+      name: /대화 턴 자세히 보기/,
+    });
+    expect(list.textContent).not.toContain("읽은 것:");
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    await within(dialog).findByText("읽은 것이 없습니다");
+  });
+
   test("a withheld turn says whose it is and shows no text", async () => {
     serve(
       [turn(1, { place: "dm", withheld: true })],
