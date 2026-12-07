@@ -50,6 +50,12 @@ export type PassContext = {
   workerLimitsUnread: boolean;
 };
 
+/** A step's view of the pass: of the store, only the calls it makes. */
+export type PassWith<K extends keyof SchedulerStore> = Omit<
+  PassContext,
+  "store"
+> & { store: Pick<SchedulerStore, K> };
+
 /**
  * Building this launch waits for a pass that can read the worker limits: it
  * has none of its own, and a default nobody chose is never started.

@@ -1,5 +1,5 @@
 import { ROOM_WAIT_BEFORE_SLOT_RETURN_MS } from "./options.ts";
-import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
+import { fieldsOf, type PassWith, refOf } from "./pass-context.ts";
 import type {
   ExecutionObservation,
   ExecutionRoomError,
@@ -9,6 +9,16 @@ import type {
   IdleWorkers,
   PersonWaits,
 } from "./ports/scheduler-store.ts";
+
+type CapacityPass = PassWith<
+  | "clearCapacityWait"
+  | "hastenPark"
+  | "idleWorkers"
+  | "recordCapacityWait"
+  | "recordRoomWait"
+  | "requestIdleStop"
+  | "returnSlotAfterRoomWait"
+>;
 
 /**
  * The provider's reason an unclaimed launch's resource has no room, or
@@ -52,7 +62,7 @@ export function stillWithoutRoom(
  * took its slot within that time again.
  */
 export async function waitForCapacity(
-  ctx: PassContext,
+  ctx: CapacityPass,
   execution: ActiveExecution,
   message: string,
 ): Promise<void> {
@@ -97,7 +107,7 @@ export async function waitForCapacity(
 
 /** The wait ended: the resource has room now, or is no longer pending. */
 export async function capacityFound(
-  ctx: PassContext,
+  ctx: CapacityPass,
   execution: ActiveExecution,
   observed: ExecutionObservation,
 ): Promise<void> {
@@ -159,7 +169,7 @@ export function idleStopsWanted(pressure: SlotPressure): IdleStopVerdict {
  * by the store and the next is asked instead. Returns how many were asked.
  */
 export async function makeSlotRoom(
-  ctx: PassContext,
+  ctx: CapacityPass,
   workers: IdleWorkers,
   pressure: Omit<SlotPressure, "stopping">,
 ): Promise<number> {
@@ -209,7 +219,7 @@ export async function makeSlotRoom(
  * from person waits: parks open already and the ones brought forward.
  */
 export async function hastenParks(
-  ctx: PassContext,
+  ctx: CapacityPass,
   waits: PersonWaits,
   pressure: SlotPressure,
 ): Promise<number> {
@@ -256,7 +266,7 @@ export async function hastenParks(
  * as the wait lasts.
  */
 export async function waitForRoom(
-  ctx: PassContext,
+  ctx: CapacityPass,
   execution: Pick<ActiveExecution, "executionId" | "generation" | "sessionId">,
   error: ExecutionRoomError,
 ): Promise<void> {
@@ -286,7 +296,7 @@ export async function waitForRoom(
  * never one: only a worker no turn will be cut on is idle.
  */
 async function makeRoom(
-  ctx: PassContext,
+  ctx: CapacityPass,
   execution: ActiveExecution,
 ): Promise<void> {
   const { lock, logger, store, summary } = ctx;

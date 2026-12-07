@@ -8,7 +8,7 @@ import {
   DEFAULT_TURN_YIELDS_PER_PASS,
   type TurnYieldSettings,
 } from "./options.ts";
-import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
+import { fieldsOf, type PassWith, refOf } from "./pass-context.ts";
 import type { SlotTurn } from "./ports/scheduler-store.ts";
 import { type YieldVerdict, yieldsWanted } from "./yield.ts";
 
@@ -21,7 +21,13 @@ import { type YieldVerdict, yieldsWanted } from "./yield.ts";
  * the stage and leaves what was asked as it is.
  */
 export async function requestYields(
-  ctx: PassContext,
+  ctx: PassWith<
+    | "idleWorkers"
+    | "inspectDemand"
+    | "requestTurnYield"
+    | "runningTurns"
+    | "withdrawTurnYield"
+  >,
   line: {
     /** Slots still free once this pass launched what it could. */
     free: number;
