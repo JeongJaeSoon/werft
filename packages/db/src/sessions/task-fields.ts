@@ -22,52 +22,6 @@ export type TaskFields = {
 };
 
 /**
- * Opens a session as a task with the server's part of it: the requester's
- * message and the closing rules in force now. Written once; returns false
- * when the session is missing or already has them.
- */
-export async function openTaskFields(
-  db: Database,
-  sessionId: string,
-  fields: { request: TaskRequest; closing: TaskClosing },
-): Promise<boolean> {
-  const request = taskRequestSchema.parse(fields.request);
-  const closing = taskClosingSchema.parse(fields.closing);
-  const written = await db
-    .update(sessions)
-    .set({ taskRequest: request, taskClosing: closing })
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        isNull(sessions.taskRequest),
-        isNull(sessions.taskClosing),
-      ),
-    )
-    .returning({ id: sessions.id });
-  return written.length > 0;
-}
-
-/**
- * Records what the model made of the request. Takes the interpretation
- * alone: nothing the model returns reaches the requester's text, and a
- * result carrying more than the interpretation is refused. Written once;
- * returns false when the session is missing or already has one.
- */
-export async function recordTaskInterpretation(
-  db: Database,
-  sessionId: string,
-  interpretation: TaskInterpretation,
-): Promise<boolean> {
-  const parsed = taskInterpretationSchema.parse(interpretation);
-  const written = await db
-    .update(sessions)
-    .set({ taskInterpretation: parsed })
-    .where(and(eq(sessions.id, sessionId), isNull(sessions.taskInterpretation)))
-    .returning({ id: sessions.id });
-  return written.length > 0;
-}
-
-/**
  * Records why the task closed, on a session already closing or closed. The
  * first reason stays; returns false when the session is missing, not
  * closing, or has one.
