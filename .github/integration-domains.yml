@@ -292,7 +292,9 @@ domains:
     # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      tests/module-load.test.ts: 69
+      tests/module-load.slice-1.test.ts: 23
+      tests/module-load.slice-2.test.ts: 23
+      tests/module-load.slice-3.test.ts: 23
       tests/architecture.test.ts: 44
       tests/ci-services.test.ts: 43
       packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31

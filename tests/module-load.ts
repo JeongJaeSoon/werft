@@ -1,4 +1,3 @@
-import { expect, test } from "bun:test";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -9,7 +8,16 @@ const root = join(import.meta.dir, "..");
 // test suite's own load order can hide it. Each file is an entry point here.
 const packages = ["packages/platform/src", "packages/db/src"];
 
-async function sourceFiles(): Promise<string[]> {
+/** The slice test files together cover every file once; see sourceFiles. */
+export const SLICES = 3;
+
+/**
+ * Every source file takes one process to load, so the check is CPU-bound
+ * (about 0.2 CPU-seconds each, 644 files). One test file did all of it and
+ * took 84-120 s on a 4-vCPU runner, at its 120 s limit. Slices are separate
+ * test files so the integration shards run them on separate runners.
+ */
+async function sourceFiles(slice: number): Promise<string[]> {
   const listed = await new Response(
     Bun.spawn(["git", "ls-files", ...packages], { cwd: root }).stdout,
   ).text();
@@ -20,7 +28,9 @@ async function sourceFiles(): Promise<string[]> {
         /\.tsx?$/.test(file) &&
         !/\.test\.tsx?$|\.d\.ts$/.test(file) &&
         !file.includes("/testing/"),
-    );
+    )
+    .sort()
+    .filter((_, index) => index % SLICES === slice);
 }
 
 async function loadFailure(file: string): Promise<string | null> {
@@ -41,9 +51,12 @@ async function loadFailure(file: string): Promise<string | null> {
   return `${file}: ${reason ?? `exit ${code}`}`;
 }
 
-test("every platform and db source file loads as the first module of a process", async () => {
-  const pending = await sourceFiles();
-  expect(pending.length).toBeGreaterThan(0);
+export async function loadFailures(slice: number): Promise<{
+  checked: number;
+  failures: string[];
+}> {
+  const pending = await sourceFiles(slice);
+  const checked = pending.length;
   const failures: string[] = [];
   await Promise.all(
     Array.from({ length: 8 }, async () => {
@@ -53,5 +66,5 @@ test("every platform and db source file loads as the first module of a process",
       }
     }),
   );
-  expect(failures.sort()).toEqual([]);
-}, 120_000);
+  return { checked, failures: failures.sort() };
+}
