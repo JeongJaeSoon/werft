@@ -5821,6 +5821,8 @@ export interface paths {
          *
          *     Each figure is null, not 0, when no turn is behind it.
          *
+         *     `history` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting `i * minute_sec` seconds after `from`, the last entry the current minute. `sessions_in_line` counts as `GET /v1/limits` does, `execution_slots_used` is the slots held, and `execution_slot_limit` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves `history` out.
+         *
          *     **Auth:** cookie session only; no scope.
          */
         get: operations["getExecutionQueueFlow"];
@@ -11557,6 +11559,15 @@ export interface components {
             refreshed_at: string;
             ended_turns: number | null;
             claim_wait_p95_ms: number | null;
+            history?: {
+                /** Format: date-time */
+                from: string;
+                /** @constant */
+                minute_sec: 60;
+                sessions_in_line: (number | null)[];
+                execution_slots_used: (number | null)[];
+                execution_slot_limit: (number | null)[];
+            };
         };
         UsageSummaryResponse: {
             /** @enum {string} */

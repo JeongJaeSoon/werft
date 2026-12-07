@@ -139,6 +139,7 @@ describe("database schema", () => {
       "env_variable_grants",
       "env_variables",
       "events",
+      "execution_queue_samples",
       "executions",
       "extension_attachments",
       "extension_bundles",
