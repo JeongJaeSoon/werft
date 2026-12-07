@@ -961,6 +961,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
+  runtimeReport: () => conversationTurns.runtimeReport(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1928,8 +1929,7 @@ const skillRepositories =
           ),
       });
 if (skillRepositories !== undefined) {
-  // A repository's listing and every skill switched on in it, about once a
-  // day.
+  // A repository's listing and every skill switched on in it, about once a day.
   const daily = () => {
     void skillRepositories.daily().catch((error: unknown) =>
       logger.warn("The daily skill repository check failed", {

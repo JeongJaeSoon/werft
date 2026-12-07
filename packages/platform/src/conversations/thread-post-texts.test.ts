@@ -97,11 +97,13 @@ function setup(
       workspaceId: "w-1",
       agentId: "agent-1",
     },
+    dm = true,
   ) =>
     texts
       .texts({
         ...ids,
         thread,
+        dm,
         posts: posts.map((post) => ({
           ts: post.ts,
           sentAt: post.sentAt ?? SENT,
@@ -157,11 +159,23 @@ describe("createThreadPostTexts", () => {
         workspaceId: "w-1",
         agentId: "agent-1",
         thread: THREAD,
+        dm: true,
         limit: 50,
         oldest: "1765083601.000900",
         latest: "1765083605.000100",
       },
     ]);
+  });
+
+  test("a thread not held to be a DM is read as none", async () => {
+    const { ask, asked } = setup(() => read([]));
+    await ask(
+      [{ ts: "1765083601.000100" }],
+      THREAD,
+      { workspaceId: "w-1", agentId: "agent-1" },
+      false,
+    );
+    expect(asked.map((input) => input.dm)).toEqual([false]);
   });
 
   test("a thread past 50 posts is read page by page to the newest post asked: every post asked is read or deleted", async () => {

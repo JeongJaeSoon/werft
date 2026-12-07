@@ -11,10 +11,15 @@ import type {
   UserId,
   WorkspaceId,
 } from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  type Principal,
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { AuthorizationPolicy, Caller, Principal } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
-import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 /** What erasing an earlier revision's text came to. */
 export type MemoryRevisionErasure =

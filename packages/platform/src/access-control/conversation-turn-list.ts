@@ -207,6 +207,8 @@ export function createConversationTurnListService(deps: {
                   workspaceId: caller.ownerId,
                   agentId,
                   thread: row.thread,
+                  // The turn's conversation row, whose topic the thread is.
+                  dm: row.item.place === "dm",
                   posts: [{ ts: message.post.ts, sentAt: message.sentAt }],
                 })
               ).get(message.post.ts);

@@ -99,7 +99,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_access_settings",
   "add_agent_admin",
   "remove_agent_admin",
-  // An admin named, by an owner or admin, for an agent no one administered.
+  // An admin named, by a workspace admin, for an agent no one administered.
   "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",

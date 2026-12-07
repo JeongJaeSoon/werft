@@ -46,10 +46,13 @@ import {
   turns,
   users,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  approvalPlaceOf,
+  insertPrincipalReceipt,
+  requesterOfPlace,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
-import { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the

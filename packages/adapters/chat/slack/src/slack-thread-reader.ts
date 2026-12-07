@@ -28,7 +28,8 @@ const NOT_WRITTEN = new Set([
 /**
  * A conversation turn's thread read, with the agent's bot token. A channel
  * another organization shares is not read, nor one whose sharing Slack would
- * not tell; then the thread's posts by a guest or a stranger, or by someone the
+ * not tell, unless Werft's rows hold it to be a one-to-one DM; then the
+ * thread's posts by a guest or a stranger, or by someone the
  * audience could not judge, are left out before anything goes to the model.
  */
 export function createSlackThreadReader(deps: {
@@ -64,6 +65,7 @@ export function createSlackThreadReader(deps: {
     oldest,
     latest,
     cursor,
+    dm,
     continued,
   }: Parameters<ConversationThreadReader["read"]>[0]): ReturnType<
     ConversationThreadReader["read"]
@@ -78,8 +80,10 @@ export function createSlackThreadReader(deps: {
     };
     // Asked of Slack each read, as a "not shared" answer is never kept: a
     // channel shared since the last read is read no more. A later page of the
-    // same request goes on from its first page's answer.
-    if (continued !== true) {
+    // same request goes on from its first page's answer. A one-to-one DM is
+    // not asked: none is shared, and asking it needs a scope (im:read) the
+    // app may not hold.
+    if (dm !== true && continued !== true) {
       const sharing = await deps.audience.channelSharing(asked);
       if (sharing === "external") return { outcome: "external_shared" };
       if (sharing === null) return { outcome: "unavailable" };

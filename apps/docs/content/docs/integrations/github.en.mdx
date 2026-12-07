@@ -279,7 +279,7 @@ Bring the skills in a GitHub repository into the workspace and give them to agen
 
 - When the repository leaves the installation, the installation is removed or suspended, or it loses the contents permission, nothing is read and the last check is `access_lost`. Approved versions stay in use; approving a waiting version is refused with `repository_unreadable`. The repository page shows a button that opens the App's installation on GitHub.
 - When the App is removed and installed again under a new installation number, the next check moves the repository to the new installation and goes on reading. Until then a waiting version cannot be approved, so choose **Check now** first.
-- When an installation of the author App comes to cover a repository added as public, it is no longer read by the public path and the last check is `access_changed`. The current version stays in use, and the ref cannot be changed (`access_changed`). **Read with the App installation** on the repository page (owner, admin) starts reading it with that installation; content read anew waits for approval.
+- When an installation of the author App comes to cover a repository added as public, it is no longer read by the public path and the last check is `access_changed`. The current version stays in use, and the ref cannot be changed (`access_changed`). **Read with the App installation** on the repository page (admins) starts reading it with that installation; content read anew waits for approval.
 
 | Response when adding | Meaning |
 | --- | --- |

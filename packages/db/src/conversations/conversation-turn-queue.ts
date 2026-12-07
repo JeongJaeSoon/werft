@@ -31,6 +31,7 @@ import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
 import { topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  conversationRuntimeReports,
   conversationTurns,
   conversationTurnQueue as queue,
 } from "../schema.ts";
@@ -598,6 +599,26 @@ export function createPostgresConversationTurnQueue(
 
   return {
     durable: true,
+
+    async reportRuntime({ turnsAtOnce, reportedAt }) {
+      await db
+        .insert(conversationRuntimeReports)
+        .values({ id: true, turnsAtOnce, reportedAt })
+        .onConflictDoUpdate({
+          target: conversationRuntimeReports.id,
+          set: { turnsAtOnce, reportedAt },
+        });
+    },
+
+    async runtimeReport() {
+      const [row] = await db
+        .select({
+          turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
+          reportedAt: conversationRuntimeReports.reportedAt,
+        })
+        .from(conversationRuntimeReports);
+      return row ?? null;
+    },
 
     async enqueue(
       turn,

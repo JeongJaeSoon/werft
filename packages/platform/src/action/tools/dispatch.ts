@@ -77,8 +77,8 @@ export function switchOffDetails(
       offIn === "agent"
         ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.`
         : offIn === "ceiling"
-          ? `"${label}" is off in the workspace GitHub ceiling; only a workspace owner or admin turns it on. The ceiling is read on every call, so the next call takes the change.`
-          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace owner or admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.`,
+          ? `"${label}" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.`
+          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.`,
   };
 }
 

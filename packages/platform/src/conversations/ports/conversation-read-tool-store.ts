@@ -195,6 +195,12 @@ export interface ConversationThreadReader {
     /** A read's `next`, with the same range: the page after it. */
     cursor?: string;
     /**
+     * Werft's own rows hold the thread to be the app's one-to-one DM with a
+     * person, which no other organization shares: whether one does is not
+     * asked of the chat. Absent, it is asked.
+     */
+    dm?: boolean;
+    /**
      * A later page of one request whose first page asked the channel's
      * sharing a moment ago: not asked again. A read on its own asks it.
      */

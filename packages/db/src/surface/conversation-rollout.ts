@@ -63,7 +63,7 @@ const actorOf = (userId: string) => ({
 });
 
 /**
- * Whether the user is a live owner or admin of the workspace now, read
+ * Whether the user is a live admin of the workspace now, read
  * without a lock: for what a screen offers, not for a write.
  */
 export async function managesWorkspace(

@@ -199,6 +199,24 @@ describe("the conversation runtime's routes", () => {
     });
   });
 
+  test("a poll says how many turns the runtime runs at once, a whole number from 1", async () => {
+    const h = harness();
+    const poll = (turnsAtOnce: unknown) =>
+      h.post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: runtimeId,
+        turns_at_once: turnsAtOnce,
+      });
+    expect((await poll(30)).status).toBe(200);
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+    for (const refused of [0, 2.5, "30"]) {
+      expect(await errorOf(await poll(refused))).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+  });
+
   test("the bearer being rotated out is taken beside the current one", async () => {
     const h = harness();
     const turnId = await h.enqueue();

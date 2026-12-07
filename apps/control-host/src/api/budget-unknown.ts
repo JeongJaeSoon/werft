@@ -45,13 +45,13 @@ const USAGE = `Usage: bun run apps/control-host/src/api/budget-unknown.ts list [
              account, its call stops counting as in progress, and a resolve_unknown_budget receipt is
              written. A reservation whose end is not unknown is left as it is. A late report of a
              resolved call adds its difference to the same account and month as an adjustment.
-  --by       a live owner or admin of each reservation's workspace, kept as who resolved it
+  --by       a live admin of each reservation's workspace, kept as who resolved it
   --reason   why, kept on each receipt (at most ${REASON_MAX} characters)
   --dry-run  says what would be resolved and changes nothing
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout.
 Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 2 usage;
-            4 refused: --by is not an owner or admin of a workspace named, or lost the role mid-run`;
+            4 refused: --by is not an admin of a workspace named, or lost the role mid-run`;
 
 export class BudgetUnknownUsageError extends Error {}
 

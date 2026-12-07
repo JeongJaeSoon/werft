@@ -22,6 +22,8 @@ export interface ThreadPostTexts {
     workspaceId: string;
     agentId: string;
     thread: SourcePlace;
+    /** Werft's rows hold the thread to be a one-to-one DM, as the reader's `dm`. */
+    dm: boolean;
     /** `sentAt`: when Werft took it, an ISO timestamp. */
     posts: { ts: string; sentAt: string }[];
   }): Promise<Map<string, ThreadPostText>>;

@@ -179,7 +179,7 @@ function AssignDialog({
   const pickerId = useId();
   const q = term.trim() || undefined;
   const open = agent !== null;
-  // The member and team lists the owners and admins already read elsewhere.
+  // The member and team lists the admins already read elsewhere.
   const members = useInfiniteQuery({
     ...memberPagesQuery(client, q),
     enabled: open,
