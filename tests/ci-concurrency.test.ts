@@ -203,6 +203,43 @@ describe("images.yml release groups", () => {
   });
 });
 
+describe("pages.yml deploys what the site should be, not the run's ref", () => {
+  const pages = workflows.find((w) => w.file === "pages.yml")?.workflow;
+  const jobs = (pages?.jobs ?? {}) as Record<
+    string,
+    Job & {
+      needs?: string[];
+      steps?: { uses?: string; with?: Record<string, string | number> }[];
+    }
+  >;
+  const target = "${{ needs.target.outputs.sha }}";
+
+  test("every job after `target` checks out the commit it picked", () => {
+    const others = Object.entries(jobs).filter(([name]) => name !== "target");
+    expect(others.map(([name]) => name)).toEqual(["docs", "deploy"]);
+    for (const [, job] of others) {
+      expect(job.needs).toContain("target");
+      const checkouts = (job.steps ?? []).filter((step) =>
+        step.uses?.startsWith("actions/checkout@"),
+      );
+      expect(checkouts).toHaveLength(1);
+      expect(checkouts[0]?.with?.ref).toBe(target);
+    }
+  });
+
+  test("nothing a run builds or deploys is chosen by its own ref or commit", () => {
+    for (const [name, job] of Object.entries(jobs)) {
+      if (name === "target") continue;
+      for (const step of job.steps ?? []) {
+        const text = JSON.stringify([step.run, step.env, step.with]);
+        expect(text).not.toContain("GITHUB_SHA");
+        expect(text).not.toContain("GITHUB_REF");
+        expect(text).not.toContain("github.sha");
+        expect(text).not.toContain("github.ref");
+      }
+    }
+  });
+});
 /**
  * Evaluates the `${{ }}` parts of a workflow string the way GitHub Actions
  * expressions do, for the subset concurrency groups use: literals, property
@@ -384,5 +421,30 @@ describe("ci.yml main push group", () => {
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       "actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}",
     );
+  });
+
+  test("pull request and manual runs keep their groups", () => {
+    // A main push cancels only within its own group, so it never reaches a
+    // pull request's run; a newer push to the same pull request still does.
+    const pr = {
+      workflow: "CI",
+      event_name: "pull_request",
+      sha,
+      event: { pull_request: { number: 12 } },
+    };
+    expect(group(pr)).toBe("CI-pull_request-12");
+    expect(cancels(pr)).toBe("true");
+    const manual = (allow_parallel: string) => ({
+      workflow: "CI",
+      event_name: "workflow_dispatch",
+      ref: "refs/heads/main",
+      sha,
+      run_id: "99",
+      event: { inputs: { only: "e2e", allow_parallel } },
+    });
+    expect(group(manual("false"))).toBe(
+      `CI-workflow_dispatch-refs/heads/main-${sha}-e2e`,
+    );
+    expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
   });
 });

@@ -152,6 +152,21 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
 
 test("the baseline ratchet gates pull requests, and the static job reads only", () => {
   const job = workflow.jobs.static;
+  for (const command of [
+    "bun run typecheck",
+    "bun run lint",
+    "bun scripts/third-party-notices.ts --check",
+    "bun .github/scripts/vendor-names.ts",
+    "bun .github/scripts/shipped-migrations.ts",
+  ]) {
+    const steps = job?.steps.filter((step) => step.run === command);
+    expect(steps).toHaveLength(1);
+    expect(steps?.[0]?.if).toBe(
+      command === "bun run typecheck"
+        ? undefined
+        : "!cancelled() && steps.install.outcome == 'success'",
+    );
+  }
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it.
   const ratchet = job?.steps.filter(
@@ -1498,6 +1513,29 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(
       `.github/scripts/upsert-ci-issue.sh ci-${name}-failure`,
+    );
+  },
+);
+
+test.each([
+  ["d2-gate", "d2-gate"],
+  ["keycloak-login", "keycloak-login"],
+])(
+  "%s opens its failure issue only for a failed run of main, or a cancelled nightly",
+  (name, checked) => {
+    const jobs = (
+      Bun.YAML.parse(
+        readFileSync(
+          join(import.meta.dir, `../.github/workflows/${name}.yml`),
+          "utf8",
+        ),
+      ) as { jobs: Record<string, { needs?: string; if?: string }> }
+    ).jobs;
+    expect(jobs["report-failure"]?.needs).toBe(checked);
+    // A pull request and a branch run never match the ref; a cancelled run
+    // matches only on the nightly.
+    expect(jobs["report-failure"]?.if?.replace(/\s+/g, " ")).toBe(
+      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result == 'failure' || (needs.${checked}.result == 'cancelled' && github.event_name == 'schedule'))`,
     );
   },
 );
