@@ -9,11 +9,13 @@ import {
   type ConversationCalls,
   type ConversationTurnQueue,
   OVERHEARD_FRESH_MS,
+  PERSON_TURN_TAKE_MS,
   type UnsolicitedTurnRequest,
 } from "@werft-ai/platform";
 import {
   createUnsolicitedConversationTurns,
   OPERATOR_TURN_MAX_TOKENS,
+  OPERATOR_TURN_TAKE_MS,
 } from "./conversation-runtime.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -198,6 +200,23 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       leaseBy: undefined,
       bounded: false,
     });
+  });
+
+  test("a person's reply in a thread the agent is in is queued to wait 30 min for a runtime, as a mention's try is; an overheard post's, 30 s", async () => {
+    const waitOf = async (priorityClass: "overheard" | "engaged") => {
+      const h = harness();
+      await h.turns.start({ ...h.request, priorityClass });
+      const [[, entry] = []] = h.enqueued;
+      if (entry === undefined) throw new Error("nothing was queued");
+      return entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN);
+    };
+
+    expect(await waitOf("engaged")).toBe(PERSON_TURN_TAKE_MS);
+    expect(await waitOf("overheard")).toBe(OPERATOR_TURN_TAKE_MS);
+    expect([PERSON_TURN_TAKE_MS, OPERATOR_TURN_TAKE_MS]).toEqual([
+      30 * 60_000,
+      30_000,
+    ]);
   });
 
   test("a post queued before: the permit is ended unused, and it is a duplicate", async () => {

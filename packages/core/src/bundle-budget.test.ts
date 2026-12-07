@@ -147,8 +147,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // paused past its expiry and the session line for requests held past it
   // put ./schemas 331 bytes over that 171,609 (292 over its budget), so it
   // takes 384 bytes more, and ./forms 237 bytes over that 168,712 (117 over
-  // its budget), so it takes 128 bytes more.
-  "./schemas": 168 * 1024,
+  // its budget), so it takes 128 bytes more. The execution queue's
+  // per-minute history (its three series, start and step) put ./schemas 98
+  // bytes over that, so it takes 128 bytes more; ./forms takes none of it.
+  "./schemas": 168 * 1024 + 128,
   "./forms": 165 * 1024,
 };
 

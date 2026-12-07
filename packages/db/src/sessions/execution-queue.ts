@@ -5,6 +5,7 @@ import { turns } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { queueHistory } from "./queue-samples.ts";
 import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
 /**
@@ -18,6 +19,8 @@ import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
  * ended since (`ended_at >= started_at`) or has not settled, so the two
  * partial indexes on those answer it. A settled turn whose `ended_at` is
  * NULL is left out: every path that settles a turn writes it.
+ *
+ * The scheduler's per-minute samples come with it, read after.
  */
 export async function executionQueueFlow(
   db: Database,
@@ -50,5 +53,6 @@ export async function executionQueueFlow(
     endedTurns: Number(row.ended_turns),
     claimWaitP95Ms:
       row.claim_wait_p95_ms === null ? null : Number(row.claim_wait_p95_ms),
+    history: await queueHistory(db),
   };
 }

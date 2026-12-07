@@ -3967,6 +3967,10 @@ export const providerThrottles = pgTable(
     // When the line's head was let out to try the provider after its last
     // 429; null until one is, and again at the next 429.
     probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
+    // All the input tokens a minute the provider's last 429 said it gives.
+    minuteInputTokens: bigint("minute_input_tokens", { mode: "number" }),
+    // When the line last let a call out; the next goes a send interval after.
+    lastOutAt: timestamp("last_out_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
 );
@@ -4288,6 +4292,8 @@ export const conversationCalls = pgTable(
     callKey: text("call_key").$type<ConversationCallKey>(),
     // A retry keeps the key and takes the next attempt.
     attempt: integer(),
+    // Its 429 kept from the engine and asked again: not in its turn's count.
+    askedAgain: boolean("asked_again"),
     // An m2 call's turn, of which a turn has many. Emptied when an admin
     // deletes the turn; the call stays.
     conversationTurnId: uuid(
@@ -4600,6 +4606,15 @@ export const workerLaunches = pgTable(
     ),
   ],
 );
+
+// One row per minute a scheduling pass ran, on the database's clock: a
+// minute with no row is a minute no pass finished.
+export const executionQueueSamples = pgTable("execution_queue_samples", {
+  minute: timestamp({ withTimezone: true }).primaryKey(),
+  sessionsInLine: integer("sessions_in_line").notNull(),
+  executionSlotsUsed: integer("execution_slots_used").notNull(),
+  executionSlotLimit: integer("execution_slot_limit").notNull(),
+});
 
 // A pinned worker image whose worker claimed under another combination than
 // its launch assumed: the configured runtime is wrong for it. The scheduler
@@ -6506,6 +6521,10 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Left waiting in its provider's line or on a 429: ended so, it was no try.
+    waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
+    // A call of it was larger than all its provider gives: it ends on that.
+    callTooLarge: boolean("call_too_large").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

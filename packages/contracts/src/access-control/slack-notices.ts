@@ -189,6 +189,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
   mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  // Its call was larger than all its provider gives: no try again follows.
+  mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // A mention's try no runtime took for its whole wait: said once, with
+  // no try after it.
+  mentionExpired:
+    "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   storageLimit:
@@ -379,6 +385,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
     mentionFailed:
       "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
+    mentionTooLarge:
+      "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionExpired:
+      "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -544,6 +554,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionRetrying: "I couldn't answer just now. I'll try again.",
     mentionFailed:
       "I tried three times but couldn't answer. Please mention me again in a moment.",
+    mentionTooLarge:
+      "This request is larger than this model's limit, so it can't be processed.",
+    mentionExpired:
+      "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",

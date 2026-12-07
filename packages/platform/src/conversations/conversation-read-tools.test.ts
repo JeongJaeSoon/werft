@@ -541,6 +541,36 @@ describe("the decision tools as the control host answers them", () => {
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 
+  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+    const web = () =>
+      turnOf({
+        installationId: null,
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+      });
+    for (const decision of ALL) {
+      const s = setup(web());
+      s.state.tasks = [task(taskId)];
+      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
+      expect(await s.decide(decision)).toEqual(
+        allowed
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "tool_not_allowed" },
+      );
+      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+    }
+    // An operator's turn has no installation either, and keeps all four.
+    for (const decision of ALL) {
+      const s = setup(
+        turnOf({
+          installationId: null,
+          requester: { kind: "operator", id: "ops@host" },
+        }),
+      );
+      s.state.tasks = [task(taskId)];
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    }
+  });
+
   test("route_to_task names an open task the requester sees, behind the private channel's door", async () => {
     const s = setup();
     s.state.tasks = [task(crypto.randomUUID())];

@@ -26255,6 +26255,73 @@
                 "type": "null"
               }
             ]
+          },
+          "history": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "minute_sec": {
+                "type": "number",
+                "const": 60
+              },
+              "sessions_in_line": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "execution_slots_used": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "execution_slot_limit": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "from",
+              "minute_sec",
+              "sessions_in_line",
+              "execution_slots_used",
+              "execution_slot_limit"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -137897,7 +137964,7 @@
           "Limits & receipts"
         ],
         "summary": "How the execution queue moved over the last hour",
-        "description": "Only the workspace's admins, signed in, read it, as `GET /v1/limits`: any other member gets 403. Every owner's turns count; the window is the 3600 seconds before `refreshed_at`.\n\n`ended_turns` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n`claim_wait_p95_ms` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: `GET /v1/limits` gives how many wait (`usage.queued_input_count`, `usage.sessions_in_line`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Only the workspace's admins, signed in, read it, as `GET /v1/limits`: any other member gets 403. Every owner's turns count; the window is the 3600 seconds before `refreshed_at`.\n\n`ended_turns` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n`claim_wait_p95_ms` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: `GET /v1/limits` gives how many wait (`usage.queued_input_count`, `usage.sessions_in_line`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n`history` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting `i * minute_sec` seconds after `from`, the last entry the current minute. `sessions_in_line` counts as `GET /v1/limits` does, `execution_slots_used` is the slots held, and `execution_slot_limit` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves `history` out.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
