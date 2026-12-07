@@ -24,8 +24,9 @@ export const SEAT_RULES = {
    */
   humanTieAdvanceMs: 120_000,
   /**
-   * One owner's share of the slots, before the floor of one slot: what
-   * applies until an installation saves its own.
+   * The percent of the slots from which an owner counts as running many,
+   * before the floor of one slot: what applies until an installation saves
+   * its own.
    */
   ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   /** How long a slot is kept before its session competes for it again. */
@@ -53,12 +54,15 @@ export const SEAT_RULES = {
 const slotsOf = (slotLimit: number, percent: number) =>
   Math.max(1, Math.floor((slotLimit * percent) / 100));
 
-/** The slots one owner runs before what it takes is borrowed. */
-export function ownerShare(
+/**
+ * The slots from which an owner counts as running many: at a turn's end its
+ * session hands its slot at once to an owner running fewer.
+ */
+export function ownerThreshold(
   slotLimit: number,
-  sharePercent: number = SEAT_RULES.ownerSharePercent,
+  percent: number = SEAT_RULES.ownerSharePercent,
 ): number {
-  return slotsOf(slotLimit, sharePercent);
+  return slotsOf(slotLimit, percent);
 }
 
 /** The slots long work is newly given while it holds fewer. */
@@ -169,8 +173,8 @@ export type PlannedLaunch = {
   sessionId: SessionId;
   owner: QueueOwnerKey;
   source: QueueSourceKey;
-  /** Its owner already ran its share when it was picked. */
-  borrowed: boolean;
+  /** Its owner already ran `ownerThreshold` slots when it was picked. */
+  ownerRunsMany: boolean;
   long: boolean;
   /** It carries on a yielded long turn back into the place it kept. */
   carriesYield?: boolean;
@@ -200,7 +204,7 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
 export function planLaunches(input: {
   seats: number;
   slotLimit: number;
-  /** The installation's own share; left out, `SEAT_RULES`'s. */
+  /** The installation's percent for `ownerThreshold`; left out, `SEAT_RULES`'s. */
   ownerSharePercent?: number;
   /** As `ownerSharePercent`, for long work. */
   longSharePercent?: number;
@@ -226,7 +230,7 @@ export function planLaunches(input: {
    */
   entrusted?: number;
 }): LaunchPlan {
-  const share = ownerShare(input.slotLimit, input.ownerSharePercent);
+  const threshold = ownerThreshold(input.slotLimit, input.ownerSharePercent);
   const longSlots = longShare(input.slotLimit, input.longSharePercent);
   let longRunning = input.longRunning ?? 0;
   const inLine = (
@@ -396,7 +400,7 @@ export function planLaunches(input: {
       sessionId: next.sessionId,
       owner: next.owner,
       source: next.source,
-      borrowed: owner.running >= share,
+      ownerRunsMany: owner.running >= threshold,
       long: next.long,
       ...(kept.has(next.sessionId) ? { carriesYield: true } : {}),
     });
