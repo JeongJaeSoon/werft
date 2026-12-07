@@ -166,7 +166,9 @@ function storedOf(row: PageRow): StoredConversationTurn {
       cost_usd: row.cost_usd,
       unpriced_calls: Number(row.unpriced_calls),
       slack_thread:
-        row.team_id === null || row.channel_id === null || row.thread_ts === null
+        row.team_id === null ||
+        row.channel_id === null ||
+        row.thread_ts === null
           ? null
           : {
               team_id: row.team_id,
@@ -285,7 +287,10 @@ export function createPostgresConversationTurnListStore(
                 sentAt: iso(message.received_at),
                 slack:
                   message.slack_channel_id && message.slack_ts
-                    ? { channelId: message.slack_channel_id, ts: message.slack_ts }
+                    ? {
+                        channelId: message.slack_channel_id,
+                        ts: message.slack_ts,
+                      }
                     : null,
               }
             : null,

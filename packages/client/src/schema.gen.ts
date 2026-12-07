@@ -3959,11 +3959,33 @@ export interface paths {
         };
         /**
          * The agent's conversation turns, newest first
-         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
         get: operations["listConversationTurns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/conversation-turns/{turn_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One conversation turn, with what was said
+         * @description One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why: `withheld` (not the caller's to see), `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. The text is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded; when it is refused, `turn.withheld` is true and no text is read at all, Slack's included. Admins and the agent's admins; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["readConversationTurn"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4003,7 +4025,7 @@ export interface paths {
         };
         /**
          * One of the caller's own DM topics: its messages and turns
-         * @description One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored, so its `body` is null and `body_state` says why (`not_loaded` here; `loading`, `unavailable` and `deleted` are kept for when Slack is read). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why from the agent as it is now: `agent_deleted`, `agent_archived`, `agent_paused`, `rollout_not_on`, `no_active_release`, `connection_unavailable`, or `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text. `topic.open` is true while a turn waits or runs: read again until it is false. Only Werft's own rows are read; Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         * @description One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's admins included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why from the agent as it is now: `agent_deleted`, `agent_archived`, `agent_paused`, `rollout_not_on`, `no_active_release`, `connection_unavailable`, or `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an admin's stop or the rollout's lowering; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text. `topic.open` is true while a turn waits or runs: read again until it is false. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -16125,8 +16147,89 @@ export interface components {
                     url: string;
                 } | null;
                 thread_task_session_id: string | null;
+                /** @enum {string} */
+                place: "channel" | "dm";
+                decision_reason: string | null;
+                read_tools: string[] | null;
+                withheld: boolean;
             }[];
             next_cursor: string | null;
+        };
+        ReadConversationTurnResponse: {
+            turn: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                started_at: string;
+                ended_at: string | null;
+                /** @enum {string} */
+                state: "running" | "decided" | "no_decision" | "voided_by_delete";
+                limit: {
+                    /** @enum {string} */
+                    reached: "model_call_limit" | "tool_call_limit" | "time_limit";
+                    /** @enum {string} */
+                    by: "runner" | "server";
+                } | null;
+                refusal: ("budget" | "unknown_price_tokens") | null;
+                requester: ({
+                    /** @constant */
+                    kind: "user";
+                    /** Format: uuid */
+                    user_id: string;
+                } | {
+                    /** @constant */
+                    kind: "slack_user";
+                } | {
+                    /** @constant */
+                    kind: "slack_bot";
+                } | {
+                    /** @constant */
+                    kind: "operator";
+                } | {
+                    /** @constant */
+                    kind: "agent";
+                }) | {
+                    kind: string;
+                };
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
+                models: string[];
+                input_tokens: number;
+                output_tokens: number;
+                cost_usd: string;
+                unpriced_calls: number;
+                slack_thread: {
+                    team_id: string;
+                    channel_id: string;
+                    thread_ts: string;
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                thread_task_session_id: string | null;
+                /** @enum {string} */
+                place: "channel" | "dm";
+                decision_reason: string | null;
+                read_tools: string[] | null;
+                withheld: boolean;
+            };
+            messages: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                source: "web" | "slack";
+                /** Format: date-time */
+                sent_at: string;
+                body: string | null;
+                body_state: ("withheld" | "loading" | "unavailable" | "deleted") | null;
+                slack: {
+                    ts: string;
+                    /** Format: uri */
+                    url: string;
+                } | null;
+            }[];
+            answer: {
+                body: string | null;
+                body_state: ("withheld" | "loading" | "unavailable" | "deleted") | null;
+            } | null;
         };
         ListDmTopicsResponse: {
             items: {
@@ -45386,7 +45489,13 @@ export interface operations {
                      *             "thread_ts": "1763942400.000100",
                      *             "url": "https://slack.com/archives/C0123456/p1763942400000100"
                      *           },
-                     *           "thread_task_session_id": null
+                     *           "thread_task_session_id": null,
+                     *           "place": "channel",
+                     *           "decision_reason": "Asked how staging deploys are configured",
+                     *           "read_tools": [
+                     *             "read_thread"
+                     *           ],
+                     *           "withheld": false
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -45408,6 +45517,147 @@ export interface operations {
                             code?: "BAD_REQUEST";
                         };
                     };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    readConversationTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The turn, its message and its answer. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "turn": {
+                     *         "id": "019a0000-0000-7000-8000-0000000000c1",
+                     *         "started_at": "2026-11-24T00:00:00.000Z",
+                     *         "ended_at": "2026-11-24T00:00:09.000Z",
+                     *         "state": "decided",
+                     *         "limit": null,
+                     *         "refusal": null,
+                     *         "requester": {
+                     *           "kind": "user",
+                     *           "user_id": "019a0000-0000-7000-8000-0000000000a1"
+                     *         },
+                     *         "decision": "reply",
+                     *         "models": [
+                     *           "claude-sonnet-4-5"
+                     *         ],
+                     *         "input_tokens": 900,
+                     *         "output_tokens": 40,
+                     *         "cost_usd": "0.003300",
+                     *         "unpriced_calls": 0,
+                     *         "slack_thread": {
+                     *           "team_id": "T0123456",
+                     *           "channel_id": "C0123456",
+                     *           "thread_ts": "1763942400.000100",
+                     *           "url": "https://slack.com/archives/C0123456/p1763942400000100"
+                     *         },
+                     *         "thread_task_session_id": null,
+                     *         "place": "channel",
+                     *         "decision_reason": "Asked how staging deploys are configured",
+                     *         "read_tools": [
+                     *           "read_thread"
+                     *         ],
+                     *         "withheld": false
+                     *       },
+                     *       "messages": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "source": "slack",
+                     *           "sent_at": "2026-11-24T00:00:00.000Z",
+                     *           "body": "How is the staging deploy configured?",
+                     *           "body_state": null,
+                     *           "slack": {
+                     *             "ts": "1763942400.000100",
+                     *             "url": "https://slack.com/archives/C0123456/p1763942400000100"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "answer": {
+                     *         "body": "Staging deploys from the main branch on every merge.",
+                     *         "body_state": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReadConversationTurnResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

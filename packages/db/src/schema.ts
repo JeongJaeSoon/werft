@@ -6508,9 +6508,7 @@ export const conversationTurnPermits = pgTable(
     threadReads: integer("thread_reads").notNull().default(0),
     // The read tools it was let use, each once, first used first; never
     // their arguments or results. Null on a permit from before it was kept.
-    readTools: text("read_tools")
-      .array()
-      .default(sql`'{}'::text[]`),
+    readTools: text("read_tools").array().default(sql`'{}'::text[]`),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),

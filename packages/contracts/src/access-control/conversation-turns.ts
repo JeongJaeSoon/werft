@@ -168,7 +168,10 @@ export const conversationTurnParamsSchema = z.object({
 });
 
 /** Where a message was written. */
-export const CONVERSATION_TURN_MESSAGE_SOURCE_VALUES = ["web", "slack"] as const;
+export const CONVERSATION_TURN_MESSAGE_SOURCE_VALUES = [
+  "web",
+  "slack",
+] as const;
 
 const bodyStateSchema = z.enum(CONVERSATION_TURN_BODY_STATE_VALUES);
 

@@ -12,7 +12,11 @@ import {
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { SlackMessageTexts } from "../conversations/ports/slack-message-texts.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { permitted, requirePermitted, wouldAllow } from "./require-permitted.ts";
+import {
+  permitted,
+  requirePermitted,
+  wouldAllow,
+} from "./require-permitted.ts";
 import { NOT_FOUND } from "./service-errors.ts";
 
 /** A listed turn as stored: its reason as written, whoever reads it. */

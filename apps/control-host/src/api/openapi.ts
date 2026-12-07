@@ -105,6 +105,7 @@ import {
   discoverWorkspaceMcpServerResponseSchema,
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
+  conversationTurnParamsSchema,
   dmTopicParamsSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
@@ -7716,7 +7717,7 @@ export const API_ROUTE_DECLARATIONS = [
         },
       },
     },
-    errors: [400, 401, 403, 404, 503],
+    errors: [401, 403, 404, 503],
   },
   {
     method: "get",
@@ -11150,6 +11151,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return eraseMemoryRevisionParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
+    return conversationTurnParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
