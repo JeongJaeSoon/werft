@@ -1,0 +1,562 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { startCredentialProxy } from "./credential.ts";
+import { createProxyLogger } from "./logger.ts";
+import type { EgressPolicy } from "./policy.ts";
+
+// A credential exchange past the proxy's slots: it waits its turn in the
+// line (exchange-line.ts) rather than being refused, a model call as long as
+// it is held. The line's own order and times are in exchange-line.test.ts.
+
+const AUTHORIZER_TOKEN = randomBytes(24).toString("hex");
+const tokenOf = () => `wst_${randomBytes(18).toString("hex")}`;
+const silent = createProxyLogger("error", () => {});
+const servers: Array<{ stop(force?: boolean): void }> = [];
+
+afterEach(() => {
+  for (const server of servers.splice(0)) server.stop(true);
+});
+
+const answered = () =>
+  Response.json({
+    id: "msg_1",
+    model: "m-call",
+    usage: { input_tokens: 9, output_tokens: 3 },
+  });
+
+/**
+ * The provider. While `hold()` is on, a call's answer waits for `letGo()`,
+ * which answers the oldest waiting; `answers` are given in turn before that.
+ */
+function provider(answers: Array<() => Response | Promise<Response>> = []) {
+  const bodies: string[] = [];
+  const waiting: Array<() => void> = [];
+  let holding = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      bodies.push(await request.text());
+      const next = answers.shift();
+      if (next !== undefined) return next();
+      if (holding) await new Promise<void>((go) => waiting.push(go));
+      return answered();
+    },
+  });
+  servers.push(server);
+  return {
+    port: server.port ?? 0,
+    bodies,
+    hold: () => {
+      holding = true;
+    },
+    letGo: () => waiting.shift()?.(),
+    letAllGo: () => {
+      holding = false;
+      for (const go of waiting.splice(0)) go();
+    },
+  };
+}
+
+type Report = { path: string; headers: Record<string, string>; body: string };
+
+/** The authorizer: `answer` for each grant question, by its token and purpose. */
+function authorizer(
+  answer: (asked: {
+    token: string;
+    purpose: string;
+  }) => Response | Promise<Response>,
+) {
+  const asked: Array<{ token: string; purpose: string }> = [];
+  const reports: Report[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      const body = await request.text();
+      if (path === "/usage" || path === "/exchanges") {
+        reports.push({
+          path,
+          headers: Object.fromEntries(request.headers),
+          body,
+        });
+        return path === "/usage"
+          ? Response.json({})
+          : Response.json({ state: "open" }, { status: 201 });
+      }
+      const question = JSON.parse(body) as { token: string; purpose: string };
+      asked.push(question);
+      return answer(question);
+    },
+  });
+  servers.push(server);
+  return { url: `http://127.0.0.1:${server.port}`, asked, reports };
+}
+
+const upstreamOf = (port: number) => ({
+  url: `http://upstream.test:${port}/base`,
+  headers: [["x-api-key", "provider-key"]],
+});
+const sessionGrant = (port: number, grade?: "first" | "second") =>
+  Response.json({
+    session_id: "sess-1",
+    attempt_id: "att-1",
+    upstream: upstreamOf(port),
+    ...(grade === undefined ? {} : { provider_line: grade }),
+  });
+const callGrant = (port: number, grade: "first" | "second") =>
+  Response.json({
+    conversation_call_id: crypto.randomUUID(),
+    upstream: upstreamOf(port),
+    request_limits: {
+      path: "/v1/messages",
+      model: "m-call",
+      max_tokens: 64,
+      max_request_bytes: 100_000,
+    },
+    provider_line: grade,
+  });
+const waitInLine = (grade: "first" | "second") =>
+  Response.json(
+    {
+      code: "BACKEND_UNAVAILABLE",
+      message: "the call waits its turn",
+      retryable: true,
+      details: { reason_code: `provider_line_${grade}` },
+    },
+    { status: 503, headers: { "x-werft-ask-again-ms": "20" } },
+  );
+
+function proxy(
+  authorizerUrl: string,
+  upstreamPort: number,
+  options: Partial<Parameters<typeof startCredentialProxy>[0]> = {},
+) {
+  const policy: EgressPolicy = {
+    allow: [],
+    allowPrivate: [{ host: "upstream.test", port: upstreamPort }],
+  };
+  const server = startCredentialProxy({
+    authorizer: { url: authorizerUrl, token: AUTHORIZER_TOKEN },
+    hostname: "127.0.0.1",
+    logger: silent,
+    policy,
+    port: 0,
+    resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
+    ...options,
+  });
+  servers.push(server);
+  return server;
+}
+
+const BODY = '{"model":"m-call","max_tokens":64,"messages":[]}';
+const messages = (
+  port: number,
+  token: string,
+  body = BODY,
+  host = "127.0.0.1",
+) =>
+  fetch(`http://${host}:${port}/provider/v1/messages`, {
+    method: "POST",
+    headers: { "x-api-key": token },
+    body,
+  });
+
+async function until(done: () => boolean, ms = 5_000): Promise<void> {
+  const by = performance.now() + ms;
+  while (!done()) {
+    if (performance.now() > by) throw new Error("timed out waiting");
+    await Bun.sleep(5);
+  }
+}
+
+/** Whether `answer` has settled, without waiting for it. */
+async function settled(answer: Promise<unknown>): Promise<boolean> {
+  return Promise.race([
+    answer.then(() => true),
+    Bun.sleep(0).then(() => false),
+  ]);
+}
+
+const near = (ms: number, want: number) => {
+  expect(ms).toBeGreaterThanOrEqual(want - 30);
+  expect(ms).toBeLessThan(want + 150);
+};
+
+describe("a model call past the proxy's slots", () => {
+  test("one client's 33rd call is not answered 503: with every slot taken it waits its turn, asking and sending nothing, and goes when a slot frees", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    // Not a model call's wait: that is its hold, 120 s here.
+    const server = proxy(auth.url, up.port, {
+      maxExchanges: 32,
+      admissionWaitMs: 50,
+    });
+    const token = tokenOf();
+    up.hold();
+    const held = Array.from({ length: 32 }, () => messages(server.port, token));
+    await until(() => up.bodies.length === 32);
+
+    const next = messages(server.port, token);
+    await Bun.sleep(300);
+
+    expect(await settled(next)).toBe(false);
+    expect(auth.asked).toHaveLength(32);
+    expect(up.bodies).toHaveLength(32);
+    up.letGo();
+    await until(() => up.bodies.length === 33);
+    up.letAllGo();
+    expect((await next).status).toBe(200);
+    for (const answer of held) expect((await answer).status).toBe(200);
+  });
+
+  test("one client holds more than 32 exchanges at once: there is no count by client", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port);
+    const token = tokenOf();
+    up.hold();
+    const held = Array.from({ length: 33 }, () => messages(server.port, token));
+
+    await until(() => up.bodies.length === 33);
+
+    up.letAllGo();
+    for (const answer of held) expect((await answer).status).toBe(200);
+  });
+
+  test("another client that waited first in the same grade goes first", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      hostname: "::",
+      maxExchanges: 1,
+    });
+    up.hold();
+    const held = messages(server.port, tokenOf(), '{"model":"held"}');
+    await until(() => up.bodies.length === 1);
+    const theirs = messages(
+      server.port,
+      tokenOf(),
+      '{"model":"theirs"}',
+      "[::1]",
+    );
+    await Bun.sleep(50);
+    const mine = messages(server.port, tokenOf(), '{"model":"mine"}');
+    await Bun.sleep(50);
+
+    up.letGo();
+    await until(() => up.bodies.length === 2);
+    up.letGo();
+    await until(() => up.bodies.length === 3);
+    up.letAllGo();
+
+    expect(up.bodies).toEqual([
+      '{"model":"held"}',
+      '{"model":"theirs"}',
+      '{"model":"mine"}',
+    ]);
+    for (const answer of [held, theirs, mine]) {
+      expect((await answer).status).toBe(200);
+    }
+  });
+
+  test("a token the authorizer named second grade stands behind a call that came after it", async () => {
+    const up = provider();
+    const second = tokenOf();
+    const auth = authorizer(({ token }) =>
+      sessionGrant(up.port, token === second ? "second" : undefined),
+    );
+    const server = proxy(auth.url, up.port, { maxExchanges: 1 });
+    // The authorizer says the token's grade on its first grant.
+    expect((await messages(server.port, second)).status).toBe(200);
+    up.hold();
+    const held = messages(server.port, tokenOf(), '{"model":"held"}');
+    await until(() => up.bodies.length === 2);
+    const behind = messages(server.port, second, '{"model":"second"}');
+    await Bun.sleep(50);
+    const ahead = messages(server.port, tokenOf(), '{"model":"later"}');
+    await Bun.sleep(50);
+
+    up.letGo();
+    await until(() => up.bodies.length === 3);
+    up.letGo();
+    await until(() => up.bodies.length === 4);
+    up.letAllGo();
+
+    expect(up.bodies.slice(2)).toEqual([
+      '{"model":"later"}',
+      '{"model":"second"}',
+    ]);
+    for (const answer of [held, behind, ahead]) {
+      expect((await answer).status).toBe(200);
+    }
+  });
+
+  test("a call still waiting when its hold ends is answered 503 with retry-after, each at its own time: a conversation call, the first grade, the second grade", async () => {
+    const up = provider();
+    const tokens = {
+      conversation: tokenOf(),
+      first: tokenOf(),
+      second: tokenOf(),
+    };
+    const auth = authorizer(({ token }) =>
+      token === tokens.conversation
+        ? callGrant(up.port, "first")
+        : sessionGrant(
+            up.port,
+            token === tokens.first
+              ? "first"
+              : token === tokens.second
+                ? "second"
+                : undefined,
+          ),
+    );
+    const lineHoldMs = { conversation: 200, first: 600, second: 400 };
+    const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
+    // What the authorizer says of each token, on a call that goes at once.
+    for (const token of Object.values(tokens)) {
+      expect((await messages(server.port, token)).status).toBe(200);
+    }
+    up.hold();
+    const held = messages(server.port, tokenOf());
+    await until(() => up.bodies.length === 4);
+    const asked = auth.asked.length;
+    const startedAt = performance.now();
+    const ended = async (token: string) => {
+      const response = await messages(server.port, token);
+      const ms = performance.now() - startedAt;
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe(
+        "no slot came free while the exchange waited its turn; retry in a few seconds\n",
+      );
+      return ms;
+    };
+
+    const [conversation, first, second] = await Promise.all([
+      ended(tokens.conversation),
+      ended(tokens.first),
+      ended(tokens.second),
+    ]);
+
+    near(conversation, lineHoldMs.conversation);
+    near(first, lineHoldMs.first);
+    near(second, lineHoldMs.second);
+    // Waiting, none asked the authorizer or reached the provider.
+    expect(auth.asked).toHaveLength(asked);
+    expect(up.bodies).toHaveLength(4);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  });
+
+  test("the wait for a slot and the hold in the provider's line are one span from the call's arrival", async () => {
+    const up = provider();
+    let waits = false;
+    const auth = authorizer(() =>
+      waits ? waitInLine("second") : sessionGrant(up.port),
+    );
+    const lineHoldMs = { first: 600, second: 600 };
+    const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
+    up.hold();
+    const held = messages(server.port, tokenOf());
+    await until(() => up.bodies.length === 1);
+    waits = true;
+    const startedAt = performance.now();
+    const waiting = messages(server.port, tokenOf());
+    // Half its hold goes in the line for a slot.
+    await Bun.sleep(300);
+    up.letGo();
+
+    const response = await waiting;
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("1");
+    expect(await response.text()).toContain("provider_line");
+    near(performance.now() - startedAt, lineHoldMs.second);
+    expect((await held).status).toBe(200);
+  });
+});
+
+describe("request body bytes in flight", () => {
+  const WIDE = `{"model":"${"m".repeat(36)}"}`;
+
+  test("below the floor a model call past the slots waits; it is not answered for its bytes", async () => {
+    expect(WIDE).toHaveLength(48);
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      maxBodyBytesInFlight: 100,
+      maxExchanges: 1,
+    });
+    up.hold();
+    const held = messages(server.port, tokenOf(), WIDE);
+    await until(() => up.bodies.length === 1);
+
+    const waiting = messages(server.port, tokenOf(), WIDE);
+    await Bun.sleep(200);
+
+    expect(await settled(waiting)).toBe(false);
+    up.letAllGo();
+    expect((await waiting).status).toBe(200);
+    expect((await held).status).toBe(200);
+  });
+
+  test("at the floor a model call is answered 503 with retry-after at once, waiting ones counted: a wait would hold the same bytes", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      maxBodyBytesInFlight: 100,
+      maxExchanges: 1,
+    });
+    up.hold();
+    const held = messages(server.port, tokenOf(), WIDE);
+    await until(() => up.bodies.length === 1);
+    // In the line for a slot, its 48 bytes held all the same.
+    const waiting = messages(server.port, tokenOf(), WIDE);
+    await Bun.sleep(50);
+    const startedAt = performance.now();
+
+    const over = await messages(server.port, tokenOf(), WIDE);
+
+    expect(over.status).toBe(503);
+    expect(over.headers.get("retry-after")).toBe("1");
+    expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(auth.asked).toHaveLength(1);
+    up.letAllGo();
+    expect((await waiting).status).toBe(200);
+    expect((await held).status).toBe(200);
+  });
+
+  test("bundles going to the object store take none of a model call's room, nor a model call any of theirs", async () => {
+    const up = provider();
+    const auth = authorizer(async ({ purpose }) => {
+      // The upload's question stays unanswered, its body reserved meanwhile.
+      if (purpose === "object_store") await Bun.sleep(2_000);
+      return purpose === "object_store"
+        ? new Response("no", { status: 401 })
+        : sessionGrant(up.port);
+    });
+    const server = proxy(auth.url, up.port, { maxBodyBytesInFlight: 100 });
+    const signed = `AWS4-HMAC-SHA256 Credential=${tokenOf()}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`;
+    const upload = (bytes: number) =>
+      fetch(`http://127.0.0.1:${server.port}/object-store/bucket/key`, {
+        method: "PUT",
+        headers: { authorization: signed },
+        body: "b".repeat(bytes),
+      });
+    // All the object store's room.
+    const bundle = upload(100);
+    await until(() => auth.asked.length === 1);
+
+    const call = await messages(server.port, tokenOf(), WIDE);
+    const second = await upload(10);
+
+    expect(call.status).toBe(200);
+    expect(second.status).toBe(503);
+    expect(second.headers.get("retry-after")).toBe("1");
+    expect(await second.text()).toContain("too many request bytes in flight");
+    expect((await bundle).status).toBe(401);
+  });
+});
+
+describe("what the proxy's log tells apart", () => {
+  type Line = { message: string; fields?: Record<string, unknown> };
+
+  test("a 429 kept while the call is held, a 429 handed to the engine, a 503 at the hold's end and a 503 at the line's end are each their own line", async () => {
+    const lines: Line[] = [];
+    const logger = createProxyLogger("info", (line) =>
+      lines.push(JSON.parse(line) as Line),
+    );
+    const refused = (retryAfter: string | null) =>
+      new Response('{"type":"error","error":{"type":"rate_limit_error"}}', {
+        status: 429,
+        headers: retryAfter === null ? {} : { "retry-after": retryAfter },
+      });
+    // Kept: it names a wait that ends inside the hold. Handed on: it names none.
+    const up = provider([() => refused("1"), () => refused(null)]);
+    let waits = false;
+    const auth = authorizer(() =>
+      waits ? waitInLine("second") : sessionGrant(up.port, "first"),
+    );
+    const server = proxy(auth.url, up.port, {
+      lineHoldMs: { first: 5_000, second: 200 },
+      logger,
+      maxExchanges: 1,
+    });
+
+    const handed = await messages(server.port, tokenOf());
+    expect(handed.status).toBe(429);
+    await handed.text();
+    up.hold();
+    const held = messages(server.port, tokenOf());
+    await until(() => up.bodies.length === 3);
+    // The line's end: no slot within its hold.
+    const lineEnd = await messages(server.port, tokenOf());
+    expect(lineEnd.status).toBe(503);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+    // The hold's end: a slot, and the authorizer's line never lets it go.
+    waits = true;
+    const holdEnd = await messages(server.port, tokenOf());
+    expect(holdEnd.status).toBe(503);
+
+    const routed = lines.filter((line) => line.message === "Credential route");
+    const of429 = (caught: boolean) =>
+      routed.filter(
+        ({ fields }) => fields?.status === 429 && fields.caught === caught,
+      );
+    expect(of429(true)).toHaveLength(1);
+    expect(of429(false)).toHaveLength(1);
+    // Only a 429 says whether it was kept.
+    expect(
+      routed.filter(
+        ({ fields }) => fields?.status === 200 && "caught" in fields,
+      ),
+    ).toEqual([]);
+    const ended = lines
+      .filter((line) => line.message === "Credential route wait ended")
+      .map(({ fields }) => ({ ended: fields?.ended, grade: fields?.grade }));
+    expect(ended).toEqual([
+      { ended: "line", grade: undefined },
+      { ended: "hold", grade: "second" },
+    ]);
+  });
+});
+
+describe("the time to an answer's head", () => {
+  test("a session call's usage report says how long its answer's head took, as digits, and nothing of the request or the answer", async () => {
+    const marker = `marker-${randomBytes(8).toString("hex")}`;
+    const up = provider([
+      async () => {
+        await Bun.sleep(80);
+        return Response.json({
+          id: "msg_1",
+          model: "m-call",
+          content: [{ type: "text", text: `answer-${marker}` }],
+          usage: { input_tokens: 9, output_tokens: 3 },
+        });
+      },
+    ]);
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port);
+
+    const response = await messages(
+      server.port,
+      tokenOf(),
+      `{"model":"m-call","messages":[{"role":"user","content":"${marker}"}]}`,
+    );
+    expect(await response.text()).toContain(marker);
+    await until(() => auth.reports.some((report) => report.path === "/usage"));
+
+    const usage = auth.reports.find((report) => report.path === "/usage");
+    const took = usage?.headers["x-werft-first-header-ms"] ?? "";
+    expect(took).toMatch(/^\d{1,9}$/);
+    expect(Number(took)).toBeGreaterThanOrEqual(70);
+    expect(Number(took)).toBeLessThan(5_000);
+    for (const report of auth.reports) {
+      expect(JSON.stringify(report)).not.toContain(marker);
+    }
+  });
+});

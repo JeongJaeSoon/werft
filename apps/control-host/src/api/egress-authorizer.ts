@@ -96,6 +96,13 @@ export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
 // the provider's cache: the bytes of its text.
 export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
   "x-werft-uncached-request-bytes";
+// On a session call's usage report: how long its answer's head took from the
+// request's going, in ms. Digits that fit the column, or it is not kept.
+export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
+const firstHeaderMsOf = (headers: Headers) => {
+  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
+  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
+};
 /** The refusal of a call larger than all its provider gives in a minute. */
 export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
 const countOf = (header: string | null) =>
@@ -642,7 +649,10 @@ export function createEgressAuthorizer(deps: {
       if (status === null || status === "413") {
         deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
-      return answerWithin(() => recordUsage(report), { purpose: "usage" });
+      const firstHeaderMs = firstHeaderMsOf(request.headers);
+      return answerWithin(() => recordUsage(report, firstHeaderMs), {
+        purpose: "usage",
+      });
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;
@@ -997,7 +1007,10 @@ export function createEgressAuthorizer(deps: {
       );
   }
 
-  async function recordUsage(report: z.infer<typeof usageReportSchema>) {
+  async function recordUsage(
+    report: z.infer<typeof usageReportSchema>,
+    firstHeaderMs: number | undefined,
+  ) {
     const { usage } = report;
     const counted = countedOf(usage);
     if ("conversation_call_id" in report) {
@@ -1033,6 +1046,7 @@ export function createEgressAuthorizer(deps: {
       sessionId: report.session_id,
       attemptId: report.attempt_id,
       usage: counted,
+      firstHeaderMs,
     });
     if (priced.pricedBy === "unknown") {
       deps.logger.warn("Provider usage has no known price", {

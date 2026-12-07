@@ -3422,8 +3422,9 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     expect(proxy?.cap_drop).toEqual(["ALL"]);
     expect(proxy?.security_opt).toEqual(["no-new-privileges:true"]);
     expect(proxy?.restart).toBe("unless-stopped");
-    expect(proxy?.mem_limit).toBe("3072m");
-    // The budget comment in compose is arithmetic over this default.
+    expect(proxy?.mem_limit).toBe("3584m");
+    // The budget comment in compose is arithmetic over this default, counted
+    // twice: the object store's bodies, and every other route's.
     expect(DEFAULT_MAX_BODY_BYTES_IN_FLIGHT).toBe(512 * 1024 * 1024);
   });
 });

@@ -292,11 +292,12 @@ slack:
 
 egressProxy:
   replicas: 2
-  # 512 MiB credential bodies + 64 MiB response queues + 2048 MiB forward
-  # queues + 256 MiB Bun = 2880 MiB, under this.
+  # 512 MiB object store bodies + 512 MiB other credential bodies (model
+  # calls among them) + 64 MiB response queues + 2048 MiB forward queues
+  # + 256 MiB Bun = 3392 MiB, under this.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
-    limits: {memory: 3072Mi}
+    limits: {memory: 3584Mi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

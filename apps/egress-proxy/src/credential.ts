@@ -1,7 +1,8 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { createExchangeLine } from "./exchange-line.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
@@ -76,6 +77,13 @@ import {
 import { providerStatusHeaders } from "./provider-status.ts";
 import { systemResolver } from "./proxy.ts";
 import { REDACTED, sanitizeText } from "./redaction.ts";
+import {
+  ENGINE_QUERY,
+  outsideLimits,
+  PROVIDER_PATHS,
+  type RequestLimits,
+  requestLimitsOf,
+} from "./request-limits.ts";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -163,8 +171,6 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  * the attempt's end does not.
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
-const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
-/** An error body bigger than this is not relayed at all. */
 /**
  * The built-in MCP server's restart window: connection-stage failures are
  * dialled again, each time from a fresh lookup, until this budget is spent.
@@ -244,14 +250,17 @@ const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
  */
 const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
- * Request body bytes all exchanges together may hold. Bun takes a
- * body off the socket as fast as the client sends it, read or not, so a
- * body is held from the moment its request is admitted until its exchange
+ * Request body bytes the object store's exchanges together may hold, and
+ * as many again all the other routes'. Bun takes a body off the socket as
+ * fast as the client sends it, read or not, so a body is held from the
+ * moment its request arrives, waiting for a slot or not, until its exchange
  * ends: the upstream answers from its head, while the body may still be
- * going out. Each admission reserves its declared length, or the route's
- * cap when it declares none, and one that does not fit is refused at once,
- * before Bun has taken any of it. Two of the largest bundles fit; the
- * container's mem_limit in infra/compose.core.yml is sized from this.
+ * going out. Each request reserves its declared length on arrival, or the
+ * route's cap when it declares none, and one that does not fit is answered
+ * at once, before Bun has taken any of it: waiting would hold the same
+ * bytes. The two are counted apart, so bundles going to the object store
+ * (two of the largest fit) leave a model call its room. The container's
+ * mem_limit in infra/compose.core.yml is sized from twice this.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -292,11 +301,8 @@ export type CredentialRoute = {
   search: string;
 };
 
-const PROVIDER_PATHS = new Set(["/v1/messages", "/v1/messages/count_tokens"]);
 // The achievement judge's one call, made by the API with a judgment token.
 const JUDGMENT_PATH = "/decisions/v1/decisions";
-// Claude Code asks for the beta surface with `?beta=true`; nothing else.
-const ENGINE_QUERY = "?beta=true";
 const PROVIDER_QUERIES = new Set(["", ENGINE_QUERY]);
 
 const OBJECT_STORE_PREFIX = "/object-store";
@@ -778,92 +784,6 @@ export type EgressGrant = {
    */
   providerLine?: LineGrade;
 };
-
-type RequestLimits = {
-  path: string;
-  model: string;
-  maxTokens: number;
-  /** The body's size the call's reservation was priced at; absent, any. */
-  maxRequestBytes?: number;
-};
-
-const positiveInteger = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-
-function requestLimitsOf(value: unknown): RequestLimits | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { path, model, max_tokens, max_request_bytes } = value as Record<
-    string,
-    unknown
-  >;
-  if (
-    typeof path !== "string" ||
-    !PROVIDER_PATHS.has(path) ||
-    typeof model !== "string" ||
-    model === "" ||
-    !positiveInteger(max_tokens) ||
-    (max_request_bytes !== undefined && !positiveInteger(max_request_bytes))
-  ) {
-    return null;
-  }
-  return {
-    path,
-    model,
-    maxTokens: max_tokens,
-    ...(max_request_bytes === undefined
-      ? {}
-      : { maxRequestBytes: max_request_bytes }),
-  };
-}
-
-/**
- * Why a request is outside its grant's limits; null when it is inside. The
- * body is read as the upstream would: one JSON object, its `model` and its
- * `max_tokens`.
- */
-function outsideLimits(
-  limits: RequestLimits,
-  route: { path: string; search: string },
-  body: Uint8Array | null,
-  /**
-   * The grant is a conversation call's, which the engine of a conversation
-   * turn makes as it makes every Messages call: with `?beta=true`.
-   */
-  engineQuery: boolean,
-): string | null {
-  if (
-    route.path !== limits.path ||
-    (route.search !== "" && !(engineQuery && route.search === ENGINE_QUERY))
-  ) {
-    return "this grant covers one provider path";
-  }
-  if (
-    limits.maxRequestBytes !== undefined &&
-    (body?.byteLength ?? 0) > limits.maxRequestBytes
-  ) {
-    return `this grant allows a request body up to ${limits.maxRequestBytes} bytes`;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(body ?? undefined));
-  } catch {
-    return "this grant needs a JSON body";
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return "this grant needs a JSON body";
-  }
-  const { model, max_tokens } = parsed as Record<string, unknown>;
-  if (model !== limits.model) return "this grant covers one model";
-  if (
-    typeof max_tokens !== "number" ||
-    !Number.isSafeInteger(max_tokens) ||
-    max_tokens < 1 ||
-    max_tokens > limits.maxTokens
-  ) {
-    return `this grant allows max_tokens up to ${limits.maxTokens}`;
-  }
-  return null;
-}
 
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
@@ -1448,7 +1368,7 @@ export type CredentialProxyOptions = {
   hostname?: string;
   logger?: ProxyLogger;
   maxExchanges?: number;
-  maxExchangesPerClient?: number;
+  /** How long an exchange that is no model call waits for a slot. */
   admissionWaitMs?: number;
   maxBodyBytesInFlight?: number;
   policy: EgressPolicy;
@@ -1479,7 +1399,7 @@ export type CredentialProxyOptions = {
    */
   undecidedHold?: { ms?: number; backoffMs?: readonly number[]; max?: number };
   /** How long a call is held for its turn, by grade (LINE_HOLD_MS). */
-  lineHoldMs?: Readonly<Record<LineGrade, number>>;
+  lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
   /** Roots for https upstreams; tests name a private CA. */
   upstreamCa?: string;
 };
@@ -1564,17 +1484,15 @@ export function startCredentialProxy(
     options.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS;
   const exchangeDeadline =
     options.exchangeDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
-  const slots = createAdmission({
-    total: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
-    perClient:
-      options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
+  const turnLine = createExchangeLine({
+    slots: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
+    holdMs: { ...LINE_HOLD_MS, ...options.lineHoldMs },
     waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
-  const lineHoldMs = options.lineHoldMs ?? LINE_HOLD_MS;
   const heldForDecision = outageHold(
     options.undecidedHold?.max ?? DEFAULT_MAX_UNDECIDED_HELD,
     options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS,
@@ -1606,7 +1524,8 @@ export function startCredentialProxy(
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
-  let bodyBytes = 0;
+  // Held body bytes: the object store's, and every other route's.
+  const bodyBytes = { stored: 0, called: 0 };
 
   function reply(
     status: number,
@@ -1840,6 +1759,7 @@ export function startCredentialProxy(
     usage: MessagesUsage,
     provider?: Response,
     askedAgain = false,
+    firstHeaderMs?: number,
   ): Promise<void> {
     const charged = chargedOf(grant);
     const fields = { ...charged, exchange_id: exchangeId, model: usage.model };
@@ -1852,7 +1772,7 @@ export function startCredentialProxy(
           headers: {
             authorization: `Bearer ${options.authorizer.token}`,
             "content-type": "application/json",
-            ...providerStatusHeaders(provider, askedAgain),
+            ...providerStatusHeaders(provider, askedAgain, firstHeaderMs),
           },
           body,
           redirect: "error",
@@ -2966,6 +2886,8 @@ export function startCredentialProxy(
     // What a Messages answer that says too little about its usage is
     // charged from.
     let sent: Uint8Array | null = null;
+    // When the request began to go: the answer's head is timed from it.
+    let sentAt = performance.now();
     try {
       const body =
         typeof route.lfs === "object"
@@ -3000,6 +2922,7 @@ export function startCredentialProxy(
         signal,
       };
       let at = first;
+      sentAt = performance.now();
       for (let tried = 0; ; tried++) {
         // Nothing is awaited between this and the connection starting: the
         // body and the ledger were waited for since the upstream was judged.
@@ -3110,13 +3033,19 @@ export function startCredentialProxy(
       });
       return reply(502, "upstream connection failed", route.purpose);
     }
+    const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
-    logger.info("Credential route", { ...fields, status: response.status });
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response);
     const caught = !response.ok && since?.caught?.(response) === true;
+    // A 429 says which it was: kept here and asked again, or handed on.
+    logger.info("Credential route", {
+      ...fields,
+      status: response.status,
+      ...(response.status === 429 ? { caught } : {}),
+    });
     // A conversation call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.conversationCallId !== null) {
@@ -3354,7 +3283,14 @@ export function startCredentialProxy(
             output_tokens: usage.output_tokens,
           });
         }
-        void reportUsage(grant, exchangeId, usage);
+        void reportUsage(
+          grant,
+          exchangeId,
+          usage,
+          undefined,
+          false,
+          firstHeaderMs,
+        );
       }),
       { status: response.status, headers },
     );
@@ -3441,14 +3377,17 @@ export function startCredentialProxy(
     return new Response(body, { status: response.status, headers });
   }
 
-  function reserveBody(bytes: number): (() => void) | null {
-    if (bodyBytes + bytes > maxBodyBytes) return null;
-    bodyBytes += bytes;
+  function reserveBody(
+    bytes: number,
+    of: keyof typeof bodyBytes,
+  ): (() => void) | null {
+    if (bodyBytes[of] + bytes > maxBodyBytes) return null;
+    bodyBytes[of] += bytes;
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      bodyBytes -= bytes;
+      bodyBytes[of] -= bytes;
     };
   }
 
@@ -3508,26 +3447,44 @@ export function startCredentialProxy(
       }
       const client = server.requestIP(request)?.address ?? "unknown";
       // Reserved before any wait: Bun takes the body off the socket while
-      // the request waits for a slot, so a waiting body is held too.
-      const bodyHeld = reserveBody(reservation.bytes);
+      // the request waits for a slot, so a waiting body is held too, and a
+      // wait would save none of it. The one answer no turn is waited for.
+      const bodyHeld = reserveBody(
+        reservation.bytes,
+        route.purpose === "object_store" ? "stored" : "called",
+      );
       if (bodyHeld === null) {
-        logger.warn("Refusing a credential exchange over the body budget", {
+        logger.warn("Credential exchange answered 503: body bytes in flight", {
           client,
+          purpose: route.purpose,
           bytes: reservation.bytes,
         });
-        return reply(503, "too many request bytes in flight", route.purpose);
+        return retryLater(route.purpose, "too many request bytes in flight");
       }
-      const waitStarted = performance.now();
-      // No authorizer ask and nothing upstream before a slot.
-      const admitted = await slots.admit(client, request.signal);
+      const place = turnLine.place(
+        token,
+        route.purpose === "provider" && route.path === "/v1/messages",
+      );
+      // No authorizer ask and nothing upstream before a slot. The line ends
+      // the wait itself, so the idle clock is off for it.
+      server.timeout(request, 0);
+      const admitted = await turnLine.enter(place, request.signal);
       if (admitted === null) {
         bodyHeld();
-        logger.warn("Refusing a credential exchange over the cap", {
-          client,
-          waited_ms: Math.round(performance.now() - waitStarted),
-        });
-        return reply(503, "too many exchanges from this client", route.purpose);
+        if (!request.signal.aborted) {
+          logger.warn("Credential route wait ended", {
+            ended: "line",
+            grade: place.grade,
+            client,
+            waited_ms: Math.round(performance.now() - place.arrivedAt),
+          });
+        }
+        return retryLater(
+          route.purpose,
+          "no slot came free while the exchange waited its turn; retry in a few seconds",
+        );
       }
+      server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
       const revocation = new AbortController();
       // Aborted with the `BodyStalledError` once the request's body has
       // stopped arriving.
@@ -3704,12 +3661,24 @@ export function startCredentialProxy(
         let sized: Promise<Record<string, string>> | undefined;
         const inLine = async (waiting: Undecided, grade: LineGrade) => {
           server.timeout(request, 0);
+          turnLine.learned(place, grade);
           sized ??= Promise.resolve(whole).then(waitingHeaders);
           line = await sized;
-          return heldInLine(ask, waiting, askedAt + lineHoldMs[grade], clock);
+          // One span with the wait for a slot: both count from the arrival.
+          const until = place.arrivedAt + turnLine.holdMs(place)[grade];
+          return heldInLine(ask, waiting, until, clock);
         };
         const unauthorized = (answer: Undecided | Refused): Response => {
           if (answer.kind === "undecided") {
+            const grade = lineGradeOf(answer);
+            if (grade !== null && !ends.aborted) {
+              turnLine.keep(place);
+              logger.info("Credential route wait ended", {
+                ended: "hold",
+                grade,
+                client,
+              });
+            }
             return undecidedReply(route.purpose, answer.reasonCode);
           }
           if (answer.budgetExceeded && route.purpose === "provider") {
@@ -3795,6 +3764,11 @@ export function startCredentialProxy(
           });
           return reply(503, "egress token refused", route.purpose);
         }
+        turnLine.learned(
+          place,
+          authorized.grant.providerLine,
+          authorized.grant.conversationCallId !== null,
+        );
         const limits = authorized.grant.requestLimits;
         if (limits !== undefined) {
           const read = whole === null ? null : await whole;
@@ -3869,7 +3843,11 @@ export function startCredentialProxy(
           : undefined;
         // The call's grant as last asked for, and its 429s kept from the worker.
         let grant = authorized.grant;
-        const rounds = caughtRounds(askedAt, clock.ended, lineHoldMs);
+        const rounds = caughtRounds(
+          place.arrivedAt,
+          clock.ended,
+          turnLine.holdMs(place),
+        );
         const sent = () =>
           exchange(
             request,
@@ -3890,7 +3868,12 @@ export function startCredentialProxy(
                 for (const host of now) deniedSince.add(host);
                 return true;
               },
-              caught: (provider) => rounds.caught(provider, grant.providerLine),
+              caught: (provider) => {
+                const kept = rounds.caught(provider, grant.providerLine);
+                // Handed on, its next try stands where this call stood.
+                if (!kept && provider.status === 429) turnLine.keep(place);
+                return kept;
+              },
             },
             options.reportPackageHold === undefined
               ? undefined
