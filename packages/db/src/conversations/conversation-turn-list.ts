@@ -193,6 +193,9 @@ type MessageRow = {
   thread_team_id: string | null;
   thread_channel_id: string | null;
   thread_ts: string | null;
+  from_slack: boolean;
+  source_channel_id: string | null;
+  source_ts: string | null;
 };
 
 export function createPostgresConversationTurnListStore(
@@ -251,19 +254,36 @@ export function createPostgresConversationTurnListStore(
       );
       if (row === undefined) return null;
       // The input the turn's queue entry names, when it is a message: an
-      // operator's is in no input row.
+      // operator's is in no input row. A Slack turn's row may be gone since
+      // (a buffered message's goes at its end); its own Slack message is
+      // then the first direct source with a place, its queued input first.
       const [message] = rowsOf<MessageRow>(
         await db.execute(sql`
           SELECT i.id AS input_id, i.client_message_id IS NOT NULL AS web,
             i.received_at, i.slack_channel_id, i.slack_ts,
             tp.slack_team_id AS thread_team_id,
             tp.slack_channel_id AS thread_channel_id,
-            tp.slack_thread_ts AS thread_ts
+            tp.slack_thread_ts AS thread_ts,
+            ct.slack_installation_id IS NOT NULL AS from_slack,
+            src.channel_id AS source_channel_id, src.ts AS source_ts
           FROM conversation_turns ct
           LEFT JOIN conversation_topics tp ON tp.id = ct.topic_id
           LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
           LEFT JOIN conversation_inputs i ON i.id = q.input_id
             AND i.agent_id = ct.agent_id AND i.topic_id = ct.topic_id
+          LEFT JOIN LATERAL (
+            SELECT k.value ->> 'channel_id' AS channel_id,
+              k.value ->> 'ts' AS ts
+            FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(ct.sources -> 'direct') = 'array'
+                THEN ct.sources -> 'direct' ELSE '[]'::jsonb END
+            ) WITH ORDINALITY AS k(value, n)
+            WHERE k.value ->> 'ts' IS NOT NULL
+              AND k.value ->> 'channel_id' IS NOT NULL
+            ORDER BY (k.value ->> 'input_id') IS NOT DISTINCT FROM q.input_id::text DESC,
+              k.n
+            LIMIT 1
+          ) src ON true
           WHERE ct.id = ${input.turnId}::uuid`),
       );
       const stored = storedOf(row);
@@ -290,6 +310,18 @@ export function createPostgresConversationTurnListStore(
                     ? {
                         channelId: message.slack_channel_id,
                         ts: message.slack_ts,
+                      }
+                    : null,
+              }
+            : null,
+        slackOnly:
+          message?.from_slack && message.input_id === null
+            ? {
+                post:
+                  message.source_channel_id && message.source_ts
+                    ? {
+                        channelId: message.source_channel_id,
+                        ts: message.source_ts,
                       }
                     : null,
               }

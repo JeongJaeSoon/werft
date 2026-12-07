@@ -155,8 +155,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./schemas, at 172,107, fits. A conversation turn's place, reason, read
   // tools and withheld flag and the turn's own read (its messages' body
   // states and answer) put ./schemas at 172,273 (113 over) and ./forms at
-  // 169,272 (56 over), so each takes 128 bytes more.
-  "./schemas": 168 * 1024 + 256,
+  // 169,272 (56 over), so each takes 128 bytes more. A turn read's Slack
+  // message whose record is gone (its place alone) puts ./schemas 23 bytes
+  // over the 172,281 before it (16 over), so it takes 128 bytes more; ./forms,
+  // at 169,315, fits.
+  "./schemas": 168 * 1024 + 384,
   "./forms": 165 * 1024 + 384,
 };
 

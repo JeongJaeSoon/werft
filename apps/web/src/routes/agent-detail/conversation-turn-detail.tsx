@@ -147,11 +147,28 @@ function Missing({ state }: { readonly state: ConversationTurnBodyState }) {
 function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
   const { t, locale } = useI18n();
   const { turn, messages, answer } = read;
+  const slackOnly = read.slack_only ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
       <Part title={t("agent.conversations.detail.message")}>
-        {messages.length === 0 ? (
+        {messages.length === 0 && slackOnly ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            <Text variant="sub">
+              {t("agent.conversations.detail.slackOnlyMessage")}
+            </Text>
+            {slackOnly.slack ? (
+              <Link
+                href={slackOnly.slack.url}
+                target="_blank"
+                rel="noreferrer"
+                variant="table"
+              >
+                {t("agent.conversations.detail.openInSlack")}
+              </Link>
+            ) : null}
+          </div>
+        ) : messages.length === 0 ? (
           <Text variant="sub">{t("agent.conversations.detail.noMessage")}</Text>
         ) : (
           messages.map((message) => (

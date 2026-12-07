@@ -38,6 +38,11 @@ export type StoredConversationTurnDetail = StoredConversationTurn & {
     /** Where the chat holds the message; null for one only Werft has. */
     post: { channelId: string; ts: string } | null;
   } | null;
+  /**
+   * A Slack turn whose message's input row is gone: where its sources say
+   * the message is, or null when they name no place. Null for any other turn.
+   */
+  slackOnly: { post: { channelId: string; ts: string } | null } | null;
 };
 
 /** An agent's conversation turns, for its admins. */
@@ -170,9 +175,20 @@ export function createConversationTurnListService(deps: {
             url: slackMessageUrl(message.post.channelId, message.post.ts),
           }
         : null;
+      // A place and its link alone: the text stays Slack's.
+      const slackOnly = row.slackOnly && {
+        slack: row.slackOnly.post && {
+          ts: row.slackOnly.post.ts,
+          url: slackMessageUrl(
+            row.slackOnly.post.channelId,
+            row.slackOnly.post.ts,
+          ),
+        },
+      };
       if (withheld) {
         return {
           turn: shown(row, true),
+          slack_only: slackOnly,
           messages: message
             ? [
                 {
@@ -217,6 +233,7 @@ export function createConversationTurnListService(deps: {
       }
       return {
         turn: shown(row, false),
+        slack_only: slackOnly,
         messages: message
           ? [
               {
