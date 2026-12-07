@@ -2768,8 +2768,10 @@ describe("startCredentialProxy", () => {
         const server = proxy(auth.url, up.port, { undecidedHold: quick });
         const response = await messages(server.port);
         expect(response.status).toBe(503);
-        expect(response.headers.get("retry-after")).toBeNull();
-        expect(await response.text()).toBe("egress token refused\n");
+        expect(response.headers.get("retry-after")).toBe("1");
+        expect(await response.text()).toBe(
+          "authorizer_unreachable: egress authorizer unreachable, so the call was not sent; retry in a few seconds\n",
+        );
         expect(auth.asked).toHaveLength(1);
       }
       expect(up.seen).toEqual([]);
@@ -2863,6 +2865,149 @@ describe("startCredentialProxy", () => {
       );
       expect(auth.asked).toHaveLength(1);
       expect(up.seen).toEqual([]);
+    });
+  });
+
+  describe("an authorizer that cannot be reached or fails is an outage, not a refusal", () => {
+    const outage =
+      "authorizer_unreachable: egress authorizer unreachable, so the call was not sent; retry in a few seconds";
+    const listening = (lines: string[]) =>
+      createProxyLogger("warn", (line) => lines.push(line));
+
+    test("no connection at the first ask: a provider call is answered 503 with retry-after and the outage named", async () => {
+      const up = upstream(() => new Response("ok"));
+      const lines: string[] = [];
+      const server = proxy("http://127.0.0.1:1", up.port, {
+        logger: listening(lines),
+      });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe(`${outage}\n`);
+      expect(lines.join("\n")).toContain(
+        '"message":"Egress authorizer unreachable"',
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    test("no connection at the first ask: an object store call is answered in the S3 shape, 503 with retry-after", async () => {
+      const up = upstream(() => new Response("ok"));
+      const server = proxy("http://127.0.0.1:1", up.port);
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          headers: {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          },
+        },
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Code>ServiceUnavailable</Code><Message>authorizer_unreachable: egress authorizer unreachable, so the call was not sent; retry in a few seconds</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a provider call held in a store outage whose last ask finds no authorizer is answered as the outage", async () => {
+      const up = upstream(() => new Response("ok"));
+      let asks = 0;
+      const going = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch() {
+          asks += 1;
+          // Gone before the next ask: that one cannot connect.
+          setTimeout(() => going.stop(true), 30);
+          return Response.json(
+            { code: "BACKEND_UNAVAILABLE", retryable: true },
+            { status: 503, headers: { "retry-after": "1" } },
+          );
+        },
+      });
+      servers.push(going);
+      const server = proxy(`http://127.0.0.1:${going.port}`, up.port, {
+        undecidedHold: { ms: 2_000, backoffMs: [150] },
+      });
+      const started = performance.now();
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe(`${outage}\n`);
+      expect(asks).toBe(1);
+      // Answered at that ask, not at the end of the hold.
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an authorizer's 5xx is the outage: 503 with retry-after, asked once", async () => {
+      const up = upstream(() => new Response("ok"));
+      const lines: string[] = [];
+      const auth = authorizer(() => new Response("boom", { status: 502 }));
+      const server = proxy(auth.url, up.port, { logger: listening(lines) });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe(`${outage}\n`);
+      expect(auth.asked).toHaveLength(1);
+      const logged = lines.join("\n");
+      expect(logged).toContain('"message":"Egress authorizer unreachable"');
+      expect(logged).toContain('"status":502');
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an authorizer's 429 says to ask later, never a refusal: its retry-after is handed on, one second without one", async () => {
+      const up = upstream(() => new Response("ok"));
+      for (const [headers, expected] of [
+        [{ "retry-after": "7" }, "7"],
+        [{}, "1"],
+        [{ "retry-after": "soon" }, "1"],
+      ] as const) {
+        const auth = authorizer(
+          () => new Response("wait", { status: 429, headers }),
+        );
+        const server = proxy(auth.url, up.port);
+        const response = await messages(server.port);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBe(expected);
+        expect(await response.text()).toBe(`${outage}\n`);
+      }
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an authorizer's 400 or 404, or a 200 that cannot be read, stays a refusal under its own log line", async () => {
+      const up = upstream(() => new Response("ok"));
+      for (const answer of [
+        () => new Response("bad", { status: 400 }),
+        () => new Response("nowhere", { status: 404 }),
+        () => Response.json({ session_id: "s" }),
+      ]) {
+        const lines: string[] = [];
+        const auth = authorizer(answer);
+        const server = proxy(auth.url, up.port, { logger: listening(lines) });
+        const response = await messages(server.port);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBeNull();
+        expect(await response.text()).toBe("egress token refused\n");
+        const logged = lines.join("\n");
+        expect(logged).toContain(
+          '"message":"Egress authorizer answered something unusable"',
+        );
+        expect(logged).not.toContain("Egress authorizer unreachable");
+      }
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an authorizer's 401 or 403 is still its refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      for (const status of [401, 403]) {
+        const auth = authorizer(() => new Response("x", { status }));
+        const server = proxy(auth.url, up.port);
+        const response = await messages(server.port);
+        expect(response.status).toBe(status);
+        expect(response.headers.get("retry-after")).toBeNull();
+        expect(await response.text()).toBe("egress token refused\n");
+      }
     });
   });
 

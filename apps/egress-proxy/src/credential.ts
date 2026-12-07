@@ -63,6 +63,7 @@ import {
 } from "./policy.ts";
 import {
   answeredInLine,
+  authorizerFault,
   callerWaitsReply,
   caughtRounds,
   decidedWithin,
@@ -80,6 +81,7 @@ import {
   PROVIDER_REQUEST_TOO_LARGE,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
+  UNREACHABLE,
   type Undecided,
   undecidedMessage,
   undecidedOf,
@@ -112,20 +114,18 @@ import {
 } from "./usage.ts";
 
 /**
- * The proxy's credential routes: the one place a worker's request
- * picks up a provider key or a repository login, which the worker itself
- * never holds. The worker presents an attempt-scoped token; the gateway's
- * authorizer says what it stands for right now and hands back the upstream
- * and the credential; the request goes there with the credential injected
- * and the token stripped.
+ * The proxy's credential routes: the one place a worker's request picks up a
+ * provider key or a repository login, which the worker itself never holds. The
+ * worker presents an attempt-scoped token; the gateway's authorizer says what
+ * it stands for right now and hands back the upstream and the credential; the
+ * request goes there with the credential injected and the token stripped.
  *
- * A listener of its own rather than a mode of the forward proxy: this one
- * has to understand each HTTP exchange — one request, its framing, its
- * headers — where the forward proxy deliberately only pipes bytes, and a
- * second request pipelined behind an authorized one must never reach the
- * upstream on its coat-tails. Bun's HTTP server does the framing. Plaintext
- * on the worker's side is fine: only the worker and this proxy sit on a
- * worker's network.
+ * A listener of its own rather than a mode of the forward proxy: this one has
+ * to understand each HTTP exchange — one request, its framing, its headers —
+ * where the forward proxy deliberately only pipes bytes, and a second request
+ * pipelined behind an authorized one must never reach the upstream on its
+ * coat-tails. Bun's HTTP server does the framing. Plaintext on the worker's
+ * side is fine: only the worker and this proxy sit on a worker's network.
  *
  * Only the operations a session needs are routed — the Messages API, and
  * the read half of git's smart HTTP and of Git LFS — so a leaked token buys at most that,
@@ -1434,6 +1434,7 @@ type Refused = {
   receiptId?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
+  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
@@ -1559,10 +1560,13 @@ export function startCredentialProxy(
 
   function undecidedReply(
     purpose: EgressPurpose,
-    reasonCode?: string,
+    answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
   ): Response {
     // The operator's status names the cause.
-    return retryLater(purpose, undecidedMessage(reasonCode));
+    const response = retryLater(purpose, undecidedMessage(answer.reasonCode));
+    const after = answer.retryAfterSeconds;
+    if (after !== undefined) response.headers.set("retry-after", `${after}`);
+    return response;
   }
 
   function stalledReply(
@@ -1696,7 +1700,7 @@ export function startCredentialProxy(
       ) {
         return { kind: "undecided" };
       }
-      return { kind: "refused", status: 503 };
+      return { kind: "refused", status: 503, unreachable: UNREACHABLE };
     }
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
@@ -1719,12 +1723,11 @@ export function startCredentialProxy(
       const status = [401, 403, 409].includes(response.status)
         ? response.status
         : 503;
-      if (status === 503) {
-        logger.warn("Egress authorizer failed", { status: response.status });
-      }
+      const outage = status === 503 ? authorizerFault(response, logger) : null;
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
       }
+      if (outage) return { kind: "refused", status, unreachable: outage };
       if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
       }
@@ -1843,9 +1846,8 @@ export function startCredentialProxy(
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          // The API holds a title call on the account of the session's
-          // first turn, not the running one's; one before this header
-          // ignores it.
+          // The API holds a title call on the account of the session's first
+          // turn, not the running one's; one before this header ignores it.
           ...(title ? { "x-werft-exchange-call": "title" } : {}),
         },
         body: JSON.stringify({ op: "open", ...body }),
@@ -2094,10 +2096,9 @@ export function startCredentialProxy(
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
     }
-    // Under the public rules the authorizer's addresses count once its
-    // name has answered, by the judgment or by the time the connection
-    // starts; not knowing them refuses nothing, so a lookup that hangs
-    // holds nothing up.
+    // Under the public rules the authorizer's addresses count once its name has
+    // answered, by the judgment or by the time the connection starts; not
+    // knowing them refuses nothing, so a lookup that hangs holds nothing up.
     let lookedUp: readonly string[] = [];
     if (publicDenied !== null) {
       void authorizerLookedUp().then(
@@ -2175,10 +2176,9 @@ export function startCredentialProxy(
         ? null
         : privateVerdict(denied(), host, decision.addresses, own);
     if (late !== null) return refusedPrivate(late, fields, purpose);
-    // A certificate is checked for a name; an address would have to be
-    // checked for itself, which the upstream client does not do. Nothing in
-    // the catalog needs it: trigger to add, an https upstream only
-    // reachable by IP.
+    // A certificate is checked for a name; an address would have to be checked
+    // for itself, which the upstream client does not do. Nothing in the catalog
+    // needs it: trigger to add, an https upstream only reachable by IP.
     if (upstream.protocol === "https:" && isIP(host) !== 0) {
       logger.warn("Credential route denied", {
         ...fields,
@@ -2252,11 +2252,10 @@ export function startCredentialProxy(
 
   /**
    * A registry's redirect, followed here rather than relayed, and only to a
-   * host on the packages redirect list: a relayed one would send the worker
-   * to a host it cannot reach, and one followed anywhere would make the
-   * route an open fetcher. Nothing the grant added goes along, so a
-   * credential put on the registry request never reaches the host it
-   * redirected to.
+   * host on the packages redirect list: a relayed one would send the worker to
+   * a host it cannot reach, and one followed anywhere would make the route an
+   * open fetcher. Nothing the grant added goes along, so a credential put on
+   * the registry request never reaches the host it redirected to.
    */
   async function followRedirects(
     first: Response,
@@ -3295,8 +3294,7 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages answer and a judgment are
-    // metered.
+    // count_tokens is free; only a Messages answer and a judgment are metered.
     if (
       route.purpose !== "judgment" &&
       (route.purpose !== "provider" || route.path !== "/v1/messages")
@@ -3734,8 +3732,10 @@ export function startCredentialProxy(
                 client,
               });
             }
-            return undecidedReply(route.purpose, answer.reasonCode);
+            return undecidedReply(route.purpose, answer);
           }
+          const { unreachable } = answer;
+          if (unreachable) return undecidedReply(route.purpose, unreachable);
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
