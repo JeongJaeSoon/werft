@@ -10,10 +10,9 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { type ApiClient, unwrap } from "@werft-ai/client";
+import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
-  InstallationLimitsResponse,
   MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
@@ -42,6 +41,7 @@ import {
   OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
+  QueueFlow,
   SessionCounts,
   sortTools,
   TOOL_DETAIL_CALLS,
@@ -74,6 +74,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
 import {
   type OperationsSearch,
   operationsSearch,
@@ -195,25 +196,34 @@ function usageToolCallsQuery(
   });
 }
 
-export function useInstallationLimits(enabled: boolean) {
+/**
+ * The execution queue over the last hour, for the installation's readers.
+ * An api from before it answers 404: the section is left out.
+ */
+function ExecutionQueue() {
   const { client } = useWerft();
-  return useQuery({
-    // The home's key, so the two screens share one read.
-    queryKey: scopedKey(client, "limits"),
-    queryFn: () =>
-      unwrap(client.GET("/v1/limits")) as Promise<InstallationLimitsResponse>,
-    enabled,
+  const flow = useQuery({
+    queryKey: scopedKey(client, "execution-queue"),
+    queryFn: () => unwrap(client.GET("/v1/execution-queue")),
+    refetchInterval: refetchWhilePending(60_000),
     retry: false,
   });
-}
-
-/** The slot line's counts; none from a server older than them. */
-function lineOf(usage: InstallationLimitsResponse["usage"]) {
-  const waiting = usage.sessions_in_line;
-  const afterSlotReturn = usage.sessions_waiting_after_slot_return;
-  return waiting === undefined || afterSlotReturn === undefined
-    ? undefined
-    : { waiting, afterSlotReturn };
+  if (flow.isError && isApiError(flow.error, "NOT_FOUND")) return null;
+  return (
+    <QueueFlow
+      flow={flow.data}
+      error={
+        flow.isError ? (
+          <Card className="py-0">
+            <LoadFailure
+              error={flow.error}
+              onRetry={() => void flow.refetch()}
+            />
+          </Card>
+        ) : undefined
+      }
+    />
+  );
 }
 
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
@@ -319,11 +329,7 @@ export function OperationsOverviewScreen() {
           !filters.operator || limits.isError
             ? undefined
             : limits.data
-              ? {
-                  used: limits.data.usage.execution_slots_used,
-                  limit: limits.data.limits.execution_slot_limit,
-                  line: lineOf(limits.data.usage),
-                }
+              ? slotsOf(limits.data)
               : null
         }
         statusLink={(status, link) => {
@@ -349,6 +355,7 @@ export function OperationsOverviewScreen() {
           ) : undefined
         }
       />
+      {filters.operator ? <ExecutionQueue /> : null}
       <div>
         <UsageFilters
           {...(filters.operator

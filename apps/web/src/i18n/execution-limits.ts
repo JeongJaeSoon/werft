@@ -15,6 +15,9 @@ export const executionLimitsKo = {
     "쓸 수 있는 값이 없습니다. 저장된 값이 이 버전의 범위를 벗어났습니다. 값을 저장할 때까지 {refused}",
   "limits.useDefault": "기본값으로",
   "limits.save": "저장",
+  "limits.now.title": "지금 쓰는 값",
+  "limits.now.description":
+    "설치 전체에서 지금 실행 중인 세션과 슬롯을 기다리는 세션입니다. 아래 한도를 정할 때 참고하세요.",
   "limits.section.title": "한도",
   "limits.section.description":
     "바꾼 값만 한 번에 저장합니다. 하나라도 거절되면 아무 값도 바뀌지 않습니다.",
@@ -315,6 +318,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "No usable value. The saved value is out of this version's range. Until a value is saved, {refused}",
     "limits.useDefault": "Use the default",
     "limits.save": "Save",
+    "limits.now.title": "In use now",
+    "limits.now.description":
+      "Sessions running now across the installation, and sessions waiting for a slot. Use them when setting the limits below.",
     "limits.section.title": "Limits",
     "limits.section.description":
       "Saving sends only the changed values, all at once. If any is refused, nothing changes.",
@@ -619,6 +625,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "使える値がありません。保存された値がこのバージョンの範囲外です。値を保存するまで、{refused}",
     "limits.useDefault": "既定に戻す",
     "limits.save": "保存",
+    "limits.now.title": "現在の使用状況",
+    "limits.now.description":
+      "インストール全体で現在実行中のセッションと、スロットを待っているセッションです。下の上限を決めるときの参考にしてください。",
     "limits.section.title": "上限",
     "limits.section.description":
       "変更した値だけをまとめて保存します。1 つでも拒否されると、どの値も変わりません。",
