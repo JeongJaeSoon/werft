@@ -10,6 +10,7 @@ import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.t
 import {
   endMentionTurns,
   MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
   type MentionTurnDue,
 } from "./conversation-turns.ts";
@@ -71,13 +72,18 @@ function pass(
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
           callInFlight: false,
+          waitedOnProvider: false,
+          callTooLarge: false,
+          waitedOut: false,
           ...options.attempt,
         }),
         tell: async (turnId, line) => {
           calls.push(`tell ${line} ${turnId}`);
           return "enqueued";
         },
-        letGo: async () => {},
+        letGo: async (turnId) => {
+          calls.push(`letGo ${turnId}`);
+        },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
           return options.waited ?? [];
@@ -172,19 +178,104 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(result).toMatchObject({ retried: 1, gaveUp: 0, reset: 0 });
   });
 
-  test("with no runtime there its third try ends untaken on the failure line, and its thread is set back", async () => {
+  test("a try that ended waiting on its provider is written again after the wait for a place, uncounted, and never ends on the failure line", async () => {
+    const cases = [
+      // As many counted tries as end an input, were this one counted.
+      [{ attempt: 40, counted: MENTION_TURN_ATTEMPTS }, HOUR_MS, 1],
+      // The wait for a place, not the longer one between failed tries.
+      [{ attempt: 3, counted: 2 }, MENTION_TURN_PLACE_RETRY_MS + 1_000, 1],
+      [{ attempt: 3, counted: 2 }, MENTION_TURN_PLACE_RETRY_MS - 2_000, 0],
+    ] as const;
+    for (const [attempt, endedAgoMs, retried] of cases) {
+      const turn = dueOf({ ageMs: HOUR_MS });
+      const { run, calls } = pass([turn], {
+        queued: { outcome: "failed", reason: "engine_failed" },
+        attempt: {
+          ...attempt,
+          waitedOnProvider: true,
+          endedAt: new Date(Date.now() - endedAgoMs),
+        },
+      });
+
+      const result = await run();
+
+      expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual(
+        [],
+      );
+      expect([endedAgoMs, result.retried, result.gaveUp]).toEqual([
+        endedAgoMs,
+        retried,
+        0,
+      ]);
+    }
+  });
+
+  test("a first try whose call was larger than all its provider gives is told so and not tried again, though it also waited on the provider", async () => {
     const turn = dueOf();
     const { run, calls } = pass([turn], {
-      queued: untaken,
-      attempt: { attempt: 3, counted: MENTION_TURN_ATTEMPTS },
+      queued: { outcome: "failed", reason: "engine_failed" },
+      attempt: {
+        attempt: 1,
+        counted: 1,
+        callTooLarge: true,
+        waitedOnProvider: true,
+      },
     });
 
     const result = await run();
 
-    expect(calls).toContain(`tell failed ${turn.turnId}`);
+    expect(calls).toContain(`tell too_large ${turn.turnId}`);
     expect(calls).not.toContain(`retry ${turn.turnId}`);
-    expect(calls).toContain("setStatus 1.2");
+    expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual([]);
     expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
+  });
+
+  test("a try that waited out its take time untaken ends on the line to call again: no try after it, its input let go, its thread set back", async () => {
+    // Its first try, and one its thread was told a line of while it waited
+    // (under a key read as going out): neither is tried again.
+    for (const attempt of [
+      { attempt: 1, counted: 1 },
+      { attempt: 2, counted: 2, wentOut: true },
+    ]) {
+      const turn = dueOf();
+      const { run, calls } = pass([turn], {
+        queued: untaken,
+        attempt: { ...attempt, waitedOut: true },
+      });
+
+      const result = await run();
+
+      expect(calls.filter((call) => call.startsWith("tell"))).toEqual([
+        `tell expired ${turn.turnId}`,
+      ]);
+      expect(calls).not.toContain(`retry ${turn.turnId}`);
+      expect(calls).toContain(`letGo ${turn.turnId}`);
+      expect(calls).toContain("setStatus 1.2");
+      expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
+    }
+  });
+
+  test("a try that ended untaken before a mention's take time, as an older slack role queued it, is tried again and counted as before: no line to call again", async () => {
+    const tried = [];
+    for (const counted of [1, 2, MENTION_TURN_ATTEMPTS]) {
+      const turn = dueOf();
+      const { run, calls } = pass([turn], {
+        queued: untaken,
+        attempt: { attempt: counted, counted, waitedOut: false },
+      });
+      await run();
+      tried.push(
+        calls
+          .filter((call) => call.startsWith("tell") || call.startsWith("retry"))
+          .map((call) => call.replace(` ${turn.turnId}`, "")),
+      );
+    }
+
+    expect(tried).toEqual([
+      ["tell retrying", "retry"],
+      ["tell retrying", "retry"],
+      ["tell failed"],
+    ]);
   });
 
   test("an unasked turn dropped stale is counted as one; one that ended untaken is not", async () => {

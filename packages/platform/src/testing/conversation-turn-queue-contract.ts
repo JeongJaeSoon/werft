@@ -14,6 +14,7 @@ import {
 import {
   createConversationRuntimeTurns,
   ENDED_TURN_KEPT_MS,
+  PERSON_TURN_TAKE_MS,
 } from "../conversations/conversation-turns.ts";
 import {
   type LeaseCandidate,
@@ -213,6 +214,76 @@ export function conversationTurnQueueContract(
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
       ).toBeNull();
+    });
+
+    test("a turn queued to wait 30 min with no runtime there waits it out: not ended a second before, ended untaken at it, and none takes it after", async () => {
+      expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
+      const h = harness(subject);
+      const turn = await h.enqueue({ takeInMs: PERSON_TURN_TAKE_MS });
+
+      h.advance(PERSON_TURN_TAKE_MS - 1_000);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
+      h.advance(1_000);
+
+      expect(await h.turns.ended(turn.turn_id)).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }),
+      ).toBeNull();
+    });
+
+    test("a turn queued to wait 30 s beside one queued to wait 30 min ends at its own 30 s: the longer wait is not its", async () => {
+      const h = harness(subject);
+      const person = await h.enqueue({ takeInMs: PERSON_TURN_TAKE_MS });
+      const operator = await h.enqueue({
+        takeInMs: 30_000,
+        requester: { kind: "operator", id: "ops@api-host" },
+      });
+
+      h.advance(30_000);
+
+      expect(await h.turns.queue.outcome(operator.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+      expect(await h.turns.queue.outcome(person.turn_id, h.at())).toBe(
+        "pending",
+      );
+    });
+
+    test("mentions that waited with no runtime are handed out in the order they came in once one is back, each person's first before anyone's second", async () => {
+      const h = harness(subject);
+      const ann = { kind: "user", id: "U0ANN" } as const;
+      const bob = { kind: "user", id: "U0BOB" } as const;
+      const queued = [];
+      for (const requester of [ann, ann, bob, bob]) {
+        queued.push(
+          await h.enqueue({ takeInMs: PERSON_TURN_TAKE_MS, requester }),
+        );
+        h.advance(60_000);
+      }
+      const [annFirst, annSecond, bobFirst, bobSecond] = queued;
+
+      // No runtime for 29 min after the first came in: none has ended.
+      h.advance(PERSON_TURN_TAKE_MS - 60_000 - queued.length * 60_000);
+      for (const turn of queued) {
+        expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe(
+          "pending",
+        );
+      }
+
+      const taken: (string | undefined)[] = [];
+      for (let i = 0; i < queued.length; i += 1) {
+        taken.push((await h.take()).turn_id);
+      }
+      expect(taken).toEqual([
+        annFirst?.turn_id,
+        bobFirst?.turn_id,
+        annSecond?.turn_id,
+        bobSecond?.turn_id,
+      ]);
     });
 
     test("a turn that ended untaken is passed over: the ones behind it are handed out, oldest first", async () => {

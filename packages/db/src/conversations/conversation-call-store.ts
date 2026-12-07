@@ -38,6 +38,7 @@ import {
   requesterUserOf,
   reserveBudgetIn,
   turnCallOfExchangeIn,
+  turnCallsAskedAgainIn,
   unknownPriceJudgeIn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -819,11 +820,16 @@ export function createPostgresConversationCalls(
           const [taken] = await callOfExchangeIn(tx, input.exchangeId);
           if (taken) return { outcome: "invalid_token" };
           // The server's own count of the turn's calls, behind the runtime's:
-          // one past it is refused before anything is held.
-          if (permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT) {
+          // one past it is refused before anything is held. A call the proxy
+          // asked again is one the engine never saw end, and is left out.
+          if (
+            permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT &&
+            permit.calls - (await turnCallsAskedAgainIn(tx, permit.turnId)) >=
+              CONVERSATION_TURN_MODEL_CALL_LIMIT
+          ) {
             await tx
               .update(p)
-              .set({ refusal: "turn_limit" })
+              .set({ refusal: "turn_limit", waitedOnProvider: false })
               .where(eq(p.turnId, permit.turnId));
             return { outcome: "turn_limited", turnId: permit.turnId };
           }
@@ -951,9 +957,10 @@ export function createPostgresConversationCalls(
           });
           if (!row)
             throw new Error("conversation call row missing after insert");
+          // The call goes to its provider: the turn waits on it no longer.
           await tx
             .update(p)
-            .set({ calls: permit.calls + 1 })
+            .set({ calls: permit.calls + 1, waitedOnProvider: false })
             .where(eq(p.turnId, permit.turnId));
           return { outcome: "ok", turnId: permit.turnId, ...row };
         },
