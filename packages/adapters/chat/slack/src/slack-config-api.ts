@@ -536,6 +536,14 @@ export interface SlackThreadApi {
   ): Promise<SlackThreadMessage[]>;
 }
 
+/**
+ * `conversations.open` (`im:write`): the app's DM with one person, opened
+ * when there was none, by its D… channel id. Slack's Tier 3.
+ */
+export interface SlackDirectMessageApi {
+  openDirectMessage(botToken: string, slackUserId: string): Promise<string>;
+}
+
 /** `conversations.info`, read for whether another organization shares it. */
 export interface SlackChannelSharingApi {
   channelSharing(
@@ -787,6 +795,10 @@ const channelMembersAnswer = z.object({
     .optional(),
 });
 
+const openedDmAnswer = z.object({
+  channel: z.object({ id: z.string().regex(/^D[A-Z0-9]{2,40}$/) }),
+});
+
 const threadRepliesAnswer = z.object({
   messages: z
     .array(
@@ -809,10 +821,20 @@ export function createSlackBotApi(
   SlackBotDirectory &
   SlackChannelMemberApi &
   SlackChannelSharingApi &
-  SlackThreadApi {
+  SlackThreadApi &
+  SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
   return {
+    async openDirectMessage(token, slackUserId) {
+      const { channel } = await call(
+        "conversations.open",
+        { token, body: new URLSearchParams({ users: slackUserId }) },
+        openedDmAnswer,
+      );
+      return channel.id;
+    },
+
     async threadReplies(botToken, input) {
       const answer = await call(
         "conversations.replies",

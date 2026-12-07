@@ -252,6 +252,8 @@ describe("the conversation switch", () => {
             unqueued: await slackTurn("none"),
             leased: await slackTurn("leased"),
             operator: await slackTurn("queued", "operator"),
+            webQueued: await slackTurn("queued", "web"),
+            webUnqueued: await slackTurn("none", "web"),
           };
           const held = [await post(), await post()].filter(
             (outcome) => outcome === "held",
@@ -298,6 +300,8 @@ describe("the conversation switch", () => {
               unqueued: await turnNow(turns.unqueued),
               leased: await turnNow(turns.leased),
               operator: await turnNow(turns.operator),
+              webQueued: await turnNow(turns.webQueued),
+              webUnqueued: await turnNow(turns.webUnqueued),
             },
             modes: await reportModes(ids),
           };
@@ -311,7 +315,7 @@ describe("the conversation switch", () => {
                       before: from,
                       after: now,
                       bufferedDropped: dropped,
-                      cancelledTurns: lowers ? 2 : 0,
+                      cancelledTurns: lowers ? 4 : 0,
                       reportModesKept: kept === null ? 0 : 2,
                       untoldThreads: lowers ? 1 : 0,
                     }
@@ -327,7 +331,7 @@ describe("the conversation switch", () => {
                         by: caller === "operator_cli" ? caller : "web",
                         reason: lowers ? "rollout_lowered" : null,
                         buffered_dropped: dropped,
-                        cancelled_turns: lowers ? 2 : 0,
+                        cancelled_turns: lowers ? 4 : 0,
                         report_modes_kept: kept === null ? 0 : 2,
                         untold_threads: lowers ? 1 : 0,
                       },
@@ -377,6 +381,27 @@ describe("the conversation switch", () => {
                   sealed: true,
                   permit_open: true,
                 },
+                // A web input's turns, with no Slack thread to tell.
+                webQueued: lowers
+                  ? {
+                      ...cancelled,
+                      queue: "ended",
+                      outcome: { outcome: "failed", reason: "rollout_lowered" },
+                    }
+                  : {
+                      ...running,
+                      queue: "queued",
+                      sealed: true,
+                      permit_open: true,
+                    },
+                webUnqueued: lowers
+                  ? { ...cancelled, queue: null, outcome: null }
+                  : {
+                      ...running,
+                      queue: null,
+                      sealed: false,
+                      permit_open: true,
+                    },
               },
               modes: {
                 channel: kept,
@@ -418,11 +443,12 @@ describe("the conversation switch", () => {
 /**
  * A Slack turn as the receive path leaves it, running: `queued` waits for a
  * runtime, `leased` is one's, `none` is written and not queued yet. An
- * operator's turn has no Slack installation.
+ * operator's turn has no Slack installation, nor has a web input's, whose
+ * requester is a person.
  */
 async function slackTurn(
   queue: "queued" | "leased" | "none",
-  from: "slack" | "operator" = "slack",
+  from: "slack" | "operator" | "web" = "slack",
   at: {
     conversation?: string;
     topic?: string;
@@ -441,12 +467,12 @@ async function slackTurn(
       agentId,
       at.conversation ?? conversationId,
       at.topic ?? topicId,
-      at.userId !== undefined
+      at.userId !== undefined || from === "web"
         ? "user"
         : from === "slack"
           ? "slack_user"
           : "operator",
-      at.userId ?? "U0PERSON",
+      at.userId ?? (from === "web" ? ws.member : "U0PERSON"),
       from === "slack" ? installationId : null,
     ],
   );
@@ -621,10 +647,11 @@ async function threadLines() {
     locale: string;
     turn_id: string;
     dedupe_key: string;
+    look: string | null;
   }>(
     `SELECT kind, channel_id, thread_ts, body->>'text' AS text,
        body->>'locale' AS locale, conversation_turn_id::text AS turn_id,
-       dedupe_key
+       dedupe_key, body->>'look' AS look
      FROM slack_outbox WHERE agent_id = $1 ORDER BY thread_ts, created_at`,
     [agentId],
   );
@@ -658,6 +685,8 @@ describe("telling the threads of cancelled turns", () => {
           locale: "en",
           turn_id: turn,
           dedupe_key: `rollout_lowered_notice:${turn}`,
+          // Werft's own line, shown grey though its kind is an answer's.
+          look: "notice",
         },
       ]);
       expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({
