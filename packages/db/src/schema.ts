@@ -3967,6 +3967,8 @@ export const providerThrottles = pgTable(
     // When the line's head was let out to try the provider after its last
     // 429; null until one is, and again at the next 429.
     probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
+    // All the input tokens a minute the provider's last 429 said it gives.
+    minuteInputTokens: bigint("minute_input_tokens", { mode: "number" }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
 );
@@ -6508,6 +6510,8 @@ export const conversationTurnPermits = pgTable(
     unknownPriceToo: boolean("unknown_price_too"),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
+    // A call of it was larger than all its provider gives: it ends on that.
+    callTooLarge: boolean("call_too_large").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

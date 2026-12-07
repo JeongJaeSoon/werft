@@ -1,5 +1,5 @@
 {
-  "id": "ea687d86-6623-4cb0-a447-7ffb5a91ccad",
+  "id": "25800628-92cd-4e4f-8fbb-fe0a8ef6ba70",
   "prevId": "37b56e54-1a1f-48fb-9011-feed8f491ffb",
   "version": "7",
   "dialect": "postgresql",
@@ -7394,6 +7394,13 @@
         },
         "waited_on_provider": {
           "name": "waited_on_provider",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "call_too_large": {
+          "name": "call_too_large",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -15036,6 +15043,12 @@
         "probe_out_at": {
           "name": "probe_out_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minute_input_tokens": {
+          "name": "minute_input_tokens",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         }

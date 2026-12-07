@@ -71,6 +71,7 @@ function pass(
           wentOut: false,
           callInFlight: false,
           waitedOnProvider: false,
+          callTooLarge: false,
           ...options.attempt,
         }),
         tell: async (turnId, line) => {
@@ -179,6 +180,26 @@ describe("endMentionTurns and a turn that waits for its place", () => {
         0,
       ]);
     }
+  });
+
+  test("a first try whose call was larger than all its provider gives is told so and not tried again, though it also waited on the provider", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "failed", reason: "engine_failed" },
+      attempt: {
+        attempt: 1,
+        counted: 1,
+        callTooLarge: true,
+        waitedOnProvider: true,
+      },
+    });
+
+    const result = await run();
+
+    expect(calls).toContain(`tell too_large ${turn.turnId}`);
+    expect(calls).not.toContain(`retry ${turn.turnId}`);
+    expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual([]);
+    expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
   });
 
   test("with no runtime there its third try ends untaken on the failure line, and its thread is set back", async () => {

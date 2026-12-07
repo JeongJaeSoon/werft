@@ -3,6 +3,7 @@ import {
   PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
   PROVIDER_LINE_ASK_STEP_MS,
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_REQUEST_BYTES_A_TOKEN,
   providerLineAnswer,
 } from "./provider-line.ts";
 
@@ -55,6 +56,33 @@ describe("providerLineAnswer", () => {
       grade: "second",
       askAgainMs: PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
     });
+  });
+
+  test("a request whose text alone is more tokens than the provider gives in a minute is too large, wherever it stands; one that just fits, or whose bytes or the provider's figure is not known, waits its turn", () => {
+    const waiting = { grade: "second", waitLeftMs: 9_000, ahead: 3 } as const;
+    const asked = (
+      uncachedBytes: number | undefined,
+      minuteInputTokens: number | null,
+    ) =>
+      providerLineAnswer({
+        ...waiting,
+        headOutMs: null,
+        uncachedBytes,
+        minuteInputTokens,
+      });
+    const fits = 50_000 * PROVIDER_REQUEST_BYTES_A_TOKEN;
+    expect(asked(fits + 1, 50_000)).toEqual({ go: false, tooLarge: true });
+    for (const [bytes, tokens] of [
+      [fits, 50_000],
+      [undefined, 50_000],
+      [fits + 1, null],
+    ] as const) {
+      expect([bytes, tokens, asked(bytes, tokens)]).toEqual([
+        bytes,
+        tokens,
+        { go: false, grade: "second", askAgainMs: expect.any(Number) },
+      ]);
+    }
   });
 
   test("a wait almost over still asks again a step later", () => {

@@ -31,9 +31,20 @@ export const PROVIDER_LINE_ASK_STEP_MS = 250;
 /** The longest a waiting call is told to stay away before asking again. */
 export const PROVIDER_LINE_ASK_AGAIN_LONGEST_MS = 5_000;
 
+/**
+ * A request's text is taken for no fewer tokens than its bytes over this: a
+ * low count on purpose, as a call it finds larger than all the provider
+ * gives the connection and model in a minute could never pass. Read only of
+ * a request with nothing marked for the provider's cache, whose tokens the
+ * provider counts in full.
+ */
+export const PROVIDER_REQUEST_BYTES_A_TOKEN = 8;
+
 export type ProviderLineAnswer =
-  | { go: true }
-  | { go: false; grade: ProviderCallGrade; askAgainMs: number };
+  | { go: true; grade?: ProviderCallGrade }
+  | { go: false; grade: ProviderCallGrade; askAgainMs: number }
+  /** No wait lets it through: it ends here, and the rows behind it go. */
+  | { go: false; tooLarge: true };
 
 const askAgain = (ms: number) =>
   Math.round(
@@ -63,7 +74,25 @@ export function providerLineAnswer(asked: {
   ahead: number;
   /** Since the head was let out after the last 429; null when none was. */
   headOutMs: number | null;
+  /**
+   * The bytes of the request's text, told only of a request with nothing
+   * marked for the provider's cache.
+   */
+  uncachedBytes?: number | undefined;
+  /**
+   * The input tokens a minute the provider last said the connection and
+   * model have in all; null when it has said none.
+   */
+  minuteInputTokens?: number | null;
 }): ProviderLineAnswer {
+  if (
+    asked.uncachedBytes !== undefined &&
+    asked.minuteInputTokens != null &&
+    asked.uncachedBytes / PROVIDER_REQUEST_BYTES_A_TOKEN >
+      asked.minuteInputTokens
+  ) {
+    return { go: false, tooLarge: true };
+  }
   const wait = (ms: number): ProviderLineAnswer => ({
     go: false,
     grade: asked.grade,

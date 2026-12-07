@@ -715,6 +715,11 @@ export type MentionTurnAttempt = {
    * call of it gone since. Waited out as a refused place is.
    */
   waitedOnProvider: boolean;
+  /**
+   * Whether a call of it was larger than all its provider gives its
+   * connection and model: no wait and no try again lets it through.
+   */
+  callTooLarge: boolean;
   /** When its queue ended it; null while the queue has not. */
   endedAt: Date | null;
   /**
@@ -730,9 +735,10 @@ export type MentionTurnAttempt = {
 /**
  * A thread line a mention's try ends on: `retrying` once per input, as it is
  * tried again; `failed` once its last try ended with no decision; `budget`, the
- * account's refusal, with no try again.
+ * account's refusal, and `too_large`, a call larger than all its provider
+ * gives, each with no try again.
  */
-export type MentionTurnLine = "retrying" | "failed" | "budget";
+export type MentionTurnLine = "retrying" | "failed" | "budget" | "too_large";
 
 /** A mention's input, as its next try is written from it. */
 export type MentionTurnRetryRequest = MentionTurnRequest & {
@@ -907,7 +913,7 @@ export async function endMentionTurns(deps: {
     }
     const attempt = await deps.retries.attemptOf(turnId);
     if (attempt === null) return "none";
-    const giveUp = async (line: "failed" | "budget") => {
+    const giveUp = async (line: "failed" | "budget" | "too_large") => {
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.
@@ -921,6 +927,8 @@ export async function endMentionTurns(deps: {
     };
     // The account would refuse the next try as it did this one.
     if (ended.refusal === "budget") return giveUp("budget");
+    // The next try's call would be as large.
+    if (attempt.callTooLarge) return giveUp("too_large");
     if (attempt.wentOut) return giveUp("failed");
     // Refused a place, or left waiting on its provider: not tried. Waited
     // for, uncounted, however long.

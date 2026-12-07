@@ -55,12 +55,12 @@ export function createPostgresMentionTurnRetries(
         went_out: boolean;
         call_in_flight: boolean;
         waited_on_provider: boolean;
+        call_too_large: boolean;
       }>(
         await db.execute(sql`
           SELECT q.input_id, q.attempt, q.ended_at,
-            coalesce((SELECT cp.waited_on_provider
-              FROM conversation_turn_permits cp
-              WHERE cp.turn_id = t.id), false) AS waited_on_provider,
+            coalesce(cp.waited_on_provider, false) AS waited_on_provider,
+            coalesce(cp.call_too_large, false) AS call_too_large,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
@@ -78,6 +78,7 @@ export function createPostgresMentionTurnRetries(
                 AND c.state = 'in_flight') AS call_in_flight
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
+          LEFT JOIN conversation_turn_permits cp ON cp.turn_id = t.id
           WHERE q.turn_id = ${turnId}::uuid AND t.origin = 'm2'
             -- A try an emergency stop ended, read whenever: none follows it.
             AND (q.outcome IS NULL
@@ -92,6 +93,7 @@ export function createPostgresMentionTurnRetries(
         wentOut: row.went_out,
         callInFlight: row.call_in_flight,
         waitedOnProvider: row.waited_on_provider,
+        callTooLarge: row.call_too_large,
       };
     },
 
@@ -175,15 +177,17 @@ export function createPostgresMentionTurnRetries(
           ? "mentionRetrying"
           : line === "failed"
             ? "mentionFailed"
-            : turn.refused_by === "unknown_price_tokens"
-              ? "unknownPriceTokens"
-              : turn.user_root === false
-                ? turn.unknown_price_too
-                  ? "budgetAccountTeamAndUnknownPrice"
-                  : "budgetAccountTeam"
-                : turn.unknown_price_too
-                  ? "budgetAccountUserAndUnknownPrice"
-                  : "budgetAccountUser";
+            : line === "too_large"
+              ? "mentionTooLarge"
+              : turn.refused_by === "unknown_price_tokens"
+                ? "unknownPriceTokens"
+                : turn.user_root === false
+                  ? turn.unknown_price_too
+                    ? "budgetAccountTeamAndUnknownPrice"
+                    : "budgetAccountTeam"
+                  : turn.unknown_price_too
+                    ? "budgetAccountUserAndUnknownPrice"
+                    : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,

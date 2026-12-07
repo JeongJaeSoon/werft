@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_REQUEST_BYTES_A_TOKEN,
   type ProviderCallGrade,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -125,7 +126,7 @@ test("a later call does not go while the head, let out after a 429, is not known
   // The head is out, its answer not in: no call of either grade follows.
   const behind = await ask("small-behind");
   expect(behind.go).toBe(false);
-  expect(!behind.go && behind.askAgainMs).toBeLessThanOrEqual(
+  expect("askAgainMs" in behind && behind.askAgainMs).toBeLessThanOrEqual(
     PROVIDER_LINE_HEAD_QUIET_MS,
   );
   expect(await goes("background", "second")).toBe(false);
@@ -234,6 +235,67 @@ test("a row nobody asked about for the kept time is gone at the next ask", async
     .set({ lastAskedAt: sql`clock_timestamp() - interval '11 minutes'` });
   expect(await goes("turn-b")).toBe(false);
   expect(await rowOf("left-long-ago")).toBeUndefined();
+});
+
+test("a head larger than all the provider gives in a minute, nothing of it marked for the cache, is told so at once and leaves the line: the call behind it goes", async () => {
+  const minuteInputTokens = 50_000;
+  await keepProviderThrottle(db, {
+    connectionId,
+    model,
+    retryAfterSeconds: 30,
+    minuteInputTokens,
+  });
+  for (const [key, seconds] of [
+    ["large-head", 30],
+    ["small-behind", 20],
+  ] as const) {
+    await ask(key);
+    await waitingFor(key, seconds);
+  }
+  await waitOver();
+  const sized = (uncachedBytes: number | undefined) =>
+    askProviderLine(db, {
+      connectionId,
+      model,
+      key: "large-head",
+      grade: "first",
+      exchangeId: crypto.randomUUID(),
+      uncachedBytes,
+    });
+  expect(await goes("small-behind")).toBe(false);
+
+  expect(
+    await sized(minuteInputTokens * PROVIDER_REQUEST_BYTES_A_TOKEN + 8),
+  ).toEqual({ go: false, tooLarge: true });
+
+  expect(await rowOf("large-head")).toBeUndefined();
+  expect(await goes("small-behind")).toBe(true);
+});
+
+test("a call as large is not judged by its size while the provider has said nothing of what it gives, or when the call's bytes are not told", async () => {
+  await provider429();
+  await ask("large-head");
+  const large = 10_000_000;
+  const sized = (uncachedBytes: number | undefined) =>
+    askProviderLine(db, {
+      connectionId,
+      model,
+      key: "large-head",
+      grade: "first",
+      exchangeId: crypto.randomUUID(),
+      uncachedBytes,
+    });
+  expect(await sized(large)).toMatchObject({ go: false, grade: "first" });
+  await keepProviderThrottle(db, {
+    connectionId,
+    model,
+    retryAfterSeconds: 30,
+    minuteInputTokens: 50_000,
+  });
+  // A later 429 that names none keeps the one told before.
+  await provider429();
+  expect(await sized(undefined)).toMatchObject({ go: false, grade: "first" });
+  expect(await sized(large)).toEqual({ go: false, tooLarge: true });
 });
 
 test("a 429 on another connection or model holds this one's calls back in nothing", async () => {

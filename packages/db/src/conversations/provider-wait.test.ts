@@ -15,6 +15,7 @@ import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
   hashConversationCallToken,
+  PROVIDER_REQUEST_BYTES_A_TOKEN,
   SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -223,6 +224,25 @@ describe("a conversation turn's try that waits on its provider", () => {
     expect(await counted(inputId, 1)).toBe(1);
   });
 
+  test("tries that each ended on their provider's 429 are no tries of their input, however many: a fourth is not past what an input gets", async () => {
+    const inputId = newInput();
+    let last = await tryOf(inputId, 1);
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      if (attempt > 1) last = await tryOf(inputId, attempt);
+      const sent = await call(last.tokenHash);
+      expect([attempt, sent.outcome]).toEqual([attempt, "ok"]);
+      await answered429(sent, false);
+      await ended(sent);
+    }
+    expect(await counted(inputId, 4)).toBe(0);
+    expect(await attemptOf(last.turnId)).toMatchObject({
+      attempt: 4,
+      counted: 0,
+      waitedOnProvider: true,
+      callInFlight: false,
+    });
+  });
+
   test("calls the proxy asked again are left out of the turn's count: more of them than a turn may make refuse no call of it", async () => {
     const { tokenHash } = await tryOf(newInput(), 1);
     for (
@@ -255,5 +275,61 @@ describe("a conversation turn's try that waits on its provider", () => {
     }
 
     expect((await call(tokenHash)).outcome).toBe("turn_limited");
+  });
+
+  test("a waiting try whose call is larger than all its provider gives in a minute ends on that: a counted try, not one that waits, and the try behind it goes", async () => {
+    const minuteInputTokens = 50_000;
+    await keepProviderThrottle(db, {
+      connectionId,
+      model: MODEL,
+      retryAfterSeconds: 30,
+      minuteInputTokens,
+    });
+    const inputId = newInput();
+    const large = await tryOf(inputId, 1);
+    expect((await asks(large.tokenHash)).go).toBe(false);
+    await db.execute(
+      sql`UPDATE provider_call_line SET waiting_since = now() - interval '30 seconds'`,
+    );
+    const behind = await tryOf(newInput(), 1);
+    expect((await asks(behind.tokenHash)).go).toBe(false);
+    await db.execute(
+      sql`UPDATE provider_throttles SET throttled_until = now() - interval '1 second'`,
+    );
+    expect((await asks(behind.tokenHash)).go).toBe(false);
+
+    // Asked again with the bytes of its text, none of it marked for the cache.
+    expect(
+      await askProviderLineFor(
+        db,
+        { turnPermitTokenHash: large.tokenHash },
+        randomUUID(),
+        minuteInputTokens * PROVIDER_REQUEST_BYTES_A_TOKEN + 1,
+      ),
+    ).toEqual({ go: false, tooLarge: true });
+
+    expect(await counted(inputId, 1)).toBe(1);
+    expect(await attemptOf(large.turnId)).toMatchObject({
+      callTooLarge: true,
+      waitedOnProvider: false,
+    });
+    expect((await asks(behind.tokenHash)).go).toBe(true);
+  });
+
+  test("a try whose call its provider answered as too large ends on that, whatever marks the call carried; its turn's other tries do not", async () => {
+    const inputId = newInput();
+    const first = await tryOf(inputId, 1);
+    const sent = await call(first.tokenHash);
+    await createProviderLine(db).callTooLarge(sent.callId);
+    await ended(sent);
+    expect(await attemptOf(first.turnId)).toMatchObject({
+      counted: 1,
+      callTooLarge: true,
+      waitedOnProvider: false,
+    });
+    const other = await tryOf(newInput(), 1);
+    expect(await attemptOf(other.turnId)).toMatchObject({
+      callTooLarge: false,
+    });
   });
 });

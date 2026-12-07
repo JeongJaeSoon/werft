@@ -23,6 +23,8 @@ export type ProviderLineCall = {
   grade: ProviderCallGrade;
   /** The proxy's exchange that asks. */
   exchangeId: string;
+  /** providerLineAnswer's `uncachedBytes`. */
+  uncachedBytes?: number | undefined;
 };
 
 const ms = (value: number) => sql`${value}::int * interval '1 millisecond'`;
@@ -92,10 +94,13 @@ export async function askProviderLine(
     const [state] = rowsOf<{
       wait_left_ms: number | string | null;
       head_out_ms: number | string | null;
+      minute_input_tokens: number | string | null;
       ahead: number;
     }>(
       await tx.execute(sql`
         SELECT
+          (SELECT pt.minute_input_tokens
+            FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS minute_input_tokens,
           (SELECT extract(epoch FROM pt.throttled_until - clock_timestamp()) * 1000
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS wait_left_ms,
           (SELECT extract(epoch FROM clock_timestamp() - pt.probe_out_at) * 1000
@@ -110,12 +115,22 @@ export async function askProviderLine(
           ) AS ahead`),
     );
     const headOutMs = state?.head_out_ms ?? null;
+    const minuteInputTokens = state?.minute_input_tokens ?? null;
     const answer = providerLineAnswer({
       grade: call.grade,
       waitLeftMs: Number(state?.wait_left_ms ?? 0),
       ahead: state?.ahead ?? 0,
       headOutMs: headOutMs === null ? null : Number(headOutMs),
+      uncachedBytes: call.uncachedBytes,
+      minuteInputTokens:
+        minuteInputTokens === null ? null : Number(minuteInputTokens),
     });
+    if ("tooLarge" in answer) {
+      // It leaves the line, so no row waits behind a call that never goes.
+      await tx.execute(sql`
+        DELETE FROM ${providerCallLine} l
+        WHERE ${here(sql`l`)} AND l.line_key = ${call.key}`);
+    }
     if (!answer.go) return answer;
     await tx.execute(sql`
       UPDATE ${providerCallLine} l

@@ -352,11 +352,11 @@ export function turnCallOfExchangeIn(
 }
 
 /**
- * The turn of a call its provider answered 429, null for a call of none.
- * `askedAgain` marks the call as one the proxy kept from the engine and asks
- * again; marked twice, it is marked once.
+ * The turn of a call its provider answered an error, null for a call of
+ * none. `askedAgain` marks the call as one whose 429 the proxy kept from the
+ * engine and asks again; marked twice, it is marked once.
  */
-export async function throttledCallTurn(
+export async function conversationCallTurn(
   db: Database,
   input: { callId: string; askedAgain: boolean },
 ): Promise<ConversationTurnId | null> {
