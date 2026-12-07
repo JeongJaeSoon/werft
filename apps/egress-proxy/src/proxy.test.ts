@@ -1197,6 +1197,45 @@ describe("egress proxy", () => {
     }
   });
 
+  test("a refused CONNECT authority that is no name is logged as invalid authority and its length, never its bytes", async () => {
+    const warnings: string[] = [];
+    const proxyWithLog = await startEgressProxy({
+      selfAddresses: noSelf,
+      logger: createProxyLogger("warn", (line) => warnings.push(line)),
+      policy: {
+        allow: [{ host: "gateway.test", port: 443 }],
+        allowPrivate: [],
+      },
+      port: 0,
+      resolve,
+    });
+    try {
+      for (const host of [
+        "evil\ninjected",
+        "evil\rinjected",
+        "evil\u001binjected",
+      ]) {
+        warnings.length = 0;
+        const talk = await connect(proxyWithLog.port);
+        talk.send(request(`CONNECT ${host}:443 HTTP/1.1`));
+        await talk.waitFor("403");
+        talk.close();
+        const denied = warnings
+          .map((line) => JSON.parse(line))
+          .find((record) => record.message === "Egress denied");
+        expect(denied?.fields).toEqual({
+          host: "invalid authority",
+          hostLength: 13,
+          method: "connect",
+          port: 443,
+        });
+        expect(warnings.join("\n")).not.toContain("injected");
+      }
+    } finally {
+      proxyWithLog.stop();
+    }
+  });
+
   test("the server name is compared after the same normalisation as the authority", async () => {
     const talk = await connect(proxy.port);
     talk.send(request(`CONNECT tunnel.test:${echo.port} HTTP/1.1`));

@@ -629,7 +629,7 @@ export async function startEgressProxy(
       if (closed()) return;
       const reason = messageOf(error);
       logger.warn("Egress lookup timed out", {
-        host: request.host,
+        ...loggedHost(request.host),
         port: request.port,
       });
       reply(socket, 504, reason);
@@ -639,10 +639,9 @@ export async function startEgressProxy(
     if (!decision.allowed) {
       const unresolved = decision.failure === "unresolved";
       logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
-        host: request.host,
+        ...loggedHost(request.host, { reason: decision.reason }),
         method: request.kind,
         port: request.port,
-        reason: decision.reason,
       });
       if (unresolved) {
         reply(socket, 502, decision.reason);
@@ -1310,6 +1309,20 @@ export async function startEgressProxy(
 const DNS_NAME =
   /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
 const nameable = (host: string) => isIP(host) !== 0 || DNS_NAME.test(host);
+
+/**
+ * A host as a log line may carry it. A CONNECT authority split at its last
+ * colon can hold a bare CR, LF or any other byte, so one that is no name
+ * is logged by its length alone, and so is a reason that may quote it.
+ */
+function loggedHost(
+  host: string,
+  named: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return nameable(host)
+    ? { host, ...named }
+    : { host: "invalid authority", hostLength: host.length };
+}
 
 function describe(destination: { host: string; port: number }): string {
   return destination.host.includes(":")
