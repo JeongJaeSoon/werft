@@ -1,0 +1,62 @@
+import type { AgentRun } from "@werft-ai/runtime-core";
+import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import type { WorkerTimeouts } from "./config.ts";
+import type { EngineExitWatch } from "./engine-processes.ts";
+
+/**
+ * How long an interrupted turn's capture gets once the engine has stopped.
+ * With the grace before it and finalize after it, the turn settles well
+ * before the reconciler fences an interrupt still unsettled at 60s.
+ */
+export const INTERRUPT_CAPTURE_MS = 30_000;
+
+type StopHost = {
+  checkpoints: Pick<
+    WorkerCheckpointPort,
+    "parkBlocked" | "lastCaptureMs" | "workspaceRefused"
+  >;
+  engines?: Pick<EngineExitWatch, "descendants" | "commands"> | undefined;
+  timeouts: Pick<WorkerTimeouts, "interruptCaptureMs">;
+};
+
+/**
+ * Why a turn stopped before its next tool would leave no checkpoint, judged
+ * before the stop: the run takes none, the transcript is past what one
+ * holds, or the capture after the stop would refuse or run out of time.
+ */
+export async function stopUncovered(
+  run: Pick<AgentRun, "ready">,
+  resume: string,
+  host: StopHost,
+): Promise<string | undefined> {
+  if (!(await run.ready()).effective.checkpoint) {
+    return "The run takes no checkpoints";
+  }
+  return (await host.checkpoints.parkBlocked?.(resume)) ?? stopBlocked(host);
+}
+
+/**
+ * What the capture after a stop refuses or runs out of time on: a last
+ * capture slower than the budget a stopped turn's capture gets, a process
+ * still running in the workspace (`background_writer`), or a workspace the
+ * capture refuses. A stop with no checkpoint keeps the slot and goes on
+ * where it stood, so judging first saves a stop that changes nothing. The
+ * cheap reads go first; the workspace is read with git last.
+ */
+export async function stopBlocked(host: StopHost): Promise<string | undefined> {
+  const { checkpoints, engines } = host;
+  const budgetMs = host.timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS;
+  const took = checkpoints.lastCaptureMs?.();
+  if (took !== undefined && took > budgetMs) {
+    return `The last checkpoint took ${took} ms, over the ${budgetMs} ms a stopped turn's capture gets`;
+  }
+  const running = (await engines?.descendants?.()) ?? [];
+  if (running.length > 0) {
+    const names = (await engines?.commands?.(running)) ?? [];
+    return `Processes still run in the workspace (${(names.length > 0 ? names : running).join(", ")}), which a checkpoint refuses`;
+  }
+  const refused = await checkpoints.workspaceRefused?.();
+  return refused === undefined
+    ? undefined
+    : `The workspace cannot be checkpointed: ${refused}`;
+}
