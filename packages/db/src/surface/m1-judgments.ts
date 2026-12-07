@@ -287,20 +287,31 @@ async function dropReply(
   tx: Database,
   row: Pick<WaitingRow, "id" | "grade" | "input_id" | "held">,
   unjudged: Unjudged,
-) {
+  /** A further condition on the row, as finishReply's claim. */
+  mine: SQL = sql.empty(),
+): Promise<boolean> {
   if (keepsWorkRecord(row)) {
-    await tx.execute(sql`
-      UPDATE conversation_judgments SET outcome = ${unjudged.outcome},
-        decision = 'quiet', reason = ${unjudged.reason}, judged_at = now()
-      WHERE id = ${row.id}::uuid AND outcome IS NULL`);
-    return;
+    return (
+      rowsOf(
+        await tx.execute(sql`
+          UPDATE conversation_judgments SET outcome = ${unjudged.outcome},
+            decision = 'quiet', reason = ${unjudged.reason}, judged_at = now()
+          WHERE id = ${row.id}::uuid AND outcome IS NULL ${mine}
+          RETURNING id`),
+      ).length > 0
+    );
   }
   if (ownsHeldText(row) && row.input_id !== null) {
     await dropBufferedInputs(tx, [row.input_id]);
   }
-  await tx.execute(sql`
-    DELETE FROM conversation_judgments
-    WHERE id = ${row.id}::uuid AND outcome IS NULL`);
+  return (
+    rowsOf(
+      await tx.execute(sql`
+        DELETE FROM conversation_judgments
+        WHERE id = ${row.id}::uuid AND outcome IS NULL ${mine}
+        RETURNING id`),
+    ).length > 0
+  );
 }
 
 /**
@@ -345,6 +356,9 @@ async function atCap(
 
 /** A summary write that found the channel deleted, to roll it back. */
 class ChannelGone extends Error {}
+
+/** A late judge's write whose claim is no longer the row's, to roll it back. */
+class ClaimGone extends Error {}
 
 /**
  * Whether no agent's binding of the channel is gone; read with the summary's
@@ -953,117 +967,143 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         teamId: row.slack_team_id,
         channelId: row.slack_channel_id,
       };
-      return db.transaction(async (tx) => {
-        if (options.claim !== undefined) {
-          // A judge's late write, its claim let go since (a dead judge's, as
-          // a claim's look takes it) and maybe taken by another: it writes
-          // nothing and touches nothing, the claim's now is the one that
-          // judges. Read under the row's lock, so a claim another replica
-          // committed after the read above is seen, and none comes after.
-          const [locked] = rowsOf<{ claim: string | null }>(
-            await tx.execute(sql`
-              SELECT claimed_at::text AS claim FROM conversation_judgments
-              WHERE id = ${id}::uuid AND outcome IS NULL FOR UPDATE`),
-          );
-          if (locked === undefined) return "dropped";
-          if (locked.claim !== options.claim) return "released";
-        }
-        // However it ends, the reply's judgment gives its slot back.
-        await tellSlotFreed(tx);
-        const [ts] = row.refs;
-        const { read } = options;
-        // A held reply's text is in the buffer; a bound one's is kept
-        // nowhere past its turn, so any edit mark changed it.
-        const voided =
-          record === null || ts === undefined
-            ? null
-            : await voidedBy(
-                tx,
-                place,
-                record,
-                [
-                  {
-                    ts,
-                    editMark: read?.editMark ?? null,
-                    buffered:
-                      row.held && read !== undefined
-                        ? { inputId: row.input_id, body: read.body }
-                        : null,
-                  },
-                ],
-                options.readAt === undefined
-                  ? sql`(SELECT claimed_at FROM conversation_judgments WHERE id = ${id}::uuid)`
-                  : sql`${options.readAt}::timestamptz`,
-              );
-        if (
-          record === null &&
-          options.waitedOut !== undefined &&
-          row.grade !== "m1_to_task"
-        ) {
-          // A person's reply in a thread the agent took part in is never
-          // given up for its age: unclaimed at its place in line, its text
-          // kept, nothing recorded.
-          const until = options.waitedOut.askAgainAt;
-          await tx.execute(sql`
-            UPDATE conversation_judgments
-            SET claimed_at = NULL,
-              waiting_until = ${until === undefined ? sql`NULL` : stamp(until)}
-            WHERE id = ${id}::uuid AND outcome IS NULL`);
-          await unclaimRest(tx);
-          return "released";
-        }
-        if (record === null && options.waitedOut !== undefined) {
-          // Given up as a reply never claimed in time is, its judgment rows
-          // locked after its text, as every drop locks them.
-          await dropReply(tx, row, { outcome: "failed", reason: "timed_out" });
-          await unclaimRest(tx);
-          return "dropped";
-        }
-        if (record === null) {
-          await dropReply(tx, row, {
-            outcome: "failed",
-            reason: "provider_error",
-          });
-          return "dropped";
-        }
-        if (!(await gateOpenIn(tx, place, true))) {
-          await dropReply(tx, row, {
-            outcome: "not_called",
-            reason: "model_unavailable",
-          });
-          return "dropped";
-        }
-        if (voided !== null) {
-          // A held reply still there is judged once more: on the buffer's new
-          // text when it was edited, else on the text read when only its
-          // context went. A bound reply's is not, but a held reply of work
-          // going on is judged once more too, its wait still counted from its
-          // hold; voided again, it could not be judged and its work takes it,
-          // its record kept.
-          const [edit] = voided.changes.edited;
-          const replyLeft =
-            voided.changes.deleted.length > 0 || voided.changes.gone.length > 0;
-          const body = edit === undefined ? (read?.body ?? null) : edit.body;
-          const rejudge =
-            (ownsHeldText(row) || heldForWork(row)) &&
-            !replyLeft &&
-            options.final !== true &&
-            body !== null
-              ? {
-                  body,
-                  editMark: voided.changes.editMarks[ts ?? ""] ?? null,
-                  readAt: voided.at,
-                }
-              : null;
-          // A reply of work going on keeps its record unless deleted, its
-          // row evicted while judged or not: dropped, it would be held again.
+      // A judge's late write, its claim let go since (a dead judge's, as a
+      // claim's look takes it) and maybe taken by another: it writes nothing
+      // and touches nothing, the claim's now is the one that judges. Each
+      // write of the row holds only under the judge's claim and undoes the
+      // whole transaction when none matched. Compared in the write, which a
+      // claim committed meanwhile is rechecked against, not under a lock
+      // taken first: the row's lock comes last, after the marks, the agent
+      // and the buffered input, as a delete and the switch's lowering go.
+      const mine =
+        options.claim === undefined
+          ? sql.empty()
+          : sql`AND claimed_at::text = ${options.claim}`;
+      const stillMine = (wrote: boolean) => {
+        if (!wrote && options.claim !== undefined) throw new ClaimGone();
+        return wrote;
+      };
+      try {
+        return await db.transaction(async (tx) => {
+          // However it ends, the reply's judgment gives its slot back.
+          await tellSlotFreed(tx);
+          const [ts] = row.refs;
+          const { read } = options;
+          // A held reply's text is in the buffer; a bound one's is kept
+          // nowhere past its turn, so any edit mark changed it.
+          const voided =
+            record === null || ts === undefined
+              ? null
+              : await voidedBy(
+                  tx,
+                  place,
+                  record,
+                  [
+                    {
+                      ts,
+                      editMark: read?.editMark ?? null,
+                      buffered:
+                        row.held && read !== undefined
+                          ? { inputId: row.input_id, body: read.body }
+                          : null,
+                    },
+                  ],
+                  options.readAt === undefined
+                    ? sql`(SELECT claimed_at FROM conversation_judgments WHERE id = ${id}::uuid)`
+                    : sql`${options.readAt}::timestamptz`,
+                );
           if (
-            rejudge !== null ||
-            (keepsWorkRecord(row) && voided.changes.deleted.length === 0)
+            record === null &&
+            options.waitedOut !== undefined &&
+            row.grade !== "m1_to_task"
           ) {
-            // The voided call's row beside the reply's, which waits for its
-            // judgment again.
-            await tx.execute(sql`
+            // A person's reply in a thread the agent took part in is never
+            // given up for its age: unclaimed at its place in line, its text
+            // kept, nothing recorded.
+            const until = options.waitedOut.askAgainAt;
+            stillMine(
+              rowsOf(
+                await tx.execute(sql`
+                UPDATE conversation_judgments
+                SET claimed_at = NULL,
+                  waiting_until = ${until === undefined ? sql`NULL` : stamp(until)}
+                WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
+                RETURNING id`),
+              ).length > 0,
+            );
+            await unclaimRest(tx);
+            return "released";
+          }
+          if (record === null && options.waitedOut !== undefined) {
+            // Given up as a reply never claimed in time is, its judgment rows
+            // locked after its text, as every drop locks them.
+            stillMine(
+              await dropReply(
+                tx,
+                row,
+                { outcome: "failed", reason: "timed_out" },
+                mine,
+              ),
+            );
+            await unclaimRest(tx);
+            return "dropped";
+          }
+          if (record === null) {
+            stillMine(
+              await dropReply(
+                tx,
+                row,
+                { outcome: "failed", reason: "provider_error" },
+                mine,
+              ),
+            );
+            return "dropped";
+          }
+          if (!(await gateOpenIn(tx, place, true))) {
+            stillMine(
+              await dropReply(
+                tx,
+                row,
+                { outcome: "not_called", reason: "model_unavailable" },
+                mine,
+              ),
+            );
+            return "dropped";
+          }
+          if (voided !== null) {
+            // A held reply still there is judged once more: on the buffer's new
+            // text when it was edited, else on the text read when only its
+            // context went. A bound reply's is not, but a held reply of work
+            // going on is judged once more too, its wait still counted from its
+            // hold; voided again, it could not be judged and its work takes it,
+            // its record kept.
+            const [edit] = voided.changes.edited;
+            const replyLeft =
+              voided.changes.deleted.length > 0 ||
+              voided.changes.gone.length > 0;
+            const body = edit === undefined ? (read?.body ?? null) : edit.body;
+            const rejudge =
+              (ownsHeldText(row) || heldForWork(row)) &&
+              !replyLeft &&
+              options.final !== true &&
+              body !== null
+                ? {
+                    body,
+                    editMark: voided.changes.editMarks[ts ?? ""] ?? null,
+                    readAt: voided.at,
+                  }
+                : null;
+            // A reply of work going on keeps its record unless deleted, its
+            // row evicted while judged or not: dropped, it would be held again.
+            if (
+              rejudge !== null ||
+              (keepsWorkRecord(row) && voided.changes.deleted.length === 0)
+            ) {
+              // The voided call's row beside the reply's, which waits for its
+              // judgment again; read under the reply row's lock.
+              stillMine(
+                rowsOf(
+                  await tx.execute(sql`
               INSERT INTO conversation_judgments (
                 id, workspace_id, agent_id, conversation_id, grade,
                 slack_team_id, slack_channel_id, refs, release_id, call_key,
@@ -1076,41 +1116,51 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 ${record.attempts}, prompt_version, 'voided',
                 ${voided.reason}, rule_decision, rule_reason, claimed_at,
                 created_at, now()
-              FROM conversation_judgments WHERE id = ${id}::uuid`);
-            if (rejudge === null) {
-              await tx.execute(sql`
+              FROM conversation_judgments
+              WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
+              FOR UPDATE
+              RETURNING id`),
+                ).length > 0,
+              );
+              if (rejudge === null) {
+                await tx.execute(sql`
                 UPDATE conversation_judgments SET outcome = 'failed',
                   decision = 'quiet', reason = 'provider_error',
                   judged_at = clock_timestamp()
                 WHERE id = ${id}::uuid AND outcome IS NULL`);
+              }
+              return { voided: voided.reason, rejudge };
             }
-            return { voided: voided.reason, rejudge };
+            if (ownsHeldText(row) && row.input_id !== null) {
+              await dropBufferedInputs(tx, [row.input_id]);
+            }
+            stillMine(
+              rowsOf(
+                await tx.execute(sql`
+                UPDATE conversation_judgments SET
+                  refs = '{}'::text[], sources = NULL, input_id = NULL,
+                  release_id = ${record.releaseId}, call_key = ${record.callKey},
+                  attempts = ${record.attempts}, outcome = 'voided',
+                  decision = NULL, reason = ${voided.reason}, judged_at = now()
+                WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
+                RETURNING id`),
+              ).length > 0,
+            );
+            return { voided: voided.reason, rejudge: null };
           }
+          const columns = verdictColumns(record);
           if (ownsHeldText(row) && row.input_id !== null) {
-            await dropBufferedInputs(tx, [row.input_id]);
+            // A held reply's speak answers the reply itself.
+            await dropBufferedInputs(
+              tx,
+              [row.input_id],
+              await unaskedTurnPost(tx, row.agent_id, columns.target, [
+                { inputId: row.input_id, ts: columns.target ?? "" },
+              ]),
+            );
           }
-          await tx.execute(sql`
-            UPDATE conversation_judgments SET
-              refs = '{}'::text[], sources = NULL, input_id = NULL,
-              release_id = ${record.releaseId}, call_key = ${record.callKey},
-              attempts = ${record.attempts}, outcome = 'voided',
-              decision = NULL, reason = ${voided.reason}, judged_at = now()
-            WHERE id = ${id}::uuid AND outcome IS NULL`);
-          return { voided: voided.reason, rejudge: null };
-        }
-        const columns = verdictColumns(record);
-        if (ownsHeldText(row) && row.input_id !== null) {
-          // A held reply's speak answers the reply itself.
-          await dropBufferedInputs(
-            tx,
-            [row.input_id],
-            await unaskedTurnPost(tx, row.agent_id, columns.target, [
-              { inputId: row.input_id, ts: columns.target ?? "" },
-            ]),
-          );
-        }
-        const written = rowsOf(
-          await tx.execute(sql`
+          const written = rowsOf(
+            await tx.execute(sql`
             UPDATE conversation_judgments SET
               sources = ${columns.sources}::jsonb,
               release_id = ${record.releaseId}, call_key = ${record.callKey},
@@ -1119,11 +1169,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               -- When it was written, not when its wait for locks began: a
               -- reply of work going on keeps a quiet only within its wait.
               target_ts = ${columns.target}, judged_at = clock_timestamp()
-            WHERE id = ${id}::uuid AND outcome IS NULL
+            WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
             RETURNING id`),
+          );
+          return stillMine(written.length > 0) ? "written" : "dropped";
+        });
+      } catch (error) {
+        if (!(error instanceof ClaimGone)) throw error;
+        const [still] = rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM conversation_judgments
+            WHERE id = ${id}::uuid AND outcome IS NULL`),
         );
-        return written.length > 0 ? "written" : "dropped";
-      });
+        return still === undefined ? "dropped" : "released";
+      }
     },
   };
 }

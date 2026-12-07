@@ -1669,6 +1669,33 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
         ).rows,
       ).toEqual([{ n: 1 }]);
     }, 60_000);
+
+    test("a late failed call's drop of the held text before its row is undone with it, and the new claim keeps the reply", async () => {
+      const s = await scene(fixed);
+      const { input } = await s.repliedThread();
+      const claimAt = (ms: number) =>
+        s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+      const [a] = await claimAt(0);
+      if (a === undefined || a.claim === undefined) throw new Error("a");
+
+      // A's provider failed: it drops the held text, then misses its row.
+      let b: Awaited<ReturnType<typeof claimAt>>[number] | undefined;
+      const failed = await judgeAcross(s, async () => {
+        [b] = await claimAt(LAPSE_MS);
+      }).finishReply(a.id, null, { claim: a.claim });
+      if (b === undefined || b.claim === undefined) throw new Error("b");
+      expect(failed).toBe("released");
+      expect(await claimOf(s, a.id)).toEqual({ claim: b.claim, outcome: null });
+      expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+      expect(
+        (
+          await s.client.query(
+            "SELECT input_id FROM conversation_judgments WHERE id = $1",
+            [a.id],
+          )
+        ).rows,
+      ).toEqual([{ input_id: input }]);
+    }, 60_000);
   });
 
   test("a thread's waited-out first reply, a person's in a thread the agent took part in, goes back in line ahead of the second, both unclaimed, and once its provider's wait is over a later look claims both in their order", async () => {
