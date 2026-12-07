@@ -105,12 +105,6 @@ import {
 } from "./workspace-outputs.ts";
 
 const UPLOAD_CONCURRENCY = 8;
-/**
- * Times one upload is sent again after a 503, the egress proxy's answer when
- * the bodies it holds for every worker leave no room: 1 s, doubling, about
- * 30 s in all. The store's own retries come first and do not wait.
- */
-const UPLOAD_BUSY_RETRIES = 5;
 /** Twenty short names and a count fit many times over. */
 const IGNORED_PATHS_MAX_BYTES = 64 * 1024;
 /** One read of an untracked part on its way to the store. */
@@ -1203,9 +1197,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * One put, sent again after a backoff while the store (or the proxy in
-   * front of it) answers 503 for want of room. A given-up attempt stops
-   * waiting at once: nothing it writes after that can count.
+   * One put, sent again for as long as the store (or the egress proxy in
+   * front of it, whose bodies for every worker leave no room) answers 503:
+   * after its retry-after, else a backoff. The body waits on this worker's
+   * disk, not in the proxy. The store's own retries come first and do not
+   * wait. A given-up attempt stops waiting at once: nothing it writes after
+   * that can count.
    */
   async #putUnlessBusy(
     context: CheckpointCaptureContext,
@@ -1219,17 +1216,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       try {
         return await objects.putImmutable(key, body, options);
       } catch (caught) {
-        if (
-          retries >= UPLOAD_BUSY_RETRIES ||
-          !answeredBusy(caught) ||
-          given.aborted
-        ) {
-          throw caught;
-        }
-        const retryInMs = Math.min(
-          STORE_RETRY_FIRST_MS * 2 ** retries,
-          STORE_RETRY_MAX_MS,
-        );
+        if (!answeredBusy(caught) || given.aborted) throw caught;
+        const retryInMs =
+          retryAfterMs(caught) ??
+          Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, STORE_RETRY_MAX_MS);
         this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
           key,
           retries,
@@ -1974,6 +1964,16 @@ function answeredBusy(error: unknown): boolean {
     (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
       ?.httpStatusCode === 503
   );
+}
+
+/**
+ * A 503's retry-after in whole seconds, the only form the proxy sends; the
+ * Node handler lowercases header names. A 0 takes the backoff instead.
+ */
+function retryAfterMs(error: unknown): number | undefined {
+  const value = (error as { $response?: { headers?: Record<string, string> } })
+    .$response?.headers?.["retry-after"];
+  return /^[1-9]\d*$/.test(value ?? "") ? Number(value) * 1000 : undefined;
 }
 
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {

@@ -4118,16 +4118,18 @@ export class WorkerHost {
       // Taken with the lease: an answer applied after this may have let a
       // tool run that the capture does not hold.
       const answersThrough = this.pending.answersThrough;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Past it the capture is dropped and nothing carries it, so its
+      // uploads stop waiting out a busy store then, not at the attempt's end.
+      // A timeout signal holds no timer that a capture done early must clear.
+      const deadline = AbortSignal.timeout(
+        Math.max(
+          0,
+          (this.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
+            (performance.now() - startedAt),
+        ),
+      );
       const late = new Promise<"late">((resolve) => {
-        timer = setTimeout(
-          () => resolve("late"),
-          Math.max(
-            0,
-            (this.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
-              (performance.now() - startedAt),
-          ),
-        );
+        deadline.addEventListener("abort", () => resolve("late"));
       });
       let ref: CheckpointRef | null | "late";
       try {
@@ -4137,7 +4139,7 @@ export class WorkerHost {
             recheck: () => run.prepareCheckpoint("approval_wait"),
             workerState: { pendingApprovals: waiting },
             point: "approval_wait",
-            abandoned: this.abandonment.signal,
+            abandoned: AbortSignal.any([this.abandonment.signal, deadline]),
           }),
           late,
         ]);
@@ -4147,8 +4149,6 @@ export class WorkerHost {
           reason: describe(error),
         });
         return { failed: "capture_failed" };
-      } finally {
-        clearTimeout(timer);
       }
       const elapsedMs = Math.round(performance.now() - startedAt);
       if (ref === null || ref === "late") {

@@ -1363,7 +1363,54 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ).toEqual([]);
   });
 
-  test("an upload answered 503 past its retries is recorded as publish_failed", async () => {
+  test("an upload answered 503 many times over waits on disk until it goes up, then the body is removed", async () => {
+    const slept: number[] = [];
+    let bundlePath = "";
+    const onDisk: boolean[] = [];
+    const capture = captured();
+    const h = harness({
+      captureWorkspace: async (input) => {
+        bundlePath = input.bundlePath;
+        return capture(input);
+      },
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+        onDisk.push(existsSync(bundlePath));
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let busy = 8;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle") && busy > 0) {
+        busy -= 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      abandoned: new AbortController().signal,
+    });
+
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([
+      1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000,
+    ]);
+    expect(onDisk).toEqual([true, true, true, true, true, true, true, true]);
+    expect(existsSync(bundlePath)).toBe(false);
+    expect(
+      h.gateway.checkpointRequests.filter(
+        (request) => request.preparation.status === "rejected",
+      ),
+    ).toEqual([]);
+  });
+
+  test("an upload answered 503 waits the retry-after it names, and the backoff when it names none", async () => {
     const slept: number[] = [];
     const h = harness({
       captureWorkspace: captured(),
@@ -1375,8 +1422,15 @@ describe("a publish that fails for a reason other than the mirror", () => {
     const { claim, mirror } = await opened(h);
     await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
     const putImmutable = h.objects.putImmutable.bind(h.objects);
+    const answers = [
+      answered(503, "7"),
+      answered(503, "0"),
+      answered(503, "soon"),
+      answered(503, "1"),
+    ];
     h.objects.putImmutable = async (key, body, options) => {
-      if (key.endsWith(".bundle")) throw answered(503);
+      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
+      if (next !== undefined) throw next;
       return putImmutable(key, body, options);
     };
 
@@ -1385,19 +1439,8 @@ describe("a publish that fails for a reason other than the mirror", () => {
       recheck: async () => ready,
     });
 
-    expect(ref).toBeNull();
-    expect(slept).toEqual([1_000, 2_000, 4_000, 8_000, 16_000]);
-    expect(
-      h.gateway.checkpointRequests
-        .map((request) => request.preparation)
-        .filter((preparation) => preparation.status === "rejected"),
-    ).toEqual([
-      {
-        status: "rejected",
-        reason: "publish_failed",
-        detail: expect.stringMatching(/^publish: /),
-      },
-    ]);
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([7_000, 2_000, 4_000, 1_000]);
   });
 
   test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
@@ -1438,8 +1481,13 @@ describe("a publish that fails for a reason other than the mirror", () => {
   test("a given-up attempt stops waiting out a busy store, and sends nothing more", async () => {
     const abandonment = new AbortController();
     const slept: number[] = [];
+    let bundlePath = "";
+    const capture = captured();
     const h = harness({
-      captureWorkspace: captured(),
+      captureWorkspace: async (input) => {
+        bundlePath = input.bundlePath;
+        return capture(input);
+      },
       gateway: handing(),
       sleep: async (ms, signal) => {
         slept.push(ms);
@@ -1469,6 +1517,8 @@ describe("a publish that fails for a reason other than the mirror", () => {
     expect(ref).toBeNull();
     expect(slept).toEqual([1_000]);
     expect(bundlePuts).toBe(1);
+    expect(bundlePath).not.toBe("");
+    expect(existsSync(bundlePath)).toBe(false);
   });
 
   // The publisher reads untracked files back by descriptor, which needs procfs.
@@ -2334,9 +2384,12 @@ function restoring(
 }
 
 /** An S3 client error as the SDK throws it, with the status it answered. */
-function answered(status: number): Error {
+function answered(status: number, retryAfter?: string): Error {
   return Object.assign(new Error(`status ${status}`), {
     $metadata: { httpStatusCode: status },
+    ...(retryAfter === undefined
+      ? {}
+      : { $response: { headers: { "retry-after": retryAfter } } }),
   });
 }
 
