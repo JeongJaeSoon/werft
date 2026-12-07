@@ -3,6 +3,7 @@ import type { InstallationConfig } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
+  executionLimitsJa,
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -942,6 +943,42 @@ describe("설정 › 실행 한도의 문구", () => {
       "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
     );
   });
+});
+
+// The DOM test has no layout engine, so a 360px overflow cannot be measured
+// here. What it can pin is the two things that decide it: the row's words are
+// the ones that match the scheduler's boundary, and nothing in the row opts
+// out of wrapping.
+describe("설정 › 실행 한도의 먼저 내주는 기준 줄", () => {
+  for (const [locale, copy] of [
+    ["ko", executionLimitsKo],
+    ["en", executionLimitsEn],
+    ["ja", executionLimitsJa],
+  ] as const) {
+    test(`${locale}: the row says more than / fewer than the threshold and lets its text wrap`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => config(1800, false)),
+        locale,
+      );
+      const area = await sectionOf(copy["limits.share.title"]);
+      const text = area.textContent ?? "";
+      expect(text).toContain(copy["limits.share.hint"]);
+      expect(text).toContain(copy["limits.share.detail"]);
+      const boundary = {
+        ko: ["기준보다 많이", "기준보다 적게"],
+        en: ["more than the threshold", "fewer than the threshold"],
+        ja: ["基準より多く", "基準より少なく"],
+      }[locale];
+      for (const phrase of boundary) expect(text).toContain(phrase);
+      expect(text).not.toMatch(/이상|or more|以上/);
+      for (const el of [area, ...area.querySelectorAll("*")]) {
+        expect(el.getAttribute("class") ?? "").not.toMatch(
+          /whitespace-nowrap|truncate|overflow-hidden/,
+        );
+      }
+    });
+  }
 });
 
 describe("archiveDaysOf", () => {

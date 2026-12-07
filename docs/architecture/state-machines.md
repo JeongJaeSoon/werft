@@ -743,7 +743,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝에서 정한다. 세션 admi
 
 붙은 세션의 turn이 끝나고 다음 turn이 queued일 때, next-input이 그 turn을 주기 직전에 정한다(T21). 물음은 하나다: "이 자리를 비웠다고 치면 줄에서 누가 뽑히나." 답은 scheduler가 빈 자리를 나눌 때 쓰는 `planLaunches`가 낸다. 판정 함수 `returnsSlotAtTurnEnd`는 순서를 스스로 정하지 않는다. 세션 admission은 바뀌지 않고, 도는 turn은 끊지 않는다.
 
-- 많이 돌리는 주인: 지금 돌리는 자리가 기준 수(`ownerThreshold`, slot 수에 설치 설정 `queue_owner_share_percent`(기본 10%)를 곱해 내린 수, 최소 1) 이상인 주인이다. 적게 돌리는 주인은 기준 수보다 적게 돌리는 주인이다. 이 기준은 누구도 거절하지 않고, 자리가 모자랄 때 많이 돌리는 주인이 자리 지키는 시간 없이 먼저 내준다는 차례만 정한다. 뽑힌 대기에는 `PlannedLaunch.ownerRunsMany`로 붙는다.
+- 많이 돌리는 주인: 지금 돌리는 자리가 기준 수(`ownerThreshold`, slot 수에 설치 설정 `queue_owner_share_percent`(기본 10%)를 곱해 내린 수, 최소 1)보다 많은 주인이다. 내주는 쪽은 turn 끝에서 이 자리를 포함해 센다(`running > ownerThreshold`). 적게 돌리는 주인은 기준 수보다 적게(`running < ownerThreshold`) 돌리는 주인이다. 기준 수와 같은 주인은 어느 쪽도 아니다. 이 기준은 누구도 거절하지 않고, 자리가 모자랄 때 많이 돌리는 주인이 자리 지키는 시간 없이 먼저 내준다는 차례만 정한다. 뽑힌 대기에는 `PlannedLaunch.ownerRunsMany`로 붙는다.
 - 자리 지키는 시간은 `holdSecondsFor` 한 곳에서 읽는다. 지금은 설치 설정 `queue_slot_hold_sec`를 그대로 돌려준다. 쥔 시간은 그 launch의 `slot_reserved_at`부터 센다. 예약한 때부터 그 자리는 남이 쓰지 못하기 때문이다.
 - 같은 주인의 다른 세션은 자리 지키는 시간 넘게 기다렸을 때만 후보다. 이 자리를 비우면 같은 수를 돌리게 되는 다른 주인이 자리 지키는 시간 안에 자리를 내놓은 적이 있으면 그 주인은 후보에서 뺀다(주고받기 막기).
 - 돌아오는 자리는 슬롯을 쥔 launch 가운데 열린 turn이 없고 drain이 요청됐거나 attempt가 `draining`인 것이다(`slotOnItsWayBack`). scheduler의 쉬는 worker 떼기도 같은 조건으로 센다.

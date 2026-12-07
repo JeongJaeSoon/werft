@@ -106,9 +106,9 @@ export const executionLimitsKo = {
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
   "limits.share.title": "먼저 내주는 기준",
   "limits.share.hint":
-    "사람 한 명이나 에이전트 하나가 실행 자리를 이 비율 이상 쓰면, 자리가 모자랄 때 그 주인이 먼저 내줍니다. 누구의 일도 거절하지 않습니다. 기준은 아무리 작아도 한 자리입니다.",
+    "사람 한 명이나 에이전트 하나가 실행 자리를 이 기준보다 많이 쓰면, 자리가 모자랄 때 그 주인이 먼저 내줍니다. 누구의 일도 거절하지 않습니다. 기준은 아무리 작아도 한 자리입니다.",
   "limits.share.detail":
-    "자리를 많이 쓰는 주인은 더 적게 쓰는 다른 사람이나 에이전트가 기다리면, 자리 지키는 시간을 기다리지 않고 턴이 끝날 때 바로 자리를 내줍니다.",
+    "기준보다 많이 쓰는 주인은 기준보다 적게 쓰는 다른 사람이나 에이전트가 기다리면, 자리 지키는 시간을 기다리지 않고 턴이 끝날 때 바로 자리를 내줍니다.",
   "limits.share.label": "한 주인의 먼저 내주는 기준 (%)",
   "limits.share.unit": "%",
   "limits.share.value": "{value}%",
@@ -410,9 +410,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.saved": "Saved the session token limit.",
     "limits.share.title": "Give-way threshold",
     "limits.share.hint":
-      "When one person or one agent runs this part of the execution slots or more, it gives way first when slots run short. Nobody's work is refused. The threshold is never under one slot.",
+      "When one person or one agent runs more than the threshold of the execution slots, it gives way first when slots run short. Nobody's work is refused. The threshold is never under one slot.",
     "limits.share.detail":
-      "An owner running that many hands a slot at once at the end of its turn, without the slot hold time, when another person or agent running fewer waits for one.",
+      "An owner running more than the threshold hands a slot at once at the end of its turn, without the slot hold time, when another person or agent running fewer than the threshold waits for one.",
     "limits.share.label": "Give-way threshold per owner (%)",
     "limits.share.unit": "%",
     "limits.share.value": "{value}%",
@@ -719,9 +719,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
     "limits.share.title": "先に譲る基準",
     "limits.share.hint":
-      "1 人または 1 つのエージェントが実行枠をこの割合以上使っていると、枠が足りないときにその所有者から先に譲ります。だれの仕事も断りません。基準は最低でも 1 枠です。",
+      "1 人または 1 つのエージェントが実行枠をこの基準より多く使っていると、枠が足りないときにその所有者から先に譲ります。だれの仕事も断りません。基準は最低でも 1 枠です。",
     "limits.share.detail":
-      "多く使っている所有者は、より少なく使っている他の人やエージェントが待っていると、枠を保つ時間を待たずにターンの終わりにすぐ枠を譲ります。",
+      "基準より多く使っている所有者は、基準より少なく使っている他の人やエージェントが待っていると、枠を保つ時間を待たずにターンの終わりにすぐ枠を譲ります。",
     "limits.share.label": "所有者ごとの先に譲る基準 (%)",
     "limits.share.unit": "%",
     "limits.share.value": "{value}%",
