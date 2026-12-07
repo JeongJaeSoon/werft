@@ -60,13 +60,15 @@ export async function askProviderLine(
 ): Promise<ProviderLineAnswer> {
   const here = (row: SQL) =>
     sql`${row}.connection_id = ${call.connectionId} AND ${row}.model = ${call.model}`;
-  const [line] = rowsOf<{ stands: boolean }>(
+  const [line] = rowsOf<{ stands: boolean; since: number | string | null }>(
     await db.execute(sql`
       SELECT (EXISTS (SELECT 1 FROM ${providerThrottles} pt
           WHERE ${here(sql`pt`)}
             AND pt.throttled_until + ${ms(PROVIDER_LINE_CALM_MS)} > clock_timestamp())
         OR EXISTS (SELECT 1 FROM ${providerCallLine} l
-          WHERE ${here(sql`l`)} AND ${asking(sql`l`)})) AS stands`),
+          WHERE ${here(sql`l`)} AND ${asking(sql`l`)})) AS stands,
+        (SELECT extract(epoch FROM clock_timestamp() - pt.last_out_at) * 1000
+          FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS since`),
   );
   if (line?.stands !== true) return { go: true };
   return await db.transaction(async (tx) => {
@@ -127,7 +129,7 @@ export async function askProviderLine(
       headOutMs: told(state?.head_out_ms),
       uncachedBytes: call.uncachedBytes,
       minuteInputTokens: told(state?.minute_input_tokens),
-      sinceLastOutMs: told(state?.since_last_out_ms),
+      sinceLastOutMs: told(line.since),
     });
     if ("tooLarge" in answer) {
       // It leaves the line, so no row waits behind a call that never goes.
