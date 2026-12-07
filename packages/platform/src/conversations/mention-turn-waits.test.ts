@@ -24,6 +24,8 @@ function pass(
     queued: ConversationTurnOutcome | "pending" | null;
     refusal?: ConversationTurnCallRefusal;
     attempt?: Partial<MentionTurnAttempt>;
+    /** The tries waitedPast() names. */
+    waited?: ConversationTurnId[];
   },
 ) {
   const calls: string[] = [];
@@ -79,6 +81,10 @@ function pass(
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
         },
+        waitedPast: async (waitMs) => {
+          calls.push(`waitedPast ${waitMs}`);
+          return options.waited ?? [];
+        },
       },
       answers: {
         ended: async (turnId, stale) => {
@@ -129,9 +135,28 @@ describe("endMentionTurns and a turn that waits for its place", () => {
 
       const result = await run();
 
-      expect([unsolicited, calls]).toEqual([unsolicited, []]);
+      // Only the look for tries to tell they wait: none here.
+      expect([unsolicited, calls]).toEqual([unsolicited, ["waitedPast 10000"]]);
       expect(result).toMatchObject({ ended: 0, gaveUp: 0, reset: 0 });
     }
+  });
+
+  test("a mention's try waiting 10 s for its slot gets the waiting line, and nothing else: not ended, not tried again, its thread not set back", async () => {
+    const turn = dueOf({ ageMs: 10_001 });
+    const { run, calls } = pass([turn], {
+      queued: "pending",
+      waited: [turn.turnId],
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual(["waitedPast 10000", `tell waiting ${turn.turnId}`]);
+    expect(result).toMatchObject({
+      waiting: 1,
+      ended: 0,
+      retried: 0,
+      reset: 0,
+    });
   });
 
   test("a try refused a place is written again, uncounted, whatever its number, and never ends on the failure line", async () => {

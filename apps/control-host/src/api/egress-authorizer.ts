@@ -10,11 +10,14 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BudgetChoice,
   type BuiltinMcpGrant,
+  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   GITHUB_MCP_UPSTREAM_PATH,
+  hashConversationCallToken,
   hashToken,
   type JsonRpcResponse,
   PACKAGE_REGISTRY_NAMES,
   type ProviderExchangeLedger,
+  type ProviderLineAnswer,
   type ProviderUsage,
   verifyBuiltinMcpGrant,
   WERFT_MCP_UPSTREAM_PATH,
@@ -74,6 +77,12 @@ export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
 export const EGRESS_PROVIDER_STATUS_HEADER = "x-werft-provider-status";
 export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
   "x-werft-provider-retry-after";
+// On a model call's grant question from a proxy that holds the call while
+// it waits its turn in the provider's line. A proxy from before sends none,
+// and is answered as it always was: it would hand the wait on as a failure.
+export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
+// On the answer that tells such a call to wait: when to ask again.
+export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 
 /**
  * The seconds a provider's 429 said to wait, from the headers the proxy
@@ -87,6 +96,10 @@ export function throttleSecondsOf(headers: Headers): number | null {
     ? Number(retryAfter)
     : null;
 }
+/** Whose model call asks the line: a session's attempt, or a turn's permit. */
+type ProviderLineAsker =
+  | { sessionId: string; attemptId: string }
+  | { turnPermitTokenHash: Uint8Array };
 // A token, a purpose and, for the object store, one S3 request line and its
 // headers; anything bigger is not a request from the proxy.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -361,7 +374,11 @@ function problem(status: number, code: string, message: string): Response {
  * so no grant; marked apart from every other 503 because this one alone may
  * be answered differently a moment later, and the proxy asks again on it.
  */
-function undecided(message: string, reasonCode?: string): Response {
+function undecided(
+  message: string,
+  reasonCode?: string,
+  headers: Record<string, string> = {},
+): Response {
   return Response.json(
     {
       code: "BACKEND_UNAVAILABLE",
@@ -371,7 +388,7 @@ function undecided(message: string, reasonCode?: string): Response {
         ? {}
         : { details: { reason_code: reasonCode } }),
     },
-    { status: 503, headers: { "retry-after": "1" } },
+    { status: 503, headers: { "retry-after": "1", ...headers } },
   );
 }
 
@@ -430,7 +447,19 @@ export function createEgressAuthorizer(deps: {
     call: { sessionId: string } | { conversationCallId: string };
     model: string;
     retryAfterSeconds: number;
+    exchangeId: string;
   }) => Promise<unknown>;
+  /**
+   * The line a model call stands in while its provider holds calls back:
+   * asked for a session's call and a conversation turn's, of a proxy that
+   * holds the call meanwhile. Absent, or failing, the call goes as before.
+   */
+  askProviderLine?: (
+    asker: ProviderLineAsker,
+    exchangeId: string,
+  ) => Promise<ProviderLineAnswer>;
+  /** The exchange's call got the provider's answer: it leaves the line. */
+  providerCallAnswered?: (exchangeId: string) => Promise<unknown>;
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
   /**
@@ -574,7 +603,13 @@ export function createEgressAuthorizer(deps: {
           request.headers,
           { conversationCallId: report.conversation_call_id },
           report.usage.model,
+          report.exchange_id,
         );
+      }
+      // A report after the provider's error is of a call that may be sent
+      // again, and keeps its place.
+      if (request.headers.get(EGRESS_PROVIDER_STATUS_HEADER) === null) {
+        deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
       return answerWithin(() => recordUsage(report), { purpose: "usage" });
     }
@@ -594,6 +629,7 @@ export function createEgressAuthorizer(deps: {
           request.headers,
           { sessionId: body.session_id },
           body.reserve.model,
+          body.exchange_id,
         );
       }
       const title =
@@ -682,6 +718,23 @@ export function createEgressAuthorizer(deps: {
     const exchangeId = z
       .uuid()
       .safeParse(request.headers.get(EGRESS_EXCHANGE_ID_HEADER));
+    const lineOf =
+      exchangeId.success &&
+      request.headers.get(EGRESS_PROVIDER_LINE_HEADER) !== null
+        ? exchangeId.data
+        : undefined;
+    // A turn's call asks before its token is bound, so that it holds no
+    // call place or reserve while it waits.
+    if (
+      lineOf !== undefined &&
+      body.token.startsWith(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX)
+    ) {
+      const wait = await lineWait(
+        { turnPermitTokenHash: hashConversationCallToken(body.token) },
+        lineOf,
+      );
+      if (wait !== null) return wait;
+    }
     const called = await deps.gateway.authorizeMeteredCallEgress({
       token: body.token,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
@@ -754,7 +807,7 @@ export function createEgressAuthorizer(deps: {
         request_limits: called.request_limits,
       };
     }
-    return deps.gateway.authorizeEgress({
+    const grant = await deps.gateway.authorizeEgress({
       ...body,
       registeredPrivateUpstream: proxyKeepsTo(
         request,
@@ -762,6 +815,40 @@ export function createEgressAuthorizer(deps: {
       ),
       registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
     });
+    // The engine's call, once its attempt holds its session; a grant for one
+    // request is the session's title call, which stands in no line.
+    if (lineOf === undefined || grant.request_limits !== undefined) {
+      return grant;
+    }
+    return (
+      (await lineWait(
+        { sessionId: grant.session_id, attemptId: grant.attempt_id },
+        lineOf,
+      )) ?? grant
+    );
+  }
+
+  // A declaration, as the ones beside it: all sit below the handler's return.
+  function lineFailed(error: unknown): undefined {
+    deps.logger.warn("Provider line unreadable; the call goes", {
+      error: error instanceof Error ? error.name : "error",
+    });
+  }
+
+  /** The answer that tells the call to wait its turn; null when it may go. */
+  async function lineWait(
+    asker: ProviderLineAsker,
+    exchangeId: string,
+  ): Promise<Response | null> {
+    const answer = await deps
+      .askProviderLine?.(asker, exchangeId)
+      .catch(lineFailed);
+    if (answer === undefined || answer.go) return null;
+    return undecided(
+      "The provider holds calls on this connection back; the call waits its turn",
+      `provider_line_${answer.grade}`,
+      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs) },
+    );
   }
 
   // Streamable HTTP without sessions or streams: one message in, one JSON
@@ -826,13 +913,14 @@ export function createEgressAuthorizer(deps: {
     headers: Headers,
     call: { sessionId: string } | { conversationCallId: string },
     model: string,
+    exchangeId: string,
   ): void {
     const retryAfterSeconds = throttleSecondsOf(headers);
     if (retryAfterSeconds === null || deps.recordThrottle === undefined) {
       return;
     }
     deps
-      .recordThrottle({ call, model, retryAfterSeconds })
+      .recordThrottle({ call, model, retryAfterSeconds, exchangeId })
       .catch((error: unknown) =>
         deps.logger.warn("Provider 429 not kept", {
           model,

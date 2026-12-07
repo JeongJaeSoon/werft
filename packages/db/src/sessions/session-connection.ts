@@ -12,6 +12,20 @@ export const sessionCallTarget = (session: SessionAlias) => ({
   model: sql`${session}.model`,
 });
 
+/** The connection and model a session's calls go through; null for none. */
+export async function sessionCallTargetOf(db: Database, sessionId: string) {
+  const [row] = await db
+    .select({
+      connectionId: sql<
+        string | null
+      >`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+      model: sessions.model,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return row ?? null;
+}
+
 /**
  * The provider connection a session's calls go through, as its spec names
  * it; null for no such session or a spec that names none.

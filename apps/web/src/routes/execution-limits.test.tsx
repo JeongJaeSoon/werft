@@ -1043,3 +1043,92 @@ describe("limitValueOf", () => {
     expect(enforce.schema.options).toEqual([...ENFORCE_VALUES]);
   });
 });
+
+describe("설정 › 실행 한도의 지금 쓰는 값", () => {
+  const LIMITS = {
+    scope: "installation",
+    refreshed_at: "2026-10-24T12:40:00.000Z",
+    limits: {
+      execution_slot_limit: 8,
+      queued_input_limit_per_session: 20,
+      storage_limit_bytes: 10737418240,
+      max_turn_seconds: 3600,
+      session_cost_limit_usd: "25.00",
+      session_token_limit: null,
+      provider_max_retries: 3,
+    },
+    usage: {
+      execution_slots_used: 3,
+      sessions_in_line: 5,
+      sessions_waiting_after_slot_return: 1,
+      queued_input_count: 4,
+      storage: {
+        used_bytes: 0,
+        accounted_content: ["input_messages"],
+        updated_at: null,
+      },
+      outputs: { used_bytes: 0, updated_at: null, complete: true },
+      archived_events: { used_bytes: 0, updated_at: null },
+    },
+  };
+  const now = () => screen.findByRole("region", { name: "지금 쓰는 값" });
+
+  test("한도 폼 위에 실행 중/한도와 슬롯을 기다리는 세션 수를 보인다", async () => {
+    renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      "GET /v1/limits": () => json(200, LIMITS),
+    });
+    const area = await now();
+    const meter = await within(area).findByRole("meter");
+    expect(meter.getAttribute("aria-valuenow")).toBe("3");
+    expect(meter.getAttribute("aria-valuemax")).toBe("8");
+    expect(area.textContent).toContain("3 / 8 사용");
+    expect(area.textContent).toContain(
+      "슬롯을 기다리는 세션 5 · 그중 슬롯을 넘겨주고 다시 기다리는 세션 1",
+    );
+    expect(await section()).toBeTruthy();
+  });
+
+  test("설치 전체 사용량을 읽을 권한이 없으면 보이지 않고 /v1/limits를 부르지 않는다", async () => {
+    const who = me(undefined, "admin");
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...who,
+          permissions: who.permissions.filter(
+            (action) => action !== "usage.installation_read",
+          ),
+        }),
+      "GET /v1/limits": () => json(200, LIMITS),
+    });
+    expect(await section()).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "지금 쓰는 값" })).toBeNull();
+    expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
+  });
+
+  test("지금 값을 읽지 못해도 그 자리에만 다시 시도가 나오고, 한도는 저장된다", async () => {
+    let current = config(1800, false);
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      "GET /v1/limits": () => apiError(500, "internal", "boom"),
+      [`PATCH ${API}`]: () => {
+        current = config(3600, true);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const area = await now();
+    await within(area).findByRole("button", { name: "다시 시도" });
+    expect(within(area).queryByRole("meter")).toBeNull();
+    const user = await setupUser();
+    const form = await section();
+    await waitFor(() => expect(field(form).value).toBe("1800"));
+    await user.clear(field(form));
+    await user.type(field(form), "3600");
+    await user.click(saveButton());
+    await screen.findByText("응답 대기 시간을 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      pending_request_ttl_sec: 3600,
+    });
+  });
+});

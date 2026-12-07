@@ -1,9 +1,10 @@
 import type { CountSessionsResponse, SessionStatus } from "@werft-ai/contracts";
-import { Card, Meter, Section, Skeleton, StatusDot } from "@werft-ai/ui";
+import { Card, Section, Skeleton, StatusDot } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import { statusDot } from "../status/vocabulary.ts";
 import type { SessionCountsMessages } from "./messages.ts";
+import { SlotUse, type SlotUseFigures } from "./slot-use.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 // The order the counts read in; each dot comes from the status vocabulary.
@@ -30,16 +31,7 @@ export interface SessionCountsProps {
    * first read. `line` is `usage.sessions_in_line` and
    * `usage.sessions_waiting_after_slot_return`, which an older server lacks.
    */
-  readonly slots?:
-    | {
-        readonly used: number;
-        readonly limit: number;
-        readonly line?:
-          | { readonly waiting: number; readonly afterSlotReturn: number }
-          | undefined;
-      }
-    | null
-    | undefined;
+  readonly slots?: SlotUseFigures | null | undefined;
   /** The session list filtered to one status, as the host's link. */
   readonly statusLink: (
     status: SessionStatus,
@@ -63,9 +55,6 @@ export function SessionCounts({
   messages: override,
 }: SessionCountsProps): JSX.Element {
   const { messages, format } = useOperationsMessages("sessionCounts", override);
-  const [used, rest] = slots
-    ? messages.slotsUsed(format.count(slots.used), format.count(slots.limit))
-    : ["", ""];
   return (
     <Section
       data-slot="session-counts"
@@ -90,50 +79,7 @@ export function SessionCounts({
             ))}
           </div>
           {slots === undefined ? null : (
-            <div className="flex flex-col gap-2 border-t p-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{messages.slots}</span>
-                {slots ? (
-                  <span className="tabular-nums">
-                    <b className="font-bold">{used}</b>
-                    {rest}
-                  </span>
-                ) : (
-                  <span aria-hidden="true" className="inline-block w-16">
-                    <Skeleton
-                      height="1lh"
-                      className="justify-center"
-                      decorative
-                    />
-                  </span>
-                )}
-              </div>
-              {slots ? (
-                <>
-                  <Meter
-                    value={slots.used}
-                    max={slots.limit}
-                    label={messages.slotsMeter}
-                  />
-                  {slots.line ? (
-                    <span className="text-caption text-muted-foreground tabular-nums">
-                      {messages.slotsLine(
-                        format.count(slots.line.waiting),
-                        format.count(slots.line.afterSlotReturn),
-                      )}
-                    </span>
-                  ) : null}
-                </>
-              ) : (
-                <span aria-hidden="true" className="block">
-                  <Skeleton
-                    height="0.5rem"
-                    className="justify-center"
-                    decorative
-                  />
-                </span>
-              )}
-            </div>
+            <SlotUse slots={slots} className="border-t" messages={override} />
           )}
           {/*
            * One message for every placeholder above, which are hidden. A
