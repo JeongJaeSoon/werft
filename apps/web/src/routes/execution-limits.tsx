@@ -12,6 +12,7 @@ import {
   Button,
   FieldError,
   FieldLabel,
+  formatTimestamp,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -560,6 +561,13 @@ function Limits({
               limit={limit}
               entry={config[limit.key]}
               typed={drafts[limit.key] ?? `${config[limit.key].value}`}
+              {...(limit.key === "conversation_slots"
+                ? {
+                    turnsAtOnce: config.conversation_turns_at_once ?? null,
+                    turnsReportedAt:
+                      config.conversation_turns_reported_at ?? null,
+                  }
+                : {})}
               error={errors[limit.name]}
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
@@ -623,6 +631,8 @@ function NumberRow({
   limit,
   entry,
   typed,
+  turnsAtOnce,
+  turnsReportedAt,
   error,
   controlRef,
   onChange,
@@ -630,6 +640,10 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
+  /** The conversation slots' row only: null while the runtime has not said. */
+  readonly turnsAtOnce?: number | null;
+  /** When the runtime last said it; null when it never asked. */
+  readonly turnsReportedAt?: string | null;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLInputElement>;
   readonly onChange: (text: string) => void;
@@ -645,6 +659,25 @@ function NumberRow({
             maximumFractionDigits: 20,
           }).format(value),
         });
+  // Slots past what the runtime runs at once go to judgments alone.
+  const turnsLines = (turns: number | null, slots: number) =>
+    turns === null
+      ? [t("limits.conversationSlots.turnsUnknown")]
+      : [
+          t(
+            slots > turns
+              ? "limits.conversationSlots.turnsOver"
+              : "limits.conversationSlots.turns",
+            { turns: new Intl.NumberFormat(locale).format(turns) },
+          ),
+          ...(turnsReportedAt == null
+            ? []
+            : [
+                t("limits.conversationSlots.turnsReportedAt", {
+                  at: formatTimestamp(turnsReportedAt, locale),
+                }),
+              ]),
+        ];
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -694,6 +727,12 @@ function NumberRow({
         id={`${id}-notes`}
         lines={[
           t(`limits.${name}.detail`),
+          ...(turnsAtOnce === undefined
+            ? []
+            : turnsLines(
+                turnsAtOnce,
+                limitValueOf(limit, typed) ?? entry.value,
+              )),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"

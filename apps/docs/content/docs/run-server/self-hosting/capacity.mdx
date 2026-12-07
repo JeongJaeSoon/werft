@@ -116,7 +116,17 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 #### conversation runtime Pod
 
-`conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 런타임 하나가 주제 세션을 8개까지 두고, 한 턴을 마치고 쉬는 엔진 하나가 RSS 약 215MiB였다(macOS arm64에서 잰 값). 런타임은 주제가 다른 턴을 8개까지 함께 돌린다. Linux 컨테이너에서 엔진 8개가 살아 있을 때 컨테이너의 메모리는 약 1.2GiB였고, 주제 8개가 한꺼번에 시작할 때의 최고점은 약 1.9GiB였다. 엔진 8개, 런타임 loop, 주제 디렉터리 tmpfs(256Mi)와 여유를 더한 값이다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
+`conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
+
+런타임은 시작할 때 자기 컨테이너의 메모리 limit을 읽고, 주제가 다른 턴을 (메모리 limit − 512MiB) ÷ 250MiB개(소수점 아래 버림)까지 함께 돌린다. 쉬는 주제 세션도 그만큼 둔다.
+
+- 250MiB는 엔진 하나다. 한 턴을 마치고 쉬는 엔진 하나가 RSS 약 215MiB였고(macOS arm64에서 잰 값), 턴 도중의 여유를 더했다.
+- 512MiB는 런타임 loop, 주제 디렉터리 tmpfs(256Mi), 프로세스 자체다.
+- 기본 2560Mi면 8이다. Linux 컨테이너에서 엔진 8개가 살아 있을 때 컨테이너의 메모리는 약 1.2GiB였고, 주제 8개가 한꺼번에 시작할 때의 최고점은 약 1.9GiB였다.
+- limit을 읽지 못하면(cgroup 밖에서 돌 때, limit이 없을 때) 8로 두고, 시작 로그 `conversation_runtime.turns_at_once`에 그 까닭을 남긴다.
+- 셈이 1보다 작으면 1로 둔다. 턴이 하나씩 차례로 돈다. 권장 최소는 762Mi(1턴)이고, 기본 2560Mi를 권한다.
+
+동시 턴을 늘리려면 `conversationRuntime.resources`의 request와 limit을 함께 올린다. 예를 들어 8Gi면 30턴, 15Gi면 59턴이다. Compose 설치는 `conversation-runtime` 서비스의 `mem_limit`이 같은 limit으로 들어와 같은 셈을 따른다. 웹 콘솔의 실행 한도 화면에서 대화 칸 아래에 런타임이 알린 동시 턴 수가 보인다. 대화 칸(`conversation_slots`)이 그보다 크면 넘는 칸은 판단만 쓴다.
 
 
 #### 지원되는 변경 선택

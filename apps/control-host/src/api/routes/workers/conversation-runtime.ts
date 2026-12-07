@@ -68,6 +68,9 @@ export function registerConversationRuntimeRoutes(
       const turn = await deps.turns.nextTurn({
         runtimeId: body.runtime_id,
         waitMs: body.wait_ms ?? 0,
+        ...(body.turns_at_once === undefined
+          ? {}
+          : { turnsAtOnce: body.turns_at_once }),
         ...(deps.stop === undefined ? {} : { stop: deps.stop }),
       });
       return jsonWithSchema(context, response, { turn });

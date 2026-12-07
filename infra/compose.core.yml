@@ -518,7 +518,8 @@ services:
       - /conversation:uid=1000,gid=1000,mode=0700
       - /workspace:ro,size=4k
     restart: unless-stopped
-    # Up to 8 live topic engines (~215 MiB each) beside the loop, as the chart's.
+    # Read by the runtime as its cgroup's memory limit, as the chart's: it runs
+    # (limit - 512 MiB) / 250 MiB turns at once, 8 here. Raise it for more.
     mem_limit: 2560m
 
   # The control host's scheduler role: the same pass loop as the
