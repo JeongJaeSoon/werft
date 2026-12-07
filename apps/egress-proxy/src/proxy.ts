@@ -118,6 +118,8 @@ export type EgressProxyOptions = {
 
 export type EgressProxyServer = {
   readonly port: number;
+  /** Bytes queued for slow peers on open connections; high when waits grow. */
+  queuedBytes(): number;
   stop(): void;
 };
 
@@ -139,6 +141,47 @@ type SocketReader = { pause(): boolean; resume(): boolean };
 
 function reader(socket: Socket<never> | Socket<unknown>): SocketReader {
   return socket as unknown as SocketReader;
+}
+
+/**
+ * The sockets this proxy is not reading, by its own account, because Bun's
+ * does not hold: a write that comes back short turns the socket's reading
+ * back on, and `pause()` on a socket Bun still counts as paused does nothing
+ * (Bun 1.3.14, macOS and Linux). A peer that sends while it is being sent to
+ * would otherwise fill its queue without end. Bun 1.4.5 keeps a paused
+ * socket paused; this and the second half of `write` go when the pin moves.
+ *
+ * A stop takes hold between read events, not inside one: Bun 1.3.14 reads
+ * on while reads come back full, paused or not, so a fast peer can put a
+ * queue past its floor by one event's reads rather than by one read.
+ */
+const stopped = new WeakSet<object>();
+
+function stopReading(socket: Socket<never> | Socket<unknown>): void {
+  stopped.add(socket);
+  reader(socket).pause();
+}
+
+function startReading(socket: Socket<never> | Socket<unknown>): void {
+  stopped.delete(socket);
+  reader(socket).resume();
+}
+
+/**
+ * Hands the socket what it takes of `bytes`. A socket this proxy had
+ * stopped reading is stopped again after a short write, the one write that
+ * undoes it, and the resume is what makes Bun act on the pause. Not after a
+ * whole write: the resume also asks for a drain, which a socket with room
+ * answers at once, every time.
+ */
+function write(target: Socket<unknown>, bytes: Uint8Array): number {
+  // A closed socket reports -1, which must not be read as an offset.
+  const written = Math.max(0, target.write(bytes));
+  if (written < bytes.byteLength && stopped.has(target)) {
+    reader(target).resume();
+    reader(target).pause();
+  }
+  return written;
 }
 
 /** The one thing a test needs to hold open: how an upstream is dialled. */
@@ -272,12 +315,14 @@ export async function startEgressProxy(
     perClient: maxPerClient,
     waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
+  const connections = new Set<Socket<ClientState>>();
 
   const listener: TCPSocketListener<ClientState> = Bun.listen<ClientState>({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_PROXY_PORT,
     socket: {
       close(socket) {
+        connections.delete(socket);
         socket.data.hungUp.abort();
         release(socket);
         socket.data.phase = "closed";
@@ -300,11 +345,12 @@ export async function startEgressProxy(
           return;
         }
         const upstream = socket.data.upstream;
-        if (upstream !== null) reader(upstream).resume();
+        if (upstream !== null) startReading(upstream);
         unstall(socket);
       },
       error(socket, error) {
         logger.warn("Client connection failed", { error: error.message });
+        connections.delete(socket);
         socket.data.hungUp.abort();
         release(socket);
         socket.data.upstream?.end();
@@ -340,6 +386,7 @@ export async function startEgressProxy(
           upstream: null,
           waitingSince: performance.now(),
         };
+        connections.add(socket);
         void slots.admit(remote, socket.data.hungUp.signal).then((slot) => {
           if (slot === null) {
             if (socket.data.phase === "waiting") refuse(socket);
@@ -358,7 +405,7 @@ export async function startEgressProxy(
     const state = socket.data;
     state.slot = slot;
     state.phase = "head";
-    reader(socket).resume();
+    startReading(socket);
     armHeadTimer(socket);
     // What it sent while waiting is read as its head only now.
     if (state.buffer.byteLength > 0) readHead(socket);
@@ -458,7 +505,7 @@ export async function startEgressProxy(
     state.toUpstream = { bytes: 0, chunks: [] };
     state.upstream = null;
     // Reading stopped if the old upstream fell behind on the request body.
-    reader(socket).resume();
+    startReading(socket);
     armHeadTimer(socket);
   }
 
@@ -495,7 +542,7 @@ export async function startEgressProxy(
       // Held, not judged. Read up to a head's worth so a client that hangs
       // up is seen to and gives its place back; a paused socket hears no
       // close. Past that, reading stops until a slot comes.
-      if (state.buffer.byteLength > MAX_HEAD_BYTES) reader(socket).pause();
+      if (state.buffer.byteLength > MAX_HEAD_BYTES) stopReading(socket);
       return;
     }
     readHead(socket);
@@ -1029,7 +1076,7 @@ export async function startEgressProxy(
           if (phase === "pending") {
             held.chunks.push(chunk);
             held.bytes += chunk.byteLength;
-            if (held.bytes > maxBuffered) reader(socket).pause();
+            if (held.bytes > maxBuffered) stopReading(socket);
             return;
           }
           if (!deliver(chunk)) {
@@ -1045,7 +1092,7 @@ export async function startEgressProxy(
           // The upstream became writable, so what drains is what it is owed.
           flush(socket, client.data.toUpstream);
           if (client.data.toUpstream.chunks.length > 0) return;
-          reader(client).resume();
+          startReading(client);
           unstall(client);
         },
         error(_socket, error) {
@@ -1070,7 +1117,7 @@ export async function startEgressProxy(
             keepingUp = deliver(chunk);
           }
           held.bytes = 0;
-          if (keepingUp) reader(socket).resume();
+          if (keepingUp) startReading(socket);
           else
             stall(
               client,
@@ -1144,7 +1191,7 @@ export async function startEgressProxy(
     source: Socket<unknown>,
     reason: string,
   ): void {
-    reader(source).pause();
+    stopReading(source);
     if (socket.data.stallTimer !== undefined) return;
     arm(socket, reason);
   }
@@ -1248,6 +1295,11 @@ export async function startEgressProxy(
   });
   return {
     port: listener.port,
+    queuedBytes(): number {
+      let bytes = 0;
+      for (const socket of connections) bytes += owed(socket.data);
+      return bytes;
+    },
     stop(): void {
       listener.stop(true);
     },
@@ -1307,8 +1359,7 @@ function push(
 ): boolean {
   let remainder = chunk;
   if (queue.chunks.length === 0) {
-    // A closed socket reports -1, which must not be read as an offset.
-    const written = Math.max(0, target.write(chunk));
+    const written = write(target, chunk);
     if (written >= chunk.byteLength) return true;
     remainder = chunk.subarray(written);
   }
@@ -1321,7 +1372,7 @@ function flush(target: Socket<unknown>, queue: Queue): void {
   while (queue.chunks.length > 0) {
     const head = queue.chunks[0];
     if (head === undefined) return;
-    const written = Math.max(0, target.write(head));
+    const written = write(target, head);
     if (written === 0) return;
     queue.bytes -= written;
     if (written < head.byteLength) {

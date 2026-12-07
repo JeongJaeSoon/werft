@@ -21,6 +21,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export {
   awaitingLaunch,
@@ -28,6 +29,7 @@ export {
   readLineFacts,
 } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -73,6 +75,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
+export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,

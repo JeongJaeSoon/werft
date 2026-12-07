@@ -230,12 +230,6 @@ export const slackEn = {
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
-  "slack.capColumn": "Judgments per hour",
-  "slack.capOf": "Judgments per hour in {channel}",
-  "slack.capRange": "Enter a whole number from 1 to {max}.",
-  "slack.capSaved": "Judgments per hour saved. It applies from the next batch.",
-  "slack.capFailed":
-    "Judgments per hour for {channel} were not saved. {reason}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
     "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",

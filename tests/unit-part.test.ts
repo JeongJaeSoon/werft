@@ -31,6 +31,17 @@ async function part(args: string[]) {
 describe("unit-part.ts", () => {
   test("separates database fixtures from the other packages, worker/web and the rest", () => {
     expect(partOf("packages/db/src/queries.test.ts")).toBe("packages-db");
+    for (const dir of ["sessions", "conversations", "scheduler"]) {
+      expect(partOf(`packages/db/src/${dir}/a.test.ts`)).toBe(
+        "packages-db-sessions",
+      );
+    }
+    expect(partOf("packages/db/src/sessions-extra/a.test.ts")).toBe(
+      "packages-db",
+    );
+    expect(partOf("packages/db/scripts/sessions/a.test.ts")).toBe(
+      "packages-db",
+    );
     expect(partOf("packages/storage/src/git-runner.test.ts")).toBe("packages");
     expect(partOf("packages/db-extra/a.test.ts")).toBe("packages");
     expect(partOf("apps/worker/src/worker-host.test.ts")).toBe("worker-web");
@@ -184,6 +195,7 @@ describe("unit-part.ts", () => {
     test("web paths alone leave out the db part and keep the parts they reach", () => {
       const units = unitsOf([webPath]);
       expect(units).not.toContain("packages-db");
+      expect(units).not.toContain("packages-db-sessions");
       expect(units).toEqual(["packages", "worker-web", "rest"]);
     });
 
@@ -194,6 +206,7 @@ describe("unit-part.ts", () => {
         "packages/db/migrations/0999_a.sql",
       ]) {
         expect(unitsOf([webPath, other])).toContain("packages-db");
+        expect(unitsOf([webPath, other])).toContain("packages-db-sessions");
       }
     });
 

@@ -55,11 +55,14 @@ import {
 } from "./policy.ts";
 import {
   answeredInLine,
+  callerWaitsReply,
   caughtRounds,
   hasReasonCode,
+  heldGradeOf,
   heldInLine,
   holdClock,
   isUndecided,
+  LINE_CALLER_WAITS,
   LINE_HOLD_MS,
   type LineGrade,
   lineGradeOf,
@@ -69,6 +72,7 @@ import {
   PROVIDER_REQUEST_TOO_LARGE,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
+  type Undecided,
   undecidedMessage,
   undecidedOf,
   waitingHeaders,
@@ -868,10 +872,10 @@ function outsideLimits(
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
  * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
- * `upstream.deny` on a grant dialled under the public rules.
+ * `upstream.deny` on a grant dialled under the public rules; and that it
+ * hands on at once a wait whose caller waits itself (LINE_CALLER_WAITS).
  */
-const EGRESS_FEATURES =
-  "registered-upstream,registered-private-upstream,registered-public-deny";
+const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,${LINE_CALLER_WAITS}`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -1500,17 +1504,6 @@ type Refused = {
   receiptId?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
-};
-/**
- * The authorizer could not read the store it decides from, or told the call
- * to wait its turn in its provider's line. Neither a grant nor a refusal:
- * nothing goes upstream on it, and the same question may get an answer a
- * moment later, or when the answer said to ask again.
- */
-type Undecided = {
-  kind: "undecided";
-  reasonCode?: string;
-  askAgainMs?: number;
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
@@ -3710,7 +3703,10 @@ export function startCredentialProxy(
         };
         const unauthorized = (answer: Undecided | Refused): Response => {
           if (answer.kind === "undecided") {
-            return undecidedReply(route.purpose, answer.reasonCode);
+            return (
+              callerWaitsReply(answer) ??
+              undecidedReply(route.purpose, answer.reasonCode)
+            );
           }
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
@@ -3768,7 +3764,7 @@ export function startCredentialProxy(
             bodyStalled,
           ]);
         }
-        const grade = lineGradeOf(authorized);
+        const grade = heldGradeOf(authorized);
         if (authorized.kind === "undecided" && grade !== null) {
           authorized = await Promise.race([
             inLine(authorized, grade),
