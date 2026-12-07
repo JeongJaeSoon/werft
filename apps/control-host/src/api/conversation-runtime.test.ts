@@ -263,7 +263,17 @@ function operatorHarness(
     text: "hello there",
     operator: { user: "ops", host: "api-host" },
   } as never;
-  return { turns, operator, issued, ended, request, queued };
+  return {
+    turns,
+    operator,
+    issued,
+    ended,
+    request,
+    queued,
+    advance(ms: number) {
+      clock += ms;
+    },
+  };
 }
 
 describe("an operator's conversation turn", () => {
@@ -271,6 +281,19 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness();
     expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
     expect(h.issued).toEqual([]);
+  });
+
+  test("counts a runtime as asking for 40 seconds after its last poll, twice the longest poll, and not a millisecond more", async () => {
+    // Ends the run once the permit is asked for.
+    const h = operatorHarness({ issue: () => ({ outcome: "unknown_agent" }) });
+    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    h.advance(40_000);
+    expect(await h.operator.run(h.request)).toEqual({
+      outcome: "unknown_agent",
+    });
+    h.advance(1);
+    expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
+    expect(h.issued).toHaveLength(1);
   });
 
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {

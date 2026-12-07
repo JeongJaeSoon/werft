@@ -207,14 +207,14 @@ describe("the conversation runtime's routes", () => {
         turns_at_once: turnsAtOnce,
       });
     expect((await poll(30)).status).toBe(200);
-    expect(h.turns.runtimeTurnsAtOnce(60_000)).toBe(30);
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
     for (const refused of [0, 2.5, "30"]) {
       expect(await errorOf(await poll(refused))).toEqual({
         status: 400,
         code: "BAD_REQUEST",
       });
     }
-    expect(h.turns.runtimeTurnsAtOnce(60_000)).toBe(30);
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
   });
 
   test("the bearer being rotated out is taken beside the current one", async () => {

@@ -217,6 +217,8 @@ export const executionLimitsKo = {
     "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
   "limits.conversationSlots.turnsUnknown":
     "대화 런타임이 대화 턴을 몇 개까지 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
+  "limits.conversationSlots.turnsReportedAt":
+    "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
   "limits.storage.detail": "넘으면 새 메시지를 받지 않습니다.",
@@ -530,6 +532,8 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "The conversation runtime runs up to {turns} conversation turns at once, as its memory allows. Slots past that are used by judgments alone. To run more turns, give the runtime more memory.",
     "limits.conversationSlots.turnsUnknown":
       "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
+    "limits.conversationSlots.turnsReportedAt":
+      "As the runtime last said when it came for a turn at {at}.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
     "limits.storage.detail": "Past that, no new message is taken.",
@@ -846,6 +850,8 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件まで同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
     "limits.conversationSlots.turnsUnknown":
       "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
+    "limits.conversationSlots.turnsReportedAt":
+      "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
       "このインストール全体で保管する入力メッセージの合計です。",

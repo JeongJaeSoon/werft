@@ -34,7 +34,10 @@ test("archiving is available only where the object store holds versions", () => 
 
 test("both the read and the save answer whether this deployment can archive, and the turns the conversation runtime runs at once", async () => {
   const status = { available: false, reason: "unversioned" } as const;
-  let turnsAtOnce: number | null = 30;
+  let report: { turnsAtOnce: number | null; reportedAt: Date } | null = {
+    turnsAtOnce: 30,
+    reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+  };
   const admin = createInstallationConfigAdmin({
     authorization: createAuthorizationPolicy({
       agents: { agentOf: async () => null, isAdmin: async () => false },
@@ -45,7 +48,7 @@ test("both the read and the save answer whether this deployment can archive, and
     } as InstallationConfigSource,
     store: { setValues: async () => ({ changed: true }) },
     sessionArchive: status,
-    turnsAtOnce: () => turnsAtOnce,
+    runtimeReport: async () => report,
   });
   const principal: Principal = {
     kind: "user",
@@ -58,9 +61,11 @@ test("both the read and the save answer whether this deployment can archive, and
   const read = await admin.read(owner);
   expect(read.session_archive).toEqual(status);
   expect(read.conversation_turns_at_once).toBe(30);
-  turnsAtOnce = null;
+  expect(read.conversation_turns_reported_at).toBe("2026-12-08T03:00:00.000Z");
+  report = null;
   const saved = await admin.change(owner, { session_archive_dry_run: false });
   expect(saved.session_archive).toEqual(status);
   expect(saved.conversation_turns_at_once).toBeNull();
+  expect(saved.conversation_turns_reported_at).toBeNull();
   expect(saved.receipt_id).toBeString();
 });

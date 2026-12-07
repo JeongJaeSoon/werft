@@ -57,7 +57,7 @@ export async function cgroupMemoryBytes(
       (body) => body.trim(),
       () => null,
     );
-    if (text === null) continue;
+    if (text === null || text === "") continue;
     if (!/^\d+$/.test(text)) return null;
     const bytes = Number(text);
     return bytes > 0 && bytes < UNBOUNDED_BYTES ? bytes : null;

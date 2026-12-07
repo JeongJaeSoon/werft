@@ -6600,6 +6600,27 @@ export const conversationTurnSessions = pgTable(
 );
 
 /**
+ * What the conversation runtime last said asking any API process for a turn:
+ * one row (id always true), overwritten as its id changes with each start.
+ */
+export const conversationRuntimeReports = pgTable(
+  "conversation_runtime_reports",
+  {
+    id: boolean().primaryKey().default(true),
+    /** Null when the runtime is older than saying it. */
+    turnsAtOnce: integer("turns_at_once"),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("conversation_runtime_reports_single_row_check", sql`${table.id}`),
+    check(
+      "conversation_runtime_reports_turns_at_once_check",
+      sql`${table.turnsAtOnce} >= 1`,
+    ),
+  ],
+);
+
+/**
  * The conversation turns waiting for a runtime and held by one, for every API
  * process alike. A row is one attempt at one input: `queued` until a runtime
  * leases it, `leased` until its report or its lease's end, then `ended`,

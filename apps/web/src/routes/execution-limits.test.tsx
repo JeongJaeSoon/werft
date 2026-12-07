@@ -789,9 +789,18 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
 });
 
 describe("설정 › 실행 한도의 대화 칸", () => {
-  const slotsOf = (turns: number | null | undefined): InstallationConfig => ({
+  const REPORTED_AT = "2026-12-08T03:00:00.000Z";
+  const slotsOf = (
+    turns: number | null | undefined,
+    reportedAt: string | null = turns == null ? null : REPORTED_AT,
+  ): InstallationConfig => ({
     ...DEFAULTS,
-    ...(turns === undefined ? {} : { conversation_turns_at_once: turns }),
+    ...(turns === undefined
+      ? {}
+      : {
+          conversation_turns_at_once: turns,
+          conversation_turns_reported_at: reportedAt,
+        }),
   });
   const TURNS_OVER =
     "대화 런타임은 메모리에 맞춰 대화 턴을 8개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
@@ -833,7 +842,21 @@ describe("설정 › 실행 한도의 대화 칸", () => {
     expect(area.textContent).not.toContain("개까지 함께 돌립니다");
   };
 
-  test("런타임이 수를 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
+  test("런타임이 마지막으로 알린 수와 그 시각을 적는다(턴이 모두 오래 돌아 받으러 오지 않는 동안에도)", async () => {
+    renderAt(
+      PAGE,
+      routes(() => slotsOf(8)),
+    );
+    const area = await sectionOf("대화 칸");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
+      ),
+    );
+    expect(area.textContent).not.toContain(UNKNOWN);
+  });
+
+  test("런타임이 한 번도 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
     await unknownShown(null);
   });
 

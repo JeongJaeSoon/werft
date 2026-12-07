@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
   CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -22,6 +21,7 @@ import {
 import { readSetting, type Setting } from "../limits/index.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
+  ConversationRuntimeReport,
   ConversationTurnOutcome,
   ConversationTurnQueue,
   ConversationTurnReport,
@@ -92,6 +92,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
   const topicFreedAt = new Map<string, number>();
   // How many turns were queued: the next one's place in the order queued.
   let queued = 0;
+  let lastRuntimeReport: ConversationRuntimeReport | null = null;
 
   const topicBusy = (topicId: string) =>
     [...entries.values()].some(
@@ -188,6 +189,11 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
 
   return {
     durable: false,
+
+    async reportRuntime(report) {
+      lastRuntimeReport = report;
+    },
+    runtimeReport: async () => lastRuntimeReport && { ...lastRuntimeReport },
 
     async enqueue(
       turn,
@@ -1377,7 +1383,6 @@ export function createConversationRuntimeTurns(deps: {
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
   let lastPollAt: Date | null = null;
-  let lastTurnsAtOnce: number | null = null;
   const polledWithin = (withinMs: number): boolean =>
     lastPollAt !== null && now().getTime() - lastPollAt.getTime() <= withinMs;
 
@@ -1393,7 +1398,10 @@ export function createConversationRuntimeTurns(deps: {
       /** Ends the wait early, with no turn. */
       stop?: AbortSignal;
     }): Promise<ConversationRuntimeTurn | null> {
-      lastTurnsAtOnce = input.turnsAtOnce ?? null;
+      await deps.queue.reportRuntime({
+        turnsAtOnce: input.turnsAtOnce ?? null,
+        reportedAt: now(),
+      });
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         const at = now();
@@ -1465,16 +1473,8 @@ export function createConversationRuntimeTurns(deps: {
     /** Whether a runtime asked for a turn within the last `withinMs`. */
     runtimePolledWithin: polledWithin,
 
-    /**
-     * How many turns the runtime that asked within the last `withinMs` runs
-     * at once; null when none asked, or it did not say. A runtime between
-     * two polls asks within twice the longest one.
-     */
-    runtimeTurnsAtOnce(
-      withinMs = 2 * CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
-    ): number | null {
-      return polledWithin(withinMs) ? lastTurnsAtOnce : null;
-    },
+    /** What the runtime last said asking any API process, however long ago. */
+    runtimeReport: () => deps.queue.runtimeReport(),
 
     /** How the turn ended; null when it was never queued. */
     async ended(

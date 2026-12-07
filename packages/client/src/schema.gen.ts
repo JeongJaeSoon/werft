@@ -10494,6 +10494,7 @@ export interface components {
                 reason: ("object_store_disabled" | "unversioned") | null;
             };
             conversation_turns_at_once?: number | null;
+            conversation_turns_reported_at?: string | null;
         };
         UpdateInstallationConfigResponse: {
             pending_request_ttl_sec: {
@@ -10677,6 +10678,7 @@ export interface components {
                 reason: ("object_store_disabled" | "unversioned") | null;
             };
             conversation_turns_at_once?: number | null;
+            conversation_turns_reported_at?: string | null;
             /** Format: uuid */
             receipt_id?: string;
         };

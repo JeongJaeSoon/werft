@@ -73,6 +73,17 @@ describe("cgroupMemoryBytes", () => {
     ).toBe(2684354560);
   });
 
+  test("an empty v2 file is passed over for v1's bound", async () => {
+    expect(
+      await cgroupMemoryBytes(
+        files({
+          "/sys/fs/cgroup/memory.max": "\n",
+          "/sys/fs/cgroup/memory/memory.limit_in_bytes": "1073741824\n",
+        }),
+      ),
+    ).toBe(1073741824);
+  });
+
   test("v1 with no bound, written as near 2^63, is none", async () => {
     expect(
       await cgroupMemoryBytes(

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { workspaceEnforceSchema } from "../shared/index.ts";
+import { timestampSchema, workspaceEnforceSchema } from "../shared/index.ts";
 
 /** A worker's setTimeout overflows past 2^31-1 ms; a week is far inside that. */
 export const MAX_TURN_SECONDS_MAX = 7 * 24 * 60 * 60;
@@ -411,11 +411,14 @@ export const installationConfigSchema = installationConfigEntriesSchema
     session_archive: sessionArchiveStatusSchema,
     /**
      * How many turns the conversation runtime runs at once, worked out from
-     * its memory: conversation slots past it are used by judgments alone.
-     * Null while no runtime asks this API process for turns, or one older
-     * than this field does; absent from an API older than it.
+     * its memory, as it last said when asking for a turn: conversation slots
+     * past it are used by judgments alone. Null when no runtime ever asked,
+     * or the last one is older than this field; absent from an API older
+     * than it.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
+    /** When the runtime last asked; null when none ever did. */
+    conversation_turns_reported_at: timestampSchema.nullable().optional(),
   })
   .strict();
 

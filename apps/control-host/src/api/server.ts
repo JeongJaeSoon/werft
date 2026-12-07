@@ -961,7 +961,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  turnsAtOnce: () => conversationTurns.runtimeTurnsAtOnce(),
+  runtimeReport: () => conversationTurns.runtimeReport(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
