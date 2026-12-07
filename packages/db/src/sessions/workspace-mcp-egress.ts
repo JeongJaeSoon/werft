@@ -18,12 +18,12 @@ import {
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { releaseMcpOf } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
-import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -33,6 +33,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
+import { creatorOf, recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 const SUBJECT = "workspace";
