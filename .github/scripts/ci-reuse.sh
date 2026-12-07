@@ -7,6 +7,11 @@
 # (`Tested tree <sha>`). A push reuses the run only when the recorded tree is
 # the pushed one, file for file. A stacked PR's run tested the merge into
 # another branch; a run without the record, or with another tree, is no proof.
+# Two cases give the same tree, and both reuse: the head already holds main's
+# previous tip, or the run merged the head onto that very tip though the head
+# itself sits behind it. Where main moved after the run, the squash adds what
+# no run saw, the trees differ, and the push runs everything: that
+# combination meets for the first time on main.
 #
 # Reuse is all or nothing for the static checks, the integration domains, the
 # product scenarios and the executable guides, which share the plan's flags. helm-chart,
@@ -21,9 +26,10 @@
 # Prints `key=value` lines for GITHUB_OUTPUT:
 #   reused       the URL of the PR run reused, empty when nothing is
 #   helm k8s sdk_pack demo ui_pack   true when that job's PR result is reused
-# and one line on stderr saying why. Any doubt (a lookup that fails, a push of
-# more than one commit, a PR not found, a tree that differs or has no record)
-# prints an empty
+# and one line on stderr saying why, with the values it rests on (PR number, PR
+# run id, PR head sha, the pushed tree and the tree the run recorded). Any doubt
+# (a lookup that fails, a push of more than one commit, a PR not found, a tree
+# that differs or has no record) prints an empty
 # `reused` and exits 0: falling back to the full plan is always safe. A
 # malformed input exits 2.
 #
@@ -54,8 +60,14 @@ if [ "$TESTS" = true ]; then
     || { echo "::error::ci-reuse.sh: INTEGRATION_MATRIX is not the planned matrix" >&2; exit 2; }
 fi
 
+number='' pr_head='' run_id='' tested='' pushed_tree=''
+# What the decision rests on, for the one line it leaves in the run log.
+facts() {
+  echo "pr=${number:--} run=${run_id:--} head=${pr_head:--} pushed_tree=${pushed_tree:--} tested_tree=${tested:--}"
+}
+
 none() {
-  echo "ci-reuse: full plan: $*" >&2
+  echo "ci-reuse: full plan: $* [$(facts)]" >&2
   printf '%s\n' reused= helm=false k8s=false sdk_pack=false demo=false ui_pack=false
   exit 0
 }
@@ -67,6 +79,7 @@ read -r head parent extra <<<"$parents"
 [ "$head" = "$GITHUB_SHA" ] || none "the checkout is not the pushed commit"
 [ -n "${parent:-}" ] && [ -z "${extra:-}" ] || none "the pushed commit is not a single-parent commit"
 [ "$parent" = "$before" ] || none "the push carries more than one commit"
+pushed_tree=$(git rev-parse 'HEAD^{tree}') || none "cannot read the pushed tree"
 
 # The PR GitHub merged as this very commit.
 pr=$(gh api "repos/${GH_REPO}/commits/${GITHUB_SHA}/pulls" \
@@ -75,18 +88,9 @@ pr=$(gh api "repos/${GH_REPO}/commits/${GITHUB_SHA}/pulls" \
 read -r number pr_head pr_ref <<<"$pr"
 [ -n "${number:-}" ] && [ -n "${pr_ref:-}" ] && [[ "${pr_head:-}" =~ ^[0-9a-f]{40}$ ]] || none "no pull request merged as this commit"
 
-# The head contained main's previous tip and has the pushed tree. Neither says
-# what a run tested (a stacked run merged another base): the recorded tree
-# below does.
-status=$(gh api "repos/${GH_REPO}/compare/${before}...${pr_head}" --jq .status) \
-  || none "could not compare the previous tip with the PR head"
-case "$status" in
-  ahead | identical) ;;
-  *) none "PR #${number} was ${status} of main when merged" ;;
-esac
-git fetch --no-tags --depth=1 origin "$pr_head" 2>/dev/null || none "could not fetch the PR head"
-[ "$(git rev-parse "${pr_head}^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ] \
-  || none "the pushed tree differs from PR #${number}'s head"
+# Neither the head's place against main nor its tree says what a run tested (a
+# head behind main may have been tested merged onto main's very tip, and a
+# stacked run merged another base): only the recorded tree below does.
 
 # The latest successful pull_request run of ci.yml on that head and branch.
 # Not `.pull_requests`: GitHub empties it once the PR is merged.
@@ -108,8 +112,8 @@ tested=$(jq -r '[.[] | select(.name == "changes")] as $changes
     then $records[0].name | ltrimstr("Tested tree ") else "" end' <<<"$jobs") \
   || none "could not read the tree run ${run_id} tested"
 [ -n "$tested" ] || none "run ${run_id} has no record of the tree it tested"
-[ "$tested" = "$(git rev-parse 'HEAD^{tree}')" ] \
-  || none "run ${run_id} tested tree ${tested::12}, not this push's tree"
+[ "$tested" = "$pushed_tree" ] \
+  || none "run ${run_id} tested tree ${tested::12}, not this push's tree ${pushed_tree::12}"
 
 # step_passed JOB STEP: that job's latest attempt ran STEP and it passed.
 step_passed() {
@@ -178,5 +182,5 @@ helm=false k8s=false sdk_pack=false demo=false ui_pack=false
 [ "$DEMO" = true ] && step_passed demo "Static build" && demo=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
 
-echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} demo=${demo} ui_pack=${ui_pack})" >&2
+echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} demo=${demo} ui_pack=${ui_pack}) [$(facts)]" >&2
 printf '%s\n' "reused=${run_url}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "demo=${demo}" "ui_pack=${ui_pack}"
