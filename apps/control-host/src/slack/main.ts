@@ -599,6 +599,8 @@ export const SLACK_ROLE_POOL_MAX =
 // and posts take turns at the start of the outbox window.
 let statusesFirst = false;
 const audienceCache = createSlackAudienceCache();
+// Slack's rate limit on opening a DM holds for every pass until it is over.
+const dmOpenWait = { until: 0, streak: 0 };
 function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
@@ -714,6 +716,7 @@ export async function main(
       deadline,
       statusesFirst: nextStatusesFirst(),
       inputHoldMs: settings.inputHoldMs,
+      dmOpenWait,
       closeLinks: settings.closeLinks,
     });
     if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {

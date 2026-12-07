@@ -1291,7 +1291,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 판단을 기록하는 transaction은 판단한 글의 버퍼 행과 그 행만 있던 주제를 지운다. 다만 rollout이 `on`이고 `speak`가 글을 골랐으면 고른 글의 주제는 남긴다. 턴은 그 transaction 뒤에 그 주제에 쓰이기 때문이다. 턴이 나지 않으면(rollout `on`이 아니게 됨, `not_started`, `source_deleted`, `channel_stopped`) speaker가 그 주제를 비었을 때 지운다(`packages/db/src/conversations/unasked-turns.test.ts` "a batch that spoke keeps its post's topic for the turn", platform "... lets its topic go ...").
 - 판단을 기록한 뒤 턴을 내기 전에 프로세스가 죽으면 그 판단의 턴은 나지 않는다(`turn_id`·`answer` 둘 다 없이 남는다). 남긴 주제도 빈 채로 남는다. 알려진 한계다.
 - 판단 기록과 턴 내기는 다른 transaction이다. 그 틈에 같은 주제의 마지막 다른 버퍼 행이 지워지면(다른 묶음의 기록, 기한 지난 행 정리) 주제도 지워져 턴이 나지 않고 `not_started`가 남는다. 잘못 올리는 글은 없다. 다시 시도하지 않는다. 알려진 한계다.
-- binding만 철회하면 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. rollout을 `shadow`·`off`로 내리면 이미 시작한 턴만 그렇다(아래). 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. `on`에서 내리면 아직 시작하지 않은 Slack 대화 턴은 `rollout_lowered`로 취소된다(4절 "내릴 때"). 이미 시작한(`leased`) 턴은 끝까지 돌아 답할 수 있다.
+- binding만 철회하면 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. rollout을 `shadow`·`off`로 내리면 이미 시작한 턴만 그렇다(아래). 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. `on`에서 내리면 아직 시작하지 않은 Slack·웹 입력 대화 턴은 `rollout_lowered`로 취소된다(4절 "내릴 때"). 이미 시작한(`leased`) 턴은 끝까지 돌아 답할 수 있다.
 - `shadow`에서 기록한 직후 `on`이 되면, 판단이 남은 주제를 다른 글이 쓰고 있을 때만 턴이 난다. 비어서 지워졌으면 `not_started`가 남는다.
 
 ### 작업 스레드의 답글
@@ -1513,6 +1513,42 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 부른 쪽이 끊었는데 proxy가 그 끊김을 아직 모르면(반쯤 열린 연결), proxy는 다음 regrant(30초 간격, 확인 12초)에서 `timed_out`을 거절받아 끊는다. authorizer가 답하지 못하면 90초 grace를 확인할 때까지(최대 약 100초) 이어진다. 그 사이 같은 채널의 다음 M1과 provider 요청이 겹칠 수 있다.
 - 옛 image의 사용량 읽기는 `timed_out`을 미완으로 세지 않는다(금액 없는 호출로 읽는다).
 
+### 웹 입력 턴의 시작
+
+사람이 웹 DM에 쓴 글(`conversation_inputs`의 한 줄)이 대화 턴이 된다. 입력이 가리키는 `web_input` 턴 줄은 글을 담아 둘 뿐 늘 `received`로 남는다. 실제로 도는 턴은 따로 쓰는 출처 `m2` 턴이고, 그 출처(`sources.direct`)는 입력 하나다. 받기(`receive`)가 입력을 받거나(`taken`) 같은 요청이 다시 와서 그 입력을 돌려줄 때(`replayed`) 턴 시작을 부르고, 그 결과를 받기 결과의 `turn`에 싣는다. 턴이 거절돼도 입력은 저장된 채 남는다. DM만 이 길을 탄다.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| 입력 있음, 그 입력을 출처로 한 `m2` 턴 없음 | `m2` 턴 `running`, permit, 큐 항목 | DM 대화이고, 입력이 그 사람의 것이며 같은 주제에 있다. 에이전트가 `active`이고 rollout이 `on`이다(둘 다 잠근 채 읽는다). 활성 릴리스와 이 빌드가 돌리는 연결이 있고, 글이 턴의 입력 한도 안이다. 턴(요청자 그 사람, Slack 설치 없음)과 permit(root 그 사람)을 한 transaction에 쓰고, 입력 id의 첫 시도(attempt 1)로 `called` 등급에 넣는다. 가져갈 기한은 멘션 턴과 같은 30초다 | 받기 뒤 턴 시작 |
+| 〃 | 그대로, `duplicate` | 그 입력을 출처로 한 `m2` 턴이 이미 있거나, 큐가 그 입력의 첫 시도를 이미 가졌다(뒤의 경우 방금 쓴 permit을 끝낸다) | 턴 시작 |
+| 〃 | 그대로, `rollout_off` | rollout이 `on`이 아니거나, 큐에 넣는 사이 내려 큐가 `ended`로 답했다 | 턴 시작 |
+| 〃 | 그대로, `agent_inactive` | 에이전트가 `paused`·`archived`다 | 턴 시작 |
+| 〃 | 그대로, `unknown_input`·`unknown_conversation` | 입력이 다른 사람이나 다른 주제의 것이거나 없다. 대화가 DM이 아니다 | 턴 시작 |
+| 〃 | 그대로, `unknown_agent`·`no_active_release`·`connection_unavailable`·`too_long` | 에이전트·활성 릴리스·연결(이 빌드가 돌리는 runtime)이 없거나 글이 턴의 입력 한도보다 길다. 아무것도 쓰지 않는다 | 턴 시작 |
+| `m2` 턴 `running`, 시작 전 | `cancelled`(`rollout_lowered`) | rollout을 `on`에서 내렸다(4절 "내릴 때") | rollout 바꾸기 |
+
+거절 까닭이 여럿 겹치면 이 순서의 첫째로 답한다: 에이전트 삭제(`unknown_agent`), `archived`, `paused`(둘 다 `agent_inactive`), rollout `off`·`shadow`(`rollout_off`), 활성 릴리스 없음, 연결 없음(이 빌드가 돌리지 않는 runtime 포함), 글이 턴의 입력 한도보다 김(`too_long`). 순서는 `packages/platform/src/conversations/web-inputs.ts`의 `WEB_INPUT_TURN_REFUSAL_ORDER`와 `webInputTurnRefusal` 한 곳에 있다. 쓰기 전 판정(시작)과 transaction 안의 다시 보기(발급, 잠근 에이전트 줄로) 모두 이 함수를 부른다(`packages/platform/src/conversations/web-inputs.test.ts` "overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, the switch before the release, paused before the text", "every set of refusals that hold gives the earliest of them in the order").
+
+막을 전이(괄호는 그 거절을 고정하는 시험):
+
+- 한 입력에서 두 번째 턴을 내지 않는다. 입력 줄을 `FOR UPDATE`로 잡은 뒤 같은 주제에서 그 입력을 출처로 한 `m2` 턴을 찾는다. 둘째 시작이 입력 줄에서 기다렸다가 첫째의 턴을 찾는 것은 실제 PostgreSQL에서 본다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a second start of one input waits on the input's row while the first holds it, then finds the first's turn: duplicate, one turn and one permit"). PGlite는 transaction을 차례로 돌려 줄 서기를 보지 못한다. 차례로 온 두 시작은 PGlite에서 본다(`packages/db/src/conversations/web-input-turns.test.ts` "the same input started again makes no second turn: duplicate, and nothing more is written"). 큐가 같은 시도를 이미 가졌으면 permit을 끝내고 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "a queue that holds the input's attempt already: the permit is ended and the start is a duplicate").
+- 다른 사람이나 다른 주제의 입력, 없는 입력으로 턴을 내지 않는다("an input of another person or another topic, or no input, makes no turn").
+- rollout이 `on`이 아니거나 에이전트가 `paused`·`archived`면 턴도 permit도 쓰지 않는다("an agent whose rollout is not on, or which is paused or archived, gets no turn and no permit").
+- 채널 대화의 웹 입력으로 여기서 턴을 내지 않는다("a channel conversation's web input makes no turn here").
+- 입력 한도보다 긴 글은 받기가 저장하기 전에 거절한다(`packages/platform/src/conversations/web-inputs.test.ts` "a body longer than a turn's input is refused before it is taken"). 저장소가 거절한 받기는 턴을 묻지 않는다("nothing the store refuses asks for a turn").
+- 글이 너무 길거나, 활성 릴리스·연결이 없거나, 이 빌드가 돌리지 않는 runtime이면 아무것도 쓰지 않는다(`apps/control-host/src/api/web-input-turns.test.ts` "too long, no active release, a connection gone or a runtime this build does not run: nothing is written").
+- rollout을 `on`에서 내리면 시작하지 않은 웹 입력 턴도 취소된다(`packages/db/src/surface/conversation-rollout.test.ts` "each value held, value asked and caller goes as the table says: on only from shadow, one receipt for a change and none otherwise, leaving on cancels the turns not started and keeps report modes").
+
+지킬 성질:
+
+- rollout, 에이전트 상태, 릴리스, 연결, 앞선 턴의 모든 칸에서 턴은 모두가 허락할 때만 나고, 난 칸에서 다시 시작하면 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "every cell of rollout, agent status, release, connection and an earlier turn starts a turn only when all allow it").
+- 턴의 요청자는 그 사람이고, 출처는 입력 하나이며, permit은 그 사람의 예산에 잡히고, Slack 설치가 없다(`packages/db/src/conversations/web-input-turns.test.ts` "a web input becomes one m2 turn of its topic: the person its requester, the input its one source, a permit on the person's budget, no Slack installation").
+- 웹 입력 턴의 결정 도구는 `reply`와 `no_reply`뿐이다. 큐 항목에 그 둘만 싣고, 서버도 요청자가 사람이고 Slack 설치가 없는 턴을 같은 표로 다시 본다(`packages/platform/src/conversations/conversation-read-tools.test.ts` "a web turn may answer or stay quiet, and is refused a new task or a hand-off", `apps/control-host/src/api/web-input-turns.test.ts` "a web input's turn is queued as called under its input id, attempt 1, for the person, with reply and no_reply alone").
+- 받은 입력과 다시 온 같은 요청 모두 턴 시작을 부르고, 그 결과를 받기 결과가 싣는다(`packages/platform/src/conversations/web-inputs.test.ts` "a taken input, and a replay of it, each ask for its turn, whose start the result carries"). 거절 까닭은 저장하지 않는다. 다시 온 요청이 시작을 다시 부르므로, rollout을 올린 뒤의 재전송은 턴을 낼 수 있다.
+- permit 발급은 크기 값을 검사하고, 턴 id로 호출 키를 정하며, 연결이 사라졌으면 permit을 주지 않는다(`packages/platform/src/conversations/conversation-calls-web-input.test.ts` "issueWebInputTurn checks its sizes, keys its permit by the turn, and gives no permit on a connection that is gone").
+- 잠금 순서는 에이전트(share), 주제 scope, 입력(`FOR UPDATE`) 순이다. 에이전트의 rollout·상태는 처음 잡은 share 아래에서 다시 읽는다. 같은 입력의 두 시작은 입력 줄에서 줄을 선다. rollout 바꾸기와 웹 시작은 에이전트 줄에서 서로 기다리고 교착하지 않는다. 바꾸기가 먼저면 시작은 아무것도 쓰지 않고 `rollout_off`이고, 시작이 먼저면 바꾸기가 그 턴을 취소한다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a start waits on a lowering that holds its agent's row, then writes nothing: rollout_off", "a lowering waits on a start that holds its agent's row, then cancels the turn it wrote: no deadlock").
+- DM의 긴급 정지는 웹 입력 턴을 막지 않는다. 긴급 정지는 Slack binding의 것이고 DM에는 binding이 없다. 이 갈래는 발급 함수 한 곳에 있다. 에이전트 `paused`는 막는다.
+
 ### 턴 큐: 내주는 순서와 동시 실행
 
 대화 턴은 `conversation_turn_queue`의 행으로 runtime을 기다린다. 행의 전이는 아래 표가 전부이고, 순서와 동시 실행은 전이를 더하거나 바꾸지 않는다. 정하는 것은 둘이다. 자격 있는 `queued` 턴 가운데 누가 먼저 `leased`가 되는가, 그리고 runtime 하나가 턴을 몇 개까지 함께 쥐는가.
@@ -1587,14 +1623,14 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 
 ### 전이 표
 
-이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 넷(큐에 든 것, 아직 안 든 것, leased, 운영자의 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)은 누가와 따로 바뀌어 들어(누가마다 세 가지를 모두 만나고, `off → shadow by admin`은 줄 없음) Slack 설치 철회와 함께 어느 칸의 결과도 바꾸지 않는다.
+이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 여섯(Slack 턴 셋: 큐에 든 것, 아직 안 든 것, leased. 운영자의 것. 웹 입력의 것 둘: 큐에 든 것, 아직 안 든 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)은 누가와 따로 바뀌어 들어(누가마다 세 가지를 모두 만나고, `off → shadow by admin`은 줄 없음) Slack 설치 철회와 함께 어느 칸의 결과도 바꾸지 않는다.
 
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
 | `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | admin(웹), 운영자 CLI | "each value held, value asked and caller goes as the table says…"의 칸 `off → shadow by admin`, `off → shadow by operator_cli` |
 | `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → off by …` |
 | `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → on by …` |
-| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `on → shadow by …`, `on → off by …` |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack·웹 입력 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `on → shadow by …`, `on → off by …` |
 | 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 같은 값 칸(`off → off by …` 등) |
 
 ### 막을 전이
@@ -1608,9 +1644,9 @@ runtime 하나는 주제가 다른 턴을 `CONVERSATION_RUNTIME_TURN_CONCURRENCY
 
 ### 내릴 때(`on` → `shadow`·`off`)
 
-같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
+같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 운영자 턴이 아닌 대화 턴(출처 `m2`, 요청자 종류가 `operator`가 아님: Slack 턴과 웹 입력 턴) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 웹 입력 턴의 발급도 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 `rollout_off`로 답한다(3절 "웹 입력 턴의 시작"). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
 
-취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
+취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 웹 입력 턴은 Slack 설치가 없어 줄을 쓰지 않고 `untold_threads`에도 세지 않는다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
 
 시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", "on → shadow: a cancelled turn's thread is told once that the agent is off"(`off`도 같은 이름), "two turns cancelled in one thread tell it once; another thread is told its own line", "a leased turn's thread is told nothing, and the turn goes on", "raising it again revives no cancelled turn and tells nothing more; a later lowering tells its own turns", "a line that cannot be queued leaves the cancellation, the receipt and the other thread's line", "the line is in the card's language, else the product's; the requester's locale is not read", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
 
