@@ -101,8 +101,9 @@ export const BOUNDARY_STOP_TURN_REASONS = {
  * (`WORKER_MAX_TURN_SEC`). The platform asked for none of it: nothing is
  * written to the turn's ask and no control carries it. Always an
  * `interrupted` turn, and one that ran: a turn queued in the same
- * transaction carries it on, in the same worker, and the slot stays.
- * Nothing failed.
+ * transaction carries it on, in the same worker. The stop keeps the slot;
+ * the turn that carries on, once a checkpoint covers its session, may hand
+ * it to a session waiting in line as it starts. Nothing failed.
  */
 export const TURN_RAN_LONG_REASON = "ran_long";
 
