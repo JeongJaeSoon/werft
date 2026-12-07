@@ -141,8 +141,8 @@ const BUDGET_BYTES: Record<string, number> = {
   // it takes 128 bytes more; ./forms reads them from their own subpath and
   // takes none of them. A pending request's expired flag, a message's
   // resumed and the Slack notices that say a task stays paused past its
-  // expiry put ./schemas 259 bytes over main's 171,531 (142 over that) and
-  // ./forms 269 bytes over main's 168,614 (179 over that), so each takes
+  // expiry put ./schemas 267 bytes over main's 171,531 (150 over that) and
+  // ./forms 274 bytes over main's 168,614 (184 over that), so each takes
   // 256 bytes more.
   "./schemas": 167 * 1024 + 896,
   "./forms": 165 * 1024,

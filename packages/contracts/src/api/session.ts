@@ -441,7 +441,7 @@ export const inputWaitSchema = z
   .object({
     state: inputWaitStateSchema.meta({
       description:
-        "`waiting`: a worker holds the turn open on the requests. `parking`: the platform is pausing the session to free its worker, and an answer can still reach the turn before it stops. `parked`: the turn stopped with its checkpoint and the session is paused; answering resumes it. `expired`: every request the parked turn waited on expired unanswered; the session stays paused until someone resumes it.",
+        "`waiting`: a worker holds the turn open on the requests. `parking`: the platform is pausing the session to free its worker, and an answer can still reach the turn before it stops. `parked`: the turn stopped with its checkpoint and the session is paused; answering resumes it. `expired`: every request the parked turn waited on expired unanswered; the session stays paused until a person answers one, sends a message or resumes it.",
     }),
     since: timestampSchema.meta({
       description: "When the oldest of the requests was raised.",
