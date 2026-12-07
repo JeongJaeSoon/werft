@@ -475,8 +475,9 @@ describe("request body bytes in flight", () => {
           })
         : body,
       duplex: "half",
-      // Bun's fetch may send the next call down a refused call's connection,
-      // where it is read as the unread body's rest: a 400 from the parser.
+      // Bun's fetch at times sends the next call down a refused call's
+      // connection, read there as a 400; a client that sends its whole body
+      // is served on it (the kept connection test below).
       keepalive: false,
     } as RequestInit);
   /** A JSON-RPC call of exactly `bytes` bytes. */
@@ -605,6 +606,48 @@ describe("request body bytes in flight", () => {
     );
     answer();
     for (const one of held) expect((await one).status).toBe(401);
+  });
+
+  test("a call sent after a 503 for its room's bytes, down the same kept connection, is answered as its own, however the refused body came", async () => {
+    const up = provider();
+    const { auth, answer } = heldTools(up.port);
+    const server = proxy(auth.url, up.port, { maxOtherBodyBytesInFlight: 100 });
+    // All the room of the routes that are no model call.
+    const held = tool(server.port, rpc(100));
+    await until(() => auth.asked.length === 1);
+    const body = rpc(80);
+    const chunk = `50\r\n${body}\r\n`;
+    const head = `POST /mcp/docs HTTP/1.1\r\nhost: proxy\r\nauthorization: Bearer ${tokenOf()}\r\n`;
+    const next = `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${tokenOf()}\r\ncontent-length: ${BODY.length}\r\n\r\n${BODY}`;
+    // Sent before the 503, and after it ahead of the next call.
+    const ways = [
+      [`${head}content-length: 80\r\n\r\n${body}`, ""],
+      [`${head}transfer-encoding: chunked\r\n\r\n${chunk}0\r\n\r\n`, ""],
+      [`${head}transfer-encoding: chunked\r\n\r\n${chunk}`, "0\r\n\r\n"],
+    ];
+    for (const [before, after] of ways) {
+      let got = "";
+      const socket = await Bun.connect({
+        hostname: "127.0.0.1",
+        port: server.port,
+        socket: {
+          data(_, bytes) {
+            got += new TextDecoder().decode(bytes);
+          },
+        },
+      });
+      socket.write(before ?? "");
+      await until(() => got.includes("\r\n\r\n"));
+      expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
+      expect(got).toContain("\r\nConnection: close\r\n");
+      got = "";
+      socket.write(`${after}${next}`);
+      await until(() => got.includes("\r\n\r\n"));
+      expect(got).toStartWith("HTTP/1.1 200 OK\r\n");
+      socket.end();
+    }
+    answer();
+    expect((await held).status).toBe(401);
   });
 });
 
