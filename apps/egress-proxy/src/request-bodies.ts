@@ -1,6 +1,7 @@
 /** Credential route request bodies: whose room they are held in, and how they are read. */
 import { readFileSync } from "node:fs";
 import type { EgressPurpose } from "./credential.ts";
+import type { ProxyLogger } from "./logger.ts";
 
 /**
  * Request body bytes all routes that are neither the object store nor a
@@ -44,6 +45,14 @@ const RSS_PER_BODY_BYTE = 2.02;
 /** Response queues 64 + forward proxy queues 2048 + Bun itself 256. */
 const BESIDE_BODIES_MIB = 64 + 2048 + 256;
 
+/**
+ * Memory the solved rooms leave untaken: a forward queue can run tens of MiB
+ * past its 4 MiB in one read event (infra/compose.core.yml), and several at
+ * once would otherwise meet the OOM killer. Only the solving takes it off;
+ * `fits` does not.
+ */
+export const BODY_ROOM_HEADROOM_MIB = 512;
+
 const MIB = 1024 * 1024;
 
 /** cgroup v2 first, then v1. */
@@ -77,9 +86,10 @@ export function containerMemoryMib(
 
 /**
  * Each room in MiB, solved from the container's memory:
- * rooms x 2.02 + 2368 MiB < memory, shared 4:4:1 as the defaults are, each
- * at least its largest single body. `given` (the env) wins. `fits` is false
- * when the rooms take more than the memory leaves for them.
+ * rooms x 2.02 + 2368 MiB + 512 MiB headroom < memory, shared 4:4:1 as the
+ * defaults are, each at least its largest single body. `given` (the env)
+ * wins. `fits` is false when the rooms take more than the memory leaves for
+ * them, headroom not counted.
  */
 export function bodyRoomsFor(
   memoryMib: number | null,
@@ -88,7 +98,8 @@ export function bodyRoomsFor(
   const spare =
     memoryMib === null
       ? null
-      : (memoryMib - BESIDE_BODIES_MIB) / RSS_PER_BODY_BYTE;
+      : (memoryMib - BESIDE_BODIES_MIB - BODY_ROOM_HEADROOM_MIB) /
+        RSS_PER_BODY_BYTE;
   const solved = (room: BodyRoom, parts: number) =>
     spare === null
       ? DEFAULT_BODY_ROOM_MIB[room]
@@ -104,6 +115,47 @@ export function bodyRoomsFor(
     bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
   return { rooms, fits };
 }
+
+/** `bodyRoomsFor`, with the startup log lines it calls for. */
+export function bodyRoomsAtStart(
+  memoryMib: number | null,
+  given: Partial<Record<BodyRoom, number>>,
+  logger: ProxyLogger,
+): Record<BodyRoom, number> {
+  const { rooms, fits } = bodyRoomsFor(memoryMib, given);
+  const roomFields = {
+    memoryMib,
+    objectStoreMib: rooms.stored,
+    modelMib: rooms.called,
+    otherMib: rooms.other,
+  };
+  logger.info("Request body rooms set from container memory", roomFields);
+  if (!fits) {
+    logger.warn(
+      "Request body rooms take more than the container memory leaves for them; bodies piling up may run the proxy out of memory",
+      roomFields,
+    );
+  }
+  const underFloor = (Object.keys(BODY_ROOM_FLOOR_MIB) as BodyRoom[])
+    .filter((room) => (given[room] ?? Infinity) < BODY_ROOM_FLOOR_MIB[room])
+    .map(
+      (room) =>
+        `${ROOM_FIELD[room]} ${given[room]} under ${BODY_ROOM_FLOOR_MIB[room]}`,
+    );
+  if (underFloor.length > 0) {
+    logger.warn(
+      "Request body rooms set under the largest single body their routes take; a body larger than its room is refused at once",
+      { underFloor: underFloor.join(", ") },
+    );
+  }
+  return rooms;
+}
+
+const ROOM_FIELD: Readonly<Record<BodyRoom, string>> = {
+  stored: "objectStoreMib",
+  called: "modelMib",
+  other: "otherMib",
+};
 
 /** One request's bytes in its room: grown as a chunked body arrives, freed once. */
 export type HeldBody = {

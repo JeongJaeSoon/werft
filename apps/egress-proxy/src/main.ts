@@ -5,7 +5,7 @@ import { createDenialReporter } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createPackageHoldReporter } from "./package-hold-report.ts";
 import { startEgressProxy } from "./proxy.ts";
-import { bodyRoomsFor, containerMemoryMib } from "./request-bodies.ts";
+import { bodyRoomsAtStart, containerMemoryMib } from "./request-bodies.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
@@ -48,21 +48,11 @@ export async function main(
     );
     return forward;
   }
-  const memoryMib = containerMemoryMib();
-  const { rooms, fits } = bodyRoomsFor(memoryMib, config.bodyRoomMib);
-  const roomFields = {
-    memoryMib,
-    objectStoreMib: rooms.stored,
-    modelMib: rooms.called,
-    otherMib: rooms.other,
-  };
-  logger.info("Request body rooms set from container memory", roomFields);
-  if (!fits) {
-    logger.warn(
-      "Request body rooms take more than the container memory leaves for them; bodies piling up may run the proxy out of memory",
-      roomFields,
-    );
-  }
+  const rooms = bodyRoomsAtStart(
+    containerMemoryMib(),
+    config.bodyRoomMib,
+    logger,
+  );
   const credential = startCredentialProxy({
     bodyRooms: {
       stored: rooms.stored * MIB,

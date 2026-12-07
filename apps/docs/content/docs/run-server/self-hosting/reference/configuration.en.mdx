@@ -191,9 +191,9 @@ Proxy and API authorizer use these settings. Lists **replace**, rather than exte
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | No separate key | Forward/credential listener address |
 | `EGRESS_PROXY_PORT` | 3128 | No separate key | Forward port |
 | `EGRESS_CREDENTIAL_PORT` | 3129 | No separate key | Credential route port |
-| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Object store upload body room in MiB. Not a positive integer rejects proxy startup |
-| `EGRESS_BODY_ROOM_MODEL_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Model call body room in MiB. Not a positive integer rejects proxy startup |
-| `EGRESS_BODY_ROOM_OTHER_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Body room in MiB for the other credential routes (MCP, repository, packages, judgment). Not a positive integer rejects proxy startup |
+| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Object store upload body room in MiB. Not a positive integer rejects proxy startup. Under 512 starts with a warning log |
+| `EGRESS_BODY_ROOM_MODEL_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Model call body room in MiB. Not a positive integer rejects proxy startup. Under 32 starts with a warning log |
+| `EGRESS_BODY_ROOM_OTHER_MIB` | Solved from container memory ([isolation](/run-server/self-hosting/explanation/isolation)) | No separate key (`egressProxy.extraEnv`) | Body room in MiB for the other credential routes (MCP, repository, packages, judgment). Not a positive integer rejects proxy startup. Under 32 starts with a warning log |
 | `LOG_LEVEL` | `info` | `config.logLevel` | Same format as API |
 | `EGRESS_ALLOWLIST` | Empty | `config.egress.allowlist` | Comma-separated public forward host:port, disjoint from credential/redirect lists |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose: `api:3200,host.docker.internal:3200`; chart: API internal Service (`<fullname>-api-internal`) 3200 | `config.egress.privateAllowlist` (empty uses API internal Service) | Private forward targets, excluding link-local/reserved. Both forward lists empty rejects startup |

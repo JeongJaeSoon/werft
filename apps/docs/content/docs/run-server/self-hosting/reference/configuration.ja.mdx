@@ -191,9 +191,9 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | 個別 key なし | proxy の forward・credential listener アドレス |
 | `EGRESS_PROXY_PORT` | 3128 | 個別 key なし | forward proxy ポート |
 | `EGRESS_CREDENTIAL_PORT` | 3129 | 個別 key なし | credential route ポート |
-| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | object store へのアップロード本文の枠（MiB）。正の整数でなければ proxy 起動拒否 |
-| `EGRESS_BODY_ROOM_MODEL_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | モデル呼び出し本文の枠（MiB）。正の整数でなければ proxy 起動拒否 |
-| `EGRESS_BODY_ROOM_OTHER_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | それ以外の credential route（MCP、リポジトリ、パッケージ、judgment）本文の枠（MiB）。正の整数でなければ proxy 起動拒否 |
+| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | object store へのアップロード本文の枠（MiB）。正の整数でなければ proxy 起動拒否。512 未満なら起動し警告ログ |
+| `EGRESS_BODY_ROOM_MODEL_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | モデル呼び出し本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
+| `EGRESS_BODY_ROOM_OTHER_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | それ以外の credential route（MCP、リポジトリ、パッケージ、judgment）本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `LOG_LEVEL` | `info` | `config.logLevel` | ログレベル。API と同じ形式 |
 | `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public 宛先のカンマ区切り `host:port`。credential・redirect 一覧との重複禁止 |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose：`api:3200,host.docker.internal:3200`。chart：API internal Service（`<fullname>-api-internal`）の 3200 | `config.egress.privateAllowlist`（空なら API internal Service） | forward private 宛先。link-local・reserved アドレスは許可しません。両 forward 一覧が空なら proxy 起動拒否 |

@@ -3373,7 +3373,7 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     // The budget comment in compose is arithmetic over the rooms the proxy
     // solves from this memory; these defaults are the rooms when none is set.
     expect(bodyRoomsFor(5120, {})).toEqual({
-      rooms: { stored: 605, called: 605, other: 151 },
+      rooms: { stored: 512, called: 492, other: 123 },
       fits: true,
     });
     expect(DEFAULT_MAX_BODY_BYTES_IN_FLIGHT).toBe(512 * 1024 * 1024);

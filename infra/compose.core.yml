@@ -247,23 +247,23 @@ services:
     restart: unless-stopped
     # The proxy solves its request body rooms from this memory at start
     # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
-    # below stays under it:
+    # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB):
     #   (object store request bodies on the credential routes + model calls'
     #     + every other credential route's, shared 4:4:1; at 5120 MiB that is
-    #     605 + 605 + 151 = 1361 MiB, each room at least its largest single
+    #     512 + 492 + 123 = 1127 MiB, each room at least its largest single
     #     body: 512, 32 and 32 MiB)
     #   x 2.02, the most RSS per body byte held of four runs: 1024 MiB of
     #     bodies held took the proxy's RSS from 56 to 1711-2126 MiB, 1.62 to
-    #     2.02 times (VmRSS in /proc, oven/bun:1.3.14 on Linux) = 2749 MiB
+    #     2.02 times (VmRSS in /proc, oven/bun:1.3.14 on Linux) = 2277 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
     #   + 2048 MiB of forward proxy queues (256 connections x 2 x 4 MiB,
     #     apps/egress-proxy/src/proxy.ts; on Bun 1.3.14 one read event can
     #     push a queue tens of MiB past 4 MiB, 83 MiB at the peak seen on
     #     macOS, but the excess does not keep growing)
-    #   + 256 MiB for Bun itself = 5117 MiB, the sum while queues stay at
-    #     their set sizes, under 5120 MiB
-    # Under about 4690 MiB the object store room stays at its 512 MiB, the
-    # sum passes the memory and the proxy logs a warning at start.
+    #   + 256 MiB for Bun itself = 4645 MiB, the sum while queues stay at
+    #     their set sizes, 475 MiB under 5120 MiB for queues past them
+    # At 4050 MiB and under, the rooms held at their largest single body
+    # take the sum past the memory and the proxy logs a warning at start.
     # EGRESS_BODY_ROOM_*_MIB set a room by hand.
     mem_limit: 5120m
 
