@@ -13,7 +13,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 
 // An admin's delete of one channel conversation's records. There is no route:
 // whoever can run a command in the API container runs it, naming the workspace
-// owner or admin it is done for.
+// admin it is done for.
 
 export const CONVERSATION_RECORDS_EXIT = {
   ok: 0,
@@ -28,7 +28,7 @@ const USAGE = `Usage: bun run apps/control-host/src/api/conversation-records.ts 
              history, and the agent's buffered messages of the conversation. Messages those name
              that no turn holds are marked deleted first, and the sessions with one among their
              sources stop. Sessions, turns, their inputs, events, transcripts and checkpoints stay.
-  --by       a live owner or admin of the conversation's workspace, kept as who deleted
+  --by       a live admin of the conversation's workspace, kept as who deleted
   --dry-run  counts what would go and changes nothing
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout.

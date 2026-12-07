@@ -4487,7 +4487,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.mentionRetrying}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.mentionRetrying,
       ]);
     });
 
@@ -4717,7 +4717,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskRepository,
       ]);
     });
 
@@ -4768,6 +4768,16 @@ describe.each(ENGINES)(
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskConnect,
       );
+      // Werft's refusal, told straight, is the grey line a notice is.
+      const blocks = JSON.parse(
+        String(ephemerals()[0]?.options?.blocks ?? "[]"),
+      );
+      expect(blocks).toMatchObject([
+        {
+          type: "context",
+          elements: [{ type: "mrkdwn", verbatim: true }],
+        },
+      ]);
       await sendOutbox();
       expect(threadPosts()).toEqual([]);
     });
@@ -4786,7 +4796,7 @@ describe.each(ENGINES)(
       }
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskFailed,
       ]);
       expect(await sessionsOf(fixture)).toEqual([]);
     });
@@ -4833,7 +4843,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskFailed,
       ]);
     });
 
@@ -4892,9 +4902,7 @@ describe.each(ENGINES)(
           nonce: null,
         });
         await sendOutbox();
-        const failed = [
-          `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
-        ];
+        const failed = [SLACK_NOTICE_MESSAGES.en.taskFailed];
         expect(threadPosts().map((post) => post.text)).toEqual(failed);
         expect(await endings()).toMatchObject({ spawned: 0 });
         await sendOutbox();
@@ -5113,7 +5121,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.taskRepository,
       ]);
     });
 
@@ -5417,7 +5425,7 @@ describe.each(ENGINES)(
         undefined,
         createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db)),
       );
-    const WAIT_LINE = `${SLACK_NOTICE_MESSAGES.en.taskClosingWait}\n\nAI agent · Werft`;
+    const WAIT_LINE = SLACK_NOTICE_MESSAGES.en.taskClosingWait;
     const FAILED_LINE = SLACK_NOTICE_MESSAGES.en.failed;
     const dueNow = () =>
       db
@@ -5673,9 +5681,12 @@ describe.each(ENGINES)(
           cursor: undefined,
           limit: 10,
         });
-      expect(page.items.find((item) => item.id === turn.turn_id)).toMatchObject(
-        { decision: "route_to_task", thread_task_session_id: task },
-      );
+      expect(
+        page.items.find((row) => row.item.id === turn.turn_id)?.item,
+      ).toMatchObject({
+        decision: "route_to_task",
+        thread_task_session_id: task,
+      });
       // The same turn's effect again: nothing more.
       expect(await endings()).toMatchObject({ ended: 0, routed: 0 });
       expect(await routeTasks().route(turn.turn_id)).toBe("none");
@@ -5757,7 +5768,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(postsIn("100.000200").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.routeFailed}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.routeFailed,
       ]);
     });
 
@@ -5792,9 +5803,7 @@ describe.each(ENGINES)(
           nonce: null,
         });
         await sendOutbox();
-        const failed = [
-          `${SLACK_NOTICE_MESSAGES.en.routeFailed}\n\nAI agent · Werft`,
-        ];
+        const failed = [SLACK_NOTICE_MESSAGES.en.routeFailed];
         expect(postsIn("100.000200").map((post) => post.text)).toEqual(failed);
         expect(await endings()).toMatchObject({ routed: 0 });
         await sendOutbox();
@@ -5927,7 +5936,7 @@ describe.each(ENGINES)(
       // The line once, and the task's report (its progress message, the
       // DM's mode) in the DM thread; the session's earlier turn is not posted.
       expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
-        `${SLACK_NOTICE_MESSAGES.en.routeStandalone}\n\nAI agent · Werft`,
+        SLACK_NOTICE_MESSAGES.en.routeStandalone,
         `${SLACK_NOTICE_MESSAGES.en.progressQueued}\n\nAI agent · Werft`,
       ]);
       // The progress message carries the task's close buttons.
@@ -6874,9 +6883,9 @@ describe.each(ENGINES)(
 
     test("a mention told at 10 s that it waits ends at 30 min on the line to call again alone: the waiting line is no part of the try", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1, gaveUp: 0 });
@@ -7024,6 +7033,26 @@ describe.each(ENGINES)(
         )
         .where(eq(schema.conversationTurns.agentId, fixture.agentId))
         .orderBy(asc(schema.conversationTurnQueue.attempt));
+    /**
+     * When the fixture's mention came in, as its wait is measured: when its
+     * first try was queued, by the database's clock. A clock read before the
+     * delivery is earlier by however long the delivery took, so a pass timed
+     * from that one may come before the wait is over.
+     */
+    const cameIn = async (fixture: Fixture) => {
+      const [first] = await db
+        .select({ at: schema.conversationTurnQueue.createdAt })
+        .from(schema.conversationTurnQueue)
+        .innerJoin(
+          schema.conversationTurns,
+          eq(schema.conversationTurns.id, schema.conversationTurnQueue.turnId),
+        )
+        .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+        .orderBy(asc(schema.conversationTurnQueue.createdAt))
+        .limit(1);
+      if (first === undefined) throw new Error("the mention was not queued");
+      return first.at.getTime();
+    };
     /** The ledger's rows: each call reserved on its account. */
     const ledgerOf = async (fixture: Fixture) =>
       db
@@ -7040,7 +7069,9 @@ describe.each(ENGINES)(
       await endings();
       await endings(new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1));
     };
-    const line = (text: string) => `${text}\n\nAI agent · Werft`;
+    const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
+    // Werft's own line is a grey notice: its text carries no AI line.
+    const line = (text: string) => text;
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7359,9 +7390,9 @@ describe.each(ENGINES)(
 
     test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS - 100)),
       ).toMatchObject({ waiting: 0 });
@@ -7393,11 +7424,35 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100").at(-1)).toBe("active");
     });
 
-    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+    test("two passes at once short of a mention's 10 s write no waiting line, and the next pass past it writes the one: late, never lost", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
+      // As passes that come when the try was queued later than their clock
+      // took it to be: neither writes, and neither keeps the line from the
+      // pass after them.
+      const early = new Date(start + MENTION_TURN_WAIT_LINE_MS - 1);
+      const [one, two] = await Promise.all([endings(early), endings(early)]);
+      expect(one.waiting + two.waiting).toBe(0);
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 1)),
+      ).toMatchObject({ waiting: 1 });
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 5_000)),
+      ).toMatchObject({ waiting: 0 });
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      ]);
+    });
+
+    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1 });
@@ -8142,7 +8197,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line("partly said"),
+        answerLine("partly said"),
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -10344,6 +10399,102 @@ describe.each(ENGINES)(
         [1, 2],
       );
       expect(await mentionTurnsOf(fixture)).toEqual([]);
+    });
+
+    // docs/architecture/state-machines.md, 6. 개인 대화 설정: a DM while off.
+    const dmsOff = (fixture: Fixture, dmEnabled: boolean) =>
+      db
+        .update(agents)
+        .set({ dmEnabled })
+        .where(eq(agents.id, fixture.agentId));
+    const dmOffLines = (
+      records: { threadTs: string; onceKey: string; notice: unknown }[],
+    ) =>
+      records.map(({ threadTs, onceKey, notice }) => ({
+        day: onceKey.slice(-10),
+        threadTs,
+        notice,
+      }));
+
+    for (const rollout of ["on", "shadow", "off"] as const) {
+      test(`one-to-one conversations off, rollout ${rollout}: a person's DM is no turn and no session, and is told once a day in their language`, async () => {
+        const fixture = await agentInSlack("main", { rollout });
+        await dmsOff(fixture, false);
+        const { handle, notices, threadNotices } = handler();
+        await deliver(fixture, dmPost("100.000100"));
+        await deliver(fixture, dmPost("150.000100"));
+        await deliver(fixture, dmPost("86500.000100"));
+        await drain(handle);
+        expect(await mentionTurnsOf(fixture)).toEqual([]);
+        expect(await sessionsOf(fixture)).toEqual([]);
+        expect(dmOffLines(threadNotices)).toEqual([
+          {
+            day: "1970-01-01",
+            threadTs: "100.000100",
+            notice: { message: "dmOff" },
+          },
+          {
+            day: "1970-01-02",
+            threadTs: "86500.000100",
+            notice: { message: "dmOff" },
+          },
+        ]);
+        expect(threadNotices.map((line) => line.readerSlackUserId)).toEqual([
+          PERSON,
+          PERSON,
+        ]);
+        expect(notices).toEqual([]);
+      });
+    }
+
+    test("one-to-one conversations off: a reply in a DM thread bound to open work is not taken, the work keeps its turns, and the writer is told", async () => {
+      const fixture = await agentInSlack("main", { rollout: "off" });
+      const { handle, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100"));
+      await drain(handle);
+      await dmsOff(fixture, false);
+      await deliver(fixture, dmPost("100.000300", { thread_ts: "100.000100" }));
+      await drain(handle);
+      const [session, ...more] = await sessionsOf(fixture);
+      expect(more).toEqual([]);
+      expect((await turnsOf(session?.id)).map((turn) => turn.sequence)).toEqual(
+        [1],
+      );
+      expect(dmOffLines(threadNotices)).toEqual([
+        {
+          day: "1970-01-01",
+          threadTs: "100.000100",
+          notice: { message: "dmOff" },
+        },
+      ]);
+    });
+
+    test("one-to-one conversations off: a DM from someone of another organization is told nothing", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await dmsOff(fixture, false);
+      slack.users.set("U0OUTSIDER", { teamId: "T0ELSEWHERE" });
+      const { handle, notices, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100", { user: "U0OUTSIDER" }));
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(threadNotices).toEqual([]);
+      expect(notices).toEqual([]);
+    });
+
+    test("one-to-one conversations on again: the next DM is a turn as before", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await dmsOff(fixture, false);
+      const { handle, threadNotices } = handler();
+      await deliver(fixture, dmPost("100.000100"));
+      await drain(handle);
+      await dmsOff(fixture, true);
+      await deliver(fixture, dmPost("200.000100"));
+      await drain(handle);
+      expect(
+        (await mentionTurnsOf(fixture)).map((turn) => turn.threadTs),
+      ).toEqual(["200.000100"]);
+      expect(threadNotices).toHaveLength(1);
     });
 
     for (const rollout of ["off", "shadow"] as const) {

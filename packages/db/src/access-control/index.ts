@@ -18,6 +18,8 @@ export {
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
+  installStillLive,
+  liveIdentityOfInstall,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";

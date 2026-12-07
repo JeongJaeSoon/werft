@@ -35,11 +35,6 @@ export {
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
-export {
-  type OutsideWrite,
-  type TurnOutsideWrites,
-  turnOutsideWrites,
-} from "./outside-writes.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export {

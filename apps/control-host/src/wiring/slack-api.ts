@@ -66,6 +66,8 @@ export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
+  /** One per process: a turn's read tools and the console's DM reads share it. */
+  threads: ConversationThreadReader;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -89,7 +91,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     logger: deps.logger,
   });
-  return { api, join, welcome };
+  return { api, join, welcome, threads: wireSlackThreadReader(deps) };
 }
 
 /**

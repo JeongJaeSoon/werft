@@ -138,7 +138,7 @@ export type UnknownBudgetResolveResult =
 
 export type UnknownBudgetResolveInput = {
   callIds: readonly string[];
-  /** A live owner or admin of each reservation's workspace, by address. */
+  /** A live admin of each reservation's workspace, by address. */
   by: string;
   resolution: Exclude<BudgetUnknownResolution, "estimated">;
   /** Required to refund. */

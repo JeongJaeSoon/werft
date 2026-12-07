@@ -22,6 +22,7 @@ import type {
   SurfaceThreadStatusFacts,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
+import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -678,7 +679,11 @@ describe("Slack payload fixtures: what the drain sends", () => {
   });
 
   /** Runs one row through the real drain and returns every Slack call. */
-  async function sent(row: SurfaceOutboxClaim, answers: SlackSendResponse[]) {
+  async function sent(
+    row: SurfaceOutboxClaim,
+    answers: SlackSendResponse[],
+    begun: unknown = true,
+  ) {
     const calls: unknown[] = [];
     const batches = [[row], []];
     const outbox = {
@@ -699,7 +704,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
       closeOverdueHeld: async () => 0,
       untoldUncertain: async () => [],
       claim: async () => batches.shift() ?? [],
-      beginSend: async () => true,
+      beginSend: async () => begun,
       settle: async (_fence: unknown, outcome: unknown) => {
         calls.push(["settle", outcome]);
         return true;
@@ -742,6 +747,12 @@ describe("Slack payload fixtures: what the drain sends", () => {
     });
     return calls;
   }
+
+  const AI_LINE_ON = {
+    agentName: "Notes Agent",
+    taskTitle: null,
+    aiLabel: { requestedBy: "Ada" },
+  };
 
   // Before 94S-2007 no post carried message metadata; now a web input's
   // mirror alone does, naming its request.
@@ -894,6 +905,49 @@ describe("Slack payload fixtures: what the drain sends", () => {
         }),
         [],
       ),
+      // A Werft line of a conversation, in the turn's thread as its answer
+      // would be, shown grey as every notice is.
+      "conversation-werft-line": await sent(
+        claim({
+          kind: "conversation_reply",
+          sessionId: null,
+          body: asWerftNotice({
+            text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
+            locale: "ko",
+          }),
+        }),
+        [],
+      ),
+      // Its link stays a link inside the grey line, and its mention a mention.
+      "failure-notice-link-and-mention": await sent(
+        claim({
+          kind: "failure_notice",
+          body: {
+            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.capacityWait}`,
+            locale: "ja",
+            link_url: LINK,
+            mention_user_ids: ["U0ASKER"],
+          },
+        }),
+        [],
+      ),
+      // While the AI line is on, Werft's line still goes grey and without
+      // it; the answer beside it carries it.
+      "ai-line-on-notice-and-reply": [
+        ...(await sent(
+          claim({
+            kind: "failure_notice",
+            body: { text: SLACK_NOTICE_MESSAGES.en.failed, locale: "en" },
+          }),
+          [],
+          AI_LINE_ON,
+        )),
+        ...(await sent(
+          claim({ body: { text: "done", locale: "en" } }),
+          [],
+          AI_LINE_ON,
+        )),
+      ],
       "uncertain-reply-and-its-notice": await sent(claim({}), [
         response({ httpStatus: 502, body: null }),
       ]),

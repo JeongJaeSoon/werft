@@ -20,7 +20,6 @@ import {
   purgeUnknownSlackSourceMarks,
   reconcileAgentOwnership,
   reconcileExpiredLeases,
-  reconcileOrphanedSessions,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
   remindParkedGroups,
@@ -162,7 +161,6 @@ export function reconcileOnce(
         : { RECONCILER_DRY_RUN: environment.RECONCILER_DRY_RUN }),
     },
     logger,
-    reconcile: (options) => reconcileOrphanedSessions(db, options),
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),
     reconcileInterrupts: (options) =>
       reconcileOverdueInterrupts(db, {

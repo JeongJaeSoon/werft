@@ -11,9 +11,15 @@ export {
   type ChannelTurnPlace,
   channelConversationIds,
   endUnstartedAgentTurns,
+  endWaitingDmTries,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
-export { threadTopicInputs } from "./conversation-inputs.ts";
+export {
+  dropInputMirror,
+  expireUnmirroredInputs,
+  threadTopicInputs,
+  unmirroredWebInputs,
+} from "./conversation-inputs.ts";
 export {
   engagedJudgmentsInWindow,
   m1ChannelCap,

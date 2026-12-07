@@ -1,10 +1,13 @@
 import { INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
-import {
-  type CanonicalBundleFile,
-  runsAsScript,
-} from "../bundles/bundle-validator.ts";
+import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
-import { plainTextHosts } from "./skill-checks.ts";
+import {
+  codePoint,
+  MANIFEST,
+  MAX_SAMPLES,
+  plainTextHosts,
+  runsAsSkillScript,
+} from "./skill-checks.ts";
 
 // The automatic gate a repository skill's new version must pass before it is
 // stored. Blocking rules read every file of the version: they decide whether
@@ -54,7 +57,6 @@ export type SkillGateInput = {
   repositoryRootFiles: readonly string[];
 };
 
-const MAX_SAMPLES = 20;
 /** A sample is shown and stored: an ASCII host or a path can run to megabytes. */
 export const MAX_SAMPLE_LENGTH = 200;
 
@@ -69,8 +71,6 @@ function sampleOf(text: string): string {
       : MAX_SAMPLE_LENGTH,
   );
 }
-const MANIFEST = ".claude-plugin/plugin.json";
-const SCRIPTS_DIR = /^skills\/[^/]+\/scripts\//;
 const SKILL_FILE = /^skills\/([^/]+)\/SKILL\.md$/;
 const LICENSE_FILE = /^(?:licen[cs]e|copying)/i;
 const NOTICE_FILE = /^(?:notice|third_party_notices)/i;
@@ -218,9 +218,6 @@ function kindOf(file: CanonicalBundleFile): Kind {
   const text = textOf(file);
   return text === null ? { refused: "not_text_or_allowed_media" } : { text };
 }
-
-const codePoint = (char: string) =>
-  `U+${(char.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** Where a new text changed, by 0-based new line index. */
 type Changes = { adds: Set<number>; cuts: Set<number> };
@@ -521,9 +518,7 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
     }
     if (!("text" in kind)) continue;
 
-    const script =
-      runsAsScript(file.path, file.mode, file.bytes) ||
-      SCRIPTS_DIR.test(file.path);
+    const script = runsAsSkillScript(file);
     // Media was never read as text, so all of a file that became text is new.
     // CRLF reads as LF: a line end is not a hidden character, a lone CR is.
     const earlierText =

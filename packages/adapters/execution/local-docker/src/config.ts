@@ -8,7 +8,14 @@ import {
   workerMaxTurnToolCallsOf,
 } from "@werft-ai/contracts/execution";
 import { integerSetting } from "@werft-ai/contracts/settings";
-import { checkGatewayUrl, parseEgressProxyUrl } from "@werft-ai/platform";
+import {
+  checkEgressCredentialPort,
+  checkGatewayUrl,
+  checkObjectStoreAccess,
+  checkWorkerDirs,
+  checkWorkerUser,
+  parseEgressProxyUrl,
+} from "@werft-ai/platform";
 import {
   DEFAULT_DOCKER_API_VERSION,
   DEFAULT_DOCKER_HOST,
@@ -362,26 +369,8 @@ function requiredValue(value: string | undefined, name: string): string {
 export function validateLocalDockerConfig(
   config: LocalDockerBackendConfig,
 ): LocalDockerBackendConfig {
-  // Docker accepts any decimal spelling of uid 0 ("00", "000:1000"), so
-  // compare the parsed number, not the string.
-  const [uid, gid] = config.user.split(":");
-  if (
-    !uid ||
-    !/^\d+$/.test(uid) ||
-    Number.parseInt(uid, 10) === 0 ||
-    (gid !== undefined &&
-      (!/^\d+$/.test(gid) || Number.parseInt(gid, 10) === 0))
-  ) {
-    throw new Error(
-      `Worker user ${config.user} must be a numeric non-root uid[:gid]`,
-    );
-  }
-  if (!config.homeDir.startsWith("/") || !config.workspaceDir.startsWith("/")) {
-    throw new Error("homeDir and workspaceDir must be absolute paths");
-  }
-  if (config.homeDir === config.workspaceDir) {
-    throw new Error("homeDir and workspaceDir must differ");
-  }
+  checkWorkerUser(config.user);
+  checkWorkerDirs(config.homeDir, config.workspaceDir);
   // The inode helper finds the volume in /proc/self/mountinfo, which escapes
   // exactly these characters; a path holding one would never match there.
   if (/[\s\\]/.test(config.workspaceDir)) {
@@ -402,16 +391,7 @@ export function validateLocalDockerConfig(
     config.egressProxyUrl,
     "the proxy by a host name; it joins every worker network under that name",
   );
-  if (
-    !Number.isInteger(config.egressCredentialPort) ||
-    config.egressCredentialPort < 1 ||
-    config.egressCredentialPort > 65_535 ||
-    String(config.egressCredentialPort) === proxy.port
-  ) {
-    throw new Error(
-      `EXECUTION_EGRESS_CREDENTIAL_PORT ${config.egressCredentialPort} must be a port other than the proxy's own`,
-    );
-  }
+  checkEgressCredentialPort(config.egressCredentialPort, proxy);
   if (
     config.workspaceQuota.mode === "enforced" &&
     (!Number.isInteger(config.workspaceQuota.sizeBytes) ||
@@ -452,16 +432,7 @@ export function validateLocalDockerConfig(
       `EXECUTION_VOLUME_NAME_PREFIX ${config.volumeNamePrefix} must be lowercase letters, digits, "." or "-" and end with "-"`,
     );
   }
-  const { objectStore } = config;
-  // Names only in these messages, never the values: they end up in logs.
-  for (const [name, value] of [
-    ["AWS_REGION", objectStore.region],
-    ["S3_BUCKET", objectStore.bucket],
-  ] as const) {
-    if (value.trim() === "" || /[\s=]/.test(value)) {
-      throw new Error(`${name} must be a single non-empty token`);
-    }
-  }
+  checkObjectStoreAccess(config.objectStore);
   return config;
 }
 

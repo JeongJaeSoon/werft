@@ -86,3 +86,60 @@ export function killProcessGroup(pid: number | undefined): void {
     }
   }
 }
+
+/**
+ * What every git that may read a tree someone else wrote runs with: no user
+ * or system config, and a failed credential lookup fails instead of
+ * prompting.
+ */
+export const UNTRUSTED_GIT_ENV: Readonly<Record<string, string>> = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+};
+
+/**
+ * Config for the same git, given on the command line or through
+ * `GIT_CONFIG_COUNT` so that it outranks the repository's own: no hook, no
+ * fsmonitor, no recursion into submodules, and no background maintenance
+ * that would outlive the call.
+ */
+export const UNTRUSTED_GIT_CONFIG: ReadonlyArray<readonly [string, string]> = [
+  ["core.hooksPath", "/dev/null"],
+  ["core.fsmonitor", "false"],
+  ["submodule.recurse", "false"],
+  ["gc.auto", "0"],
+  ["maintenance.auto", "false"],
+];
+
+/**
+ * For a fetch whose objects someone else wrote: each is checked on the way
+ * in. Not for a clone of the user's own repository, whose history may hold
+ * objects an older git let through.
+ */
+export const FETCH_CHECK_GIT_CONFIG: ReadonlyArray<readonly [string, string]> =
+  [
+    ["fetch.fsckObjects", "true"],
+    ["transfer.fsckObjects", "true"],
+  ];
+
+/** `config` as `-c key=value` arguments, in order. */
+export function gitConfigArgs(
+  config: ReadonlyArray<readonly [string, string]>,
+): string[] {
+  return config.flatMap(([key, value]) => ["-c", `${key}=${value}`]);
+}
+
+/** `config` as `GIT_CONFIG_COUNT` and its numbered keys and values. */
+export function gitConfigEnv(
+  config: ReadonlyArray<readonly [string, string]>,
+): Record<string, string> {
+  const env: Record<string, string> = {
+    GIT_CONFIG_COUNT: String(config.length),
+  };
+  config.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  return env;
+}
