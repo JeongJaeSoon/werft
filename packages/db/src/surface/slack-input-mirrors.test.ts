@@ -110,19 +110,11 @@ async function dmOf(options: {
       [crypto.randomUUID(), workspaceId, userId, team, slackUserId],
     );
   };
-  const setDm = (mode: "on" | "off", revoked = false) =>
-    client.query(
-      "INSERT INTO surface_bindings (id, workspace_id, agent_id, installation_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status, revoked_at) VALUES ($1, $2, $3, $4, 'dm', $5, ARRAY[]::text[], 'summary', $6, $7)",
-      [
-        crypto.randomUUID(),
-        workspaceId,
-        agentId,
-        installationId,
-        mode,
-        revoked ? "revoked" : "ready",
-        revoked ? new Date() : null,
-      ],
-    );
+  const setDm = (mode: "on" | "off") =>
+    client.query("UPDATE agents SET dm_enabled = $2 WHERE id = $1", [
+      agentId,
+      mode === "on",
+    ]);
   return {
     workspaceId,
     agentId,
@@ -196,7 +188,7 @@ describe("a web DM message owed its Slack mirror", () => {
     }
   });
 
-  test("while the agent's Slack DM is turned off (mode off), a web DM message stays on the web, placed or not; a revoked binding turns nothing off", async () => {
+  test("while the agent's one-to-one conversations are turned off, a web DM message stays on the web, placed or not; turned on, it opens the DM", async () => {
     const off = await dmOf({});
     await off.setDm("off");
     const unplaced = await off.input(await off.topic(null));
@@ -209,7 +201,7 @@ describe("a web DM message owed its Slack mirror", () => {
       ]);
     }
     const on = await dmOf({});
-    await on.setDm("off", true);
+    await on.setDm("off");
     await on.setDm("on");
     const inputId = await on.input(await on.topic(null));
     expect(await owedFor(inputId)).toEqual([
@@ -226,10 +218,7 @@ describe("leaving a web input on the web", () => {
     expect(await dropInputMirror(db, inputId)).toBe(true);
     expect(await mirrorStateOf(inputId)).toBe("not_target");
     expect(await dropInputMirror(db, inputId)).toBe(false);
-    await client.query(
-      "UPDATE surface_bindings SET mode = 'on' WHERE installation_id = $1",
-      [dm.installationId],
-    );
+    await dm.setDm("on");
     expect(await owedFor(inputId)).toEqual([]);
   });
 

@@ -81,7 +81,7 @@ export async function unmirroredWebInputs(
           p.channel_id, p.thread_ts,
           u.display_name AS sender_name, la.external_user_id AS sender_slack_user_id,
           u.locale,
-          c.kind = 'dm' AND ${slackDmTurnedOff(sql`inst.id`, sql`i.agent_id`)} AS dm_off,
+          c.kind = 'dm' AND ${slackDmTurnedOff(sql`i.agent_id`)} AS dm_off,
           ${agentAppDmOpenGranted} AS dm_open_granted
         FROM conversation_inputs i
         JOIN conversation_topics tp ON tp.id = i.topic_id

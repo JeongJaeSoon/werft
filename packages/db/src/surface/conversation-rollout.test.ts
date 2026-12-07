@@ -1205,7 +1205,7 @@ describe("the agent's one-to-one conversations", () => {
     ]);
   });
 
-  test("off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn and the channel's turns", async () => {
+  test("off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", async () => {
     const first = await dmThread("400.000000");
     const queued = await slackTurn("queued", "slack", first);
     const unqueued = await slackTurn("none", "slack", first);
@@ -1213,6 +1213,7 @@ describe("the agent's one-to-one conversations", () => {
     const second = await dmThread("500.000000");
     const waiting = await waitingTry(second);
     const channel = await slackTurn("queued");
+    const web = await slackTurn("queued", "web", first);
     expect(await setDm(false)).toMatchObject({ outcome: "saved" });
     expect(await settingNow()).toBe(false);
     for (const id of [queued, unqueued]) {
@@ -1237,11 +1238,13 @@ describe("the agent's one-to-one conversations", () => {
       queue: "leased",
       permit_open: true,
     });
-    expect(await turnNow(channel)).toMatchObject({
-      state: "running",
-      queue: "queued",
-      sealed: true,
-    });
+    for (const id of [channel, web]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "running",
+        queue: "queued",
+        sealed: true,
+      });
+    }
     const lines = await threadLines();
     expect(
       lines.map(({ turn_id: _, dedupe_key: __, ...line }) => line),

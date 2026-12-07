@@ -1747,7 +1747,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
-| 켜짐 | 꺼짐 | 시작하지 않은 DM 대화 턴을 `dm_turned_off`로 끝낸다(아래 "끌 때"). 그 턴의 스레드마다 한 줄을 넣는다 | 에이전트를 관리하는 사람(웹 API, 앞 릴리스 콘솔의 DM 줄 저장) | "off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn and the channel's turns", "a console of the release before saving the DM row off turns them off, with both receipts" |
+| 켜짐 | 꺼짐 | 시작하지 않은 DM 대화 턴을 `dm_turned_off`로 끝낸다(아래 "끌 때"). 그 턴의 스레드마다 한 줄을 넣는다 | 에이전트를 관리하는 사람(웹 API, 앞 릴리스 콘솔의 DM 줄 저장) | "off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", "a console of the release before saving the DM row off turns them off, with both receipts" |
 | 꺼짐 | 켜짐 | 끝낸 턴은 되살리지 않고 줄도 더 넣지 않는다. 다음 DM부터 받는다 | 같음 | "on again revives nothing and tells nothing more" |
 | 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 끝내지 않는다. 살아 있는 DM 줄의 `mode`만 이 값으로 맞춘다 | 같음 | "the value already stored writes no receipt and ends nothing", "a DM row a server of the release before turned is brought back to the setting by a save of the same value" |
 
@@ -1761,7 +1761,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 ### 끌 때(켜짐 → 꺼짐)
 
-같은 transaction에서 `endUnstartedAgentTurns`가 rollout을 내릴 때와 같은 순서(큐 잠금 → permit → 턴)로, 이 에이전트의 DM 대화(`conversations.kind = 'dm'`)에 속한 Slack 대화 턴 가운데 시작하지 않은 것을 끝낸다. 큐 행의 결과는 `{"outcome":"failed","reason":"dm_turned_off"}`다. 결정 없이 끝나 다시 시도를 기다리던 DM 시도(`endWaitingDmTries`)도 같은 이유로 닫고 맡겨 둔 입력을 지운다. `dm_turned_off`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 에이전트 줄을 공유 잠금으로 다시 읽어, DM 대화인데 꺼져 있으면 턴을 쓰지 않고 그 이벤트를 다시 보게 한다(`CarriedInboundChanged`). 다시 시도 발급은 아무 말 없이 놓는다(`rollout_off`). 그래서 끈 것이 커밋된 뒤에 시작하는 DM 턴은 없다. `leased`(시작한) 턴과 세션의 작업은 끝까지 돈다. 채널 턴은 건드리지 않는다.
+같은 transaction에서 `endUnstartedAgentTurns`가 rollout을 내릴 때와 같은 순서(큐 잠금 → permit → 턴)로, 이 에이전트의 DM 대화(`conversations.kind = 'dm'`)에 속한 Slack 대화 턴 가운데 시작하지 않은 것을 끝낸다. 큐 행의 결과는 `{"outcome":"failed","reason":"dm_turned_off"}`다. 결정 없이 끝나 다시 시도를 기다리던 DM 시도(`endWaitingDmTries`)도 같은 이유로 닫고 맡겨 둔 입력을 지운다. `dm_turned_off`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 에이전트 줄을 공유 잠금으로 다시 읽어, DM 대화인데 꺼져 있으면 턴을 쓰지 않고 그 이벤트를 다시 보게 한다(`CarriedInboundChanged`). 다시 시도 발급은 아무 말 없이 놓는다(`rollout_off`). 그래서 끈 것이 커밋된 뒤에 시작하는 DM 턴은 없다. `leased`(시작한) 턴과 세션의 작업은 끝까지 돈다. 채널 턴과 웹 입력 턴(`slack_installation_id`가 없음)은 건드리지 않는다.
 
 끝낸 턴의 스레드마다 한 줄(`dmOff`: "이 에이전트는 지금 개인 대화를 받지 않아요")을 `tellCancelledThreads`로 넣는다(`conversation_reply`, 키 `dm_turned_off_notice:<턴 id>`). 묶음, 언어, savepoint, `untold_threads`는 4절 "내릴 때"와 같다.
 

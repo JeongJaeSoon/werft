@@ -99,7 +99,8 @@ export async function stopChannelConversationTurns(
  * goes on to its answer, as a task session does. The queue's lock first, as
  * every queue change takes it, then each turn's permit before the turn, as a
  * turn's end takes them. Answers the turns it ended. `dmOnly`: only the
- * turns of the agent's DM conversations; its channel turns go on.
+ * Slack turns of the agent's DM conversations; its channel and web turns go
+ * on.
  */
 export async function endUnstartedAgentTurns(
   tx: Database,
@@ -108,7 +109,8 @@ export async function endUnstartedAgentTurns(
   options: { dmOnly?: boolean } = {},
 ): Promise<string[]> {
   const inDm = options.dmOnly
-    ? sql`AND EXISTS (SELECT 1 FROM conversations c
+    ? sql`AND ct.slack_installation_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM conversations c
           WHERE c.id = ct.conversation_id AND c.kind = 'dm')`
     : sql``;
   await tx.execute(
