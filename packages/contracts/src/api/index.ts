@@ -23,6 +23,7 @@ export * from "./session.ts";
 export * from "./session-outcome.ts";
 export * from "./skill-repositories.ts";
 export * from "./skills.ts";
+export * from "./takeovers.ts";
 export * from "./timeline.ts";
 export * from "./tool-names.ts";
 export * from "./turn.ts";
