@@ -7228,7 +7228,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("a mention whose try waits past 10 s for its slot gets the waiting line once, however many passes, then its answer; nothing ends it for waiting", async () => {
+    test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const start = Date.now();
       await deliver(fixture, mention("100.000100"));
@@ -7242,7 +7242,9 @@ describe.each(ENGINES)(
         endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ]);
       expect(one.waiting + two.waiting).toBe(1);
-      for (const waitedMs of [30_000, 10 * 60_000]) {
+      // Within its take time: no runtime asks here, so past it the try ends
+      // untaken (MR32); a held place's wait never ends (MR31's test).
+      for (const waitedMs of [20_000, 25_000]) {
         expect(await endings(new Date(start + waitedMs))).toMatchObject({
           waiting: 0,
           ended: 0,
