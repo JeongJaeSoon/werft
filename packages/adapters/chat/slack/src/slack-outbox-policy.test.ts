@@ -372,6 +372,7 @@ describe("slackOutboxPresentation", () => {
               {
                 type: "mrkdwn",
                 text: `ℹ️ Werft notice · ${slackOutboxText({ text: TABLE_REPLY })}`,
+                verbatim: true,
               },
             ],
           },

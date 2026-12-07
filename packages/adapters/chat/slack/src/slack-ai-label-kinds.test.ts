@@ -12,7 +12,11 @@ import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
-import { SLACK_TEXT_MAX, slackOutboxText } from "./slack-outbox-render.ts";
+import {
+  SLACK_TEXT_MAX,
+  slackOutboxPresentation,
+  slackOutboxText,
+} from "./slack-outbox-render.ts";
 import { mapCodeAndText } from "./slack-presentation.ts";
 import { slackTextSections } from "./slack-sections.ts";
 
@@ -571,7 +575,9 @@ describe("the AI line on outbox rows", () => {
       expect(sent[0]?.blocks).toEqual([
         {
           type: "context",
-          elements: [{ type: "mrkdwn", text: "ℹ️ Werft 안내 · Done." }],
+          elements: [
+            { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
+          ],
         },
       ]);
       expect(sent[1]?.blocks).toBeUndefined();
@@ -588,11 +594,64 @@ describe("the AI line on outbox rows", () => {
     expect(said?.blocks).toEqual([
       {
         type: "context",
-        elements: [{ type: "mrkdwn", text: "ℹ️ Werft 안내 · Done." }],
+        elements: [
+          { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
+        ],
       },
     ]);
     const [answer] = await deliver(row("conversation_reply"), ADA);
     expect(answer?.text).toEndWith("AI 에이전트 · Werft");
+  });
+
+  // Branch, repository and model names come from outside Werft: in the grey
+  // line they read as the words they are, never as a link or a mention.
+  test("words from outside in a grey line stay words; a bare URL is linked", async () => {
+    const text =
+      "Pushed to #release-notes by x@ada for acme/web on claude-x@2026 " +
+      "@channel see https://github.com/acme/web/pull/7";
+    const [said] = await deliver(
+      row("action_notice", {
+        body: { text, locale: "en", mention_user_ids: [] },
+      }),
+      ADA,
+    );
+    const line = (
+      said?.blocks?.[0] as {
+        elements: { type: string; text: string; verbatim?: boolean }[];
+      }
+    ).elements[0];
+    expect(line?.verbatim).toBe(true);
+    expect(line?.text).toBe(
+      "ℹ️ Werft notice · Pushed to #release-notes by x@ada for acme/web on " +
+        "claude-x@2026 see <https://github.com/acme/web/pull/7>",
+    );
+    expect(said?.text).not.toContain("@channel");
+  });
+
+  // The render joins the prefix to the text: the guard reads the line as
+  // Slack will, not only the text before it.
+  test("the guard reads the grey line as rendered, its prefix included", () => {
+    const seen: string[] = [];
+    const presentation = slackOutboxPresentation(
+      row("notice", { body: { text: "Done.", locale: "en" } }),
+      (text) => {
+        seen.push(text);
+        return text.replace("ℹ️ ", "");
+      },
+    );
+    expect(seen).toContain("ℹ️ Werft notice · Done.");
+    expect(presentation).toEqual({
+      kind: "blocks",
+      blocks: [
+        {
+          type: "context",
+          elements: [
+            { type: "mrkdwn", text: "Werft notice · Done.", verbatim: true },
+          ],
+        },
+      ],
+      fallback: true,
+    });
   });
 
   test("a failure notice's card keeps its own blocks and the AI line", async () => {

@@ -17,7 +17,7 @@ import {
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -252,8 +252,32 @@ function slackNoticeLook(claim: Pick<SurfaceOutboxClaim, "kind" | "body">) {
   );
 }
 
-/** A context element holds at most this many characters. */
-const SLACK_CONTEXT_TEXT_MAX = 3_000;
+/**
+ * Escaped mrkdwn Werft says, as its grey line under the notice prefix; the
+ * guard reads the line again, as the render joined it. Null past one line.
+ */
+export function slackWerftNoticeLine(
+  mrkdwn: string,
+  locale: UserLocale | undefined,
+  guard: SlackTextGuard = (text) => text,
+): unknown | null {
+  const prefix = SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice;
+  return slackContextLine(guard(`${prefix}${mrkdwn}`));
+}
+
+/**
+ * A line Werft tells one person straight, not through the outbox, shown as
+ * the outbox shows a notice: the grey line, its text the notification.
+ */
+export function slackWerftNoticeEphemeral(
+  body: SurfaceOutboxEntry["body"],
+  channelId: string,
+): { text: string; blocks?: unknown[] } {
+  const { guard } = slackOutboxGuard({ kind: "notice", channelId });
+  const text = slackOutboxText(body, guard);
+  const line = slackWerftNoticeLine(text, body.locale, guard);
+  return line === null ? { text } : { text, blocks: [line] };
+}
 
 /** The blocks with the AI line last; as they are without one. */
 export function withSlackAiLabel(
@@ -302,17 +326,15 @@ export function slackOutboxPresentation(
     };
   }
   if (slackNoticeLook(claim)) {
-    const line = `${SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice}${slackOutboxText(claim.body, guard)}`;
+    const line = slackWerftNoticeLine(
+      slackOutboxText(claim.body, guard),
+      locale,
+      guard,
+    );
     // Longer than one element holds, it goes as plain text.
-    return line.length > SLACK_CONTEXT_TEXT_MAX
+    return line === null
       ? { kind: "text" }
-      : {
-          kind: "blocks",
-          blocks: [
-            { type: "context", elements: [{ type: "mrkdwn", text: line }] },
-          ],
-          fallback: true,
-        };
+      : { kind: "blocks", blocks: [line], fallback: true };
   }
   const table =
     claim.kind === "reply" || claim.kind === "conversation_reply"

@@ -4768,6 +4768,15 @@ describe.each(ENGINES)(
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskConnect,
       );
+      // Werft's refusal, told straight, is the grey line a notice is.
+      expect(ephemerals()[0]).toMatchObject({
+        blocks: [
+          {
+            type: "context",
+            elements: [{ type: "mrkdwn", verbatim: true }],
+          },
+        ],
+      });
       await sendOutbox();
       expect(threadPosts()).toEqual([]);
     });

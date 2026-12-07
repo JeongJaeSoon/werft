@@ -1,4 +1,70 @@
 {
+  "ai-line-on-notice-and-reply": [
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft notice · We couldn't process the request right now. Try again shortly",
+                "type": "mrkdwn",
+                "verbatim": true
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "We couldn't process the request right now. Try again shortly",
+        "threadTs": "100.000100",
+        "username": "Notes Agent"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ],
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "text": {
+              "text": "done",
+              "type": "mrkdwn",
+              "verbatim": true
+            },
+            "type": "section"
+          },
+          {
+            "elements": [
+              {
+                "emoji": false,
+                "text": "AI agent · Werft · Requested by Ada",
+                "type": "plain_text"
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "done\n\nAI agent · Werft",
+        "threadTs": "100.000100",
+        "username": "Notes Agent"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ]
+  ],
   "conversation-werft-line": [
     [
       "postMessage",
@@ -8,7 +74,8 @@
             "elements": [
               {
                 "text": "ℹ️ Werft 안내 · 지금 답하지 못했어요. 다시 해 볼게요",
-                "type": "mrkdwn"
+                "type": "mrkdwn",
+                "verbatim": true
               }
             ],
             "type": "context"
@@ -36,7 +103,8 @@
             "elements": [
               {
                 "text": "ℹ️ Werft のお知らせ · <@U0ASKER> 作業の空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
-                "type": "mrkdwn"
+                "type": "mrkdwn",
+                "verbatim": true
               }
             ],
             "type": "context"
@@ -232,7 +300,8 @@
             "elements": [
               {
                 "text": "ℹ️ Werft notice · The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
-                "type": "mrkdwn"
+                "type": "mrkdwn",
+                "verbatim": true
               }
             ],
             "type": "context"
@@ -260,7 +329,8 @@
             "elements": [
               {
                 "text": "ℹ️ Werft notice · Link your Slack account on the web",
-                "type": "mrkdwn"
+                "type": "mrkdwn",
+                "verbatim": true
               }
             ],
             "type": "context"
