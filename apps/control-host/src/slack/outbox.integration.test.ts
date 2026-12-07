@@ -3975,7 +3975,22 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         // A stranger has no language of their own: English.
         text: `${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
         ts: expect.any(String),
-        options: { link_names: "false" },
+        // Werft's own line, grey, its link still a link inside it.
+        options: {
+          link_names: "false",
+          blocks: JSON.stringify([
+            {
+              type: "context",
+              elements: [
+                {
+                  type: "mrkdwn",
+                  text: `${SLACK_OUTBOX_MESSAGES.en.notice}${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
+                  verbatim: true,
+                },
+              ],
+            },
+          ]),
+        },
       },
     ]);
     const [row] = await rows();

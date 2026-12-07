@@ -8,6 +8,7 @@ import {
   type UserLocale,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
+import { asWerftNotice } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
@@ -255,7 +256,10 @@ export async function tellCancelledThreads(
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: { text: SLACK_NOTICE_MESSAGES[locale][say.line], locale },
+          body: asWerftNotice({
+            text: SLACK_NOTICE_MESSAGES[locale][say.line],
+            locale,
+          }),
           dedupeKey: `${say.keyPrefix}${thread.turnId}`,
           sources: thread.sources,
           conversationTurnId: thread.turnId,

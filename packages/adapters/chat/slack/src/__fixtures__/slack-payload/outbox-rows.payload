@@ -37,6 +37,7 @@
     "body": {
       "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
       "locale": "en",
+      "look": "notice",
       "text": "The answer is done. See it on the web"
     },
     "channelId": "C0OPS",
