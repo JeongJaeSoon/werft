@@ -4,9 +4,9 @@ import type {
   AuthorizationRequest,
   AuthorizationResource,
 } from "@werft-ai/contracts";
-import type { ActingManager } from "../ports/identity-store.ts";
 import { type AuthorizationPolicy, type Caller, scopeOf } from "./policy.ts";
 import type { UnrecordedAllow } from "./ports/decision-log.ts";
+import type { ActingManager } from "./ports/identity-store.ts";
 import {
   AuthorizationUndecidedError,
   SessionServiceError,

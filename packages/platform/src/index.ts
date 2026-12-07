@@ -122,7 +122,7 @@ export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";
 export * from "./github/ports/github-packages.ts";
 export * from "./github/ports/github-settings.ts";
-export * from "./ports/identity-store.ts";
+export * from "./access-control/ports/identity-store.ts";
 export * from "./sessions/ports/installation-settings-store.ts";
 export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";

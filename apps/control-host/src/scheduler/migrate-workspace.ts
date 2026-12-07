@@ -1,5 +1,5 @@
 import * as schema from "@werft-ai/db";
-import { createPostgresSchedulerStore } from "@werft-ai/db";
+import { acquireSchedulerPassLock } from "@werft-ai/db";
 import {
   DEFAULT_MIGRATION_HELPER_IMAGE,
   LocalDockerBackend,
@@ -9,7 +9,6 @@ import { createLogger } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { withJobDatabase } from "../job-database.ts";
-import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerConfigFromEnv } from "./config.ts";
 
 const USAGE =
@@ -79,16 +78,10 @@ export async function migrateWorkspaces(
     config.databaseUrl,
     logger,
     async ({ db, pool }) => {
-      // Only the pass lock is used from it.
-      const store = createPostgresSchedulerStore(db, {
-        connectForLock: () => pool.connect(),
-        logger,
-        sessionBudget: installationConfigOf(db, logger).sessionBudget,
-      });
       // The copy lands under the ceiling this host enforces; a daemon that
       // cannot carry it would only fail the copy later and less clearly.
       await new LocalDockerBackend(docker).verifyWorkspaceQuota();
-      const lock = await store.acquirePassLock();
+      const lock = await acquireSchedulerPassLock(() => pool.connect());
       if (lock === null) {
         logger.error("A scheduler pass holds the lock; run again once it ends");
         return 1;
