@@ -54,9 +54,12 @@ export const clientMessageIdSchema = z
 export type ClientMessageId = z.infer<typeof clientMessageIdSchema>;
 
 /**
- * Whether Slack is to mirror a web input: `not_target` when the person has
- * no Slack account linked, which only a DM input can be, since a channel
- * input from such a person is refused; `pending` until Slack places it;
+ * Whether Slack is to mirror a web input: `not_target` when it stays on the
+ * web: the person has no Slack account linked (a channel input from such a
+ * person is refused), the agent's app has no live install in their team, or,
+ * in a DM, the app may not open the person's DM (no `im:write`) or Slack
+ * refused to, or the DM is turned off; it is not mirrored later either.
+ * `pending` until Slack places it;
  * `unconfirmed` when its post may or may not be in Slack (the send went
  * `uncertain`), or the rows held for its thread waited past their limit. A
  * person may send it again; nothing sends it again on its own.
