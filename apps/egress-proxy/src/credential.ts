@@ -1542,7 +1542,6 @@ export function startCredentialProxy(
   // Retryable, and said so: the client's own retry sends the same request.
   function retryLater(purpose: EgressPurpose, message: string): Response {
     const response = reply(503, message, purpose);
-    response.headers.set("retry-after", String(UNDECIDED_RETRY_AFTER_SECONDS));
     return response;
   }
 
