@@ -36,7 +36,12 @@ import {
   users,
   webSessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  insertPrincipalReceipt,
+  markAwaitingTakeover,
+  releaseAwaitingTakeover,
+  takeOverSession,
+} from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
@@ -61,9 +66,8 @@ async function cutOff(
   userId: string,
   workspaceId: string | null,
 ) {
-  const inWorkspace = (
-    column: typeof apiKeys.workspaceId | typeof sessions.workspaceId,
-  ) => (workspaceId === null ? undefined : eq(column, workspaceId));
+  const inWorkspace = (column: typeof apiKeys.workspaceId) =>
+    workspaceId === null ? undefined : eq(column, workspaceId);
   const sessionsRevoked = await tx
     .update(webSessions)
     .set({ revokedAt: DB_NOW })
@@ -87,18 +91,7 @@ async function cutOff(
     workspaceId,
     userId,
   );
-  const awaiting = await tx
-    .update(sessions)
-    .set({ takeoverRequiredAt: DB_NOW, updatedAt: new Date() })
-    .where(
-      and(
-        eq(sessions.createdByUserId, userId),
-        inWorkspace(sessions.workspaceId),
-        ne(sessions.admissionState, "closed"),
-        isNull(sessions.takeoverRequiredAt),
-      ),
-    )
-    .returning({ id: sessions.id });
+  const awaiting = await markAwaitingTakeover(tx, userId, workspaceId);
   // Calls to a workspace MCP server go out under the external account of
   // whoever connected it; that stops with their access.
   await disconnectWorkspaceMcpOf(tx, userId, workspaceId);
@@ -120,20 +113,13 @@ async function release(
   userId: string,
   workspaceId: string | null,
 ) {
-  const released = await tx
-    .update(sessions)
-    .set({ takeoverRequiredAt: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(sessions.createdByUserId, userId),
-        workspaceId === null
-          ? undefined
-          : eq(sessions.workspaceId, workspaceId),
-        isNotNull(sessions.takeoverRequiredAt),
-        sql`exists (select 1 from ${memberships} join ${users} on ${users.id} = ${memberships.userId} where ${memberships.workspaceId} = ${sessions.workspaceId} and ${memberships.userId} = ${userId} and ${memberships.disabledAt} is null and ${users.disabledAt} is null)`,
-      ),
-    )
-    .returning({ id: sessions.id });
+  const released = await releaseAwaitingTakeover(
+    tx,
+    userId,
+    workspaceId,
+    (workspace) =>
+      sql`exists (select 1 from ${memberships} join ${users} on ${users.id} = ${memberships.userId} where ${memberships.workspaceId} = ${workspace} and ${memberships.userId} = ${userId} and ${memberships.disabledAt} is null and ${users.disabledAt} is null)`,
+  );
   return { disabled: false as const, sessionsReleased: released.length };
 }
 
@@ -431,30 +417,13 @@ export function createPostgresMemberStore(db: Database): MemberStore {
         if (!(await actorStillMember(tx, input.principal))) {
           return { outcome: "actor_inactive" };
         }
-        const [session] = await tx
-          .select({ takeoverRequiredAt: sessions.takeoverRequiredAt })
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.id, sessionId),
-              eq(sessions.ownerId, input.principal.ownerId),
-              eq(sessions.workspaceId, input.workspaceId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!session) return { outcome: "not_found" };
-        if (session.takeoverRequiredAt === null) {
-          return { outcome: "not_awaiting" };
-        }
-        await tx
-          .update(sessions)
-          .set({
-            createdByUserId: input.newRequesterId,
-            takeoverRequiredAt: null,
-            updatedAt: new Date(),
-          })
-          .where(eq(sessions.id, sessionId));
+        const taken = await takeOverSession(tx, {
+          sessionId,
+          ownerId: input.principal.ownerId,
+          workspaceId: input.workspaceId,
+          newRequesterId: input.newRequesterId,
+        });
+        if (taken !== "taken_over") return { outcome: taken };
         const receiptId = randomUUID();
         await insertPrincipalReceipt(tx, input.principal, {
           id: receiptId,

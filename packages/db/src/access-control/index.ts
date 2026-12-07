@@ -27,7 +27,7 @@ export {
   userLocale,
 } from "./approval-wait-recipients.ts";
 export { expireByAuditRetention } from "./authz-decisions.ts";
-export { plainEnvOf } from "./env-variables.ts";
+export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
