@@ -407,7 +407,16 @@ export const installationConfigEntriesSchema = z
   .strict();
 
 export const installationConfigSchema = installationConfigEntriesSchema
-  .extend({ session_archive: sessionArchiveStatusSchema })
+  .extend({
+    session_archive: sessionArchiveStatusSchema,
+    /**
+     * How many turns the conversation runtime runs at once, worked out from
+     * its memory: conversation slots past it are used by judgments alone.
+     * Null while no runtime asks this API process for turns, or one older
+     * than this field does; absent from an API older than it.
+     */
+    conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
+  })
   .strict();
 
 /** Only the keys to change; one transaction for all of them. */

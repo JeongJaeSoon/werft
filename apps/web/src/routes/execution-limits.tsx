@@ -570,6 +570,9 @@ function Limits({
               limit={limit}
               entry={config[limit.key]}
               typed={drafts[limit.key] ?? `${config[limit.key].value}`}
+              {...(limit.key === "conversation_slots"
+                ? { turnsAtOnce: config.conversation_turns_at_once ?? null }
+                : {})}
               error={errors[limit.name]}
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
@@ -633,6 +636,7 @@ function NumberRow({
   limit,
   entry,
   typed,
+  turnsAtOnce,
   error,
   controlRef,
   onChange,
@@ -640,6 +644,8 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
+  /** The conversation slots' row only: null while the runtime has not said. */
+  readonly turnsAtOnce?: number | null;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLInputElement>;
   readonly onChange: (text: string) => void;
@@ -655,6 +661,16 @@ function NumberRow({
             maximumFractionDigits: 20,
           }).format(value),
         });
+  // Slots past what the runtime runs at once go to judgments alone.
+  const turnsLine = (turns: number | null, slots: number) =>
+    turns === null
+      ? t("limits.conversationSlots.turnsUnknown")
+      : t(
+          slots > turns
+            ? "limits.conversationSlots.turnsOver"
+            : "limits.conversationSlots.turns",
+          { turns: new Intl.NumberFormat(locale).format(turns) },
+        );
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -704,6 +720,14 @@ function NumberRow({
         id={`${id}-notes`}
         lines={[
           t(`limits.${name}.detail`),
+          ...(turnsAtOnce === undefined
+            ? []
+            : [
+                turnsLine(
+                  turnsAtOnce,
+                  limitValueOf(limit, typed) ?? entry.value,
+                ),
+              ]),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"

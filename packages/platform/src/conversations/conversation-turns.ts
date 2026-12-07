@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
   CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -19,6 +20,7 @@ import {
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
 import { readSetting, type Setting } from "../limits/index.ts";
+import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationTurnOutcome,
   ConversationTurnQueue,
@@ -1329,24 +1331,7 @@ export function createConversationRuntimeTurns(deps: {
   leased?: (turn: ConversationRuntimeTurn) => Promise<void>;
 }) {
   const now = deps.now ?? (() => new Date());
-  const sleep =
-    deps.sleep ??
-    ((ms: number, signal?: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        if (signal?.aborted) {
-          resolve();
-          return;
-        }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      }));
+  const sleep = deps.sleep ?? delayOrAbort;
   const pollMs = deps.pollMs ?? 250;
   const fallbackPollMs = deps.fallbackPollMs ?? 5_000;
 
@@ -1392,6 +1377,9 @@ export function createConversationRuntimeTurns(deps: {
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
   let lastPollAt: Date | null = null;
+  let lastTurnsAtOnce: number | null = null;
+  const polledWithin = (withinMs: number): boolean =>
+    lastPollAt !== null && now().getTime() - lastPollAt.getTime() <= withinMs;
 
   return {
     queue: deps.queue,
@@ -1400,9 +1388,12 @@ export function createConversationRuntimeTurns(deps: {
     async nextTurn(input: {
       runtimeId: ConversationRuntimeId;
       waitMs: number;
+      /** What the runtime says it runs at once; an older runtime says nothing. */
+      turnsAtOnce?: number;
       /** Ends the wait early, with no turn. */
       stop?: AbortSignal;
     }): Promise<ConversationRuntimeTurn | null> {
+      lastTurnsAtOnce = input.turnsAtOnce ?? null;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         const at = now();
@@ -1472,11 +1463,17 @@ export function createConversationRuntimeTurns(deps: {
     },
 
     /** Whether a runtime asked for a turn within the last `withinMs`. */
-    runtimePolledWithin(withinMs: number): boolean {
-      return (
-        lastPollAt !== null &&
-        now().getTime() - lastPollAt.getTime() <= withinMs
-      );
+    runtimePolledWithin: polledWithin,
+
+    /**
+     * How many turns the runtime that asked within the last `withinMs` runs
+     * at once; null when none asked, or it did not say. A runtime between
+     * two polls asks within twice the longest one.
+     */
+    runtimeTurnsAtOnce(
+      withinMs = 2 * CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
+    ): number | null {
+      return polledWithin(withinMs) ? lastTurnsAtOnce : null;
     },
 
     /** How the turn ended; null when it was never queued. */

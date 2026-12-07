@@ -28,6 +28,8 @@ export function createInstallationConfigAdmin(deps: {
   source: InstallationConfigSource;
   store: Pick<InstallationConfigStore, "setValues">;
   sessionArchive: SessionArchiveStatus;
+  /** How many turns the conversation runtime last said it runs at once. */
+  turnsAtOnce: () => number | null;
 }) {
   return {
     async read(caller: Caller): Promise<InstallationConfig> {
@@ -35,6 +37,7 @@ export function createInstallationConfigAdmin(deps: {
       return {
         ...(await deps.source.view()),
         session_archive: deps.sessionArchive,
+        conversation_turns_at_once: deps.turnsAtOnce(),
       };
     },
 
@@ -50,6 +53,7 @@ export function createInstallationConfigAdmin(deps: {
       return {
         ...(await deps.source.view()),
         session_archive: deps.sessionArchive,
+        conversation_turns_at_once: deps.turnsAtOnce(),
         ...(changed ? { receipt_id: audit.receiptId } : {}),
       };
     },

@@ -117,7 +117,17 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 #### conversation runtime Pod
 
-`conversationRuntime.enabled: true` の環境では、conversation runtime Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。ランタイム一つは主題セッションを 8 個まで保持し、一つのターンを終えて待機中のエンジン一つは RSS 約 215MiB でした（macOS arm64 で測定した値）。ランタイムは主題の異なるターンを 8 個まで同時に動かします。Linux コンテナでは、エンジン 8 個が生きているときのコンテナのメモリは約 1.2GiB、8 個の主題が同時に始まるときのピークは約 1.9GiB でした。エンジン 8 個、ランタイム loop、主題ディレクトリの tmpfs（256Mi）と余裕を合わせた値です。単一ノードでは、worker の分からこの分が減ります。
+`conversationRuntime.enabled: true` の環境では、conversation runtime Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
+
+ランタイムは起動時に自分のコンテナのメモリ limit を読み、主題の異なるターンを (メモリ limit − 512MiB) ÷ 250MiB 個（小数点以下切り捨て）まで同時に動かします。待機中の主題セッションも同じ数だけ保持します。
+
+- 250MiB はエンジン一つ分です。一つのターンを終えて待機中のエンジン一つは RSS 約 215MiB でした（macOS arm64 で測定した値）。これにターン中の余裕を足しています。
+- 512MiB はランタイム loop、主題ディレクトリの tmpfs（256Mi）、プロセス自体の分です。
+- 既定の 2560Mi では 8 です。Linux コンテナでは、エンジン 8 個が生きているときのコンテナのメモリは約 1.2GiB、8 個の主題が同時に始まるときのピークは約 1.9GiB でした。
+- limit を読めないとき（cgroup の外で動くとき、limit がないとき）は 8 とし、起動ログ `conversation_runtime.turns_at_once` に理由を残します。
+- 計算が 1 未満なら 1 とし、ターンは一つずつ順に動きます。推奨の最小は 762Mi（1 ターン）で、既定の 2560Mi を推奨します。
+
+同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` が同じ limit として入り、同じ計算に従います。Web コンソールの実行制限の画面では、会話の枠の下にランタイムが伝えた同時ターン数が表示されます。会話の枠（`conversation_slots`）がそれより大きいと、超える枠は判断だけが使います。
 
 <a id="지원되는-변경-선택" />
 #### 変更方法の選択と対応状況

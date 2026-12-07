@@ -20358,6 +20358,18 @@
               "reason"
             ],
             "additionalProperties": false
+          },
+          "conversation_turns_at_once": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21245,6 +21257,18 @@
               "reason"
             ],
             "additionalProperties": false
+          },
+          "conversation_turns_at_once": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "receipt_id": {
             "type": "string",
