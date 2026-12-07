@@ -471,6 +471,149 @@ describe("request body bytes in flight", () => {
     answerUpload();
     expect((await bundle).status).toBe(401);
   });
+
+  /** An MCP call; `chunked` sends its body as a stream, with no length. */
+  const tool = (port: number, body: string, chunked = false) =>
+    fetch(`http://127.0.0.1:${port}/mcp/docs`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${tokenOf()}`,
+        "content-type": "application/json",
+      },
+      body: chunked
+        ? new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(body));
+              controller.close();
+            },
+          })
+        : body,
+      duplex: "half",
+    } as RequestInit);
+  /** A JSON-RPC call of exactly `bytes` bytes. */
+  const rpc = (bytes: number) => {
+    const head = '{"jsonrpc":"2.0","id":1,"method":"tools/list","pad":"';
+    return `${head}${"p".repeat(bytes - head.length - 2)}"}`;
+  };
+  /** Holds every MCP question until `answer()`, then refuses it. */
+  function heldTools(port: number) {
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((go) => {
+      answer = go;
+    });
+    const auth = authorizer(async ({ purpose }) => {
+      if (purpose !== "mcp") return sessionGrant(port);
+      await answered;
+      return new Response("no", { status: 401 });
+    });
+    return { auth, answer };
+  }
+
+  test("an MCP call's held body takes none of a model call's room: a model call holding no bytes is not answered for it", async () => {
+    const up = provider();
+    const { auth, answer } = heldTools(up.port);
+    const server = proxy(auth.url, up.port, {
+      maxBodyBytesInFlight: 100,
+      maxOtherBodyBytesInFlight: 100,
+    });
+    expect(rpc(100)).toHaveLength(100);
+    // All the room of the routes that are no model call.
+    const held = tool(server.port, rpc(100));
+    await until(() => auth.asked.length === 1);
+
+    const call = await messages(server.port, tokenOf(), WIDE);
+
+    expect(call.status).toBe(200);
+    answer();
+    expect((await held).status).toBe(401);
+  });
+
+  test("a chunked call that is no model call, waiting for a slot, holds none of a model call's room", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      // Two model calls' 48 bytes fit; with the route's 32 MiB beside them
+      // they would not.
+      maxBodyBytesInFlight: 32 * 1024 * 1024 + 60,
+      maxExchanges: 1,
+    });
+    up.hold();
+    const held = messages(server.port, tokenOf(), WIDE);
+    await until(() => up.bodies.length === 1);
+    const chunked = tool(server.port, rpc(80), true);
+    await Bun.sleep(100);
+
+    // Room for its 48 bytes beside the held call's: it waits for the slot.
+    const waiting = messages(server.port, tokenOf(), WIDE);
+    await Bun.sleep(200);
+
+    expect(await settled(waiting)).toBe(false);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+    expect((await chunked).status).toBe(200);
+    expect((await waiting).status).toBe(200);
+  });
+
+  test("a chunked call that no longer fits its room while it waits for a slot is answered 503 then, not when a slot frees", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      maxExchanges: 1,
+      maxOtherBodyBytesInFlight: 100,
+    });
+    up.hold();
+    const held = messages(server.port, tokenOf(), WIDE);
+    await until(() => up.bodies.length === 1);
+
+    const over = await tool(server.port, rpc(80), true);
+
+    expect(over.status).toBe(503);
+    expect(over.headers.get("retry-after")).toBe("1");
+    expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(auth.asked).toHaveLength(1);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  });
+
+  test("ten chunked calls with small bodies that are no model call, sent at once, all go: each holds what came, not the route's 32 MiB", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port);
+
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, () => tool(server.port, rpc(80), true)),
+    );
+
+    expect(answers.map((answer) => answer.status)).toEqual(
+      Array.from({ length: 10 }, () => 200),
+    );
+    expect(up.bodies).toHaveLength(10);
+  });
+
+  test("once 128 MiB that came is held for routes that are no model call, the next is answered 503 with retry-after at once, chunked or not, while a model call goes", async () => {
+    const up = provider();
+    const { auth, answer } = heldTools(up.port);
+    const server = proxy(auth.url, up.port);
+    const largest = rpc(32 * 1024 * 1024);
+    const held = Array.from({ length: 4 }, () => tool(server.port, largest));
+    await until(() => auth.asked.length === 4);
+
+    const sized = await tool(server.port, rpc(80));
+    const chunked = await tool(server.port, rpc(80), true);
+    const call = await messages(server.port, tokenOf(), WIDE);
+
+    for (const over of [sized, chunked]) {
+      expect(over.status).toBe(503);
+      expect(over.headers.get("retry-after")).toBe("1");
+      expect(await over.text()).toBe("too many request bytes in flight\n");
+    }
+    expect(call.status).toBe(200);
+    expect(auth.asked.filter(({ purpose }) => purpose === "mcp")).toHaveLength(
+      4,
+    );
+    answer();
+    for (const one of held) expect((await one).status).toBe(401);
+  });
 });
 
 describe("what the proxy's log tells apart", () => {

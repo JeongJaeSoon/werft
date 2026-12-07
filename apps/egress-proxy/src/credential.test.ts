@@ -231,14 +231,17 @@ describe("mcpCallOf", () => {
 
 describe("bodyReservation", () => {
   const headers = (entries: Record<string, string>) => new Headers(entries);
-  test("reserves the declared length, or the cap for a chunked body", () => {
+  test("reserves the declared length, and nothing yet for a chunked body, which reserves as it arrives", () => {
     expect(bodyReservation(headers({}), "repository")).toEqual({ bytes: 0 });
     expect(
       bodyReservation(headers({ "content-length": "13" }), "provider"),
     ).toEqual({ bytes: 13 });
     expect(
       bodyReservation(headers({ "transfer-encoding": "chunked" }), "provider"),
-    ).toEqual({ bytes: 32 * 1024 * 1024 });
+    ).toEqual({ bytes: 0, chunked: true });
+    expect(
+      bodyReservation(headers({ "transfer-encoding": "chunked" }), "mcp"),
+    ).toEqual({ bytes: 0, chunked: true });
   });
 
   test("refuses what could never fit, and an object body with no length", () => {

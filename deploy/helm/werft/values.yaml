@@ -292,12 +292,13 @@ slack:
 
 egressProxy:
   replicas: 2
-  # 512 MiB object store bodies + 512 MiB other credential bodies (model
-  # calls among them) + 64 MiB response queues + 2048 MiB forward queues
-  # + 256 MiB Bun = 3392 MiB, under this.
+  # (512 MiB object store bodies + 512 MiB model call bodies + 128 MiB other
+  # credential bodies) x 1.9 RSS per body byte, measured on Linux = 2189 MiB
+  # + 64 MiB response queues + 2048 MiB forward queues + 256 MiB Bun
+  # = 4557 MiB, under this. The working is in infra/compose.core.yml.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
-    limits: {memory: 3584Mi}
+    limits: {memory: 4608Mi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

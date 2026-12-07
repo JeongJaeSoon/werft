@@ -245,19 +245,24 @@ services:
     # Every worker's only way out: one that dies comes back as the same
     # container, still on the worker networks it was on.
     restart: unless-stopped
-    # Memory budget, as an upper bound rather than a measurement:
-    #   512 MiB of object store request bodies on the credential routes
-    #     (DEFAULT_MAX_BODY_BYTES_IN_FLIGHT, apps/egress-proxy/src/credential.ts)
-    #   + 512 MiB of the other credential routes' request bodies, model calls
-    #     among them, counted apart from the object store's (the same figure)
+    # Memory budget, as an upper bound:
+    #   (512 MiB of object store request bodies on the credential routes
+    #     + 512 MiB of model calls' (both DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    #     apps/egress-proxy/src/credential.ts)
+    #     + 128 MiB of every other credential route's
+    #     (DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT, request-bodies.ts))
+    #   x 1.9, the proxy's RSS per body byte held: 1024 MiB of bodies held
+    #     took its RSS from 54 to 1976 MiB (VmRSS in /proc, oven/bun:1.3.14
+    #     on Linux) = 2189 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
     #   + 2048 MiB of forward proxy queues (256 connections x 2 x 4 MiB,
     #     apps/egress-proxy/src/proxy.ts; a queue passes its cap by at most
     #     the one read that crossed it)
-    #   + 256 MiB for Bun itself = 3392 MiB, under 3584 MiB
+    #   + 256 MiB for Bun itself = 4557 MiB, under 4608 MiB
+    # The queues are counted as bytes: neither was measured.
     # Change it with those caps: a limit under their sum hands the choice of
     # which exchange fails to the OOM killer.
-    mem_limit: 3584m
+    mem_limit: 4608m
 
   # `apps` profile: the sessions API and the scheduler.
   # `docker compose --profile apps up -d --build`.
