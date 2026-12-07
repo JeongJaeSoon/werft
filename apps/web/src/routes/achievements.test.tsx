@@ -521,6 +521,68 @@ describe("성과", () => {
       "エージェント別",
     ));
 
+  // The recent rows as a newer api sends them: the visible pull request with
+  // its merge's files, the hidden one a merge of no files, the rest null.
+  const withFileChanges = {
+    ...FIGURES,
+    recent: FIGURES.recent.map((row, index) =>
+      index === 1
+        ? {
+            ...row,
+            file_changes: { added: 12, modified: 1_030, removed: 4 },
+          }
+        : index === 3
+          ? {
+              ...row,
+              evidence_kind: "github_pull_request",
+              file_changes: { added: 0, modified: 0, removed: 0 },
+            }
+          : { ...row, file_changes: null },
+    ),
+  };
+
+  async function evidenceCells(locale: "ko" | "en" | "ja", name: string) {
+    setSystemTime(NOW);
+    renderAt(
+      "/achievements",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...routes,
+        "GET /v1/usage/achievements": () => json(200, withFileChanges),
+      },
+      locale,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("region", { name }).length).toBeGreaterThan(0),
+    );
+    return rowsOf(name).map((row) => row[3]);
+  }
+
+  test("ko: 최근 성과의 PR 줄 근거 아래 파일 변경 수, 볼 수 없는 세션 줄에도 수만, 0은 0, 기록 없으면 줄이 없다", async () => {
+    expect(await evidenceCells("ko", "최근 성과")).toEqual([
+      "out/payment-retry.md",
+      "acme/shop#412파일 추가 12 · 수정 1,030 · 삭제 4",
+      "볼 수 없는 세션",
+      "acme/shop#409파일 추가 0 · 수정 0 · 삭제 0",
+    ]);
+    // The counts sit beside the link, not in its name.
+    expect(
+      screen.getByRole("link", { name: "acme/shop#409" }).getAttribute("href"),
+    ).toBe("https://github.com/acme/shop/pull/409");
+  });
+
+  test("en: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
+    expect((await evidenceCells("en", "Recent achievements"))[1]).toBe(
+      "acme/shop#412Files added 12 · modified 1,030 · removed 4",
+    );
+  });
+
+  test("ja: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
+    expect((await evidenceCells("ja", "最近の成果"))[1]).toBe(
+      "acme/shop#412ファイル 追加 12・変更 1,030・削除 4",
+    );
+  });
+
   test("세션이 1개 있으면 성과당 비용은 금액이다", async () => {
     setSystemTime(NOW);
     renderAt("/achievements", {

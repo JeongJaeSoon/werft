@@ -106,7 +106,7 @@ export function QuestionCard({
   const titleId = useId();
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const [tried, setTried] = useState(false);
-  const expired = useExpired(request.request_id, request.expires_at, now);
+  const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
 
   const draftOf = (question: Question) => drafts[question.question_id] ?? EMPTY;

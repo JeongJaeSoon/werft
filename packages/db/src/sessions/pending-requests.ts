@@ -59,6 +59,7 @@ import {
   pendingRequests,
   receipts,
   sessions,
+  turnContinuations,
   turns,
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
@@ -70,9 +71,10 @@ import {
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
   actionable,
-  actionablePendingWhere,
-  actionableRequest,
+  answerable,
+  answerableRequest,
   askerIsLive,
+  heldAfterExpiry,
 } from "./pending-status.ts";
 import {
   insertAcceptance,
@@ -93,6 +95,16 @@ import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 const ANSWER = "answer";
 
 type SessionRow = typeof sessions.$inferSelect;
+
+// A turn already carried on is no group a late answer can still close.
+async function groupCarriedOn(tx: Database, turnRowId: number) {
+  const [carried] = await tx
+    .select({ one: sql`1` })
+    .from(turnContinuations)
+    .where(eq(turnContinuations.parkedTurnId, turnRowId))
+    .limit(1);
+  return carried !== undefined;
+}
 
 type StoredPayload =
   | {
@@ -338,7 +350,7 @@ function inputWaitOf(
  * parked row makes it `parked`, a park the platform is draining `parking`,
  * anything else open `waiting`. With nothing open, a session still paused
  * for its park reads `expired` when every request of the turn it parked
- * expired, the group it would resume on. Judged at `readAt` (`READ_AT` of
+ * expired or lapsed unanswered, the group it would resume on. Judged at `readAt` (`READ_AT` of
  * the statement that projected the rows' status), so a session never reads
  * needs_input beside a wait of null.
  */
@@ -384,7 +396,12 @@ export async function readInputWaits(
     parkHeld.length === 0
       ? []
       : await executor
-          .select({ ...select, settledOutcome: pendingRequests.settledOutcome })
+          .select({
+            ...select,
+            settledOutcome: pendingRequests.settledOutcome,
+            // Lapsed unanswered before a pass settled it, as the list reads it.
+            lapsed: sql<boolean>`${pendingRequests.resolvedAt} IS NULL AND ${pendingRequests.answeredAt} IS NULL AND ${pendingRequests.expiresAt} <= ${readAt}::timestamptz`,
+          })
           .from(pendingRequests)
           .where(
             and(
@@ -425,7 +442,9 @@ export async function readInputWaits(
     result.set(
       row.id,
       group.length > 0 &&
-        group.every((request) => request.settledOutcome === "expired")
+        group.every(
+          (request) => request.settledOutcome === "expired" || request.lapsed,
+        )
         ? inputWaitOf("expired", group)
         : null,
     );
@@ -516,7 +535,7 @@ const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
 
 // Whether the request can still be answered, as a select column.
 const openNow = (db: Database, sessionId: string, requestId: string) =>
-  sql<boolean>`EXISTS (${actionableRequest(
+  sql<boolean>`EXISTS (${answerableRequest(
     db,
     sql`${requestId}`,
     sql`${sessionId}::uuid`,
@@ -546,6 +565,7 @@ function openRows(
       parkedAt: pendingRequests.parkedAt,
       admission: sessions.admissionState,
       pauseReason: sessions.pauseReason,
+      held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
     })
     .from(pendingRequests)
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
@@ -582,6 +602,7 @@ async function listedRequest(
             pauseReason: row.pauseReason,
             group: "expired",
           }),
+          ...(row.held ? { expired: true as const } : {}),
         };
   if (item.kind !== "permission") return item;
   const context = await toolSummaryContext(
@@ -854,7 +875,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
-        actionablePendingWhere(sessionId),
+        and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)),
       );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
@@ -863,7 +884,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
-        and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
+        and(eq(sessions.ownerId, ownerId), answerable(DB_NOW)),
         limit,
       );
       return Promise.all(
@@ -990,9 +1011,20 @@ export function createPostgresPendingRequests(
         // reading could lapse under the remaining reads and accept an
         // answer nobody can take.
         const at = await dbNow(tx);
+        const lapsed = pending.expiresAt.getTime() <= at.getTime();
+        // Lapsed unanswered while the platform's park still holds the
+        // session on it (heldAfterExpiry): the answer still counts, and
+        // carries the turn on.
+        const held =
+          pending.parkedAt !== null &&
+          (pending.settledOutcome === "expired" ||
+            (pending.resolvedAt === null && lapsed)) &&
+          session.admissionState === "paused" &&
+          session.pauseReason === "awaiting_input" &&
+          !(await groupCarriedOn(tx, pending.turnId));
         // Expiry first: by the time a request expires its attempt has
         // usually ended too, and the answer is late, not misdirected.
-        if (pending.expiresAt.getTime() <= at.getTime()) {
+        if (lapsed && !held) {
           return { outcome: "expired" };
         }
         // The session row is locked, so nothing can move the epoch, the
@@ -1022,7 +1054,7 @@ export function createPostgresPendingRequests(
         // A fenced-out asker's requests are closed too, so this goes before
         // resolvedAt: they are stale, not expired.
         if (!asker) return { outcome: "stale" };
-        if (pending.resolvedAt !== null) return { outcome: "expired" };
+        if (pending.resolvedAt !== null && !held) return { outcome: "expired" };
         const mismatch = answerMismatch(
           pending.payload as StoredPayload,
           input.answer,
@@ -1133,6 +1165,9 @@ export function createPostgresPendingRequests(
             resolvedAt: at,
             answerSequence: sequence,
             answerReceiptId: receiptId,
+            // The expiry's settlement gives way: the answer settles when the
+            // turn carrying it on reports.
+            ...(held ? { settledAt: null, settledOutcome: null } : {}),
             answeredBy: scope.actor,
             answerSurface: input.approval.surface,
             answerDecisionId: input.approval.decisionId,
