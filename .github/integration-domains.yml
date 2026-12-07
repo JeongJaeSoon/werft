@@ -135,7 +135,7 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
-    shards: 2
+    shards: 3
     # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards. The
     # two slack files swing between runs (115-265s, 142-250s), more than any
@@ -288,7 +288,7 @@ domains:
       - deploy/
       - infra/
       - examples/
-    shards: 2
+    shards: 3
     # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
