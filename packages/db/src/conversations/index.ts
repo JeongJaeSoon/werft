@@ -13,7 +13,10 @@ export {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
-export { threadTopicInputs } from "./conversation-inputs.ts";
+export {
+  threadTopicInputs,
+  unmirroredWebInputs,
+} from "./conversation-inputs.ts";
 export {
   engagedJudgmentsInWindow,
   m1ChannelCap,
