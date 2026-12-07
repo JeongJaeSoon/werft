@@ -7,10 +7,7 @@ export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
 export {
   type AttachedSkill,
-  attachedMcpServers,
   attachedSkills,
-  type SessionAttachment,
-  sessionAttachments,
 } from "./bundles/session-attachments.ts";
 export {
   checkAgentExtensions,
@@ -23,3 +20,8 @@ export {
   type McpCallRule,
 } from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
+export {
+  attachedMcpServers,
+  type SessionAttachment,
+  sessionAttachments,
+} from "./mcp/session-attachments.ts";

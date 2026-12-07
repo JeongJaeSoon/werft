@@ -143,10 +143,7 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import { pinnedPluginSourcesOf } from "../extensions/index.ts";
-import {
-  retiredCatalogServerOfSession,
-  sessionGitHubMcpOf,
-} from "../github/mcp-egress.ts";
+import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
   lockProviderExchange,
   reservedCallOf,
@@ -231,6 +228,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,

@@ -75,6 +75,7 @@ export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
 export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
+export * from "./agents/release-mcp.ts";
 export {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -178,6 +179,7 @@ export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/lease-reconcile.ts";
+export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
 export * from "./sessions/operator-close.ts";
 export {

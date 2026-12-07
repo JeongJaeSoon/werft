@@ -28,6 +28,7 @@ export {
   readLineFacts,
 } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
