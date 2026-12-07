@@ -887,6 +887,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
   - 이어 가는 turn의 고정 문구가 다르다(`LONG_RUN_CONTINUATION_MESSAGE`). 스트림에는 `system` 이벤트 하나(`subtype: turn_ran_long`, `continued_by`)만 쓰고, 이어 가는 turn이 시작할 때는 쓰지 않는다.
 - 양보 요청과 턴 시간의 멈춤이 같은 turn에 겹치면 양보가 선다(`askOver`): 끊기 전에 온 양보 요청은 worker 자신의 멈춤 자리에 서고 turn은 `slot_yielded`로 끝나 자리를 내준다. worker가 거절한 양보 요청 위에는 턴 시간의 멈춤이 선다. 이미 끊은 turn은 끊은 까닭 그대로 끝난다.
 - 턴 시간은 실패를 내지 않는다. 입력이 엔진에 간 turn을 시간으로 끝내는 것은 멈춘 턴 감시(T20)와 도구 호출 수(T16), 비용뿐이다. 입력이 엔진에 가기 전에 턴 시간이 찬 turn만 전처럼 끝난다(T18).
+- 끊을 때 돌지 않은 도구 호출의 결과는 실패가 아니다. engine은 그 호출에도 오류 결과를 쓰므로, 런타임이 그 `tool_result` 이벤트에 `tool_result.not_run: true`를 싣는다. 대상은 게이트가 붙잡고 있던 호출, 게이트가 거절한 호출, 그리고 engine이 게이트 앞에서 멈춘 뒤 게이트를 지난 적 없는 호출이다. 끊기 전에 게이트를 지난 호출은 결과가 오류여도 싣지 않는다. 양보로 멈춘 turn도 같다. `packages/adapters/runtimes/claude/src/turn-ledger.test.ts`의 `the engine stopped under a held call: that call and the ones the gate never saw did not run, the one it admitted did`, `a call the guard refused did not run; one it lets through after did`, `packages/adapters/runtimes/claude/src/runtime.test.ts`의 `results the engine writes when stopped at the admission guard are published not_run; the call that ran before keeps its failure`.
 
 도구 앞의 판정표(`boundaryVerdict`):
 
