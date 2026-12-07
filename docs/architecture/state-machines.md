@@ -802,7 +802,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 - 그래서 줄에 다른 일이 기다리는 동안에는 돌아오기로 긴 일이 칸을 넘지 않는다. 칸을 넘는 길은 둘이다. 슬롯을 쥔 turn이 그 자리에서 길어지는 것(긴 일 칸은 새로 주는 긴 일만 막는다), 그리고 줄에 다른 세션이 없을 때 칸에 자리가 없는 돌아오는 세션이 빈 자리를 받는 것이다. 칸이 넘친 설치에서 양보한 긴 turn은 줄에 다른 일이 있으면 긴 일이 칸 안으로 내려올 때까지 기다린다.
 - 양보 판정은 긴 일이 칸 이상을 쥔 동안에도 요청한다. 그때 요청하지 않으면 짧은 일이 굶는다. 기본값에서 양보 후보는 1800초 넘게 돈 turn이고, 그런 turn은 모두 긴 일이다(300초). 그래서 자리 1인 설치에서는 양보가 한 번도 일어나지 않는다. 자리 10에서는 긴 일이 칸 7을 채운 흔한 상태에서 양보가 멈춘다. 나머지 세 자리의 turn도 길어지면, 짧은 대기는 긴 turn 하나가 끝날 때까지 기다린다. 칸을 넘은 동안 양보한 turn이 늘어도 칸을 넘는 수는 그대로이고, 위 셈으로 모두 돌아온다.
 - worker가 거절한 turn(배경 작업이 남음, checkpoint가 transcript를 담을 수 없음, 게이트 없는 런타임, 옛 worker 이미지)에는 그 turn이 끝날 때까지 다시 요청하지 않는다(T23). 배경 작업이 요청 뒤에 끝나도 같다. 다음 pass는 그 turn을 후보에서 빼고 다른 turn을 본다.
-- 이어 가는 turn이 받는 고정 문구(`BOUNDARY_STOP_CONTINUATION_MESSAGE`)는 남는 것(대화, commit, git이 무시하지 않는 파일)과 없을 수 있는 것(git이 무시하는 파일, 작업 공간 밖의 파일, 돌던 프로세스)을 적는다. engine이 아는 배경 작업이 있는 turn은 멈추지 않지만(T23), `nohup`이나 `&`로 띄운 프로세스는 engine이 알지 못해 worker와 함께 사라진다.
+- 이어 가는 turn이 받는 고정 문구(`BOUNDARY_STOP_CONTINUATION_MESSAGE`)는 남는 것(대화, commit, git이 무시하지 않는 파일)과 없을 수 있는 것(git이 무시하는 파일, 작업 공간 밖의 파일, 돌던 프로세스)을 적는다. engine이 아는 배경 작업이 있는 turn은 멈추지 않는다(T23). `nohup`이나 `&`로 띄운 프로세스는 engine이 알지 못해 멈추기 전에는 보지 않는다. 멈춘 뒤의 저장이 engine 프로세스 아래에 남았거나 작업 폴더 안에서 도는 프로세스를 찾으면 저장을 거절하고(`background_writer`, `worker-host.ts:4328-4348`, `engine-processes.ts:56-118`) T24로 간다. 자리는 놓지 않고 worker가 남으므로 그 프로세스도 남는다. 이 헛멈춤은 아래 "멈춰도 안전한지"의 빈틈이다. engine 아래를 떠났고 작업 폴더 밖에서 도는 프로세스는 저장이 보지 못하므로, 저장은 되고 worker와 함께 사라진다.
 - 띄울 수 없는 대기(맞는 이미지 없음, engine 없음)는 수요가 아니다. 판정이 자리를 받는다고 본 세션 가운데 그런 세션이 있으면 줄에서 빼고 다시 판정한다.
 - turn이 돈 시간은 그 turn의 `started_at`부터 DB 시계로 센다(긴 turn 판정과 같은 식).
 - 기본값은 한 곳에 있다: `packages/contracts/src/api/installation-config.ts`의 `TURN_YIELD_ENABLED_DEFAULT`·`TURN_YIELD_AFTER_SEC_DEFAULT`(`SEAT_RULES`가 그대로 읽는다)와 pass당 상한 `DEFAULT_TURN_YIELDS_PER_PASS`(scheduler 옵션 `turnYieldsPerPass`로 바꾼다). 시험은 값을 적지 않고 그 이름을 읽는다.
@@ -892,8 +892,74 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 | checkpoint가 transcript를 담을 수 없음 | 거절(T23) | `declines a turn no checkpoint can hold, with the run's own reason` |
 | 런타임이 지금 상태를 말하지 못함 | 거절(T23) | `declines a turn of a runtime that cannot say where it stands` |
 
+#### 멈춰도 안전한지: 기준 목록
+
+양보 요청이 서고 turn이 멈추기까지 보는 것 전부다. 요청 → 받기 → 도구 직전 판정 → 멈춤 → 저장 → 자리 풀림의 호출 경로를 따라 적었다. 줄임말: WH = `apps/worker/src/worker-host.ts`, BS-db = `packages/db/src/sessions/boundary-stop.ts`, BS-w = `apps/worker/src/boundary-stop.ts`, UoW = `packages/db/src/sessions/worker-unit-of-work.ts`, TL = `packages/adapters/runtimes/claude/src/turn-ledger.ts`. S·W·B는 기준 번호다. 이 절의 W1~W3은 위 scheduler 전이 W1~W4와 다르다.
+
+서버가 요청하기 전에 거르는 것:
+
+| # | 무엇을 보나 | 예시 | 근거 |
+| --- | --- | --- | --- |
+| S1 | 턴 양보가 켜져 있고 자리 수가 0이 아니다 | 관리자가 턴 양보를 끄면 요청하지 않는다 | `yield.ts:88`, `yield-pass.ts:43` |
+| S2 | 기다리는 짧은 일이 있다. 긴 일, 양보한 turn을 이어 가는 세션, 자리를 위해 돌려보낸 세션은 요청할 까닭이 아니다 | 짧은 작업이 기다릴 때만 요청한다 | `yield.ts:106-111` |
+| S3 | 그 자리를 비우면 실제로 다른 주인의 일이 뽑힌다 | 한 사람의 일을 비켜 같은 사람의 다른 일을 띄우지는 않는다 | `yield.ts:164-167` |
+| S4 | 양보 기준 시간(기본 30분)과 자리 지키는 시간(기본 120초) 가운데 긴 쪽 이상 돈 turn이다 | 방금 시작한 작업은 비키지 않는다 | `yield.ts:132-133`, `slot-room.ts:177` |
+| S5 | turn이 정말 돌고 있다: 세션 `active`, 실행 running, attempt `running`, drain 요청 없음, 이미 요청하지 않음, 거절한 적 없음 | 끝나 가는 작업이나 거절했던 turn에는 요청하지 않는다 | BS-db:76-124, `slot-room.ts:196-214` |
+| S6 | 사람의 답을 기다리는 요청이 열려 있지 않다 | 에이전트가 "어느 브랜치에 올릴까요?" 하고 기다리면 요청하지 않는다 | BS-db:125-136 |
+| S7 | 저장이 밀려 있지 않다. 저장 대기 사유가 하나라도 서 있거나, 마지막 checkpoint 뒤에 돈 turn이 있으면(context gap) 요청하지 않는다 | 앞 turn의 저장이 아직 안 끝났으면 요청하지 않는다 | BS-db:137-142, `context-gap.ts:128-138` |
+| S8 | 한 pass에 새로 요청하는 수(`DEFAULT_TURN_YIELDS_PER_PASS`, 기본 10)를 넘지 않는다 | 짧은 일이 셋이면 셋까지만 요청한다 | `yield.ts:146`, `options.ts:30` |
+
+worker가 요청을 받을 때:
+
+| # | 무엇을 보나 | 예시 | 근거 |
+| --- | --- | --- | --- |
+| W1 | 런타임에 host가 잡을 도구 게이트(`holdAdmission`)가 있다. 없으면 바로 거절한다. 지금 런타임은 Claude 하나이고 게이트가 있다 | — | WH:3114-3119, WH:4192-4196 |
+| W2 | 이미 받은 요청이 없고 worker가 멈추는 중이 아니다 | — | WH:3111 |
+| W3 | 서버가 요청을 거두면 버린다. 이미 끊었거나 거절했으면 그대로 둔다 | 짧은 일이 다른 빈 자리에서 떴다 | WH:869-875, BS-w:22-33 |
+
+도구 직전 판정. 모든 도구가 이 게이트를 지난다. 멈춤은 다음 도구를 쓰기 직전에만 일어나고, 모델이 말하는 중이나 도구가 도는 중에는 멈추지 않는다.
+
+| # | 무엇을 보나 | 결과 | 예시 | 근거 |
+| --- | --- | --- | --- | --- |
+| B1 | turn이 이미 끝나 가는 중이다(닫힘, interrupt 중, 시간 한도, 도구 호출 수 끝, 멈춤 묻는 중, worker drain) | 통과 | 작업이 스스로 끝나는 중 | BS-w:131-139 |
+| B2 | transcript 사본(mirror)에 오류가 있다 | 거절 | 진행 기록을 서버에 옮기다 실패했다 | `park-readiness.ts:19-27`, BS-w:68-69, TL:251-258 |
+| B3 | engine 세션이 아직 없다 | 거절 | — | TL:266-272 |
+| B4 | 앞의 도구가 아직 돈다(하위 agent의 부모 호출, 병렬 호출, MCP 호출) | 통과, 다음 도구에서 다시 판정 | 하위 agent가 일하는 동안 그 안의 도구는 다 통과하고, 하위 agent가 돌아온 뒤 첫 도구에서 멈춘다 | TL:259-262, BS-w:64-67 |
+| B5 | 배경 작업이 돈다(배경 셸, 배경 하위 agent) | 거절, 그 turn에는 다시 요청하지 않는다 | `npm test`를 배경으로 돌려 두었다 | TL:119-124, TL:263-265, BS-w:65-66 |
+| B6 | 사람의 답을 기다린다 | 통과, 다음 도구에서 다시 판정 | — | WH:4226, BS-w:59-61 |
+| B7 | 이 실행이 checkpoint를 남기지 않는 설정이다 | 거절 | checkpoint를 끈 에이전트 | WH:4228-4231 |
+| B8 | 진행 기록을 저장할 수 있다(미리 보기): 사본이 묶여 있고, transcript 크기를 잴 수 있고, 크기 규칙 안이다 | 거절 | 대화 기록이 너무 커졌다 | `session-checkpoints.ts:1059-1071` |
+| B9 | 끊기 직전에 서버에 한 번 더 물어 요청이 아직 서 있다 | 거둬졌으면 멈추지 않는다 | — | WH:4232-4233, BS-w:185-195 |
+| B10 | 끊은 뒤 들어오는 병렬 호출 | 거절한다. 모델이 이어 가는 turn에서 다시 청한다 | — | BS-w:188 |
+
+거절하면 그 turn에는 다시 요청하지 않는다(`slot-room.ts:204`). 같은 세션의 다음 turn에는 요청할 수 있다.
+
+#### 체크포인트가 들어가 있는 방식
+
+1. 남길 수 있는지 멈추기 전에 본다. 다만 일부만 본다.
+   - 서버(S7)는 앞 저장이 밀렸는지 본다. worker(B2·B3·B7·B8)는 진행 기록 쪽(사본 오류, engine 세션, checkpoint 설정, transcript 크기)을 본다.
+   - 보지 않는 것: 작업 폴더 저장이 거절될 일(첫 commit 없음, 안쪽 저장소, 추적 안 되는 파일 수와 꼴 등, `workspace-capture.ts:310-319`, `:669-685`), 작업 폴더에서 도는 프로세스(dev 서버, `nohup`. 저장이 `background_writer`로 거절한다, WH:4328-4348, `engine-processes.ts:56-118`), object store 상태, 멈춘 뒤의 저장이 30초(`INTERRUPT_CAPTURE_MS`, WH:538) 안에 끝날지.
+   - 그래서 멈췄는데 저장이 안 되는 헛멈춤이 생길 수 있다. 그 끝은 3단계다.
+2. 실제로 남긴 것을 확인한 뒤에만 자리를 놓는다.
+   1. 끊음 → engine이 끝을 알림 → turn 정리.
+   2. 진행 이벤트가 서버에 남을 때까지 기다린다(WH:2689-2695).
+   3. 저장: 작업 폴더 묶음, 추적 안 되는 파일, transcript를 올리고 manifest를 올린다. 30초 안에 끝나지 않으면 저장 없음으로 친다(WH:3470-3480).
+   4. 서버 트랜잭션 하나에서 저장을 검증하고 checkpoint를 확정하고, turn을 `interrupted`(`slot_yielded`)로 끝내고, 이어 가는 turn을 줄에 세우고, 저장이 확정됐을 때만 attempt를 `draining`으로 바꾼다(BS-db:322-326).
+   5. worker가 내려간다. scheduler가 실행이 사라진 것을 확인한 뒤에야 자리를 푼다(UoW:4339-4347).
+   - 순서는 늘 저장 확정 → `draining` → 자리 풀림이다.
+3. 남기지 못하면 자리를 놓지 않고 그 자리에서 계속한다(T24).
+   - 저장이 오류를 내거나, 30초를 넘기거나, 거절되면 turn은 `interrupted`(`slot_yielded`), checkpoint 없음으로 끝난다. 이어 가는 turn은 그래도 줄에 선다(WH:2822-2826, UoW:3517-3521).
+   - attempt는 `running` 그대로라 같은 worker의 같은 engine이 이어 간다. 자리는 풀리지 않는다. `worker-host-boundary-stop.test.ts`의 `a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input`.
+   - 일은 잃지 않는다. 잃을 수 있는 경우는 다음 저장 전에 그 worker가 죽는 것 하나다. 그때는 다음 claim이나 실행 종료 확인에서 context gap이 드러나 세션이 `recovery_required`가 되고 운영자가 정한다(`context-gap.ts:147-164`).
+   - 그동안 덮이지 않은 turn이 있으므로 그 세션에는 다시 요청하지 않는다(S7). turn이 끝나도 자리를 돌려주지 않는다(R38).
+   - 대가: 짧은 일은 그 자리를 받지 못했고, 긴 작업은 한 번 헛멈췄다.
+
+끊은 뒤 engine이 interrupt 유예 안에 끝을 알리지 않으면 turn은 `outcome_unknown`(`interrupt_unanswered`)이 되고 세션은 `recovery_required`로 간다(WH:3169-3185, UoW:3742-3744). 저장 단계까지 가지 않는다.
+
 알려진 한계:
 
+- 멈추기 전에 작업 폴더를 보지 않는다(위 1단계). 작업 폴더에서 도는 프로세스나 저장할 수 없는 작업 폴더가 있으면 멈춘 뒤 저장이 거절돼 헛멈춤이 된다. 그 뒤 덮이지 않은 turn이 남아 있는 동안은 S7이 그 세션에 다시 요청하지 않는다. 뒤의 checkpoint가 덮으면 다음 turn은 다시 요청받을 수 있다.
+- 저장이 거절이 아니라 오류로 실패하면 worker는 빚진 checkpoint를 새로 적지 않는다(앞 빚이 없을 때, WH:4408-4411). 덮이지 않은 turn은 서버의 context gap만 지킨다.
 - 도구를 부르지 않는 긴 turn은 경계가 없어 멈추지 않는다. 요청은 그 turn이 끝날 때까지 서 있다가 사라진다.
 - 도구 게이트가 없는 런타임의 turn은 요청을 바로 거절한다.
 - 하위 agent를 돌리는 호출이 도는 동안은 그 안의 도구 앞이 모두 "다른 호출이 돎"이라 멈추지 않는다. 그 호출이 끝난 뒤의 첫 도구에서 멈춘다.
@@ -959,7 +1025,7 @@ scheduler pass의 자리 채우기(`fillSlots`) 끝, 쉬는 worker 떼기(W1) �
 | R40 | 앞선 대기보다 많은 자리가 돌아오는 것: 동시에 온 두 turn 끝이 대기 하나에 둘 다 내놓는 것, turn 끝이 내놓는 중에 scheduler가 같은 대기 때문에 쉬는 worker를 더 떼는 것 | 하나만 내놓는다. 둘째는 잠금 아래에서 다시 판정해 첫째의 자리를 돌아오는 자리로 세고 다음 turn을 받는다. scheduler는 그 자리를 내려가는 worker로 세어 요청하지 않는다 | `turn-end-return.integration.test.ts`의 `two turn ends at once hand back one slot for one waiting session`, `a turn's end that keeps its slot takes no lock; one that gives it back takes it after the session's`, `a slot on its way back at a turn's end is counted by the scheduler pass, which asks no idle worker to stop for the same session in line` |
 | R41 | 같은 수를 돌리는 두 주인이 자리 지키는 시간 안에 자리를 주고받는 것 | 그 주인은 후보에서 빠지고, 이 세션이 다음 turn을 받는다 | `turn-end-return.test.ts`의 `two owners running the same do not trade a slot within the hold time` |
 | R42 | 이미 요청했거나 거절된 turn, 끝난 turn, 내려가는 worker(drain 요청, attempt `draining`)의 turn에 경계 멈춤을 요청하는 것. 동시에 온 두 요청이 둘 다 적히는 것 | 적지 않는다(`moved_on`). launch → 세션 순으로 잠근 아래에서 다시 판정하므로 둘 가운데 하나만 적는다 | `packages/db/src/sessions/boundary-stop.test.ts`의 `a turn already asked, a worker on its way out and a turn that ended are not asked`, `packages/db/src/sessions/boundary-stop.integration.test.ts`의 `two requests at once ask a turn once`, `a request racing the turn's end neither deadlocks nor asks an ended turn` |
-| R43 | 사람의 답을 기다리는 turn, 덮이지 않은 turn이 있는 세션, `active`가 아닌 세션의 turn에 경계 멈춤을 요청하는 것 | 적지 않는다(`awaiting_input`, `uncovered`, `moved_on`) | `boundary-stop.test.ts`의 `a turn awaiting a person's answer is not asked to stop`, `a session with a turn no checkpoint covers is not asked to stop`, `a session that is not active is not asked to stop` |
+| R43 | 사람의 답을 기다리는 turn, 덮이지 않은 turn이 있거나 저장 대기 사유(`checkpoint_pending_reason`)가 하나라도 선 세션, `active`가 아닌 세션의 turn에 경계 멈춤을 요청하는 것 | 적지 않는다(`awaiting_input`, `uncovered`, `moved_on`). 저장 대기 사유는 덮이지 않은 turn이 없어도 `uncovered`다(`boundary-stop.ts:137-142`) | `boundary-stop.test.ts`의 `a turn awaiting a person's answer is not asked to stop`, `a session with a turn no checkpoint covers is not asked to stop`, `a session that is not active is not asked to stop` |
 | R44 | `boundary_stop`을 모르는 worker(옛 이미지)에 그 control을 보내는 것. 거절한 worker에 다시 보내는 것 | 보내지 않는다. capability를 알리지 않은 폴링은 그 요청을 거절로 적고, turn은 그대로 돈다 | `boundary-stop.test.ts`의 `a worker that does not know the stop is never sent one, and its turn runs on`, `a worker that declines is not asked again, and its turn runs on`, `packages/platform/src/workers/pending-control-wire.test.ts`의 `a poll that announces no boundary stop is given none to read`, `a decline from a poll that announces no boundary stop is not read` |
 | R45 | 도는 도구 호출이 있는 turn을 끊는 것(하위 agent의 부모 호출, 병렬 호출). 배경 작업이 남았거나 checkpoint가 담을 수 없는 turn, 게이트가 없는 런타임의 turn을 끊는 것 | 도는 호출이 있으면 그 호출은 통과시키고 다음 도구에서 다시 판정한다. 나머지는 거절한다(T23) | `apps/worker/src/worker-host-boundary-stop.test.ts`의 `admits a call made while another tool runs, and stops the turn at the next one`, `declines a turn that left tasks in the background: the gateway is told, and the turn runs to its own end`, `declines a turn whose transcript no checkpoint would cover`, `declines at once on a runtime with no gate a host can hold` |
 | R46 | 끊은 뒤에 그 turn의 도구가 도는 것(끊은 호출과 병렬로 온 호출, turn이 닫힌 뒤 온 호출). interrupt가 두 번 나가는 것 | 모두 거절하고 interrupt는 한 번이다 | `apps/worker/src/boundary-stop.test.ts`의 `refuses calls made in parallel with the one that cut, without a second interrupt`, `refuses a call that comes after the cut turn closed` |

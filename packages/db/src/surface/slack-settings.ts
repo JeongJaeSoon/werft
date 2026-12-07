@@ -6,8 +6,8 @@ import { slackSettings } from "../schema.ts";
 import {
   insertRequestReceipt,
   insertSystemReceipt,
+  secretOwnerWorkspace,
 } from "../sessions/index.ts";
-import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /** The owner saving the setting, and the receipt it leaves. */
 export type SlackSettingsAudit = {

@@ -177,7 +177,7 @@ export type CreateWorkspaceMcpServerResult =
   | { outcome: "created"; record: WorkspaceMcpServerRecord }
   | { outcome: "name_taken" | "quota_exceeded" | "actor_inactive" };
 
-export interface WorkspaceMcpStore {
+export interface WorkspaceMcpServerStore {
   list(workspaceId: string): Promise<WorkspaceMcpServerRecord[]>;
   get(
     workspaceId: string,
@@ -221,6 +221,67 @@ export interface WorkspaceMcpStore {
           | "no_credential";
       }
   >;
+  /**
+   * Stores a tool list read with the connection at `generation`, if the
+   * actor still manages the workspace and the connection is still that
+   * one and active (`stale` otherwise).
+   */
+  saveTools(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      generation: number;
+      tools: ListedWorkspaceMcpTool[];
+      skipped: number;
+      unlistable: WorkspaceMcpUnlistableTool | null;
+      readAt: Date;
+    },
+  ): Promise<
+    | { outcome: "saved"; record: WorkspaceMcpServerRecord }
+    | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /**
+   * Replaces the server's default and every admin word, with a receipt of
+   * both before and after; `receiptId` is null when nothing changed.
+   */
+  setToolRules(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      toolDefault: "allow_all" | "read_only";
+      choices: Record<string, "allow" | "block">;
+    },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        receiptId: string | null;
+      }
+    | { outcome: "tool_unknown"; tool: string }
+    | { outcome: "not_found" | "actor_inactive" }
+  >;
+  /**
+   * Sets whether an agent created from now on starts with the server on,
+   * with a receipt of before and after; `receiptId` is null when nothing
+   * changed. Agents that exist are not touched.
+   */
+  setDefaultInstall(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      defaultInstall: boolean;
+    },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        receiptId: string | null;
+      }
+    | { outcome: "not_found" | "actor_inactive" }
+  >;
+}
+
+export interface WorkspaceMcpOAuthStore {
   /**
    * Replaces the server's client. The person's tokens were issued to the
    * old one, so they go too and the connection needs a new sign-in.
@@ -297,6 +358,9 @@ export interface WorkspaceMcpStore {
           | "unsupported_kind";
       }
   >;
+}
+
+export interface WorkspaceMcpCredentialStore {
   credentialOf(
     workspaceId: string,
     serverId: string,
@@ -313,11 +377,9 @@ export interface WorkspaceMcpStore {
       input: WorkspaceMcpRefreshInput,
     ) => Promise<WorkspaceMcpRefreshDecision>,
   ): Promise<WorkspaceMcpServerRecord | null>;
-  /**
-   * Stores a tool list read with the connection at `generation`, if the
-   * actor still manages the workspace and the connection is still that
-   * one and active (`stale` otherwise).
-   */
+}
+
+export interface WorkspaceMcpNetworkStore {
   /** Every server with no network yet, in every workspace. */
   unjudged(): Promise<
     ReadonlyArray<{ workspaceId: string; serverId: string; url: string }>
@@ -330,60 +392,12 @@ export interface WorkspaceMcpStore {
     workspaceId: string,
     serverId: string,
   ): Promise<{ outcome: "carried" | "unchanged" }>;
-  saveTools(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      generation: number;
-      tools: ListedWorkspaceMcpTool[];
-      skipped: number;
-      unlistable: WorkspaceMcpUnlistableTool | null;
-      readAt: Date;
-    },
-  ): Promise<
-    | { outcome: "saved"; record: WorkspaceMcpServerRecord }
-    | { outcome: "not_found" | "actor_inactive" | "stale" }
-  >;
-  /**
-   * Replaces the server's default and every admin word, with a receipt of
-   * both before and after; `receiptId` is null when nothing changed.
-   */
-  setToolRules(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      toolDefault: "allow_all" | "read_only";
-      choices: Record<string, "allow" | "block">;
-    },
-  ): Promise<
-    | {
-        outcome: "saved";
-        record: WorkspaceMcpServerRecord;
-        receiptId: string | null;
-      }
-    | { outcome: "tool_unknown"; tool: string }
-    | { outcome: "not_found" | "actor_inactive" }
-  >;
-  /**
-   * Sets whether an agent created from now on starts with the server on,
-   * with a receipt of before and after; `receiptId` is null when nothing
-   * changed. Agents that exist are not touched.
-   */
-  setDefaultInstall(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      defaultInstall: boolean;
-    },
-  ): Promise<
-    | {
-        outcome: "saved";
-        record: WorkspaceMcpServerRecord;
-        receiptId: string | null;
-      }
-    | { outcome: "not_found" | "actor_inactive" }
-  >;
 }
+
+export type WorkspaceMcpStore = WorkspaceMcpServerStore &
+  WorkspaceMcpOAuthStore &
+  WorkspaceMcpCredentialStore &
+  WorkspaceMcpNetworkStore;
 
 export {
   type OutboundHttp,
