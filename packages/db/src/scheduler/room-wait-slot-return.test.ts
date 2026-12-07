@@ -844,7 +844,7 @@ async function longSession(): Promise<string> {
 }
 
 describe("a turn carried back after a yield, whose Pod never places", () => {
-  test("2 slots, a long share of 1: a long session in line takes the long slot on the pass the carrier's slot first comes back, and again each time the carrier, unmarked, took it and gave it back", async () => {
+  test("2 slots: a long session in line takes the free slot at once while the carrier waits for room in the other, and keeps it when the carrier's slot comes back", async () => {
     const backend = new PinnedRoomBackend();
     const x = await carrierOfYield();
     backend.pinned.add(x);
@@ -857,54 +857,13 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     expect(await heldLaunch(x)).toBeDefined();
     const l = await longSession();
 
-    /** Passes until X's slot comes back; L holds by the end of that pass. */
-    const untilReturned = async () => {
-      for (let i = 0; i < 4 && (await heldLaunch(x)); i += 1) {
-        expect(await heldLaunch(l)).toBeUndefined();
-        await pass(backend, 2);
-      }
-      expect(await heldLaunch(x)).toBeUndefined();
-      expect(await heldLaunch(l)).toBeDefined();
-    };
-
+    // Long work in both slots: no count of it holds L back.
     await pass(backend, 2);
-    expect(await heldLaunch(l)).toBeUndefined();
+    expect(await heldLaunch(l)).toBeDefined();
     await age(x, "15 minutes 1 second");
-    await untilReturned();
-    // Seven windows on: L keeps the long slot. X, back over the share with
-    // no one else in line, is tried again only in the slot nobody holds:
-    // every other window, its mark over, it takes that slot, waits for
-    // room, and gives it back.
-    for (let window = 0; window < 7; window += 1) {
-      for (let i = 0; i < 3; i += 1) await pass(backend, 2);
-      expect(await heldLaunch(l)).toBeDefined();
-      expect((await heldLaunch(x)) !== undefined).toBe(window % 2 === 1);
-      await windowGoesBy(x);
-    }
-    expect(await launchesOf(x)).toHaveLength(4);
+    expect((await pass(backend, 2)).slotsReturnedForRoom).toHaveLength(1);
+    expect(await heldLaunch(l)).toBeDefined();
     expect(await launchesOf(l)).toHaveLength(1);
-
-    // L's worker goes; X, unmarked, carries its turn back into its place
-    // and waits for room again; once it gives the slot back, L has it.
-    const held = await heldLaunch(l);
-    if (!held) throw new Error("L holds nothing");
-    await db
-      .update(executions)
-      .set({ desiredState: "terminated" })
-      .where(eq(executions.id, held.executionId));
-    await passUntil(
-      backend,
-      async () =>
-        (await heldLaunch(l)) === undefined &&
-        (await heldLaunch(x)) !== undefined,
-      4,
-      2,
-    );
-    await pass(backend, 2);
-    await age(x, "15 minutes 1 second");
-    await untilReturned();
-    expect(await launchesOf(x)).toHaveLength(5);
-    expect(await launchesOf(l)).toHaveLength(2);
     expect(
       await db
         .select({ status: turns.status })

@@ -2775,22 +2775,72 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("no more calls are held than the cap: the one over it is answered at once", async () => {
+    test("seventy model calls in one outage are all held, the sixty-fifth and after too, and all go upstream once the store is back", async () => {
+      const up = upstream(() => Response.json({ id: "msg_1" }));
+      let down = true;
+      const auth = authorizer((body) =>
+        down ? undecided() : grant(up.port)(body),
+      );
+      const server = proxy(auth.url, up.port, {
+        undecidedHold: { ms: 3_000, backoffMs: [300] },
+        maxExchangesPerClient: 70,
+      });
+      let answered = 0;
+      const calls: Promise<number | null>[] = [];
+      for (let call = 0; call < 70; call += 1) {
+        calls.push(
+          // A connection the proxy closed early shows as no status.
+          messages(server.port)
+            .then((response) => response.status)
+            .catch(() => null)
+            .finally(() => {
+              answered += 1;
+            }),
+        );
+        // Seventy connections opened in one tick fail locally on macOS.
+        await Bun.sleep(5);
+      }
+      await Bun.sleep(100);
+      expect(answered).toBe(0);
+      down = false;
+      expect(await Promise.all(calls)).toEqual(
+        Array.from({ length: 70 }, () => 200),
+      );
+      expect(up.seen).toHaveLength(70);
+    });
+
+    test("seventy model calls in one outage are each held the whole hold, the sixty-fifth and after too: past it each is answered 503, and nothing was sent", async () => {
       const up = upstream(() => new Response("ok"));
       const auth = authorizer(undecided);
       const server = proxy(auth.url, up.port, {
-        undecidedHold: { ms: 1_000, backoffMs: [900], max: 1 },
+        // Asked once each: the hold ends before the ask again.
+        undecidedHold: { ms: 600, backoffMs: [1_000] },
+        maxExchangesPerClient: 70,
       });
-      const first = messages(server.port);
-      await until(() => auth.asked.length === 1);
-      // Its answer is back and the hold begun before the second arrives.
-      await Bun.sleep(50);
-      const over = await messages(server.port);
-      expect(over.status).toBe(503);
-      expect(over.headers.get("retry-after")).toBe("1");
-      await over.text();
-      expect(auth.asked).toHaveLength(2);
-      expect((await first).status).toBe(503);
+      const calls: Promise<{ status: number | null; heldMs: number }>[] = [];
+      for (let call = 0; call < 70; call += 1) {
+        const started = performance.now();
+        calls.push(
+          messages(server.port)
+            .then(async (response) => {
+              await response.text();
+              return response.status;
+            })
+            .catch(() => null)
+            .then((status) => ({
+              status,
+              heldMs: performance.now() - started,
+            })),
+        );
+        await Bun.sleep(5);
+      }
+      const answered = await Promise.all(calls);
+      expect(answered.map(({ status }) => status)).toEqual(
+        Array.from({ length: 70 }, () => 503),
+      );
+      expect(Math.min(...answered.map(({ heldMs }) => heldMs))).toBeGreaterThan(
+        500,
+      );
       expect(up.seen).toEqual([]);
     });
 

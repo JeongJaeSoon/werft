@@ -21,7 +21,9 @@ import type { LineGrade } from "./provider-line-hold.ts";
  * A judgment's or a summary's call never stands in it: its caller waits its
  * turn itself, its place given back, and cuts the call long before a hold
  * here would end. It goes on to the authorizer at once, whose answer tells
- * it when to come again.
+ * it when to come again. So "the authorizer is asked of no more exchanges at
+ * once than there are slots" holds for the calls in the line only: these
+ * are asked of over and above them.
  */
 
 /** The token of a judgment's or a summary's one call. */

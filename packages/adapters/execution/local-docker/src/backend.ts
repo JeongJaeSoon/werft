@@ -50,7 +50,7 @@ import {
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
-import { assertNetworkRoom } from "./network-room.ts";
+import { addressPoolRoomError, assertNetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -1282,7 +1282,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         // Lost a create race; the winner is judged below like any network
         // that was already there.
         if (!(error instanceof DockerApiError) || error.status !== 409) {
-          throw error;
+          throw addressPoolRoomError(intent, error) ?? error;
         }
       }
       network = await this.client.inspectNetwork(name);

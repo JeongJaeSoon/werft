@@ -461,7 +461,7 @@ describe("WorkerGateway", () => {
         };
       },
     };
-    const long = { longSharePercent: 50, longTurnSec: 60, longSessionSec: 600 };
+    const long = { longTurnSec: 60, longSessionSec: 600 };
     const seats = {
       slotLimit: 8,
       ownerSharePercent: 25,

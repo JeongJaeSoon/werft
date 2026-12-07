@@ -65,6 +65,7 @@ import {
   answeredInLine,
   callerWaitsReply,
   caughtRounds,
+  decidedWithin,
   hasReasonCode,
   heldGradeOf,
   heldInLine,
@@ -76,7 +77,6 @@ import {
   lineGradeOf,
   lineHeaders,
   lineWait,
-  outageHold,
   PROVIDER_REQUEST_TOO_LARGE,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
@@ -213,12 +213,6 @@ const BUILTIN_RETRY_AFTER_SECONDS = 5;
 const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
 /** Waits between those asks; the last repeats. */
 const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
-/**
- * Calls held that way at once: a quarter of the exchange slots, so an
- * outage's held calls leave the other routes theirs. One over it is
- * answered undecided at once.
- */
-const DEFAULT_MAX_UNDECIDED_HELD = DEFAULT_MAX_EXCHANGES / 4;
 const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
@@ -1416,10 +1410,10 @@ export type CredentialProxyOptions = {
   usageReportBackoffMs?: readonly number[];
   /**
    * How a provider call the authorizer could not decide is held: for how
-   * long, the waits between asks, and how many calls at once. `ms` is also
-   * how long any request's body may stop arriving.
+   * long and the waits between asks; however many are held at once. `ms` is
+   * also how long any request's body may stop arriving.
    */
-  undecidedHold?: { ms?: number; backoffMs?: readonly number[]; max?: number };
+  undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
   /** How long a call is held for its turn, by grade (LINE_HOLD_MS). */
   lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
   /** Roots for https upstreams; tests name a private CA. */
@@ -1511,11 +1505,8 @@ export function startCredentialProxy(
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
   const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
-  const heldForDecision = outageHold(
-    options.undecidedHold?.max ?? DEFAULT_MAX_UNDECIDED_HELD,
-    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS,
-    logger,
-  );
+  const undecidedBackoffMs =
+    options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
   const authorizeUrl = new URL("/authorize", options.authorizer.url);
   const authorizerHost =
     hostKey(authorizeUrl.hostname) ?? normalizeHost(authorizeUrl.hostname);
@@ -3792,10 +3783,13 @@ export function startCredentialProxy(
           );
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.
-            heldForDecision(
+            decidedWithin(
               ask,
+              {
+                ms: holdMs - (performance.now() - askedAt),
+                backoffMs: undecidedBackoffMs,
+              },
               clock,
-              holdMs - (performance.now() - askedAt),
               authorized,
             ),
             bodyStalled,

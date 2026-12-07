@@ -161,15 +161,14 @@ export function lineCounts(
  * The session's place in line, in the order free slots are handed out.
  * Only the first `SESSION_WAIT_PLACE_COUNTED` of each owner's source are
  * read, and that many picks are exact: every session ahead of one within
- * them is among them. Further down, the place is not counted. Long work
- * passed over while long work holds its share has no place: null.
+ * them is among them. Further down, the place is not counted.
  */
 export async function linePlace(
   db: Database,
   sessionId: string,
   budget: SessionBudget,
   seats: SeatSettings,
-): Promise<{ place: number | null; counted: number } | null> {
+): Promise<{ place: number | null; counted: number }> {
   const counted = SESSION_WAIT_PLACE_COUNTED;
   const line = await readLineFacts(db, {
     limit: counted,
@@ -177,17 +176,13 @@ export async function linePlace(
     eligible: awaitingLaunch(db, budget),
     longWork: { turnSec: seats.longTurnSec, sessionSec: seats.longSessionSec },
   });
-  const { launches, heldBack } = planLaunches({
+  const { launches } = planLaunches({
     seats: counted,
     slotLimit: seats.slotLimit,
     ownerSharePercent: seats.ownerSharePercent,
-    longSharePercent: seats.longSharePercent,
-    longRunning: line.longRunning,
-    longHeld: line.longHeld,
     owners: line.owners,
     waiting: line.waiting,
   });
-  if (heldBack.some((held) => held === sessionId)) return null;
   const index = launches.findIndex((pick) => pick.sessionId === sessionId);
   return { place: index === -1 ? null : index + 1, counted };
 }

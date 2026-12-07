@@ -195,7 +195,7 @@ export type SchedulerOptions = {
    */
   ownerSharePercent?: Setting<number>;
   /**
-   * What makes work long and its share of the slots, read once per pass;
+   * What makes work long, read once per pass;
    * left out, `SEAT_RULES`'s. While a read fails nothing is launched.
    */
   longWork?: Setting<LongWorkSettings>;
