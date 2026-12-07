@@ -1205,7 +1205,6 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
   expect(workflow.jobs["e2e-gate"]?.needs).toEqual(["changes", "e2e"]);
 });
 
-
 test("a reused PR run passes the required gates only with its URL", () => {
   const reused = "https://github.com/o/r/actions/runs/1";
   const check = {
