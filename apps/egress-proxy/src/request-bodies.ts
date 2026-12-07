@@ -1,4 +1,5 @@
 /** Credential route request bodies: whose room they are held in, and how they are read. */
+import { readFileSync } from "node:fs";
 import type { EgressPurpose } from "./credential.ts";
 
 /**
@@ -15,6 +16,93 @@ export type BodyRoom = "stored" | "called" | "other";
 export function bodyRoomOf(purpose: EgressPurpose): BodyRoom {
   if (purpose === "object_store") return "stored";
   return purpose === "provider" ? "called" : "other";
+}
+
+/** The rooms when the container's memory is not known: 512, 512 and 128 MiB. */
+export const DEFAULT_BODY_ROOM_MIB: Readonly<Record<BodyRoom, number>> = {
+  stored: 512,
+  called: 512,
+  other: 128,
+};
+
+/**
+ * The largest single body each room's routes take (credential.ts), so one
+ * always fits however little memory the container has.
+ */
+export const BODY_ROOM_FLOOR_MIB: Readonly<Record<BodyRoom, number>> = {
+  stored: 512,
+  called: 32,
+  other: 32,
+};
+
+/**
+ * Measured on Linux (oven/bun:1.3.14, VmRSS): the most resident memory per
+ * body byte held across four runs. The working is in infra/compose.core.yml.
+ */
+const RSS_PER_BODY_BYTE = 2.02;
+
+/** Response queues 64 + forward proxy queues 2048 + Bun itself 256. */
+const BESIDE_BODIES_MIB = 64 + 2048 + 256;
+
+const MIB = 1024 * 1024;
+
+/** cgroup v2 first, then v1. */
+const MEMORY_FILES = [
+  "/sys/fs/cgroup/memory.max",
+  "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+] as const;
+
+function readOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The container's memory in MiB, or null when none is set or none is readable. */
+export function containerMemoryMib(
+  read: (path: string) => string | null = readOrNull,
+): number | null {
+  for (const path of MEMORY_FILES) {
+    const text = read(path)?.trim();
+    if (text === undefined) continue;
+    const bytes = Number(text);
+    // "max" on v2; v1 says "none set" with a number near 2^63.
+    if (!Number.isSafeInteger(bytes) || bytes <= 0) return null;
+    return bytes / MIB;
+  }
+  return null;
+}
+
+/**
+ * Each room in MiB, solved from the container's memory:
+ * rooms x 2.02 + 2368 MiB < memory, shared 4:4:1 as the defaults are, each
+ * at least its largest single body. `given` (the env) wins. `fits` is false
+ * when the rooms take more than the memory leaves for them.
+ */
+export function bodyRoomsFor(
+  memoryMib: number | null,
+  given: Partial<Record<BodyRoom, number>>,
+): { rooms: Record<BodyRoom, number>; fits: boolean } {
+  const spare =
+    memoryMib === null
+      ? null
+      : (memoryMib - BESIDE_BODIES_MIB) / RSS_PER_BODY_BYTE;
+  const solved = (room: BodyRoom, parts: number) =>
+    spare === null
+      ? DEFAULT_BODY_ROOM_MIB[room]
+      : Math.max(BODY_ROOM_FLOOR_MIB[room], Math.floor((spare * parts) / 9));
+  const rooms = {
+    stored: given.stored ?? solved("stored", 4),
+    called: given.called ?? solved("called", 4),
+    other: given.other ?? solved("other", 1),
+  };
+  const bodies = rooms.stored + rooms.called + rooms.other;
+  const fits =
+    memoryMib === null ||
+    bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
+  return { rooms, fits };
 }
 
 /** One request's bytes in its room: grown as a chunked body arrives, freed once. */

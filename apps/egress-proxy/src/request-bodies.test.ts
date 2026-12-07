@@ -3,6 +3,8 @@ import {
   BodyCrowdedError,
   BodyTooLargeError,
   bodyRoomOf,
+  bodyRoomsFor,
+  containerMemoryMib,
   createHeldBodies,
   type HeldBody,
   readWhole,
@@ -41,6 +43,79 @@ describe("bodyRoomOf", () => {
     ] as const) {
       expect(bodyRoomOf(purpose)).toBe("other");
     }
+  });
+});
+
+describe("bodyRoomsFor", () => {
+  const v2 = "/sys/fs/cgroup/memory.max";
+  const v1 = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
+  const files =
+    (written: Record<string, string>) =>
+    (path: string): string | null =>
+      written[path] ?? null;
+  const roomsFrom = (
+    written: Record<string, string>,
+    given: Parameters<typeof bodyRoomsFor>[1] = {},
+  ) => bodyRoomsFor(containerMemoryMib(files(written)), given);
+
+  test("memory.max 5120 MiB gives 605, 605 and 151 MiB", () => {
+    expect(roomsFrom({ [v2]: "5368709120\n" })).toEqual({
+      rooms: { stored: 605, called: 605, other: 151 },
+      fits: true,
+    });
+  });
+
+  test("memory.max 3072 MiB gives 154 and 38 MiB, and the object store keeps room for its largest body", () => {
+    expect(roomsFrom({ [v2]: "3221225472\n" })).toEqual({
+      rooms: { stored: 512, called: 154, other: 38 },
+      fits: false,
+    });
+  });
+
+  test('memory.max "max" keeps 512, 512 and 128 MiB', () => {
+    expect(roomsFrom({ [v2]: "max\n", [v1]: "3221225472\n" })).toEqual({
+      rooms: { stored: 512, called: 512, other: 128 },
+      fits: true,
+    });
+  });
+
+  test("no memory file keeps 512, 512 and 128 MiB", () => {
+    expect(roomsFrom({})).toEqual({
+      rooms: { stored: 512, called: 512, other: 128 },
+      fits: true,
+    });
+  });
+
+  test("cgroup v1 is read when v2 is absent, and its unset value is no memory", () => {
+    expect(roomsFrom({ [v1]: "5368709120\n" }).rooms).toEqual({
+      stored: 605,
+      called: 605,
+      other: 151,
+    });
+    expect(roomsFrom({ [v1]: "9223372036854771712\n" }).rooms).toEqual({
+      stored: 512,
+      called: 512,
+      other: 128,
+    });
+  });
+
+  test("under 2368 MiB every room is its largest single body", () => {
+    expect(roomsFrom({ [v2]: "2147483648" })).toEqual({
+      rooms: { stored: 512, called: 32, other: 32 },
+      fits: false,
+    });
+  });
+
+  test("a room the env sets wins over memory; the others are still solved", () => {
+    expect(roomsFrom({ [v2]: "5368709120" }, { called: 100 })).toEqual({
+      rooms: { stored: 605, called: 100, other: 151 },
+      fits: true,
+    });
+    expect(roomsFrom({}, { stored: 7, called: 8, other: 9 }).rooms).toEqual({
+      stored: 7,
+      called: 8,
+      other: 9,
+    });
   });
 });
 
