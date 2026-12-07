@@ -15,7 +15,7 @@ type EventCodec = Parameters<typeof createNeutralizer>[0][number];
 // shape (moved here from platform's event-codecs.test.ts, which cannot import
 // the adapter).
 const secondEngine: EventCodec = {
-  kind: "pi_coding_agent",
+  kind: "claude_agent_sdk",
   withNeutralFields(event) {
     const data = event.data as Record<string, unknown>;
     const item = (data.item ?? data.message) as
@@ -62,7 +62,7 @@ test("a second engine's reply body reads through the neutral fields alone", () =
       source_sequence: index + 1,
       occurred_at: "2026-10-27T00:00:00.000Z",
     });
-    const neutral = neutralFieldsOf(neutralize, "pi_coding_agent", event);
+    const neutral = neutralFieldsOf(neutralize, "claude_agent_sdk", event);
     return sessionEventPayloadSchema.parse({
       event: event.event,
       data: withStoredNeutralFields(event.data, neutral),

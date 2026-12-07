@@ -150,7 +150,6 @@ integration("judgment batches across workers", () => {
           await new Promise((resolve) => setTimeout(resolve, 50));
           return { modelCalled: true, left: [] };
         },
-        async rateLimited() {},
       };
       const worker = () =>
         runJudgmentBatches({
@@ -321,9 +320,6 @@ integration("judgment batches across workers", () => {
             judged.push(batch.channelId);
             return { modelCalled: true, left: [] };
           },
-          async rateLimited(batch: JudgmentBatch) {
-            judged.push(`${batch.channelId}:rate_limited`);
-          },
         },
         logger: { warn() {} },
         deadline: Date.now() + 10_000,
@@ -363,26 +359,30 @@ integration("judgment batches across workers", () => {
     expect(ours()).toEqual([open.channelId, blocked.channelId]);
   });
 
-  test("a channel past its cap still closes its rate-limited batch while its M1 place is taken", async () => {
+  test("a channel with 12 judgments in the hour is judged again once its M1 place is free, and never before", async () => {
     const place = await heardChannel();
     await quietPost(place, "800.000100");
-    await unknownM1Call(place.channelId);
+    const callId = await unknownM1Call(place.channelId);
     await pool.query(
       `INSERT INTO judgment_batches (id, workspace_id, agent_id,
          conversation_id, slack_team_id, slack_channel_id, release_id, state,
          model_called, closed_at, ended_at)
        SELECT gen_random_uuid(), $1, $2, c.id, $3, $4, $5, 'judged', true,
          now() - interval '1 minute', now() - interval '1 minute'
-       FROM conversations c, surface_bindings sb,
-         generate_series(1, sb.m1_judgments_per_hour)
-       WHERE c.agent_id = $2 AND c.kind = 'channel' AND c.channel_id = $4
-         AND sb.agent_id = $2 AND sb.external_surface_id = $4`,
+       FROM conversations c, generate_series(1, 12)
+       WHERE c.agent_id = $2 AND c.kind = 'channel' AND c.channel_id = $4`,
       [workspaceId, agentId, TEAM, place.channelId, releaseId],
     );
     const { judged, pass } = judgedChannels();
     await pass();
-    expect(judged.filter((each) => each.startsWith(place.channelId))).toEqual([
-      `${place.channelId}:rate_limited`,
+    expect(judged.filter((each) => each === place.channelId)).toEqual([]);
+    await pool.query(
+      "UPDATE conversation_calls SET state = 'resolved', ended_at = now() WHERE id = $1",
+      [callId],
+    );
+    await pass();
+    expect(judged.filter((each) => each === place.channelId)).toEqual([
+      place.channelId,
     ]);
   });
 

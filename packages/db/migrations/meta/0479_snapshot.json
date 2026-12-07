@@ -1,6 +1,6 @@
 {
-  "id": "ad9a7298-6226-41d2-9313-718e87edf89d",
-  "prevId": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
+  "id": "0cce6183-8a2f-43bf-9927-d7919241db0c",
+  "prevId": "ce0ec7a3-8723-4baf-931f-1358e03481ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7138,6 +7138,47 @@
         "conversation_judgments_answer_check": {
           "name": "conversation_judgments_answer_check",
           "value": "(\"conversation_judgments\".\"target_ts\" IS NULL OR (\"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak' AND \"conversation_judgments\".\"target_ts\" = ANY(\"conversation_judgments\".\"refs\")) IS TRUE) AND (\"conversation_judgments\".\"turn_id\" IS NULL OR \"conversation_judgments\".\"target_ts\" IS NOT NULL) AND (\"conversation_judgments\".\"answer\" IS NULL OR (\"conversation_judgments\".\"target_ts\" IS NOT NULL AND \"conversation_judgments\".\"answer\" IN ('replied','no_reply','no_decision','budget_refused','source_deleted','channel_stopped','not_started')))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_runtime_reports": {
+      "name": "conversation_runtime_reports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "turns_at_once": {
+          "name": "turns_at_once",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_runtime_reports_single_row_check": {
+          "name": "conversation_runtime_reports_single_row_check",
+          "value": "\"conversation_runtime_reports\".\"id\""
+        },
+        "conversation_runtime_reports_turns_at_once_check": {
+          "name": "conversation_runtime_reports_turns_at_once_check",
+          "value": "\"conversation_runtime_reports\".\"turns_at_once\" >= 1"
         }
       },
       "isRLSEnabled": false
@@ -15344,6 +15385,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "first_header_ms": {
+          "name": "first_header_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",

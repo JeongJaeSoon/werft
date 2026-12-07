@@ -1,6 +1,6 @@
 /**
- * What an `openai_responses` session is charged per million tokens, by the
- * model the answer names. List prices, text tokens only, from
+ * What a call to an OpenAI model, such as a GPT model a LiteLLM connection
+ * serves, is charged per million tokens, by the model the answer names. List prices, text tokens only, from
  * https://developers.openai.com/api/docs/pricing; each card carries the day
  * it was last checked against that page. The page gives no date of its own.
  *

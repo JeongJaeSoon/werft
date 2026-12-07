@@ -113,7 +113,9 @@ export function installationLimitsFromEnv(
 }
 
 function parseAll(environment: InstallationLimitsEnvironment): {
-  limits: { [K in keyof InstallationLimits]: InstallationLimits[K] | undefined };
+  limits: {
+    [K in keyof InstallationLimits]: InstallationLimits[K] | undefined;
+  };
   problems: string[];
 } {
   const { problems, read } = settingProblems();
