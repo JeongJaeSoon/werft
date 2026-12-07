@@ -7399,7 +7399,7 @@ export interface components {
                 park_at: string | null;
                 /**
                  * Format: date-time
-                 * @description When the earliest of the requests stops taking answers. An expired request is denied.
+                 * @description When the earliest of the requests expires. An expired request is denied, unless its park still holds the session (`expired`).
                  */
                 expires_at: string;
             } | null;

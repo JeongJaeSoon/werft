@@ -350,7 +350,7 @@ function inputWaitOf(
  * parked row makes it `parked`, a park the platform is draining `parking`,
  * anything else open `waiting`. With nothing open, a session still paused
  * for its park reads `expired` when every request of the turn it parked
- * expired, the group it would resume on. Judged at `readAt` (`READ_AT` of
+ * expired or lapsed unanswered, the group it would resume on. Judged at `readAt` (`READ_AT` of
  * the statement that projected the rows' status), so a session never reads
  * needs_input beside a wait of null.
  */
@@ -396,7 +396,12 @@ export async function readInputWaits(
     parkHeld.length === 0
       ? []
       : await executor
-          .select({ ...select, settledOutcome: pendingRequests.settledOutcome })
+          .select({
+            ...select,
+            settledOutcome: pendingRequests.settledOutcome,
+            // Lapsed unanswered before a pass settled it, as the list reads it.
+            lapsed: sql<boolean>`${pendingRequests.resolvedAt} IS NULL AND ${pendingRequests.answeredAt} IS NULL AND ${pendingRequests.expiresAt} <= ${readAt}::timestamptz`,
+          })
           .from(pendingRequests)
           .where(
             and(
@@ -437,7 +442,9 @@ export async function readInputWaits(
     result.set(
       row.id,
       group.length > 0 &&
-        group.every((request) => request.settledOutcome === "expired")
+        group.every(
+          (request) => request.settledOutcome === "expired" || request.lapsed,
+        )
         ? inputWaitOf("expired", group)
         : null,
     );

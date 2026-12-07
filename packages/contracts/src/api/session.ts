@@ -454,7 +454,7 @@ export const inputWaitSchema = z
     }),
     expires_at: timestampSchema.meta({
       description:
-        "When the earliest of the requests stops taking answers. An expired request is denied.",
+        "When the earliest of the requests expires. An expired request is denied, unless its park still holds the session (`expired`).",
     }),
   })
   .strict();

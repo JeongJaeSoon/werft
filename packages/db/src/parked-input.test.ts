@@ -15,6 +15,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
+  createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   expireParkedGroups,
@@ -605,6 +606,30 @@ describe("a park every request of which expired unanswered", () => {
       [turn.requestId, true],
     ]);
     expect(listed?.[0]?.on_expiry).toBe("hold");
+  });
+
+  test("its session reads the wait expired once the request lapses, before a pass settles it, as its list already does", async () => {
+    const turn = await parked();
+    await lapse(turn.requestId);
+    const wait = async () =>
+      (
+        await createPostgresSessionReader(db).getSession(
+          OWNER.ownerId,
+          turn.sessionId,
+        )
+      )?.input_wait;
+
+    expect(await wait()).toMatchObject({
+      state: "expired",
+      request_ids: [turn.requestId],
+    });
+    const listed = await createPostgresPendingRequests(db).listOpen(
+      OWNER.ownerId,
+      turn.sessionId,
+    );
+    expect(listed?.map((item) => item.expired)).toEqual([true]);
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([turn.sessionId]);
+    expect((await wait())?.state).toBe("expired");
   });
 
   test("a person's input wakes it: the turn goes on with the denial, then the input, and the session resumes", async () => {
