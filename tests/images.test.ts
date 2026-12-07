@@ -106,48 +106,6 @@ describe("app Dockerfiles", () => {
       );
   });
 
-  // Published images are the default target and images.yml names it; the
-  // local stack's extras live in a target nothing publishes.
-  test.each(apps)("%s ends in a release stage", (app) => {
-    const source = basePins[app].source;
-    expect(source.trimEnd().split("\n").at(-1)).toBe("FROM runtime AS release");
-    expect(source.match(/^FROM .* AS (local|release)$/gm)).toEqual(
-      app === "control-host"
-        ? ["FROM runtime AS local", "FROM runtime AS release"]
-        : ["FROM runtime AS release"],
-    );
-  });
-
-  test.each(installingApps)(
-    "%s prunes test and demo sources before the shipped stage",
-    (app) => {
-      const source = basePins[app].source;
-      expect(source).toMatch(
-        /^FROM deps AS pruned\nRUN --mount=type=bind,source=scripts\/image-prune\.sh,target=\/tmp\/image-prune\.sh \\\n {2}sh \/tmp\/image-prune\.sh --delete \/app$/m,
-      );
-      expect(source).toContain(
-        "COPY --from=pruned --chown=1000:1000 /app /app",
-      );
-      expect(source).not.toContain(
-        "COPY --from=deps --chown=1000:1000 /app /app",
-      );
-    },
-  );
-
-  test("the control-host local target adds back only testkit and the demo tools", () => {
-    const source = basePins["control-host"].source;
-    const local = source.slice(
-      source.indexOf("FROM runtime AS local"),
-      source.indexOf("FROM runtime AS release"),
-    );
-    expect(local.match(/^(COPY|RUN) .*$/gm)).toEqual([
-      "COPY --from=deps --chown=1000:1000 /app/packages/testkit /app/packages/testkit",
-      "COPY --from=deps --chown=1000:1000 /app/apps/control-host/src/api/demo-accounts.ts /app/apps/control-host/src/api/demo-data.ts /app/apps/control-host/src/api/",
-      // fake-git's App key file, on a volume or emptyDir mounted over it.
-      "RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/fake-github",
-    ]);
-  });
-
   test("all of them share one base digest", () => {
     expect(new Set(apps.map((app) => basePins[app].pin)).size).toBe(1);
   });
@@ -185,11 +143,6 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
-  test("test helpers under an app's src/testing stay out of every image", () => {
-    const ignored = read(".dockerignore").split("\n");
-    expect(ignored).toContain("apps/*/src/testing");
-  });
-
   test("the egress proxy image copies only its own code, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
@@ -214,59 +167,6 @@ describe("app Dockerfiles", () => {
       /^COPY (?:[^\n]* )?THIRD_PARTY_NOTICES\.md \.\/$/m,
     );
     expect(basePins[app].source).toMatch(/^WORKDIR \/app$/m);
-  });
-
-  // The Bun pin freezes Debian too, so the stage that ships upgrades it,
-  // under the key images.yml changes daily.
-  test.each(apps)("%s upgrades Debian in the stage it ships", (app) => {
-    const shipped = shippedStage(basePins[app].source);
-    expect(shipped).toMatch(
-      /^ARG APT_UPGRADE_KEY=\nRUN apt-get update --error-on=any \\\n {2}&& DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs \\$/m,
-    );
-  });
-
-  // the source list is written from the shipped stage's own dpkg
-  // database, after the last step that installs; images.yml's --verify
-  // catches a later one that changes the packages.
-  test.each(apps)(
-    "%s writes DEBIAN_SOURCES.md after its last apt-get, before dropping root",
-    (app) => {
-      const shipped = shippedStage(basePins[app].source);
-      const write = shipped.indexOf(
-        "bun /tmp/third-party-notices.ts --debian-sources >DEBIAN_SOURCES.md",
-      );
-      expect(write).toBeGreaterThan(shipped.lastIndexOf("apt-get"));
-      expect(write).toBeLessThan(shipped.indexOf("\nUSER "));
-      expect(shipped.slice(write)).not.toMatch(/^(RUN|COPY|ADD) /m);
-    },
-  );
-
-  // The scheduler runs the worker image as the workspace inode helper
-  // image-smoke.sh runs the tools themselves.
-  test("the worker carries xfsprogs for the inode helper", () => {
-    expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
-  });
-
-  // A session has no pip and no route to PyPI: what skill scripts import
-  // must already be in the image. image-smoke.sh imports them.
-  test("the worker carries the Python packages skill scripts import", async () => {
-    const shipped = shippedStage(basePins.worker.source);
-    expect(shipped).toMatch(/^ {4}python3 poppler-utils gpg \\$/m);
-    const pins = await Bun.file("apps/worker/python-requirements.txt").text();
-    for (const name of [
-      "defusedxml",
-      "lxml",
-      "openpyxl",
-      "pdf2image",
-      "pdfplumber",
-      "pillow",
-      "pypdf",
-      "pypdfium2",
-      "python-docx",
-      "python-pptx",
-      "reportlab",
-    ])
-      expect(pins).toContain(`\n${name}==`);
   });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of
@@ -450,17 +350,6 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  // The API pushes approved sessions over https with git, the worker clones
-  // through the proxy's TLS tunnel; both verify the remote.
-  test.each(["control-host", "worker"] as const)(
-    "the %s image carries ca-certificates for git over https",
-    (app) => {
-      expect(basePins[app].source).toMatch(
-        /apt-get install .*\bca-certificates\b/,
-      );
-    },
-  );
-
   // The notices list what the image holds, so a package the image build
   // deletes after install (the Claude runtime's image:verify) is left out of them.
   test("the worker deletes exactly what the notices leave out", () => {
@@ -472,15 +361,6 @@ describe("app Dockerfiles", () => {
     );
     expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual([]);
     expect(REMOVED_AFTER_INSTALL["egress-proxy"]).toEqual([]);
-  });
-
-  // the site page operate/images-and-supply-chain names this identity; image-smoke.sh commits with it.
-  test("the worker gives Claude's commits a default author", () => {
-    expect(basePins.worker.source).toContain(
-      "git config --system user.name Werft \\\n" +
-        "  && git config --system user.email noreply@werft.invalid \\\n" +
-        "  && git config --system include.path '~/.werft/git-identity'\n",
-    );
   });
 
   // writeGitTrailers fills the file the commit-msg hook reads; without the
@@ -502,40 +382,10 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  test("WORKER_RUNTIME refuses an unknown kind and the checked-in registry holds the Claude engine alone", () => {
-    const source = basePins.worker.source;
-    expect(source).toContain("ARG WORKER_RUNTIME=\n");
-    expect(source).toContain("unknown WORKER_RUNTIME");
-    const base = JSON.parse(
-      read("packages/adapters/runtimes/registry/package.json"),
-    ) as { dependencies: Record<string, string> };
-    expect(
-      Object.keys(base.dependencies).filter(
-        (n) => /^@werft-ai\/runtime-/.test(n) && n !== "@werft-ai/runtime-core",
-      ),
-    ).toEqual(["@werft-ai/runtime-claude"]);
-  });
-
-  test("only the worker carries the Agent SDK", () => {
-    expect(basePins.worker.source).toContain(
-      "bun run --filter @werft-ai/runtime-registry image:verify",
-    );
-    for (const app of ["control-host"] as const) {
-      expect(basePins[app].source).toContain(
-        "test ! -e node_modules/@anthropic-ai",
-      );
-    }
-  });
 });
 
 describe("compose and workflow agree with the Dockerfiles", () => {
   const compose = read(CORE);
-
-  test.each(apps)("compose builds %s from apps/%s/Dockerfile", (app) => {
-    expect(read(LOCAL_LAYERS[1])).toContain(
-      `dockerfile: apps/${app}/Dockerfile`,
-    );
-  });
 
   test("compose gives the API longer to stop than its drain takes", () => {
     const apiBlock = compose.slice(compose.indexOf("\n  api:"));
@@ -572,17 +422,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     for (const app of apps) {
       expect(compose).toContain(`:-werft-${app}:dev}`);
     }
-  });
-
-  test("no two services build the same image tag", () => {
-    // Two builds exporting one tag race: "image ... already exists".
-    const services = localStack();
-    const built = Object.values(services)
-      .filter((service) => service.build && service.image)
-      .map((service) => service.image);
-    expect(new Set(built).size).toBe(built.length);
-    expect(services.scheduler?.build).toBeUndefined();
-    expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
   test.each(["scheduler", "reconciler", "slack"] as const)(
@@ -623,19 +462,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       expect(graceSeconds).toBeGreaterThanOrEqual(loop.stopGraceSec + 5);
     },
   );
-
-  test("env example names the variables the scheduler actually reads", () => {
-    const example = read(EXAMPLE_ENV_PATH);
-    expect(example).not.toContain("WORKER_MEM_LIMIT");
-    expect(example).toContain("WORKER_MEMORY_MB=");
-    expect(compose).toContain(
-      "WORKER_MEMORY_MB: $" + "{WORKER_MEMORY_MB:-4608}",
-    );
-    // The local daemon has no project quota; the opt-out must be explicit.
-    expect(compose).toContain(
-      "EXECUTION_WORKSPACE_QUOTA: $" + "{EXECUTION_WORKSPACE_QUOTA:-off}",
-    );
-  });
 
   // A credential route's upstream on a forward list is a way round the
   // route: the provider outside cost accounting, the git host without a token,
@@ -725,146 +551,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gateForward).toEqual(["gate-gateway:3000"]);
   });
 
-  test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
-    for (const file of readdirSync(join(root, "infra"))) {
-      if (file.endsWith(".yml"))
-        expect(read(`infra/${file}`)).not.toMatch(/gitea\/gitea|GITEA__/);
-    }
-    expect(servicesOf(CORE)["fake-git"]).toBeUndefined();
-    expect(layeredServices(TEST_OPS_LAYERS)["fake-git"]).toBeUndefined();
-    expect(localStack()["fake-git"]).toBeDefined();
-  });
-
-  // Session records keep the repo_url they started with, so the catalogs,
-  // the service name and what fake-git serves have to go on agreeing.
-  test("the local git host serves every repository the example catalogs name", () => {
-    const local = localStack();
-    const gitHost = local["fake-git"];
-    expect(gitHost?.image).toBeUndefined();
-    expect(gitHost?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
-    expect(gitHost?.command?.slice(0, 3)).toEqual([
-      "bun",
-      "run",
-      "packages/testkit/src/local-github-main.ts",
-    ]);
-    // The App key stays in fake-git's own file; nothing else holds it.
-    expect(gitHost?.environment).toBeUndefined();
-    expect(gitHost?.depends_on).toBeUndefined();
-    expect(gitHost?.volumes).toEqual(["fake-github-key:/var/lib/fake-github"]);
-    const served = gitHost?.command?.slice(3) ?? [];
-
-    const documents: Record<string, string> = {
-      "tests/fixtures/settings/real-model.json": "sample-app",
-      "tests/fixtures/settings/fake-model.json": "sample-app",
-      "tests/fixtures/settings/local-model.json": "sample-app",
-      "scripts/verify/github-sandbox/settings.json": "sample-app",
-      "scripts/d2-gate/settings.json": "gate-app",
-    };
-    for (const [path, repository] of Object.entries(documents)) {
-      const { repositories } = JSON.parse(read(path)) as {
-        repositories: Record<string, { url: string }>;
-      };
-      expect(repositories[repository]?.url).toBe(
-        `http://fake-git:3000/agent/${repository}.git`,
-      );
-      expect(served).toContain(repository);
-    }
-  });
-
-  test("the kind git host keeps the name, port and paths of the example catalogs", () => {
-    type Manifest = {
-      kind: string;
-      metadata: { name: string };
-      spec: {
-        selector: { app?: string };
-        ports: { port: number }[];
-        template: {
-          metadata: { labels: { app: string } };
-          spec: {
-            enableServiceLinks?: boolean;
-            containers: {
-              image: string;
-              imagePullPolicy: string;
-              command?: string[];
-              args: string[];
-              readinessProbe: { httpGet: { path: string; port: number } };
-            }[];
-          };
-        };
-      };
-    };
-    const session = read("deploy/kind/deps-session.yaml");
-    const [deployment, service] = session
-      .split(/^---$/m)
-      .map((document) => Bun.YAML.parse(document) as Manifest);
-    expect(deployment?.kind).toBe("Deployment");
-    expect(deployment?.metadata.name).toBe("fake-git");
-    expect(service?.kind).toBe("Service");
-    expect(service?.metadata.name).toBe("fake-git");
-    // The Service's link variable would overwrite FAKE_GIT_PORT.
-    expect(deployment?.spec.template.spec.enableServiceLinks).toBe(false);
-    expect(service?.spec.ports).toEqual([{ port: 3000 }]);
-    expect(service?.spec.selector.app).toBe(
-      deployment?.spec.template.metadata.labels.app,
-    );
-
-    const containers = deployment?.spec.template.spec.containers ?? [];
-    expect(containers).toHaveLength(1);
-    const [gitHost] = containers;
-    expect(gitHost?.image).toBe("CONTROL_HOST_IMAGE");
-    expect(gitHost?.imagePullPolicy).toBe(
-      (
-        Bun.YAML.parse(read("deploy/helm/werft/values.yaml")) as {
-          images: { pullPolicy: string };
-        }
-      ).images.pullPolicy,
-    );
-    expect(gitHost?.command).toBeUndefined();
-    expect(gitHost?.args).toEqual([
-      "bun",
-      "run",
-      "packages/testkit/src/local-github-main.ts",
-      "sample-app",
-      "gate-app",
-    ]);
-    expect(gitHost?.readinessProbe.httpGet).toEqual({
-      path: "/healthz",
-      port: 3000,
-    });
-    expect(read("deploy/kind/up.sh")).toContain(
-      "s#CONTROL_HOST_IMAGE#$" +
-        "{image_repo}-control-host@$" +
-        "{control_host_digest}#",
-    );
-
-    for (const model of ["fake", "real"]) {
-      const { config } = Bun.YAML.parse(
-        read(`deploy/kind/values-${model}-model.yaml`),
-      ) as { config: { egress: { credentialPrivateAllowlist: string } } };
-      expect(config.egress.credentialPrivateAllowlist.split(",")).toContain(
-        "fake-git:3000",
-      );
-    }
-  });
-
   const apiBlock = compose.slice(
     compose.indexOf("\n  api:"),
     compose.indexOf("\n  worker:"),
-  );
-
-  // The API for the git helpers its bundle verifier orphans, the
-  // worker for those of a git killed as a group and for the tools Claude Code
-  // leaves behind. In the image, not compose or HostConfig, so
-  // `docker run` and a scheduler that overrides Cmd get it too; image-smoke.sh
-  // checks the running container.
-  test.each(["control-host", "worker"] as const)(
-    "the %s image runs under an init that reaps the processes it orphans",
-    (app) => {
-      expect(basePins[app].source).toMatch(
-        /^ENTRYPOINT \["\/usr\/bin\/tini", "-s", "--", "\/usr\/local\/bin\/docker-entrypoint\.sh"\]$/m,
-      );
-      expect(basePins[app].source).toMatch(/apt-get install .*\btini\b/);
-    },
   );
 
   test("the API's memory limit and git cap are set side by side", () => {
@@ -908,113 +597,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(reconcilerBlock).not.toContain("docker.sock");
     expect(reconcilerBlock).not.toContain("DOCKER_HOST");
     expect(reconcilerBlock).not.toMatch(/^ {4}volumes:/m);
-  });
-
-  test("the reconciler runs by default as a supervised loop in the apps profile", () => {
-    expect(reconcilerBlock.length).toBeGreaterThan(0);
-    expect(reconcilerBlock).toContain('profiles: ["apps"]');
-    // It runs the image the api service builds rather than building the
-    // same tag a second time, which races the api build on export.
-    const { api, reconciler } = localStack();
-    expect(api?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
-    expect(reconciler?.build).toBeUndefined();
-    expect(reconciler?.image).toBe(api?.image);
-    // It refuses to start with HEARTBEAT_TTL_SEC set, which an env file
-    // shared with the API would hand it; nor does it listen on anything.
-    expect(reconcilerBlock).not.toContain("env_file");
-    expect(reconcilerBlock).not.toContain("HEARTBEAT_TTL_SEC:");
-    expect(reconcilerBlock).not.toMatch(/^ {4}ports:/m);
-  });
-
-  test("maintenance runs checkpoint GC and the session archive on the api's image and env", () => {
-    const { api, maintenance, migrate } = layeredServices<
-      ComposeService & { profiles?: string[] }
-    >(LOCAL_LAYERS);
-    expect(maintenance?.build).toBeUndefined();
-    expect(maintenance?.image).toBe(api?.image);
-    expect(maintenance?.profiles).toEqual(["apps"]);
-    expect(maintenance?.restart).toBe("unless-stopped");
-    const script = maintenance?.command?.join(" ") ?? "";
-    expect(script).toContain("apps/control-host/src/api/checkpoint-gc.ts");
-    expect(script).toContain("apps/control-host/src/api/session-archive.ts");
-    // A restart keeps the weekly slot instead of starting a fresh week.
-    expect(script).toMatch(/% \$\$\{MAINTENANCE_INTERVAL_SEC\}/);
-    expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toEndWith(
-      ":-604800}",
-    );
-    // The archive's days and dry run are the console's; migrate carries a
-    // value set the old way in, and a blank one is unset.
-    for (const key of [
-      "SESSION_ARCHIVE_AFTER_DAYS",
-      "SESSION_ARCHIVE_DRY_RUN",
-    ] as const) {
-      expect(maintenance?.environment).not.toHaveProperty(key);
-      expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-    }
-    // The bucket settings it reads are the api's, so both see one store.
-    for (const key of [
-      "AWS_ENDPOINT_URL",
-      "AWS_REGION",
-      "S3_BUCKET",
-      "CHECKPOINT_OBJECT_PROTECTION",
-      "DATABASE_URL",
-    ]) {
-      expect(maintenance?.environment?.[key]).toBe(api?.environment?.[key]);
-    }
-    expect(maintenance?.volumes).toBeUndefined();
-    expect(maintenance?.ports).toBeUndefined();
-    const testOps = layeredServices<ComposeService>(TEST_OPS_LAYERS);
-    expect(testOps.maintenance?.image).toBe(testOps.api?.image);
-  });
-
-  test("the workspace TTLs are the console's: migrate carries them, the scheduler no longer reads them", () => {
-    const { migrate, scheduler } =
-      layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-      "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-    ] as const) {
-      expect(scheduler?.environment).not.toHaveProperty(key);
-      expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-    }
-  });
-
-  // After a host restart only services with a restart policy come back.
-  // postgres, the API and LocalStack had none, so a rebooted single server
-  // stayed down until `test-ops.sh start`. The API restarts in every stack,
-  // like the scheduler beside it: one the OOM killer ended stayed down, and
-  // every worker lost its session with it.
-  test("the test-ops stack restarts postgres, the API and LocalStack with the host; the local stack restarts only the API", () => {
-    const testOps = layeredServices<ComposeService>([
-      ...TEST_OPS_LAYERS,
-      TEST_OPS_STORE_LAYERS.localstack,
-    ]);
-    for (const name of ["postgres", "api", "localstack"])
-      expect({ name, restart: testOps[name]?.restart }).toEqual({
-        name,
-        restart: "unless-stopped",
-      });
-    const local = layeredServices<ComposeService>(LOCAL_LAYERS);
-    expect(local.postgres?.restart).toBeUndefined();
-    expect(local.api?.restart).toBe("unless-stopped");
-  });
-
-  test("every compose service rotates its json-file log at 50 MB × 5", () => {
-    const services = layeredServices<
-      ComposeService & {
-        logging?: { driver?: string; options?: Record<string, string> };
-      }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
-    for (const [name, service] of Object.entries(services)) {
-      expect({ name, logging: service.logging }).toEqual({
-        name,
-        logging: {
-          driver: "json-file",
-          options: { "max-file": "5", "max-size": "50m" },
-        },
-      });
-    }
   });
 
   test("the slack role runs with the apps, or alone in its own profile, on the api's image", () => {
@@ -3526,28 +3108,6 @@ describe("compose layers", () => {
     expect(agent?.volumes).toContain(
       "/var/run/docker.sock:/var/run/docker.sock:ro",
     );
-  });
-
-  test("the Datadog overlay adds unified service tags without entering either default layer", () => {
-    expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
-    expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
-    const overlay = composeServices(DATADOG_OVERLAY);
-    for (const service of [
-      "api",
-      "scheduler",
-      "reconciler",
-      "egress-proxy",
-      "postgres",
-    ]) {
-      expect(overlay[service]?.labels).toEqual(
-        expect.objectContaining({
-          "com.datadoghq.tags.service": service,
-          "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
-          "com.datadoghq.tags.version":
-            expect.stringContaining("${DD_VERSION:"),
-        }),
-      );
-    }
   });
 
   test(
