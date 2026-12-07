@@ -6550,6 +6550,38 @@ describe("a launch without room on the host", () => {
     expect(row.nonce).toBeNull();
     expect(row.nonceExpiresAt).toBeNull();
   });
+
+  test("with no room on the host for anyone, seven passes in a row fail nothing, and the pass after room comes back launches it", async () => {
+    const h = harness(10);
+    // The daemon has no network address left: every build is refused.
+    h.backend.roomLimit = 0;
+    const [sessionId] = h.store.addUnassigned(1);
+    if (!sessionId) throw new Error("no session");
+
+    for (let pass = 0; pass < 7; pass += 1) {
+      h.store.elapse(11 * 60_000);
+      const summary = await h.run();
+      expect(summary.waitingForRoom).toHaveLength(1);
+      expect(summary.failedLaunches).toEqual([]);
+      expect(summary.launchesQuarantined).toEqual([]);
+    }
+    const [row] = h.store.executions.values();
+    if (!row) throw new Error("no row");
+    expect(h.backend.ensureCalls).toHaveLength(7);
+    expect(row.launchFailureCount).toBe(0);
+    expect(row.desiredState).toBe("running");
+    expect(row.slotReleased).toBe(false);
+    expect(h.store.launchFailures).toEqual([]);
+    expect(h.store.quarantined.size).toBe(0);
+    expect(roomLogs(h.records)).toHaveLength(1);
+
+    h.backend.roomLimit = undefined;
+    const freed = await h.run();
+
+    expect(freed.waitingForRoom).toEqual([]);
+    expect(h.backend.containers.has(`${row.executionId}#1`)).toBe(true);
+    expect(h.store.launchFailures).toEqual([]);
+  });
 });
 
 describe("a full slot limit", () => {

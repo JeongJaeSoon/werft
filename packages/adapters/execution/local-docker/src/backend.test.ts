@@ -107,6 +107,8 @@ class FakeDocker {
   refuseDisconnects = false;
   /** The next network create answers 409 as if a racer had just made it. */
   networkCreateRace: FakeNetwork | null = null;
+  /** Every network create answers this and creates nothing, until cleared. */
+  networkCreateRefusal: { message: string; status: number } | null = null;
   /** Containers whose endpoint names its network without the id. */
   readonly nameOnlyEndpoints = new Set<string>();
   /** What `GET /version` reports; 1.48 is Docker 28. */
@@ -514,6 +516,10 @@ class FakeDocker {
         Name: string;
         Options?: Record<string, string>;
       };
+      if (this.networkCreateRefusal !== null) {
+        const { message, status } = this.networkCreateRefusal;
+        return json({ message }, status);
+      }
       if (this.networkCreateRace !== null) {
         const racer = this.networkCreateRace;
         this.networkCreateRace = null;
@@ -2939,6 +2945,81 @@ describe("LocalDockerBackend worker network limit", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("LocalDockerBackend with the daemon's address pools used up", () => {
+  const workerNetworks = () =>
+    [...docker.networks.values()].filter(
+      (n) => n.labels[LABELS.workerNetwork] === "true",
+    ).length;
+
+  // Verbatim from moby: libnetwork/ipam/allocator.go (v24-v26) and
+  // libnetwork/ipamapi/contract.go ErrNoMoreSubnets (v27 on).
+  for (const [daemon, status, message, reason] of [
+    [
+      "before Docker 27",
+      404,
+      "could not find an available, non-overlapping IPv4 address pool among the defaults to assign to the network",
+      "the Docker daemon has no network address left for a new worker network (could not find an available, non-overlapping IPv4 address pool among the defaults)",
+    ],
+    [
+      "from Docker 27",
+      400,
+      "all predefined address pools have been fully subnetted",
+      "the Docker daemon has no network address left for a new worker network (all predefined address pools have been fully subnetted)",
+    ],
+  ] as const) {
+    test(`${daemon}, seven launches in a row each wait for room and none is a failure`, async () => {
+      docker.networkCreateRefusal = { message, status };
+
+      for (let attempt = 0; attempt < 7; attempt += 1) {
+        const refused = backend.ensureExecution(intentFor());
+        await expect(refused).rejects.toBeInstanceOf(ExecutionRoomError);
+        await expect(refused).rejects.toMatchObject({ reason });
+      }
+
+      expect(workerNetworks()).toBe(0);
+      expect(docker.containers.size).toBe(0);
+    });
+  }
+
+  test("once an address frees up, the next launch builds", async () => {
+    docker.networkCreateRefusal = {
+      message: "all predefined address pools have been fully subnetted",
+      status: 400,
+    };
+    await expect(backend.ensureExecution(intentFor())).rejects.toBeInstanceOf(
+      ExecutionRoomError,
+    );
+
+    docker.networkCreateRefusal = null;
+    const ensured = await backend.ensureExecution(intentFor());
+
+    expect(ensured.created).toBe(true);
+    expect(workerNetworks()).toBe(1);
+  });
+
+  for (const [why, status, message] of [
+    ["a refusal for permission", 403, "operation not permitted"],
+    ["a daemon in trouble", 500, "failed to create network: dbus: timeout"],
+    [
+      "an address pool the request named itself",
+      403,
+      "Pool overlaps with other one on this address space",
+    ],
+  ] as const) {
+    test(`${why} is not room: it fails the launch as before`, async () => {
+      docker.networkCreateRefusal = { message, status };
+
+      const refused = backend.ensureExecution(intentFor());
+
+      await expect(refused).rejects.toBeInstanceOf(DockerApiError);
+      await expect(refused).rejects.not.toBeInstanceOf(ExecutionRoomError);
+      await expect(refused).rejects.toThrow(
+        `Docker API POST /networks/create failed with ${status}`,
+      );
+    });
+  }
 });
 
 describe("LocalDockerBackend.reconcileNetworks", () => {

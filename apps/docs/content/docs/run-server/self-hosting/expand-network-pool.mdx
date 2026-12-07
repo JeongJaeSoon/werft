@@ -32,7 +32,7 @@ daemon 관리 권한과 유지보수 시간, 현재 네트워크·설치 id·slo
 * size를 줄이면(`/28`이면 4096개) 그 daemon에서 자동 할당되는 **다른** 네트워크도 모두 작아진다. /28이면 컨테이너 13개까지다.
 * daemon을 재시작해야 적용되고, 이미 있는 네트워크에는 적용되지 않는다.
 
-**소진 시 동작.** 소진은 조용한 장애가 아니다. 네트워크 create가 `could not find an available, non-overlapping IPv4 address pool`로 실패한다. 그러면 그 launch는 `failedLaunches`로 기록되고 pass는 exit 1로 끝난다. intent는 남아 다음 pass가 다시 시도한다.
+**소진 시 동작.** 풀이 소진되면 Docker가 네트워크 create를 거절한다. Docker 26까지는 `could not find an available, non-overlapping IPv4 address pool among the defaults`, Docker 27부터는 `all predefined address pools have been fully subnetted`라고 답한다. Werft는 이 거절을 launch 실패로 세지 않고 기다린다. 그 launch는 아무것도 만들지 않고 실행 자리를 쥔 채 기다린다. 다른 worker 네트워크가 지워져 주소가 돌아오면 다음 pass가 띄운다. 얼마나 오래 기다려도 기다리던 입력은 `LAUNCH_FAILED`로 끝나지 않는다. 기다리는 동안 scheduler 로그에 `Execution waiting for room; nothing was built`(warn)가 한 번 남고, `fields.reason`은 `the Docker daemon has no network address left for a new worker network (...)`이다. 세션 API의 `wait_reason`은 `waiting_for_capacity`다. 권한 거절이나 daemon 오류처럼 다른 까닭으로 create가 실패하면 전처럼 그 launch는 `failedLaunches`로 기록되고 pass는 exit 1로 끝난다.
 
 **회수는 두 겹이다.**
 
@@ -74,7 +74,7 @@ docker network ls --filter label=werft.worker-network=true \
 
 ## 자주 막히는 곳
 
-주소 풀이 고갈되면 create가 실패하고 launch가 재시도된다. slot limit 밖에 남은 네트워크도 풀을 사용한다. 모르는 구성원이 붙은 네트워크는 흔적을 지우지 말고 조사한다.
+주소 풀이 고갈되면 launch는 실패하지 않고 주소가 돌아올 때까지 기다린다. 오래 기다리면 풀을 넓힌다. slot limit 밖에 남은 네트워크도 풀을 사용한다. 모르는 구성원이 붙은 네트워크는 흔적을 지우지 말고 조사한다.
 
 ## 되돌리기
 

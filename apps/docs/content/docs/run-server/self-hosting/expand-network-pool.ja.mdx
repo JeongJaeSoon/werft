@@ -35,7 +35,7 @@ daemon の管理権限とメンテナンス時間、現在のネットワーク�
 * size を小さくすると（/28 なら 4096 個）、その daemon で自動割り当てされる**他の**ネットワークもすべて小さくなります。/28 にはコンテナが 13 個まで入ります。
 * 適用には daemon の再起動が必要です。既存のネットワークには適用されません。
 
-**枯渇時の動作。** 枯渇は黙って起きる障害ではありません。network create が `could not find an available, non-overlapping IPv4 address pool` で失敗します。その launch は `failedLaunches` に記録され、pass は exit 1 で終了します。intent は残り、次の pass で再試行します。
+**枯渇時の動作。** プールが枯渇すると、Docker は network create を拒否します。Docker 26 までは `could not find an available, non-overlapping IPv4 address pool among the defaults`、Docker 27 からは `all predefined address pools have been fully subnetted` と答えます。Werft はこの拒否を launch の失敗として数えず、待ちます。その launch は何も作らず、実行枠を確保したまま待ちます。ほかの worker ネットワークが削除されてアドレスが戻ると、次の pass が起動します。どれだけ長く待っても、待っていた入力が `LAUNCH_FAILED` で終わることはありません。待つ間、scheduler ログに `Execution waiting for room; nothing was built`（warn）が一度残り、`fields.reason` は `the Docker daemon has no network address left for a new worker network (...)` です。セッション API の `wait_reason` は `waiting_for_capacity` です。権限の拒否や daemon のエラーなど、ほかの理由で create が失敗した場合は、これまでどおりその launch は `failedLaunches` に記録され、pass は exit 1 で終了します。
 
 **回収は二段構えです。**
 
@@ -79,7 +79,7 @@ docker network ls --filter label=werft.worker-network=true \
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-アドレスプールが枯渇すると create が失敗し、launch が再試行されます。slot limit の対象外に残ったネットワークもプールを使います。不明なメンバーが接続したネットワークは痕跡を消さず調査します。
+アドレスプールが枯渇しても launch は失敗せず、アドレスが戻るまで待ちます。長く待つ場合はプールを広げます。slot limit の対象外に残ったネットワークもプールを使います。不明なメンバーが接続したネットワークは痕跡を消さず調査します。
 
 <a id="되돌리기" />
 ## 元に戻す
