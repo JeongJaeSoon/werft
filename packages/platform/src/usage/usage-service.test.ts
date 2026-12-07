@@ -1396,7 +1396,7 @@ describe("usage service", () => {
       ],
     });
   });
-  test("a hidden recent achievement has no session, title or link fields, and its pull request's address when it has one", async () => {
+  test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them", async () => {
     const notRead = async () => {
       throw new Error("not read");
     };
@@ -1414,6 +1414,7 @@ describe("usage service", () => {
       agentName: "Bot",
       sessionCostUsd: "0.500000",
       sessionAchievementCount: 1,
+      fileChanges: null,
     };
     const bound = createUsageService({
       authorization: createAuthorizationPolicy(),
@@ -1454,6 +1455,8 @@ describe("usage service", () => {
           recent: [
             {
               ...shown,
+              evidenceKind: "github_pull_request",
+              fileChanges: { added: 2, modified: 3, removed: 0 },
               hidden: true,
               link: "https://github.com/acme/shop/pull/7",
             },
@@ -1477,6 +1480,7 @@ describe("usage service", () => {
         "agent_name",
         "created_at",
         "evidence_kind",
+        "file_changes",
         "hidden",
         "id",
         "judge",
@@ -1494,6 +1498,7 @@ describe("usage service", () => {
         "agent_name",
         "created_at",
         "evidence_kind",
+        "file_changes",
         "hidden",
         "id",
         "judge",
@@ -1507,5 +1512,9 @@ describe("usage service", () => {
       ],
     ]);
     expect(recent[0]?.link).toBe("https://github.com/acme/shop/pull/7");
+    expect(recent.map((row) => row.file_changes)).toEqual([
+      { added: 2, modified: 3, removed: 0 },
+      null,
+    ]);
   });
 });
