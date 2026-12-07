@@ -11,7 +11,7 @@ export const memoryAccessKo = {
   "memoryAccess.loading": "기억 설정을 불러오는 중",
   "memoryAccess.ceiling.title": "에이전트 기억 상한",
   "memoryAccess.ceiling.hint":
-    "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 오너나 어드민이 바꿀 수 있습니다.",
+    "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
   "memoryAccess.ceiling.keep":
     "상한을 낮춰도 에이전트마다 저장한 설정은 지우지 않습니다. 다시 높이면 저장한 설정대로 돌아갑니다.",
   "memoryAccess.ceiling.lower.off":
@@ -51,7 +51,7 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.loading": "Loading the memory setting",
   "memoryAccess.ceiling.title": "Agent memory ceiling",
   "memoryAccess.ceiling.hint":
-    "No agent's memory works above this ceiling. Owners and admins can change it.",
+    "No agent's memory works above this ceiling. Admins can change it.",
   "memoryAccess.ceiling.keep":
     "Lowering the ceiling erases no agent's own setting. Raise it again and each agent works by its saved setting.",
   "memoryAccess.ceiling.lower.off":
@@ -91,7 +91,7 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.loading": "メモリ設定を読み込み中",
   "memoryAccess.ceiling.title": "エージェントのメモリ上限",
   "memoryAccess.ceiling.hint":
-    "どのエージェントのメモリ設定も、この上限より高くは動きません。オーナーまたは管理者が変更できます。",
+    "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
   "memoryAccess.ceiling.keep":
     "上限を下げても、エージェントごとに保存した設定は消しません。上限を戻すと保存した設定どおりに戻ります。",
   "memoryAccess.ceiling.lower.off":

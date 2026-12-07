@@ -47,7 +47,7 @@ When each report is posted, and the exceptions, are in [Task reports](/integrati
 
 ## Stop a task
 
-In a thread (channel or DM) where work is open, write only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止` or `stop`. The running turn stops, and the thread gets `Stopped the task as you asked. Write in this thread again to carry on.` The work stays open, so writing in the same thread again carries on. Who can stop it, and the exceptions, are in [Stop a task](/integrations/slack#stop-a-task).
+In a thread (channel or DM) where work is open, write only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止` or `stop`. The running turn stops, and the thread gets `Stopped the task as you asked. Write in this thread again to carry on.` The work stays open, so writing in the same thread again carries on. But when you stop a session that has no checkpoint yet because the agent still has a background process or task running, a recovery card comes with it: the notice that the task broke off midway and the conversation has no checkpoint yet, a **Continue in a new context** button, and a line saying a person must decide how to go on. The button redoes the same request from the start without the earlier conversation ([Recovery decision](/sessions/close#복구-결정)), and what was done before the break needs checking. Who can stop it, and the exceptions, are in [Stop a task](/integrations/slack#stop-a-task).
 
 ## When an approval card arrives
 
