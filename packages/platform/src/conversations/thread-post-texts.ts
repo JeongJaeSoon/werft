@@ -1,21 +1,26 @@
 import { CONVERSATION_THREAD_READ_MESSAGE_LIMIT } from "@werft-ai/contracts";
 import type { ConversationThreadReader } from "./ports/conversation-read-tool-store.ts";
 import type {
-  SlackMessageText,
-  SlackMessageTexts,
-} from "./ports/slack-message-texts.ts";
+  ThreadPostText,
+  ThreadPostTexts,
+} from "./ports/thread-post-texts.ts";
 
 /**
  * How long a thread's read answers (`freshMs`), how long a failed one stands
- * before Slack is asked again (`failedMs`), how long a read is waited on
+ * before the chat is asked again (`failedMs`), how long a read is waited on
  * before its posts say `loading` (`waitMs`), and how many threads are held.
  */
-export const SLACK_MESSAGE_TEXT_TIMING = {
+export const THREAD_POST_TEXT_TIMING: Readonly<{
+  freshMs: number;
+  failedMs: number;
+  waitMs: number;
+  entries: number;
+}> = {
   freshMs: 30_000,
   failedMs: 10_000,
   waitMs: 1_500,
   entries: 1_000,
-} as const;
+};
 
 type Read =
   | {
@@ -43,7 +48,7 @@ function tsAfter(a: string, b: string): boolean {
   return af.padEnd(20, "0") > bf.padEnd(20, "0");
 }
 
-function textOf(read: Read, ts: string): SlackMessageText {
+function textOf(read: Read, ts: string): ThreadPostText {
   if (read.kind === "failed") return { state: "unavailable" };
   const text = read.texts.get(ts);
   if (text !== undefined) return { state: "read", text };
@@ -54,22 +59,22 @@ function textOf(read: Read, ts: string): SlackMessageText {
 }
 
 /**
- * Slack posts' texts over one thread read each, held in this process's
- * memory alone: a read answers while it is fresh and newer than every post
- * asked about, so a post Slack had not yet given is read again. Asks of one
- * thread at once share a read; a read slower than `waitMs` goes on and fills
- * the next ask.
+ * Chat posts' texts over one thread read each, held in this process's
+ * memory alone: a read answers while it is fresh, began at or before every
+ * post asked about and is newer than each, so a post the chat had not yet
+ * given is read again. Asks of one thread at once share a read; a read slower
+ * than `waitMs` goes on and fills the next ask.
  */
-export function createSlackMessageTexts(deps: {
+export function createThreadPostTexts(deps: {
   threads: ConversationThreadReader;
   logger: {
     warn(message: string, fields?: Record<string, unknown>): void;
   };
   now?: () => number;
-  timing?: typeof SLACK_MESSAGE_TEXT_TIMING;
-}): SlackMessageTexts {
+  timing?: typeof THREAD_POST_TEXT_TIMING;
+}): ThreadPostTexts {
   const now = deps.now ?? Date.now;
-  const timing = deps.timing ?? SLACK_MESSAGE_TEXT_TIMING;
+  const timing = deps.timing ?? THREAD_POST_TEXT_TIMING;
   const held = new Map<string, Read>();
   const flights = new Map<string, Flight>();
 
@@ -97,7 +102,7 @@ export function createSlackMessageTexts(deps: {
 
   function fly(
     key: string,
-    input: Parameters<SlackMessageTexts["texts"]>[0],
+    input: Parameters<ThreadPostTexts["texts"]>[0],
     oldest: string,
   ): Flight {
     const at = now();
@@ -134,8 +139,8 @@ export function createSlackMessageTexts(deps: {
         };
       })
       .catch((error: unknown): Read => {
-        deps.logger.warn("Slack message text read failed", {
-          event: "slack.message_texts.failed",
+        deps.logger.warn("Thread post text read failed", {
+          event: "conversation.thread_post_texts.failed",
           agent_id: input.agentId,
           channel_id: input.thread.channelId,
           error: error instanceof Error ? error.name : "unknown",
@@ -154,7 +159,7 @@ export function createSlackMessageTexts(deps: {
 
   return {
     async texts(input) {
-      const out = new Map<string, SlackMessageText>();
+      const out = new Map<string, ThreadPostText>();
       const [first, ...rest] = input.posts;
       if (first === undefined) return out;
       const key = [

@@ -193,10 +193,10 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSlackMessageTexts,
   createSurfaceBindingService,
   createTaskClose,
   createTeamService,
+  createThreadPostTexts,
   createTimelineService,
   createTopicSessionChecks,
   createUnsolicitedTurnSpeaker,
@@ -914,7 +914,7 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  slackTexts: createSlackMessageTexts({ threads: slackThreads, logger }),
+  postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const memoryConsole = memoryConsoleRoutes({
   db,

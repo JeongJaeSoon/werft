@@ -8,7 +8,7 @@ import {
   createConversationTurnListService,
   createDirectMessageReadService,
   type SessionCatalog,
-  type SlackMessageTexts,
+  type ThreadPostTexts,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { installedRuntimeKinds } from "./catalog-config.ts";
@@ -21,9 +21,9 @@ export function conversationConsoleRoutes(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
-  slackTexts: SlackMessageTexts;
+  postTexts: ThreadPostTexts;
 }): (router: ApiRouter) => void {
-  const { db, authorization, agents, catalog, slackTexts } = deps;
+  const { db, authorization, agents, catalog, postTexts } = deps;
   const turnList = createConversationTurnListService({
     authorization,
     agents,
@@ -34,7 +34,7 @@ export function conversationConsoleRoutes(deps: {
     agents,
     catalog,
     runtimeKinds: installedRuntimeKinds,
-    slackTexts,
+    postTexts,
     store: createPostgresDirectMessageReadStore(db),
   });
   return (router) => {

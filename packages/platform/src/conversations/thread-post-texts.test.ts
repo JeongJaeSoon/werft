@@ -3,11 +3,11 @@ import type {
   ConversationThreadRead,
   ConversationThreadReader,
 } from "./ports/conversation-read-tool-store.ts";
-import {
-  createSlackMessageTexts,
-  SLACK_MESSAGE_TEXT_TIMING,
-} from "./slack-message-texts.ts";
 import type { SourcePlace } from "./source-sets.ts";
+import {
+  createThreadPostTexts,
+  THREAD_POST_TEXT_TIMING,
+} from "./thread-post-texts.ts";
 
 const THREAD: SourcePlace = {
   teamId: "T0DM",
@@ -35,7 +35,7 @@ const read = (
 /** A reader whose every read answers with `answer()` once `hold` lets it. */
 function setup(
   answer: () => ConversationThreadRead | Promise<ConversationThreadRead>,
-  timing: Partial<typeof SLACK_MESSAGE_TEXT_TIMING> = {},
+  timing: Partial<typeof THREAD_POST_TEXT_TIMING> = {},
 ) {
   let clock = START;
   const asked: Parameters<ConversationThreadReader["read"]>[0][] = [];
@@ -46,11 +46,11 @@ function setup(
       return answer();
     },
   };
-  const texts = createSlackMessageTexts({
+  const texts = createThreadPostTexts({
     threads,
     logger: { warn: (_message, fields) => warned.push(fields) },
     now: () => clock,
-    timing: { ...SLACK_MESSAGE_TEXT_TIMING, ...timing },
+    timing: { ...THREAD_POST_TEXT_TIMING, ...timing },
   });
   const ask = (
     posts: { ts: string; sentAt?: string }[],
@@ -77,9 +77,9 @@ function setup(
   };
 }
 
-describe("SLACK_MESSAGE_TEXT_TIMING", () => {
+describe("THREAD_POST_TEXT_TIMING", () => {
   test("holds a read 30 s, a failure 10 s, waits 1.5 s and keeps 1,000 threads", () => {
-    expect(SLACK_MESSAGE_TEXT_TIMING).toEqual({
+    expect(THREAD_POST_TEXT_TIMING).toEqual({
       freshMs: 30_000,
       failedMs: 10_000,
       waitMs: 1_500,
@@ -88,7 +88,7 @@ describe("SLACK_MESSAGE_TEXT_TIMING", () => {
   });
 });
 
-describe("createSlackMessageTexts", () => {
+describe("createThreadPostTexts", () => {
   test("gives a person's post its text, and never a bot's", async () => {
     const { ask } = setup(() =>
       read([
@@ -123,7 +123,7 @@ describe("createSlackMessageTexts", () => {
       read([person("1765083600.000100", "from me")]),
     );
     await ask([{ ts: "1765083600.000100" }]);
-    pass(SLACK_MESSAGE_TEXT_TIMING.freshMs - 1);
+    pass(THREAD_POST_TEXT_TIMING.freshMs - 1);
     expect(await ask([{ ts: "1765083600.000100" }])).toEqual({
       "1765083600.000100": { state: "read", text: "from me" },
     });
@@ -217,7 +217,7 @@ describe("createSlackMessageTexts", () => {
     expect(await ask([{ ts: "1765083600.000100" }])).toEqual({
       "1765083600.000100": { state: "unavailable" },
     });
-    pass(SLACK_MESSAGE_TEXT_TIMING.failedMs - 1);
+    pass(THREAD_POST_TEXT_TIMING.failedMs - 1);
     await ask([{ ts: "1765083600.000100" }]);
     expect(asked).toHaveLength(1);
     pass(1);
@@ -240,7 +240,7 @@ describe("createSlackMessageTexts", () => {
     });
     expect(warned).toEqual([
       {
-        event: "slack.message_texts.failed",
+        event: "conversation.thread_post_texts.failed",
         agent_id: "agent-1",
         channel_id: "D0DM",
         error: "TypeError",

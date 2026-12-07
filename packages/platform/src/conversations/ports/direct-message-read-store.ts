@@ -40,8 +40,8 @@ export interface DirectMessageReadStore {
     limit: number;
   }): Promise<{
     agentId: string;
-    /** The topic's Slack thread, which its Slack messages are read from. */
-    slackThread: SourcePlace | null;
+    /** The topic's chat thread, which its Slack messages are read from. */
+    thread: SourcePlace | null;
     topic: ReadDmTopicResponse["topic"];
     messages: DmMessage[];
     nextCursor: string | null;

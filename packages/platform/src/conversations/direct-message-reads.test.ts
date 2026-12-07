@@ -28,9 +28,9 @@ import {
 } from "./direct-message-reads.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
 import type {
-  SlackMessageText,
-  SlackMessageTexts,
-} from "./ports/slack-message-texts.ts";
+  ThreadPostText,
+  ThreadPostTexts,
+} from "./ports/thread-post-texts.ts";
 import type { SourcePlace } from "./source-sets.ts";
 
 const WORKSPACE = randomUUID();
@@ -98,30 +98,30 @@ const THREAD: SourcePlace = {
   ts: "1765083600.000100",
 };
 
-type SlackAsk = Parameters<SlackMessageTexts["texts"]>[0];
+type SlackAsk = Parameters<ThreadPostTexts["texts"]>[0];
 
 // Answers every post as read, with its ts for text, unless told otherwise.
 function slackFake(
-  answer: (ts: string) => SlackMessageText = (ts) => ({
+  answer: (ts: string) => ThreadPostText = (ts) => ({
     state: "read",
     text: `text of ${ts}`,
   }),
 ) {
   const asked: SlackAsk[] = [];
-  const slackTexts: SlackMessageTexts = {
+  const postTexts: ThreadPostTexts = {
     async texts(input) {
       asked.push(input);
       return new Map(input.posts.map((post) => [post.ts, answer(post.ts)]));
     },
   };
-  return { asked, slackTexts };
+  return { asked, postTexts };
 }
 
 function world(
   messages: () => DmMessage[] = () => [webMessage([endedTurn()])],
   options: {
     slackThread?: SourcePlace | null;
-    answer?: (ts: string) => SlackMessageText;
+    answer?: (ts: string) => ThreadPostText;
   } = {},
 ) {
   const dms: Dm[] = [];
@@ -176,7 +176,7 @@ function world(
       if (dm === undefined || dm.topicId !== topicId) return null;
       return {
         agentId: dm.agentId,
-        slackThread: dm.slackThread,
+        thread: dm.slackThread,
         topic: {
           id: dm.topicId,
           started_at: new Date(0).toISOString(),
@@ -253,7 +253,7 @@ function world(
   const service = createDirectMessageReadService({
     authorization,
     store,
-    slackTexts: slack.slackTexts,
+    postTexts: slack.postTexts,
     agents: { get: async () => null },
     catalog: { connections: {} },
     runtimeKinds: [],
@@ -394,11 +394,11 @@ describe("who reads a DM through the person's own DM routes", () => {
 describe("a DM read on a decision", () => {
   const reads = (
     store: DirectMessageReadStore,
-    slackTexts = slackFake().slackTexts,
+    postTexts = slackFake().postTexts,
   ) =>
     createDirectMessageReads({
       store,
-      slackTexts,
+      postTexts,
       agents: { get: async () => null },
       catalog: { connections: {} },
       runtimeKinds: [],
@@ -494,13 +494,13 @@ describe("a web message no turn answered", () => {
         ? { connection: CONNECTION, model: "claude-sonnet-4-5" }
         : state.release;
     const reads = createDirectMessageReads({
-      slackTexts: slackFake().slackTexts,
+      postTexts: slackFake().postTexts,
       store: {
         dmConversation: async () => conversationId,
         topics: async () => ({ items: [], nextCursor: null }),
         topic: async () => ({
           agentId: AGENT,
-          slackThread: null,
+          thread: null,
           topic: {
             id: topicId,
             started_at: new Date(0).toISOString(),
@@ -664,7 +664,7 @@ describe("a Slack message's text in a topic's read", () => {
   });
 
   test("a post Slack is slow on, could not give, or no longer has says so with no body", async () => {
-    const states: Record<string, SlackMessageText> = {
+    const states: Record<string, ThreadPostText> = {
       "1765083600.000100": { state: "loading" },
       "1765083601.000100": { state: "unavailable" },
       "1765083602.000100": { state: "deleted" },
@@ -761,13 +761,13 @@ describe("a Slack message's text in a topic's read", () => {
     const conversationId = conversationIdSchema.parse(randomUUID());
     const topicId = conversationTopicIdSchema.parse(randomUUID());
     const reads = createDirectMessageReads({
-      slackTexts: slack.slackTexts,
+      postTexts: slack.postTexts,
       store: {
         dmConversation: async () => conversationId,
         topics: async () => ({ items: [], nextCursor: null }),
         topic: async () => ({
           agentId: AGENT,
-          slackThread: THREAD,
+          thread: THREAD,
           topic: {
             id: topicId,
             started_at: new Date(0).toISOString(),
