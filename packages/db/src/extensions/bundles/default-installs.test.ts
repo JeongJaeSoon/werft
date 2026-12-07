@@ -1,32 +1,33 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  agentCardRequestSchema,
-  WORKSPACE_MANAGER_ROLES,
-} from "@werft-ai/contracts";
+import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import { type Caller, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresAgentStore } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
   agentWorkspaceMcpServersOff,
   extensionAttachments,
-  extensionBundles,
   receipts,
   workspaceMcpConnections,
   workspaceMcpServers,
-  workspaces,
 } from "../../schema.ts";
-import { idOf, joinTeam, newTeam, person } from "../../testing/people.ts";
+import {
+  githubSkillWithoutSource,
+  newAgent as makeAgent,
+  skill as makeSkill,
+  world as makeWorld,
+  skillsOf as readSkills,
+  repositorySkill,
+  startedWith,
+  type World,
+} from "../../testing/default-install-world.ts";
+import { idOf, person } from "../../testing/people.ts";
 import { createPostgresWorkspaceMcpStore } from "../mcp/workspace-mcp.ts";
 import { createPostgresSkillDefaultInstallStore } from "./default-installs.ts";
-
-const sha256 = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
 
 describe("default installs reach only agents created after them", () => {
   let client: PGlite;
@@ -40,64 +41,13 @@ describe("default installs reach only agents created after them", () => {
     await client.close();
   });
 
-  async function world() {
-    const ws = randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const owner = await person(db, ws, "admin");
-    const team = await newTeam(db, owner);
-    await joinTeam(db, owner, team, await person(db, ws, "member"));
-    return { ws, owner, team };
-  }
-  type World = Awaited<ReturnType<typeof world>>;
-
-  async function newAgent(w: World): Promise<string> {
-    const made = await createPostgresAgentStore(db).create({
-      principal: w.owner,
-      workspaceId: w.ws,
-      slug: `a-${randomUUID().slice(0, 8)}`,
-      name: "agent",
-      managingTeam: { id: w.team, managerRoles: [...WORKSPACE_MANAGER_ROLES] },
-      card: agentCardRequestSchema.parse({
-        role: "analyst",
-        instructions: "x",
-        model: "claude-sonnet-5",
-        capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-      }),
-      contentSha256: sha256(randomUUID()),
-      createdBy: idOf(w.owner),
-    });
-    if (made.outcome !== "created") throw new Error(made.outcome);
-    return made.detail.agent.id;
-  }
-
-  /** A skill version; `current` ones are approved. */
-  async function skill(
+  const world = () => makeWorld(db);
+  const newAgent = (w: World) => makeAgent(db, w);
+  const skill = (
     w: World,
     name: string,
     state: "current" | "pending" | "archived",
-  ) {
-    const reviewed = state !== "pending";
-    await db.insert(extensionBundles).values({
-      id: randomUUID(),
-      workspaceId: w.ws,
-      name,
-      digest: sha256(randomUUID()),
-      label: name,
-      source: "upload",
-      sizeBytes: 10,
-      manifest: {},
-      review: reviewed ? "approved" : "pending",
-      registeredBy: idOf(w.owner),
-      reviewedBy: reviewed ? idOf(w.owner) : null,
-      reviewedAt: reviewed ? new Date() : null,
-      version: 1,
-      current: state === "current",
-      archivedBy: state === "archived" ? idOf(w.owner) : null,
-      archivedAt: state === "archived" ? new Date() : null,
-    });
-  }
+  ) => makeSkill(db, w, name, state);
 
   async function server(
     w: World,
@@ -138,27 +88,23 @@ describe("default installs reach only agents created after them", () => {
       db,
       SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
     );
-  const setServer = (w: World, serverId: string, on: boolean) =>
+  const setServerAs = (
+    w: World,
+    serverId: string,
+    on: boolean,
+    by: Caller = w.owner,
+  ) =>
     servers().setDefaultInstall({
-      principal: w.owner,
-      actorUserId: idOf(w.owner),
+      principal: by,
+      actorUserId: idOf(by),
       workspaceId: w.ws,
       serverId,
       defaultInstall: on,
     });
+  const setServer = (w: World, serverId: string, on: boolean) =>
+    setServerAs(w, serverId, on);
 
-  const skillsOf = async (agentId: string) =>
-    (
-      await db
-        .select({
-          name: extensionAttachments.name,
-          follows: extensionAttachments.follows,
-          mode: extensionAttachments.mode,
-          bundleId: extensionAttachments.bundleId,
-        })
-        .from(extensionAttachments)
-        .where(eq(extensionAttachments.agentId, agentId))
-    ).sort((a, b) => a.name.localeCompare(b.name));
+  const skillsOf = (agentId: string) => readSkills(db, agentId);
   const offOf = async (agentId: string) =>
     (
       await db
@@ -212,6 +158,35 @@ describe("default installs reach only agents created after them", () => {
     expect((await skillsOf(agent)).map((row) => row.name)).toEqual(["ready"]);
   });
 
+  test("a repository skill switched off or removed, and a GitHub version with no source, are not attached; a switched-on one is", async () => {
+    expect(
+      await startedWith(db, (w) => repositorySkill(db, w, "on", "on")),
+    ).toEqual(["skills:on"]);
+    expect(
+      await startedWith(db, (w) => repositorySkill(db, w, "off", "off")),
+    ).toEqual([]);
+    expect(
+      await startedWith(db, (w) => repositorySkill(db, w, "gone", "removed")),
+    ).toEqual([]);
+    expect(
+      await startedWith(db, async (w) => {
+        await githubSkillWithoutSource(db, w, "by-path");
+        return "by-path";
+      }),
+    ).toEqual([]);
+  });
+
+  test("a skill name of another workspace is not found, and is not set", async () => {
+    const mine = await world();
+    const theirs = await world();
+    await skill(theirs, "research", "current");
+    expect((await setSkill(mine, "research", true)).outcome).toBe("not_found");
+    expect(await defaults().names(mine.ws)).toEqual(new Set());
+    expect(await defaults().names(theirs.ws)).toEqual(new Set());
+    expect((await setSkill(theirs, "research", true)).outcome).toBe("saved");
+    expect(await defaults().names(mine.ws)).toEqual(new Set());
+  });
+
   test("a skill the workspace attaches itself is not attached to the agent again", async () => {
     const w = await world();
     await skill(w, "research", "current");
@@ -256,6 +231,25 @@ describe("default installs reach only agents created after them", () => {
     });
     expect(await offOf(await newAgent(w))).not.toContain(open);
     expect(await offOf(await newAgent(w))).not.toContain(connected);
+  });
+
+  test("a member and a manager of another workspace may not set a server's default install", async () => {
+    const w = await world();
+    const serverId = await server(w, "open", "none");
+    const other = await world();
+    const refused = [await person(db, w.ws, "member"), other.owner];
+    for (const by of refused) {
+      expect((await setServerAs(w, serverId, false, by)).outcome).toBe(
+        "actor_inactive",
+      );
+    }
+    const [row] = await db
+      .select({ on: workspaceMcpServers.defaultInstall })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, serverId));
+    expect(row?.on).toBe(true);
+    expect(await offOf(await newAgent(w))).toEqual([]);
+    expect((await setServerAs(w, serverId, false)).outcome).toBe("saved");
   });
 
   test("an unchanged value writes no receipt; an unknown name, a member and a missing server are refused", async () => {
