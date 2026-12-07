@@ -427,6 +427,7 @@ describe("a turn's text, by who reads it", () => {
           channelId: "D0DIRECT",
           ts: "1764000000.000100",
         },
+        dm: true,
         posts: [
           { ts: "1764000000.000100", sentAt: "2026-12-07T05:00:00.000Z" },
         ],
@@ -436,6 +437,14 @@ describe("a turn's text, by who reads it", () => {
       action: "conversation.view",
       outcome: "allow",
     });
+  });
+
+  test("a channel turn's post is read from Slack as no DM's", async () => {
+    const { list, turn, slackAsked } = world();
+    await list.readConversationTurn(caller("self"), AGENT, turn(PUBLIC).id);
+    expect(slackAsked.map((asked) => (asked as { dm: boolean }).dm)).toEqual([
+      false,
+    ]);
   });
 
   test("a turn no list would show is 404", async () => {

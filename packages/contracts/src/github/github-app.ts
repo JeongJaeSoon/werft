@@ -1,13 +1,16 @@
 import { z } from "zod";
 
 import {
+  displayNameSchema,
+  workspaceParamsSchema,
+} from "../access-control/workspaces.ts";
+import {
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
 import { githubAppRoleSchema } from "./github-settings.ts";
 import { githubWebhookUpdateSchema } from "./github-webhook-settings.ts";
-import { displayNameSchema, workspaceParamsSchema } from "./workspaces.ts";
 
 // The workspace's GitHub App connections, registered in the console: author
 // Apps, with which catalog repositories whose `auth` is `{ kind: github_app }`

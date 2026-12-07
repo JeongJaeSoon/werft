@@ -1612,7 +1612,7 @@ async function channelNotFound(
 }
 
 // Only the agent's admins decide, in person, read again under lock: a
-// workspace owner or admin who does not administer the agent is refused like
+// workspace admin who does not administer the agent is refused like
 // anyone else, so the check `callerHoldsRight` makes (role or agent admin)
 // is not used, and a key is refused even when its creator is an admin.
 async function resolve(

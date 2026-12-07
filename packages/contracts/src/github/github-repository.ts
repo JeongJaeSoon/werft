@@ -1,12 +1,12 @@
 import { z } from "zod";
 
+import { workspaceParamsSchema } from "../access-control/workspaces.ts";
 import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
 import { githubAppPermissionsSchema } from "./github-app.ts";
 import {
   GITHUB_UNAVAILABLE_VALUES,
   githubAppRoleSchema,
 } from "./github-settings.ts";
-import { workspaceParamsSchema } from "./workspaces.ts";
 
 // GitHub App repositories are read from the author App's installations, a
 // page at a time. The

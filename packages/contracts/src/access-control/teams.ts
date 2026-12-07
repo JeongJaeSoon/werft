@@ -12,7 +12,7 @@ import {
 } from "../shared/index.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
-// agent's admin makes every member of it one. Only an owner or an admin
+// agent's admin makes every member of it one. Only a workspace admin
 // changes a team (`team.manage`), and a person added joins at once.
 
 /** How many agents GET /v1/administered-agents returns at most. */

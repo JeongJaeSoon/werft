@@ -265,7 +265,7 @@ export function agentPublished(
 /**
  * The one answer to "may `userId` reach this agent at all, published or
  * not": it is published, or they administer it, or they are a workspace
- * owner or admin. `insideAgent`, `agentUsable`, the locked re-judgements
+ * admin. `insideAgent`, `agentUsable`, the locked re-judgements
  * (requester-locks.ts) and the usage facts (agent-usage.ts) all hold to it,
  * so an unpublished agent is hidden from its managing team's members and its
  * usage teams on every path alike.
