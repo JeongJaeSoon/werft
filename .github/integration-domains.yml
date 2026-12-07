@@ -387,6 +387,7 @@ domains:
       - tests/third-party-notices.
       - tests/package-tests-stay-in-package.
       - tests/turn-insert-sites.
+      - tests/turn-end-sites.
       - tests/ui-release.
       - tests/unit-part.
       - tests/update-litellm-prices.
