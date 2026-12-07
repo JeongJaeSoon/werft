@@ -6892,6 +6892,10 @@
           "durability": {
             "$ref": "#/components/schemas/SessionDurability"
           },
+          "egress_denials_readable": {
+            "description": "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+            "type": "boolean"
+          },
           "worker_runtime": {
             "description": "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
             "type": "object",

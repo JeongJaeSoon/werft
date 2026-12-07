@@ -6,7 +6,7 @@ import type { SessionEventFrame } from "../sessions.ts";
 await setupDom();
 // After setupDom: session-chat loads @werft-ai/ui, whose Radix decides at
 // import time whether a DOM exists, for every later file in the run too.
-const { chatItems } = await import("./session-chat.tsx");
+const { chatItems, destinationOf } = await import("./session-chat.tsx");
 
 const DELETED_AT = "2026-11-23T02:00:00.000Z";
 
@@ -92,6 +92,24 @@ const shape = (items: ReturnType<typeof chatItems>) =>
               item.withheld ?? false,
             ],
   );
+
+describe("a refused destination's address", () => {
+  test("brackets an IPv6 host, so its port does not read as part of it", () => {
+    expect(
+      [
+        { host: "2001:db8::1", port: 443 },
+        { host: "fe80::1%en0", port: 8443 },
+        { host: "203.0.113.7", port: 80 },
+        { host: "api.example.com", port: 443 },
+      ].map(destinationOf),
+    ).toEqual([
+      "[2001:db8::1]:443",
+      "[fe80::1%en0]:8443",
+      "203.0.113.7:80",
+      "api.example.com:443",
+    ]);
+  });
+});
 
 describe("chatItems with lines no event carries", () => {
   test("a refused destination goes in at the time it was refused", () => {

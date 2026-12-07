@@ -348,6 +348,16 @@ export function chatItems(
     .map(({ item }) => item);
 }
 
+/** A host and port as one address; an IPv6 host is bracketed, as in a URL. */
+export function destinationOf(denial: {
+  readonly host: string;
+  readonly port: number;
+}): string {
+  return denial.host.includes(":")
+    ? `[${denial.host}]:${denial.port}`
+    : `${denial.host}:${denial.port}`;
+}
+
 type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
 
 /** The chat's lines with each run of tool calls drawn as one fold. */
@@ -419,7 +429,7 @@ export function SessionChat({
           id: `denial:${denial.turn_id ?? ""}:${denial.host}:${denial.port}:${denial.created_at}`,
           at: denial.created_at,
           text: t("session.chat.egressDenied", {
-            destination: `${denial.host}:${denial.port}`,
+            destination: destinationOf(denial),
           }),
         })),
       ),

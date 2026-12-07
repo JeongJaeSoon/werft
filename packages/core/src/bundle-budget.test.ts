@@ -159,9 +159,9 @@ const BUDGET_BYTES: Record<string, number> = {
   // runtime's turns at once, told with its poll and shown in the
   // installation settings, put ./schemas 24 bytes over main's 172,281 (17
   // over its budget), so it takes 128 bytes more; ./forms fits. A session's
-  // refused egress destinations (their read, its page and the read action)
-  // put ./forms at 169,386 (42 over), so it takes 128 bytes more; ./schemas,
-  // at 172,352, fits.
+  // refused egress destinations (their read, its page, the read action and
+  // whether a detail's reader may read them) put ./forms at 169,448 (104
+  // over), so it takes 128 bytes more; ./schemas, at 172,416, fits.
   "./schemas": 168 * 1024 + 384,
   "./forms": 165 * 1024 + 512,
 };

@@ -272,7 +272,7 @@ The same events are read with `GET /v1/timeline`. Only a signed-in person's sess
 
 ## Blocked destinations
 
-When the egress proxy refuses one of the agent's connections because the destination is not on the allow list, the session's record shows "Blocked destination: api.example.com:443 (not on the allow list)" at the time it was refused. Only the host and port are kept, never a path or what was sent. A destination refused many times in one turn is one line. One attempt keeps up to 50. These lines are shown only to the workspace's admins and the agent's admins; anyone else who can read the session does not see them. In a running session they are read again at each tool result and at each turn's end.
+When the egress proxy refuses one of the agent's connections because the destination is not on the allow list, the session's record shows "Blocked destination: api.example.com:443 (not on the allow list)" at the time it was refused. Only the host and port are kept, never a path or what was sent. A destination refused many times in one turn is one line. One attempt keeps up to 50. These lines are shown only to the workspace's admins and the agent's admins; anyone else who can read the session does not see them, and their screen does not ask for them. Each read is kept in the audit log, so in a running session they are read again at each turn's end.
 
 The record stays after the attempt ends or an operator revokes the run, and like other audit records the reconciler deletes it once the workspace's audit retention (`audit_retention_days`, 90 days by default, never under 30) has passed.
 

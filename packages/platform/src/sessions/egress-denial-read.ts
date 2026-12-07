@@ -7,6 +7,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
+  wouldAllow,
 } from "../access-control/index.ts";
 
 export interface EgressDenialReadStore {
@@ -40,14 +41,11 @@ export function createEgressDenialReadService(deps: {
         kind: "session",
         id: sessionId,
       });
-      const agentId = await store.sessionAgent(sessionId);
       await requirePermitted(
         authorization,
         caller,
         "egress_denial.read",
-        agentId === null
-          ? { kind: "workspace", id: caller.ownerId }
-          : { kind: "agent", id: agentId },
+        recordsOf(caller, await store.sessionAgent(sessionId)),
       );
       const page = await store.listOfSession({
         sessionId,
@@ -56,6 +54,33 @@ export function createEgressDenialReadService(deps: {
       });
       return { items: page.items, next_cursor: page.nextCursor };
     },
+  };
+}
+
+/** The agent's judgment records, or the workspace's for a session without one. */
+function recordsOf(caller: Caller, agentId: string | null) {
+  return agentId === null
+    ? { kind: "workspace" as const, id: caller.ownerId }
+    : { kind: "agent" as const, id: agentId };
+}
+
+/**
+ * For a session's detail: whether its reader may read the refused
+ * destinations. Asked without a record, as the screen asks with every read of
+ * the detail.
+ */
+export async function egressDenialsAccess(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  session: { readonly agent?: { readonly id: string } | null },
+) {
+  return {
+    egress_denials_readable: await wouldAllow(
+      authorization,
+      caller,
+      "egress_denial.read",
+      recordsOf(caller, session.agent?.id ?? null),
+    ),
   };
 }
 

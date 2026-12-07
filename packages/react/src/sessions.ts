@@ -536,9 +536,8 @@ const EVENT_STALES: Partial<
 > = {
   question: ["detail", "pending"],
   status: ["list", "detail", "pending", "usage", "turns", "github", "denials"],
-  // The proxy refuses a connection while a tool runs, and no event says so:
-  // each step's result and each turn's end read the refusals again.
-  tool_result: ["denials"],
+  // No event tells of a refused connection. Each read of them is kept in the
+  // audit log, so a turn's end reads them again, not each tool's result.
   result: ["detail", "usage", "github", "denials"],
   error: ["detail", "denials"],
 };

@@ -221,19 +221,43 @@ describe("useSessionEgressDenials", () => {
     expect(result.current).toEqual([]);
   });
 
-  test("a tool's result in a running session reads the refused destinations again", async () => {
-    let reads = 0;
+  /** Counts the refusal reads; the second and later find one more host. */
+  function counted() {
+    const reads = { count: 0 };
     const h = harness((sent) => {
       if (sent.path !== `${BASE}/egress-denials`) return json(404, {});
-      reads += 1;
+      reads.count += 1;
       return json(200, {
         items:
-          reads === 1
+          reads.count === 1
             ? [denial("api.example.com")]
             : [denial("api.example.com"), denial("cdn.example.com")],
         next_cursor: null,
       });
     });
+    return { h, reads };
+  }
+  const toolResult = [
+    "tool_result",
+    { tool_use_id: "call_1", content: "" },
+  ] as const;
+  const question = [
+    "question",
+    {
+      request_id: "req_1",
+      tool_use_id: "call_2",
+      kind: "permission",
+      tool: "Bash",
+      input: { command: "git push" },
+    },
+  ] as const;
+  const turnEnd = [
+    "result",
+    { type: "result", subtype: "success", session_id: "engine-1" },
+  ] as const;
+
+  test("tool results read them no more; a turn's end reads them once", async () => {
+    const { h, reads } = counted();
     const { result } = renderHook(
       () => ({
         events: useSessionEvents(SESSION_ID, true),
@@ -247,8 +271,23 @@ describe("useSessionEgressDenials", () => {
         "api.example.com",
       ]),
     );
+    for (let step = 0; step < 3; step++) {
+      act(() => {
+        h.stream.push(toolResult);
+      });
+    }
+    // A question after them proves a flush would have run by now.
     act(() => {
-      h.stream.push(["tool_result", { tool_use_id: "call_1", content: "" }]);
+      h.stream.push(question);
+    });
+    await waitFor(() =>
+      expect(h.invalidated().map(([key]) => key)).toContainEqual(
+        h.keys.pending,
+      ),
+    );
+    expect(reads.count).toBe(1);
+    act(() => {
+      h.stream.push(turnEnd);
     });
     await waitFor(() =>
       expect(result.current.denials.map((d) => d.host)).toEqual([
@@ -256,7 +295,29 @@ describe("useSessionEgressDenials", () => {
         "cdn.example.com",
       ]),
     );
-    expect(reads).toBe(2);
+    expect(reads.count).toBe(2);
+  });
+
+  test("a viewer who may not read them asks nothing, at a turn's end too", async () => {
+    const { h, reads } = counted();
+    const { result } = renderHook(
+      () => ({
+        events: useSessionEvents(SESSION_ID, true),
+        denials: useSessionEgressDenials(SESSION_ID, false),
+      }),
+      { wrapper: h.wrapper },
+    );
+    await waitFor(() => expect(result.current.events.state).toBe("open"));
+    act(() => {
+      h.stream.push(toolResult, turnEnd);
+    });
+    await waitFor(() =>
+      expect(h.invalidated().map(([key]) => key)).toContainEqual(
+        h.keys.denials,
+      ),
+    );
+    expect(reads.count).toBe(0);
+    expect(result.current.denials).toEqual([]);
   });
 });
 
@@ -751,7 +812,6 @@ describe("useSessionEvents", () => {
     await waitFor(() => expect(hook.result.current.state).toBe("open"));
     const expected = [
       [question, [h.keys.detail, h.keys.pending]],
-      [toolResult, [h.keys.denials]],
       [result, [h.keys.detail, h.keys.usage, h.keys.github, h.keys.denials]],
       [error, [h.keys.detail, h.keys.denials]],
       [
@@ -811,9 +871,9 @@ describe("useSessionEvents", () => {
     const { h, hook } = open();
     await waitFor(() => expect(hook.result.current.state).toBe("open"));
     act(() => {
-      h.stream.push(assistant, toolUse);
+      h.stream.push(assistant, toolUse, toolResult);
     });
-    await waitFor(() => expect(hook.result.current.events).toHaveLength(2));
+    await waitFor(() => expect(hook.result.current.events).toHaveLength(3));
     // A question after them proves a flush would have run by now.
     act(() => {
       h.stream.push(question);

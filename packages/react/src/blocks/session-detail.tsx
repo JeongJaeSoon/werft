@@ -195,7 +195,11 @@ export function SessionDetail({
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
-  const egressDenials = useSessionEgressDenials(id, readable);
+  // Only those who may read them ask: each read is kept in the audit log.
+  const egressDenials = useSessionEgressDenials(
+    id,
+    detail?.egress_denials_readable === true,
+  );
   const share = useSessionShare(id, readable);
   const shareFailure = useKeptFailure(share, id);
   useRetryFailedReadsOnStatus(id, detail?.status);

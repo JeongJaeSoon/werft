@@ -16,15 +16,24 @@ function service(options: {
   refuse?: { action: string; reason: string };
 }) {
   const asked: { action: string; kind: string; id: string | null }[] = [];
+  // The allowed decisions the policy keeps in the audit log: those asked
+  // without a record option.
+  const recorded: string[] = [];
   const listed: { cursor?: string; limit: number }[] = [];
   const read = createEgressDenialReadService({
     authorization: {
-      authorize: async (request: AuthorizationRequest) => {
+      authorize: async (
+        request: AuthorizationRequest,
+        authorizeOptions?: { record?: false | "deny" },
+      ) => {
         asked.push({
           action: request.action,
           kind: request.resource.kind,
           id: request.resource.id,
         });
+        if (authorizeOptions?.record === undefined) {
+          recorded.push(request.action);
+        }
         return (options.refuse?.action === request.action
           ? {
               outcome: "deny",
@@ -58,7 +67,7 @@ function service(options: {
       },
     },
   });
-  return { read, asked, listed };
+  return { read, asked, recorded, listed };
 }
 
 async function failure(promise: Promise<unknown>) {
@@ -94,6 +103,22 @@ describe("a session's refused destinations", () => {
       { action: "egress_denial.read", kind: "agent", id: AGENT },
     ]);
     expect(listed).toEqual([{ cursor: "abc", limit: 20 }]);
+  });
+
+  test("each read leaves one egress_denial.read decision in the audit log", async () => {
+    const { read, recorded } = service({ agentId: AGENT });
+    for (let i = 0; i < 3; i++) {
+      await read.listSessionEgressDenials(testCaller(WORKSPACE), SESSION, {
+        limit: 50,
+      });
+    }
+    expect(
+      recorded.filter((action) => action === "egress_denial.read"),
+    ).toEqual([
+      "egress_denial.read",
+      "egress_denial.read",
+      "egress_denial.read",
+    ]);
   });
 
   test("a session without an agent asks on the workspace", async () => {
