@@ -14,6 +14,7 @@ export {
   holdConversationCallLimitsIn,
   insertIssuedCallIn,
   insertTurnCallIn,
+  lastAttemptOfKeys,
   requesterUserOf,
   topicCallInProgress,
   turnCallOfExchangeIn,

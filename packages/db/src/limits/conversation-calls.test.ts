@@ -332,6 +332,32 @@ describe("a conversation call's reservation", () => {
     expect((await grant(call.token, exchange)).outcome).toBe("invalid_token");
   });
 
+  test("a call the provider answered 429, settled at no tokens, leaves no reservation: the next call is not refused for budget", async () => {
+    const { agentId, teamId } = await agentOf();
+    // Room for one held reserve and not two.
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: null, tokens: RESERVE.tokens * 2 },
+    );
+    const refused = await issued(agentId, { kind: "none" });
+    expect((await issue(agentId, { kind: "none" })).outcome).toBe("refused");
+
+    const exchange = crypto.randomUUID();
+    await grant(refused.token, exchange);
+    const none = { ...USED, inputTokens: 0, outputTokens: 0 };
+    expect(await settle(refused.callId, exchange, none)).toMatchObject({
+      outcome: "settled",
+    });
+    expect(await accountOf(teamId)).toMatchObject({
+      reservedTokens: 0,
+      reservedCostUsd: 0,
+      spentTokens: reservationTokens(none),
+    });
+    expect((await issue(agentId, { kind: "none" })).outcome).toBe("issued");
+  });
+
   test("a report again: the same usage replays, other usage or another exchange conflicts", async () => {
     const { agentId } = await agentOf();
     const call = await issued(agentId, person(crypto.randomUUID()));

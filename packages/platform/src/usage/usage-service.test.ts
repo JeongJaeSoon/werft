@@ -116,10 +116,17 @@ let unknownPrice = { callCount: 0, tokens: 0 };
 const unknownPriceAsked: unknown[] = [];
 const peopleAsked: { ownerId: string; agentId?: string }[] = [];
 // What the reader says of the execution queue, and the windows asked for.
+const queueHistory: ExecutionQueueFlowRecord["history"] = {
+  from: new Date("2026-10-01T23:57:00.000Z"),
+  sessionsInLine: [3, null, 5],
+  executionSlotsUsed: [4, null, 4],
+  executionSlotLimit: [4, null, 6],
+};
 let queueFlow: ExecutionQueueFlowRecord = {
   readAt,
   endedTurns: 0,
   claimWaitP95Ms: null,
+  history: queueHistory,
 };
 const queueFlowAsked: number[] = [];
 
@@ -586,9 +593,9 @@ describe("usage service", () => {
         { ended_turns: 42, claim_wait_p95_ms: 8150 },
       ],
     ] as const) {
-      queueFlow = { readAt, ...record };
+      queueFlow = { readAt, ...record, history: queueHistory };
       const body = await service().getExecutionQueueFlow(user("admin"));
-      expect(executionQueueFlowSchema.parse(body)).toEqual({
+      expect(executionQueueFlowSchema.parse(body)).toMatchObject({
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
         refreshed_at: readAt.toISOString(),
         ...figures,
@@ -596,6 +603,23 @@ describe("usage service", () => {
     }
     expect(queueFlowAsked).toEqual(Array(4).fill(EXECUTION_QUEUE_WINDOW_SEC));
     expect(EXECUTION_QUEUE_WINDOW_SEC).toBe(3600);
+  });
+
+  test("the execution queue carries the per-minute samples as read, a minute no pass wrote still null", async () => {
+    queueFlow = {
+      readAt,
+      endedTurns: 0,
+      claimWaitP95Ms: null,
+      history: queueHistory,
+    };
+    const body = await service().getExecutionQueueFlow(user("admin"));
+    expect(executionQueueFlowSchema.parse(body).history).toEqual({
+      from: "2026-10-01T23:57:00.000Z",
+      minute_sec: 60,
+      sessions_in_line: [3, null, 5],
+      execution_slots_used: [4, null, 4],
+      execution_slot_limit: [4, null, 6],
+    });
   });
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {

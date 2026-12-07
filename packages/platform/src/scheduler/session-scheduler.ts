@@ -14,7 +14,12 @@ import {
   TERMINATE_DEADLINE_MS,
 } from "./options.ts";
 import { reconcileNetworks, terminateOrphans } from "./orphans.ts";
-import { type PassContext, refOf, storedSpecOf } from "./pass-context.ts";
+import {
+  messageOf,
+  type PassContext,
+  refOf,
+  storedSpecOf,
+} from "./pass-context.ts";
 import type {
   ExecutionResources,
   LaunchIntent,
@@ -346,6 +351,14 @@ async function pass(
   summary.activeAfter = (
     await store.inspectDemand({ limit: 0 })
   ).activeExecutionCount;
+  // Its own transaction, after the pass's work: the sample only observes, so
+  // whatever stops it leaves that minute blank on the graph and the pass as
+  // it was.
+  try {
+    await store.recordQueueSample(options.slotLimit);
+  } catch (error) {
+    logger.warn("Queue sample not recorded", { error: messageOf(error) });
+  }
   logger.info("Scheduling pass completed", {
     active_after: summary.activeAfter,
     active_before: summary.activeBefore,

@@ -64,6 +64,12 @@ export {
   type QueueFlowProps,
 } from "./operations/queue-flow.tsx";
 export {
+  type QueueHistory,
+  QueueHistoryChart,
+  type QueueHistoryChartProps,
+} from "./operations/queue-history.tsx";
+export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
+export {
   SessionCounts,
   type SessionCountsProps,
 } from "./operations/session-counts.tsx";

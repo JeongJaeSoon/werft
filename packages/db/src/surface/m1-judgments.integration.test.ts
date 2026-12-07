@@ -823,7 +823,7 @@ integration("M1 judgment records", () => {
     for (const reply of after) await store.finishReply(reply.id, null);
   });
 
-  test("a reply unjudged past the buffer's time is dropped", async () => {
+  test("a person's reply in a thread the agent took part in, unjudged past the buffer's time, is kept and claimed", async () => {
     const place = await channel();
     const store = createPostgresM1JudgmentStore(db);
     await hold(place, "600.000001", "old", "m1_engaged");
@@ -831,8 +831,12 @@ integration("M1 judgment records", () => {
       "UPDATE conversation_judgments SET created_at = now() - interval '11 minutes' WHERE slack_channel_id = $1",
       [place.channelId],
     );
-    expect(await store.claimReplies()).toEqual([]);
-    expect(await rowsOf(place.channelId)).toEqual([]);
+    const claimed = await store.claimReplies();
+    expect(claimed.map((reply) => reply.subject.posts[0]?.body)).toEqual([
+      "old",
+    ]);
+    expect(await rowsOf(place.channelId)).toHaveLength(1);
+    for (const reply of claimed) await store.finishReply(reply.id, null);
   });
 
   test("a bound reply is graded by its session's admission (decision 35)", async () => {

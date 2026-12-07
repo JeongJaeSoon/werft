@@ -222,16 +222,19 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // where the work goes on after it (approvalWaitText). None names the
   // agent or the product.
   approvalWaitParked:
-    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열려 있어 {continue}",
+    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
   approvalWaitReminder:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열린 채로 남아요.",
+    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. {time}까지 답이 없어도 멈춘 채로 답을 기다려요.",
   approvalWaitLastDay:
-    "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}까지 답이 없으면 거절로 보고, 작업은 열려 있어 {continue}",
-  approvalWaitContinueThread: "같은 스레드에서 이어 말하면 이어 가요.",
-  approvalWaitContinueWeb: "웹의 세션에서 이어 말하면 이어 가요.",
-  // Its group lapsed unanswered: the turn goes on with the denials.
+    "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}에 요청이 만료돼도 작업은 멈춘 채로 기다려요. 그 뒤에도 답하면 이어지고, {continue}",
+  approvalWaitContinueThread:
+    "같은 스레드에서 이어 말하면 요청을 거절로 보고 이어 가요.",
+  approvalWaitContinueWeb:
+    "웹의 세션에서 이어 말하면 요청을 거절로 보고 이어 가요.",
+  // Its group lapsed unanswered: the session stays paused on it, and an
+  // answer or a person's input carries it on.
   approvalWaitExpired:
-    "승인 요청에 답이 없어 거절로 보고 작업을 이어서 진행해요. 작업은 열려 있어 {continue}",
+    "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -398,15 +401,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproverChannel:
       "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
     approvalWaitParked:
-      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
     approvalWaitReminder:
-      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままになります。",
+      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなくても、停止したまま回答を待ちます。",
     approvalWaitLastDay:
-      "この作業は承認を待って停止しています。明日の{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
-    approvalWaitContinueThread: "同じスレッドで続けて話すと再開します。",
-    approvalWaitContinueWeb: "Webのセッションで続けて話すと再開します。",
+      "この作業は承認を待って停止しています。明日の{time}にリクエストの期限が切れても、作業は停止したまま待ちます。その後に答えても続き、{continue}",
+    approvalWaitContinueThread:
+      "同じスレッドで続けて話すと、リクエストを拒否として扱って再開します。",
+    approvalWaitContinueWeb:
+      "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
-      "承認リクエストに回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+      "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -563,17 +568,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
     approvalWaitParked:
-      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined; the task stays open, and {continue}",
+      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:
-      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined, and the task stays open.",
+      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused, still waiting for one.",
     approvalWaitLastDay:
-      "This task is paused, waiting for approval. With no answer by tomorrow, {time}, it counts as declined; the task stays open, and {continue}",
+      "This task is paused, waiting for approval. When the request expires tomorrow, {time}, the task stays paused: an answer still carries it on, and {continue}",
     approvalWaitContinueThread:
-      "you can carry on by writing in the same thread.",
+      "writing in the same thread carries it on with the request declined.",
     approvalWaitContinueWeb:
-      "you can carry on by writing in its session on the web.",
+      "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
-      "Nobody answered the approval request, so it counts as declined and the task carries on. The task stays open, and {continue}",
+      "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
   },
 };
 

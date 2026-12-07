@@ -64,6 +64,7 @@ export type TurnEventMessageKey =
   | "session.event.noApproverChannel"
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
+  | "session.event.inputWaitHeld"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -300,16 +301,18 @@ function toolResult(
  */
 /**
  * The stage of the control plane's record that a turn's requests parked or
- * lapsed unanswered, the two a reader of the session is told of; null for
- * anything else, a lost wait included.
+ * lapsed unanswered (declined, or held for an answer), those a reader of the
+ * session is told of; null for anything else, a lost wait included.
  */
 export function inputWaitNoticeStage(
   data: Record<string, unknown>,
-): "parked" | "expired" | null {
+): "parked" | "expired" | "held" | null {
   return data.subtype === "input_wait" &&
     eventEngineEvent(data) === null &&
     Array.isArray(data.request_ids) &&
-    (data.stage === "parked" || data.stage === "expired")
+    (data.stage === "parked" ||
+      data.stage === "expired" ||
+      data.stage === "held")
     ? data.stage
     : null;
 }
@@ -458,7 +461,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           message(
             waited === "parked"
               ? "session.event.inputWaitParked"
-              : "session.event.inputWaitExpired",
+              : waited === "held"
+                ? "session.event.inputWaitHeld"
+                : "session.event.inputWaitExpired",
           ),
         ],
       };

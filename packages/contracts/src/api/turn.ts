@@ -31,6 +31,11 @@ export const postSessionMessageResponseSchema = z.object({
   turn_id: turnIdSchema,
   receipt_id: receiptIdSchema,
   receipt_status: receiptStatusSchema,
+  // Absent from a server older than it, and whenever the input woke nothing.
+  resumed: z.literal(true).optional().meta({
+    description:
+      "Present when this input woke a session paused on expired requests.",
+  }),
 });
 
 export const attemptSummarySchema = z.object({
