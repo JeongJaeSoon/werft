@@ -596,10 +596,11 @@ export async function enqueueSlackTurnAnswers(deps: {
             ...(link_url === undefined ? {} : { linkUrl: link_url }),
           })
         : null;
+    const answer =
+      turn.state === "completed" ? finalReplyText(turn.events) : "";
     const text =
       turn.state === "completed"
-        ? finalReplyText(turn.events) ||
-          SLACK_OUTBOX_MESSAGES[locale].emptyReply
+        ? answer || SLACK_OUTBOX_MESSAGES[locale].emptyReply
         : card !== null
           ? card.text
           : refusal != null
@@ -658,6 +659,10 @@ export async function enqueueSlackTurnAnswers(deps: {
         ...(turn.requesterSlackUserId === null || alone !== null
           ? {}
           : { mention_user_ids: [turn.requesterSlackUserId] }),
+        // No answer to show: the line in its place is Werft's own.
+        ...(turn.state === "completed" && answer === ""
+          ? { look: "notice" as const }
+          : {}),
       },
       dedupeKey: slackTurnDedupeKey(
         turn.state,

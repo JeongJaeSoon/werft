@@ -27,6 +27,23 @@ const linkBareUrls = (text: string) =>
     (code) => code,
   );
 
+/** A context element holds at most this many characters. */
+const CONTEXT_TEXT_MAX = 3_000;
+
+/**
+ * Escaped mrkdwn as Werft's one grey context line, read as a section reads
+ * it; null when the line is longer than the element holds.
+ */
+export function slackContextLine(text: string): unknown | null {
+  const linked = linkBareUrls(text);
+  return linked.length > CONTEXT_TEXT_MAX
+    ? null
+    : {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: linked, verbatim: true }],
+      };
+}
+
 type Span = { start: number; end: number; mark: string };
 
 /** Where the text's code is, as the escaping reads it. */
