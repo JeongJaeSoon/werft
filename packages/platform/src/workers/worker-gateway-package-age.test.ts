@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionCatalog } from "../catalog/catalog.ts";
-import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import {
   createWorkerGateway,
   type PackagesSwitch,

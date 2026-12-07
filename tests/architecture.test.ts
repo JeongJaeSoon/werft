@@ -851,7 +851,6 @@ const SHARED_PLATFORM_PORTS = [
   "identity-store.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
-  "worker-unit-of-work.ts",
 ];
 
 async function scriptsIn(directory: string): Promise<string[]> {

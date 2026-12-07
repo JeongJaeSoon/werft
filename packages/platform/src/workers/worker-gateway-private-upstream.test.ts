@@ -13,10 +13,6 @@ import type {
   ConversationCallAuthorization,
   ConversationCallStore,
 } from "../conversations/ports/conversation-call-store.ts";
-import type {
-  EgressAuthorization,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import type { JudgmentEgressStore } from "../sessions/achievements/achievement-judgment-store.ts";
 import { JUDGMENT_TOKEN_PREFIX } from "../sessions/achievements/judgment-token.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
@@ -26,6 +22,10 @@ import {
 } from "../sessions/session-titler.ts";
 import { testConnection } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type {
+  EgressAuthorization,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import type { PublicUpstreamRefusal } from "./private-upstream.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 

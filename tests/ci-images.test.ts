@@ -594,7 +594,7 @@ describe("the D2 gate workflow", () => {
         "packages/db/src/sessions/**",
         "packages/platform/src/workers/**",
         "apps/control-host/src/api/routes/workers/**",
-        "packages/platform/src/ports/worker-unit-of-work.ts",
+        "packages/platform/src/workers/ports/worker-unit-of-work.ts",
         "packages/db/src/sessions/worker-unit-of-work.ts",
         "packages/db/src/sessions/postgres-unit-of-work.ts",
         "packages/db/src/sessions/recovery-control.ts",
