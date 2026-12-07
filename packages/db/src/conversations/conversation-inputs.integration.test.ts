@@ -506,10 +506,12 @@ integration("web inputs in conversation_inputs (0319)", () => {
     expect(
       await inputs.takeWebInput(request({ ...as, conversationId: other.id })),
     ).toEqual({ outcome: "unlinked" });
+    // A channel input in a team where the agent's app is installed is owed
+    // its mirror, the unlink after it notwithstanding.
     expect(
       await inputRows(
-        "slack_mirror = 'not_target' AND topic_id IN (SELECT id FROM conversation_topics WHERE conversation_kind = 'channel')",
-        [],
+        "slack_mirror = 'not_target' AND topic_id IN (SELECT id FROM conversation_topics WHERE conversation_id = $1)",
+        [other.id],
       ),
     ).toHaveLength(0);
   });
