@@ -10,7 +10,7 @@ import type {
   SessionCatalog,
   ToolCatalogs,
 } from "../catalog/index.ts";
-import type { WorkerBinding } from "../ports/worker-unit-of-work.ts";
+import type { WorkerBinding } from "../workers/ports/worker-unit-of-work.ts";
 
 export const TEST_CONNECTION_ID = "conn-1";
 

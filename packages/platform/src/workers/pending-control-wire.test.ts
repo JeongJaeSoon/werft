@@ -5,11 +5,11 @@ import {
   pendingControlResponseSchema,
 } from "@werft-ai/contracts";
 
-import type { WorkerFence } from "../ports/worker-unit-of-work.ts";
 import {
   controlIntentOf,
   pendingControlInputOf,
 } from "./pending-control-wire.ts";
+import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
 
 const fence: WorkerFence = {
   sessionId: crypto.randomUUID(),

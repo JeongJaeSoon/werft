@@ -1,5 +1,5 @@
 import { readSetting, type Setting } from "../limits/index.ts";
-import type { SeatSettings } from "../ports/worker-unit-of-work.ts";
+import type { SeatSettings } from "./ports/worker-unit-of-work.ts";
 
 /** The settings the gateway reads when a worker asks for its next turn. */
 export type TurnSettingOptions = {

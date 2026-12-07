@@ -15,15 +15,15 @@ import type {
   ExtensionBundle,
   ExtensionBundleStore,
 } from "../extensions/ports/extension-bundle-store.ts";
-import type {
-  ExtensionsStateResult,
-  WorkerBinding,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { inProcessSkillGate } from "../testing/skill-gate.ts";
+import type {
+  ExtensionsStateResult,
+  WorkerBinding,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import {
   createWorkerGateway,
   type WorkerGatewayError,

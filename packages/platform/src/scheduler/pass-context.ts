@@ -1,4 +1,4 @@
-import type { ExecutionIncarnation } from "../ports/worker-unit-of-work.ts";
+import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
 import type {
   SchedulerLogger,
   SchedulerOptions,

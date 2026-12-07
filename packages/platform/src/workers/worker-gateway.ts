@@ -159,18 +159,6 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import type { MemoryService } from "../memory/index.ts";
-import type {
-  ClaimInput as ClaimInputOf,
-  EgressBindings,
-  EgressIssue,
-  EgressPurpose,
-  FenceRejection,
-  FinalizeResult,
-  ResolvedCredential,
-  WorkerBinding,
-  WorkerFence,
-  WorkerUnitOfWork,
-} from "../ports/worker-unit-of-work.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -229,6 +217,18 @@ import {
   pendingControlInputOf,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type {
+  ClaimInput as ClaimInputOf,
+  EgressBindings,
+  EgressIssue,
+  EgressPurpose,
+  FenceRejection,
+  FinalizeResult,
+  ResolvedCredential,
+  WorkerBinding,
+  WorkerFence,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,

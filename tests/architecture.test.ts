@@ -850,7 +850,6 @@ const SHARED_PLATFORM_PORTS = [
   "conversation-turn-queue.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
-  "worker-unit-of-work.ts",
 ];
 
 async function scriptsIn(directory: string): Promise<string[]> {
