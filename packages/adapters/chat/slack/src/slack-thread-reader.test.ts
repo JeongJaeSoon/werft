@@ -434,6 +434,20 @@ describe("a DM topic's Slack posts over the Slack API", () => {
     });
   });
 
+  test("a read of four pages asks the channel's sharing once: one conversations.info, four conversations.replies, one users.info", async () => {
+    const { slack, ask } = topic(110);
+    await ask([0, 109]);
+    const asked: Record<string, number> = {};
+    for (const call of slack.calls) {
+      asked[call.method] = (asked[call.method] ?? 0) + 1;
+    }
+    expect(asked).toEqual({
+      "conversations.info": 1,
+      "conversations.replies": 4,
+      "users.info": 1,
+    });
+  });
+
   test("a 429 on the second page leaves every post asked unavailable", async () => {
     const { slack, ask, replies } = topic(30);
     slack.rateLimit("conversations.replies", 30, 1, 1);

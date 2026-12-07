@@ -138,7 +138,7 @@ export function createThreadPostTexts(deps: {
         limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
         oldest: range.from,
         latest: range.to,
-        ...(cursor === undefined ? {} : { cursor }),
+        ...(cursor === undefined ? {} : { cursor, continued: true }),
       });
       if (thread.outcome === "rate_limited") {
         // As long as the chat asked; one that named no wait, or none, the default.
