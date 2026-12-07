@@ -8141,7 +8141,7 @@ export interface components {
                  * @description When the event happened: for an engine event, when the worker published it; for a control-plane event, when the control plane recorded it. A new event is stamped no earlier than the one before it in `id` order; events stored before that rule may still go back. Order and resume by `id`, not by this time: events can share it.
                  */
                 occurred_at: string;
-                /** @description Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text }. */
+                /** @description Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. An object here carries the engine-neutral `tool_result` field: { tool_call_id, is_error, text, not_run? }. `not_run` is `true` when the call never ran. */
                 data: unknown;
             };
         } | {

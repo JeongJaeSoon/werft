@@ -539,66 +539,74 @@ describe("chatItems for a request no one may answer", () => {
   });
 });
 
-describe("chatItems for a turn that stopped before a tool call to go on in a new turn", () => {
-  const call = (id: string, turnId: string, name: string) =>
-    frame(`use-${id}`, turnId, turnId, {
+describe("chatItems for a turn that asked for several tools and was stopped before some", () => {
+  const call = (id: string, name: string) =>
+    frame(`use-${id}`, "1", "1", {
       event: "tool_use",
       data: { type: "assistant", tool_call: { id, name, input: {} } },
     });
-  const failure = (id: string, turnId: string, text: string) =>
-    frame(`result-${id}`, turnId, turnId, {
+  const failure = (id: string, text: string, notRun?: true) =>
+    frame(`result-${id}`, "1", "1", {
       event: "tool_result",
-      data: { tool_result: { tool_call_id: id, is_error: true, text } },
+      data: {
+        tool_result: {
+          tool_call_id: id,
+          is_error: true,
+          text,
+          ...(notRun ? { not_run: true } : {}),
+        },
+      },
     });
-  // Turn 1: a command that failed, then the call the turn was stopped
-  // before. Turn 2 carries it on, and a command of its own fails.
-  const events = [
-    call("tu-a", "1", "Bash"),
-    failure("tu-a", "1", "exit 1"),
-    call("tu-b", "1", "Edit"),
-    failure("tu-b", "1", "The tool use was rejected"),
-    call("tu-c", "2", "Bash"),
-    failure("tu-c", "2", "exit 2"),
-  ];
-  const calls = (first: Partial<TurnSummary>) =>
-    chatItems(
-      events,
-      [
-        { ...turn("1", "Long work", null), ...first },
-        turn("2", "Goes on", null),
-      ],
-      () => "",
-    ).flatMap((item) =>
-      item.kind === "tool"
-        ? [[item.name, item.result, item.notRun ?? false]]
-        : [],
+  const calls = (events: SessionEventFrame[]) =>
+    chatItems(events, [turn("1", "Long work", null)], () => "").flatMap(
+      (item) =>
+        item.kind === "tool"
+          ? [[item.name, item.result, item.notRun ?? false]]
+          : [],
     );
 
-  test("the call a turn that ran long was stopped before is not run, not failed; the failures around it stay", () => {
+  test("every call the turn was stopped before is not run, not failed", () => {
     expect(
-      calls({ status: "interrupted", terminal_reason: "ran_long" }),
+      calls([
+        call("tu-a", "Bash"),
+        call("tu-b", "Edit"),
+        call("tu-c", "Write"),
+        failure("tu-a", "The tool use was rejected", true),
+        failure("tu-b", "The tool use was rejected", true),
+        failure("tu-c", "The tool use was rejected", true),
+      ]),
     ).toEqual([
-      ["Bash", { text: "exit 1", error: true }, false],
+      ["Bash", { text: "The tool use was rejected", error: false }, true],
       ["Edit", { text: "The tool use was rejected", error: false }, true],
-      ["Bash", { text: "exit 2", error: true }, false],
+      ["Write", { text: "The tool use was rejected", error: false }, true],
     ]);
   });
 
-  test("the call a turn that gave its slot up was stopped before is not run either", () => {
+  test("a call that ran and failed before the stop stays failed beside the ones not run", () => {
     expect(
-      calls({ status: "interrupted", terminal_reason: "slot_yielded" }),
+      calls([
+        call("tu-a", "Bash"),
+        call("tu-b", "Edit"),
+        call("tu-c", "Write"),
+        failure("tu-a", "exit 1"),
+        failure("tu-b", "The tool use was rejected", true),
+        failure("tu-c", "The tool use was rejected", true),
+      ]),
     ).toEqual([
       ["Bash", { text: "exit 1", error: true }, false],
       ["Edit", { text: "The tool use was rejected", error: false }, true],
-      ["Bash", { text: "exit 2", error: true }, false],
+      ["Write", { text: "The tool use was rejected", error: false }, true],
     ]);
   });
 
-  test("a turn a person stopped keeps its last call's failure", () => {
-    expect(calls({ status: "interrupted", terminal_reason: null })).toEqual([
-      ["Bash", { text: "exit 1", error: true }, false],
-      ["Edit", { text: "The tool use was rejected", error: true }, false],
-      ["Bash", { text: "exit 2", error: true }, false],
+  test("an error result with no mark is a failure, as from a worker that sends none", () => {
+    expect(
+      calls([
+        call("tu-a", "Bash"),
+        failure("tu-a", "The tool use was rejected"),
+      ]),
+    ).toEqual([
+      ["Bash", { text: "The tool use was rejected", error: true }, false],
     ]);
   });
 });
