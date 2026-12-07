@@ -250,6 +250,20 @@ export interface SessionCountsMessages {
   readonly loading: string;
 }
 
+export interface QueueFlowMessages {
+  readonly title: string;
+  readonly description: string;
+  readonly ended: string;
+  readonly endedNote: string;
+  readonly waitP95: string;
+  readonly waitP95Note: string;
+  /** In place of a figure no turn is behind. */
+  readonly notMeasured: string;
+  /** The note under a figure no turn is behind. */
+  readonly noTurn: string;
+  readonly loading: string;
+}
+
 export interface FindingsMessages {
   readonly most_time: string;
   readonly fails_often: string;
@@ -346,6 +360,7 @@ export interface OperationsMessages {
   readonly format: OperationsFormat;
   readonly unknownPrice: UnknownPriceMessages;
   readonly sessionCounts: SessionCountsMessages;
+  readonly queueFlow: QueueFlowMessages;
   readonly findings: FindingsMessages;
   readonly toolTable: ToolTableMessages;
   readonly toolsSummary: ToolsSummaryMessages;
@@ -474,6 +489,17 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slotsLine: (inLine, afterReturn) =>
           `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
         loading: "세션 수를 읽는 중",
+      },
+      queueFlow: {
+        title: "실행 대기열 · 최근 1시간",
+        description: "설치 전체 · 최근 1시간에 실행된 턴만 셉니다",
+        ended: "끝난 턴",
+        endedNote: "실행을 시작해 최근 1시간 안에 끝난 턴 수",
+        waitP95: "대기 시간 p95",
+        waitP95Note: "줄에 선 뒤 실행이 시작되기까지, 턴 95%가 이 안에 시작",
+        notMeasured: "잴 수 없음",
+        noTurn: "최근 1시간에 실행된 턴이 없습니다",
+        loading: "실행 대기열을 읽는 중",
       },
       findings: {
         most_time: "가장 오래 걸리는 도구: ",
@@ -727,6 +753,19 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slotsLine: (inLine, afterReturn) =>
           `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
         loading: "セッション数を読み込み中",
+      },
+      queueFlow: {
+        title: "実行キュー · 直近1時間",
+        description:
+          "インストール全体 · 直近1時間に実行されたターンのみ数えます",
+        ended: "終了したターン",
+        endedNote: "実行を始め、直近1時間に終了したターン数",
+        waitP95: "待ち時間 p95",
+        waitP95Note:
+          "列に並んでから実行が始まるまで。ターンの95%がこの時間内に開始",
+        notMeasured: "測定できません",
+        noTurn: "直近1時間に実行されたターンはありません",
+        loading: "実行キューを読み込み中",
       },
       findings: {
         most_time: "最も時間がかかるツール: ",
@@ -986,6 +1025,19 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         slotsLine: (inLine, afterReturn) =>
           `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
         loading: "Loading session counts",
+      },
+      queueFlow: {
+        title: "Execution queue · last hour",
+        description:
+          "Whole installation · counts only turns that ran in the last hour",
+        ended: "Turns finished",
+        endedNote: "Turns that started running and finished in the last hour",
+        waitP95: "Wait time p95",
+        waitP95Note:
+          "From joining the line to starting to run; 95% of turns started within this",
+        notMeasured: "Not measurable",
+        noTurn: "No turn ran in the last hour",
+        loading: "Loading the execution queue",
       },
       findings: {
         most_time: "Takes the most time: ",

@@ -35,6 +35,7 @@ export {
   type OperationsHeadMessages,
   type OperationsMessages,
   type OperationsTab,
+  type QueueFlowMessages,
   type SessionCountsMessages,
   type ToolCallSort,
   type ToolCallsMessages,
@@ -58,9 +59,19 @@ export {
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
 export {
+  QueueFlow,
+  type QueueFlowFigures,
+  type QueueFlowProps,
+} from "./operations/queue-flow.tsx";
+export {
   SessionCounts,
   type SessionCountsProps,
 } from "./operations/session-counts.tsx";
+export {
+  SlotUse,
+  type SlotUseFigures,
+  type SlotUseProps,
+} from "./operations/slot-use.tsx";
 export { ToolCalls, type ToolCallsProps } from "./operations/tool-calls.tsx";
 export {
   TOOL_DETAIL_CALLS,
