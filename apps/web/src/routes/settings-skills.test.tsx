@@ -92,6 +92,7 @@ function skill(over: Partial<Skill> = {}): Skill {
       .filter((item) => item.review === "approved" && item.archived_at === null)
       .map((item) => item.id),
     workspace_attachment: null,
+    default_install: false,
     ...over,
   };
 }

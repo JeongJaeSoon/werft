@@ -218,6 +218,7 @@ describe("database schema", () => {
       "sessions",
       "settings_generation",
       "setup_links",
+      "skill_default_installs",
       "skill_git_sources",
       "skill_repositories",
       "skill_repository_skills",
