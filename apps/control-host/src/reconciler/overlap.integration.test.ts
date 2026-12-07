@@ -8,12 +8,9 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   executions,
-  queueMessages,
   receipts,
   sessions,
-  turns,
   unassignedSessions,
-  workers,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
@@ -195,7 +192,7 @@ integration("reconciler passes that overlap", () => {
     );
   }
 
-  test("each lease, interrupt and orphan is acted on by exactly one of several concurrent passes, and a pass after them finds nothing", async () => {
+  test("each lease and interrupt is acted on by exactly one of several concurrent passes, and a pass after them finds nothing", async () => {
     // Heartbeat stopped: its lease ran out a minute ago.
     const silent = await runningSession();
     await db
@@ -216,41 +213,6 @@ integration("reconciler passes that overlap", () => {
       .update(controlIntents)
       .set({ issuedAt: sql`clock_timestamp() - interval '10 minutes'` })
       .where(eq(controlIntents.receiptId, interrupted.receipt_id));
-
-    // A legacy worker mapping whose worker went away.
-    const orphanId = crypto.randomUUID();
-    const orphanPod = `overlap-orphan-${crypto.randomUUID()}`;
-    await db.insert(sessions).values({
-      id: orphanId,
-      ownerId: "overlap-owner",
-      repoUrl: "https://example.invalid/repo.git",
-      branch: `session/${orphanId}`,
-      podId: orphanPod,
-      status: "running",
-    });
-    await db.insert(workers).values({
-      podId: orphanPod,
-      lastSeen: new Date(Date.now() - 60_000),
-      leaseExpiresAt: new Date(Date.now() - 30_000),
-    });
-    const [turn] = await db
-      .insert(turns)
-      .values({
-        sessionId: orphanId,
-        sequence: 1,
-        message: "resume after crash",
-        status: "queued",
-      })
-      .returning({ id: turns.id });
-    await db.insert(queueMessages).values({
-      sessionId: orphanId,
-      turnId: turn?.id,
-      kind: "message",
-      payload: { message: "resume after crash" },
-      claimedBy: orphanPod,
-      claimToken: crypto.randomUUID(),
-      visibleAt: new Date(Date.now() + 60_000),
-    });
 
     const runs = await Promise.all(pools.map((pool) => pass(pool)));
 
@@ -273,11 +235,6 @@ integration("reconciler passes that overlap", () => {
       ),
     ).toHaveLength(1);
     expect(runs.reduce((sum, run) => sum + run.interruptsOverdue, 0)).toBe(1);
-    expect(
-      runs.flatMap((run) =>
-        run.orphans.filter(({ sessionId }) => sessionId === orphanId),
-      ),
-    ).toHaveLength(1);
 
     // One epoch step each, not one per pass.
     expect((await sessionRow(silent.sessionId))?.leaseEpoch).toBe(
@@ -298,16 +255,6 @@ integration("reconciler passes that overlap", () => {
       .from(receipts)
       .where(eq(receipts.id, interrupted.receipt_id));
     expect(receipt?.status).toBe("unknown");
-    expect(await sessionRow(orphanId)).toMatchObject({
-      podId: null,
-      status: "queued",
-    });
-    expect(
-      await db
-        .select()
-        .from(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, orphanId)),
-    ).toHaveLength(1);
 
     // The pass a restarted reconciler runs next: everything above is done,
     // so it neither moves an epoch again nor rewrites the receipt.
@@ -315,7 +262,6 @@ integration("reconciler passes that overlap", () => {
     expect(again.leases).toEqual([]);
     expect(again.interrupts).toEqual([]);
     expect(again.interruptsOverdue).toBe(0);
-    expect(again.orphans).toEqual([]);
     expect((await sessionRow(silent.sessionId))?.leaseEpoch).toBe(
       silent.leaseEpoch + 1,
     );

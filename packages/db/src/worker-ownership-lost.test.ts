@@ -490,6 +490,23 @@ describe("a lease that ran out with no word from the worker", () => {
     expect(after.turns).toEqual([UNKNOWN_TURN]);
     expect(after.session).toEqual(HELD);
   });
+
+  test("an attempt that already ended does not take the sweep's limit away from a live one", async () => {
+    const ended = await runningTurn();
+    await leaseEndsIn(ended.attemptId, -2_000);
+    await reconcileExpiredLeases(db, {});
+    expect((await stateOf(ended.sessionId)).attempt?.state).toBe("lost");
+
+    const live = await runningTurn();
+    await leaseEndsIn(live.attemptId, -1_000);
+
+    const swept = await reconcileExpiredLeases(db, { limit: 1 });
+    expect(swept.map((row) => row.attemptId)).toEqual([live.attemptId]);
+    expect((await stateOf(live.sessionId)).attempt).toEqual({
+      state: "lost",
+      endReason: "lease_expired",
+    });
+  });
 });
 
 describe("going on from a lost turn", () => {

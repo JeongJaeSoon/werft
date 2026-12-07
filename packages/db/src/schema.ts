@@ -1796,12 +1796,11 @@ export const sessions = pgTable(
     // came after. Any commit clears an advisory one.
     checkpointPendingAttemptId: text("checkpoint_pending_attempt_id"),
     // The earlier revision the session was last restored from because the
-    // pointer's own checkpoint was damaged. While set, the
-    // session's state is that revision's, not the pointer's; the next
-    // committed checkpoint, or another attempt restoring the pointer,
-    // clears it. The attempt column names the attempt that was last handed
-    // a restore plan on the current pointer, fallback or not: that attempt
-    // is held to the base it was given.
+    // pointer's own checkpoint was damaged. While set, the session's state is
+    // that revision's, not the pointer's; the next committed checkpoint, or
+    // another attempt restoring the pointer, clears it. The attempt column
+    // names the attempt that was last handed a restore plan on the current
+    // pointer, fallback or not: that attempt is held to the base it was given.
     checkpointFallbackRevision: integer("checkpoint_fallback_revision"),
     checkpointRestoreAttemptId: text("checkpoint_restore_attempt_id"),
     // Set by a start_fresh recovery decision: the last turn that
@@ -3967,6 +3966,10 @@ export const providerThrottles = pgTable(
     // When the line's head was let out to try the provider after its last
     // 429; null until one is, and again at the next 429.
     probeOutAt: timestamp("probe_out_at", { withTimezone: true }),
+    // All the input tokens a minute the provider's last 429 said it gives.
+    minuteInputTokens: bigint("minute_input_tokens", { mode: "number" }),
+    // When the line last let a call out; the next goes a send interval after.
+    lastOutAt: timestamp("last_out_at", { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
 );
@@ -4288,6 +4291,8 @@ export const conversationCalls = pgTable(
     callKey: text("call_key").$type<ConversationCallKey>(),
     // A retry keeps the key and takes the next attempt.
     attempt: integer(),
+    // Its 429 kept from the engine and asked again: not in its turn's count.
+    askedAgain: boolean("asked_again"),
     // An m2 call's turn, of which a turn has many. Emptied when an admin
     // deletes the turn; the call stays.
     conversationTurnId: uuid(
@@ -4751,14 +4756,14 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// Nothing reads or writes it any more. It stays one release so an API from the
+// release before, still beating during a rolling upgrade, finds the table its
+// heartbeat writes; a later migration drops it.
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // Stamped by whoever heartbeats, from its own TTL; the orphan reconciler
-  // compares against this and holds no TTL of its own, so a TTL set on one
-  // process cannot be judged by another's.
   leaseExpiresAt: timestamp("lease_expires_at", {
     withTimezone: true,
   }).notNull(),
@@ -4881,6 +4886,7 @@ export const agents = pgTable(
      */
     packagesEnabled: boolean("packages_enabled").notNull().default(false),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
+    dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.
@@ -6340,6 +6346,8 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When the turn-ending pass queued this unqueued web try again, once.
+    requeuedAt: timestamp("requeued_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -6382,6 +6390,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NOT NULL AND ${table.origin} = 'm2'`,
+      ),
+    // The same walk of a web input's turns, not ended yet: these alone.
+    index("conversation_turns_web_status_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")
@@ -6501,11 +6515,11 @@ export const conversationTurnPermits = pgTable(
     // Every call's key; its attempt is the call's number in the turn.
     callKey: text("call_key").$type<ConversationCallKey>().notNull(),
     calls: integer().notNull().default(0),
-    // The read tools' calls made on it, the one refused past the limit too,
-    // and its thread reads; a 429 sets the reads to the limit, so none
-    // follows in the turn.
+    // Read tool calls (the refused one too), thread reads (a 429 sets them to
+    // the limit) and the names of the tools it used; null on an older permit.
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
+    readTools: text("read_tools").array().default(sql`'{}'::text[]`),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),
@@ -6515,6 +6529,10 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Left waiting in its provider's line or on a 429: ended so, it was no try.
+    waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
+    // A call of it was larger than all its provider gives: it ends on that.
+    callTooLarge: boolean("call_too_large").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

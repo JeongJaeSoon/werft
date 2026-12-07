@@ -351,7 +351,7 @@
   ],
   "endUnstartedAgentTurns (a queued Slack turn)": [
     "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
-    "SELECT ct.id::text AS id FROM conversation_turns ct LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id WHERE ct.agent_id = $1::uuid AND ct.origin = 'm2' AND ct.slack_installation_id IS NOT NULL AND ct.state = 'running' AND (q.turn_id IS NULL OR q.state = 'queued') ORDER BY ct.id",
+    "SELECT ct.id::text AS id FROM conversation_turns ct LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id WHERE ct.agent_id = $1::uuid AND ct.origin = 'm2' AND ct.requester_kind <> 'operator' AND ct.state = 'running' AND (q.turn_id IS NULL OR q.state = 'queued') ORDER BY ct.id",
     "SELECT 1 FROM conversation_turn_permits WHERE turn_id IN ($1::uuid) ORDER BY turn_id FOR UPDATE",
     "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp() WHERE id IN ($1::uuid) AND state = 'running' RETURNING id::text AS id",
     "UPDATE conversation_turn_permits SET expires_at = LEAST(expires_at, clock_timestamp()) WHERE turn_id IN ($1::uuid)",

@@ -537,7 +537,7 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         reactions: { react: log("react") },
         tasks: { spawn: log("spawn"), route: log("route") },
         calls: {
-          endTurn: async () => ({ state, refusal: null }),
+          endTurn: async () => ({ ended: "recorded", state, refusal: null }),
         },
         retries: {
           attemptOf: async (turnId) => {
@@ -556,6 +556,14 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         },
         retry: async (turnId) => {
           calls.push(`retry ${turnId}`);
+          return { outcome: "rollout_off" };
+        },
+        retryWeb: async (turnId) => {
+          calls.push(`retryWeb ${turnId}`);
+          return { outcome: "rollout_off" };
+        },
+        requeueWeb: async (turnId) => {
+          calls.push(`requeueWeb ${turnId}`);
           return { outcome: "rollout_off" };
         },
         setStatus: async (turn) => {

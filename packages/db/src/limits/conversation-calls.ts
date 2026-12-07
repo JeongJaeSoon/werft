@@ -368,6 +368,37 @@ export function turnCallOfExchangeIn(
     .limit(1);
 }
 
+/**
+ * The turn of a call its provider answered an error, null for a call of
+ * none. `askedAgain` marks the call as one whose 429 the proxy kept from the
+ * engine and asks again; marked twice, it is marked once.
+ */
+export async function conversationCallTurn(
+  db: Database,
+  input: { callId: string; askedAgain: boolean },
+): Promise<ConversationTurnId | null> {
+  const c = conversationCalls;
+  const of = eq(c.id, input.callId as ConversationCallId);
+  const turnId = { turnId: c.conversationTurnId };
+  const [call] = input.askedAgain
+    ? await db.update(c).set({ askedAgain: true }).where(of).returning(turnId)
+    : await db.select(turnId).from(c).where(of);
+  return call?.turnId ?? null;
+}
+
+/** How many of the turn's calls the proxy asked again: its count leaves them out. */
+export async function turnCallsAskedAgainIn(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<number> {
+  const c = conversationCalls;
+  const [asked] = await tx
+    .select({ calls: sql<number>`count(*)::int` })
+    .from(c)
+    .where(and(eq(c.conversationTurnId, turnId), eq(c.askedAgain, true)));
+  return asked?.calls ?? 0;
+}
+
 /** Any call the exchange is bound to. */
 export function callOfExchangeIn(tx: Database, exchangeId: string) {
   const c = conversationCalls;

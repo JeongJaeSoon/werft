@@ -13,10 +13,15 @@ import {
 
 import {
   defaultGitRunner,
+  FETCH_CHECK_GIT_CONFIG,
   type GitCommandResult,
   type GitCommandRunner,
   type GitResourceLimits,
-} from "./git-runner.ts";
+  gitConfigArgs,
+  gitConfigEnv,
+  UNTRUSTED_GIT_CONFIG,
+  UNTRUSTED_GIT_ENV,
+} from "@werft-ai/system";
 
 export type GitWorkspaceBundleVerifierOptions = {
   readonly gitRunner?: GitCommandRunner;
@@ -244,9 +249,8 @@ export function createGitWorkspaceBundleVerifier(
             // The verdict must not depend on whoever runs the control plane:
             // no user config, no system config, no prompts, and git's
             // messages in the one language `refused` below reads.
-            GIT_CONFIG_GLOBAL: "/dev/null",
-            GIT_CONFIG_NOSYSTEM: "1",
-            GIT_TERMINAL_PROMPT: "0",
+            ...UNTRUSTED_GIT_ENV,
+            ...gitConfigEnv(UNTRUSTED_GIT_CONFIG),
             LC_ALL: "C",
             // Whatever git puts aside goes where the finally below removes it.
             TMPDIR: directory,
@@ -283,10 +287,7 @@ export function createGitWorkspaceBundleVerifier(
         for (const [index, link] of links.entries()) {
           const fetch = await git(
             [
-              "-c",
-              "fetch.fsckObjects=true",
-              "-c",
-              "transfer.fsckObjects=true",
+              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
               "-c",
               "maintenance.auto=false",
               "-c",

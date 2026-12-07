@@ -13,6 +13,8 @@ export type ProviderThrottleReport = {
   retryAfterSeconds: number;
   /** The proxy's exchange the call was; its row in the line waits again. */
   exchangeId?: string | undefined;
+  /** All the input tokens a minute the 429 said the provider gives, if it did. */
+  minuteInputTokens?: number | undefined;
 };
 
 /**
@@ -51,6 +53,7 @@ export async function keepProviderThrottle(
         lastThrottledAt: now,
         throttledCount: 1,
         firstThrottledAt: now,
+        minuteInputTokens: report.minuteInputTokens ?? null,
       })
       .onConflictDoUpdate({
         target: [providerThrottles.connectionId, providerThrottles.model],
@@ -60,6 +63,7 @@ export async function keepProviderThrottle(
           throttledCount: sql`${providerThrottles.throttledCount} + 1`,
           // The line goes again from its head once this wait is over.
           probeOutAt: null,
+          minuteInputTokens: sql`COALESCE(excluded.minute_input_tokens, ${providerThrottles.minuteInputTokens})`,
         },
       })
       .returning({ until: providerThrottles.throttledUntil });
