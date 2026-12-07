@@ -8,8 +8,12 @@ import {
 } from "@werft-ai/storage";
 import {
   defaultGitRunner,
+  FETCH_CHECK_GIT_CONFIG,
   type GitCommandRunner,
   type GitResourceLimits,
+  gitConfigArgs,
+  UNTRUSTED_GIT_CONFIG,
+  UNTRUSTED_GIT_ENV,
 } from "@werft-ai/system";
 import {
   filesAddingInternalRoute,
@@ -65,9 +69,7 @@ export function createGitPusher(
         memoryBytes,
       };
       const baseEnv = {
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_TERMINAL_PROMPT: "0",
+        ...UNTRUSTED_GIT_ENV,
         LC_ALL: "C",
         TMPDIR: input.directory,
       };
@@ -86,26 +88,13 @@ export function createGitPusher(
       const git = (args: readonly string[], remote = false) => {
         const left = Math.min(timeoutMs, input.deadline - Date.now());
         if (left <= 0) throw new Error("the push ran past its deadline");
-        return gitRunner(
-          [
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "maintenance.auto=false",
-            "-c",
-            "gc.auto=0",
-            ...args,
-          ],
-          {
-            clearGitEnvironment: true,
-            cwd: input.directory,
-            env: remote ? remoteEnv : baseEnv,
-            limits,
-            timeoutMs: left,
-          },
-        );
+        return gitRunner([...gitConfigArgs(UNTRUSTED_GIT_CONFIG), ...args], {
+          clearGitEnvironment: true,
+          cwd: input.directory,
+          env: remote ? remoteEnv : baseEnv,
+          limits,
+          timeoutMs: left,
+        });
       };
       const must = async (what: string, args: readonly string[]) => {
         const result = await git(args);
@@ -142,10 +131,7 @@ export function createGitPusher(
         await must(
           "git fetch",
           inRepo([
-            "-c",
-            "fetch.fsckObjects=true",
-            "-c",
-            "transfer.fsckObjects=true",
+            ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
             "fetch",
             "--quiet",
             "--no-tags",
@@ -220,10 +206,7 @@ export function createGitPusher(
         }
         const fetched = await git(
           inRepo([
-            "-c",
-            "fetch.fsckObjects=true",
-            "-c",
-            "transfer.fsckObjects=true",
+            ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
             "fetch",
             "--quiet",
             "--no-tags",
@@ -263,10 +246,7 @@ export function createGitPusher(
           if (held.exitCode === 0) continue;
           const fetched = await git(
             inRepo([
-              "-c",
-              "fetch.fsckObjects=true",
-              "-c",
-              "transfer.fsckObjects=true",
+              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
               "fetch",
               "--quiet",
               "--no-tags",

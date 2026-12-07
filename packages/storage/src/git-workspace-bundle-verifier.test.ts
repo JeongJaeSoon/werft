@@ -137,6 +137,46 @@ describe("git workspace bundle verifier", () => {
     expect(verdict).toEqual({ status: "restorable" });
   });
 
+  test("every git a verification runs reads no user or system config and takes the untrusted settings over the repository's", async () => {
+    const calls: Array<{ args: string[]; env: GitCommandOptions["env"] }> = [];
+    const verifier = createGitWorkspaceBundleVerifier({
+      gitRunner: async (args, options) => {
+        calls.push({ args: [...args], env: options.env });
+        return defaultGitRunner(args, options);
+      },
+      tempRoot,
+    });
+    const verdict = await verifyBundleBytes(verifier, {
+      bytes: bundle.bytes,
+      commit: bundle.commit,
+      key: "k",
+    });
+    expect(verdict).toEqual({ status: "restorable" });
+    expect(
+      calls.map((call) =>
+        call.args.find((arg) => !arg.startsWith("-") && !arg.includes("=")),
+      ),
+    ).toEqual(expect.arrayContaining(["init", "fetch"]));
+    for (const call of calls) {
+      expect(call.env).toMatchObject({
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_CONFIG_COUNT: "5",
+        GIT_CONFIG_KEY_0: "core.hooksPath",
+        GIT_CONFIG_VALUE_0: "/dev/null",
+        GIT_CONFIG_KEY_1: "core.fsmonitor",
+        GIT_CONFIG_VALUE_1: "false",
+        GIT_CONFIG_KEY_2: "submodule.recurse",
+        GIT_CONFIG_VALUE_2: "false",
+        GIT_CONFIG_KEY_3: "gc.auto",
+        GIT_CONFIG_VALUE_3: "0",
+        GIT_CONFIG_KEY_4: "maintenance.auto",
+        GIT_CONFIG_VALUE_4: "false",
+      });
+    }
+  });
+
   test("a chain is restorable fetched in order, and its incremental bundle alone is not", async () => {
     const chain = await createGitBundleChain();
     const directory = await mkdtemp(join(tempRoot, "chain-"));

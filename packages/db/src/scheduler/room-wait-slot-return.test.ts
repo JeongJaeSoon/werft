@@ -871,14 +871,17 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     expect(await heldLaunch(l)).toBeUndefined();
     await age(x, "15 minutes 1 second");
     await untilReturned();
-    // Six windows on: L keeps the long slot, X waits in line as long work.
-    for (let window = 0; window < 6; window += 1) {
+    // Seven windows on: L keeps the long slot. X, back over the share with
+    // no one else in line, is tried again only in the slot nobody holds:
+    // every other window, its mark over, it takes that slot, waits for
+    // room, and gives it back.
+    for (let window = 0; window < 7; window += 1) {
       for (let i = 0; i < 3; i += 1) await pass(backend, 2);
       expect(await heldLaunch(l)).toBeDefined();
-      expect(await heldLaunch(x)).toBeUndefined();
+      expect((await heldLaunch(x)) !== undefined).toBe(window % 2 === 1);
       await windowGoesBy(x);
     }
-    expect(await launchesOf(x)).toHaveLength(1);
+    expect(await launchesOf(x)).toHaveLength(4);
     expect(await launchesOf(l)).toHaveLength(1);
 
     // L's worker goes; X, unmarked, carries its turn back into its place
@@ -891,15 +894,16 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
       .where(eq(executions.id, held.executionId));
     await passUntil(
       backend,
-      async () => (await heldLaunch(x)) !== undefined,
+      async () =>
+        (await heldLaunch(l)) === undefined &&
+        (await heldLaunch(x)) !== undefined,
       4,
       2,
     );
-    expect(await heldLaunch(l)).toBeUndefined();
     await pass(backend, 2);
     await age(x, "15 minutes 1 second");
     await untilReturned();
-    expect(await launchesOf(x)).toHaveLength(2);
+    expect(await launchesOf(x)).toHaveLength(5);
     expect(await launchesOf(l)).toHaveLength(2);
     expect(
       await db

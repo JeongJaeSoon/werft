@@ -6515,11 +6515,11 @@ export const conversationTurnPermits = pgTable(
     // Every call's key; its attempt is the call's number in the turn.
     callKey: text("call_key").$type<ConversationCallKey>().notNull(),
     calls: integer().notNull().default(0),
-    // The read tools' calls made on it, the one refused past the limit too,
-    // and its thread reads; a 429 sets the reads to the limit, so none
-    // follows in the turn.
+    // Read tool calls (the refused one too), thread reads (a 429 sets them to
+    // the limit) and the names of the tools it used; null on an older permit.
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
+    readTools: text("read_tools").array().default(sql`'{}'::text[]`),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),

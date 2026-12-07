@@ -5681,9 +5681,12 @@ describe.each(ENGINES)(
           cursor: undefined,
           limit: 10,
         });
-      expect(page.items.find((item) => item.id === turn.turn_id)).toMatchObject(
-        { decision: "route_to_task", thread_task_session_id: task },
-      );
+      expect(
+        page.items.find((row) => row.item.id === turn.turn_id)?.item,
+      ).toMatchObject({
+        decision: "route_to_task",
+        thread_task_session_id: task,
+      });
       // The same turn's effect again: nothing more.
       expect(await endings()).toMatchObject({ ended: 0, routed: 0 });
       expect(await routeTasks().route(turn.turn_id)).toBe("none");
@@ -6880,9 +6883,9 @@ describe.each(ENGINES)(
 
     test("a mention told at 10 s that it waits ends at 30 min on the line to call again alone: the waiting line is no part of the try", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1, gaveUp: 0 });
@@ -7030,6 +7033,26 @@ describe.each(ENGINES)(
         )
         .where(eq(schema.conversationTurns.agentId, fixture.agentId))
         .orderBy(asc(schema.conversationTurnQueue.attempt));
+    /**
+     * When the fixture's mention came in, as its wait is measured: when its
+     * first try was queued, by the database's clock. A clock read before the
+     * delivery is earlier by however long the delivery took, so a pass timed
+     * from that one may come before the wait is over.
+     */
+    const cameIn = async (fixture: Fixture) => {
+      const [first] = await db
+        .select({ at: schema.conversationTurnQueue.createdAt })
+        .from(schema.conversationTurnQueue)
+        .innerJoin(
+          schema.conversationTurns,
+          eq(schema.conversationTurns.id, schema.conversationTurnQueue.turnId),
+        )
+        .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+        .orderBy(asc(schema.conversationTurnQueue.createdAt))
+        .limit(1);
+      if (first === undefined) throw new Error("the mention was not queued");
+      return first.at.getTime();
+    };
     /** The ledger's rows: each call reserved on its account. */
     const ledgerOf = async (fixture: Fixture) =>
       db
@@ -7367,9 +7390,9 @@ describe.each(ENGINES)(
 
     test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS - 100)),
       ).toMatchObject({ waiting: 0 });
@@ -7401,11 +7424,35 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100").at(-1)).toBe("active");
     });
 
-    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+    test("two passes at once short of a mention's 10 s write no waiting line, and the next pass past it writes the one: late, never lost", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
+      const start = await cameIn(fixture);
+      // As passes that come when the try was queued later than their clock
+      // took it to be: neither writes, and neither keeps the line from the
+      // pass after them.
+      const early = new Date(start + MENTION_TURN_WAIT_LINE_MS - 1);
+      const [one, two] = await Promise.all([endings(early), endings(early)]);
+      expect(one.waiting + two.waiting).toBe(0);
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 1)),
+      ).toMatchObject({ waiting: 1 });
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 5_000)),
+      ).toMatchObject({ waiting: 0 });
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      ]);
+    });
+
+    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const start = await cameIn(fixture);
       expect(
         await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 1 });

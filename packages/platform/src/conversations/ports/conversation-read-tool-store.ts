@@ -194,5 +194,10 @@ export interface ConversationThreadReader {
     latest?: string;
     /** A read's `next`, with the same range: the page after it. */
     cursor?: string;
+    /**
+     * A later page of one request whose first page asked the channel's
+     * sharing a moment ago: not asked again. A read on its own asks it.
+     */
+    continued?: true;
   }): Promise<ConversationThreadRead>;
 }

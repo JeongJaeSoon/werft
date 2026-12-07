@@ -1,5 +1,5 @@
 {
-  "id": "d3e3cf51-76bd-4942-a520-feb6cde9c4bb",
+  "id": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
   "prevId": "5b0e8e3c-f118-4028-b0f1-f42994059342",
   "version": "7",
   "dialect": "postgresql",
@@ -7374,6 +7374,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "read_tools": {
+          "name": "read_tools",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'{}'::text[]"
         },
         "expires_at": {
           "name": "expires_at",
@@ -15267,12 +15274,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "first_header_ms": {
-          "name": "first_header_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",
