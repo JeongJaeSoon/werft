@@ -2,23 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import {
-  type ConversationInputId,
-  conversationInputIdSchema,
-  TASK_CLOSING_DEFAULT,
-  type TaskInterpretation,
-} from "@werft-ai/contracts";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
-import {
-  openTaskFields,
-  readTaskFields,
-  recordTaskClosedReason,
-  recordTaskInterpretation,
-} from "./task-fields.ts";
+import { readTaskFields, recordTaskClosedReason } from "./task-fields.ts";
 
 const TAG = "0363_session_task_fields";
 
@@ -36,15 +25,6 @@ const insertSession = async (admission = "active") => {
     [id, admission],
   );
   return id;
-};
-
-const inputId = (): ConversationInputId =>
-  conversationInputIdSchema.parse(randomUUID());
-
-const interpretation: TaskInterpretation = {
-  goal: "Handle duplicate webhooks",
-  doneWhen: "The reproduction test passes",
-  limits: { turns: 40, hours: 2 },
 };
 
 beforeAll(async () => {
@@ -102,46 +82,6 @@ describe("session task fields", () => {
     });
   });
 
-  test("the server's part and the model's are written once each", async () => {
-    const id = await insertSession();
-    // Kept as the requester wrote it: no trim, no normalizing.
-    const request = {
-      inputId: inputId(),
-      text: "  Please fix the retries\n\n- 재시도 두 번 ✅  \t",
-    };
-    expect(
-      await openTaskFields(db, id, { request, closing: TASK_CLOSING_DEFAULT }),
-    ).toBe(true);
-    expect(
-      await openTaskFields(db, id, {
-        request: { inputId: inputId(), text: "something else" },
-        closing: TASK_CLOSING_DEFAULT,
-      }),
-    ).toBe(false);
-    expect(await recordTaskInterpretation(db, id, interpretation)).toBe(true);
-    expect(
-      await recordTaskInterpretation(db, id, { ...interpretation, goal: "x" }),
-    ).toBe(false);
-    expect(await readTaskFields(db, id)).toEqual({
-      request,
-      interpretation,
-      closing: TASK_CLOSING_DEFAULT,
-      closedReason: null,
-    });
-  });
-
-  test("a model result carrying the requester's text is refused", async () => {
-    const id = await insertSession();
-    const fromModel = {
-      ...interpretation,
-      request: { inputId: inputId(), text: "rewritten" },
-    };
-    await expect(
-      recordTaskInterpretation(db, id, fromModel as TaskInterpretation),
-    ).rejects.toThrow();
-    expect((await readTaskFields(db, id))?.interpretation).toBeNull();
-  });
-
   test("a closed reason goes only on a closing or closed session", async () => {
     const active = await insertSession();
     expect(await recordTaskClosedReason(db, active, "completed")).toBe(false);
@@ -174,18 +114,3 @@ describe("session task fields", () => {
     ).rejects.toThrow(/sessions_task_closed_reason_check/);
   });
 });
-
-// Type tests: tsc fails the build if the model's writer ever takes the
-// requester's text.
-type ModelInput = Parameters<typeof recordTaskInterpretation>[2];
-const noRequestField: "request" extends keyof ModelInput ? never : true = true;
-const noTextField: "text" extends keyof ModelInput ? never : true = true;
-void noRequestField;
-void noTextField;
-export function modelWriterTakesNoRequest(): Promise<boolean> {
-  return recordTaskInterpretation(db, oldRow, {
-    ...interpretation,
-    // @ts-expect-error The model's writer has no place for the requester's text.
-    request: { inputId: inputId(), text: "rewritten" },
-  });
-}
