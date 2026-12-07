@@ -103,6 +103,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // session, and the start of the turn that carries it on.
   "turn_yielded",
   "turn_yield_resumed",
+  // A turn stopped before a tool because it had run long; the turn it
+  // names carries it on. Nothing failed.
+  "turn_ran_long",
 ] as const;
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture

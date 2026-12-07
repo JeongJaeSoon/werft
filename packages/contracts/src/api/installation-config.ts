@@ -103,8 +103,12 @@ export const INSTALLATION_CONFIG = {
     default: "warn",
   },
   /**
-   * Wall-clock budget of one turn. A worker is started with it and keeps
-   * the value it was started with; a change reaches the next launch.
+   * How long one turn runs before it goes on in a new one: a turn past it
+   * stops before its next tool and a turn queued for it carries it on, in
+   * the same worker. Nothing fails; a turn whose input never reached the
+   * engine in that time is the one that does. A worker is started with it
+   * and keeps the value it was started with; a change reaches the next
+   * launch.
    */
   max_turn_seconds: {
     env: "MAX_TURN_SECONDS",

@@ -3685,8 +3685,8 @@ export function createPostgresWorkerUnitOfWork(
             at: await dbNow(tx),
           });
         }
-        // A park waits for a person and a boundary stop for a slot: neither
-        // is a failure; the turn that carries on is a turn of its own.
+        // A park waits for a person, a boundary stop for a slot or for none:
+        // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
           parked.length > 0 || carriedOn
             ? "succeeded"
