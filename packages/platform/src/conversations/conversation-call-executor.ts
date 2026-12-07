@@ -93,6 +93,8 @@ export type ConversationCallResult<T> =
       callId: ConversationCallId;
       status: number;
       retryable: boolean;
+      /** A 429's `retry-after`, when it gave one in seconds. */
+      retryAfterMs?: number;
     }
   // Not JSON, not a Messages answer, or text `parse` did not take.
   | { outcome: "malformed"; callId: ConversationCallId; retryable: false };
@@ -203,11 +205,16 @@ export function createConversationCallExecutor(deps: {
         return failed({ outcome: "unreachable", callId, retryable: true });
       }
       if (response.status < 200 || response.status > 299) {
+        const retryAfter =
+          response.status === 429
+            ? retryAfterMs(response.headers.get("retry-after"))
+            : null;
         return failed({
           outcome: "provider_error",
           callId,
           status: response.status,
           retryable: response.status === 429 || response.status >= 500,
+          ...(retryAfter === null ? {} : { retryAfterMs: retryAfter }),
         });
       }
       const text = answerText(response.text);
@@ -229,6 +236,11 @@ export function createConversationCallExecutor(deps: {
 export type ConversationCallExecutor = ReturnType<
   typeof createConversationCallExecutor
 >;
+
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || !/^\d+$/.test(header.trim())) return null;
+  return Number(header.trim()) * 1000;
+}
 
 /** The text blocks of a Messages answer, joined; null for anything else. */
 function answerText(raw: string): string | null {

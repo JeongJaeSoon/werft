@@ -10,13 +10,23 @@ import {
 } from "@werft-ai/contracts";
 import type { ContextFragment } from "../ports/context-fragment-source.ts";
 import { fitContext } from "./context-assembler.ts";
-import type { ConversationCallResult } from "./conversation-call-executor.ts";
+import {
+  CONVERSATION_CALL_TIMEOUT_MS,
+  type ConversationCallResult,
+} from "./conversation-call-executor.ts";
+import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
+import {
+  JUDGMENT_BATCH_DEADLINE_MS,
+  OVERHEARD_FRESH_MS,
+} from "./judgment-batches.ts";
 import {
   copiesMessage,
   createM1Judge,
+  M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
   type M1Subject,
+  type M1Wait,
   m1Data,
   m1System,
   parseM1Answer,
@@ -69,10 +79,15 @@ function judgeWith(
     capBytes?: number;
     summaryVersion?: number;
     fragments?: ContextFragment[];
+    clock?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    onRun?: () => void;
   } = {},
 ) {
   const runs: Run[] = [];
   const judge = createM1Judge({
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
     gate: async () => options.gate?.() ?? true,
     release: async () => options.release ?? ready,
     context: {
@@ -91,13 +106,32 @@ function judgeWith(
     executor: {
       run: (async (input: Run) => {
         runs.push(input);
+        options.onRun?.();
         const next = results.shift();
         if (next === undefined) throw new Error("no more results");
         return next;
       }) as never,
     },
   });
-  return { judge, runs };
+  return {
+    // Unless a test gives its own, a wait that always gets back what it gave
+    // and whose posts never go stale.
+    judge: {
+      judge: (
+        subject: M1Subject,
+        options: { rejudge?: boolean; wait?: M1Wait } = {},
+      ) =>
+        judge.judge(subject, {
+          wait: {
+            till: new Date(8.64e15),
+            start: async () => {},
+            resume: async () => true,
+          },
+          ...options,
+        }),
+    },
+    runs,
+  };
 }
 
 describe("parseM1Answer", () => {
@@ -653,5 +687,441 @@ describe("createM1Judge", () => {
     const judged = await judge.judge(subjectOf(post("x".repeat(2_000), "1.1")));
     expect(runs).toEqual([]);
     expect(judged.record?.verdict.reason).toBe("input_too_large");
+  });
+});
+
+function virtualTime(start = 0) {
+  let now = start;
+  const sleeps: number[] = [];
+  return {
+    clock: () => now,
+    sleep: async (ms: number) => {
+      sleeps.push(ms);
+      now += ms;
+    },
+    advance: (ms: number) => {
+      now += ms;
+    },
+    sleeps,
+  };
+}
+
+const rateLimited = (
+  retryAfterMs?: number,
+): ConversationCallResult<unknown> => ({
+  outcome: "provider_error",
+  callId: callId(),
+  status: 429,
+  retryable: true,
+  ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+});
+
+const quietAnswer = (): ConversationCallResult<unknown> => ({
+  outcome: "answered",
+  callId: callId(),
+  value: { decision: "quiet", reason: "unclear" },
+});
+
+describe("M1 after a 429 from the provider", () => {
+  // A minute the limit is short: two overheard judgments get 429 at 0 s and
+  // 0.5 s. Mention turns handed out meanwhile are the turn queue's to show.
+  async function shortMinute(retryAfterMs?: number) {
+    const sent: Array<{ at: number; who: string }> = [];
+    const overheard = async (who: string, arrives: number) => {
+      const time = virtualTime(arrives);
+      const { judge } = judgeWith([rateLimited(retryAfterMs), quietAnswer()], {
+        clock: time.clock,
+        sleep: time.sleep,
+        onRun: () => sent.push({ at: time.clock(), who }),
+      });
+      return judge.judge(subjectOf(post(who, "1.1")));
+    };
+    const judged = await Promise.all([
+      overheard("overheard-1", 0),
+      overheard("overheard-2", 500),
+    ]);
+    sent.sort((a, b) => a.at - b.at);
+    return { sent, judged };
+  }
+
+  test("without retry-after, its retry waits as long as a mention turn waits before its third try, the overheard in arrival order, and none starves", async () => {
+    const { sent, judged } = await shortMinute();
+    expect(sent).toEqual([
+      { at: 0, who: "overheard-1" },
+      { at: 500, who: "overheard-2" },
+      { at: MENTION_TURN_RETRY_DELAYS_MS[1], who: "overheard-1" },
+      { at: 500 + MENTION_TURN_RETRY_DELAYS_MS[1], who: "overheard-2" },
+    ]);
+    expect(judged.map((each) => each.record?.verdict.outcome)).toEqual([
+      "judged",
+      "judged",
+    ]);
+  });
+
+  test("with retry-after, its retry waits that long, the overheard in arrival order, and none starves", async () => {
+    const { sent, judged } = await shortMinute(3_000);
+    expect(sent).toEqual([
+      { at: 0, who: "overheard-1" },
+      { at: 500, who: "overheard-2" },
+      { at: 3_000, who: "overheard-1" },
+      { at: 3_500, who: "overheard-2" },
+    ]);
+    expect(judged.map((each) => each.record?.verdict.outcome)).toEqual([
+      "judged",
+      "judged",
+    ]);
+  });
+
+  test("while it waits, what it holds is given back till the wait's end, and taken back before its retry", async () => {
+    const time = virtualTime(1_000);
+    const steps: string[] = [];
+    const { judge } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: async (ms) => {
+        steps.push(`sleep ${ms}`);
+        await time.sleep(ms);
+      },
+      onRun: () => steps.push(`call at ${time.clock()}`),
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till: new Date(1_000 + OVERHEARD_FRESH_MS),
+        start: async (until) => {
+          steps.push(`given back till ${until.getTime()}`);
+        },
+        resume: async () => {
+          steps.push(`taken back at ${time.clock()}`);
+          return true;
+        },
+      },
+    });
+    const retryAt = 1_000 + MENTION_TURN_RETRY_DELAYS_MS[1];
+    expect(steps).toEqual([
+      "call at 1000",
+      `given back till ${retryAt}`,
+      `sleep ${MENTION_TURN_RETRY_DELAYS_MS[1]}`,
+      `taken back at ${retryAt}`,
+      `call at ${retryAt}`,
+    ]);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+  });
+
+  // A wait whose thread went to a turn meanwhile: nothing is taken back.
+  const lostWait = {
+    till: new Date(OVERHEARD_FRESH_MS),
+    start: async () => {},
+    resume: async () => false,
+  };
+
+  test("when what it gave back went to another meanwhile (its thread's turn), it makes no retry and is recorded not called (concurrency_limited): no failure, and none of the provider's", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: lostWait,
+    });
+    expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "concurrency_limited",
+    });
+    expect(judged.record?.attempts).toBe(0);
+    expect(judged.record?.callKey).toBeNull();
+  });
+
+  test("a 5xx before the 429 whose wait it lost to its thread's turn is still the record: failed(provider_error), as a call stopped before the model keeps the failure before it", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "provider_error",
+          callId: callId(),
+          status: 529,
+          retryable: true,
+        },
+        rateLimited(),
+        quietAnswer(),
+      ],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: lostWait,
+    });
+    expect(runs).toHaveLength(2);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "failed",
+      decision: "quiet",
+      reason: "provider_error",
+    });
+    expect(judged.record?.attempts).toBe(2);
+  });
+
+  test("a failure that is not a 429 is still tried again at once", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "provider_error",
+          callId: callId(),
+          status: 529,
+          retryable: true,
+        },
+        quietAnswer(),
+      ],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    await judge.judge(subjectOf(post("a", "1.1")));
+    expect(runs).toHaveLength(2);
+    expect(time.sleeps).toEqual([]);
+  });
+
+  test("the gate is asked again after the wait: closed while it waited, it makes no call more and is recorded not called (model_unavailable), not failed", async () => {
+    const time = virtualTime();
+    let asked = 0;
+    const { judge, runs } = judgeWith([rateLimited()], {
+      clock: time.clock,
+      sleep: time.sleep,
+      gate: () => ++asked === 1,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")));
+    expect(time.sleeps).toEqual([MENTION_TURN_RETRY_DELAYS_MS[1]]);
+    expect(runs).toHaveLength(1);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "model_unavailable",
+    });
+    expect(judged.record?.attempts).toBe(0);
+  });
+
+  test("the gate closed while it waited, after a 5xx before the 429: it stops unrecorded, as a gate closed before a failure's retry does", async () => {
+    const time = virtualTime();
+    let asked = 0;
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "provider_error",
+          callId: callId(),
+          status: 529,
+          retryable: true,
+        },
+        rateLimited(),
+      ],
+      {
+        clock: time.clock,
+        sleep: time.sleep,
+        // Open for its first call and the retry at once, closed after the wait.
+        gate: () => ++asked <= 2,
+      },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")));
+    expect(runs).toHaveLength(2);
+    expect(judged.record).toBeNull();
+  });
+});
+
+describe("M1 back from its 429 wait asks for its slot again", () => {
+  // The posts were heard at 0: worth a judgment for three minutes.
+  const till = new Date(OVERHEARD_FRESH_MS);
+  const back = MENTION_TURN_RETRY_DELAYS_MS[1];
+  // When a judgment begun at 0 once ended failed, judged or not: half a
+  // batch's deadline less a call.
+  const ONCE_ENDED_AT =
+    JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
+
+  test("with no slot free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
+    const time = virtualTime();
+    const asked: { at: number; until: number }[] = [];
+    const called: number[] = [];
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+      onRun: () => called.push(time.clock()),
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till,
+        start: async () => {},
+        resume: async (until) => {
+          asked.push({ at: time.clock(), until: until.getTime() });
+          return time.clock() < 60_000 ? "waiting" : true;
+        },
+      },
+    });
+    expect(asked).toEqual(
+      Array.from({ length: 51 }, (_, n) => ({
+        at: back + n * M1_RECHECK_MS,
+        until: OVERHEARD_FRESH_MS,
+      })),
+    );
+    expect(time.sleeps).toEqual([back, ...Array(50).fill(M1_RECHECK_MS)]);
+    expect(called).toEqual([0, 60_000]);
+    expect(called[1]).toBeGreaterThan(ONCE_ENDED_AT);
+    expect(runs).toHaveLength(2);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+    expect(judged.record?.attempts).toBe(2);
+  });
+
+  test("with no slot free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
+    const time = virtualTime();
+    const asked: number[] = [];
+    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till,
+        start: async () => {},
+        // A slot is never free.
+        resume: async () => {
+          asked.push(time.clock());
+          return "waiting";
+        },
+      },
+    });
+    // Each second from its wait's end to the last before the three minutes.
+    expect(asked).toHaveLength((OVERHEARD_FRESH_MS - back) / M1_RECHECK_MS);
+    expect(asked.at(-1)).toBe(OVERHEARD_FRESH_MS - M1_RECHECK_MS);
+    expect(time.clock()).toBe(OVERHEARD_FRESH_MS);
+    expect(runs).toHaveLength(1);
+    expect(judged).toMatchObject({
+      record: null,
+      waitedOut: true,
+      modelCalled: true,
+    });
+  });
+
+  test("a 429 after its wait is waited like the first, and a third, no shorter than a mention turn's wait from the second on: the limit ends no judgment, and the answer after them is the record", async () => {
+    const time = virtualTime();
+    const givenBack: number[] = [];
+    const { judge, runs } = judgeWith(
+      [rateLimited(3_000), rateLimited(0), rateLimited(), quietAnswer()],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till,
+        start: async (until) => {
+          givenBack.push(until.getTime());
+        },
+        resume: async () => true,
+      },
+    });
+    expect(time.sleeps).toEqual([3_000, back, back]);
+    expect(givenBack).toEqual([3_000, 3_000 + back, 3_000 + 2 * back]);
+    expect(runs.map((run) => run.attempt)).toEqual([1, 2, 3, 4]);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+    expect(judged.record?.attempts).toBe(4);
+  });
+
+  test("429 after 429 till its posts are three minutes old: each is waited, and it ends waited out with nothing recorded, never failed(provider_error)", async () => {
+    const time = virtualTime();
+    const calls = OVERHEARD_FRESH_MS / back;
+    const { judge, runs } = judgeWith(
+      Array.from({ length: calls + 1 }, () => rateLimited()),
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { till, start: async () => {}, resume: async () => true },
+    });
+    // One call each ten seconds from 0 to 170 s; none at three minutes.
+    expect(runs).toHaveLength(calls);
+    expect(time.clock()).toBe(OVERHEARD_FRESH_MS);
+    expect(judged).toMatchObject({ record: null, waitedOut: true });
+  });
+
+  test("a retry-after longer than the 35 seconds that once ended a judgment is waited whole, and the judgment is made after it", async () => {
+    const time = virtualTime();
+    const { judge, runs } = judgeWith([rateLimited(100_000), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { till, start: async () => {}, resume: async () => true },
+    });
+    expect(100_000).toBeGreaterThan(ONCE_ENDED_AT);
+    expect(time.sleeps).toEqual([100_000]);
+    expect(runs).toHaveLength(2);
+    expect(judged.record?.verdict.outcome).toBe("judged");
+  });
+
+  test("a retry-after past the three minutes is waited till then and no longer: given back till then, it asks for nothing back, calls no more and ends waited out", async () => {
+    const time = virtualTime();
+    const givenBack: number[] = [];
+    let asked = 0;
+    const { judge, runs } = judgeWith([rateLimited(600_000), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till,
+        start: async (until) => {
+          givenBack.push(until.getTime());
+        },
+        resume: async () => {
+          asked += 1;
+          return true;
+        },
+      },
+    });
+    expect(givenBack).toEqual([OVERHEARD_FRESH_MS]);
+    expect(time.sleeps).toEqual([OVERHEARD_FRESH_MS]);
+    expect(asked).toBe(0);
+    expect(runs).toHaveLength(1);
+    expect(judged).toMatchObject({ record: null, waitedOut: true });
+  });
+
+  test("a failure that is no limit still ends it at its second: a 5xx before a waited 429 and one after it are failed(provider_error)", async () => {
+    const time = virtualTime();
+    const overloaded = (): ConversationCallResult<unknown> => ({
+      outcome: "provider_error",
+      callId: callId(),
+      status: 529,
+      retryable: true,
+    });
+    const { judge, runs } = judgeWith(
+      [overloaded(), rateLimited(), overloaded(), quietAnswer()],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { till, start: async () => {}, resume: async () => true },
+    });
+    expect(runs).toHaveLength(3);
+    expect(time.sleeps).toEqual([back]);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "failed",
+      decision: "quiet",
+      reason: "provider_error",
+    });
+    expect(judged.record?.attempts).toBe(3);
+  });
+
+  test("a call stopped before the model after a waited 429 is recorded not called, not failed: the limit left no failure to keep", async () => {
+    const time = virtualTime();
+    const { judge } = judgeWith(
+      [
+        rateLimited(),
+        {
+          outcome: "concurrency_limited",
+          limit: "channel",
+          inProgress: 1,
+          unknown: 0,
+        },
+      ],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: { till, start: async () => {}, resume: async () => true },
+    });
+    expect(judged.record?.verdict).toEqual({
+      outcome: "not_called",
+      decision: "quiet",
+      reason: "concurrency_limited",
+    });
   });
 });

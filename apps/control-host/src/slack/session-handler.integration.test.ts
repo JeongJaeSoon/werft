@@ -11583,8 +11583,11 @@ describe.each(ENGINES)(
         await runReplyJudgments({
           store: createPostgresM1JudgmentStore(db),
           judge: {
-            judge: async (subject) =>
-              (n++ === 0 ? judge("quiet") : judge("speak")).judge(subject),
+            judge: async (subject, options) =>
+              (n++ === 0 ? judge("quiet") : judge("speak")).judge(
+                subject,
+                options,
+              ),
           },
           logger,
           deadline: Number.POSITIVE_INFINITY,
@@ -11713,9 +11716,9 @@ describe.each(ENGINES)(
         await runReplyJudgments({
           store,
           judge: {
-            judge: async (subject) => {
+            judge: async (subject, options) => {
               const said = n++ === 0 ? judge("quiet") : judge("speak");
-              return said.judge(subject);
+              return said.judge(subject, options);
             },
           },
           logger,
@@ -11788,9 +11791,9 @@ describe.each(ENGINES)(
           await runReplyJudgments({
             store: createPostgresM1JudgmentStore(db),
             judge: {
-              judge: async (subject) => {
+              judge: async (subject, options) => {
                 const said = n++ === 0 ? judge("quiet") : judge("speak");
-                return said.judge(subject);
+                return said.judge(subject, options);
               },
             },
             logger,
@@ -11843,9 +11846,9 @@ describe.each(ENGINES)(
           await runReplyJudgments({
             store: createPostgresM1JudgmentStore(db),
             judge: {
-              judge: async (subject) => {
+              judge: async (subject, options) => {
                 const said = n++ === 0 ? judge("quiet") : judge("speak");
-                return said.judge(subject);
+                return said.judge(subject, options);
               },
             },
             logger,
@@ -11994,9 +11997,9 @@ describe.each(ENGINES)(
         await runReplyJudgments({
           store: createPostgresM1JudgmentStore(db),
           judge: {
-            judge: async (subject) => {
+            judge: async (subject, options) => {
               const said = n++ === 0 ? judge("quiet") : judge("speak");
-              return said.judge(subject);
+              return said.judge(subject, options);
             },
           },
           logger,
@@ -12587,8 +12590,11 @@ describe.each(ENGINES)(
         await runReplyJudgments({
           store: createPostgresM1JudgmentStore(db),
           judge: {
-            judge: async (subject) =>
-              (n++ === 0 ? judge("failed") : judge("speak")).judge(subject),
+            judge: async (subject, options) =>
+              (n++ === 0 ? judge("failed") : judge("speak")).judge(
+                subject,
+                options,
+              ),
           },
           speaker,
           logger,
