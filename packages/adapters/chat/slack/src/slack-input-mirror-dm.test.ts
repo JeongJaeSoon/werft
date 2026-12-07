@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationInputId } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry, UnmirroredWebInput } from "@werft-ai/platform";
+import type {
+  SurfaceOutboxEntry,
+  UnmirroredWebInput,
+} from "@werft-ai/platform";
 import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
 import { enqueueSlackInputMirrors } from "./slack-outbox-enqueue.ts";
 
@@ -92,7 +95,10 @@ describe("a web DM message's mirror", () => {
     expect(await t.run).toBe(1);
     expect(t.opened).toEqual([]);
     expect(t.enqueued).toEqual([
-      expect.objectContaining({ channelId: "D0PLACED", threadTs: "100.000100" }),
+      expect.objectContaining({
+        channelId: "D0PLACED",
+        threadTs: "100.000100",
+      }),
     ]);
   });
 

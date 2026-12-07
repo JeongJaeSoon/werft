@@ -3,12 +3,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationInputId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import type { Database } from "../queries.ts";
-import * as schema from "../schema.ts";
 import {
   dropInputMirror,
   unmirroredWebInputs,
 } from "../conversations/conversation-inputs.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
 
 // Where a web DM message is mirrored in Slack: the DM is opened only for the
 // person's own message, with im:write, and never while the DM is turned off.
@@ -46,7 +46,9 @@ async function dmOf(options: {
       workspaceId,
       agentId,
       appId,
-      options.scopes === undefined ? ["chat:write", "im:write"] : options.scopes,
+      options.scopes === undefined
+        ? ["chat:write", "im:write"]
+        : options.scopes,
     ],
   );
   await client.query(
@@ -69,7 +71,9 @@ async function dmOf(options: {
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
     [conversationId, workspaceId, agentId, personId],
   );
-  const topic = async (place: { channelId: string; threadTs: string } | null) => {
+  const topic = async (
+    place: { channelId: string; threadTs: string } | null,
+  ) => {
     const id = crypto.randomUUID();
     await client.query(
       "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'dm', $5, $6, $7)",

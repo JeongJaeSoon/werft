@@ -83,7 +83,10 @@ describe("conversations.open", () => {
         return Response.json(answer);
       }) as unknown as typeof fetch,
     });
-    return { calls, open: () => api.openDirectMessage("xoxb-fixture", "U0ADA") };
+    return {
+      calls,
+      open: () => api.openDirectMessage("xoxb-fixture", "U0ADA"),
+    };
   };
 
   test("opens the app's DM with that one person and gives its D channel", async () => {
