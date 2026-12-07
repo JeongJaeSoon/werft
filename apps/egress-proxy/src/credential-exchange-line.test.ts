@@ -186,43 +186,29 @@ const between = (ms: number, want: number, next: number) => {
 };
 
 describe("a model call past the proxy's slots", () => {
-  test("one client's 33rd call is not answered 503: with every slot taken it waits its turn, asking and sending nothing, and goes when a slot frees", async () => {
+  test("a call past every slot is not answered 503: it waits its turn, asking and sending nothing, and goes when a slot frees", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
     // Not a model call's wait: that is its hold, 120 s here.
     const server = proxy(auth.url, up.port, {
-      maxExchanges: 32,
+      maxExchanges: 4,
       admissionWaitMs: 50,
     });
     const token = tokenOf();
     up.hold();
-    const held = Array.from({ length: 32 }, () => messages(server.port, token));
-    await until(() => up.bodies.length === 32);
+    const held = Array.from({ length: 4 }, () => messages(server.port, token));
+    await until(() => up.bodies.length === 4);
 
     const next = messages(server.port, token);
     await Bun.sleep(300);
 
     expect(await settled(next)).toBe(false);
-    expect(auth.asked).toHaveLength(32);
-    expect(up.bodies).toHaveLength(32);
+    expect(auth.asked).toHaveLength(4);
+    expect(up.bodies).toHaveLength(4);
     up.letGo();
-    await until(() => up.bodies.length === 33);
+    await until(() => up.bodies.length === 5);
     up.letAllGo();
     expect((await next).status).toBe(200);
-    for (const answer of held) expect((await answer).status).toBe(200);
-  });
-
-  test("one client holds more than 32 exchanges at once: there is no count by client", async () => {
-    const up = provider();
-    const auth = authorizer(() => sessionGrant(up.port));
-    const server = proxy(auth.url, up.port);
-    const token = tokenOf();
-    up.hold();
-    const held = Array.from({ length: 33 }, () => messages(server.port, token));
-
-    await until(() => up.bodies.length === 33);
-
-    up.letAllGo();
     for (const answer of held) expect((await answer).status).toBe(200);
   });
 
@@ -489,6 +475,9 @@ describe("request body bytes in flight", () => {
           })
         : body,
       duplex: "half",
+      // Bun's fetch may send the next call down a refused call's connection,
+      // where it is read as the unread body's rest: a 400 from the parser.
+      keepalive: false,
     } as RequestInit);
   /** A JSON-RPC call of exactly `bytes` bytes. */
   const rpc = (bytes: number) => {

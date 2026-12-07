@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import {
   ENGINE_QUERY,
@@ -180,6 +180,7 @@ const DEFAULT_REGRANT_INTERVAL_MS = 30_000;
  * the attempt's end does not.
  */
 const DEFAULT_REGRANT_GRACE_MS = 90_000;
+const DEFAULT_MAX_EXCHANGES_PER_CLIENT = 32;
 /**
  * The built-in MCP server's restart window: connection-stage failures are
  * dialled again, each time from a fresh lookup, until this budget is spent.
@@ -1378,7 +1379,11 @@ export type CredentialProxyOptions = {
   hostname?: string;
   logger?: ProxyLogger;
   maxExchanges?: number;
-  /** How long an exchange that is no model call waits for a slot. */
+  maxExchangesPerClient?: number;
+  /**
+   * How long an exchange waits past its client's count, and one that is no
+   * model call for a slot.
+   */
   admissionWaitMs?: number;
   maxBodyBytesInFlight?: number;
   maxOtherBodyBytesInFlight?: number;
@@ -1498,6 +1503,13 @@ export function startCredentialProxy(
   const turnLine = createExchangeLine({
     slots: options.maxExchanges ?? DEFAULT_MAX_EXCHANGES,
     holdMs: { ...LINE_HOLD_MS, ...options.lineHoldMs },
+    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
+  });
+  // One client's count, ahead of the line; the line holds the count in all.
+  const clientSlots = createAdmission({
+    total: Number.POSITIVE_INFINITY,
+    perClient:
+      options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
     waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   const regrantIntervalMs =
@@ -3499,11 +3511,12 @@ export function startCredentialProxy(
       // No authorizer ask and nothing upstream before a slot. The line ends
       // the wait itself, so the idle clock is off for it.
       server.timeout(request, 0);
-      const admitted = await turnLine.enter(
-        place,
-        AbortSignal.any([request.signal, cut.signal]),
-      );
+      const waits = AbortSignal.any([request.signal, cut.signal]);
+      const ownSlot = await clientSlots.admit(client, waits);
+      const admitted =
+        ownSlot === null ? null : await turnLine.enter(place, waits);
       if (admitted === null) {
+        ownSlot?.();
         bodyHeld.release();
         reading.abort(new Error("exchange ended"));
         const fields = { purpose: route.purpose, client };
@@ -3512,6 +3525,17 @@ export function startCredentialProxy(
         }
         const refused = bodyRefused(cut.signal.reason, route.purpose, fields);
         if (refused !== null) return refused;
+        if (ownSlot === null) {
+          logger.warn("Refusing a credential exchange over the cap", {
+            client,
+            waited_ms: Math.round(performance.now() - place.arrivedAt),
+          });
+          return reply(
+            503,
+            "too many exchanges from this client",
+            route.purpose,
+          );
+        }
         if (!request.signal.aborted) {
           logger.warn("Credential route wait ended", {
             ended: "line",
@@ -3559,6 +3583,7 @@ export function startCredentialProxy(
         reading.abort(new Error("exchange ended"));
         bodyHeld.release();
         admitted();
+        ownSlot?.();
       };
       ends.addEventListener("abort", hungUp);
       // Not once the upstream has answered: nothing waits on the rest of the
