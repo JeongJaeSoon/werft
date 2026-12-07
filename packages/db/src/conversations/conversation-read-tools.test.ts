@@ -574,6 +574,40 @@ describe("the read tools' store on PostgreSQL", () => {
     });
   });
 
+  test("keeps each admitted read tool's name once, first used first, and no refused call's", async () => {
+    const turn = await leased();
+    expect((await permitOf(turn.turnId))?.readTools).toEqual([]);
+    await admit(turn, "read_turns");
+    await admit(turn, "read_thread");
+    await admit(turn, "read_thread");
+    await admit(turn, "read_turns");
+    expect(await admit(turn, "read_thread")).toEqual({
+      outcome: "thread_read_limit",
+    });
+    expect((await permitOf(turn.turnId))?.readTools).toEqual([
+      "read_turns",
+      "read_thread",
+    ]);
+
+    // The thread read refused first is not named.
+    const refused = await leased();
+    await store().closeThreadReads(refused.turnId);
+    await admit(refused, "read_thread");
+    await admit(refused, "list_open_tasks");
+    expect((await permitOf(refused.turnId))?.readTools).toEqual([
+      "list_open_tasks",
+    ]);
+
+    // A permit from before names were kept stays not known.
+    const older = await leased();
+    await db.execute(
+      sql`UPDATE conversation_turn_permits SET read_tools = NULL
+        WHERE turn_id = ${older.turnId}::uuid`,
+    );
+    await admit(older, "read_turns");
+    expect((await permitOf(older.turnId))?.readTools).toBeNull();
+  });
+
   test("the thirteenth tool call is refused and counted, and the turn's end records the server's tool limit", async () => {
     const turn = await leased();
     const outcomes = [];
