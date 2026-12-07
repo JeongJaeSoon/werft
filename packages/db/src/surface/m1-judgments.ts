@@ -638,7 +638,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           : sql`${options.now.toISOString()}::timestamptz`;
       // A reply of work going on unjudged past the buffer's time, or one
       // taken by a judge that died: given up, as a buffered message expires
-      // unjudged.
+      // unjudged. A person's reply in a thread the agent took part in is
+      // never given up: its dead judge's claim is let go, as a judge that
+      // waited it out lets it go, and it waits at its place in line.
       const lapsed = rowsOf<
         Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
       >(
@@ -652,9 +654,19 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           LIMIT 100`),
       );
       for (const row of lapsed) {
-        await db.transaction((tx) =>
-          dropReply(tx, row, { outcome: "failed", reason: "timed_out" }),
-        );
+        if (row.grade === "m1_to_task") {
+          await db.transaction((tx) =>
+            dropReply(tx, row, { outcome: "failed", reason: "timed_out" }),
+          );
+          continue;
+        }
+        // Judged again under the row's own condition: a judge that wrote
+        // since keeps it.
+        await db.execute(sql`
+          UPDATE conversation_judgments
+          SET claimed_at = NULL, waiting_until = NULL
+          WHERE id = ${row.id}::uuid AND outcome IS NULL
+            AND claimed_at <= ${at} - ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`);
       }
       const skip = options.skip ?? [];
       const skipped =
@@ -794,6 +806,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   body: string | null;
                   edit_mark: string | null;
                   fresh_till: Date | string | null;
+                  claim: string | null;
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
@@ -804,6 +817,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                         j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
                       FROM conversation_judgments j
                       WHERE j.id = ${row.id}::uuid) AS fresh_till,
+                    -- Which claim this is, for the write that ends it.
+                    (SELECT j.claimed_at::text FROM conversation_judgments j
+                      WHERE j.id = ${row.id}::uuid) AS claim,
                     -- In one snapshot with the text, for the write's check.
                     (SELECT m.marked_at::text FROM edited_sources m
                       WHERE m.workspace_id = i.workspace_id
@@ -839,6 +855,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             rateLimited,
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
+            ...(post.claim === null ? {} : { claim: post.claim }),
             ...(lastAttempt === 0 ? {} : { lastAttempt }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
@@ -904,10 +921,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
     },
 
     async finishReply(id, record, options = {}) {
-      const [row] = rowsOf<WaitingRow>(
+      const [row] = rowsOf<WaitingRow & { claim: string | null }>(
         await db.execute(sql`
           SELECT id, workspace_id, agent_id, grade, slack_team_id,
-            slack_channel_id, input_id, refs, ${heldInput}
+            slack_channel_id, input_id, refs, ${heldInput},
+            claimed_at::text AS claim
           FROM conversation_judgments j
           WHERE id = ${id}::uuid AND outcome IS NULL`),
       );
@@ -929,6 +947,12 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         // Given up already, by a claim's look at the same moment.
         await unclaimRest(db);
         return "dropped";
+      }
+      // A judge's late write, its claim let go since (a dead judge's, as a
+      // claim's look takes it) and maybe taken by another: it writes nothing
+      // and touches nothing, the claim's now is the one that judges.
+      if (options.claim !== undefined && row.claim !== options.claim) {
+        return "released";
       }
       const place = {
         workspaceId: row.workspace_id,

@@ -67,6 +67,11 @@ export type ClaimedReplyJudgment = {
    * judgment that waited out its claim; its judgment again calls on past it.
    */
   lastAttempt?: number;
+  /**
+   * Which claim this is. Its write names it: a claim let go since (a dead
+   * judge's is, after two minutes) makes a late write change nothing.
+   */
+  claim?: string;
 };
 
 /** A post a judgment read, with the text it read. */
@@ -188,6 +193,8 @@ export interface M1JudgmentStore {
       read?: Pick<M1Post, "body" | "editMark">;
       final?: boolean;
       readAt?: string;
+      /** The claim's, as claimed: `released`, nothing written, when it is no longer the row's. */
+      claim?: string;
       waitedOut?: Pick<M1Subject, "agentId" | "topicId"> & {
         askAgainAt?: Date;
       };
@@ -680,6 +687,7 @@ async function judgeReply(
         ? {}
         : { read: { body: post.body, editMark: post.editMark } }),
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
+      ...(claimed.claim === undefined ? {} : { claim: claimed.claim }),
       // One that lost its wait holds no slot to be judged again with.
       ...(lost ? { final: true } : {}),
       ...waitedOutOf(),
@@ -700,6 +708,7 @@ async function judgeReply(
         written = await deps.store.finishReply(claimed.id, record, {
           read,
           readAt,
+          ...(claimed.claim === undefined ? {} : { claim: claimed.claim }),
           final: true,
           ...waitedOutOf(),
         });

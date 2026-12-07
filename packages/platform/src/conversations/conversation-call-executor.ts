@@ -207,7 +207,8 @@ export function createConversationCallExecutor(deps: {
       if (response.status < 200 || response.status > 299) {
         const retryAfter =
           response.status === 429
-            ? retryAfterMs(response.headers.get("retry-after"))
+            ? (retryAfterMs(response.headers.get("retry-after")) ??
+              resetAfterMs(response.headers))
             : null;
         return failed({
           outcome: "provider_error",
@@ -240,6 +241,22 @@ export type ConversationCallExecutor = ReturnType<
 function retryAfterMs(header: string | null): number | null {
   if (header === null || !/^\d+$/.test(header.trim())) return null;
   return Number(header.trim()) * 1000;
+}
+
+/**
+ * How long till the soonest of the provider's rate limit resets still ahead
+ * (`anthropic-ratelimit-*-reset`, a timestamp); null with none.
+ */
+function resetAfterMs(headers: Headers): number | null {
+  const now = Date.now();
+  let soonest: number | null = null;
+  for (const [name, value] of headers.entries()) {
+    if (!/^anthropic-ratelimit-.+-reset$/.test(name)) continue;
+    const at = Date.parse(value);
+    if (Number.isNaN(at) || at <= now) continue;
+    soonest = soonest === null ? at - now : Math.min(soonest, at - now);
+  }
+  return soonest;
 }
 
 /** The text blocks of a Messages answer, joined; null for anything else. */

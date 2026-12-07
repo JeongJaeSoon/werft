@@ -38,6 +38,20 @@ export const M1_ATTEMPTS = 2;
  * no slot free, waits to look again.
  */
 export const M1_RECHECK_MS = 1_000;
+/**
+ * The longest a judgment's wait grows to while the provider refuses call
+ * after call with no wait of its own to follow: it doubles from a mention
+ * turn's, and no further. No work is turned away by it.
+ */
+export const M1_ASK_AGAIN_LONGEST_MS = 300_000;
+
+/** The wait after the `streak`th refusal in a row with no wait asked for. */
+function askAgainAfter(streak: number): number {
+  return Math.min(
+    MENTION_TURN_RETRY_DELAYS_MS[1] * 2 ** Math.max(streak - 1, 0),
+    M1_ASK_AGAIN_LONGEST_MS,
+  );
+}
 
 const DATA_OPEN = "<<<DATA";
 const DATA_CLOSE = "DATA>>>";
@@ -480,6 +494,9 @@ export function createM1Judge(deps: Deps) {
       // The end of the provider's last asked wait.
       let askAgainAt: Date | undefined;
       const first = options.firstAttempt ?? 1;
+      // Refusals in a row: the calls an earlier claim of this reply made
+      // that were refused, as the ledger counts them, then this claim's.
+      let streak = first - 1;
       for (let attempt = first; ; attempt += 1) {
         if (attempt > first && !(await deps.gate(subject))) {
           // Closed while it waited out the limit, no call of it having
@@ -510,6 +527,9 @@ export function createM1Judge(deps: Deps) {
         if ("callId" in result) {
           attempts += 1;
           modelCalled = true;
+          if (!(result.outcome === "provider_error" && result.status === 429)) {
+            streak = 0;
+          }
         }
         switch (result.outcome) {
           case "answered": {
@@ -537,14 +557,16 @@ export function createM1Judge(deps: Deps) {
               // Nobody waits on M1: its next call does not take back at once
               // the room a person's turn is waiting for, and its slot and
               // thread are given back while it waits. Wait as the provider
-              // asks, else as long as a mention turn waits before its third
-              // try, and from its second refusal on no shorter than that: a
-              // limit that asks for no wait is not asked in a loop.
-              const pause = Math.max(
-                result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1],
-                limited > 0 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
-              );
+              // asks (its retry-after, else its reset), else as long as a
+              // mention turn waits before its third try, doubled with each
+              // refusal in a row up to M1_ASK_AGAIN_LONGEST_MS: a limit that
+              // asks for no wait is not asked in a loop.
               limited += 1;
+              streak += 1;
+              const pause =
+                result.retryAfterMs !== undefined && result.retryAfterMs > 0
+                  ? result.retryAfterMs
+                  : askAgainAfter(streak);
               askAgainAt = new Date(clock() + pause);
               // The limit is no failure of the judgment, however often it
               // comes: it waits, and what ends the wait is the time what it

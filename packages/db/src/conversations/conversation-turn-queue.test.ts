@@ -1446,7 +1446,8 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
       voided: 0,
     });
     const made = limitedOut.calls.length;
-    expect(made).toBeGreaterThanOrEqual(12);
+    // At 0, 10, 30 and 70 s as the wait doubles; the next is past two minutes.
+    expect(made).toBe(4);
     expect(limitedOut.calls).toEqual(
       Array.from({ length: made }, (_, n) => n + 1),
     );
@@ -1485,15 +1486,117 @@ describe("M1 back from a 429 wait asks for its slot and its thread again", () =>
     ]);
   }, 60_000);
 
+  describe("a person's reply whose judge's claim lapses (two minutes after it) is not given up", () => {
+    const LAPSE_MS = 120_000;
+    const claimAt = async (s: Awaited<ReturnType<typeof scene>>, ms: number) =>
+      s.store.claimReplies({ now: s.at(ms), slots: SLOTS });
+
+    test("another look at the very moment the judge's own wait ends leaves the reply and takes it again; the judge's late write changes nothing", async () => {
+      const s = await scene(fixed);
+      const { input } = await s.repliedThread();
+      const [first] = await claimAt(s, 0);
+      if (first === undefined || first.claim === undefined)
+        throw new Error("1");
+      // The judge's wait ends where the lapse begins: no slot, no 429 wait.
+      expect(first.freshTill.getTime()).toBe(fixed.getTime() + LAPSE_MS);
+
+      const [again] = await claimAt(s, LAPSE_MS);
+      expect(again?.id).toBe(first.id);
+      expect(again?.claim).not.toBe(first.claim);
+      expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+
+      // The first judge writes at last: its claim is no longer the row's.
+      const late = await s.store.finishReply(first.id, null, {
+        claim: first.claim,
+        waitedOut: first.subject,
+      });
+      expect(late).toBe("released");
+      expect((await lineOf(s, input))?.claimed).toBe(true);
+      expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+    }, 60_000);
+
+    test("a judge that died leaves its reply, claimed again by the next look after any time", async () => {
+      const s = await scene(fixed);
+      const { input } = await s.repliedThread();
+      const [dead] = await claimAt(s, 0);
+      if (dead === undefined) throw new Error("claimed");
+      for (const hours of [1, 30]) {
+        const [next] = await claimAt(s, hours * 3_600_000);
+        expect(next?.id).toBe(dead.id);
+        expect(await rowsOfReply(s, input)).toEqual({ judgments: 1, held: 1 });
+      }
+      expect((await lineOf(s, input))?.waiting_until).toBeNull();
+    }, 60_000);
+
+    test("after a dead judge's claim lapses, 다음 판단자가 그 답글을 한 번 판단한다, and 늦은 finishReply가 새 claim을 덮지 않는다", async () => {
+      const s = await scene(fixed);
+      const { input } = await s.repliedThread();
+      const [dead] = await claimAt(s, 0);
+      if (dead === undefined || dead.claim === undefined) throw new Error("1");
+      const [next] = await claimAt(s, LAPSE_MS + 1_000);
+      if (next === undefined || next.claim === undefined) throw new Error("2");
+      const record = (releaseId: string | null) => ({
+        verdict: {
+          outcome: "judged" as const,
+          decision: "quiet" as const,
+          reason: "unclear" as const,
+        },
+        refs: next.subject.posts.map((post) => post.ts),
+        sources: { keys: [], overflow: false },
+        releaseId: releaseId as never,
+        callKey: `${input}:m1` as never,
+        attempts: 1,
+        summary: null,
+        target: null,
+      });
+
+      // The dead judge wakes first: nothing is written under the new claim.
+      expect(
+        await s.store.finishReply(dead.id, record(null), { claim: dead.claim }),
+      ).toBe("released");
+      expect(await recordedAs(s, dead.id)).toEqual([
+        { outcome: null, decision: null, reason: null, attempts: 0 },
+      ]);
+      expect((await lineOf(s, input))?.claimed).toBe(true);
+
+      // The next judge writes once; the dead one's write after it is no second.
+      expect(
+        await s.store.finishReply(next.id, record(null), { claim: next.claim }),
+      ).toBe("written");
+      expect(
+        await s.store.finishReply(dead.id, record(null), { claim: dead.claim }),
+      ).toBe("dropped");
+      expect(
+        (
+          await s.client.query(
+            "SELECT count(*)::int AS n FROM conversation_judgments WHERE outcome IS NOT NULL AND call_key = $1",
+            [`${input}:m1`],
+          )
+        ).rows,
+      ).toEqual([{ n: 1 }]);
+    }, 60_000);
+  });
+
   test("a thread's waited-out first reply, a person's in a thread the agent took part in, goes back in line ahead of the second, both unclaimed, and once its provider's wait is over a later look claims both in their order", async () => {
     const s = await scene(fixed);
     const { thread } = await s.repliedThread();
     await heldReply(s.db, thread);
+    // The earlier reply has the greater id, so an order by id cannot pass.
+    await s.client.query(
+      `WITH o AS (
+         SELECT id, row_number() OVER (ORDER BY id DESC) AS n
+         FROM conversation_judgments)
+       UPDATE conversation_judgments j
+       SET created_at = $1::timestamptz + o.n * interval '1 second'
+       FROM o WHERE o.id = j.id`,
+      [fixed.toISOString()],
+    );
     const [first, second] = await s.store.claimReplies({
       now: fixed,
       slots: SLOTS,
     });
     if (first === undefined || second === undefined) throw new Error("two");
+    expect(first.id > second.id).toBe(true);
 
     expect(
       await s.store.finishReply(first.id, null, {

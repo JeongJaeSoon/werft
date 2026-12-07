@@ -22,6 +22,7 @@ import {
 import {
   copiesMessage,
   createM1Judge,
+  M1_ASK_AGAIN_LONGEST_MS,
   M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
@@ -119,7 +120,11 @@ function judgeWith(
     judge: {
       judge: (
         subject: M1Subject,
-        options: { rejudge?: boolean; wait?: M1Wait } = {},
+        options: {
+          rejudge?: boolean;
+          wait?: M1Wait;
+          firstAttempt?: number;
+        } = {},
       ) =>
         judge.judge(subject, {
           wait: {
@@ -995,7 +1000,7 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
     });
   });
 
-  test("a 429 after its wait is waited like the first, and a third, no shorter than a mention turn's wait from the second on: the limit ends no judgment, and the answer after them is the record", async () => {
+  test("a 429 after its wait is waited like the first, and a third, doubling from a mention turn's wait when it asks for none: the limit ends no judgment, and the answer after them is the record", async () => {
     const time = virtualTime();
     const givenBack: number[] = [];
     const { judge, runs } = judgeWith(
@@ -1011,8 +1016,8 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
         resume: async () => true,
       },
     });
-    expect(time.sleeps).toEqual([3_000, back, back]);
-    expect(givenBack).toEqual([3_000, 3_000 + back, 3_000 + 2 * back]);
+    expect(time.sleeps).toEqual([3_000, 2 * back, 4 * back]);
+    expect(givenBack).toEqual([3_000, 3_000 + 2 * back, 3_000 + 6 * back]);
     expect(runs.map((run) => run.attempt)).toEqual([1, 2, 3, 4]);
     expect(judged.record?.verdict.outcome).toBe("judged");
     expect(judged.record?.attempts).toBe(4);
@@ -1020,18 +1025,83 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
 
   test("429 after 429 till its posts are three minutes old: each is waited, and it ends waited out with nothing recorded, never failed(provider_error)", async () => {
     const time = virtualTime();
-    const calls = OVERHEARD_FRESH_MS / back;
     const { judge, runs } = judgeWith(
-      Array.from({ length: calls + 1 }, () => rateLimited()),
+      Array.from({ length: 10 }, () => rateLimited()),
       { clock: time.clock, sleep: time.sleep },
     );
     const judged = await judge.judge(subjectOf(post("a", "1.1")), {
       wait: { till, start: async () => {}, resume: async () => true },
     });
-    // One call each ten seconds from 0 to 170 s; none at three minutes.
-    expect(runs).toHaveLength(calls);
+    // Calls at 0, 10, 30, 70 and 150 s as the wait doubles; none at three minutes.
+    expect(runs).toHaveLength(5);
     expect(time.clock()).toBe(OVERHEARD_FRESH_MS);
     expect(judged).toMatchObject({ record: null, waitedOut: true });
+  });
+
+  test("a 429 that asks for no wait is asked again after longer each time, and after no more than the longest", async () => {
+    const time = virtualTime();
+    const { judge } = judgeWith(
+      [...Array.from({ length: 9 }, () => rateLimited()), quietAnswer()],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till: new Date(24 * 3_600_000),
+        start: async () => {},
+        resume: async () => true,
+      },
+    });
+    expect(time.sleeps).toEqual([
+      back,
+      2 * back,
+      4 * back,
+      8 * back,
+      16 * back,
+      M1_ASK_AGAIN_LONGEST_MS,
+      M1_ASK_AGAIN_LONGEST_MS,
+      M1_ASK_AGAIN_LONGEST_MS,
+      M1_ASK_AGAIN_LONGEST_MS,
+    ]);
+  });
+
+  test("the wait starts over when the 429 stops, and a retry-after is followed as asked", async () => {
+    const time = virtualTime();
+    const { judge } = judgeWith(
+      [
+        rateLimited(),
+        rateLimited(),
+        { outcome: "timed_out", callId: callId(), retryable: true },
+        rateLimited(),
+        rateLimited(7_000),
+        quietAnswer(),
+      ],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till: new Date(24 * 3_600_000),
+        start: async () => {},
+        resume: async () => true,
+      },
+    });
+    expect(time.sleeps).toEqual([back, 2 * back, back, 7_000]);
+  });
+
+  test("a judgment taken on after earlier claims' refused calls asks again after the longer wait", async () => {
+    const time = virtualTime();
+    const { judge } = judgeWith([rateLimited(), quietAnswer()], {
+      clock: time.clock,
+      sleep: time.sleep,
+    });
+    await judge.judge(subjectOf(post("a", "1.1")), {
+      firstAttempt: 4,
+      wait: {
+        till: new Date(24 * 3_600_000),
+        start: async () => {},
+        resume: async () => true,
+      },
+    });
+    expect(time.sleeps).toEqual([8 * back]);
   });
 
   test("a retry-after longer than the 35 seconds that once ended a judgment is waited whole, and the judgment is made after it", async () => {
