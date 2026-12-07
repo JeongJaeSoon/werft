@@ -158,7 +158,7 @@ describe("a batch that spoke (v1-b/U1)", () => {
     ]);
   });
 
-  test("a quiet record, an invalid target, or a rate-limited batch makes no turn", async () => {
+  test("a quiet record or an invalid target makes no turn", async () => {
     const { spoken, speaker } = speakerOf();
     for (const [verdict, target] of [
       [{ outcome: "judged", decision: "quiet", reason: "unclear" }, null],
@@ -175,11 +175,6 @@ describe("a batch that spoke (v1-b/U1)", () => {
         speaker,
       }).judge(batchOf("1.1"));
     }
-    await createM1BatchJudge({
-      judge: judgeWith(SPEAK, "1.1"),
-      store: storeOf().store,
-      speaker,
-    }).rateLimited(batchOf("1.1"));
     expect(spoken).toEqual([]);
   });
 

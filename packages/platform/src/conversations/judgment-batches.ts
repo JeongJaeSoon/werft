@@ -3,7 +3,6 @@ import {
   type ConversationInputId,
   type ConversationTopicId,
   type JudgmentBatchId,
-  M1_JUDGMENTS_PER_HOUR_DEFAULT,
 } from "@werft-ai/contracts";
 
 /** A batch closes once its channel has been quiet this long. */
@@ -24,15 +23,14 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
 export const OVERHEARD_FRESH_MS = 3 * 60_000;
 
 /**
- * M1's cap per agent and channel: at most this many batch judgments in the
- * sliding window just past. What counts is in `countsAgainstM1Cap` of
- * packages/db judgment-batches.ts: a batch that called the model, or may have
- * (judging, or failed), and the `m1_engaged` replies' judgments that did. Those
- * of bound threads' replies do not count.
+ * The window a channel's judgments are counted in, for which channel goes
+ * first: a channel judged less in it before one judged more. What counts is
+ * in `countedBatch` of packages/db judgment-batches.ts: a batch that called
+ * the model, or may have (judging, or failed), and the `m1_engaged` replies'
+ * judgments that did. Those of bound threads' replies do not count. No
+ * count holds a judgment back.
  */
 export const M1_CHANNEL_WINDOW_MS = 60 * 60_000;
-/** A channel whose binding is gone has the starting cap. */
-export const M1_JUDGMENTS_PER_CHANNEL_WINDOW = M1_JUDGMENTS_PER_HOUR_DEFAULT;
 
 /** One buffered message as a batch carries it, its text as of the close. */
 export type JudgmentBatchInput = {
@@ -72,12 +70,8 @@ export type JudgmentBatchChannel = Pick<
   "agentId" | "teamId" | "channelId"
 >;
 
-export type ClosedJudgmentBatch =
-  // To judge: the channel's one judging batch until it ends.
-  | { outcome: "judging"; batch: JudgmentBatch }
-  // Past the channel's cap: no judgment now. Its messages stay buffered and
-  // go to the first batch the window has room for, or expire unjudged.
-  | { outcome: "rate_limited"; batch: JudgmentBatch };
+/** To judge: the channel's one judging batch until it ends. */
+export type ClosedJudgmentBatch = { outcome: "judging"; batch: JudgmentBatch };
 
 /** What a judgment did, as the judge reports it. */
 export type JudgmentBatchResult = {
@@ -123,13 +117,10 @@ export interface JudgmentBatchStore {
 /** M1's judge. */
 export interface JudgmentBatchJudge {
   judge(batch: JudgmentBatch): Promise<JudgmentBatchResult>;
-  /** A batch past the cap, for its record; no model call. */
-  rateLimited(batch: JudgmentBatch): Promise<void>;
 }
 
 export type JudgmentBatchRun = {
   judged: number;
-  rateLimited: number;
   failed: number;
 };
 
@@ -164,18 +155,6 @@ export async function judgeClosedBatch(
 ): Promise<void> {
   const at = () => (deps.now === undefined ? {} : { now: deps.now() });
   const { batch } = closed;
-  if (closed.outcome === "rate_limited") {
-    run.rateLimited += 1;
-    try {
-      await deps.judge.rateLimited(batch);
-    } catch (error) {
-      deps.logger.warn("Rate-limited judgment batch not recorded", {
-        batch_id: batch.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-    return;
-  }
   let result: JudgmentBatchResult;
   try {
     result = await deps.judge.judge(batch);
@@ -222,7 +201,7 @@ export async function runJudgmentBatches(
   deps: BatchRunDeps & { deadline: number; clock?: () => number },
 ): Promise<JudgmentBatchRun> {
   const clock = deps.clock ?? Date.now;
-  const run: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
+  const run: JudgmentBatchRun = { judged: 0, failed: 0 };
   const deferred: JudgmentBatchChannel[] = [];
   while (clock() < deps.deadline) {
     const closed = await deps.store.closeNext({

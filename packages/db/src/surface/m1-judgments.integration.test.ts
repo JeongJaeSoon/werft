@@ -9,7 +9,6 @@ import {
 import {
   type ClaimedReplyJudgment,
   type JudgmentBatch,
-  M1_JUDGMENTS_PER_CHANNEL_WINDOW,
   M1_SUMMARY_WRITE_ATTEMPTS,
   type M1Record,
   writeM1SummaryLine,
@@ -930,7 +929,7 @@ integration("M1 judgment records", () => {
     }
     expect(await request(place, onInput, "800.000003")).toBe(1);
   });
-  test("an engaged reply past the channel's judgments an hour is still claimed and judged", async () => {
+  test("an engaged reply after the channel's 12 judgments in the hour is still claimed and judged", async () => {
     const store = createPostgresM1JudgmentStore(db);
     const counted = async (place: Place, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -959,7 +958,7 @@ integration("M1 judgment records", () => {
       "DELETE FROM conversation_judgments WHERE outcome IS NULL",
     );
     const full = await channel();
-    await counted(full, M1_JUDGMENTS_PER_CHANNEL_WINDOW);
+    await counted(full, 12);
     const inputId = await hold(full, "901.000001", "one more", "m1_engaged");
     const [claimed] = await store.claimReplies();
     expect(claimed?.subject.channelId).toBe(full.channelId);
@@ -970,11 +969,10 @@ integration("M1 judgment records", () => {
         judgedRecord(inputId, ["901.000001"]),
       ),
     ).toBe("written");
-    const { rows } = await pool.query<{ outcome: string }>(
-      "SELECT outcome FROM conversation_judgments WHERE input_id = $1",
-      [inputId],
-    );
-    expect(rows).toEqual([{ outcome: "judged" }]);
+    const done = await rowsOf(full.channelId);
+    expect(done.filter((row) => row.refs[0] === "901.000001")).toMatchObject([
+      { outcome: "judged", grade: "m1_engaged" },
+    ]);
   });
 
   test("two judges claiming at once on two connections: each thread's waiting replies all go to one of them, in order", async () => {

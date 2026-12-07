@@ -30,7 +30,6 @@ import {
   type M1Subject,
   type M1SummaryDraft,
   type M1Wait,
-  m1NotCalled,
   summaryTextFits,
 } from "./m1-judge.ts";
 import type {
@@ -551,14 +550,6 @@ export function createM1BatchJudge(deps: {
       if (lineWritten) await fold(batch);
       return { modelCalled, left: ids(left) };
     },
-    async rateLimited(batch) {
-      const subject = subjectOfBatch(batch);
-      await deps.store.recordBatch(
-        batch,
-        m1NotCalled(subject, "rate_limited", batch.releaseId),
-        [],
-      );
-    },
   };
 }
 
@@ -855,7 +846,7 @@ export function createM1JudgmentRunner(deps: {
   const waiting = new Set<Promise<void>>();
   const waitingChannels: JudgmentBatchChannel[] = [];
   // What ended since the last pass did.
-  const batches: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
+  const batches: JudgmentBatchRun = { judged: 0, failed: 0 };
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
   async function runOnce(stopped: () => boolean = () => false) {
     const slots = await readSetting(slotsSetting);
@@ -968,11 +959,10 @@ export function createM1JudgmentRunner(deps: {
       if (each.status === "rejected") throw each.reason;
     }
     const run = { batches: { ...batches }, replies: { ...replies } };
-    Object.assign(batches, { judged: 0, rateLimited: 0, failed: 0 });
+    Object.assign(batches, { judged: 0, failed: 0 });
     Object.assign(replies, { judged: 0, dropped: 0, voided: 0 });
     if (
       run.batches.judged +
-        run.batches.rateLimited +
         run.batches.failed +
         run.replies.judged +
         run.replies.voided >
