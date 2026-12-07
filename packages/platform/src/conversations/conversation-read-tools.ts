@@ -24,6 +24,7 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import { placeSource, type SourceKey } from "./source-sets.ts";
+import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
 
 export type ConversationDecisionToolOutcome =
   | ConversationDecisionToolResponse
@@ -174,6 +175,8 @@ export function createConversationReadTools(deps: {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
       thread: turn.thread,
+      // The turn's conversation row, whose topic the thread is.
+      dm: turn.place.kind === "dm",
       limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
     });
     switch (read.outcome) {
@@ -362,12 +365,12 @@ export function createConversationReadTools(deps: {
           return admitted;
       }
       const { turn } = admitted;
-      if (
-        !conversationDecisionTools(
-          turn.requester.kind,
-          turn.place.kind,
-        ).includes(decision.tool)
-      ) {
+      // A person's turn with no Slack installation is a web input's.
+      const allowed =
+        turn.requester.kind === "user" && turn.installationId === null
+          ? WEB_INPUT_TURN_DECISIONS
+          : conversationDecisionTools(turn.requester.kind, turn.place.kind);
+      if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };
       }
       if (decision.tool === "route_to_task") {

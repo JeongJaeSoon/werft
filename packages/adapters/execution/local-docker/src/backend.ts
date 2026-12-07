@@ -1,10 +1,5 @@
 import type { ExecutionState } from "@werft-ai/contracts";
-import {
-  ENV,
-  egressCredentialUrlOf,
-  NO_PROXY_VALUE,
-  noProxyValueFor,
-} from "@werft-ai/contracts/execution";
+import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
   type EnsureExecutionResult,
   type ExecutionBackend,
@@ -13,20 +8,25 @@ import {
   type ExecutionRef,
   hashWorkerToken,
   isolationStampOf,
+  isolationVerdictOf,
   type LaunchIntent,
-  LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
+  LOG_TAIL_READ_BYTES,
   launchNonceFingerprint,
   type ManagedExecution,
   type ManagedWorkspace,
   messageOf,
   type NetworkReconcileResult,
-  sessionObjectPrefix,
+  outcomeUnknownOnTimeout,
+  readLogTail,
   type TerminateExecutionResult,
   type TerminateOptions,
   WORKER_LIMITS_PINNED,
   type WorkerLimits,
   type WorkspaceRemovalResult,
+  withoutSecrets,
+  workerEnvironmentHead,
+  workerEnvironmentTail,
   workerLimitsOf,
 } from "@werft-ai/platform";
 import {
@@ -40,7 +40,6 @@ import {
   type ContainerSummary,
   DockerApiError,
   DockerClient,
-  DockerTimeoutError,
   type ImageInspect,
   type NetworkInspect,
   type VolumeInspect,
@@ -235,11 +234,6 @@ function stampOf(config: LocalDockerBackendConfig, limits: unknown): string {
 
 /** How long `terminate` without `waitForExit` waits on a stop. */
 const STOP_WAIT_MS = 5_000;
-// As the Kubernetes backend reads a failed worker's log: up to 200 lines,
-// the last 8 KiB of them kept, at most 64 KiB read for it.
-const LOG_TAIL_LINES = [200, 20, 1];
-const LOG_TAIL_BYTES = 8 * 1024;
-const LOG_TAIL_READ_BYTES = 64 * 1024;
 
 const CONTAINER_NAME_PREFIX = "ap-worker-";
 const NETWORK_PREFIX = "werft-net-";
@@ -757,7 +751,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       } catch (error) {
         // Another launcher (or an earlier attempt whose reply was lost) won.
         if (!(error instanceof DockerApiError) || error.status !== 409) {
-          throw withoutSecrets(error, body);
+          throw withoutSecrets(error, bootstrapNoncesIn(body));
         }
         continue;
       }
@@ -829,24 +823,10 @@ export class LocalDockerBackend implements ExecutionBackend {
    * read; the container is removed later in the same pass, and its output
    * with it. A read that fails costs only the tail, never the inspect.
    */
-  private async logTailOf(id: string): Promise<string | undefined> {
-    let read: { output: Uint8Array; cut: boolean } | null = null;
-    // A read cut at the limit holds the start of the lines asked for, not
-    // their end: it is asked again for fewer lines.
-    for (const tail of LOG_TAIL_LINES) {
-      try {
-        read = await this.client.containerLogs(id, tail, LOG_TAIL_READ_BYTES);
-      } catch {
-        return undefined;
-      }
-      if (read === null) return undefined;
-      if (!read.cut) {
-        if (read.output.length === 0) return undefined;
-        return new TextDecoder().decode(read.output.subarray(-LOG_TAIL_BYTES));
-      }
-    }
-    if (read === null) return undefined;
-    return `${new TextDecoder().decode(read.output.subarray(0, LOG_TAIL_BYTES))}\n[log tail cut: the last line is longer than ${LOG_TAIL_READ_BYTES} bytes; its end was not read]\n`;
+  private logTailOf(id: string): Promise<string | undefined> {
+    return readLogTail((lines) =>
+      this.client.containerLogs(id, lines, LOG_TAIL_READ_BYTES),
+    );
   }
 
   /**
@@ -1941,45 +1921,14 @@ function soleRunningProxy(
 }
 
 /**
- * A Docker call that may have created or started the container and got no
- * answer: whether it took is for the next pass's inspect to say.
- */
-async function outcomeUnknownOnTimeout<T>(
-  ref: ExecutionRef,
-  call: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (error instanceof DockerTimeoutError) {
-      throw new LaunchOutcomeUnknownError(ref, { cause: error });
-    }
-    throw error;
-  }
-}
-
-/**
  * A daemon error carries the daemon's whole reply in its message, and a
- * reply to a refused create can quote the request. The scheduler logs that
- * message, so the one value in the body that must never reach a log — the
- * bootstrap nonce — is blanked out of it first.
+ * reply to a refused create can quote the request. The one value in the body
+ * that must never reach a log is the bootstrap nonce.
  */
-function withoutSecrets(error: unknown, body: ContainerCreateBody): unknown {
-  if (!(error instanceof Error)) return error;
-  const secrets = body.Env.filter((entry) =>
+function bootstrapNoncesIn(body: ContainerCreateBody): string[] {
+  return body.Env.filter((entry) =>
     entry.startsWith(`${ENV.bootstrapNonce}=`),
   ).map((entry) => entry.slice(entry.indexOf("=") + 1));
-  for (const secret of secrets) {
-    if (secret.length === 0) continue;
-    error.message = error.message.split(secret).join("[redacted]");
-    if (error instanceof DockerApiError) {
-      // `body` is a readonly field in the type, not in the object.
-      Object.assign(error, {
-        body: error.body.split(secret).join("[redacted]"),
-      });
-    }
-  }
-  return error;
 }
 
 /**
@@ -1995,50 +1944,18 @@ export function workerEnvironmentFor(
   },
   bootstrapNonce: string,
 ): string[] {
-  const { objectStore } = config;
-  // A launch reserved before the limits were pinned starts with the host's.
-  const workerLimits = intent.resources?.workerLimits ?? config.workerLimits;
-  return [
-    `${ENV.bootstrapNonce}=${bootstrapNonce}`,
-    `${ENV.executionGeneration}=${intent.generation}`,
-    `${ENV.executionId}=${intent.executionId}`,
-    `${ENV.gatewayUrl}=${config.gatewayUrl}`,
-    `${ENV.egressCredentialUrl}=${egressCredentialUrlOf(config)}`,
-    `${ENV.home}=${config.homeDir}`,
-    `${ENV.workspaceDir}=${config.workspaceDir}`,
-    `${ENV.workspaceMountDir}=${config.workspaceDir}`,
-    `${ENV.workspaceQuotaMode}=${config.workspaceQuota.mode}`,
+  const entries: Array<[string, string]> = [
+    [ENV.bootstrapNonce, bootstrapNonce],
+    ...workerEnvironmentHead(config, intent),
+    [ENV.workspaceDir, config.workspaceDir],
+    [ENV.workspaceMountDir, config.workspaceDir],
+    [ENV.workspaceQuotaMode, config.workspaceQuota.mode],
     // Under off these are the limits the worker's own measurement enforces.
-    `${ENV.workspaceQuotaBytes}=${config.workspaceQuota.sizeBytes}`,
-    `${ENV.workspaceQuotaInodes}=${config.workspaceQuota.inodes}`,
-    `${ENV.httpProxy}=${config.egressProxyUrl}`,
-    `${ENV.httpProxyLower}=${config.egressProxyUrl}`,
-    `${ENV.httpsProxy}=${config.egressProxyUrl}`,
-    `${ENV.httpsProxyLower}=${config.egressProxyUrl}`,
-    `${ENV.noProxy}=${noProxyValueFor(config)}`,
-    `${ENV.noProxyLower}=${noProxyValueFor(config)}`,
-    // No object store credential or endpoint: the worker reaches its
-    // objects through the proxy's object store route.
-    `${ENV.objectBucket}=${objectStore.bucket}`,
-    `${ENV.objectPrefix}=${sessionObjectPrefix(intent.sessionId)}`,
-    `${ENV.objectRegion}=${objectStore.region}`,
-    `${ENV.stopGrace}=${config.stopTimeoutSeconds}`,
-    ...(config.idleTimeoutSeconds === undefined
-      ? []
-      : [`${ENV.idleTimeout}=${config.idleTimeoutSeconds}`]),
-    ...(config.maxTurnToolCalls === undefined
-      ? []
-      : [`${ENV.maxTurnToolCalls}=${config.maxTurnToolCalls}`]),
-    ...(workerLimits === undefined
-      ? []
-      : [
-          `${ENV.maxTurnSeconds}=${workerLimits.maxTurnSeconds}`,
-          `${ENV.providerMaxRetries}=${workerLimits.providerMaxRetries}`,
-        ]),
-    ...(config.logLevel === undefined
-      ? []
-      : [`${ENV.logLevel}=${config.logLevel}`]),
+    [ENV.workspaceQuotaBytes, String(config.workspaceQuota.sizeBytes)],
+    [ENV.workspaceQuotaInodes, String(config.workspaceQuota.inodes)],
+    ...workerEnvironmentTail(config, intent),
   ];
+  return entries.map(([name, value]) => `${name}=${value}`);
 }
 
 /** The limits a container's worker was started with, from its env. */
@@ -2057,21 +1974,15 @@ function workerLimitsOfContainer(
   });
 }
 
-/**
- * `newer` is neither: the label says a control host we do not know built it,
- * and nothing here can tell whether its network and proxy are the ones this
- * host would demand. Both adopting it and replacing it are wrong.
- */
 function contractVerdictOf(
   container: ContainerInspect,
   config: LocalDockerBackendConfig,
 ): "current" | "newer" | "stale" {
-  const stamp = container.Config.Labels?.[LABELS.isolation];
-  if (stamp === undefined) return "stale";
-  const version = Number(stamp.split(":")[0]);
-  if (!Number.isInteger(version) || version < 1) return "stale";
-  if (version > ISOLATION_CONTRACT) return "newer";
-  return stamp === isolationStampFor(config) ? "current" : "stale";
+  return isolationVerdictOf(
+    container.Config.Labels?.[LABELS.isolation],
+    ISOLATION_CONTRACT,
+    isolationStampFor(config),
+  );
 }
 
 /** The fingerprint label, or null on a container from before the label. */

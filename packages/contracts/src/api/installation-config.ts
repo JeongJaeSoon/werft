@@ -241,9 +241,9 @@ export const INSTALLATION_CONFIG = {
     default: 1800,
   },
   /**
-   * The share of the execution slots one owner runs before what it takes is
-   * borrowed, never under one slot. A borrowed slot goes back at its turn's
-   * end as soon as an owner under its share waits for one.
+   * The percent of the execution slots from which an owner counts as running
+   * many, never under one slot. When the slots run short, an owner that runs
+   * many hands a slot at its turn's end at once to an owner running fewer.
    */
   queue_owner_share_percent: {
     schema: z.number().int().min(1).max(100),

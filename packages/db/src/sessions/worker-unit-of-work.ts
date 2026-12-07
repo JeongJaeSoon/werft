@@ -143,10 +143,7 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import { pinnedPluginSourcesOf } from "../extensions/index.ts";
-import {
-  retiredCatalogServerOfSession,
-  sessionGitHubMcpOf,
-} from "../github/mcp-egress.ts";
+import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
   lockProviderExchange,
   reservedCallOf,
@@ -184,7 +181,6 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workers,
   workspaces,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -231,6 +227,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
@@ -3265,22 +3262,6 @@ export function createPostgresWorkerUnitOfWork(
               isNull(workerCredentials.revokedAt),
             ),
           );
-        // The legacy orphan reconciler keys on workers by pod_id and judges
-        // the deadline written here, never a TTL of its own.
-        await tx
-          .insert(workers)
-          .values({
-            podId: fenced.attempt.executionId,
-            lastSeen: now,
-            leaseExpiresAt: beat.leaseExpiresAt,
-          })
-          .onConflictDoUpdate({
-            target: workers.podId,
-            set: {
-              lastSeen: sql`GREATEST(${workers.lastSeen}, ${now})`,
-              leaseExpiresAt: sql`GREATEST(${workers.leaseExpiresAt}, ${beat.leaseExpiresAt})`,
-            },
-          });
         return {
           outcome: "ok",
           leaseExpiresAt: beat.leaseExpiresAt,
@@ -4162,7 +4143,6 @@ export function createPostgresWorkerUnitOfWork(
             .returning({ id: sessions.id }),
           "session",
         );
-        await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
         // The scheduler reclaims the execution and its slot once it sees the
         // worker gone, which follows this release closely.
         await wakeScheduler(tx, "released");
@@ -4392,7 +4372,6 @@ export function createPostgresWorkerUnitOfWork(
           })
           .where(eq(executions.id, executionId))
           .returning({ observedAt: executions.observedAt });
-        await tx.delete(workers).where(eq(workers.podId, executionId));
 
         if (!session) {
           return { sessionReleased: false, slotReleased: slot.length === 1 };

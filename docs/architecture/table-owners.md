@@ -37,7 +37,6 @@
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
-| `slack_settings` | `access-control` | Musterrolle |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |
 | `web_sessions` | `access-control` | Musterrolle |
@@ -187,6 +186,7 @@
 | `slack_notice_approvals` | `surface` | Wache. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
+| `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |

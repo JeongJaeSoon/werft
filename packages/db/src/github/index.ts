@@ -6,10 +6,4 @@ export {
   githubPolicyColumns,
   githubPolicyOfRow,
 } from "./github-settings.ts";
-export {
-  creatorOf,
-  recordMcpRefusal,
-  releaseMcpOf,
-  runningTurnId,
-  sessionGitHubMcpOf,
-} from "./mcp-egress.ts";
+export { sessionGitHubMcpOf } from "./mcp-egress.ts";

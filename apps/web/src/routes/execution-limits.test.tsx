@@ -3,6 +3,7 @@ import type { InstallationConfig } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
+  executionLimitsJa,
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -942,6 +943,47 @@ describe("설정 › 실행 한도의 문구", () => {
       "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
     );
   });
+});
+
+// The DOM test has no layout engine, so a 360px overflow cannot be measured
+// here. What it can pin is the two things that decide it: the row's words are
+// the ones that match the scheduler's boundary, and nothing in the row opts
+// out of wrapping.
+describe("설정 › 실행 한도의 먼저 내주는 기준 줄", () => {
+  const checkRow = async (
+    locale: "ko" | "en" | "ja",
+    copy: Record<keyof typeof executionLimitsKo, string>,
+    boundary: readonly string[],
+  ) => {
+    renderAt(
+      PAGE,
+      routes(() => config(1800, false)),
+      locale,
+    );
+    const area = await sectionOf(copy["limits.share.title"]);
+    const text = area.textContent ?? "";
+    expect(text).toContain(copy["limits.share.hint"]);
+    expect(text).toContain(copy["limits.share.detail"]);
+    for (const phrase of boundary) expect(text).toContain(phrase);
+    expect(text).not.toMatch(/이상|or more|以上/);
+    for (const el of [area, ...area.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(
+        /whitespace-nowrap|truncate|overflow-hidden/,
+      );
+    }
+  };
+
+  test("ko row says more than and fewer than the threshold and lets its text wrap", () =>
+    checkRow("ko", executionLimitsKo, ["기준보다 많이", "기준보다 적게"]));
+
+  test("en row says more than and fewer than the threshold and lets its text wrap", () =>
+    checkRow("en", executionLimitsEn, [
+      "more than the threshold",
+      "fewer than the threshold",
+    ]));
+
+  test("ja row says more than and fewer than the threshold and lets its text wrap", () =>
+    checkRow("ja", executionLimitsJa, ["基準より多く", "基準より少なく"]));
 });
 
 describe("archiveDaysOf", () => {

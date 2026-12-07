@@ -331,7 +331,8 @@ jobs:
           && needs.changes.outputs.unit_parts != '[]'))
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
-    # `unit: db` alone has passed at over 11 minutes.
+    # The database fixtures took 20 minutes as one part and run as two; the
+    # slowest part has taken over 16 minutes.
     timeout-minutes: 20
     strategy:
       fail-fast: false

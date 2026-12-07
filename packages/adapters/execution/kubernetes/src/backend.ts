@@ -5,19 +5,23 @@ import {
   type ExecutionBackendCapabilities,
   type ExecutionObservation,
   type ExecutionRef,
+  isolationVerdictOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
+  LOG_TAIL_READ_BYTES,
   type ManagedExecution,
   type ManagedWorkspace,
+  outcomeUnknownOnTimeout,
+  readLogTail,
   type TerminateExecutionResult,
   type TerminateOptions,
   type WorkspaceRemovalResult,
+  withoutSecrets,
 } from "@werft-ai/platform";
 import {
   KubernetesApiError,
   type KubernetesClient,
-  KubernetesTimeoutError,
   type PersistentVolumeClaim,
   type Pod,
 } from "./client.ts";
@@ -58,15 +62,6 @@ const POLL_MS = 250;
  * answer, then the Secret's create.
  */
 const SECRET_LANDING_REQUESTS = 2;
-
-/**
- * A failed worker's log as kept: its last lines, then their last bytes.
- * Fewer lines are asked for when the last ones fill the read on their own.
- */
-const LOG_TAIL_LINES = [200, 20, 1];
-const LOG_TAIL_BYTES = 8 * 1024;
-/** The most one read takes in, however long the lines. */
-const LOG_TAIL_READ_BYTES = 64 * 1024;
 
 /**
  * `repository@sha256:<digest>`, nothing else: the chart pins every image by
@@ -277,7 +272,7 @@ export class KubernetesBackend implements ExecutionBackend {
             })
             .catch(() => undefined);
         }
-        throw redact(error, nonce);
+        throw withoutSecrets(error, [nonce]);
       }
       return { created: true, providerRef: ref.uid, state: stateOf(pod) };
     }
@@ -668,35 +663,22 @@ export class KubernetesBackend implements ExecutionBackend {
     ) {
       return undefined;
     }
-    let bytes = new Uint8Array();
-    // The server cuts at `limitBytes` from the front of the lines asked
-    // for, so a read that hit the cut holds the middle of the log, not its
-    // end: it is asked again for fewer lines.
-    for (const tailLines of LOG_TAIL_LINES) {
-      let log: string | null;
-      try {
-        log = await this.client.podLog(
-          this.config.namespace,
-          pod.metadata.name,
-          {
-            container: CONTAINER_NAME,
-            limitBytes: LOG_TAIL_READ_BYTES,
-            tailLines,
-          },
-        );
-      } catch {
-        return undefined;
-      }
-      if (log === null) return undefined;
-      bytes = new TextEncoder().encode(log);
-      if (bytes.length < LOG_TAIL_READ_BYTES) {
-        if (bytes.length === 0) return undefined;
-        return new TextDecoder().decode(bytes.subarray(-LOG_TAIL_BYTES));
-      }
-    }
-    // One last line longer than a read: its end is out of reach, so its
-    // start is kept and says so rather than passing for the end.
-    return `${new TextDecoder().decode(bytes.subarray(0, LOG_TAIL_BYTES))}\n[log tail cut: the last line is longer than ${LOG_TAIL_READ_BYTES} bytes; its end was not read]\n`;
+    return readLogTail(async (tailLines) => {
+      const log = await this.client.podLog(
+        this.config.namespace,
+        pod.metadata.name,
+        {
+          container: CONTAINER_NAME,
+          limitBytes: LOG_TAIL_READ_BYTES,
+          tailLines,
+        },
+      );
+      if (log === null) return null;
+      // The server cuts at `limitBytes` from the front of the lines asked
+      // for: a read that fills it hit the cut.
+      const output = new TextEncoder().encode(log);
+      return { cut: output.length >= LOG_TAIL_READ_BYTES, output };
+    });
   }
 
   /** Whether the Pod `uid` names is gone from under `name` within `ms`. */
@@ -822,14 +804,11 @@ export class KubernetesBackend implements ExecutionBackend {
     pod: Pod,
     proxyAddress: string,
   ): "current" | "newer" | "stale" {
-    const stamp = pod.metadata.annotations?.[ANNOTATIONS.isolation];
-    if (stamp === undefined) return "stale";
-    const version = Number(stamp.split(":")[0]);
-    if (!Number.isInteger(version) || version < 1) return "stale";
-    if (version > ISOLATION_CONTRACT) return "newer";
-    return stamp === isolationStampFor(this.config, proxyAddress)
-      ? "current"
-      : "stale";
+    return isolationVerdictOf(
+      pod.metadata.annotations?.[ANNOTATIONS.isolation],
+      ISOLATION_CONTRACT,
+      isolationStampFor(this.config, proxyAddress),
+    );
   }
 }
 
@@ -917,31 +896,4 @@ function uidOf(object: { metadata: { name: string; uid?: string } }): string {
   const uid = object.metadata.uid;
   if (!uid) throw new Error(`${object.metadata.name} carries no uid`);
   return uid;
-}
-
-async function outcomeUnknownOnTimeout<T>(
-  ref: ExecutionRef,
-  call: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (error instanceof KubernetesTimeoutError) {
-      throw new LaunchOutcomeUnknownError(ref, { cause: error });
-    }
-    throw error;
-  }
-}
-
-/**
- * An API error can quote the request it refused, and the scheduler logs the
- * message: the nonce is blanked out of it first.
- */
-function redact(error: unknown, secret: string): unknown {
-  if (!(error instanceof Error) || secret === "") return error;
-  error.message = error.message.split(secret).join("[redacted]");
-  if (error instanceof KubernetesApiError) {
-    Object.assign(error, { body: error.body.split(secret).join("[redacted]") });
-  }
-  return error;
 }

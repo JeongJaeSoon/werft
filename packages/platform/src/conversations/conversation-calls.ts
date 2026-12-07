@@ -32,6 +32,8 @@ import type {
   ConversationTurnLimitReached,
   ConversationTurnPermitIssue,
   ConversationUnsolicitedTurnIssue,
+  ConversationWebInputTurnInput,
+  ConversationWebInputTurnIssue,
 } from "./ports/conversation-call-store.ts";
 
 export const CONVERSATION_CALL_TOKEN_PREFIX = "wec_";
@@ -102,6 +104,10 @@ export type ConversationTurnPermitIssued =
 export type ConversationMentionTurnIssued =
   | ConversationTurnPermitIssued
   | Exclude<ConversationMentionTurnIssue, ConversationTurnPermitIssue>;
+
+export type ConversationWebInputTurnIssued =
+  | ConversationTurnPermitIssued
+  | Exclude<ConversationWebInputTurnIssue, ConversationTurnPermitIssue>;
 
 export type ConversationUnsolicitedTurnIssued =
   | ConversationTurnPermitIssued
@@ -363,6 +369,49 @@ export function createConversationCalls(deps: {
         return { outcome: "unavailable", reason: found.reason };
       const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
       const issued = await deps.store.issueMentionTurnAtomic({
+        ...input,
+        tokenHash: hashConversationCallToken(token),
+        path: CONVERSATION_CALL_PATH,
+        callKey: conversationCallKeySchema.parse(`${input.turnId}:m2`),
+      });
+      if (issued.outcome !== "issued") return issued;
+      return {
+        outcome: "issued",
+        token,
+        expiresAt: issued.expiresAt,
+        place: issued.place,
+      };
+    },
+    /**
+     * A person's input taken from the web as a turn: writes the turn and its
+     * permit. The person who wrote it is the turn's requester, and each
+     * provider call the turn makes on the permit is reserved on their budget
+     * when the proxy asks, as a mention's is.
+     */
+    async issueWebInputTurn(
+      input: Omit<
+        ConversationWebInputTurnInput,
+        "tokenHash" | "path" | "callKey"
+      >,
+    ): Promise<ConversationWebInputTurnIssued> {
+      for (const [name, value] of [
+        ["maxTokens", input.maxTokens],
+        ["maxRequestBytes", input.maxRequestBytes],
+        ["ttlMs", input.ttlMs],
+      ] as const) {
+        if (!Number.isSafeInteger(value) || value < 1) {
+          throw new RangeError(`${name} must be a positive integer: ${value}`);
+        }
+      }
+      const found = callConnection(
+        deps.catalog,
+        input.connectionId,
+        input.model,
+      );
+      if ("reason" in found)
+        return { outcome: "unavailable", reason: found.reason };
+      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const issued = await deps.store.issueWebInputTurnAtomic({
         ...input,
         tokenHash: hashConversationCallToken(token),
         path: CONVERSATION_CALL_PATH,
