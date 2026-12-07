@@ -753,6 +753,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         longHeld: page.longHeld,
         owners: page.owners,
         waiting: page.waiting,
+        othersInLine: seen.length + (page.truncated ? 1 : 0),
         now: at,
         ...(entrusted === undefined ? {} : { entrusted }),
       });
@@ -777,6 +778,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     source,
     long: isLong,
     carriesYield,
+    freeSlotOnly,
   } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
     if (images === undefined) images = await pinnedImages();
@@ -785,7 +787,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     const chosen = await imageFor(sessionId, images, free > 0);
     if (chosen === null) continue;
     if (free <= 0) {
-      if (!returnedForRoom.has(sessionId)) blocked += 1;
+      if (!returnedForRoom.has(sessionId) && !freeSlotOnly) blocked += 1;
       continue;
     }
     const retractedImages =
