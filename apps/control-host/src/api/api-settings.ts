@@ -204,8 +204,8 @@ export function apiReadinessConfigProblems(
 }
 
 // HEARTBEAT_TTL_SEC is read here and nowhere else. Every lease the
-// gateway grants carries its own deadline into the database — the attempt's
-// and the `workers` row's — and the reconciler judges those deadlines, so a
+// gateway grants carries its own deadline into the database, on the attempt,
+// and the reconciler judges those deadlines, so a
 // second process never needs its own copy of the value. That is why a
 // malformed value stops the API instead of quietly becoming the default: a
 // silently different TTL is exactly the divergence this function closes.

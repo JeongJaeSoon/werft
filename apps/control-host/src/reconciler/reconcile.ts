@@ -6,24 +6,19 @@ import type {
   OwnershipReconciled,
   ReconciledInterrupt,
   ReconciledLease,
-  ReconciledOrphan,
   ToolCallProjection,
 } from "@werft-ai/db";
 import type { TaskTimeRulesApplied } from "@werft-ai/platform";
 
 import { booleanFlag } from "../boolean-flag.ts";
 
-export type ReconcileOptions = {
+export type LeaseReconcileOptions = {
   dryRun: boolean;
   limit: number;
-  // Unset: the store judges deadlines on the database clock.
-  now?: Date;
+  now: Date;
 };
 
-export type LeaseReconcileOptions = ReconcileOptions & { now: Date };
-
 export type ReconcilerRun = {
-  orphans: ReconciledOrphan[];
   leases: ReconciledLease[];
   interrupts: ReconciledInterrupt[];
   interruptsOverdue: number;
@@ -112,7 +107,6 @@ export async function runReconciler(input: {
   environment?: ReconcilerEnvironment;
   logger: ReconcilerLogger;
   now?: Date;
-  reconcile(options: ReconcileOptions): Promise<ReconciledOrphan[]>;
   // Gateway-bound sessions: fence the attempt and ask for its execution to
   // go. Their judgement waits for the scheduler to confirm the removal.
   reconcileLeases(options: LeaseReconcileOptions): Promise<ReconciledLease[]>;
@@ -215,23 +209,7 @@ export async function runReconciler(input: {
   const { limit, dryRun } = reconcilerSettings(
     input.environment ?? process.env,
   );
-  const reconciled = await input.reconcile({
-    dryRun,
-    limit,
-    ...(input.now === undefined ? {} : { now: input.now }),
-  });
   const now = input.now ?? new Date();
-  input.logger.info("Orphan session reconciliation completed", {
-    blocked_count: reconciled.filter(({ action }) => action === "blocked")
-      .length,
-    dry_run: dryRun,
-    reconciled_count: reconciled.length,
-    released_count: reconciled.filter(({ action }) => action === "released")
-      .length,
-    requeued_count: reconciled.filter(({ action }) => action === "requeued")
-      .length,
-    session_ids: reconciled.map(({ sessionId }) => sessionId),
-  });
   const leases = await input.reconcileLeases({ dryRun, limit, now });
   input.logger.info("Expired lease reconciliation completed", {
     dry_run: dryRun,
@@ -435,7 +413,6 @@ export async function runReconciler(input: {
     );
   }
   return {
-    orphans: reconciled,
     leases,
     interrupts,
     interruptsOverdue,
