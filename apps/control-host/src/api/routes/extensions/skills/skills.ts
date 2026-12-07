@@ -3,12 +3,14 @@ import {
   agentSkillListSchema,
   agentSkillParamsSchema,
   putSkillAttachmentRequestSchema,
+  putSkillDefaultInstallRequestSchema,
   registerSkillRequestSchema,
   registerSkillResponseSchema,
   revertSkillResponseSchema,
   reviewSkillVersionRequestSchema,
   SKILL_UPLOAD_BODY_MAX_BYTES,
   skillAttachmentResponseSchema,
+  skillDefaultInstallResponseSchema,
   skillListSchema,
   skillNameParamsSchema,
   skillVersionChangeResponseSchema,
@@ -114,6 +116,18 @@ export function registerSkillRoutes(router: ApiRouter, service: SkillService) {
       service.putWorkspaceAttachment(context.get("caller"), params.name, body),
     );
     return jsonWithSchema(context, skillAttachmentResponseSchema, attached);
+  });
+
+  apiRoute(router, "putSkillDefaultInstall", async (context) => {
+    const params = requireParams(context, skillNameParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putSkillDefaultInstallRequestSchema,
+    );
+    const saved = await mapped(() =>
+      service.putDefaultInstall(context.get("caller"), params.name, body),
+    );
+    return jsonWithSchema(context, skillDefaultInstallResponseSchema, saved);
   });
 
   apiRoute(router, "deleteWorkspaceSkillAttachment", async (context) => {

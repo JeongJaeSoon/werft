@@ -115,6 +115,7 @@ import {
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
+  MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnStatusStore,
   placeSource,
   runReplyJudgments,
@@ -6906,7 +6907,7 @@ describe.each(ENGINES)(
       await endings();
       await endings(new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1));
     };
-    const answer = (text: string) => `${text}\n\nAI agent · Werft`;
+    const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
 
@@ -7189,6 +7190,103 @@ describe.each(ENGINES)(
       expect(posts).not.toContain(line(SLACK_NOTICE_MESSAGES.en.mentionFailed));
       expect(posts.at(-1)).toContain("Here it is.");
       expect(statusesOf("100.000100").at(-1)).toBe("active");
+    });
+
+    /** Answers the try handed out now with `body`, as a runtime would. */
+    const answer = async (body: string) => {
+      const turn = await leased();
+      const call = await callOn(turn);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      expect(await decide(turn, body)).toMatchObject({ outcome: "recorded" });
+      await report(turn, {
+        outcome: "completed",
+        text: body,
+        decision: { tool: "reply", body, reason: "asked" },
+      });
+    };
+
+    test("a mention handed out within 10 s of coming in gets no waiting line: its answer alone", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const start = Date.now();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      expect(await endings(new Date(start + 5_000))).toMatchObject({
+        waiting: 0,
+      });
+      await answer("Here it is.");
+      expect(await endings(new Date(start + 12_000))).toMatchObject({
+        waiting: 0,
+        replied: 1,
+      });
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        expect.stringContaining("Here it is."),
+      ]);
+    });
+
+    test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const start = Date.now();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS - 100)),
+      ).toMatchObject({ waiting: 0 });
+      // Two passes at once, then later ones: one line between them.
+      const [one, two] = await Promise.all([
+        endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
+        endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
+      ]);
+      expect(one.waiting + two.waiting).toBe(1);
+      // Within its take time: no runtime asks here, so past it the try ends
+      // untaken (MR32); a held place's wait never ends (MR31's test).
+      for (const waitedMs of [20_000, 25_000]) {
+        expect(await endings(new Date(start + waitedMs))).toMatchObject({
+          waiting: 0,
+          ended: 0,
+          retried: 0,
+          gaveUp: 0,
+        });
+      }
+      expect(statusesOf("100.000100").at(-1)).toBe("processing");
+      await answer("Here it is.");
+      await endingsPastWait();
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        expect.stringContaining("Here it is."),
+      ]);
+      expect(statusesOf("100.000100").at(-1)).toBe("active");
+    });
+
+    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const start = Date.now();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      expect(
+        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
+      ).toMatchObject({ waiting: 1 });
+      const turn = await leased();
+      const call = await callOn(turn);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      expect(await endings()).toMatchObject({ retried: 1, gaveUp: 0 });
+      // The next try waits too, past its own 10 s: told it is tried again,
+      // its thread hears no second line on the wait.
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_WAIT_LINE_MS + 100)),
+      ).toMatchObject({ waiting: 0 });
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+      ]);
     });
 
     // A second person of the workspace, linked to their Slack account.
@@ -7913,7 +8011,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        answer("partly said"),
+        answerLine("partly said"),
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);

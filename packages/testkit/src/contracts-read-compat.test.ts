@@ -219,6 +219,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       ],
       tools_skipped: 0,
       tools_read_at: AT,
+      default_install: true,
       created_by: null,
       created_at: AT,
     },

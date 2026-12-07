@@ -297,6 +297,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A workspace MCP server's tool default and an admin's word by tool, before
   // and after.
   "set_workspace_mcp_tools",
+  // Whether an agent created from now on starts with a workspace MCP server
+  // on, or with a skill attached: before and after.
+  "set_workspace_mcp_default_install",
+  "set_skill_default_install",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",

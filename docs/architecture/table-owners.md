@@ -79,6 +79,7 @@
 | `extension_attachments` | `extensions` | Takelage |
 | `extension_bundles` | `extensions` | Takelage |
 | `retired_catalog_mcp` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드는 이 표를 고치지 않고 읽기만 한다 |
+| `skill_default_installs` | `extensions` | Takelage |
 | `skill_git_sources` | `extensions` | Takelage |
 | `skill_repositories` | `extensions` | Takelage |
 | `skill_repository_skills` | `extensions` | Takelage |
@@ -101,6 +102,7 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
+| `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_throttles` | `limits` | Kiel |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |

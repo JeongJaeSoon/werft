@@ -36,6 +36,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { ExecutionNow } from "./execution-now.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -301,6 +302,7 @@ export function ExecutionLimitsScreen() {
     <Page title={t("limits.title")} description={t("limits.description")}>
       <div className={SECTIONS}>
         <OutcomeLine outcome={outcome} live />
+        <ExecutionNow />
         <Limits onOutcome={setOutcome} />
       </div>
     </Page>

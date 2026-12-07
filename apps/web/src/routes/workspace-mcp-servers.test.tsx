@@ -64,6 +64,7 @@ function oauthServer(
     ],
     tools_skipped: 1,
     tools_read_at: AT,
+    default_install: true,
     created_by: OWNER,
     created_at: AT,
     ...over,

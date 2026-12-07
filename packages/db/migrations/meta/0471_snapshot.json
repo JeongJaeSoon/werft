@@ -1,6 +1,6 @@
 {
-  "id": "454106e1-f560-4518-a565-03a8c9cb5042",
-  "prevId": "166935b7-924b-492e-93bc-5c4690ec9e53",
+  "id": "af49ace4-5951-43df-8399-83eb69a6c517",
+  "prevId": "49b9e078-0082-48d6-90f4-30eb891fb84a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14624,6 +14624,93 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.provider_call_line": {
+      "name": "provider_call_line",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_key": {
+          "name": "line_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grade": {
+          "name": "grade",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waiting_since": {
+          "name": "waiting_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_asked_at": {
+          "name": "last_asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passed_at": {
+          "name": "passed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "passed_exchange_id": {
+          "name": "passed_exchange_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "provider_call_line_exchange_idx": {
+          "name": "provider_call_line_exchange_idx",
+          "columns": [
+            {
+              "expression": "passed_exchange_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "provider_call_line_connection_id_model_line_key_pk": {
+          "name": "provider_call_line_connection_id_model_line_key_pk",
+          "columns": ["connection_id", "model", "line_key"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "provider_call_line_grade_check": {
+          "name": "provider_call_line_grade_check",
+          "value": "\"provider_call_line\".\"grade\" IN ('first', 'second')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.provider_connections": {
       "name": "provider_connections",
       "schema": "",
@@ -14932,6 +15019,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "probe_out_at": {
+          "name": "probe_out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -19338,6 +19431,64 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.skill_default_installs": {
+      "name": "skill_default_installs",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "skill_default_installs_workspace_id_workspaces_id_fk": {
+          "name": "skill_default_installs_workspace_id_workspaces_id_fk",
+          "tableFrom": "skill_default_installs",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "skill_default_installs_pk": {
+          "name": "skill_default_installs_pk",
+          "columns": ["workspace_id", "name"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "skill_default_installs_name_check": {
+          "name": "skill_default_installs_name_check",
+          "value": "\"skill_default_installs\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.skill_git_sources": {
       "name": "skill_git_sources",
       "schema": "",
@@ -23698,6 +23849,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "from_person_message": {
+          "name": "from_person_message",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -24942,6 +25100,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "default_install": {
+          "name": "default_install",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_by_user_id": {
           "name": "created_by_user_id",

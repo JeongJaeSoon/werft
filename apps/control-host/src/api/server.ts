@@ -100,6 +100,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  createProviderLine,
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
@@ -115,7 +116,6 @@ import {
   recordEgressDenial,
   recordInstallationHostsHeld,
   recordPackageHold,
-  recordProviderThrottle,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -335,7 +335,7 @@ import {
   createEgressDenialHandler,
   routeEgressDenials,
 } from "./egress-denials.ts";
-import { extensionDepsFor } from "./extension-deps.ts";
+import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -1944,7 +1944,7 @@ const skills =
     ? undefined
     : createSkillService({
         authorization,
-        store: createPostgresExtensionBundleStore(db),
+        ...skillStoresFor(db),
         objects: skillObjects,
         hosts: skillHosts,
         gate: skillGate,
@@ -2225,7 +2225,7 @@ const authorizerListener =
                   recordAccountRefusal: (refusal) =>
                     recordBudgetAccountRefusal(db, refusal),
                   recordSessionRefusal: (r) => recordSessionLimitRefusal(db, r),
-                  recordThrottle: (call) => recordProviderThrottle(db, call),
+                  ...createProviderLine(db),
                   ...(githubMcpGrantKey === null
                     ? {}
                     : {
