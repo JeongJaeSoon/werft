@@ -282,6 +282,10 @@ export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
+export {
+  needsAttention,
+  skillRepositoryView,
+} from "./extensions/skills/skill-repository-views.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {
   listSkillRepository,
