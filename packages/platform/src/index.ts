@@ -105,7 +105,7 @@ export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-turn-list.ts";
-export * from "./access-control/memory-refusal-list.ts";
+export * from "./memory/memory-refusal-list.ts";
 export * from "./access-control/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/message-origin.ts";
