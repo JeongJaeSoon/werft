@@ -217,7 +217,8 @@ function kindMentionAllowed(hit: string): boolean {
   return (
     // The RUNTIME_KIND_VALUES entry, where the value is defined.
     (path === "packages/contracts/src/shared/runtime-kind.ts" &&
-      text.join(":") === '  "claude_agent_sdk",') ||
+      text.join(":") ===
+        'export const RUNTIME_KIND_VALUES = ["claude_agent_sdk"] as const;') ||
     path === "apps/control-host/src/api/openapi.ts" ||
     path === "packages/client/src/schema.gen.ts" ||
     /\.test\.tsx?$/.test(path) ||

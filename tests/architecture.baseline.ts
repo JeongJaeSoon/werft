@@ -162,7 +162,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/server.ts": 2680,
     "apps/egress-proxy/src/credential.ts": 4329,
     "apps/web/src/i18n/agents.ts": 1628,
-    "apps/web/src/i18n/skills.ts": 1662,
+    "apps/web/src/i18n/skills.ts": 1656,
     "apps/web/src/routes/achievement-rules.tsx": 1792,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2119,
