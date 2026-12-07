@@ -1071,8 +1071,8 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
         rateLimited(),
         rateLimited(),
         { outcome: "timed_out", callId: callId(), retryable: true },
-        rateLimited(),
         rateLimited(7_000),
+        rateLimited(),
         quietAnswer(),
       ],
       { clock: time.clock, sleep: time.sleep },
@@ -1084,7 +1084,24 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
         resume: async () => true,
       },
     });
-    expect(time.sleeps).toEqual([back, 2 * back, back, 7_000]);
+    expect(time.sleeps).toEqual([back, 2 * back, 7_000, 2 * back]);
+  });
+
+  test("a 429 asking for a short retry-after again and again is asked again no sooner than a mention turn's wait from the second on", async () => {
+    const time = virtualTime();
+    const { judge } = judgeWith(
+      [...Array.from({ length: 6 }, () => rateLimited(1_000)), quietAnswer()],
+      { clock: time.clock, sleep: time.sleep },
+    );
+    await judge.judge(subjectOf(post("a", "1.1")), {
+      wait: {
+        till: new Date(24 * 3_600_000),
+        start: async () => {},
+        resume: async () => true,
+      },
+    });
+    expect(back).toBe(10_000);
+    expect(time.sleeps).toEqual([1_000, ...Array(5).fill(back)]);
   });
 
   test("a judgment taken on after earlier claims' refused calls asks again after the longer wait", async () => {

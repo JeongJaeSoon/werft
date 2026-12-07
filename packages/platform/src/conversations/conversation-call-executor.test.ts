@@ -324,6 +324,27 @@ describe("createConversationCallExecutor", () => {
     });
   });
 
+  test("a 429 whose retry-after or reset is far past five minutes is read as five minutes, a wait that still comes to a date", async () => {
+    const far = (headers: Record<string, string>) =>
+      harness({
+        answer: () => ({
+          ...answered(429, { error: { message: ANSWER } }),
+          headers: new Headers(headers),
+        }),
+      }).executor.run(request);
+    for (const headers of [
+      { "retry-after": "9000000000000" },
+      { "anthropic-ratelimit-requests-reset": "9999-12-31T00:00:00Z" },
+    ]) {
+      const read = await far(headers);
+      if (read.outcome !== "provider_error") throw new Error("not a 429");
+      expect(read.retryAfterMs).toBe(300_000);
+      expect(
+        new Date(Date.now() + (read.retryAfterMs ?? 0)).toISOString(),
+      ).toBeString();
+    }
+  });
+
   test("a call that ends with no answer gives its place up, and says how; a give-up that throws still returns the result", async () => {
     const timedOut = () => {
       throw new OutboundRefusedError("unreachable", "Request failed", {

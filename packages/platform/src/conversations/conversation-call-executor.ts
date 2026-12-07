@@ -93,7 +93,10 @@ export type ConversationCallResult<T> =
       callId: ConversationCallId;
       status: number;
       retryable: boolean;
-      /** A 429's `retry-after`, when it gave one in seconds. */
+      /**
+       * A 429's `retry-after` in seconds, else its reset, when it gave one;
+       * read up to RETRY_AFTER_READ_RANGE_MS.
+       */
       retryAfterMs?: number;
     }
   // Not JSON, not a Messages answer, or text `parse` did not take.
@@ -205,11 +208,13 @@ export function createConversationCallExecutor(deps: {
         return failed({ outcome: "unreachable", callId, retryable: true });
       }
       if (response.status < 200 || response.status > 299) {
-        const retryAfter =
+        const read =
           response.status === 429
             ? (retryAfterMs(response.headers.get("retry-after")) ??
               resetAfterMs(response.headers))
             : null;
+        const retryAfter =
+          read === null ? null : Math.min(read, RETRY_AFTER_READ_RANGE_MS);
         return failed({
           outcome: "provider_error",
           callId,
@@ -237,6 +242,12 @@ export function createConversationCallExecutor(deps: {
 export type ConversationCallExecutor = ReturnType<
   typeof createConversationCallExecutor
 >;
+
+/**
+ * How far ahead a 429's `retry-after` or reset is read: a wait past it is
+ * read as this, so a far one still comes to a date.
+ */
+const RETRY_AFTER_READ_RANGE_MS = 300_000;
 
 function retryAfterMs(header: string | null): number | null {
   if (header === null || !/^\d+$/.test(header.trim())) return null;

@@ -560,12 +560,18 @@ export function createM1Judge(deps: Deps) {
               // asks (its retry-after, else its reset), else as long as a
               // mention turn waits before its third try, doubled with each
               // refusal in a row up to M1_ASK_AGAIN_LONGEST_MS: a limit that
-              // asks for no wait is not asked in a loop.
+              // asks for no wait is not asked in a loop. From the second
+              // refusal in a row on, no sooner than that first wait: one that
+              // asks for a short wait is not asked in a loop either.
               limited += 1;
               streak += 1;
+              const asked = result.retryAfterMs ?? 0;
               const pause =
-                result.retryAfterMs !== undefined && result.retryAfterMs > 0
-                  ? result.retryAfterMs
+                asked > 0
+                  ? Math.max(
+                      asked,
+                      streak > 1 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
+                    )
                   : askAgainAfter(streak);
               askAgainAt = new Date(clock() + pause);
               // The limit is no failure of the judgment, however often it
