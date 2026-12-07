@@ -928,7 +928,9 @@ export interface SurfaceOutboxStore {
   /**
    * Closes, unsent, the rows held for a web input's thread longer than
    * `holdMs` (`failed`, `input_unplaced`); an input still unplaced is
-   * marked `unconfirmed`. No new thread is opened for them.
+   * marked `unconfirmed`. No new thread is opened for them. So is a web
+   * input received longer than `holdMs` ago that no mirror row was enqueued
+   * for: Slack is asked nothing more for it.
    */
   closeOverdueHeld(holdMs: number): Promise<number>;
   /**

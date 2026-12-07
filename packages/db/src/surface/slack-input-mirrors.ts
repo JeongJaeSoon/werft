@@ -41,10 +41,9 @@ export function agentInstalledIn(on: {
 
 /**
  * Whether the agent's DM in this install is turned off (its live DM binding
- * is `off`, as an emergency stop also leaves it): then nothing of a web DM
- * goes to Slack, the person's messages nor the agent's answers, and what
- * was kept back is not sent once it is on again. Every path that mirrors
- * the web into a Slack DM asks this one place.
+ * is `off`): then nothing of a web DM goes to Slack, the person's messages
+ * nor the agent's answers, and what was kept back is not sent once it is on
+ * again. Every path that mirrors the web into a Slack DM asks this one place.
  */
 export const slackDmTurnedOff = (installationId: SQL, agentId: SQL) => sql`
   EXISTS (

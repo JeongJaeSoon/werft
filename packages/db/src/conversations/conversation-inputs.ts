@@ -100,6 +100,15 @@ export async function unmirroredWebInputs(
              WHERE o.conversation_id = c.id AND o.agent_id = i.agent_id
                AND c.kind = 'dm' AND c.person_user_id::text = i.requester_id
                AND o.slack_channel_id IS NOT NULL
+               -- A topic older than the person's live link there was placed
+               -- for the Slack account they linked before: not their DM now.
+               AND EXISTS (
+                 SELECT 1 FROM linked_accounts ll
+                 WHERE ll.workspace_id = i.workspace_id
+                   AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
+                   AND ll.status = 'active'
+                   AND ll.external_tenant = o.slack_team_id
+                   AND ll.created_at <= o.created_at)
              ORDER BY o.created_at DESC, o.id
              LIMIT 1)
             UNION ALL
@@ -205,6 +214,35 @@ export function dropInputMirror(
     if (dropped.length === 0) return false;
     await closeHeldOfFailedMirror(tx, inputId);
     return true;
+  });
+}
+
+/**
+ * Web inputs still owed a mirror none was enqueued for, received longer than
+ * `holdMs` ago, become `unconfirmed`: their DM could not be opened in time,
+ * or nothing carries them to Slack any more. Slack is asked nothing more for
+ * them; the input and its turn stay as they are.
+ */
+export function expireUnmirroredInputs(
+  db: Database,
+  holdMs: number,
+): Promise<void> {
+  return db.transaction(async (tx) => {
+    const owed = sql`slack_mirror = 'pending' AND slack_ts IS NULL
+      AND received_at <= now() - make_interval(secs => ${holdMs / 1000})
+      AND NOT EXISTS (
+        SELECT 1 FROM slack_outbox so WHERE so.input_id = conversation_inputs.id)`;
+    // In id order, as every path that takes several inputs does; asked
+    // again once locked, as an enqueue holding one may have added its row.
+    const ids = rowsOf<{ id: string }>(
+      await tx.execute(sql`
+        SELECT id FROM conversation_inputs WHERE ${owed}
+        ORDER BY id FOR UPDATE`),
+    ).map((row) => row.id);
+    if (ids.length === 0) return;
+    await tx.execute(sql`
+      UPDATE conversation_inputs SET slack_mirror = 'unconfirmed'
+      WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND ${owed}`);
   });
 }
 

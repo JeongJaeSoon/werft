@@ -9,6 +9,7 @@ import {
 } from "../conversations/conversation-inputs.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Where a web DM message is mirrored in Slack: the DM is opened only for the
 // person's own message, with im:write, and never while the DM is turned off.
@@ -89,14 +90,25 @@ async function dmOf(options: {
     );
     return id;
   };
-  /** The person's web message in a topic, owed its mirror. */
-  const input = async (topicId: string) => {
+  /** The person's (or `requesterId`'s) web message in a topic, owed its mirror. */
+  const input = async (topicId: string, requesterId = personId) => {
     const id = crypto.randomUUID() as ConversationInputId;
     await client.query(
       "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, requester_kind, requester_id, client_message_id, body, slack_mirror) VALUES ($1, $2, $3, $4, 1, 'user', $5, $6, 'hello from the web', 'pending')",
-      [id, workspaceId, agentId, topicId, personId, crypto.randomUUID()],
+      [id, workspaceId, agentId, topicId, requesterId, crypto.randomUUID()],
     );
     return id;
+  };
+  /** A person with a user row, linked in `team` as `slackUserId`. */
+  const linked = async (userId: string, slackUserId: string, team = TEAM) => {
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Grace') ON CONFLICT (id) DO NOTHING",
+      [userId, `${userId}@example.invalid`],
+    );
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, $5, 'slack_oidc', now())",
+      [crypto.randomUUID(), workspaceId, userId, team, slackUserId],
+    );
   };
   const setDm = (mode: "on" | "off", revoked = false) =>
     client.query(
@@ -114,10 +126,12 @@ async function dmOf(options: {
   return {
     workspaceId,
     agentId,
+    personId,
     installationId,
     slackUserId,
     topic,
     input,
+    linked,
     setDm,
   };
 }
@@ -263,5 +277,110 @@ describe("leaving a web input on the web", () => {
       )
     ).rows;
     expect(row).toEqual({ status: "failed", error_code: "input_unplaced" });
+  });
+});
+
+const slackIdOf = () => `U${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+const revokeInstall = (installationId: string) =>
+  client.query(
+    "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE id = $1",
+    [installationId],
+  );
+const unlink = (userId: string) =>
+  client.query(
+    "UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked' WHERE user_id = $1",
+    [userId],
+  );
+
+describe("whose DM a web DM message goes to", () => {
+  test("another person's message in someone's DM opens no DM, though they are linked in its team", async () => {
+    const dm = await dmOf({});
+    const other = crypto.randomUUID();
+    await dm.linked(other, slackIdOf());
+    const inputId = await dm.input(await dm.topic(null), other);
+    expect(await owedFor(inputId)).toEqual([]);
+  });
+
+  test("an install revoked after the message came in carries nothing of it, even into a placed topic", async () => {
+    const dm = await dmOf({});
+    await dm.topic({ channelId: "D0REVOKED", threadTs: "1700000000.000300" });
+    const inputId = await dm.input(await dm.topic(null));
+    await revokeInstall(dm.installationId);
+    expect(await owedFor(inputId)).toEqual([]);
+  });
+
+  test("once the person links another Slack account, a topic placed for the one before is not their DM: theirs is opened", async () => {
+    const dm = await dmOf({});
+    const before = await dm.topic({
+      channelId: "D0OLDACCOUNT",
+      threadTs: "1700000000.000400",
+    });
+    await client.query(
+      "UPDATE conversation_topics SET created_at = created_at - interval '1 minute' WHERE id = $1",
+      [before],
+    );
+    await unlink(dm.personId);
+    const current = slackIdOf();
+    await dm.linked(dm.personId, current);
+    const inputId = await dm.input(await dm.topic(null));
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({ place: "open_dm", dmUserId: current }),
+    ]);
+  });
+});
+
+describe("a web input whose mirror never got on its way", () => {
+  const HOLD_MS = 60 * 60_000;
+  const receivedHoursAgo = (inputId: string) =>
+    client.query(
+      "UPDATE conversation_inputs SET received_at = now() - interval '2 hours' WHERE id = $1",
+      [inputId],
+    );
+  const outbox = () => createPostgresSlackOutboxStore(db);
+
+  test("received longer than the hold ago, it becomes unconfirmed and the pass no longer offers it; one received since, or one whose mirror is on its way, is left", async () => {
+    const dm = await dmOf({});
+    const overdue = await dm.input(await dm.topic(null));
+    const recent = await dm.input(await dm.topic(null));
+    const onItsWay = await dm.input(await dm.topic(null));
+    await client.query(
+      "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, input_id, correlation_id) VALUES ($1, $2, $3, $4, $5, 'input_mirror', 'D0ADA', '', '{\"text\":\"hello\"}', $6, $7, $8)",
+      [
+        crypto.randomUUID(),
+        dm.workspaceId,
+        dm.agentId,
+        crypto.randomUUID(),
+        dm.installationId,
+        `input_mirror:${onItsWay}`,
+        onItsWay,
+        crypto.randomUUID(),
+      ],
+    );
+    await receivedHoursAgo(overdue);
+    await receivedHoursAgo(onItsWay);
+    await outbox().closeOverdueHeld(HOLD_MS);
+    expect(await mirrorStateOf(overdue)).toBe("unconfirmed");
+    expect(await owedFor(overdue)).toEqual([]);
+    expect(await mirrorStateOf(recent)).toBe("pending");
+    expect(await owedFor(recent)).toEqual([
+      expect.objectContaining({ place: "open_dm" }),
+    ]);
+    expect(await mirrorStateOf(onItsWay)).toBe("pending");
+  });
+
+  test("one an install revoked, or a cut link, left with nowhere to go after it came in ends unconfirmed too, not pending for good", async () => {
+    const revoked = await dmOf({});
+    const left = await revoked.input(await revoked.topic(null));
+    await revokeInstall(revoked.installationId);
+    const cut = await dmOf({});
+    const unlinked = await cut.input(await cut.topic(null));
+    await unlink(cut.personId);
+    for (const inputId of [left, unlinked]) {
+      expect(await owedFor(inputId)).toEqual([]);
+      await receivedHoursAgo(inputId);
+    }
+    await outbox().closeOverdueHeld(HOLD_MS);
+    expect(await mirrorStateOf(left)).toBe("unconfirmed");
+    expect(await mirrorStateOf(unlinked)).toBe("unconfirmed");
   });
 });

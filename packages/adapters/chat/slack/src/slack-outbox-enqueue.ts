@@ -17,7 +17,10 @@ import type {
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
 } from "@werft-ai/platform";
-import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
+import {
+  askAgainAfter,
+  WORKER_OWNERSHIP_LOST_REASON,
+} from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -79,11 +82,19 @@ export async function enqueueSlackInstructions(deps: {
 }
 
 /**
+ * Until when no DM is opened after Slack rate-limited `conversations.open`,
+ * and how many times in a row it did: kept across passes by the role, as a
+ * judgment's wait is (`askAgainAfter`).
+ */
+export type SlackDmOpenWait = { until: number; streak: number };
+
+/**
  * Enqueues each web input owed a Slack mirror, once: shown as an instruction
  * from the web is, its sources the input itself. A DM no topic placed yet is
  * opened first, for this person's own message alone; one the app may not
  * open, or Slack refused to, or a DM turned off, leaves the input on the web.
- * Slack not answering leaves it for the next pass.
+ * Slack not answering leaves it for the next pass, until the outbox's hold
+ * ends it; Slack rate-limiting stops every open until `dmOpenWait` is over.
  */
 export async function enqueueSlackInputMirrors(deps: {
   outbox: Pick<SurfaceOutboxDue, "unmirroredInputs" | "dropInputMirror"> &
@@ -95,8 +106,11 @@ export async function enqueueSlackInputMirrors(deps: {
     | null;
   logger: Pick<SlackInboxLogger, "warn">;
   limit: number;
+  dmOpenWait: SlackDmOpenWait;
+  now: () => number;
 }): Promise<number> {
   const inputs = await deps.outbox.unmirroredInputs(deps.limit);
+  const wait = deps.dmOpenWait;
   let enqueued = 0;
   for (const input of inputs) {
     if (input.place === "web_only") {
@@ -106,6 +120,7 @@ export async function enqueueSlackInputMirrors(deps: {
     let place: { channelId: string; threadTs: string };
     if (input.place === "known") place = input;
     else {
+      if (deps.now() < wait.until) continue;
       const token =
         deps.botToken === null
           ? null
@@ -116,7 +131,17 @@ export async function enqueueSlackInputMirrors(deps: {
           channelId: await deps.slack.openDirectMessage(token, input.dmUserId),
           threadTs: "",
         };
+        wait.streak = 0;
       } catch (error) {
+        if (error instanceof SlackRateLimitedError) {
+          wait.streak += 1;
+          wait.until =
+            deps.now() +
+            askAgainAfter(
+              wait.streak,
+              error.retryAfterStated ? error.retryAfterSeconds * 1000 : 0,
+            );
+        }
         const refused =
           error instanceof SlackApiError &&
           error.answered &&

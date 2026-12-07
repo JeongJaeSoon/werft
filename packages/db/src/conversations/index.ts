@@ -15,6 +15,7 @@ export {
 } from "./channel-turn-stops.ts";
 export {
   dropInputMirror,
+  expireUnmirroredInputs,
   threadTopicInputs,
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";

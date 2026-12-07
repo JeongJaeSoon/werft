@@ -63,6 +63,7 @@ import { UUID } from "../control-shared.ts";
 import {
   conversationSessionSourceParticipation,
   dropInputMirror,
+  expireUnmirroredInputs,
   lockedDeletedSource,
   lockedTurnReadDeleted,
   outboxSources,
@@ -1333,6 +1334,7 @@ export function createPostgresSlackOutboxStore(
     dropInputMirror: (inputId) => dropInputMirror(db, inputId),
 
     async closeOverdueHeld(holdMs) {
+      await expireUnmirroredInputs(db, holdMs);
       return db.transaction(async (tx) => {
         const overdue = await tx
           .select({ id: t.id, inputId: t.heldForInputId })

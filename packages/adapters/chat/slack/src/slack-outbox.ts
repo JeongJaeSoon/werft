@@ -39,6 +39,7 @@ import {
   enqueueSlackPrompts,
   enqueueSlackTurnAnswers,
   enqueueSlackWorkReports,
+  type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
@@ -146,6 +147,8 @@ export async function drainSlackOutbox(deps: {
   statusesFirst?: boolean;
   /** Defaults to `SLACK_INPUT_HOLD_MS`. */
   inputHoldMs?: number;
+  /** The role's, kept across passes; without it, this pass's alone. */
+  dmOpenWait?: SlackDmOpenWait;
   /**
    * Closes the links of closed sessions once their last report is in, so the
    * thread's next mention opens a new link. Off when absent; the slack role
@@ -297,6 +300,8 @@ export async function drainSlackOutbox(deps: {
     botToken: deps.botToken,
     logger: deps.logger,
     limit: deps.batchSize,
+    dmOpenWait: deps.dmOpenWait ?? { until: 0, streak: 0 },
+    now,
   });
   // Before the answers: a wait that ran out is told before its failure.
   drain.enqueued += await enqueueSlackCapacityWaits({

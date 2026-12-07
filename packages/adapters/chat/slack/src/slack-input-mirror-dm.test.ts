@@ -5,7 +5,10 @@ import type {
   UnmirroredWebInput,
 } from "@werft-ai/platform";
 import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
-import { enqueueSlackInputMirrors } from "./slack-outbox-enqueue.ts";
+import {
+  enqueueSlackInputMirrors,
+  type SlackDmOpenWait,
+} from "./slack-outbox-enqueue.ts";
 
 // A web DM message reaches Slack through the person's DM with the app: a
 // DM no topic placed yet is opened for the person's own message alone.
@@ -35,6 +38,10 @@ function pass(
   inputs: UnmirroredWebInput[],
   open: (token: string, user: string) => Promise<string>,
   token: string | null = "xoxb-fixture",
+  clock: { wait: SlackDmOpenWait; now: number } = {
+    wait: { until: 0, streak: 0 },
+    now: 0,
+  },
 ) {
   const opened: string[] = [];
   const enqueued: SurfaceOutboxEntry[] = [];
@@ -61,6 +68,8 @@ function pass(
     botToken: async () => token,
     logger: { warn: (message) => warned.push(message) },
     limit: 10,
+    dmOpenWait: clock.wait,
+    now: () => clock.now,
   });
   return { run, opened, enqueued, dropped, warned };
 }
@@ -146,5 +155,64 @@ describe("a web DM message's mirror", () => {
     expect(await t.run).toBe(0);
     expect(t.opened).toEqual([]);
     expect(t.dropped).toEqual([]);
+  });
+});
+
+describe("Slack rate-limiting the DM open", () => {
+  const opens = () => [
+    inputOf({ place: "open_dm", dmUserId: "U0ADA" }),
+    inputOf({ place: "open_dm", dmUserId: "U0BOB" }),
+    inputOf({ place: "open_dm", dmUserId: "U0CY" }),
+  ];
+  const rateLimited = (stated: boolean) => async () => {
+    throw new SlackRateLimitedError("conversations.open", 30, stated);
+  };
+
+  test("opens no other DM in that pass, nor in a pass before its retry-after, while a known place still goes; after it, the DMs open", async () => {
+    const clock = { wait: { until: 0, streak: 0 }, now: 1_000_000 };
+    const known = inputOf({
+      place: "known",
+      channelId: "D0PLACED",
+      threadTs: "",
+    });
+    const first = pass(
+      [...opens(), known],
+      rateLimited(true),
+      undefined,
+      clock,
+    );
+    expect(await first.run).toBe(1);
+    expect(first.opened).toEqual(["U0ADA"]);
+    expect(first.enqueued).toEqual([
+      expect.objectContaining({ channelId: "D0PLACED" }),
+    ]);
+    expect(first.dropped).toEqual([]);
+
+    clock.now += 29_999;
+    const early = pass(opens(), async () => "D0ADA", undefined, clock);
+    expect(await early.run).toBe(0);
+    expect(early.opened).toEqual([]);
+    expect(early.dropped).toEqual([]);
+
+    clock.now += 1;
+    const after = pass(opens(), async () => "D0ADA", undefined, clock);
+    expect(await after.run).toBe(3);
+    expect(after.opened).toEqual(["U0ADA", "U0BOB", "U0CY"]);
+    expect(clock.wait.streak).toBe(0);
+  });
+
+  test("one naming no wait holds the opens 10 s, doubled with each in a row up to 5 minutes", async () => {
+    const clock = { wait: { until: 0, streak: 0 }, now: 0 };
+    const waits: number[] = [];
+    for (let round = 0; round < 7; round += 1) {
+      clock.now = clock.wait.until;
+      const t = pass(opens(), rateLimited(false), undefined, clock);
+      await t.run;
+      expect(t.opened).toHaveLength(1);
+      waits.push(clock.wait.until - clock.now);
+    }
+    expect(waits).toEqual([
+      10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
+    ]);
   });
 });
