@@ -10,11 +10,19 @@ import {
   dmMessageSchema,
   dmTopicItemSchema,
 } from "@werft-ai/contracts";
-import { InvalidCursorError } from "@werft-ai/platform";
+import {
+  AuthorizationUndecidedError,
+  callerFor,
+  createAuthorizationPolicy,
+  createDirectMessageReadService,
+  InvalidCursorError,
+} from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 
 let client: PGlite;
@@ -251,9 +259,45 @@ describe("the person's DM conversation", () => {
     );
     expect(count.rows[0]?.n).toBe(3);
   });
+
+  test("of one person's DMs with two agents, each agent finds its own", async () => {
+    const other = randomUUID();
+    const withOther = await dm(ME, other);
+    const mine = await dm();
+    const find = (agentId: string) =>
+      store().dmConversation({
+        workspaceId: WORKSPACE,
+        agentId,
+        personUserId: ME,
+      });
+    expect([await find(AGENT), await find(other)]).toEqual([mine, withOther]);
+  });
 });
 
 describe("a DM topic's messages", () => {
+  test("a web message whose kept text is gone has no body and is unavailable, in the list's preview too", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    await webInput(c, t, "kept for a while", { second: 1 });
+    await client.query(
+      "DELETE FROM conversation_turns WHERE topic_id = $1 AND origin = 'web_input'",
+      [t],
+    );
+    const [message] = (await readTopic(c, t))?.messages ?? [];
+    expect([message?.body, message?.body_state]).toEqual([null, "unavailable"]);
+    const { items } = await store().topics({
+      workspaceId: WORKSPACE,
+      conversationId: c,
+      cursor: undefined,
+      limit: 50,
+    });
+    expect(items[0]?.first_message).toEqual({
+      source: "web",
+      preview: null,
+      body_state: "unavailable",
+    });
+  });
+
   test("a web message carries its text and its mirror; a posted one its Slack place", async () => {
     const c = await dm();
     const t = await topic(c, { thread: "1765083600.000100" });
@@ -553,5 +597,81 @@ describe("a DM's topic list", () => {
       open: false,
       last_turn: null,
     });
+  });
+});
+
+describe("the DM read service on these rows", () => {
+  function service(decisionLog: "up" | "down") {
+    const base = store();
+    const read: string[] = [];
+    const down = new Error("decision log unreachable");
+    const authorization = createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({ status: "ok", principal: s.principal }),
+      },
+      agents: {
+        agentOf: async () => null,
+        isAdmin: async () => false,
+        isInside: async () => false,
+        usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
+      },
+      conversations: createPostgresConversationAccess(db, {
+        members: { subject: async () => null },
+        channelMembers: { isMember: async () => false },
+      }),
+      decisions: {
+        record: async () => {
+          if (decisionLog === "down") throw down;
+        },
+      },
+      storageUnavailable: (error) => error === down,
+    });
+    const reads = createDirectMessageReadService({
+      authorization,
+      store: {
+        ...base,
+        topics: async (input) => {
+          read.push("topics");
+          return base.topics(input);
+        },
+        topic: async (input) => {
+          read.push("topic");
+          return base.topic(input);
+        },
+      },
+      agents: { get: async () => null },
+      catalog: { connections: {} },
+      runtimeKinds: [],
+    });
+    return { reads, read };
+  }
+  const me = () =>
+    callerFor(userPrincipal(ME, WORKSPACE, "member"), { kind: "web" }, "r");
+
+  test("reads no topic when the policy cannot record its allow, and reads it once it can", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    await turn(c, t);
+    const query = { limit: 50 };
+    const undecided = service("down");
+    const refusals = await Promise.all([
+      undecided.reads.listTopics(me(), AGENT, query).catch((e: unknown) => e),
+      undecided.reads.readTopic(me(), AGENT, t, query).catch((e: unknown) => e),
+    ]);
+    for (const refusal of refusals) {
+      expect(refusal).toBeInstanceOf(AuthorizationUndecidedError);
+    }
+    expect(undecided.read).toEqual([]);
+
+    const decided = service("up");
+    expect(
+      (await decided.reads.listTopics(me(), AGENT, query)).items.map(
+        (item) => item.id,
+      ),
+    ).toEqual([t]);
+    expect(
+      (await decided.reads.readTopic(me(), AGENT, t, query)).topic.id,
+    ).toBe(t);
+    expect(decided.read).toEqual(["topics", "topic"]);
   });
 });
