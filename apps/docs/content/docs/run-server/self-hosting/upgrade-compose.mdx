@@ -151,7 +151,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 이 릴리스부터 egress-proxy 메모리 상한이 512 MiB 늘었다(`mem_limit` `3072m`에서 `3584m`). proxy가 object store로 가는 요청 본문과 그 밖의 요청 본문(모델 호출 포함)을 따로 512 MiB씩 세기 때문이다. 큰 묶음이 올라가는 동안에도 모델 호출이 본문 합 때문에 `503`을 받지 않는다.
 
 - **호스트 메모리를 512 MiB 더 잡아 둔다.** release의 compose 파일이 새 값을 가져오므로 따로 고칠 설정은 없다.
-- **평소 순서대로 올린다.** egress proxy와 api는 어느 순서로 올려도 된다. migration `0474_provider_usage_first_header`는 `provider_usage`에 비어 있어도 되는 칸 하나를 더하고 표를 다시 쓰지 않는다. `lock_timeout`(30초) 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다. 앞선 proxy가 남은 동안에는 그 칸이 비고, 앞선 api는 새 proxy가 보내는 시간을 무시한다.
+- **평소 순서대로 올린다.** egress proxy와 api는 어느 순서로 올려도 된다. migration `0475_provider_usage_first_header`는 `provider_usage`에 비어 있어도 되는 칸 하나를 더하고 표를 다시 쓰지 않는다. `lock_timeout`(30초) 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다. 앞선 proxy가 남은 동안에는 그 칸이 비고, 앞선 api는 새 proxy가 보내는 시간을 무시한다.
 - **되돌리기.** 앞선 release 파일로 `upgrade`를 다시 부른다. 앞선 proxy는 worker 하나의 교환을 32개까지만 받고, 자리가 20초 안에 나지 않으면 `503`으로 답한다.
 
 ### 활동 없는 작업을 내려 두는 릴리스
