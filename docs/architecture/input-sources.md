@@ -31,7 +31,7 @@
 | 예약 작업 | 없음 | 해당 없음 | 턴을 넣는 코드가 아직 없다. 생기면 아니오다 |
 | 대화 turn(M2) | 세션 줄에 서지 않는다 | 해당 없음 | 설치 전체 칸 W를 나눠 쓰는 다른 길이다 |
 
-턴을 넣는 곳은 `packages/db/src/turn-insert-sites.test.ts`의 `SITES`가 모두 든다. 새로 생기는 곳은 이 표에 한 줄을 더하고 `sent_by_person`을 정한다.
+턴을 넣는 곳은 `tests/turn-insert-sites.test.ts`의 `SITES`가 모두 든다. 새로 생기는 곳은 이 표에 한 줄을 더하고 `sent_by_person`을 정한다.
 
 ## 한 세션에 여러 턴이 기다릴 때
 

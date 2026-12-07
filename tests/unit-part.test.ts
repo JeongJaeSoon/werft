@@ -93,6 +93,7 @@ describe("unit-part.ts", () => {
           env: {
             ...Bun.env,
             ONLY: only,
+            EVENT_NAME: "pull_request",
             DOMAINS: '["surface"]',
             // No changed-path list here, so every complement part runs.
             RUNNER_TEMP: dir,
@@ -196,6 +197,14 @@ describe("unit-part.ts", () => {
       }
     });
 
+    test("a new web file leaves the part with the repo-reading tests in", () => {
+      // turn-insert-sites.test.ts reads every file under apps/ and scripts/
+      // without importing them, so no import walk can tie it to a web change.
+      const reader = "tests/turn-insert-sites.test.ts";
+      expect(suite).toContain(reader);
+      expect(unitsOf(["apps/web/src/probe.ts"])).toContain(partOf(reader));
+    });
+
     test("a web dependency change runs every part, like every domain", () => {
       expect(unitsOf(["apps/web/package.json"])).toEqual(
         matrix(complement).map((entry) => entry.unit),
@@ -249,7 +258,10 @@ describe("unit-part.ts", () => {
       const dir = mkdtempSync(join(tmpdir(), "unit-step-"));
       try {
         let runs = 0;
-        const plan = (changed: string[] | undefined) => {
+        const plan = (
+          changed: string[] | undefined,
+          event = "pull_request",
+        ) => {
           const output = join(dir, `out-${++runs}`);
           if (changed) {
             writeFileSync(
@@ -264,6 +276,7 @@ describe("unit-part.ts", () => {
             env: {
               ...Bun.env,
               ONLY: "all",
+              EVENT_NAME: event,
               DOMAINS: '["surface"]',
               RUNNER_TEMP: dir,
               GITHUB_OUTPUT: output,
@@ -281,6 +294,9 @@ describe("unit-part.ts", () => {
           "packages-db",
         );
         expect(plan(undefined)).toContain("packages-db");
+        // A main push is planned as surface too, but runs every part.
+        expect(plan([webPath], "push")).toContain("packages-db");
+        expect(plan([webPath], "push")).toEqual(plan([webPath, "x"], "push"));
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

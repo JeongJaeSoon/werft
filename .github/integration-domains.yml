@@ -385,6 +385,8 @@ domains:
       - tests/supply-chain.
       - tests/test-files.
       - tests/third-party-notices.
+      - tests/package-tests-stay-in-package.
+      - tests/turn-insert-sites.
       - tests/ui-release.
       - tests/unit-part.
       - tests/update-litellm-prices.

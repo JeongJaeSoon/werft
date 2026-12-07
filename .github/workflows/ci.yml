@@ -233,12 +233,17 @@ jobs:
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           args=()
           if [ "$ONLY" != check ] && [ "$DOMAINS" = '["surface"]' ]; then
+            args+=(--exclude-surface)
             # Only the parts the changed code paths reach (the plan's own
-            # selection); a list that cannot be read keeps every part.
-            args+=(--exclude-surface --paths "${RUNNER_TEMP:-}/ci-code-paths")
+            # selection); a list that cannot be read keeps every part. A main
+            # push runs every part: a test may read files no import reaches.
+            if [ "$EVENT_NAME" = pull_request ]; then
+              args+=(--paths "${RUNNER_TEMP:-}/ci-code-paths")
+            fi
           fi
           matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
