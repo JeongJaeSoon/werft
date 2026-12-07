@@ -42,6 +42,11 @@ export interface DirectMessageReadStore {
     agentId: string;
     /** The topic's chat thread, which its Slack messages are read from. */
     thread: SourcePlace | null;
+    /**
+     * The topic's own row is a DM conversation's: its thread is the app's
+     * one-to-one DM with the person, which Slack placed there.
+     */
+    dm: boolean;
     topic: ReadDmTopicResponse["topic"];
     messages: DmMessage[];
     nextCursor: string | null;

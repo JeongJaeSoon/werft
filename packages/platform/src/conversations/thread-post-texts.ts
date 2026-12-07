@@ -135,6 +135,7 @@ export function createThreadPostTexts(deps: {
         workspaceId: input.workspaceId,
         agentId: input.agentId,
         thread: input.thread,
+        dm: input.dm,
         limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
         oldest: range.from,
         latest: range.to,

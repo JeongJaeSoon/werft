@@ -338,6 +338,33 @@ describe("a DM topic's messages", () => {
     });
   });
 
+  test("a topic is held to be a DM's by its own row: a DM conversation's is, a channel conversation's is not", async () => {
+    const c = await dm();
+    const t = await topic(c, { thread: "1765083600.000100" });
+    expect((await readTopic(c, t))?.dm).toBe(true);
+
+    const channel = conversationIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', 'T0DM', 'D0DM')`,
+      [channel, WORKSPACE, AGENT],
+    );
+    const inChannel = conversationTopicIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+         conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0DM', 'D0DM', '1765083601.000100')`,
+      [inChannel, WORKSPACE, AGENT, channel],
+    );
+    const read = await readTopic(channel, inChannel);
+    expect(read?.thread).toEqual({
+      teamId: "T0DM",
+      channelId: "D0DM",
+      ts: "1765083601.000100",
+    });
+    expect(read?.dm).toBe(false);
+  });
+
   test("a topic with no Slack thread names none to read Slack from", async () => {
     const c = await dm();
     const t = await topic(c);
