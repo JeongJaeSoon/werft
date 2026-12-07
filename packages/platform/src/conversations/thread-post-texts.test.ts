@@ -189,7 +189,7 @@ describe("createThreadPostTexts", () => {
     expect(await ask(mine)).toEqual(expected);
   });
 
-  test(`a read goes through ${THREAD_POST_TEXT_PAGES} pages at most: a post past them is not_loaded, one within them read or deleted`, async () => {
+  test("a read goes through 4 pages at most: a post past them is not_loaded, one within them read or deleted", async () => {
     expect(THREAD_POST_TEXT_PAGES).toBe(4);
     // 150 posts of mine and their answers: 300, six pages.
     const thread = talk(150).filter((post) => post.ts !== at(3, "100"));
