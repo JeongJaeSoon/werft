@@ -30,6 +30,7 @@ import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 const BODY_STATE_LABEL = {
   withheld: "agent.conversations.withheld",
   loading: "agent.conversations.detail.body.loading",
+  not_loaded: "agent.conversations.detail.body.not_loaded",
   unavailable: "agent.conversations.detail.body.unavailable",
   deleted: "agent.conversations.detail.body.deleted",
 } as const satisfies Record<ConversationTurnBodyState, MessageKey>;

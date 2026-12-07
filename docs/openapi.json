@@ -49119,6 +49119,7 @@
                       "enum": [
                         "withheld",
                         "loading",
+                        "not_loaded",
                         "unavailable",
                         "deleted"
                       ]
@@ -49183,6 +49184,7 @@
                         "enum": [
                           "withheld",
                           "loading",
+                          "not_loaded",
                           "unavailable",
                           "deleted"
                         ]

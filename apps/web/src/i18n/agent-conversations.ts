@@ -77,6 +77,8 @@ export const agentConversationsKo = {
   "agent.conversations.detail.answer": "에이전트 답",
   "agent.conversations.detail.body.loading":
     "Slack에서 글을 불러오는 중입니다. 잠시 뒤 다시 엽니다.",
+  "agent.conversations.detail.body.not_loaded":
+    "스레드가 길어 이 글까지 읽지 못했습니다. Slack에서 봅니다.",
   "agent.conversations.detail.body.unavailable": "글을 불러오지 못했습니다",
   "agent.conversations.detail.body.deleted": "Slack에서 지워진 글입니다",
   "agent.conversations.detail.openInSlack": "Slack에서 보기",
@@ -165,6 +167,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.answer": "Agent's answer",
   "agent.conversations.detail.body.loading":
     "Loading the message from Slack. Open it again shortly.",
+  "agent.conversations.detail.body.not_loaded":
+    "The thread is too long to read as far as this message. View it in Slack.",
   "agent.conversations.detail.body.unavailable":
     "The message could not be loaded",
   "agent.conversations.detail.body.deleted":
@@ -254,6 +258,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.answer": "エージェントの返信",
   "agent.conversations.detail.body.loading":
     "Slackからメッセージを読み込み中です。少し後でもう一度開いてください。",
+  "agent.conversations.detail.body.not_loaded":
+    "スレッドが長く、このメッセージまで読めませんでした。Slackで見てください。",
   "agent.conversations.detail.body.unavailable":
     "メッセージを読み込めませんでした",
   "agent.conversations.detail.body.deleted": "Slackで削除されたメッセージです",

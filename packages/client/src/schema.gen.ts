@@ -16219,7 +16219,7 @@ export interface components {
                 /** Format: date-time */
                 sent_at: string;
                 body: string | null;
-                body_state: ("withheld" | "loading" | "unavailable" | "deleted") | null;
+                body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted") | null;
                 slack: {
                     ts: string;
                     /** Format: uri */
@@ -16228,7 +16228,7 @@ export interface components {
             }[];
             answer: {
                 body: string | null;
-                body_state: ("withheld" | "loading" | "unavailable" | "deleted") | null;
+                body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted") | null;
             } | null;
         };
         ListDmTopicsResponse: {

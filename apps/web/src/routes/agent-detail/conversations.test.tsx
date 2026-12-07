@@ -512,35 +512,44 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
   });
 
-  test("a Slack message it could not read says so and links to Slack", async () => {
-    serve(
-      [turn(1)],
-      detail(1, {
-        messages: [
-          {
-            id: "5d6e7f80-0000-4000-8000-000000000001",
-            source: "slack",
-            sent_at: "2026-11-25T10:00:00.000Z",
-            body: null,
-            body_state: "unavailable",
-            slack: {
-              ts: "1700000000.000100",
-              url: "https://example.slack.com/archives/C01/p1700000000000100",
+  test.each([
+    ["unavailable", "글을 불러오지 못했습니다"],
+    [
+      "not_loaded",
+      "스레드가 길어 이 글까지 읽지 못했습니다. Slack에서 봅니다.",
+    ],
+  ])(
+    "a Slack message it could not read (%s) says so and links to Slack",
+    async (state, notice) => {
+      serve(
+        [turn(1)],
+        detail(1, {
+          messages: [
+            {
+              id: "5d6e7f80-0000-4000-8000-000000000001",
+              source: "slack",
+              sent_at: "2026-11-25T10:00:00.000Z",
+              body: null,
+              body_state: state,
+              slack: {
+                ts: "1700000000.000100",
+                url: "https://example.slack.com/archives/C01/p1700000000000100",
+              },
             },
-          },
-        ],
-      }),
-    );
-    const user = await setupUser();
-    await user.click(
-      await within(await table()).findByRole("button", {
-        name: /대화 턴 자세히 보기/,
-      }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
-    await within(dialog).findByText("글을 불러오지 못했습니다");
-    expect(
-      within(dialog).getByRole("link", { name: "Slack에서 보기" }),
-    ).toBeDefined();
-  });
+          ],
+        }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      await within(dialog).findByText(notice);
+      expect(
+        within(dialog).getByRole("link", { name: "Slack에서 보기" }),
+      ).toBeDefined();
+    },
+  );
 });

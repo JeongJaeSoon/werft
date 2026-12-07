@@ -53,11 +53,13 @@ export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
 /**
  * Why a message or an answer comes with no text: not for this reader
  * (`withheld`), Slack's read still on its way (`loading`), Slack could not be
- * read or Werft's copy is gone (`unavailable`), gone from Slack (`deleted`).
+ * read or Werft's copy is gone (`unavailable`), gone from Slack (`deleted`),
+ * too far into a long thread for one read to reach (`not_loaded`).
  */
 export const CONVERSATION_TURN_BODY_STATE_VALUES = [
   "withheld",
   "loading",
+  "not_loaded",
   "unavailable",
   "deleted",
 ] as const;
