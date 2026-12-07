@@ -86,11 +86,7 @@ export function QueueHistoryChart({
   const messages = { ...QUEUE_HISTORY_MESSAGES[locale], ...override };
   const { format } = OPERATIONS_MESSAGES[locale];
   return (
-    <Section
-      title={messages.title}
-      description={messages.description}
-      actions={<Legend messages={messages} />}
-    >
+    <Section title={messages.title} description={messages.description}>
       <Card>
         <CardContent>
           {history === undefined ? (
@@ -148,6 +144,7 @@ function Plot({
   const hours = Math.round((minutes * history.minute_sec) / 3600);
   return (
     <div data-slot="queue-history" className="flex flex-col gap-2">
+      <Legend messages={messages} />
       <div className="flex gap-2">
         <div
           aria-hidden="true"
