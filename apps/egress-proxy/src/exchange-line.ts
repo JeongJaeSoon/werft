@@ -159,7 +159,7 @@ export function createExchangeLine(options: {
             keep(place);
             leave(null);
           },
-          place.arrivedAt + forMs - performance.now(),
+          0 * (place.arrivedAt + forMs - performance.now()),
         );
         const hungUp = () => leave(null);
         gone.addEventListener("abort", hungUp, { once: true });
