@@ -30,7 +30,7 @@ export const executionLimitsKo = {
   "limits.wait.hint":
     "세션이 권한을 묻거나 질문을 하면 사람이 답할 때까지 기다립니다.",
   "limits.wait.detail":
-    "이 시간 안에 답이 없으면 요청을 닫습니다. 기다리는 시간도 턴 시간에 들어가므로, 턴 시간 상한보다 오래 기다리지는 않습니다.",
+    "이 시간 안에 답이 없으면 요청을 닫습니다. 턴 시간은 이 기다림을 끝내지 않습니다.",
   "limits.wait.label": "응답 대기 시간 (초)",
   "limits.wait.unit": "초",
   "limits.wait.value": "{value}초",
@@ -40,8 +40,10 @@ export const executionLimitsKo = {
   "limits.wait.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.wait.saved": "응답 대기 시간을 저장했습니다.",
   "limits.turn.title": "턴 시간",
-  "limits.turn.hint": "턴 하나가 승인 대기를 포함해 돌 수 있는 시간입니다.",
-  "limits.turn.detail": "넘으면 그 턴을 멈춥니다.",
+  "limits.turn.hint":
+    "턴 하나가 이만큼 돌면 멈췄다가 새 턴으로 이어 갑니다. 사람의 답을 기다리는 턴은 이 시간으로 끝나지 않습니다.",
+  "limits.turn.detail":
+    "넘으면 하던 도구 호출을 마친 뒤 다음 도구 호출 앞에서 멈추고, 같은 작업자가 새 턴으로 이어 갑니다. 실패로 끝내지 않습니다.",
   "limits.turn.label": "턴 시간 상한 (초)",
   "limits.turn.unit": "초",
   "limits.turn.value": "{value}초",
@@ -327,7 +329,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.hint":
       "When a session asks for a permission or a question, it waits for a person to answer.",
     "limits.wait.detail":
-      "With no answer within this long, the request closes. The wait counts toward the turn's time, so it never outlasts the turn time limit.",
+      "With no answer within this long, the request closes. The turn time does not end this wait.",
     "limits.wait.label": "Wait for an answer (seconds)",
     "limits.wait.unit": "seconds",
     "limits.wait.value": "{value} seconds",
@@ -337,8 +339,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.invalid": "Enter a whole number of seconds from 1 to {max}.",
     "limits.wait.saved": "Saved the wait for an answer.",
     "limits.turn.title": "Turn time",
-    "limits.turn.hint": "How long one turn may run, approvals included.",
-    "limits.turn.detail": "Past it, the turn is stopped.",
+    "limits.turn.hint":
+      "A turn that runs this long pauses and goes on in a new turn. A turn waiting on a person's answer does not end at this time.",
+    "limits.turn.detail":
+      "Past it, the turn finishes the tool call under way, stops before its next tool call, and the same worker carries it on in a new turn. It does not end failed.",
     "limits.turn.label": "Turn time limit (seconds)",
     "limits.turn.unit": "seconds",
     "limits.turn.value": "{value} seconds",
@@ -628,7 +632,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.hint":
       "セッションが権限を求めたり質問したりすると、人が答えるまで待ちます。",
     "limits.wait.detail":
-      "この時間内に答えがなければリクエストを閉じます。待ち時間もターンの時間に含まれるため、ターン時間の上限より長くは待ちません。",
+      "この時間内に答えがなければリクエストを閉じます。ターンの時間はこの待機を終わらせません。",
     "limits.wait.label": "応答の待ち時間 (秒)",
     "limits.wait.unit": "秒",
     "limits.wait.value": "{value} 秒",
@@ -638,8 +642,10 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.invalid": "1 から {max} までの整数 (秒) を入力してください。",
     "limits.wait.saved": "応答の待ち時間を保存しました。",
     "limits.turn.title": "ターンの時間",
-    "limits.turn.hint": "1 つのターンが承認待ちを含めて動ける時間です。",
-    "limits.turn.detail": "超えるとそのターンを止めます。",
+    "limits.turn.hint":
+      "1 つのターンがこの時間だけ動くと、いったん止まって新しいターンで続けます。人の回答を待っているターンはこの時間では終わりません。",
+    "limits.turn.detail":
+      "超えると、実行中のツール呼び出しを終えたあと次のツール呼び出しの前で止まり、同じ worker が新しいターンで続けます。失敗では終わりません。",
     "limits.turn.label": "ターンの時間上限 (秒)",
     "limits.turn.unit": "秒",
     "limits.turn.value": "{value} 秒",
