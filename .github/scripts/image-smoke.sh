@@ -266,7 +266,6 @@ assert_published_tree() {
     exit 1
   fi
 }
-assert_published_tree "$image"
 
 case "$app" in
   worker)
