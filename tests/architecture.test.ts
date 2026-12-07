@@ -3644,7 +3644,7 @@ describe("architecture", () => {
         ],
         [
           "packages/contracts/src/shared/runtime-kind.ts",
-          '  "claude_agent_sdk",\nif (kind === "claude_agent_sdk") {}\n',
+          'export const RUNTIME_KIND_VALUES = ["claude_agent_sdk"] as const;\nif (kind === "claude_agent_sdk") {}\n',
         ],
       ];
       for (const [path, body] of files) {
