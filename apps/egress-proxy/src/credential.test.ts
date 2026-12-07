@@ -17,7 +17,6 @@ import {
   addressMemory,
   bodyReservation,
   type CredentialProxyServer,
-  decidedWithin,
   type EgressGrant,
   hostKey,
   installationHosts,
@@ -39,6 +38,7 @@ import {
 } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
+import { decidedWithin } from "./provider-line-hold.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 const WORKER_TOKEN = "wep_worker-egress-token";
@@ -1136,7 +1136,7 @@ describe("decidedWithin", () => {
 
   test("nothing is asked once the exchange has ended", async () => {
     let asked = 0;
-    const result = await decidedWithin(
+    const result = await decidedWithin<Authorized>(
       async () => {
         asked += 1;
         return granted;

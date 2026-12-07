@@ -5,6 +5,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  asWerftNotice,
   type ConversationTaskDraft,
   type ConversationTaskStore,
   type ConversationTurnSurfaceSubject,
@@ -195,11 +196,11 @@ export function createPostgresConversationTasks(
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: {
+          body: asWerftNotice({
             text: SLACK_NOTICE_MESSAGES[locale][message],
             locale,
             ...link,
-          },
+          }),
           // One line per turn, as its answer would be.
           dedupeKey: conversationReplyDedupeKey(task.turnId),
           sources: task.sources,

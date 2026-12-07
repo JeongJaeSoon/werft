@@ -219,6 +219,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // result holds the value before and after.
   "set_agent_memory_access",
   "set_memory_ceiling",
+  // An agent's one-to-one conversations turned on or off; the result holds
+  // the value before and after and the DM turns the turning off ended.
+  "set_agent_dm_enabled",
   // A workspace's audit retention changed; the result holds both values.
   "set_audit_retention",
   "rejudge_session",

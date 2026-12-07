@@ -97,6 +97,7 @@ export {
   tellSlotFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
+export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
 export * from "./conversations/engagements.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
@@ -372,6 +373,7 @@ export const createPostgresSchedulerStore = (
   options: Parameters<typeof createSchedulerStoreWith>[2],
 ) => createSchedulerStoreWith(db, workerSources, options);
 
+export * from "./agents/dm-enabled.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";

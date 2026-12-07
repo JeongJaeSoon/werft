@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.8",
-  "commit": "ad07e3fe292c5f7e74ed9f0a6edd3d4aa4d8b5a2",
+  "release": "v0.6.9",
+  "commit": "f00a07356eee6f9767914e7a481580abb7f3efc7",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -1725,6 +1725,11 @@
                     "memory_access": {
                       "type": "string",
                       "enum": ["off", "read_only", "read_write"]
+                    },
+                    "stall_after_sec": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 604800
                     }
                   },
                   "required": [
@@ -5413,6 +5418,7 @@
                 "INTERNAL_ERROR",
                 "REVISION_CONFLICT",
                 "IDEMPOTENCY_CONFLICT",
+                "MEMORY_REVISION_CURRENT",
                 "REQUEST_EXPIRED",
                 "REQUEST_STALE",
                 "NO_APPROVER",
@@ -5485,6 +5491,7 @@
                 "INSTALLATION_SUSPENDED",
                 "PENDING_REQUESTS_OPEN",
                 "PERMISSION_WAIT_ABOVE_LIMIT",
+                "MEMORY_ACCESS_ABOVE_CEILING",
                 "TEAM_MANAGES_AGENTS",
                 "VARIABLE_NAME_INVALID",
                 "VARIABLE_NAME_RESERVED",

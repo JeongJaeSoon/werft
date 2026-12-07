@@ -22,7 +22,6 @@ import {
   turns,
   workerCredentials,
   workerLaunches,
-  workers,
 } from "../schema.ts";
 import {
   deleteAttemptEgressDenials,
@@ -164,7 +163,6 @@ export async function reconcileExpiredLeases(
       // confirmExecutionGoneAtomic skips an attempt already lost, so its
       // refusals go here, with its tokens.
       await deleteAttemptEgressDenials(tx, attempt.id);
-      await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
       if (owns) {
         await fenceAndRequestKill(tx, {
           sessionId: session.id,

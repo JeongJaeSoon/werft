@@ -1,19 +1,15 @@
 import { posix } from "node:path";
-import {
-  ENV,
-  egressCredentialUrlOf,
-  NO_PROXY_VALUE,
-  noProxyValueFor,
-} from "@werft-ai/contracts/execution";
+import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
   type ExecutionRef,
   hashWorkerToken,
   isolationStampOf,
   type LaunchIntent,
   launchNonceFingerprint,
-  sessionObjectPrefix,
   WORKER_LIMITS_PINNED,
   type WorkerLimits,
+  workerEnvironmentHead,
+  workerEnvironmentTail,
   workerLimitsOf,
 } from "@werft-ai/platform";
 import type { Pod } from "./client.ts";
@@ -419,14 +415,8 @@ export function workerEnvironmentFor(
   secretName: string,
   pvcCapacityBytes?: number,
 ): EnvVar[] {
-  // A launch reserved before the limits were pinned starts with the host's.
-  const workerLimits = intent.resources?.workerLimits ?? config.workerLimits;
   const plain: Array<[string, string]> = [
-    [ENV.executionGeneration, String(intent.generation)],
-    [ENV.executionId, intent.executionId],
-    [ENV.gatewayUrl, config.gatewayUrl],
-    [ENV.egressCredentialUrl, egressCredentialUrlOf(config)],
-    [ENV.home, config.homeDir],
+    ...workerEnvironmentHead(config, intent),
     [ENV.workspaceDir, checkoutDirOf(config)],
     [ENV.workspaceMountDir, config.workspaceDir],
     [ENV.workspaceQuotaBytes, String(config.workspaceSizeBytes)],
@@ -438,35 +428,7 @@ export function workerEnvironmentFor(
       : ([[ENV.workspacePvcCapacityBytes, String(pvcCapacityBytes)]] as Array<
           [string, string]
         >)),
-    [ENV.httpProxy, config.egressProxyUrl],
-    [ENV.httpProxyLower, config.egressProxyUrl],
-    [ENV.httpsProxy, config.egressProxyUrl],
-    [ENV.httpsProxyLower, config.egressProxyUrl],
-    [ENV.noProxy, noProxyValueFor(config)],
-    [ENV.noProxyLower, noProxyValueFor(config)],
-    [ENV.objectBucket, config.objectStore.bucket],
-    [ENV.objectPrefix, sessionObjectPrefix(intent.sessionId)],
-    [ENV.objectRegion, config.objectStore.region],
-    [ENV.stopGrace, String(config.stopTimeoutSeconds)],
-    ...(config.idleTimeoutSeconds === undefined
-      ? []
-      : ([[ENV.idleTimeout, String(config.idleTimeoutSeconds)]] as Array<
-          [string, string]
-        >)),
-    ...(config.maxTurnToolCalls === undefined
-      ? []
-      : ([[ENV.maxTurnToolCalls, String(config.maxTurnToolCalls)]] as Array<
-          [string, string]
-        >)),
-    ...(workerLimits === undefined
-      ? []
-      : ([
-          [ENV.maxTurnSeconds, String(workerLimits.maxTurnSeconds)],
-          [ENV.providerMaxRetries, String(workerLimits.providerMaxRetries)],
-        ] as Array<[string, string]>)),
-    ...(config.logLevel === undefined
-      ? []
-      : ([[ENV.logLevel, config.logLevel]] as Array<[string, string]>)),
+    ...workerEnvironmentTail(config, intent),
   ];
   return [
     {

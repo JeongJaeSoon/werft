@@ -148,6 +148,7 @@ async function drain(
     closeFinishedLinks: async () => 0,
     unpostedInstructions: async () => [],
     unmirroredInputs: async () => [],
+    dropInputMirror: async () => false,
     unansweredTurns: async () => [],
     afterTurnReplies: async () => [],
     promptCard: async () => null,

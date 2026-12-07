@@ -863,9 +863,26 @@ describe("Slack interactions", () => {
     expect(called("answer")).toEqual([]);
     expect(called("update")).toEqual([]);
     const [notice] = called("ephemeral");
-    const sent = notice?.args[1] as { userId: string; text: string };
+    const sent = notice?.args[1] as {
+      userId: string;
+      text: string;
+      blocks?: unknown[];
+    };
     expect(sent.userId).toBe(STRANGER);
     expect(sent.text).toContain("https://app.example/settings/linked-accounts");
+    // The grey line an outbox notice is, its words the same.
+    expect(sent.blocks).toEqual([
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: `ℹ️ Werft notice · ${sent.text}`,
+            verbatim: true,
+          },
+        ],
+      },
+    ]);
   });
 
   test("a press the web would refuse answers nothing", async () => {

@@ -6,6 +6,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
+  type ConversationRollout,
   type ConversationTurnCallRefusal,
   type ConversationTurnId,
   type ConversationTurnState,
@@ -37,6 +38,14 @@ import {
   storedRuntimeRuns,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
+  WEB_INPUT_TURN_DECISIONS,
+  type WebInputTurnRequest,
+  type WebInputTurnRetryRequests,
+  type WebInputTurnRetryStart,
+  type WebInputTurnStart,
+  type WebInputTurns,
+  webInputTurnRefusal,
+  webInputTurnRefused,
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
@@ -500,6 +509,197 @@ export function createMentionConversationTurns(deps: {
         { inputId, attempt: attempt + 1, retryOf: turnId },
         queuing,
       );
+    },
+  };
+}
+
+/**
+ * Starts the turn of a person's input taken from the web, in their DM with
+ * the agent: writes the turn and its permit, then queues it under the input's
+ * own id, attempt 1, as a called turn, so one input is one turn however often
+ * its request comes. It does not wait: the Slack role's pass ends it, and
+ * tries it again as a mention's (`endMentionTurns`). Sized as a mention's
+ * turn; it may only answer or stay quiet.
+ */
+export function createWebInputConversationTurns(deps: {
+  calls: Pick<ConversationCalls, "issueWebInputTurn" | "endTurn">;
+  queue: Pick<ConversationTurnQueue, "enqueue">;
+  agents: Pick<AgentStore, "get">;
+  /** The agent's conversation switch, null once it is deleted. */
+  rollouts: {
+    rolloutOf(place: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<ConversationRollout | null>;
+  };
+  catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
+  /** Where a try again reads its input; unset, nothing is tried again. */
+  retries?: WebInputTurnRetryRequests;
+  now?: () => Date;
+}): WebInputTurns & {
+  retry(
+    turnId: ConversationTurnId,
+    queuing: () => Promise<void>,
+  ): Promise<WebInputTurnRetryStart>;
+  requeue(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
+} {
+  const now = deps.now ?? (() => new Date());
+  // A try of the input: the first, the next after `retryOf`, or the one
+  // `requeue` names queued again, under the input's id and its attempt.
+  async function begin(
+    request: WebInputTurnRequest,
+    tried: {
+      attempt: number;
+      retryOf?: ConversationTurnId;
+      requeue?: ConversationTurnId;
+    },
+    queuing: () => Promise<void>,
+  ): Promise<WebInputTurnStart> {
+    const agent = await deps.agents.get(request.workspaceId, request.agentId);
+    const rollout =
+      agent === null ? null : await deps.rollouts.rolloutOf(request);
+    const release = agent?.active_release ?? null;
+    const connection =
+      release === null
+        ? undefined
+        : connectionOf(deps.catalog, release.connection_id);
+    const model = release?.runtime_config_snapshot.model;
+    const refusal = webInputTurnRefusal({
+      agent:
+        agent === null || rollout === null
+          ? null
+          : { status: agent.agent.status, rollout },
+      release: release !== null,
+      connection:
+        release !== null &&
+        connection !== undefined &&
+        typeof model === "string" &&
+        turnRunsHere(release, deps.runtimeKinds),
+      tooLong: request.text.length > CONVERSATION_TURN_TEXT_MAX,
+    });
+    if (refusal !== null) return webInputTurnRefused(refusal);
+    // Each held above, as no refusal was found.
+    if (
+      release === null ||
+      connection === undefined ||
+      typeof model !== "string"
+    ) {
+      return { outcome: "connection_unavailable" };
+    }
+    const turnId =
+      tried.requeue ?? conversationTurnIdSchema.parse(crypto.randomUUID());
+    const issued = await deps.calls.issueWebInputTurn({
+      workspaceId: request.workspaceId,
+      agentId: request.agentId,
+      conversationId: request.conversationId,
+      topicId: request.topicId,
+      turnId,
+      requesterUserId: request.requesterUserId,
+      inputId: request.inputId,
+      ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
+      ...(tried.requeue === undefined ? {} : { requeue: true as const }),
+      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      releaseId: release.id,
+      connectionId: release.connection_id,
+      model,
+      maxTokens: OPERATOR_TURN_MAX_TOKENS,
+      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+    });
+    switch (issued.outcome) {
+      case "issued":
+        break;
+      case "unavailable":
+        return { outcome: "connection_unavailable" };
+      // A DM has no channel to stop: a conversation that has one is no
+      // web input's here.
+      case "channel_stopped":
+        return { outcome: "unknown_conversation" };
+      default:
+        return { outcome: issued.outcome };
+    }
+    // A queue that throws leaves the turn running, unqueued: the turn-ending
+    // pass queues it again once its own take time (a mention's, not the
+    // queue's wait) is past, and its permit, whose token no one holds,
+    // stays open no longer than that.
+    await queuing();
+    const at = now();
+    const queued = await deps.queue.enqueue(
+      {
+        turn_id: turnId,
+        scope: {
+          workspace_id: request.workspaceId,
+          agent_id: request.agentId,
+          conversation_id: request.conversationId,
+          topic_id: request.topicId,
+        },
+        model,
+        provider: {
+          kind: connection.provider.kind,
+          endpoint: connection.provider.endpoint,
+          auth: { kind: "egress_token", token: issued.token },
+        },
+        call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+        // The engine skips a message whose id it has seen: each try's
+        // is its own, the first's the input's.
+        input: {
+          id: tried.attempt === 1 ? request.inputId : crypto.randomUUID(),
+          text: request.text,
+        },
+        fresh_input: { id: crypto.randomUUID(), text: request.text },
+        decision_tools: [...WEB_INPUT_TURN_DECISIONS],
+      },
+      {
+        inputId: request.inputId,
+        attempt: tried.attempt,
+        // The person waits on the page for its answer, as a mention's does.
+        priorityClass: "called",
+        requester: { kind: "user", id: request.requesterUserId },
+        takeBy: new Date(at.getTime() + PERSON_TURN_TAKE_MS),
+        now: at,
+      },
+    );
+    // The input's turn was queued before: this permit is never used.
+    if (queued === "duplicate") {
+      await deps.calls.endTurn(turnId);
+      return { outcome: "duplicate" };
+    }
+    // Ended before it was queued: the agent's rollout went down meanwhile.
+    if (queued === "ended") return { outcome: "rollout_off" };
+    return { outcome: "queued", turnId };
+  }
+  return {
+    start: (request) => begin(request, { attempt: 1 }, async () => {}),
+    /**
+     * The next try of a web input turn's input that ended with no decision:
+     * the same input id under the next attempt, a permit of its own, the
+     * release and connection the agent has now.
+     */
+    async retry(turnId, queuing) {
+      const request = await deps.retries?.webRequestOf(turnId);
+      if (request === undefined || request === null) {
+        return { outcome: "input_gone" };
+      }
+      // Another pass wrote the next try already.
+      if (request === "moved") return { outcome: "duplicate" };
+      if (request === "off") return { outcome: "rollout_off" };
+      const { attempt, ...input } = request;
+      return begin(input, { attempt: attempt + 1, retryOf: turnId }, queuing);
+    },
+    /**
+     * A try its writer never queued, past its take time: queued again once,
+     * the same turn under the same attempt, its permit under a new token.
+     * `duplicate` when another pass queued it, or it was queued again before.
+     */
+    async requeue(turnId) {
+      const request = await deps.retries?.webRequeueOf(turnId);
+      if (request === undefined || request === null) {
+        return { outcome: "input_gone" };
+      }
+      if (request === "off") return { outcome: "rollout_off" };
+      const { attempt, ...input } = request;
+      return begin(input, { attempt, requeue: turnId }, async () => {});
     },
   };
 }

@@ -203,6 +203,8 @@ export interface SurfaceBindingStore {
    * and writes a `set_surface_binding` receipt. A private channel not yet
    * bound, or bound as a public one, waits for approval
    * (`request_surface_binding` receipt); one already approved stays so.
+   * A DM binding's mode is the agent's one-to-one setting: saving it sets
+   * that, with its own receipt and what turning it off ends.
    */
   set(input: {
     principal: Principal;
@@ -289,7 +291,8 @@ export interface SurfaceBindingStore {
   ): Promise<SurfaceBindingRecord | null>;
   /**
    * The install's DM binding, made on its first DM when it has none
-   * (`mention`, the default ceiling, no receipt: no person set it). Two
+   * (`mention`, the default ceiling, no receipt: no person set it), its
+   * mode read from the agent's one-to-one setting. Two
    * first DMs at once make one row. Null when the install has no live agent
    * identity or its DM row is not ready.
    */

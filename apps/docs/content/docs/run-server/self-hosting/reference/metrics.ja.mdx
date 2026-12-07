@@ -39,7 +39,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_tool_calls` | gauge | `tool`、`outcome` | 現在の結果別ツール呼び出し数。`ok`、`failed`、`denied`、`unknown`（結果がまだない） |
 | `werft_provider_tokens_total` | counter | `model`、`priced_by`、`kind` | provider 呼び出しで測定したトークン数。`kind` は `input`・`output`・`cache_read`・`cache_creation` |
 | `werft_provider_cost_usd_total` | counter | `model`、`priced_by` | provider の推定費用（USD）。Kubernetes インフラ費用ではありません |
-| `werft_provider_throttled` | gauge | `connection`、`model` | provider が最後の 429 に付けた retry-after がまだ過ぎていなければ 1、過ぎていれば 0。`model="other"` ではその状態のまとめたモデルの数 |
+| `werft_provider_throttled` | gauge | `connection`、`model` | provider が最後の 429 に付けた retry-after がまだ過ぎていなければ 1、過ぎていれば 0。`model="other"` ではその状態のまとめたモデルの数。1 の間、その接続とモデルの呼び出しは列に並んで順番を待ちます。上限が平均の需要に近いか下回ると列が解消せず、バックグラウンドの作業が遅れるか失敗します。モデル提供元のレート上限のティアを上げてください |
 | `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに retry-after（秒）を付けて返した 429 の数 |
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |

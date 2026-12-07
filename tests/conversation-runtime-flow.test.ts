@@ -242,14 +242,32 @@ async function stack(
   };
 }
 
-/** Every regular file under `directory`, with its text. */
+/** What `read` gives, or null when what it reads was removed first. */
+const unlessGone = <T>(read: Promise<T>): Promise<T | null> =>
+  read.catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  });
+
+/**
+ * Every file under `directory`, with its text. The engines still run as this
+ * walks: one takes its lock (a directory) and removes it, and its pid file as
+ * it exits, between a listing and the look at what it listed. Gone is not a
+ * file; any other failure is thrown.
+ */
 async function filesUnder(directory: string): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  for (const name of await readdir(directory, { recursive: true })) {
-    const path = join(directory, name);
-    // The engine removes its own pid file as it exits: gone is not a file.
-    const text = await readFile(path, "utf8").catch(() => null);
-    if (text !== null) found.set(path, text);
+  const entries = await unlessGone(readdir(directory, { withFileTypes: true }));
+  for (const entry of entries ?? []) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      for (const [under, text] of await filesUnder(path)) {
+        found.set(under, text);
+      }
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
+      const text = await unlessGone(readFile(path, "utf8"));
+      if (text !== null) found.set(path, text);
+    }
   }
   return found;
 }
