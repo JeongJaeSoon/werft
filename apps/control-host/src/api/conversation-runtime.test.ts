@@ -16,6 +16,7 @@ import {
   conversationTurnLimitReached,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
+  PERSON_TURN_TAKE_MS,
   SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -431,6 +432,115 @@ describe("an operator's conversation turn", () => {
         requester: { kind: "user", id: "user-1" },
       },
     ]);
+  });
+
+  test("a mention's try, first or again, is queued to wait 30 min for a runtime", async () => {
+    const at = new Date("2026-12-07T00:00:00.000Z");
+    const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
+    const mention = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION,
+      topicId: TOPIC,
+      installationId: "install-1",
+      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      requesterUserId: "user-1",
+      text: "hello there",
+      surfaceSubject: null,
+    };
+    const mentions = createMentionConversationTurns({
+      calls: {
+        issueMentionTurn: async () =>
+          ({
+            outcome: "issued",
+            token: CALL_TOKEN,
+            expiresAt: new Date(at.getTime() + 180_000),
+            place: "channel",
+          }) as never,
+        endTurn: async () => {
+          throw new Error("a queued turn is not ended here");
+        },
+      },
+      queue: {
+        async enqueue(_turn, entry) {
+          queued.push(entry);
+          return "queued";
+        },
+      },
+      statuses: { releaseReset: async () => {} },
+      agents: {
+        get: async () => ({
+          active_release: {
+            id: RELEASE,
+            connection_id: "anthropic",
+            runtime_config_snapshot: { model: "claude-haiku-5" },
+          },
+        }),
+      } as never,
+      catalog: {
+        connections: {
+          anthropic: {
+            provider: {
+              kind: "anthropic",
+              endpoint: "https://api.anthropic.com",
+            },
+          },
+        },
+      } as never,
+      runtimeKinds: ["claude_agent_sdk"],
+      retries: {
+        requestOf: async () =>
+          ({
+            ...mention,
+            inputId: crypto.randomUUID(),
+            attempt: 1,
+          }) as never,
+      },
+      now: () => at,
+    });
+
+    expect(
+      await mentions.start(mention as never, async () => {}),
+    ).toMatchObject({ outcome: "queued" });
+    expect(
+      await mentions.retry(crypto.randomUUID() as never, async () => {}),
+    ).toMatchObject({ outcome: "queued" });
+
+    expect(
+      queued.map((entry) => ({
+        attempt: entry.attempt,
+        waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
+      })),
+    ).toEqual([
+      { attempt: 1, waitMs: PERSON_TURN_TAKE_MS },
+      { attempt: 2, waitMs: PERSON_TURN_TAKE_MS },
+    ]);
+    expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
+  });
+
+  test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
+    const h = operatorHarness({ realTime: true, decided: true });
+    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    const running = h.operator.run(h.request);
+    const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
+    if (turn === null) throw new Error("the turn was not queued");
+    const [entry] = h.queued as { takeBy: Date; now?: Date }[];
+    expect(h.queued).toMatchObject([{ priorityClass: "called" }]);
+    expect(
+      (entry?.takeBy.getTime() ?? 0) - (entry?.now?.getTime() ?? Number.NaN),
+    ).toBe(OPERATOR_TURN_TAKE_MS);
+    expect(OPERATOR_TURN_TAKE_MS).toBe(30_000);
+    await h.turns.turnResult({
+      runtimeId,
+      turnId: turn.turn_id,
+      leaseId: turn.lease_id,
+      result: {
+        outcome: "completed",
+        text: "",
+        decision: { tool: "no_reply", reason: "not for the agent" },
+      },
+    });
+    await running;
   });
 
   test("is given every decision tool, and ends on the record the server wrote of its decision", async () => {

@@ -116,6 +116,7 @@ import {
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   type MentionTurnStatusStore,
+  PERSON_TURN_TAKE_MS,
   placeSource,
   runReplyJudgments,
   SecretKey,
@@ -6811,24 +6812,127 @@ describe.each(ENGINES)(
       ).rejects.toBeInstanceOf(schema.SlackOutboxDmThreadError);
     });
 
-    test("a turn no runtime takes ends when its wait does, is tried again to its third, and sets its thread back once", async () => {
+    /** Each try's queue state and the input it keeps, oldest first. */
+    const queuedOf = async (fixture: Fixture) =>
+      db
+        .select({
+          state: schema.conversationTurnQueue.state,
+          keptUntil: schema.conversationTurnQueue.inputKeptUntil,
+        })
+        .from(schema.conversationTurnQueue)
+        .innerJoin(
+          schema.conversationTurns,
+          eq(schema.conversationTurns.id, schema.conversationTurnQueue.turnId),
+        )
+        .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+        .orderBy(asc(schema.conversationTurnQueue.attempt));
+    const MINUTE_MS = 60_000;
+
+    test("with no runtime a mention waits 30 min in its queue, then ends once on the line to call again: no retry line, no failure line, no second try, its thread set back once", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       await endings();
+      const cameIn = Date.now();
       expect(statusesOf("100.000100")).toEqual(["processing"]);
-      let at = new Date();
-      for (let tried = 1; tried <= MENTION_TURN_ATTEMPTS; tried += 1) {
-        at = new Date(at.getTime() + OPERATOR_TURN_TAKE_MS + 1_000);
-        await endings(at);
-        at = new Date(at.getTime() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1);
-        await endings(at);
-        await endings(at);
+
+      for (const minutes of [1, 15, 29]) {
+        await endings(new Date(cameIn + minutes * MINUTE_MS));
       }
-      expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+      expect(await queuedOf(fixture)).toEqual([
+        { state: "queued", keptUntil: null },
+      ]);
+      expect(await conversationRepliesOf(fixture)).toEqual([]);
+      expect(statusesOf("100.000100")).toEqual(["processing"]);
+
+      const past = new Date(cameIn + PERSON_TURN_TAKE_MS + 1_000);
+      const passes = [await endings(past), await endings(past)];
+      for (const minutes of [1, 5]) {
+        await endings(new Date(past.getTime() + minutes * MINUTE_MS));
+      }
+
+      expect(passes.map((pass) => [pass.retried, pass.gaveUp])).toEqual([
+        [0, 1],
+        [0, 0],
+      ]);
+      // Its input let go as it ended: nothing is kept for a next try.
+      expect(await queuedOf(fixture)).toEqual([
+        { state: "ended", keptUntil: null },
+      ]);
       expect((await mentionTurnsOf(fixture)).map((turn) => turn.state)).toEqual(
-        ["no_decision", "no_decision", "no_decision"],
+        ["no_decision"],
       );
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      ]);
+      expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+    });
+
+    test("a runtime back 29 min after a mention came in takes it: its answer, and no line to call again", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await endings();
+      const back = new Date(Date.now() + 29 * MINUTE_MS);
+      await endings(back);
+
+      const turn = await queue().lease({
+        runtimeId: RUNTIME,
+        now: back,
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
+      });
+      if (turn === null) throw new Error("the waiting mention was not taken");
+      expect(await decide(turn, "Here it is.")).toMatchObject({
+        outcome: "recorded",
+      });
+      await queue().report({
+        turnId: turn.turn_id,
+        leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+        runtimeId: RUNTIME,
+        result: {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        },
+        now: new Date(back.getTime() + 10_000),
+      });
+      const after = new Date(back.getTime() + 2 * MINUTE_MS);
+      expect(await endings(after)).toMatchObject({ replied: 1, gaveUp: 0 });
+      await endings(new Date(after.getTime() + PERSON_TURN_TAKE_MS));
+
+      slack.messages.length = 0;
+      await sendOutbox();
+      const posts = postsIn("100.000100").map((post) => post.text);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain("Here it is.");
+      expect((await mentionTurnsOf(fixture)).map((row) => row.state)).toEqual([
+        "decided",
+      ]);
+      expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+    });
+
+    test("two passes at once write one line to call again and no next try", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await endings();
+      const past = new Date(Date.now() + PERSON_TURN_TAKE_MS + 1_000);
+
+      const passes = await Promise.all([endings(past), endings(past)]);
+
+      expect(passes.reduce((sum, pass) => sum + pass.gaveUp, 0)).toBe(1);
+      expect(passes.reduce((sum, pass) => sum + pass.retried, 0)).toBe(0);
+      expect(await queuedOf(fixture)).toEqual([
+        { state: "ended", keptUntil: null },
+      ]);
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      ]);
     });
 
     // v1-b/F1: a mention's try that ends with no decision is tried again.
@@ -8909,8 +9013,17 @@ describe.each(ENGINES)(
       await db.execute(sql`
         UPDATE conversation_turn_queue SET turn_ciphertext = ${randomBytes(96)}
         WHERE turn_id = ${queued.id}::uuid`);
-      const at = new Date(Date.now() + OPERATOR_TURN_TAKE_MS + 1_000);
-      expect(await endings(at)).toMatchObject({ failed: 0, gaveUp: 1 });
+      // A runtime asks: the lease ends it untaken, long before its take
+      // time, so it is no try that waited out its time.
+      expect(
+        await queue().lease({
+          runtimeId: RUNTIME,
+          now: new Date(),
+          leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
+        }),
+      ).toBeNull();
+      expect(await endings()).toMatchObject({ failed: 0, gaveUp: 1 });
       const { rows } = (await db.execute(sql`
         SELECT state, turn_nonce IS NULL AS no_nonce, input_kept_until IS NULL AS not_kept
         FROM conversation_turn_queue WHERE turn_id = ${queued.id}::uuid`)) as {

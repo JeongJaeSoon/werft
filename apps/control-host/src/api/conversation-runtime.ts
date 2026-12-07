@@ -32,6 +32,7 @@ import {
   type MentionTurnStart,
   type MentionTurnStatusStore,
   OVERHEARD_FRESH_MS,
+  PERSON_TURN_TAKE_MS,
   type SessionCatalog,
   storedRuntimeRuns,
   type UnsolicitedTurnRequest,
@@ -51,8 +52,9 @@ export const DEFAULT_CONVERSATION_TURN_SOCKET =
 // system prompt, with no tools) is about 16 KiB before the input.
 export const OPERATOR_TURN_MAX_TOKENS = 4_096;
 export const OPERATOR_TURN_MAX_REQUEST_BYTES = 96 * 1024;
-// How long a queued turn waits with no runtime there to take it. While one
-// is, it waits for its place however long that is.
+// How long an operator's queued turn, or an overheard post's, waits with no
+// runtime there to take it (a person's post waits `PERSON_TURN_TAKE_MS`).
+// While one is, it waits for its place however long that is.
 export const OPERATOR_TURN_TAKE_MS = 30_000;
 
 export type ConversationRuntimeConfig = {
@@ -443,7 +445,7 @@ export function createMentionConversationTurns(deps: {
           attempt: tried.attempt,
           priorityClass: "called",
           requester: { kind: "user", id: request.requesterUserId },
-          takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
+          takeBy: new Date(at.getTime() + PERSON_TURN_TAKE_MS),
           now: at,
         },
       );
@@ -600,7 +602,14 @@ export function createUnsolicitedConversationTurns(deps: {
             priorityClass: request.priorityClass,
             // No one asked: the agent's own turn.
             requester: { kind: "agent", id: request.agentId },
-            takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
+            // A person's reply in a thread the agent is in waits for a
+            // runtime as a mention does.
+            takeBy: new Date(
+              at.getTime() +
+                (request.priorityClass === "engaged"
+                  ? PERSON_TURN_TAKE_MS
+                  : OPERATOR_TURN_TAKE_MS),
+            ),
             now: at,
             // Nobody waits on an overheard post: an answer to it is worth
             // saying only while the talk is still there. A reply in a
