@@ -12,12 +12,7 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import {
-  longShare,
-  type OwnerFacts,
-  ownerThreshold,
-  SEAT_RULES,
-} from "./launch-order.ts";
+import { type OwnerFacts, ownerThreshold, SEAT_RULES } from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -259,10 +254,6 @@ class MemoryStore implements SchedulerStore {
       waiting: limit > 0 ? waiting : [],
       owners: [],
       truncated: false,
-      longRunning: this.live().filter((e) => this.longSessions.has(e.sessionId))
-        .length,
-      longHeld: this.live().filter((e) => this.longSessions.has(e.sessionId))
-        .length,
     };
   }
 
@@ -6692,25 +6683,18 @@ describe("a full slot limit", () => {
     expect(launchedSessions(h, next.launched)).toEqual([under]);
   });
 
-  test("long work the share holds back asks no idle worker to stop", async () => {
+  test("long work in line with every slot taken asks an idle worker to stop, as short work does", async () => {
     const h = harness(1);
     const idle = idleWorker(h, "idle-a", 1_000);
     const [waiting] = h.store.addUnassigned(1);
-    // The idle worker's session is long work, and long work's share is one.
-    expect(longShare(1)).toBe(1);
+    // The one slot is long work's already, and long work waits for it.
     h.store.longSessions.add(idle.row.sessionId);
     h.store.longSessions.add(waiting as string);
 
-    const summary = await h.run();
-
-    expect(summary.idleWorkersStopped).toEqual([]);
-    expect(idle.row.drainRequestedAt).toBeUndefined();
-    // Short work in its place does ask for the slot.
-    h.store.longSessions.delete(waiting as string);
     expect((await h.run()).idleWorkersStopped).toEqual([idle.ref]);
   });
 
-  test("a pass that holds long work back reads the line once, launches what is behind it, and has the long launches counted again", async () => {
+  test("four free slots, three long sessions ahead of a short one in line: one read of the line launches the short session first and then all three long ones", async () => {
     const h = harness(4);
     const [long1, long2, long3, short1] = h.store.addUnassigned(4) as [
       string,
@@ -6726,54 +6710,44 @@ describe("a full slot limit", () => {
       if (reads.length > 5) throw new Error("the line is read again and again");
       return inspect(input);
     };
-    const reserved: Array<[string, number | undefined]> = [];
+    const reserved: string[] = [];
     const reserve = h.store.reserveLaunch.bind(h.store);
     h.store.reserveLaunch = async (input) => {
-      reserved.push([input.sessionId, input.long?.slots]);
+      reserved.push(input.sessionId);
       return reserve(input);
     };
 
     const summary = await h.run();
 
-    // Two slots of four are long work's: the third long session waits.
-    expect(longShare(4)).toBe(2);
-    expect(summary.launched).toHaveLength(3);
+    // Long work takes three of the four slots: nothing holds it to fewer.
+    expect(summary.launched).toHaveLength(4);
     expect(reads).toHaveLength(1);
-    expect(reserved).toEqual([
-      [long1, longShare(4)],
-      [long2, longShare(4)],
-      [short1, undefined],
-    ]);
+    expect(reserved).toEqual([short1, long1, long2, long3]);
   });
 
-  test("a session carrying a yielded long turn back into its place has the long share judged again when it is reserved", async () => {
+  test("a session carrying a yielded long turn back launches after the short session behind it in line", async () => {
     const h = harness(4);
     const [back, short1] = h.store.addUnassigned(2) as [string, string];
     const inspect = h.store.inspectDemand.bind(h.store);
     h.store.inspectDemand = async (input) => {
       const demand = await inspect(input);
-      const carried = demand.waiting.some((w) => w.sessionId === back);
       return {
         ...demand,
         waiting: demand.waiting.map((w) =>
           w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
         ),
-        longRunning: demand.longRunning + (carried ? 1 : 0),
       };
     };
-    const reserved: Array<[string, number | undefined]> = [];
+    const reserved: string[] = [];
     const reserve = h.store.reserveLaunch.bind(h.store);
     h.store.reserveLaunch = async (input) => {
-      reserved.push([input.sessionId, input.long?.slots]);
+      reserved.push(input.sessionId);
       return reserve(input);
     };
 
     await h.run();
 
-    expect(reserved).toEqual([
-      [back, longShare(4)],
-      [short1, undefined],
-    ]);
+    expect(reserved).toEqual([short1, back]);
   });
 
   test("asks ten at most in one pass, and the rest on the next", async () => {
@@ -7476,10 +7450,8 @@ describe("turns that hold a slot while they wait on a person", () => {
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
   });
 
-  test("a session back over the long share with no one else in line asks for no held slot: no idle worker is stopped and no park brought forward, and it launches on the pass a slot is free", async () => {
+  test("a session carrying a yielded turn back with both slots taken, one by long work, asks for a held slot as any waiting session does: the idle worker is stopped, and it launches once that slot is free", async () => {
     const h = harness(2);
-    // Two slots and a long share of one, held by the turn waiting on a person.
-    expect(longShare(2)).toBe(1);
     const wait = waitingTurn(h, "wait-a", 1_000);
     h.store.longSessions.add(wait.sessionId);
     const idle = h.store.seedActive({
@@ -7499,23 +7471,22 @@ describe("turns that hold a slot while they wait on a person", () => {
     const inspect = h.store.inspectDemand.bind(h.store);
     h.store.inspectDemand = async (input) => {
       const demand = await inspect(input);
-      const away = demand.waiting.some((w) => w.sessionId === back);
       return {
         ...demand,
         waiting: demand.waiting.map((w) =>
           w.sessionId === back ? { ...w, long: true, carriesYield: true } : w,
         ),
-        longRunning: demand.longRunning + (away ? 1 : 0),
       };
     };
 
     const full = await h.run();
 
     expect(full.launched).toEqual([]);
-    expect(full.idleWorkersStopped).toEqual([]);
+    expect(full.idleWorkersStopped.map((ref) => ref.executionId)).toEqual([
+      "idle-a",
+    ]);
     expect(full.parksHastened).toEqual([]);
-    expect(idle.drainRequestedAt).toBeUndefined();
-    // The idle worker goes on its own: the slot nobody holds is taken at once.
+    expect(idle.drainRequestedAt).toBeDefined();
     const container = h.backend.containers.get("idle-a#1");
     if (!container) throw new Error("no container");
     container.exited = true;

@@ -27,21 +27,16 @@ export function holdSecondsFor(
 export type TurnEndFacts = {
   slotLimit: number;
   ownerSharePercent: number;
-  longSharePercent: number;
-  /**
-   * Long work the line counts: held slots that are long work, this one
-   * included when it is, and yielded turns not yet back.
-   */
-  longRunning: number;
-  /** Of `longRunning`, the held slots; left out, as `planLaunches` has it. */
-  longHeld?: number;
   /** Slots nobody holds. */
   free: number;
   /** Held slots already on their way back: workers going with no turn open. */
   returning: number;
   owners: readonly OwnerFacts[];
   waiting: readonly WaitingSession[];
-  /** The session asking, as its next queued turn has it. */
+  /**
+   * The session asking, as its next queued turn has it. Long work when it
+   * ran long or the turn that just ended did, unless a person sent the next.
+   */
   session: {
     sessionId: SessionId;
     owner: QueueOwnerKey;
@@ -81,13 +76,14 @@ export function slotMayGoBack(
  * picks takes it. Picked itself, or no one, the session keeps the slot.
  * Another owner running fewer than `ownerThreshold` takes it at once from
  * an owner that runs many; anyone else only once the slot was held the
- * hold time. Long work
- * the long share holds back is a candidate only for a long session's slot,
- * and a session whose last launch gave its slot back after waiting for room
- * is none until `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` has passed since.
+ * hold time. Short work goes first here too: a short session keeps its slot
+ * from long work in line, and a long session's goes to a short session
+ * ahead of other long work. A session whose last launch gave its slot back
+ * after waiting for room is no candidate until
+ * `ROOM_WAIT_BEFORE_SLOT_RETURN_MS` has passed since.
  */
 export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
-  const { session, slotLimit, ownerSharePercent, longSharePercent } = facts;
+  const { session, slotLimit, ownerSharePercent } = facts;
   const running =
     facts.owners.find((o) => o.owner === session.owner)?.running ?? 0;
   if (!facts.covered || !slotMayGoBack({ ...facts, running })) return false;
@@ -96,9 +92,6 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     seats: facts.free + facts.returning,
     slotLimit,
     ownerSharePercent,
-    longSharePercent,
-    longRunning: facts.longRunning,
-    ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
     now: facts.now,
@@ -123,16 +116,6 @@ export function returnsSlotAtTurnEnd(facts: TurnEndFacts): boolean {
     seats: 1,
     slotLimit,
     ownerSharePercent,
-    longSharePercent,
-    longRunning:
-      facts.longRunning + ahead.filter((launch) => launch.long).length,
-    ...(facts.longHeld === undefined
-      ? {}
-      : {
-          longHeld:
-            facts.longHeld +
-            ahead.filter((launch) => launch.long || launch.carriesYield).length,
-        }),
     owners: [...owners.values()],
     // One whose last launch waited out its time for room takes only a slot
     // nobody holds: given this one, it would likely hold it waiting again

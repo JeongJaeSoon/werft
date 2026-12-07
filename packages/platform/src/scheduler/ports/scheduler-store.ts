@@ -41,18 +41,11 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
-  /**
-   * Long work counted against the long share: held slots that are long
-   * work, and sessions in line that carry on a long turn that yielded.
-   */
-  longRunning: number;
-  /** Of `longRunning`, the held slots. */
-  longHeld: number;
 };
 
 /**
- * What makes work long: a held slot whose first open turn has been open
- * `turnSec`, or a session whose turns ran `sessionSec` in the last day.
+ * What makes work long: a turn that ran `turnSec`, or a session whose turns
+ * ran `sessionSec` in the last day.
  */
 export type LongWorkTimes = { turnSec: number; sessionSec: number };
 
@@ -82,13 +75,6 @@ export type ReserveLaunchInput = {
    * transaction so concurrent scheduler passes cannot both take the last slot.
    */
   slotLimit: number;
-  /**
-   * Only for a long session, or one carrying a yielded long turn on: long
-   * work is counted again under the same lock, and the launch refused while
-   * it holds `slots`. For one carrying a yielded turn on, what is counted is
-   * the held slots and the yielded turns ahead of it in line.
-   */
-  long?: LongWorkTimes & { slots: number };
 };
 
 /**

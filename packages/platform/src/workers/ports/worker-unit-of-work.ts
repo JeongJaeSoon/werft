@@ -343,9 +343,8 @@ export type SeatSettings = {
   slotHoldSec: number;
 } & LongWorkSettings;
 
-/** What makes work long, and the part of the slots it is newly given. */
+/** What makes work long. */
 export type LongWorkSettings = {
-  longSharePercent: number;
   longTurnSec: number;
   longSessionSec: number;
 };

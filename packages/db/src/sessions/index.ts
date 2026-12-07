@@ -23,11 +23,7 @@ export {
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export {
-  awaitingLaunch,
-  longSlotLeft,
-  readLineFacts,
-} from "./line-facts.ts";
+export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
 export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {

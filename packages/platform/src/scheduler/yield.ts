@@ -29,11 +29,6 @@ export type YieldFacts = {
   holdMs: number;
   slotLimit: number;
   ownerSharePercent: number;
-  longSharePercent: number;
-  /** Long work the line counts: held slots, and yielded turns not yet back. */
-  longRunning: number;
-  /** Of `longRunning`, the held slots; left out, as `planLaunches` has it. */
-  longHeld?: number;
   /** Slots nobody holds. */
   free: number;
   /** Held slots already on their way back. */
@@ -72,13 +67,12 @@ export type YieldVerdict = {
  * before are judged first, so an ask stands while it is still wanted; then
  * the owner running most gives its longest-running turn. Never more turns
  * than short sessions left waiting, nor more new ones than `perPassCap`.
- * Long work and turns carried back ask no turn: a turn that yields keeps
- * its place in the long share until it is back, so long work trades the
- * share at a turn's end only. Nor does a session whose last launch gave its
+ * Long work and turns carried back ask no turn: that would trade one long
+ * turn for another. Nor does a session whose last launch gave its
  * slot back for room (`returnedForRoom`), as it asks no idle worker to stop.
  */
 export function yieldsWanted(facts: YieldFacts): YieldVerdict {
-  const { slotLimit, ownerSharePercent, longSharePercent, now } = facts;
+  const { slotLimit, ownerSharePercent, now } = facts;
   const asked = facts.turns.filter((turn) => turn.asked);
   const none = (takers: SessionId[] = []): YieldVerdict => ({
     ask: [],
@@ -90,9 +84,6 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     seats: facts.free + facts.returning,
     slotLimit,
     ownerSharePercent,
-    longSharePercent,
-    longRunning: facts.longRunning,
-    ...(facts.longHeld === undefined ? {} : { longHeld: facts.longHeld }),
     owners: facts.owners,
     waiting: facts.waiting,
     now,
