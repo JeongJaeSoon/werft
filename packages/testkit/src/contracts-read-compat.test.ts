@@ -269,7 +269,7 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       parked_wait_count: 0,
       slack_action: "home_unset",
       pending_channel_count: 0,
-      engine: "pi_coding_agent",
+      engine: "other_runtime",
       channels: ["slack", "github"],
     },
     openAt: [
