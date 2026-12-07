@@ -385,22 +385,28 @@ export async function closeParkedGroup(
 }
 
 /**
- * A person's input to a session the platform's park holds paused with
- * nothing of it still open: each group carries on, its lapsed requests as
- * denials, ahead of the input, and the session goes `resuming`. False when
- * the park still waits on an answer, holds nothing, or its workspace is
- * being reclaimed. The caller holds the session row lock.
+ * The input turn just stored (`sequence`), when a person sent it, to a
+ * session the platform's park holds paused with nothing of it still open:
+ * each group carries on, its lapsed requests as denials, ahead of the input,
+ * and the session goes `resuming`. False for a bot's, a key's or the
+ * platform's input, and when the park still waits on an answer, holds
+ * nothing, or its workspace is being reclaimed. The caller holds the session
+ * row lock.
  */
 export async function wakeLapsedPark(
   tx: Database,
-  sessionId: string,
-  input: { actor: ReceiptActor | null; requestId: string | null },
+  input: {
+    sessionId: string;
+    sequence: number;
+    actor: ReceiptActor | null;
+    requestId: string | null;
+  },
   sources: ContinuationSources,
 ): Promise<boolean> {
   const [session] = await tx
     .select()
     .from(sessions)
-    .where(eq(sessions.id, sessionId))
+    .where(eq(sessions.id, input.sessionId))
     .limit(1);
   if (
     session?.admissionState !== "paused" ||
@@ -409,10 +415,26 @@ export async function wakeLapsedPark(
   ) {
     return false;
   }
+  const [turn] = await tx
+    .select({ byPerson: turns.sentByPerson })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        eq(turns.sequence, input.sequence),
+      ),
+    )
+    .limit(1);
+  if (turn?.byPerson !== true) return false;
   const woke = await closeParkedGroup(
     tx,
     session,
-    { by: "input", at: await dbNow(tx), ...input },
+    {
+      by: "input",
+      at: await dbNow(tx),
+      actor: input.actor,
+      requestId: input.requestId,
+    },
     sources,
   );
   return woke.outcome === "ok" && woke.resumed;

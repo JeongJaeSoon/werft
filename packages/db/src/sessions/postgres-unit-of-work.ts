@@ -416,14 +416,13 @@ async function insertQueuedTurn(
       sentByPerson: personTurn(input),
       ...(await newTurnQueue(tx, input)),
     })
-    .returning({ id: turns.id, sentByPerson: turns.sentByPerson });
+    .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");
   await enqueueWithin(tx, {
     sessionId: input.sessionId,
     turnId: turn.id,
     payload: { message: input.message },
   });
-  return turn.sentByPerson;
 }
 
 /**
@@ -1183,7 +1182,7 @@ export function createPostgresSessionUnitOfWork(
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const sequence = await inputSequence(tx, session);
-        const byPerson = await insertQueuedTurn(tx, {
+        await insertQueuedTurn(tx, {
           sessionId: sessionId,
           sequence,
           message,
@@ -1250,8 +1249,8 @@ export function createPostgresSessionUnitOfWork(
         }
         // A person's input wakes a park whose requests all lapsed
         // unanswered; a bot's, a key's or the platform's waits with it.
-        const resumed =
-          byPerson && (await wakeLapsedPark(tx, sessionId, scope, continued));
+        const woke = { sessionId, sequence, ...scope };
+        const resumed = await wakeLapsedPark(tx, woke, continued);
 
         const receiptId = randomUUID();
         const turnId = String(sequence);
