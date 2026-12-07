@@ -74,7 +74,9 @@ jobs:
       # The newest earlier main commit whose push run passed, when it is not
       # this push's before (ci-plan.sh); `unknown` when that could not be read.
       dropped: ${{ steps.plan.outputs.dropped }}
-      unit_parts: ${{ steps.units.outputs.matrix }}
+      # A reused web-only run keeps the parts its PR run did not have (`[]`
+      # when it had them all); the plan's own matrix otherwise.
+      unit_parts: ${{ steps.reuse.outputs.unit_parts || steps.units.outputs.matrix }}
       integration_matrix: ${{ steps.domains.outputs.matrix }}
       conformance: ${{ steps.conformance.outputs.run }}
     steps:
@@ -201,6 +203,27 @@ jobs:
         run: |
           matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+      - id: units
+        if: github.event.inputs.only == 'check' || steps.plan.outputs.domains == '["surface"]'
+        env:
+          DOMAINS: ${{ steps.plan.outputs.domains }}
+          ONLY: ${{ github.event.inputs.only || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          args=()
+          if [ "$ONLY" != check ] && [ "$DOMAINS" = '["surface"]' ]; then
+            args+=(--exclude-surface)
+            # Only the parts the changed code paths reach (the plan's own
+            # selection); a list that cannot be read keeps every part. A main
+            # push plans every part: a test may read files no import reaches.
+            # When it reuses a PR run, ci-reuse.sh keeps only the parts that
+            # run did not have.
+            if [ "$EVENT_NAME" = pull_request ]; then
+              args+=(--paths "${RUNNER_TEMP:-}/ci-code-paths")
+            fi
+          fi
+          matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
       - id: reuse
         name: Reuse the PR run that tested this tree
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -218,6 +241,7 @@ jobs:
           SDK_PACK: ${{ steps.sdk.outputs.run }}
           DOMAINS: ${{ steps.plan.outputs.domains }}
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
+          UNIT_PARTS: ${{ steps.units.outputs.matrix }}
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
@@ -228,25 +252,6 @@ jobs:
         env:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED}"
-      - id: units
-        if: github.event.inputs.only == 'check' || steps.plan.outputs.domains == '["surface"]'
-        env:
-          DOMAINS: ${{ steps.plan.outputs.domains }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          args=()
-          if [ "$ONLY" != check ] && [ "$DOMAINS" = '["surface"]' ]; then
-            args+=(--exclude-surface)
-            # Only the parts the changed code paths reach (the plan's own
-            # selection); a list that cannot be read keeps every part. A main
-            # push runs every part: a test may read files no import reaches.
-            if [ "$EVENT_NAME" = pull_request ]; then
-              args+=(--paths "${RUNNER_TEMP:-}/ci-code-paths")
-            fi
-          fi
-          matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
-          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
 
   # A main push that reuses the PR run of its tree skips it: ci-reuse.sh
   # counts that run's own static job among its proofs, and `check` accepts the
@@ -318,9 +323,12 @@ jobs:
     needs: changes
     # A non-dispatch event has no `only`, so it reads as `all`.
     if: >-
-      needs.changes.outputs.tests == 'true'
-      && ((github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'check')
-        || needs.changes.outputs.domains == '["surface"]')
+      ((needs.changes.outputs.tests == 'true'
+        && ((github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'check')
+          || needs.changes.outputs.domains == '["surface"]'))
+        || (needs.changes.outputs.reused != ''
+          && needs.changes.outputs.unit_parts != ''
+          && needs.changes.outputs.unit_parts != '[]'))
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     # `unit: db` alone has passed at over 11 minutes.
@@ -336,7 +344,8 @@ jobs:
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
-          DOMAINS: ${{ needs.changes.outputs.domains }}
+          # A reused run plans no domains, but its parts are the web-only plan's.
+          DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
         # An assignment, not process substitution, so a planner failure fails
         # the step instead of handing `bun test` an empty list — which it
@@ -362,7 +371,7 @@ jobs:
       - id: verdict
         if: '!cancelled()'
         env:
-          RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]') && needs.check-part.result || needs.integration-domain.result }}
+          RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
           DOCS: ${{ needs.docs-checks.result }}
@@ -379,6 +388,7 @@ jobs:
             true:false:success:skipped:) echo "check: all planned tests passed" ;;
             false:true:skipped:success:) echo "check: documentation policy tests passed; product tests are not needed" ;;
             false:false:skipped:skipped:reused) echo "check: the PR run that tested this exact tree passed them: ${REUSED}" ;;
+            false:false:success:skipped:reused) echo "check: the PR run that tested this exact tree passed the rest, and the unit parts it lacked passed here: ${REUSED}" ;;
             *) echo "::error::invalid or failed check plan/results"; exit 1 ;;
           esac
       - id: product-results

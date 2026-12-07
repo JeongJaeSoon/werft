@@ -211,7 +211,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
 test("static checks write no bun cache and report independent failures", () => {
   const parts = workflow.jobs["check-part"];
   expect(workflow.jobs.changes?.outputs?.unit_parts).toBe(
-    `\${{ steps.units.outputs.matrix }}`,
+    `\${{ steps.reuse.outputs.unit_parts || steps.units.outputs.matrix }}`,
   );
   expect(workflow.jobs.changes?.outputs?.sdk_pack).toBe(
     `\${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}`,
@@ -227,9 +227,9 @@ test("static checks write no bun cache and report independent failures", () => {
     "sdk",
     "conformance",
     "domains",
+    "units",
     "reuse",
     "reused-k8s",
-    "units",
   ]);
   // The record ci-reuse.sh holds a reused PR run to: every run writes it.
   const record = (id: string) =>
@@ -308,7 +308,7 @@ test("required check only accepts verified product or documentation results", ()
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
-    `\${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]') && needs.check-part.result || needs.integration-domain.result }}`,
+    `\${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}`,
   );
   const product = {
     PLAN: "success",
@@ -1440,6 +1440,15 @@ test("a reused PR run passes the required gates only with its URL", () => {
   };
   expect(verdict("check", { ...check, REUSED: reused }, "verdict")).toBe(0);
   expect(verdict("check", { ...check, REUSED: "" }, "verdict")).not.toBe(0);
+  // The unit parts the PR run lacked ran on the push: they must have passed.
+  const lacked = { ...check, REUSED: reused };
+  expect(verdict("check", { ...lacked, RESULT: "success" })).toBe(0);
+  for (const result of ["failure", "cancelled"]) {
+    expect(verdict("check", { ...lacked, RESULT: result })).not.toBe(0);
+  }
+  expect(
+    verdict("check", { ...check, RESULT: "success", REUSED: "" }),
+  ).not.toBe(0);
   expect(
     verdict(
       "check",
