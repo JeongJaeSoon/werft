@@ -576,6 +576,8 @@ export type WebInputTurnDue = Pick<
   web: true;
   /** When its writer's try, never queued, was queued again; null if never. */
   requeuedAt: Date | null;
+  /** Still running when read; one ended since, by the rollout say, is not. */
+  running: boolean;
 };
 
 /**
@@ -1116,8 +1118,9 @@ export async function endMentionTurns(deps: {
               result.requeued += 1;
               continue;
             }
-            // Queued by another pass, or since by its writer.
-            if (requeued.outcome === "duplicate") continue;
+            // Queued by another pass, or since by its writer. One that ended
+            // unqueued (the rollout left on) is marked as any other.
+            if (requeued.outcome === "duplicate" && turn.running) continue;
           } else if (at.getTime() - turn.requeuedAt.getTime() < deps.takeMs) {
             continue;
           }

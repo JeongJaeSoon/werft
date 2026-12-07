@@ -144,6 +144,7 @@ export function createPostgresMentionTurnStatuses(
         unsolicited: boolean;
         web: boolean;
         requeued_at: Date | string | null;
+        running: boolean;
       }>(
         // Each branch is its own partial index's walk: a Slack turn's, and a
         // web input's, which has no installation, thread or claim.
@@ -158,7 +159,7 @@ export function createPostgresMentionTurnStatuses(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            false AS web, NULL::timestamptz AS requeued_at
+            false AS web, NULL::timestamptz AS requeued_at, false AS running
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           WHERE t.slack_status_reset_at IS NULL
@@ -177,7 +178,8 @@ export function createPostgresMentionTurnStatuses(
           LIMIT ${limit}
           ) UNION ALL (
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
-            NULL, NULL, NULL, false, NULL, true, t.requeued_at
+            NULL, NULL, NULL, false, NULL, true, t.requeued_at,
+            t.state = 'running'
           FROM conversation_turns t
           WHERE t.slack_status_reset_at IS NULL
             AND t.slack_installation_id IS NULL
@@ -203,6 +205,7 @@ export function createPostgresMentionTurnStatuses(
             web: true,
             requeuedAt:
               row.requeued_at === null ? null : new Date(row.requeued_at),
+            running: row.running,
           };
         }
         // The Slack branch reads its topic's place, as it always has.

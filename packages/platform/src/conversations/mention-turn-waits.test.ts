@@ -337,6 +337,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
 const webDueOf = (
   ageMs = 60_000,
   requeuedAgoMs: number | null = null,
+  running = true,
 ): WebInputTurnDue => ({
   turnId: conversationTurnIdSchema.parse(randomUUID()),
   workspaceId: randomUUID(),
@@ -345,6 +346,7 @@ const webDueOf = (
   web: true,
   requeuedAt:
     requeuedAgoMs === null ? null : new Date(Date.now() - requeuedAgoMs),
+  running,
 });
 
 // What only a Slack turn does: its 👀, its task, its thread's status.
@@ -462,6 +464,26 @@ describe("a try its writer never queued", () => {
 
     expect(calls).toEqual([`requeueWeb ${turn.turnId}`, "waitedPast 10000"]);
     expect(result).toMatchObject({ requeued: 0, ended: 0 });
+  });
+
+  test("a web try its writer never queued that ended since, not running, is marked done when queuing it again says duplicate: not left due", async () => {
+    const turn = webDueOf(60_000, null, false);
+    const { run, calls } = pass([turn], {
+      queued: null,
+      requeuedWeb: "duplicate",
+      ended: "already_ended",
+    });
+
+    const result = await run();
+
+    expect(calls).toEqual([
+      `requeueWeb ${turn.turnId}`,
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(result).toMatchObject({ requeued: 0, ended: 1, retried: 0 });
   });
 
   test("a web try still within its take time, or within one since it was queued again, is waited for", async () => {

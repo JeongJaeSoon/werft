@@ -13,6 +13,11 @@ import {
 import * as schema from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
+  makeFixtureRelease,
+  TEST_CONNECTION_ID,
+  TEST_MODEL,
+} from "@werft-ai/db/testing/spec-pins";
+import {
   createConversationCalls,
   endMentionTurns,
   MENTION_TURN_ATTEMPTS,
@@ -26,6 +31,7 @@ import {
   createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
+import { slackMentionTurnEndings } from "./main.ts";
 
 const MODEL = "claude-haiku-5";
 const release = {
@@ -60,23 +66,37 @@ afterAll(async () => {
   await client.close();
 });
 
-async function world(): Promise<WebInputTurnRequest> {
-  const workspaceId = randomUUID();
-  const agentId = randomUUID();
-  const teamId = randomUUID();
-  await client.query(
-    "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
-    [teamId, workspaceId, `team-${teamId}`],
-  );
-  await fixtureAgent(db, {
-    id: agentId,
-    workspaceId,
-    managingTeamId: teamId,
-    slug: `agent-${agentId}`,
-    name: "agent",
-    conversationRollout: "on",
-    status: "active",
-  });
+/** An agent whose rollout is on; with `released`, its release is a real row. */
+async function world(released = false): Promise<WebInputTurnRequest> {
+  let workspaceId: string = randomUUID();
+  let agentId: string = randomUUID();
+  if (released) {
+    const releaseId = await makeFixtureRelease(db, {
+      card: { capabilities: { mcp: null } },
+    });
+    const { rows } = await client.query<{ id: string; workspace_id: string }>(
+      `UPDATE agents SET conversation_rollout = 'on'
+       WHERE active_release_id = $1 RETURNING id, workspace_id`,
+      [releaseId],
+    );
+    agentId = rows[0]?.id ?? "";
+    workspaceId = rows[0]?.workspace_id ?? "";
+  } else {
+    const teamId = randomUUID();
+    await client.query(
+      "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
+      [teamId, workspaceId, `team-${teamId}`],
+    );
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: teamId,
+      slug: `agent-${agentId}`,
+      name: "agent",
+      conversationRollout: "on",
+      status: "active",
+    });
+  }
   const userId = parseUserId(randomUUID());
   await client.query(
     `INSERT INTO users (id, email, password_hash, display_name)
@@ -382,6 +402,192 @@ test("a web try its writer never queued is queued again 30 s after it was writte
      WHERE agent_id = $2 AND origin = 'm2'`,
     [start, asked.agentId],
   );
+  const at = async (ms: number) => {
+    clock = new Date(start.getTime() + ms);
+    await pass();
+    return (await triesOf(asked.agentId)).map((t) => ({
+      requeued: t.requeued,
+      queue: t.queue,
+    }));
+  };
+
+  expect(await at(29_999)).toEqual([{ requeued: false, queue: null }]);
+  expect(await at(30_001)).toEqual([{ requeued: true, queue: "queued" }]);
+  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 1_800_000);
+});
+
+/** Whether the turn-ending pass would still look at the agent's turns. */
+async function dueOf(agentId: string, at: Date): Promise<number> {
+  const due = await schema
+    .createPostgresMentionTurnStatuses(db)
+    .due(50, 60_000, at);
+  return due.filter((turn) => turn.agentId === agentId).length;
+}
+
+test("a web try its writer never queued, ended by the rollout going to shadow and put back on within 30 s, is marked done by the next pass and not left due an hour on", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { webTurns, pass, slack } = harness(
+    () => clock,
+    (_, writes) => writes === 1,
+  );
+  await webTurns.start(asked).catch(() => {});
+  await client.query(
+    `UPDATE conversation_turns SET created_at = $1
+     WHERE agent_id = $2 AND origin = 'm2'`,
+    [start, asked.agentId],
+  );
+  const place = { workspaceId: asked.workspaceId, agentId: asked.agentId };
+  for (const rollout of ["shadow", "on"] as const) {
+    expect(
+      await schema.setConversationRollout(db, {
+        ...place,
+        rollout,
+        by: "operator_cli",
+      }),
+    ).toMatchObject({ outcome: "changed" });
+  }
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "no_decision", queue: null, marked: false, requeued: false },
+  ]);
+
+  for (const ms of [30_001, 90_000, 150_000, 3_600_000]) {
+    clock = new Date(start.getTime() + ms);
+    await pass();
+  }
+
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "no_decision", queue: null, marked: true, requeued: false },
+  ]);
+  expect(await dueOf(asked.agentId, clock)).toBe(0);
+  expect(slack).toEqual([]);
+});
+
+test("a web try its writer never queued, still running when another pass queued it again, is left to its queue: not marked done", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { webTurns, pass } = harness(
+    () => clock,
+    (_, writes) => writes === 1,
+  );
+  await webTurns.start(asked).catch(() => {});
+  await client.query(
+    `UPDATE conversation_turns SET created_at = $1
+     WHERE agent_id = $2 AND origin = 'm2'`,
+    [start, asked.agentId],
+  );
+  // Another pass queues it again after this one read it due: this pass's
+  // own requeue is duplicate.
+  const own = webTurns.requeue;
+  const outcomes: string[] = [];
+  const [turn] = await triesOf(asked.agentId);
+  webTurns.requeue = async (turnId) => {
+    // The pass reads every agent's due turns: only this one's are staged.
+    if (turnId !== turn?.id) return own(turnId);
+    outcomes.push((await own(turnId)).outcome);
+    const mine = await own(turnId);
+    outcomes.push(mine.outcome);
+    return mine;
+  };
+  clock = new Date(start.getTime() + 30_001);
+
+  await pass();
+
+  expect(outcomes).toEqual(["queued", "duplicate"]);
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "running", queue: "queued", marked: false, requeued: true },
+  ]);
+});
+
+test("a web turn that decided to reply posts nothing to the agent's Slack outbox and is marked done", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  const clock = start;
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
+  // Tries the tests before left queued are leased first.
+  const [mine] = await triesOf(asked.agentId);
+  let leased = null;
+  for (let n = 0; n < 50 && leased?.turn_id !== mine?.id; n += 1) {
+    leased = await queue.lease({
+      runtimeId,
+      now: clock,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      slots: CONVERSATION_SLOTS_DEFAULT,
+    });
+  }
+  if (leased === null || leased.turn_id !== mine?.id) {
+    throw new Error("not leased");
+  }
+  await client.query(
+    `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+       answer_text = 'the deploy setting is on', ended_at = now()
+     WHERE id = $1`,
+    [leased.turn_id],
+  );
+  await queue.report({
+    turnId: leased.turn_id,
+    leaseId: leased.lease_id,
+    runtimeId,
+    result: { outcome: "completed", text: "the deploy setting is on" },
+    now: clock,
+  });
+
+  await pass();
+
+  const { rows } = await client.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM slack_outbox WHERE agent_id = $1",
+    [asked.agentId],
+  );
+  expect(rows[0]?.n).toBe(0);
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "decided", queue: "ended", marked: true },
+  ]);
+  expect(slack).toEqual([]);
+});
+
+test("the slack role's own pass, as main.ts wires it, queues a web DM try its writer never queued again 30 s after it was written, for the queue to wait 30 min", async () => {
+  const asked = await world(true);
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { webTurns } = harness(
+    () => clock,
+    (_, writes) => writes === 1,
+  );
+  await webTurns.start(asked).catch(() => {});
+  await client.query(
+    `UPDATE conversation_turns SET created_at = $1
+     WHERE agent_id = $2 AND origin = 'm2'`,
+    [start, asked.agentId],
+  );
+  const pass = () =>
+    slackMentionTurnEndings({
+      db,
+      secretKey,
+      catalog: {
+        connections: {
+          [TEST_CONNECTION_ID]: {
+            provider: {
+              kind: "anthropic",
+              endpoint: "https://api.anthropic.com",
+            },
+            models: [TEST_MODEL],
+          },
+        },
+      } as never,
+      slack: {} as never,
+      botToken: (() => {
+        throw new Error("a web turn has no Slack thread");
+      }) as never,
+      logger: { info: () => {}, warn: () => {}, error: () => {} } as never,
+      limit: 50,
+      claimMs: 60_000,
+      deadline: Date.now() + 60_000,
+      now: () => clock,
+      tasks: {} as never,
+    });
   const at = async (ms: number) => {
     clock = new Date(start.getTime() + ms);
     await pass();

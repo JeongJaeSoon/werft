@@ -373,6 +373,7 @@ describe("a web input's turn ending", () => {
         createdAt: expect.any(Date),
         web: true,
         requeuedAt: null,
+        running: true,
       },
     ]);
     // No thread to tell, whatever the line.
