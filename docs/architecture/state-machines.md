@@ -1091,6 +1091,7 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M11 | 시도가 받을 시간을 다 기다리고 `not_taken`으로 끝남(`take_ms >= PERSON_TURN_TAKE_MS`, `ended_at >= take_by`) | 끝냄 줄 한 줄(`mentionExpired`, 키 `conversation_reply:<turn_id>`), 입력 사본 놓음, 스레드 active. 다음 시도 없음, 다시 시도 안내 없음 | 긴급 정지가 아님, 글이 지워지지 않음, 멘션이 이 시도의 것. 시도 수와 상관없음, 안내 줄이 나갔는지와 상관없음(이 갈래는 "나간 것" 검사 앞이다) | 턴 끝내기 pass |
 | M12 | 시도가 `no_decision`으로 끝남, 모델 회사를 기다리다 끝남(permit의 `waited_on_provider`) | M8과 같다: 같은 글의 다음 시도를 5초 뒤에 쓰고, 이 시도는 시도 수에 넣지 않는다. 다음 시도의 호출은 모델 회사의 줄에서 그 글이 처음 선 자리로 돌아간다 | 나간 것이 없음, 예산 거절이 아님, M11이 아님, M13이 아님 | 턴 끝내기 pass |
 | M13 | 시도가 `no_decision`으로 끝남, 그 호출이 모델 회사가 1분에 주는 양보다 큼(permit의 `call_too_large`) | "요청이 이 모델의 한도보다 커서 처리할 수 없다"는 문구 한 줄, 스레드 active. 다시 시도하지 않는다 | 예산 거절이 아님. 시도 횟수, 나간 것과 상관없음 | 턴 끝내기 pass |
+| M14 | 시도의 turn이 `running`인데 큐 줄이 없음(쓴 쪽이 permit을 커밋한 뒤 큐에 넣기 전에 넣기가 실패하거나 프로세스가 멈춤), 쓴 지 pass의 가져갈 기한(`OPERATOR_TURN_TAKE_MS`, 30초)이 지남 | turn `no_decision`, 스레드에 `mentionUnfinished`("답을 마치지 못했어요. 다시 보내 주세요") 한 줄(그 turn의 끝 줄 키 `conversation_reply:<turn_id>`로 한 번), 스레드 active. 다음 시도는 없다: 멘션의 글은 큐의 봉인 사본에만 있어 큐 줄 없는 시도로는 다시 쓸 수 없다 | 대화 rollout이 `on`, 긴급 정지가 아님, 멘션 engagement가 그 turn에 있음, 그 pass가 `running`이던 turn을 끝냈다. 그사이 지워진 글(`voided_by_delete`)이나 긴급 정지처럼 pass보다 먼저 끝낸 turn에는 달지 않는다 | 턴 끝내기 pass |
 
 부른 시도는 runtime이 있는 동안 기다린 시간으로 끝나지 않는다. M10의 한 줄 뒤에도 차례가 오면 돌고, 120초 같은 끝은 없다. 끝은 지금처럼 큐가 낸다(M9). runtime이 없으면 받을 시간 30분 뒤에 큐가 끝내고, 그 시도는 M11로 간다.
 
@@ -1111,7 +1112,7 @@ egress proxy가 엔진에 넘기지 않고 다시 물은 429의 호출(`conversa
 | `MENTION_TURN_PLACE_RETRY_MS` | 5초 | M8에서 자리 거절된 시도, M12에서 모델 회사를 기다리다 끝난 시도를 다시 쓰기 전 간격 |
 | `MENTION_TURN_CALL_SETTLE_WAIT_MS` | 30초 | M5의 기다림 상한. 주제는 호출을 하나만 받으므로, 앞 호출이 남은 채 다시 시도하면 동시성 거절이 난다 |
 | `MENTION_TURN_WAIT_LINE_MS` | 10초 | M10에서 큐에서 기다린 시도의 스레드에 기다림 안내를 다는 때. 시도를 끝내지는 않는다 |
-| `PERSON_TURN_TAKE_MS` | 30분 | 사람의 글(부른 멘션·DM, 관여한 스레드의 답글)이 runtime 없이 큐에서 기다리는 시간. 다시 쓴 시도도 같다. runtime이 있는 동안 칸을 기다리는 것은 끊지 않는다(TQ5) |
+| `PERSON_TURN_TAKE_MS` | 30분 | 사람의 글(부른 멘션·DM, 웹 DM 입력, 관여한 스레드의 답글)이 runtime 없이 큐에서 기다리는 시간. 다시 쓴 시도도 같다. runtime이 있는 동안 칸을 기다리는 것은 끊지 않는다(TQ5) |
 
 ### 멘션 턴의 시도: 막을 전이와 성질
 
@@ -1160,6 +1161,7 @@ egress proxy가 엔진에 넘기지 않고 다시 물은 429의 호출(`conversa
 | MR39 | 기다린 뒤 호출이 나간 시도를 세지 않는 것. 호출이 나가면 표시가 지워진다 | `packages/db/src/conversations/provider-wait.test.ts`의 `a try whose call its provider answered 429 is none of its input's either, until a call of it goes` |
 | MR40 | 한도보다 큰 호출로 끝난 시도를 다시 하거나 기다림으로 읽는 것. 그 문구를 다시 시도 안내의 키로 써서, 안내가 이미 나간 글에서는 문구가 빠지는 것 | `packages/db/src/surface/mention-turn-retries.test.ts`의 `a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again`, `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a first try whose call was larger than all its provider gives is told so and not tried again, though it also waited on the provider`, `packages/db/src/conversations/provider-wait.test.ts`의 `a waiting try whose call is larger than all its provider gives in a minute ends on that: a counted try, not one that waits, and the try behind it goes` |
 | MR41 | proxy가 다시 물은 호출을 turn의 호출 수에 넣어 turn을 끝내는 것, 같은 보고 두 번에 호출 둘을 빼는 것 | `packages/db/src/conversations/provider-wait.test.ts`의 `calls the proxy asked again are left out of the turn's count: more of them than a turn may make refuse no call of it`와 `a call asked again and reported so twice is left out once, and a 429 the engine was handed counts: the turn's last call is still its last` |
+| MR42 | 큐 줄 없이 남은 멘션 시도가 아무 말 없이 끝나는 것, 그 줄을 두 번 다는 것, rollout이 `on`이 아닌 에이전트나 다른 길로 끝난 turn에 다는 것(M14) | `packages/platform/src/conversations/mention-turn-waits.test.ts`의 `a mention's try past its take time with no queue row ends on the line to send it again, once, then its thread is set back`, `a mention's try that ended otherwise, or that a delete or a stop ended before its queue held it, gets no such line`, `packages/db/src/surface/mention-turn-retries.test.ts`의 `a mention's try its writer never queued is told once, as its one line, to send it again; with the rollout not on, nothing is said` |
 
 M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 시험이, M6의 M1 갈래는 `a try whose call reports within the wait is tried again`이 본다.
 
@@ -1190,7 +1192,8 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 - 기다림 안내를 쓰는 pass가 시도를 `queued`로 읽은 뒤 outbox에 넣기 전에, 그 시도가 lease돼 돌고 다른 pass가 답까지 넣으면, 기다림 안내가 답 뒤에 올 수 있다. 모델 턴 하나가 그 사이에 끝나야 생긴다.
 - 같은 스레드의 두 멘션이 함께 10초를 넘기면 한 pass는 스레드마다 가장 이른 글 하나만 골라 안내가 한 줄 간다. 두 pass가 같은 스레드를 같은 순간 읽으면 둘 다 같은 가장 이른 글을 골라 같은 키로 한 줄만 남는다. 한 pass가 그 글을 `queued`로 읽은 직후 다른 pass가 읽기 전에 그 글이 lease되면, 뒤 pass는 다음 글을 골라 한 줄이 더 갈 수 있다. 이 틈은 두 pass의 읽기가 몇 밀리초 안에 갈리고 그 사이 lease까지 일어나야 열린다.
 - 롤링 업그레이드 중 앞선 이미지의 pass는 기다림 안내를 달지 않는다. 키가 다시 시도 줄의 접두어 아래라 "나간 것"으로 읽지는 않는다.
-- 다음 시도의 permit과 멘션 옮기기를 커밋한 뒤 큐에 넣기 전에 프로세스가 멈추거나 큐 넣기가 SQL 상한(10초)에 걸리면, 앞 시도에서 다시 이을 수 없고 새 시도는 큐에 없는 turn으로 조용히 끝난다(안내 줄이 먼저 커밋됐으면 그 줄만 남고 끝 문구는 없다). 발급과 큐 넣기를 한 transaction으로 묶는 일은 후속으로 둔다.
+- 다음 시도의 permit과 멘션 옮기기를 커밋한 뒤 큐에 넣기 전에 프로세스가 멈추거나 큐 넣기가 SQL 상한(10초)에 걸리면, 앞 시도에서 다시 이을 수 없고 새 시도는 큐에 없는 turn으로 끝난다(M14). 스레드에는 다시 보내 달라는 줄이 가고, 안내 줄이 먼저 커밋됐으면 그 줄 뒤에 온다. 발급과 큐 넣기를 한 transaction으로 묶는 일은 후속으로 둔다.
+- M14의 줄은 turn을 끝낸 pass만 단다. 그 pass가 turn을 끝낸 뒤 줄을 쓰기 전에 멈추거나 outbox 쓰기가 실패하면, 다음 pass는 이미 끝난 turn으로 읽어 줄 없이 스레드를 active로 돌린다.
 - 두 pass가 같은 시도를 서로 다르게 읽으면(릴리스 전환 중 한쪽은 연결을 찾지 못해 끝 문구를, 다른 쪽은 다시 시도를 고름), 두 쪽 모두 상대가 쓰기 전에 읽었을 때 끝 문구와 다음 시도가 함께 갈 수 있다(MR23은 한쪽이 먼저 커밋한 순서만 막는다). 끝 줄 쓰기와 멘션 옮기기를 한 잠금 아래 두는 일은 후속으로 둔다.
 
 ## 3. 대화 turn
@@ -1522,6 +1525,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | 입력 있음, 그 입력을 출처로 한 `m2` 턴 없음 | `m2` 턴 `running`, permit, 큐 항목 | DM 대화이고, 입력이 그 사람의 것이며 같은 주제에 있다. 에이전트가 `active`이고 rollout이 `on`이다(둘 다 잠근 채 읽는다). 활성 릴리스와 이 빌드가 돌리는 연결이 있고, 글이 턴의 입력 한도 안이다. 턴(요청자 그 사람, Slack 설치 없음)과 permit(root 그 사람)을 한 transaction에 쓰고, 입력 id의 첫 시도(attempt 1)로 `called` 등급에 넣는다. 가져갈 기한은 멘션 턴과 같은 30초다 | 받기 뒤 턴 시작 |
 | 〃 | 그대로, `duplicate` | 그 입력을 출처로 한 `m2` 턴이 이미 있거나, 큐가 그 입력의 첫 시도를 이미 가졌다(뒤의 경우 방금 쓴 permit을 끝낸다) | 턴 시작 |
 | 〃 | 그대로, `rollout_off` | rollout이 `on`이 아니거나, 큐에 넣는 사이 내려 큐가 `ended`로 답했다 | 턴 시작 |
+| 〃 | `m2` 턴 `running`, permit, 큐 항목 없음(시작은 오류로 끝남) | 턴과 permit을 커밋한 뒤 큐 넣기가 던졌다. 턴을 끝내지 않는다. 턴 끝내기 pass가 가져갈 기한 뒤에 다시 넣는다(아래 "웹 입력 턴의 끝"). 그 permit의 토큰은 아무도 쥐지 않고, 다시 넣을 때 새 토큰으로 바뀐다 | 턴 시작 |
 | 〃 | 그대로, `agent_inactive` | 에이전트가 `paused`·`archived`다 | 턴 시작 |
 | 〃 | 그대로, `unknown_input`·`unknown_conversation` | 입력이 다른 사람이나 다른 주제의 것이거나 없다. 대화가 DM이 아니다 | 턴 시작 |
 | 〃 | 그대로, `unknown_agent`·`no_active_release`·`connection_unavailable`·`too_long` | 에이전트·활성 릴리스·연결(이 빌드가 돌리는 runtime)이 없거나 글이 턴의 입력 한도보다 길다. 아무것도 쓰지 않는다 | 턴 시작 |
@@ -1549,13 +1553,50 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 잠금 순서는 에이전트(share), 주제 scope, 입력(`FOR UPDATE`) 순이다. 에이전트의 rollout·상태는 처음 잡은 share 아래에서 다시 읽는다. 같은 입력의 두 시작은 입력 줄에서 줄을 선다. rollout 바꾸기와 웹 시작은 에이전트 줄에서 서로 기다리고 교착하지 않는다. 바꾸기가 먼저면 시작은 아무것도 쓰지 않고 `rollout_off`이고, 시작이 먼저면 바꾸기가 그 턴을 취소한다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a start waits on a lowering that holds its agent's row, then writes nothing: rollout_off", "a lowering waits on a start that holds its agent's row, then cancels the turn it wrote: no deadlock").
 - DM의 긴급 정지는 웹 입력 턴을 막지 않는다. 긴급 정지는 Slack binding의 것이고 DM에는 binding이 없다. 이 갈래는 발급 함수 한 곳에 있다. 에이전트 `paused`는 막는다.
 
+### 웹 입력 턴의 끝
+
+웹 DM 턴은 slack 역할이 돌아야 끝난다. 끝내는 것은 멘션 턴을 끝내는 slack 역할의 턴 끝내기 pass이고, `due`가 Slack 턴과 함께 웹 입력 턴(요청자가 사람, Slack 설치 없음, 출처 `m2`)을 읽는다. 두 갈래는 `UNION ALL`로 나뉘어 각자의 부분 인덱스를 걷는다. 웹 갈래의 인덱스 `conversation_turns_web_status_due_idx`는 아직 끝을 표시하지 않은 웹 턴만 담는다. slack 역할을 하나도 돌리지 않는 설치에서는 웹 턴이 큐에서 끝나도 permit 닫기, 답 넣기, 다음 시도가 일어나지 않는다.
+
+끝 표시는 `slack_status_reset_at`이다. 웹 턴에는 되돌릴 Slack 스레드 상태가 없으므로, 이 값은 청하지 않은 턴과 같은 뜻이다: pass가 그 턴에 할 일이 더 없다. 웹 턴은 👀, 작업 만들기·넘기기, 스레드 상태를 부르지 않는다. 답은 답 저장소가 넣고, 주제에 Slack 스레드가 없으면 아무 데도 넣지 않는다. 안내 줄(다시 시도, 실패, 예산)도 저장소가 스레드가 없다고(`no_thread`) 답해 쓰지 않는다.
+
+| # | 지금 상태 | 다음 상태 | 조건 | 누가 |
+| --- | --- | --- | --- | --- |
+| W1 | 웹 턴의 큐 줄이 끝남 | permit 닫힘, turn 끝 상태, 답(있으면), 멘션 턴의 시도 M1–M4와 같은 규칙의 다음 시도, 끝 표시 | 다음 시도는 입력의 글(입력 줄의 `web_input` 턴)로 쓰고, 그 시도가 입력의 가장 새 시도일 때만 쓴다 | 턴 끝내기 pass |
+| W2 | 웹 턴의 큐 줄이 기다리거나 돎 | 그대로 | 기다린 시간과 상관없음(M9와 같다) | 턴 끝내기 pass |
+| W3 | 웹 턴이 `running`, 큐 줄 없음, 다시 넣은 적 없음 | 같은 turn이 같은 attempt로 다시 큐에 듦. permit은 그대로이고 그 토큰 hash와 만료만 새 토큰의 것으로 바뀜. `requeued_at`을 적음 | 쓴 지 가져갈 기한(`OPERATOR_TURN_TAKE_MS`, 30초)이 지남. permit에 호출이 없음. 다음 시도는 큐에 든 시도 뒤에만 쓰이므로, 큐 줄이 없는 그 turn은 입력의 가장 새 시도다. 에이전트 `active`, rollout `on`. 입력의 글이 남아 있음 | 턴 끝내기 pass |
+| W4 | W3에서 다시 넣으려는데 다른 pass나 쓴 쪽이 그사이 넣음 | 그대로(`duplicate`) | — | 턴 끝내기 pass |
+| W5 | 웹 턴이 `running`, 큐 줄 없음, 다시 넣은 적 있음 | turn `no_decision`, 끝 표시. 줄은 남기지 않는다 | 다시 넣은 때(`requeued_at`)부터 가져갈 기한이 지남 | 턴 끝내기 pass |
+| W6 | W3에서 다시 넣지 못함(rollout `on`이 아님, 에이전트 `paused`·`archived`, 입력의 글이 없음) | W5와 같음 | — | 턴 끝내기 pass |
+| W7 | 웹 턴이 큐에서 받을 시간(`PERSON_TURN_TAKE_MS`, 30분)을 다 기다리고 `not_taken`으로 끝남 | turn `no_decision`, 입력 사본 놓음, 끝 표시. 다음 시도 없음(다음 시도도 그만큼 기다린다), 줄 없음 | M11과 같다 | 턴 끝내기 pass |
+
+웹 턴의 두 시간은 다르다. 큐에서 runtime을 기다리는 시간(`takeBy`)은 멘션과 같은 `PERSON_TURN_TAKE_MS`(30분)다. 쓴 쪽이 큐에 넣지 못한 턴을 pass가 알아보는 시간(W3, W5)은 멘션(M14)과 같은 pass의 가져갈 기한(`OPERATOR_TURN_TAKE_MS`, 30초)이다.
+
+막을 전이(괄호는 그 거절을 고정하는 시험):
+
+- 웹 턴을 runtime이 없다고 30분 전에 끝내는 것, 30분을 다 기다린 시도 뒤에 다음 시도를 쓰는 것(W2, W7)(`apps/control-host/src/slack/web-turn-endings.test.ts` "a web DM try with no runtime waits 30 min in its queue, as a mention's: not given up at 30 s, still waiting 1 ms before 30 min, ended untaken 1 ms after with no try after it and nothing in Slack").
+- 쓴 쪽이 큐에 넣지 못한 웹 턴을 30분 기다린 뒤에야 다시 넣는 것, 30초 전에 다시 넣는 것(W3)(`apps/control-host/src/slack/web-turn-endings.test.ts` "a web try its writer never queued is queued again 30 s after it was written, not 1 ms sooner, though its queue then waits 30 min").
+
+- 큐 줄 없는 웹 턴이 사라지는 것. 큐 넣기가 던져도 시작은 턴을 끝내지 않고(`apps/control-host/src/api/web-input-turns.test.ts` "a queue that throws leaves the turn running, unqueued, for the turn-ending pass to queue again"), pass가 한 번 다시 넣는다(`packages/platform/src/conversations/mention-turn-waits.test.ts` "a web try past its take time with no queue row is queued again, the same turn, not ended", `apps/control-host/src/api/web-input-turns.test.ts` "a web try its writer never queued is queued again as the same turn under its own attempt, its permit under a new token").
+- 다시 넣은 턴에 옛 토큰이 통하는 것, 두 번 다시 넣는 것(`packages/db/src/conversations/web-input-turns.test.ts` "it is queued again once as the same turn and permit: the permit under the new token, the old one opening nothing, a second time a duplicate").
+- 큐가 쥔 턴, 끝난 턴, 뒤 시도가 있는 턴을 다시 넣는 것. rollout이 `on`이 아니거나 에이전트가 `paused`일 때 다시 넣는 것(`packages/db/src/conversations/web-input-turns.test.ts` "a try its queue holds, one ended, or one with a try after it is not queued again; nor under a rollout not on or a paused agent", `apps/control-host/src/api/web-input-turns.test.ts` "a web try with no text kept, or its rollout not on, is not queued again").
+- 가져갈 기한 안의 턴, 다시 넣은 뒤 기한 안의 턴을 끝내는 것. 다른 쪽이 넣은 턴을 끝내는 것(`packages/platform/src/conversations/mention-turn-waits.test.ts` "a web try still within its take time, or within one since it was queued again, is waited for", "a web try queued again since by another pass, or by its writer, is left as it is").
+- 다시 넣고도 놓친 턴이 끝나지 않는 것. 그때 Slack이나 저장소에 줄을 남기는 것(`packages/platform/src/conversations/mention-turn-waits.test.ts` "a web try missed again once queued again is ended with nothing tried and no line to Slack, as is one that cannot be queued again").
+- 웹 턴에 Slack 일(👀, 작업, 스레드 상태)을 하는 것(`packages/platform/src/conversations/mention-turn-waits.test.ts` "a web turn that ended is ended once: its permit closed, its answer posted where it can be, no thread status sent, marked done", "a web turn that ended with no decision is tried again with its input, the next attempt, and no line goes to Slack").
+
+지킬 성질:
+
+- 다시 넣기의 잠금 순서는 처음 시작과 같고(에이전트 share, 주제 scope, 입력 `FOR UPDATE`), 그 뒤에 permit, turn 순으로 `FOR UPDATE`를 잡는다. turn 끝내기와 같은 순서라 서로 교착하지 않는다.
+- 다시 넣기는 턴을 새로 쓰지 않으므로 입력의 시도 수(같은 주제에서 그 입력을 출처로 한 `m2` 턴 수)와 attempt 번호가 그대로다(`packages/db/src/conversations/web-input-turns.test.ts` "its input is read with no queue row: the text, the person and its own attempt; null for no web try, off under a rollout not on").
+- 다시 넣은 턴은 큐가 쥘 때까지 `due`에 다시 넣은 때와 함께 나온다(`packages/db/src/conversations/web-input-turns.test.ts` "a web try queued again is due with the time it was, until its queue holds it").
+- 큐 넣기가 던진 뒤 permit은 다시 넣기나 끝내기까지 열려 있다. 그 토큰을 쥔 runtime이 없으므로 호출은 나가지 않고, 길어야 가져갈 기한(30초)과 pass 한 번의 간격만큼이다.
+
 ### 턴 큐: 내주는 순서와 동시 실행
 
 대화 턴은 `conversation_turn_queue`의 행으로 runtime을 기다린다. 행의 전이는 아래 표가 전부이고, 순서와 동시 실행은 전이를 더하거나 바꾸지 않는다. 정하는 것은 둘이다. 자격 있는 `queued` 턴 가운데 누가 먼저 `leased`가 되는가, 그리고 runtime 하나가 턴을 몇 개까지 함께 쥐는가.
 
 자리가 없는 턴은 거절되지 않고 `queued`로 기다린다. 자리는 셋이다: 받을 runtime, 설치 전체의 대화 칸(`conversation_slots`), 그 주제의 자리(주제는 호출을 하나만 받는다). 기다림에 시간 끝은 없다. 끝나는 길은 둘뿐이다. runtime이 없다(`not_taken`). 엿들은 글에서 나온 턴이 글이 올라온 때부터 `OVERHEARD_FRESH_MS`(3분, `packages/platform/src/conversations/judgment-batches.ts`)가 지나도록 자리를 받지 못했다(`stale`). 사람이 부른 턴(`called`)과 관여한 스레드의 턴(`engaged`)에는 그 기한이 없다.
 
-받을 시간은 턴을 넣는 쪽이 턴마다 준다(`takeBy`, 행의 `take_ms`). 사람의 글에서 나온 턴(부른 멘션·DM의 시도, 관여한 스레드의 답글)은 `PERSON_TURN_TAKE_MS`(30분, `packages/platform/src/conversations/conversation-turns.ts`), 운영자 턴과 엿들은 글의 턴은 `OPERATOR_TURN_TAKE_MS`(30초, `apps/control-host/src/api/conversation-runtime.ts`)다. 큐는 등급이나 요청자를 읽어 받을 시간을 고르지 않는다.
+받을 시간은 턴을 넣는 쪽이 턴마다 준다(`takeBy`, 행의 `take_ms`). 사람의 글에서 나온 턴(부른 멘션·DM의 시도, 웹 DM 입력의 시도, 관여한 스레드의 답글)은 `PERSON_TURN_TAKE_MS`(30분, `packages/platform/src/conversations/conversation-turns.ts`), 운영자 턴과 엿들은 글의 턴은 `OPERATOR_TURN_TAKE_MS`(30초, `apps/control-host/src/api/conversation-runtime.ts`)다. 큐는 등급이나 요청자를 읽어 받을 시간을 고르지 않는다.
 
 큐는 기다리는 턴 수를 세어 막지 않는다. 쌓임은 넣는 쪽과 빠지는 쪽이 막는다. 넣는 쪽은 전과 같다: Slack 입구의 limiter, 멘션 하나에 턴 하나, 채널마다 판단 횟수와 판단 버퍼(10분). 기다리는 턴은 턴·허가·큐의 행 셋뿐이고 프로세스 메모리에 쥐는 것이 없다. 빠지는 쪽: `leased` 턴은 `CONVERSATION_TURN_LEASE_MS`(150초) 안에 끝나므로 runtime이 있으면 줄은 줄고, runtime이 없으면 저마다의 받을 시간 뒤 `not_taken`으로 끝난다. 사람의 글에서 나온 턴은 그 30분 동안 쌓인다. 기다리는 턴은 턴·허가·큐의 행 셋뿐이고, 개수로 막지 않는다.
 

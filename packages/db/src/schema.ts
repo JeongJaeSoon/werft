@@ -6346,6 +6346,8 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When the turn-ending pass queued this unqueued web try again, once.
+    requeuedAt: timestamp("requeued_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -6388,6 +6390,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NOT NULL AND ${table.origin} = 'm2'`,
+      ),
+    // The same walk of a web input's turns, not ended yet: these alone.
+    index("conversation_turns_web_status_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")

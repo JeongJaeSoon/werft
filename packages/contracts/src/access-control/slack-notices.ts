@@ -197,6 +197,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
+  // A mention's turn its writer never queued: ended, with nothing to try
+  // again from.
+  mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
     "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
@@ -390,6 +393,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionExpired:
       "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
+    mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
     rolloutLowered:
@@ -559,6 +563,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionExpired:
       "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
+    mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
     rolloutLowered:

@@ -1,6 +1,6 @@
 {
-  "id": "508adf5c-907e-462b-a772-3c4043dd3960",
-  "prevId": "7eed6637-e384-4250-9480-ec73c88d9231",
+  "id": "edb85e5c-dc16-4cbc-a7a7-aae545f37c5d",
+  "prevId": "508adf5c-907e-462b-a772-3c4043dd3960",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7936,6 +7936,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "requeued_at": {
+          "name": "requeued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8010,6 +8016,22 @@
           ],
           "isUnique": false,
           "where": "\"conversation_turns\".\"slack_status_reset_at\" IS NULL AND \"conversation_turns\".\"slack_installation_id\" IS NOT NULL AND \"conversation_turns\".\"origin\" = 'm2'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_turns_web_status_due_idx": {
+          "name": "conversation_turns_web_status_due_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"conversation_turns\".\"slack_status_reset_at\" IS NULL AND \"conversation_turns\".\"slack_installation_id\" IS NULL AND \"conversation_turns\".\"origin\" = 'm2' AND \"conversation_turns\".\"requester_kind\" = 'user'",
           "concurrently": false,
           "method": "btree",
           "with": {}

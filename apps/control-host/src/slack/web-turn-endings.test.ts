@@ -1,0 +1,397 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  CONVERSATION_SLOTS_DEFAULT,
+  CONVERSATION_TURN_LEASE_MS,
+  type ConversationTurnId,
+  clientMessageIdSchema,
+  conversationIdSchema,
+  conversationRuntimeIdSchema,
+  parseUserId,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import {
+  createConversationCalls,
+  endMentionTurns,
+  MENTION_TURN_ATTEMPTS,
+  PERSON_TURN_TAKE_MS,
+  SecretKey,
+  type WebInputTurnRequest,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createWebInputConversationTurns,
+  OPERATOR_TURN_TAKE_MS,
+} from "../api/conversation-runtime.ts";
+
+const MODEL = "claude-haiku-5";
+const release = {
+  id: "release-1",
+  connection_id: "anthropic",
+  runtime_config_snapshot: { model: MODEL },
+};
+const catalog = {
+  connections: {
+    anthropic: {
+      provider: { kind: "anthropic", endpoint: "https://api.anthropic.com" },
+      models: [MODEL],
+    },
+  },
+} as never;
+const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
+
+let client: PGlite;
+let db: schema.Database;
+const secretKey = SecretKey.fromHex(
+  randomBytes(32).toString("hex"),
+  "TEST_KEY",
+);
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as schema.Database;
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+async function world(): Promise<WebInputTurnRequest> {
+  const workspaceId = randomUUID();
+  const agentId = randomUUID();
+  const teamId = randomUUID();
+  await client.query(
+    "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
+    [teamId, workspaceId, `team-${teamId}`],
+  );
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: teamId,
+    slug: `agent-${agentId}`,
+    name: "agent",
+    conversationRollout: "on",
+    status: "active",
+  });
+  const userId = parseUserId(randomUUID());
+  await client.query(
+    `INSERT INTO users (id, email, password_hash, display_name)
+     VALUES ($1, $2, 'argon2id$placeholder', 'member')`,
+    [userId, `${userId}@example.invalid`],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [workspaceId, userId],
+  );
+  const conversationId = conversationIdSchema.parse(randomUUID());
+  await client.query(
+    `INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id)
+     VALUES ($1, $2, $3, 'dm', $4)`,
+    [conversationId, workspaceId, agentId, userId],
+  );
+  const taken = await schema
+    .createPostgresConversationInputStore(db)
+    .takeWebInput({
+      workspaceId,
+      agentId,
+      requesterUserId: userId,
+      conversationId,
+      topicId: null,
+      clientMessageId: clientMessageIdSchema.parse(`msg-${randomUUID()}`),
+      body: "what is the deploy setting?",
+    });
+  if (taken.outcome !== "taken") throw new Error(taken.outcome);
+  return {
+    workspaceId,
+    agentId,
+    conversationId,
+    topicId: taken.receipt.topicId,
+    inputId: taken.receipt.inputId,
+    requesterUserId: userId,
+    text: "what is the deploy setting?",
+  };
+}
+
+type Turn = {
+  id: ConversationTurnId;
+  state: string;
+  marked: boolean;
+  requeued: boolean;
+  attempt: number | null;
+  queue: string | null;
+};
+
+/** The input's tries, oldest first, with their queue rows. */
+async function triesOf(agentId: string): Promise<Turn[]> {
+  return (
+    await client.query<Turn>(
+      `SELECT t.id, t.state, t.slack_status_reset_at IS NOT NULL AS marked,
+         t.requeued_at IS NOT NULL AS requeued, q.attempt, q.state AS queue
+       FROM conversation_turns t
+       LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id
+       WHERE t.agent_id = $1 AND t.origin = 'm2'
+       ORDER BY t.created_at, t.id`,
+      [agentId],
+    )
+  ).rows;
+}
+
+/**
+ * The web start and the real turn-ending pass over PGlite, as the slack
+ * role runs it, every Slack call recorded. `lose` says which queue writes
+ * fail, by the try's attempt and how many times it was written.
+ */
+function harness(
+  now: () => Date,
+  lose: (attempt: number, writes: number) => boolean = () => false,
+) {
+  const slack: string[] = [];
+  const writes = new Map<string, number>();
+  const queue = schema.createPostgresConversationTurnQueue(db, secretKey);
+  const calls = createConversationCalls({
+    store: schema.createPostgresConversationCalls(db),
+    catalog,
+  });
+  const retries = schema.createPostgresMentionTurnRetries(db, secretKey);
+  const webTurns = createWebInputConversationTurns({
+    calls,
+    queue: {
+      // The try's own number is how many of the input's tries there are.
+      async enqueue(turn, entry) {
+        const n = (writes.get(turn.turn_id) ?? 0) + 1;
+        writes.set(turn.turn_id, n);
+        if (lose(entry.attempt, n)) throw new Error("queue down");
+        return queue.enqueue(turn, entry);
+      },
+    },
+    agents: {
+      get: async () => ({
+        agent: { status: "active" },
+        active_release: release,
+      }),
+    } as never,
+    rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
+    catalog,
+    runtimeKinds: ["claude_agent_sdk"],
+    retries,
+    now,
+  });
+  const noSlack =
+    (what: string) =>
+    async (turnId: unknown): Promise<never> => {
+      slack.push(`${what} ${String(turnId)}`);
+      return "none" as never;
+    };
+  const pass = () =>
+    endMentionTurns({
+      statuses: schema.createPostgresMentionTurnStatuses(db),
+      queue,
+      replies: schema.createPostgresConversationReplies(
+        db,
+        schema.createPostgresSlackOutboxStore(db),
+      ),
+      reactions: { react: noSlack("react") },
+      tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
+      calls,
+      retries,
+      answers: schema.createPostgresJudgmentAnswers(db),
+      retry: noSlack("retry"),
+      retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
+      requeueWeb: (turnId) => webTurns.requeue(turnId),
+      setStatus: noSlack("setStatus"),
+      takeMs: OPERATOR_TURN_TAKE_MS,
+      claimMs: 60_000,
+      limit: 50,
+      deadline: Date.now() + 60_000,
+      now,
+      logger: { info: () => {}, warn: () => {} },
+    });
+  return { queue, webTurns, pass, slack };
+}
+
+/** How a try goes once queued: answered, ended with no decision, or never taken. */
+type Run = "answered" | "failed" | "untaken";
+/** How many of the try's queue writes fail: once is queued again, twice is lost. */
+type Lost = 0 | 1 | 2;
+type Try = { run: Run; lost: Lost };
+
+/**
+ * Every course of tries: each ends the chain, or leads to the next, up to
+ * the last. One never taken waited a person's whole take time: the next
+ * would wait as long, so none follows it.
+ */
+function courses(): Try[][] {
+  const each: Try[] = (["answered", "failed", "untaken"] as const).flatMap(
+    (run) => ([0, 1, 2] as const).map((lost) => ({ run, lost })),
+  );
+  const ends = (step: Try, at: number) =>
+    step.run !== "failed" || step.lost === 2 || at === MENTION_TURN_ATTEMPTS;
+  const out: Try[][] = [];
+  const grow = (prefix: Try[]) => {
+    for (const step of each) {
+      const course = [...prefix, step];
+      if (ends(step, course.length)) out.push(course);
+      else grow(course);
+    }
+  };
+  grow([]);
+  return out;
+}
+
+test("every course of a web input's tries ends where the try table says: three tries at most, one out at a time, a try its writer never queued queued again once, one never taken in 30 min the last, each try marked done once, and no Slack call", async () => {
+  const cases = courses();
+  for (const course of cases) {
+    const name = course.map((step) => `${step.run}/${step.lost}`).join(" → ");
+    const asked = await world();
+    let clock = new Date(Date.now() + 24 * 60 * 60_000);
+    const { queue, webTurns, pass, slack } = harness(
+      () => clock,
+      (attempt, n) => {
+        const step = course[attempt - 1];
+        return step !== undefined && n <= step.lost;
+      },
+    );
+
+    await webTurns.start(asked).catch(() => {});
+    const ran = new Set<string>();
+    for (let step = 0; step < 30; step += 1) {
+      clock = new Date(clock.getTime() + 60_000);
+      const tries = await triesOf(asked.agentId);
+      expect([
+        name,
+        tries.filter((t) => t.state === "running").length <= 1,
+      ]).toEqual([name, true]);
+      const newest = tries.at(-1);
+      if (newest?.queue === "queued" && !ran.has(newest.id)) {
+        ran.add(newest.id);
+        const how = course[(newest.attempt ?? 0) - 1]?.run;
+        // No runtime there: the try waits its whole take time out.
+        if (how === "untaken") {
+          clock = new Date(clock.getTime() + PERSON_TURN_TAKE_MS);
+        } else {
+          const leased = await queue.lease({
+            runtimeId,
+            now: clock,
+            leaseMs: CONVERSATION_TURN_LEASE_MS,
+            slots: CONVERSATION_SLOTS_DEFAULT,
+          });
+          if (leased === null) throw new Error(`${name}: not leased`);
+          if (how === "answered") {
+            await client.query(
+              `UPDATE conversation_turns SET state = 'decided',
+                 decision = 'no_reply', ended_at = now() WHERE id = $1`,
+              [leased.turn_id],
+            );
+          }
+          await queue.report({
+            turnId: leased.turn_id,
+            leaseId: leased.lease_id,
+            runtimeId,
+            result:
+              how === "answered"
+                ? { outcome: "completed", text: "" }
+                : { outcome: "failed", reason: "engine_failed" },
+            now: clock,
+          });
+        }
+        continue;
+      }
+      if (tries.every((t) => t.marked)) break;
+      await pass();
+    }
+
+    const tries = await triesOf(asked.agentId);
+    const last = course.at(-1);
+    expect(
+      {
+        tries: tries.length,
+        attempts: tries.map((t) => t.attempt),
+        requeued: tries.map((t) => t.requeued),
+        allMarked: tries.every((t) => t.marked),
+        lastState: tries.at(-1)?.state,
+        slack,
+      },
+      name,
+    ).toEqual({
+      tries: course.length,
+      // A try lost twice never reached its queue.
+      attempts: course.map((step, i) => (step.lost === 2 ? null : i + 1)),
+      requeued: course.map((step) => step.lost > 0),
+      allMarked: true,
+      lastState:
+        last?.run === "answered" && last.lost < 2 ? "decided" : "no_decision",
+      slack: [],
+    });
+  }
+  expect(cases).toHaveLength(57);
+}, 600_000);
+
+/** When the try's queue row says it must be taken by, from its start. */
+async function takeByOf(agentId: string, start: Date): Promise<number> {
+  const { rows } = await client.query<{ take_by: Date }>(
+    `SELECT q.take_by FROM conversation_turn_queue q
+     JOIN conversation_turns t ON t.id = q.turn_id
+     WHERE t.agent_id = $1`,
+    [agentId],
+  );
+  return (rows[0]?.take_by.getTime() ?? 0) - start.getTime();
+}
+
+test("a web DM try with no runtime waits 30 min in its queue, as a mention's: not given up at 30 s, still waiting 1 ms before 30 min, ended untaken 1 ms after with no try after it and nothing in Slack", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { webTurns, pass, slack } = harness(() => clock);
+  const at = async (ms: number) => {
+    clock = new Date(start.getTime() + ms);
+    await pass();
+    return (await triesOf(asked.agentId)).map((t) => ({
+      state: t.state,
+      queue: t.queue,
+      marked: t.marked,
+    }));
+  };
+  const waiting = [{ state: "running", queue: "queued", marked: false }];
+
+  expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
+  expect(await takeByOf(asked.agentId, start)).toBe(1_800_000);
+  expect(await at(30_001)).toEqual(waiting);
+  expect(await at(1_799_999)).toEqual(waiting);
+  const ended = [{ state: "no_decision", queue: "ended", marked: true }];
+  expect(await at(1_800_001)).toEqual(ended);
+  expect(await at(3_600_000)).toEqual(ended);
+  expect(slack).toEqual([]);
+});
+
+test("a web try its writer never queued is queued again 30 s after it was written, not 1 ms sooner, though its queue then waits 30 min", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { webTurns, pass } = harness(
+    () => clock,
+    (_, writes) => writes === 1,
+  );
+  await webTurns.start(asked).catch(() => {});
+  // Written at the start, on the database's clock as on the pass's.
+  await client.query(
+    `UPDATE conversation_turns SET created_at = $1
+     WHERE agent_id = $2 AND origin = 'm2'`,
+    [start, asked.agentId],
+  );
+  const at = async (ms: number) => {
+    clock = new Date(start.getTime() + ms);
+    await pass();
+    return (await triesOf(asked.agentId)).map((t) => ({
+      requeued: t.requeued,
+      queue: t.queue,
+    }));
+  };
+
+  expect(await at(29_999)).toEqual([{ requeued: false, queue: null }]);
+  expect(await at(30_001)).toEqual([{ requeued: true, queue: "queued" }]);
+  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 1_800_000);
+});

@@ -5,6 +5,7 @@ import {
   type ConversationId,
   type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnId,
   clientMessageIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
@@ -14,15 +15,17 @@ import {
   parseUserId,
   type UserId,
 } from "@werft-ai/contracts";
-import { hashConversationCallToken } from "@werft-ai/platform";
+import { hashConversationCallToken, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberships, memberTeams, users } from "../schema.ts";
+import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
+import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
 
 let client: PGlite;
 let db: Database;
@@ -108,14 +111,23 @@ async function world(
   };
 }
 
-function issue(at: World, overrides: Partial<World> = {}) {
+function issue(
+  at: World,
+  overrides: Partial<World> = {},
+  retryOf?: ConversationTurnId,
+  how: { token?: string; requeue?: ConversationTurnId } = {},
+) {
   const w = { ...at, ...overrides };
-  const turnId = conversationTurnIdSchema.parse(randomUUID());
+  const turnId = how.requeue ?? conversationTurnIdSchema.parse(randomUUID());
   return {
     turnId,
     issued: createPostgresConversationCalls(db).issueWebInputTurnAtomic({
       turnId,
-      tokenHash: hashConversationCallToken(randomBytes(32).toString("hex")),
+      ...(retryOf === undefined ? {} : { retryOf }),
+      ...(how.requeue === undefined ? {} : { requeue: true as const }),
+      tokenHash: hashConversationCallToken(
+        how.token ?? randomBytes(32).toString("hex"),
+      ),
       workspaceId: w.workspaceId,
       agentId: w.agentId,
       conversationId: w.conversationId,
@@ -293,5 +305,293 @@ describe("a web input's turn", () => {
       { outcome: "unknown_conversation" },
     );
     expect(await m2Turns(w.agentId)).toEqual([]);
+  });
+});
+
+/** The queue's row of a try of `w`'s input: ended, or still waiting its take. */
+async function queued(
+  w: World,
+  turnId: ConversationTurnId,
+  attempt: number,
+  state: "queued" | "ended" = "ended",
+) {
+  const ended = state === "ended";
+  await client.query(
+    `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+       state, take_by, take_ms, ended_at, outcome, turn_nonce, turn_ciphertext,
+       input_kept_until)
+     VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', 0, $6, $7, $8, $9,
+       now() + interval '1 hour')`,
+    [
+      turnId,
+      w.inputId,
+      attempt,
+      w.topicId,
+      state,
+      ended ? new Date().toISOString() : null,
+      ended ? JSON.stringify({ state: "no_decision" }) : null,
+      ended ? null : randomBytes(12),
+      ended ? null : randomBytes(32),
+    ],
+  );
+}
+
+async function issued(at: World, retryOf?: ConversationTurnId) {
+  const { turnId, issued } = issue(at, {}, retryOf);
+  expect(await issued).toMatchObject({ outcome: "issued" });
+  return turnId;
+}
+
+const secret = () =>
+  SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+
+describe("a web input's turn ending", () => {
+  test("a web turn is due once its queue ended it, with no Slack thread; an operator's turn and one already marked done are not", async () => {
+    const statuses = createPostgresMentionTurnStatuses(db);
+    const w = await world();
+    const ended = await issued(w);
+    await queued(w, ended, 1);
+    const waiting = await world();
+    await queued(waiting, await issued(waiting), 1, "queued");
+    const done = await world();
+    const marked = await issued(done);
+    await queued(done, marked, 1);
+    await statuses.confirmReset(marked);
+    // An operator's turn has no installation either; its own pass ends it.
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
+         topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'operator', 'ops')`,
+      [randomUUID(), w.workspaceId, w.agentId, w.conversationId, w.topicId],
+    );
+
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([
+      {
+        turnId: ended,
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        createdAt: expect.any(Date),
+        web: true,
+        requeuedAt: null,
+      },
+    ]);
+    // No thread to tell, whatever the line.
+    const retries = createPostgresMentionTurnRetries(db, secret());
+    for (const line of [
+      "retrying",
+      "failed",
+      "budget",
+      "waiting",
+      "unfinished",
+    ] as const) {
+      expect(await retries.tell(ended, line), line).toBe("no_thread");
+    }
+    await statuses.confirmReset(ended);
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([]);
+  });
+
+  test("a web turn's next try reads its input's text, the person and the next attempt; one not the newest try is moved; the rollout not on is off", async () => {
+    const retries = createPostgresMentionTurnRetries(db, secret());
+    const w = await world();
+    const first = await issued(w);
+    await queued(w, first, 1);
+    const request = {
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      conversationId: w.conversationId,
+      topicId: w.topicId,
+      inputId: w.inputId,
+      requesterUserId: w.userId,
+      text: "what is the deploy setting?",
+    };
+    expect(await retries.webRequestOf(first)).toEqual({
+      ...request,
+      attempt: 1,
+    });
+
+    const second = await issued(w, first);
+    await queued(w, second, 2);
+    expect(await retries.webRequestOf(first)).toBe("moved");
+    expect(await retries.webRequestOf(second)).toEqual({
+      ...request,
+      attempt: 2,
+    });
+
+    await client.query(
+      `UPDATE agents SET conversation_rollout = 'shadow' WHERE id = $1`,
+      [w.agentId],
+    );
+    expect(await retries.webRequestOf(second)).toBe("off");
+    expect(
+      await retries.webRequestOf(conversationTurnIdSchema.parse(randomUUID())),
+    ).toBeNull();
+  });
+
+  test("a next try of a web input is written once: a second writer of it, or a first start after it, is a duplicate", async () => {
+    const w = await world();
+    const first = await issued(w);
+    // Not queued yet: no try follows a try the queue has not seen.
+    expect(await issue(w, {}, first).issued).toEqual({ outcome: "duplicate" });
+    await queued(w, first, 1);
+    expect(await issue(w).issued).toEqual({ outcome: "duplicate" });
+
+    const outcomes = (
+      await Promise.all([
+        issue(w, {}, first).issued,
+        issue(w, {}, first).issued,
+        issue(w, {}, first).issued,
+      ])
+    ).map((issued) => issued.outcome);
+    expect(outcomes.sort()).toEqual(["duplicate", "duplicate", "issued"]);
+    const [second] = (await m2Turns(w.agentId))
+      .map((turn) => conversationTurnIdSchema.parse(turn.id))
+      .filter((id) => id !== first);
+    if (second === undefined) throw new Error("no second try");
+    await queued(w, second, 2);
+
+    // The try followed already has its next; a first start has its turn.
+    expect(await issue(w, {}, first).issued).toEqual({ outcome: "duplicate" });
+    expect(await issue(w).issued).toEqual({ outcome: "duplicate" });
+    expect(await issue(w, {}, second).issued).toMatchObject({
+      outcome: "issued",
+    });
+    expect(await m2Turns(w.agentId)).toHaveLength(3);
+    expect(await permits(w.agentId)).toHaveLength(3);
+  });
+});
+
+const tokenOpens = async (token: string) =>
+  createPostgresConversationCalls(db).peekTurnCall({
+    tokenHash: hashConversationCallToken(token),
+  });
+
+const requeuedAt = async (turnId: ConversationTurnId) =>
+  (
+    await client.query<{ requeued_at: Date | null }>(
+      "SELECT requeued_at FROM conversation_turns WHERE id = $1",
+      [turnId],
+    )
+  ).rows[0]?.requeued_at ?? null;
+
+describe("a web input's try its writer never queued", () => {
+  test("it is queued again once as the same turn and permit: the permit under the new token, the old one opening nothing, a second time a duplicate", async () => {
+    const w = await world();
+    const minted = randomBytes(32).toString("hex");
+    const first = issue(w, {}, undefined, { token: minted });
+    expect(await first.issued).toMatchObject({ outcome: "issued" });
+    expect(await tokenOpens(minted)).toEqual({ connectionId: "anthropic" });
+
+    const fresh = randomBytes(32).toString("hex");
+    expect(
+      await issue(w, {}, undefined, { token: fresh, requeue: first.turnId })
+        .issued,
+    ).toEqual({ outcome: "issued", expiresAt: expect.any(Date), place: "dm" });
+
+    expect(await tokenOpens(minted)).toBeNull();
+    expect(await tokenOpens(fresh)).toEqual({ connectionId: "anthropic" });
+    expect(await m2Turns(w.agentId)).toEqual([
+      expect.objectContaining({ id: first.turnId, state: "running" }),
+    ]);
+    expect(await permits(w.agentId)).toHaveLength(1);
+    expect(await requeuedAt(first.turnId)).toBeInstanceOf(Date);
+
+    const again = randomBytes(32).toString("hex");
+    expect(
+      await issue(w, {}, undefined, { token: again, requeue: first.turnId })
+        .issued,
+    ).toEqual({ outcome: "duplicate" });
+    expect(await tokenOpens(again)).toBeNull();
+    expect(await tokenOpens(fresh)).toEqual({ connectionId: "anthropic" });
+  });
+
+  test("a try its queue holds, one ended, or one with a try after it is not queued again; nor under a rollout not on or a paused agent", async () => {
+    const requeue = (w: World, turnId: ConversationTurnId) =>
+      issue(w, {}, undefined, { requeue: turnId }).issued;
+
+    const held = await world();
+    const inQueue = await issued(held);
+    await queued(held, inQueue, 1, "queued");
+    expect(await requeue(held, inQueue)).toEqual({ outcome: "duplicate" });
+
+    const ended = await world();
+    const endedTry = await issued(ended);
+    await client.query(
+      `UPDATE conversation_turns SET state = 'no_decision', ended_at = now()
+       WHERE id = $1`,
+      [endedTry],
+    );
+    expect(await requeue(ended, endedTry)).toEqual({ outcome: "duplicate" });
+
+    const followed = await world();
+    const firstTry = await issued(followed);
+    await queued(followed, firstTry, 1);
+    await issued(followed, firstTry);
+    expect(await requeue(followed, firstTry)).toEqual({
+      outcome: "duplicate",
+    });
+
+    for (const [change, outcome] of [
+      ["conversation_rollout = 'shadow'", "rollout_off"],
+      ["status = 'paused'", "agent_inactive"],
+    ] as const) {
+      const w = await world();
+      const turnId = await issued(w);
+      await client.query(`UPDATE agents SET ${change} WHERE id = $1`, [
+        w.agentId,
+      ]);
+      expect([change, await requeue(w, turnId)]).toEqual([change, { outcome }]);
+      expect(await requeuedAt(turnId)).toBeNull();
+    }
+  });
+
+  test("its input is read with no queue row: the text, the person and its own attempt; null for no web try, off under a rollout not on", async () => {
+    const retries = createPostgresMentionTurnRetries(db, secret());
+    const w = await world();
+    const first = await issued(w);
+    const request = {
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      conversationId: w.conversationId,
+      topicId: w.topicId,
+      inputId: w.inputId,
+      requesterUserId: w.userId,
+      text: "what is the deploy setting?",
+    };
+    expect(await retries.webRequeueOf(first)).toEqual({
+      ...request,
+      attempt: 1,
+    });
+
+    await queued(w, first, 1);
+    const second = await issued(w, first);
+    expect(await retries.webRequeueOf(second)).toEqual({
+      ...request,
+      attempt: 2,
+    });
+
+    expect(
+      await retries.webRequeueOf(conversationTurnIdSchema.parse(randomUUID())),
+    ).toBeNull();
+    await client.query(
+      `UPDATE agents SET conversation_rollout = 'off' WHERE id = $1`,
+      [w.agentId],
+    );
+    expect(await retries.webRequeueOf(second)).toBe("off");
+  });
+
+  test("a web try queued again is due with the time it was, until its queue holds it", async () => {
+    const statuses = createPostgresMentionTurnStatuses(db);
+    const w = await world();
+    const first = await issued(w);
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([
+      expect.objectContaining({ turnId: first, requeuedAt: null }),
+    ]);
+
+    await issue(w, {}, undefined, { requeue: first }).issued;
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([
+      expect.objectContaining({ turnId: first, requeuedAt: expect.any(Date) }),
+    ]);
+    await queued(w, first, 1, "queued");
+    expect(await statuses.due(10, 60_000, new Date())).toEqual([]);
   });
 });
