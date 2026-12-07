@@ -106,7 +106,7 @@ export const executionLimitsKo = {
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
   "limits.share.title": "실행 몫",
   "limits.share.hint":
-    "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 남으면 몫을 넘겨서도 쓰고, 몫은 아무리 작아도 한 자리입니다.",
+    "사람 한 명이나 에이전트 하나가 덜 양보하며 쓰는 실행 자리의 비율입니다. 자리가 모자랄 때 몫 안의 사람이나 에이전트가 먼저 받는 차례를 정할 뿐, 몫을 넘었다고 거절하지 않습니다. 몫은 아무리 작아도 한 자리입니다.",
   "limits.share.detail":
     "몫을 넘겨 쓴 자리는 몫 아래의 다른 사람이나 에이전트가 기다리면 턴이 끝날 때 바로 돌려줍니다.",
   "limits.share.label": "한 주인의 실행 몫 (%)",
@@ -410,7 +410,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.saved": "Saved the session token limit.",
     "limits.share.title": "Execution share",
     "limits.share.hint":
-      "The part of the execution slots one person or one agent uses without giving way. With slots to spare it may use more, and a share is never under one slot.",
+      "The part of the execution slots one person or one agent uses without giving way. It only orders who is served first when slots run short: past it nothing is refused. A share is never under one slot.",
     "limits.share.detail":
       "A slot used past the share goes back at the end of its turn as soon as another person or agent under its share waits for one.",
     "limits.share.label": "Execution share per owner (%)",
@@ -719,7 +719,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
     "limits.share.title": "実行枠の取り分",
     "limits.share.hint":
-      "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が余っていれば取り分を超えて使えます。取り分は最低でも 1 枠です。",
+      "1 人または 1 つのエージェントが譲らずに使える実行枠の割合です。枠が足りないときに取り分に満たない人やエージェントが先に受け取る順番を決めるだけで、取り分を超えても断りません。取り分は最低でも 1 枠です。",
     "limits.share.detail":
       "取り分を超えて使った枠は、取り分に満たない他の人やエージェントが待っていると、ターンの終わりにすぐ返します。",
     "limits.share.label": "所有者ごとの実行枠の取り分 (%)",

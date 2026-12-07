@@ -775,15 +775,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     sessionId,
     owner,
     source,
-    borrowed,
     long: isLong,
     carriesYield,
   } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
-    // Past its owner's share a session takes only a slot that is free: it
-    // asks no idle worker to stop, and neither does anyone after it, who
-    // runs at least as much.
-    if (free <= 0 && borrowed) break;
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
