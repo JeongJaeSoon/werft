@@ -3,7 +3,19 @@ import type {
   SlackChannelSharing,
   SlackUnheardReason,
 } from "@werft-ai/contracts";
-import { createThreadPostTexts } from "@werft-ai/platform";
+import {
+  conversationIdSchema,
+  conversationRuntimeIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+  conversationTurnLeaseIdSchema,
+} from "@werft-ai/contracts";
+import {
+  type ConversationToolTurn,
+  createConversationReadTools,
+  createThreadPostTexts,
+  READ_TOOL_DATA_NOTE,
+} from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
 import { createSlackAudience } from "./slack-audience.ts";
 import {
@@ -529,5 +541,153 @@ describe("a DM topic's Slack posts over the Slack API", () => {
       [at(29, "100")]: { state: "unavailable" },
     });
     expect(replies()).toHaveLength(2);
+  });
+});
+
+describe("a conversation turn's read_thread over the Slack API", () => {
+  const TS = "1765083600.000100";
+
+  /** One turn's read_thread, on an app Slack will not tell whether it is shared. */
+  async function readThread(
+    channelId: string,
+    place: ConversationToolTurn["place"],
+  ) {
+    const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
+    const token = fakeSlackValue("xoxb");
+    slack.apps.set("A0TURN", {
+      appId: "A0TURN",
+      clientId: "1.1",
+      clientSecret: fakeSlackValue("client"),
+      signingSecret: fakeSlackValue("signing"),
+      manifest: {},
+      botTokens: [token],
+    });
+    slack.threads.set(`${channelId}/${TS}`, [
+      { ts: TS, user: "U0ME", text: "mine" },
+      { ts: "1765083600.000200", botId: "B0TURN", text: "answer" },
+    ]);
+    const api = createSlackBotApi({
+      apiUrl: "http://slack.test/api",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+        (await slack.handle(new Request(input, init))) ??
+        new Response("not found", { status: 404 })) as typeof fetch,
+    });
+    const warned: unknown[] = [];
+    const logger = {
+      warn: (_message: string, fields?: Record<string, unknown>) => {
+        warned.push(fields);
+      },
+    };
+    const turn: ConversationToolTurn = {
+      turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
+      workspaceId: crypto.randomUUID(),
+      agentId: crypto.randomUUID(),
+      conversationId: conversationIdSchema.parse(crypto.randomUUID()),
+      topicId: conversationTopicIdSchema.parse(crypto.randomUUID()),
+      requester: { kind: "slack_user", id: "U0ME" },
+      installationId: "install-1",
+      place,
+      thread: { teamId: "T0ACME", channelId, ts: TS },
+    };
+    const unused = () => Promise.reject(new Error("not asked here"));
+    const tools = createConversationReadTools({
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        recordDecision: unused,
+        closeThreadReads: unused,
+        addDirectSources: async () => true,
+        deletedAmong: async () => [],
+        endedTurns: unused,
+        openTasks: unused,
+        previousTurn: unused,
+      },
+      threads: createSlackThreadReader({
+        slack: api,
+        audience: createSlackAudience({
+          slack: {
+            ...api,
+            channelSharing: () =>
+              Promise.reject(
+                new SlackApiError("conversations.info", "missing_scope", true),
+              ),
+          },
+          bindings: { recordExternalShared: async () => true },
+          logger,
+        }),
+        botToken: async () => token,
+        logger,
+      }),
+      door: {
+        membership: async () => "member",
+        slackMembership: async () => "member",
+      },
+      contexts: { channelSummary: unused },
+    });
+    const answered = await tools.call({
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      turnId: turn.turnId,
+      leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+      tool: "read_thread",
+    });
+    return { answered, warned };
+  }
+
+  test("a DM turn reads its thread's posts; a turn with no DM behind it, or a private channel's, is unavailable", async () => {
+    const dm = await readThread("D0ME", {
+      kind: "dm",
+      personUserId: crypto.randomUUID(),
+    });
+    expect(dm.answered.outcome).toBe("read");
+    expect(
+      dm.answered.outcome === "read" ? JSON.parse(dm.answered.text) : null,
+    ).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "thread",
+      messages: [
+        { ts: "1765083600.000100", author: "U0ME", text: "mine" },
+        { ts: "1765083600.000200", author: "bot", text: "answer" },
+      ],
+    });
+    expect(dm.warned).toEqual([]);
+
+    const unheld = await readThread("D0ME", {
+      kind: "channel",
+      teamId: "T0ACME",
+      channelId: "D0ME",
+      private: false,
+    });
+    expect(unheld.answered).toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+    expect(unheld.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: expect.any(String),
+        channel_id: "D0ME",
+        slack_error: "missing_scope",
+      },
+    ]);
+
+    const secret = await readThread("G0SECRET", {
+      kind: "channel",
+      teamId: "T0ACME",
+      channelId: "G0SECRET",
+      private: true,
+    });
+    expect(secret.answered).toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+    expect(secret.warned).toEqual([
+      {
+        event: "slack.audience.unconfirmed",
+        method: "conversations.info",
+        agent_id: expect.any(String),
+        channel_id: "G0SECRET",
+        slack_error: "missing_scope",
+      },
+    ]);
   });
 });

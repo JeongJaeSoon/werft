@@ -83,6 +83,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const seen = {
     admitted: [] as unknown[],
     threadReads: 0,
+    threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
     doors: [] as unknown[],
@@ -122,8 +123,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const tools = createConversationReadTools({
     store,
     threads: {
-      async read() {
+      async read(input) {
         seen.threadReads += 1;
+        seen.threadDms.push(input.dm);
         return state.thread;
       },
     },
@@ -245,6 +247,22 @@ describe("createConversationReadTools", () => {
     });
     expect(s.seen.closed).toEqual([s.turn.turnId]);
     expect(s.seen.added).toEqual([]);
+  });
+
+  test("a DM turn's thread is read as a DM's; a channel turn's, a D… channel's too, as none", async () => {
+    const dm = setup(
+      turnOf({
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+        thread: { teamId: "T1", channelId: "D1", ts: "100.0" },
+      }),
+    );
+    await dm.call("read_thread");
+    expect(dm.seen.threadDms).toEqual([true]);
+    const channel = setup(
+      turnOf({ thread: { teamId: "T1", channelId: "D1", ts: "100.0" } }),
+    );
+    await channel.call("read_thread");
+    expect(channel.seen.threadDms).toEqual([false]);
   });
 
   test("a topic with no thread reads an empty one, and asks Slack nothing", async () => {
