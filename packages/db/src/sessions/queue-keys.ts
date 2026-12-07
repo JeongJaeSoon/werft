@@ -3,7 +3,7 @@ import {
   type QueueSourceKey,
   queueKeysOf,
 } from "@werft-ai/contracts/queue-keys";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
@@ -69,6 +69,50 @@ export function personTurn(input: {
     carried_from?: unknown;
   };
   return PERSON_METHODS.has(method) && carried === undefined;
+}
+
+/**
+ * What a new turn stores of the person behind its input: `sentByPerson`
+ * (personTurn), and `fromPersonMessage`, an input handed on from a person's
+ * own message. Only a person's mention or DM hands one on: the agent's own
+ * conversation turns have no requester and may only answer. Such a turn
+ * waits in line as the session's work, but its model calls are the person's
+ * to wait on (providerCallGrade).
+ */
+export function turnPersonFlags(input: {
+  requesterKind?: string | null;
+  requesterAuth?: unknown;
+  handedOn: boolean;
+}) {
+  return {
+    sentByPerson: personTurn(input),
+    fromPersonMessage:
+      input.handedOn && personTurn({ ...input, handedOn: false }),
+  };
+}
+
+/** turnPersonFlags of the turn the attempt runs now; null for none. */
+export async function runningTurnPersonFlags(
+  db: Database,
+  attempt: { sessionId: string; attemptId: string },
+) {
+  const [turn] = await db
+    .select({
+      id: turns.id,
+      sentByPerson: turns.sentByPerson,
+      fromPersonMessage: turns.fromPersonMessage,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, attempt.sessionId),
+        eq(turns.attemptId, attempt.attemptId),
+        eq(turns.status, "running"),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return turn ?? null;
 }
 
 /**

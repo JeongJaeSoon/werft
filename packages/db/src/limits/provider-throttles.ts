@@ -3,6 +3,7 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { conversationCalls, providerThrottles } from "../schema.ts";
 import { sessionConnectionId } from "../sessions/index.ts";
+import { lockProviderLine, providerCallHeldBack } from "./provider-line.ts";
 
 export type ProviderThrottleReport = {
   /** Whose call the provider answered: a session's or a conversation call's. */
@@ -10,6 +11,8 @@ export type ProviderThrottleReport = {
   /** The model the call named. */
   model: string;
   retryAfterSeconds: number;
+  /** The proxy's exchange the call was; its row in the line waits again. */
+  exchangeId?: string | undefined;
 };
 
 /**
@@ -26,26 +29,48 @@ export async function recordProviderThrottle(
       ? await sessionConnectionId(db, report.call.sessionId)
       : await callConnectionId(db, report.call.conversationCallId);
   if (connectionId === null) return "unknown_call";
-  const now = sql`clock_timestamp()`;
-  await db
-    .insert(providerThrottles)
-    .values({
-      connectionId,
-      model: report.model,
-      throttledUntil: sql`clock_timestamp() + make_interval(secs => ${report.retryAfterSeconds}::int)`,
-      lastThrottledAt: now,
-      throttledCount: 1,
-      firstThrottledAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [providerThrottles.connectionId, providerThrottles.model],
-      set: {
-        throttledUntil: sql`GREATEST(${providerThrottles.throttledUntil}, excluded.throttled_until)`,
-        lastThrottledAt: sql`excluded.last_throttled_at`,
-        throttledCount: sql`${providerThrottles.throttledCount} + 1`,
-      },
-    });
+  await keepProviderThrottle(db, { ...report, connectionId });
   return "recorded";
+}
+
+/** recordProviderThrottle once the call's connection is told. */
+export async function keepProviderThrottle(
+  db: Database,
+  report: Omit<ProviderThrottleReport, "call"> & { connectionId: string },
+): Promise<void> {
+  const now = sql`clock_timestamp()`;
+  const { connectionId, exchangeId } = report;
+  await db.transaction(async (tx) => {
+    await lockProviderLine(tx, { connectionId, model: report.model });
+    const [kept] = await tx
+      .insert(providerThrottles)
+      .values({
+        connectionId,
+        model: report.model,
+        throttledUntil: sql`clock_timestamp() + make_interval(secs => ${report.retryAfterSeconds}::int)`,
+        lastThrottledAt: now,
+        throttledCount: 1,
+        firstThrottledAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [providerThrottles.connectionId, providerThrottles.model],
+        set: {
+          throttledUntil: sql`GREATEST(${providerThrottles.throttledUntil}, excluded.throttled_until)`,
+          lastThrottledAt: sql`excluded.last_throttled_at`,
+          throttledCount: sql`${providerThrottles.throttledCount} + 1`,
+          // The line goes again from its head once this wait is over.
+          probeOutAt: null,
+        },
+      })
+      .returning({ until: providerThrottles.throttledUntil });
+    if (exchangeId !== undefined && kept !== undefined) {
+      await providerCallHeldBack(
+        tx,
+        exchangeId,
+        sql`${kept.until.toISOString()}::timestamptz`,
+      );
+    }
+  });
 }
 
 async function callConnectionId(

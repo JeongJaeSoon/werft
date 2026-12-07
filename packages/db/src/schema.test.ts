@@ -187,6 +187,7 @@ describe("database schema", () => {
       "password_resets",
       "pending_requests",
       "permission_grants",
+      "provider_call_line",
       "provider_connections",
       "provider_exchanges",
       "provider_throttles",

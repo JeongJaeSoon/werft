@@ -363,6 +363,17 @@ describe("a person's own message in a session that ran long", () => {
     });
   });
 
+  test("a task turn a person's message handed on still waits as the session's long work", async () => {
+    await longWorkHoldsItsSlot();
+    const handedOn = await ranLongThenQueued("agent:b", [false]);
+    await db
+      .update(turns)
+      .set({ fromPersonMessage: true })
+      .where(eq(turns.sessionId, handedOn.sessionId));
+
+    expect(await placeOf(handedOn.sessionId)).toBeNull();
+  });
+
   test("a turn from a release that does not write the mark keeps the session's day", async () => {
     await longWorkHoldsItsSlot();
     const old = await ranLongThenQueued("agent:b", [null]);
@@ -408,6 +419,27 @@ describe("a person's own message in a session that ran long", () => {
       .where(
         and(eq(turns.sessionId, carried.sessionId), eq(turns.sequence, 2)),
       );
+
+    const line = await readLineFacts(db, {
+      limit: 10,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      longWork: LONG_WORK,
+    });
+
+    expect(line.longRunning).toBe(1);
+  });
+
+  test("a slot running no person's turn is long work though a person's turn waits behind it", async () => {
+    const held = await ranLongThenQueued("agent:b", [false, true]);
+    await launchSession(db, { sessionId: held.sessionId });
+    await db
+      .update(turns)
+      .set({
+        status: "running",
+        startedAt: sql`clock_timestamp() - interval '60 seconds'`,
+      })
+      .where(and(eq(turns.sessionId, held.sessionId), eq(turns.sequence, 2)));
 
     const line = await readLineFacts(db, {
       limit: 10,
