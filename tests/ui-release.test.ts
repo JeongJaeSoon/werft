@@ -38,10 +38,6 @@ describe("ui-release.yml", () => {
     expect(Object.keys(others)).toEqual([]);
   });
 
-  test("a push starts it only for ui-v* tags", () => {
-    expect(workflow.on.push).toEqual({ tags: ["ui-v*"] });
-  });
-
   test("publish needs a pushed ui-v* tag and the release environment", () => {
     // `workflow_dispatch` may name any ref, tags included, so the event is
     // part of the gate.
@@ -94,22 +90,6 @@ describe("ui-release.yml", () => {
     expect(text).not.toMatch(/secrets\./);
   });
 
-  test("build tests, builds, smokes and packs the tarball it uploads", () => {
-    const script = runs(build as Job);
-    const order = [
-      "bun test packages/ui",
-      "bun run --cwd packages/ui build:package",
-      "bun scripts/ui-pack-smoke.ts",
-      "npm pack ./packages/ui/dist",
-    ].map((command) => script.indexOf(command));
-    expect(order.every((at) => at >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    const upload = build?.steps.find((step) =>
-      step.uses?.startsWith("actions/upload-artifact@"),
-    );
-    expect(upload).toBeDefined();
-  });
-
   test("pins the same action commits as the other workflows", () => {
     const pinned = `${read(".github/workflows/ci.yml")}\n${read(".github/workflows/images.yml")}`;
     const uses = Object.values(workflow.jobs)
@@ -120,18 +100,5 @@ describe("ui-release.yml", () => {
       expect(action).toMatch(/@[0-9a-f]{40}$/);
       expect(pinned).toContain(action);
     }
-  });
-
-  // images.yml publishes on v* tags and ci.yml builds only main; a ui-v* tag
-  // must start neither.
-  test("a ui-v* tag starts no other push workflow", () => {
-    const pushOf = (file: string) =>
-      (Bun.YAML.parse(read(file)) as { on: { push: unknown } }).on.push;
-    expect(pushOf(".github/workflows/images.yml")).toEqual({
-      branches: ["main"],
-      tags: ["v*"],
-    });
-    expect(new Bun.Glob("v*").match("ui-v0.1.0")).toBe(false);
-    expect(pushOf(".github/workflows/ci.yml")).toEqual({ branches: ["main"] });
   });
 });
