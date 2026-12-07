@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationRollout,
   type ConversationTopicId,
@@ -517,7 +518,7 @@ describe("a web message no turn answered", () => {
       [{ status: "paused", rollout: "off", release: null }, "agent_paused"],
       [{ rollout: "shadow", release: null }, "rollout_not_on"],
       [{ rollout: "off" }, "rollout_not_on"],
-      [{ rollout: null }, "rollout_not_on"],
+      [{ rollout: null }, "agent_deleted"],
       [{ release: null }, "no_active_release"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
       [
@@ -538,6 +539,42 @@ describe("a web message no turn answered", () => {
     ];
     for (const [state, reason] of cases) {
       const { messages } = await readWith(state, [webMessage()]);
+      expect([JSON.stringify(state), messages[0]?.not_started]).toEqual([
+        JSON.stringify(state),
+        { reason },
+      ]);
+    }
+  });
+
+  test("a text past a turn's input is too long, after every cause of the agent's own", async () => {
+    const long = {
+      ...webMessage(),
+      body: "x".repeat(CONVERSATION_TURN_TEXT_MAX + 1),
+    };
+    const atMost = {
+      ...webMessage(),
+      body: "x".repeat(CONVERSATION_TURN_TEXT_MAX),
+    };
+    const gone = {
+      ...webMessage(),
+      body: null,
+      body_state: "unavailable" as const,
+    };
+    const ready = await readWith({}, [long, atMost, gone]);
+    expect(ready.messages.map((m) => m.not_started?.reason)).toEqual([
+      "too_long",
+      "can_start",
+      "can_start",
+    ]);
+    const cases: [AgentState, DmNotStartedReason][] = [
+      [{ gone: true }, "agent_deleted"],
+      [{ status: "paused" }, "agent_paused"],
+      [{ rollout: "shadow" }, "rollout_not_on"],
+      [{ release: null }, "no_active_release"],
+      [{ release: { connection: "gone" } }, "connection_unavailable"],
+    ];
+    for (const [state, reason] of cases) {
+      const { messages } = await readWith(state, [long]);
       expect([JSON.stringify(state), messages[0]?.not_started]).toEqual([
         JSON.stringify(state),
         { reason },

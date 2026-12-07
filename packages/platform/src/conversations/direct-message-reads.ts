@@ -1,14 +1,15 @@
-import type {
-  AuthorizationAction,
-  AuthorizationDecision,
-  ConversationId,
-  ConversationTopicId,
-  DmMessage,
-  DmNotStartedReason,
-  ListDmTopicsQuery,
-  ListDmTopicsResponse,
-  ReadDmTopicQuery,
-  ReadDmTopicResponse,
+import {
+  type AuthorizationAction,
+  type AuthorizationDecision,
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationId,
+  type ConversationTopicId,
+  type DmMessage,
+  type DmNotStartedReason,
+  type ListDmTopicsQuery,
+  type ListDmTopicsResponse,
+  type ReadDmTopicQuery,
+  type ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -25,6 +26,22 @@ import {
   storedRuntimeRuns,
 } from "../catalog/index.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import {
+  type WebInputTurnRefusal,
+  type WebInputTurnStanding,
+  webInputTurnRefusal,
+} from "./web-inputs.ts";
+
+// A refusal of the turn start under the name a DM read gives it.
+const NOT_STARTED_REASONS: Record<WebInputTurnRefusal, DmNotStartedReason> = {
+  unknown_agent: "agent_deleted",
+  archived: "agent_archived",
+  paused: "agent_paused",
+  rollout_off: "rollout_not_on",
+  no_active_release: "no_active_release",
+  connection_unavailable: "connection_unavailable",
+  too_long: "too_long",
+};
 
 /**
  * The decision a DM read stands on: the person's own `conversation.view`, or
@@ -69,28 +86,28 @@ function requireGrant(grant: ConversationReadGrant | null): ConversationId {
 export function createDirectMessageReads(deps: ReadDeps) {
   const { store, agents, catalog, runtimeKinds } = deps;
 
-  // In the order a web input's turn start refuses them.
-  async function notStartedReason(
+  // What a web input's turn start would find of the agent now; the text is
+  // each message's own.
+  async function agentStanding(
     workspaceId: string,
     agentId: string,
-  ): Promise<DmNotStartedReason> {
+  ): Promise<Omit<WebInputTurnStanding, "tooLong">> {
     const record = await agents.get(workspaceId, agentId);
-    if (record === null) return "agent_deleted";
-    if (record.agent.status === "archived") return "agent_archived";
-    if (record.agent.status === "paused") return "agent_paused";
-    if ((await store.rollout({ workspaceId, agentId })) !== "on") {
-      return "rollout_not_on";
-    }
-    const release = record.active_release;
-    if (release === null) return "no_active_release";
-    if (
-      connectionOf(catalog, release.connection_id) === undefined ||
-      typeof release.runtime_config_snapshot.model !== "string" ||
-      !storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds)
-    ) {
-      return "connection_unavailable";
-    }
-    return "can_start";
+    const rollout =
+      record === null ? null : await store.rollout({ workspaceId, agentId });
+    const release = record?.active_release ?? null;
+    return {
+      agent:
+        record === null || rollout === null
+          ? null
+          : { status: record.agent.status, rollout },
+      release: release !== null,
+      connection:
+        release !== null &&
+        connectionOf(catalog, release.connection_id) !== undefined &&
+        typeof release.runtime_config_snapshot.model === "string" &&
+        storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds),
+    };
   }
 
   return {
@@ -127,16 +144,21 @@ export function createDirectMessageReads(deps: ReadDeps) {
       if (read === null) return null;
       const unanswered = (message: DmMessage) =>
         message.source === "web" && message.turns.length === 0;
-      const reason = read.messages.some(unanswered)
-        ? await notStartedReason(workspaceId, read.agentId)
+      const standing = read.messages.some(unanswered)
+        ? await agentStanding(workspaceId, read.agentId)
         : null;
       return {
         topic: read.topic,
-        messages: read.messages.map((message) =>
-          reason !== null && unanswered(message)
-            ? { ...message, not_started: { reason } }
-            : message,
-        ),
+        messages: read.messages.map((message) => {
+          if (standing === null || !unanswered(message)) return message;
+          const refusal = webInputTurnRefusal({
+            ...standing,
+            tooLong: (message.body ?? "").length > CONVERSATION_TURN_TEXT_MAX,
+          });
+          const reason =
+            refusal === null ? "can_start" : NOT_STARTED_REASONS[refusal];
+          return { ...message, not_started: { reason } };
+        }),
         next_cursor: read.nextCursor,
       };
     },
