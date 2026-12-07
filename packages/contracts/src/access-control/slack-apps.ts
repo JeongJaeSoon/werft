@@ -17,8 +17,6 @@ import { workspaceParamsSchema } from "./workspaces.ts";
  * instruction sent from the web or the API under its sender's name, and a
  * task's posts under "agent [task]". `reactions:write` puts the one 👀 on a
  * message the agent will answer; the app reads no one's reactions.
- * `im:write` opens the app's DM with a person who wrote to the agent from
- * the web first, to mirror that message there; nothing else opens one.
  */
 export const BOT_SCOPES = [
   "assistant:write",
@@ -34,7 +32,6 @@ export const BOT_SCOPES = [
   "channels:join",
   "groups:write",
   "reactions:write",
-  "im:write",
 ] as const;
 
 /**

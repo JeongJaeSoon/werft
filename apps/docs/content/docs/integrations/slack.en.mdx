@@ -97,15 +97,6 @@ What the agent posts in a session's thread (answers, failure and waiting notices
 
 The agent app holds the bot scope `reactions:write`. It is the scope for putting one 👀 on a message the agent will answer, once per message; when an agent whose conversation rollout is `on` ends a mention in a reply, a new task or a handoff to an open task, it goes on that message; staying quiet puts none. An app without the scope puts none, and the answer still goes out. The app reads no one's reactions and does not receive `reaction_added` events. An app installed before this scope keeps working as installed, and the app box in the console's Slack tab shows "Slack reapproval needed"; installing the app again with **Reapprove** grants the scope ([Connect Slack in the console](/integrations/slack-console)).
 
-The agent app holds the bot scope `im:write`. A DM message sent to the agent from the web console is mirrored in that person's Slack DM as `name (Web console)`. When Werft does not know the DM between that person and the app yet (the person never talked to the agent in a Slack DM, and no earlier web message was mirrored), the app opens it (`conversations.open`). The scope is used for that alone: only a message the person sent first from the web opens a DM, never the agent's answer or anything else. These messages are not posted to Slack and stay on the web, and are not posted later when things change:
-
-- a message from a person with no Slack account linked
-- the agent's app not installed in the Slack team the person linked
-- a message sent while the agent's DM is turned off (mode `off`); once it is on again, messages from then on are mirrored
-- a DM to open when the app lacks `im:write`, or one Slack refused to open. When Slack does not answer or asks to slow down, the next pass opens it again
-
-An app installed before this scope mirrors only into DMs Werft already knows, and a message whose DM would have to be opened stays on the web. The app box in the console's Slack tab shows "Slack reapproval needed"; installing the app again with **Reapprove** grants the scope ([Connect Slack in the console](/integrations/slack-console)).
-
 When a mention or DM turn of an agent whose conversation rollout is `on` ends with no decision (a model error, the time limit, a turn limit), the agent says `I couldn't answer just now. I'll try again.` once in the thread and tries the same message again. The second try starts at once, the third 10 seconds after the second ends. Each try reserves its own model calls. When all three end with no decision, it says `I tried three times but couldn't answer. Please mention me again in a moment.` Meanwhile the thread shows as processing, and goes back once it is over. It does not try again when:
 
 - a budget account refused the call: the budget notice alone is said;

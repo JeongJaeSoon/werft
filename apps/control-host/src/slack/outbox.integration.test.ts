@@ -301,7 +301,9 @@ async function agentInSlack({
   await createPostgresSlackAppStore(db, key).storeBotToken({
     workspaceId,
     slackAppId,
-    scopes: [...BOT_SCOPES],
+    // im:write joins BOT_SCOPES with the web DM's write route; the DM
+    // mirror's own tests take it from an admin's grant meanwhile.
+    scopes: [...BOT_SCOPES, "im:write"],
     botToken: BOT_CREDENTIAL,
   });
   await registerSlackInstallation(db, {
