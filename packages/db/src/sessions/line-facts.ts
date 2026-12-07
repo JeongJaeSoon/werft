@@ -93,6 +93,27 @@ export function sessionRanLong(
   ) >= ${times.sessionSec}::double precision`;
 }
 
+/**
+ * Whether the session's work is long: the session ran long
+ * (`sessionRanLong`), or its last turn that ran ran `turnSec`. A turn's end
+ * and the line read this one condition, so a slot given back as long work
+ * is not taken again by its session as short work.
+ */
+export function workRanLong(
+  sessionId: AnyPgColumn | string,
+  times: LongWorkTimes,
+): SQL<boolean> {
+  return sql<boolean>`(${sessionRanLong(sessionId, times)} OR COALESCE((
+    SELECT ${turns.endedAt} - ${turns.startedAt}
+      >= ${times.turnSec}::double precision * interval '1 second'
+    FROM ${turns}
+    WHERE ${turns.sessionId} = ${sessionId}
+      AND ${turns.startedAt} IS NOT NULL
+      AND ${turns.endedAt} IS NOT NULL
+    ORDER BY ${turns.sequence} DESC
+    LIMIT 1), false))`;
+}
+
 const lastLaunch = alias(workerLaunches, "last_launch");
 
 /**
@@ -171,7 +192,7 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
           ? sql``
           : sql`,
       (NOT COALESCE(head.sent_by_person, false)
-        AND ${sessionRanLong(sessions.id, longWork)}) AS long_work,
+        AND ${workRanLong(sessions.id, longWork)}) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
       ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield`
       }
@@ -227,7 +248,8 @@ export async function readLineFacts(
     sessionSec: SEAT_RULES.longSessionSec,
   };
   // Only the first `limit` of each owner's source are read, and one more to
-  // tell that there are more.
+  // tell that there are more: short work first, as `planLaunches` takes it,
+  // so long work ahead of it in line does not keep it unread.
   const waitingRows = rowsOf<{
     session_id: string;
     owner_key: QueueOwnerKey;
@@ -247,7 +269,8 @@ export async function readLineFacts(
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
-          ORDER BY GREATEST(line_since, released_at), session_id
+          ORDER BY (long_work OR carries_yield),
+            GREATEST(line_since, released_at), session_id
         ) AS line_rank
         FROM (${lineEntries(
           and(

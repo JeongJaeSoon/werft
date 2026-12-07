@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
-import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
+import {
+  queueOwnerKeySchema,
+  queueSourceKeySchema,
+} from "@werft-ai/contracts/queue-keys";
 import {
   type EnsureExecutionResult,
   type ExecutionBackend,
@@ -798,6 +801,108 @@ function turnEndReturn(open: () => Promise<Opened>) {
     test("a turn that ran six minutes with a person's turn next: short work, it keeps its slot", async () => {
       expect(await handsBack(360, true)).toBe(false);
     }, 60_000);
+
+    test("the slot it hands back goes to the short session it was handed back for: in line the session is long work too, behind that short session, and older long work waits on", async () => {
+      const s = await staged();
+      const older = await longInLine(s, "agent:z");
+      const a1 = await s.attached("agent:a", {
+        ended: true,
+        heldS: HOLD_S + 1,
+      });
+      await s.db
+        .update(turns)
+        .set({
+          startedAt: sql`clock_timestamp() - ${360 + 30} * interval '1 second'`,
+          endedAt: sql`clock_timestamp() - interval '30 seconds'`,
+        })
+        .where(
+          and(eq(turns.sessionId, a1.sessionId), eq(turns.status, "completed")),
+        );
+      const holder = await s.attached("agent:same", { ended: false });
+      const short = await s.inLine("agent:same");
+      const name = (id: string) =>
+        id === a1.sessionId
+          ? "A"
+          : id === short
+            ? "Q"
+            : id === older
+              ? "L"
+              : id;
+
+      expect((await s.turnEnd(a1, 2)).draining).toBe(true);
+      await s.gone(a1);
+      await s.pass(2);
+      expect(s.backend.launched.map(name)).toEqual(["Q"]);
+      const line = await s.store.inspectDemand({ limit: 20 });
+      expect(
+        line.waiting
+          .map((w) => [name(w.sessionId), w.long] as const)
+          .sort(([x], [y]) => (x < y ? -1 : 1)),
+      ).toEqual([
+        ["A", true],
+        ["L", true],
+      ]);
+
+      // The next slot free goes to long work in the line's order: the long
+      // work that waited longer first.
+      s.backend.running.delete(holder.executionId);
+      await createPostgresWorkerUnitOfWork(s.db).confirmExecutionGoneAtomic({
+        executionId: holder.executionId,
+        now: new Date(),
+      });
+      await s.db
+        .delete(unassignedSessions)
+        .where(eq(unassignedSessions.sessionId, holder.sessionId));
+      await s.pass(2);
+      expect(s.backend.launched.map(name)).toEqual(["Q", "L"]);
+    }, 120_000);
+  });
+
+  describe("short work in line is read ahead of long work of its own owner and source", () => {
+    const chat = queueSourceKeySchema.parse("chat");
+
+    /** Long sessions first in line, `waitedS` ago, then a short one now. */
+    const line = async (longs: number, shortOwner = "agent:a") => {
+      const s = await staged();
+      const long: string[] = [];
+      for (let index = 0; index < longs; index += 1) {
+        const id = await longInLine(s, "agent:a");
+        await s.db
+          .update(turns)
+          .set({
+            queueSource: chat,
+            queueSince: sql`clock_timestamp() - interval '600 seconds'`,
+          })
+          .where(eq(turns.sessionId, id));
+        long.push(id);
+      }
+      const short = await s.inLine(shortOwner, 0);
+      await s.db
+        .update(turns)
+        .set({ queueSource: chat })
+        .where(eq(turns.sessionId, short));
+      const name = (id: string) =>
+        id === short ? "Q" : `L${long.indexOf(id) + 1}`;
+      return { s, name };
+    };
+
+    test("one slot, a long session that waited 600 s and a short one: the short session launches", async () => {
+      const { s, name } = await line(1);
+      await s.pass(1);
+      expect(s.backend.launched.map(name)).toEqual(["Q"]);
+    }, 120_000);
+
+    test("two slots, two long sessions and a short one: the short session launches", async () => {
+      const { s, name } = await line(2);
+      await s.pass(2);
+      expect(s.backend.launched.map(name)).toEqual(["Q", "L1"]);
+    }, 120_000);
+
+    test("one slot, the short session another owner's: it launches", async () => {
+      const { s, name } = await line(1, "agent:b");
+      await s.pass(1);
+      expect(s.backend.launched.map(name)).toEqual(["Q"]);
+    }, 120_000);
   });
 
   test("a session whose turns ran exactly the long-session time is long work in line, and one a second short is not", async () => {
@@ -824,11 +929,16 @@ function turnEndReturn(open: () => Promise<Opened>) {
     };
     const exact = await ranExactly("agent:e", SEAT_RULES.longSessionSec);
     const short = await ranExactly("agent:f", SEAT_RULES.longSessionSec - 1);
+    // A turn this long is long work on its own: the long-turn time is set
+    // past it, so only the session's time decides.
+    const longWork = {
+      turnSec: SEAT_RULES.longSessionSec + 1,
+      sessionSec: SEAT_RULES.longSessionSec,
+    };
     const read = new Map<string, boolean>(
-      (await s.store.inspectDemand({ limit: 10 })).waiting.map((w) => [
-        w.sessionId,
-        w.long,
-      ]),
+      (await s.store.inspectDemand({ limit: 10, longWork })).waiting.map(
+        (w) => [w.sessionId, w.long],
+      ),
     );
     expect(read.get(exact)).toBe(true);
     expect(read.get(short)).toBe(false);
@@ -1287,6 +1397,21 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(again?.carriesYield).toBe(true);
     expect(again?.gaveSlotByYield).toBeUndefined();
     expect(entrustedSeats(await read(), new Date())).toBe(0);
+  }, 120_000);
+
+  test("a turn that ran the long-turn time and yielded, in a session that ran under the long-session time: carried on as long work, it waits behind a short session that came after it", async () => {
+    const s = await staged();
+    const open = await s.attached("agent:y", { ended: false });
+    await s.ranFor(open.sessionId, SEAT_RULES.longTurnSec + 60);
+    await yieldsSlot(s, open);
+    const short = await s.inLine("agent:q", 0);
+    const [carrier] = (
+      await s.store.inspectDemand({ limit: 20 })
+    ).waiting.filter((w) => w.sessionId === open.sessionId);
+    expect(carrier?.carriesYield).toBe(true);
+
+    await s.pass(1);
+    expect(s.backend.launched).toEqual([short]);
   }, 120_000);
 
   test("a turn that ended before it was let off has nothing taken back", async () => {

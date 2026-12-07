@@ -133,7 +133,7 @@ export const executionLimitsKo = {
   "limits.hold.saved": "자리 지키는 시간을 저장했습니다.",
   "limits.longTurn.title": "긴 턴 시간",
   "limits.longTurn.hint":
-    "턴 하나가 이만큼 돌았으면 그 세션이 이어서 돌릴 일을 긴 일로 봅니다.",
+    "마지막으로 끝난 턴이 이만큼 돌았으면 그 세션을 긴 일로 봅니다. 턴이 끝날 때도, 줄에서 기다릴 때도 같습니다.",
   "limits.longTurn.detail":
     "긴 일로 보아도 그 턴은 끊지 않습니다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 섭니다. 사람이 직접 보낸 다음 턴은 짧은 일입니다.",
   "limits.longTurn.label": "긴 턴 시간 (초)",
@@ -431,7 +431,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.hold.saved": "Saved the slot hold time.",
     "limits.longTurn.title": "Long turn time",
     "limits.longTurn.hint":
-      "After a turn that ran this long, what its session runs next counts as long work.",
+      "When the last turn that ended ran this long, its session counts as long work, at a turn's end and while it waits in line alike.",
     "limits.longTurn.detail":
       "Counted as long work, the turn is still not cut. Long work waits only behind short work that is waiting. A next turn a person sent is short work.",
     "limits.longTurn.label": "Long turn time (seconds)",
@@ -734,7 +734,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.hold.saved": "枠を保つ時間を保存しました。",
     "limits.longTurn.title": "長いターンの時間",
     "limits.longTurn.hint":
-      "ターンがこれだけ動いたら、そのセッションが続けて動かす仕事を長い仕事として扱います。",
+      "最後に終わったターンがこれだけ動いたら、そのセッションを長い仕事として扱います。ターンが終わるときも、列で待つときも同じです。",
     "limits.longTurn.detail":
       "長い仕事として扱っても、そのターンは止めません。長い仕事は、待っている短い仕事があるときだけその後ろに並びます。人が自分で送った次のターンは短い仕事です。",
     "limits.longTurn.label": "長いターンの時間 (秒)",

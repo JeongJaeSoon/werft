@@ -2746,7 +2746,8 @@ describe("long work in line waits only behind short work: no count of long work 
         { long: waits.long, carriesYield: waits.carriesYield },
       ]),
     );
-    expect(read.get(longTurn)).toEqual({ long: false, carriesYield: true });
+    // Long by its last turn too, as a turn's end reads it.
+    expect(read.get(longTurn)).toEqual({ long: true, carriesYield: true });
     expect(read.get(shortTurn)).toEqual({
       long: false,
       carriesYield: undefined,

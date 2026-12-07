@@ -35,7 +35,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
-import { awaitingLaunch, readLineFacts, sessionRanLong } from "./line-facts.ts";
+import { awaitingLaunch, readLineFacts, workRanLong } from "./line-facts.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 /**
@@ -198,16 +198,7 @@ export async function handsSlotBack(
             ${workerLaunches.slotReservedAt}
           ) FILTER (WHERE ${isMine}))) * 1000)::float8 AS held_ms,
           ${DB_NOW_EPOCH_MS} AS now_ms,
-          (${sessionRanLong(session.id, longWork)} OR COALESCE((
-            SELECT ${turns.endedAt} - ${turns.startedAt}
-              >= ${longWork.turnSec}::double precision * interval '1 second'
-            FROM ${turns}
-            WHERE ${turns.sessionId} = ${session.id}
-              AND ${turns.attemptId} = ${input.fence.attemptId}
-              AND ${turns.endedAt} IS NOT NULL
-            ORDER BY ${turns.sequence} DESC
-            LIMIT 1
-          ), false)) AS mine_long
+          ${workRanLong(session.id, longWork)} AS mine_long
         FROM ${workerLaunches}
         WHERE ${workerLaunches.slotReleasedAt} IS NULL
       `),
@@ -239,8 +230,8 @@ export async function handsSlotBack(
       returning: seat.coming_back,
       owners: line.owners,
       waiting: line.waiting,
-      // Long when the session ran long or the turn that just ended did; a
-      // turn a person sent next is short work all the same.
+      // Long as the line will read the session once it waits there; a turn
+      // a person sent next is short work all the same.
       session: {
         ...mine,
         long: seat.mine_long === true && !input.turn.sentByPerson,
