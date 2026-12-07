@@ -76,8 +76,8 @@ export type WaitingSession = {
    */
   returnedForRoom?: boolean;
   /**
-   * It waits to carry on a long turn that gave its slot up: long work while
-   * it waits, so it is back once no short session waits. Not while
+   * It waits to carry on a long turn that gave its slot up: back once no
+   * short session waits, ahead of other long work (`lineOrderOf`). Not while
    * `returnedForRoom`.
    */
   carriesYield?: boolean;
@@ -88,6 +88,22 @@ export type WaitingSession = {
    */
   gaveSlotByYield?: boolean;
 };
+
+/**
+ * Where a waiting session stands ahead of the line's own order, lowest
+ * first: short work, then a session back to carry on a turn that gave its
+ * slot up, then other long work. A session that carries one on is that
+ * whatever else it has queued, a person's turn ahead of the carried one
+ * included. `planLaunches` picks by it and the line is read by it
+ * (`readLineFacts`), so both go by this one answer.
+ */
+export function lineOrderOf(session: {
+  long: boolean;
+  carriesYield?: boolean;
+}): number {
+  if (session.carriesYield === true) return 1;
+  return session.long ? 2 : 0;
+}
 
 /**
  * A session that gave its slot up by a yield within `yieldEntrustMs` of
@@ -127,7 +143,8 @@ export type OwnerFacts = {
  * from `at` behind every other. Within `holdMs` of `at` no seat is traded
  * between owners who would then run the same, and another session of the
  * same owner is a candidate only once it has waited `holdMs`. A long
- * session waits there as long work: behind every short session in line.
+ * session waits there as long work: behind every short session in line, and
+ * behind every session back to carry a yielded turn on.
  */
 export type Vacate = {
   sessionId: SessionId;
@@ -159,10 +176,11 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * by `SEAT_RULES.humanTieAdvanceMs` — then by key; within that owner the
  * source after the one it was last picked for, and in that source the
  * session in line longest. Every pick counts as one more run by its owner.
- * Short work goes first: while a short session waits, each pick is among
- * the short sessions, and long work — a turn carried back included — takes
- * the seats they leave. The first `entrusted` seats are picked among the
- * short sessions that could have asked for a yield while any waits.
+ * Each pick is among the sessions `lineOrderOf` puts first of those left:
+ * short work while any waits, then the sessions back to carry a yielded
+ * turn on, and other long work takes the seats they leave. The first
+ * `entrusted` seats are picked among the short sessions that could have
+ * asked for a yield while any waits.
  */
 export function planLaunches(input: {
   seats: number;
@@ -208,7 +226,7 @@ export function planLaunches(input: {
   const { vacate } = input;
   let waiting = input.waiting.map((session) => ({
     ...session,
-    long: session.long || session.carriesYield === true,
+    order: lineOrderOf(session),
     line: later(session.since, session.releasedAt),
   }));
   if (vacate !== undefined) {
@@ -235,6 +253,7 @@ export function planLaunches(input: {
       since: vacate.at,
       releasedAt: vacate.at,
       long: vacate.long,
+      order: lineOrderOf(vacate),
       line: vacate.at,
     });
   }
@@ -257,25 +276,30 @@ export function planLaunches(input: {
   };
 
   const planned: PlannedLaunch[] = [];
+  const SHORT = lineOrderOf({ long: false });
   // A slot a turn yielded is the short session's it was asked for, and a
   // session that gave its slot back for room just now asked no turn to
   // yield: `asked` leaves it out.
-  const shortLine = (asked: boolean) => {
-    const short = new Map<QueueOwnerKey, typeof waiting>();
+  const lineOf = (order: number, asked = false) => {
+    const found = new Map<QueueOwnerKey, typeof waiting>();
     for (const [owner, sessions] of byOwner) {
       const mine = sessions.filter(
         (session) =>
-          !session.long && !(asked && session.returnedForRoom === true),
+          session.order === order &&
+          !(asked && session.returnedForRoom === true),
       );
-      if (mine.length > 0) short.set(owner, mine);
+      if (mine.length > 0) found.set(owner, mine);
     }
-    return short;
+    return found;
   };
   while (planned.length < input.seats) {
     if (byOwner.size === 0) break;
-    const asked = planned.length < entrusted ? shortLine(true) : null;
-    const short = asked !== null && asked.size > 0 ? asked : shortLine(false);
-    const line = short.size > 0 ? short : byOwner;
+    const asked = planned.length < entrusted ? lineOf(SHORT, true) : null;
+    let first = Number.POSITIVE_INFINITY;
+    for (const sessions of byOwner.values()) {
+      for (const session of sessions) first = Math.min(first, session.order);
+    }
+    const line = asked !== null && asked.size > 0 ? asked : lineOf(first);
     let best: { owner: QueueOwnerKey; running: number; line: number } | null =
       null;
     for (const [owner, sessions] of line) {
