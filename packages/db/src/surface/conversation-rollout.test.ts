@@ -1258,6 +1258,7 @@ describe("the agent's one-to-one conversations", () => {
         thread_ts: "400.000000",
         text: "This agent is not taking one-to-one conversations right now",
         locale: "en",
+        look: "notice",
       },
       {
         kind: "conversation_reply",
@@ -1265,6 +1266,7 @@ describe("the agent's one-to-one conversations", () => {
         thread_ts: "500.000000",
         text: "This agent is not taking one-to-one conversations right now",
         locale: "en",
+        look: "notice",
       },
     ]);
     expect([queued, unqueued]).toContain(lines[0]?.turn_id ?? "");
