@@ -3999,6 +3999,38 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     );
   });
 
+  test("the hint says nothing is posted while the switch is shadow", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/notice`]: () =>
+        json(200, { rollout: "shadow", can_approve: true }),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "채널별 판단" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("지금은 Slack에 글을 올리지 않습니다.");
+    expect(text).not.toContain(
+      "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는",
+    );
+    expect(text).not.toContain("(shadow");
+  });
+
+  test("the hint says a turn answers once the switch is on", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/notice`]: () =>
+        json(200, { rollout: "on", can_approve: true }),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "채널별 판단" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(
+      "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
+    );
+    expect(text).not.toContain("지금은 Slack에 글을 올리지 않습니다.");
+    expect(text).not.toContain("(shadow");
+  });
+
   test("picking a reason asks the server for it, keeps it in the URL, and clearing drops it", async () => {
     const needsAgent = {
       ...JUDGMENTS,

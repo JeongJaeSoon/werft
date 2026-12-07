@@ -66,7 +66,7 @@ import {
   sessionUrl,
   slackAiLabelSuffix,
   slackOutboxGuard,
-  slackOutboxText,
+  slackWerftNoticeEphemeral,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
 import {
@@ -215,11 +215,14 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         channelId: pressed.channelId,
         userId: pressed.userId,
         threadTs: pressed.threadTs,
-        text: slackOutboxText({
-          text,
-          locale: pressed.locale,
-          ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
-        }),
+        ...slackWerftNoticeEphemeral(
+          {
+            text,
+            locale: pressed.locale,
+            ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
+          },
+          pressed.channelId,
+        ),
       });
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {

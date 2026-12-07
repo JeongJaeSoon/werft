@@ -1,0 +1,233 @@
+import { z } from "zod";
+import {
+  CONVERSATION_CALL_REFUSED_BY_VALUES,
+  INITIATOR_VALUES,
+} from "../domain/budget.ts";
+import {
+  CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_LIMIT_SIDE_VALUES,
+  CONVERSATION_TURN_LIMIT_VALUES,
+  conversationInputIdSchema,
+} from "../domain/conversation.ts";
+import { costUsdSchema } from "../domain/cost.ts";
+import {
+  agentIdSchema,
+  pageSchema,
+  paginationQuerySchema,
+  sessionIdSchema,
+  userIdSchema,
+} from "../shared/ids.ts";
+import { timestampSchema } from "../shared/index.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+
+// An agent's conversation turns as its admins read them: when, for whom, how
+// each ended and what it cost; what was said only where the reader may see
+// the conversation itself.
+
+const slackIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,20}$/);
+const countSchema = z.number().int().nonnegative();
+
+/** `conversation_turns.requester_kind` of a turn that ran, as this release knows it. */
+export const CONVERSATION_TURN_REQUESTER_KIND_VALUES = [
+  "user",
+  "slack_user",
+  "slack_bot",
+  "operator",
+  "agent",
+] as const;
+export type ConversationTurnRequesterKind =
+  (typeof CONVERSATION_TURN_REQUESTER_KIND_VALUES)[number];
+
+/** A turn's row past `received`, which only a web input's holder is. */
+export const LISTED_CONVERSATION_TURN_STATE_VALUES = [
+  "running",
+  "decided",
+  "no_decision",
+  "voided_by_delete",
+] as const;
+
+/** Where a turn's conversation is: a channel, or a person's DM with the agent. */
+export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
+
+/**
+ * Why a message or an answer comes with no text: not for this reader
+ * (`withheld`), Slack's read still on its way (`loading`), Slack could not be
+ * read or Werft's copy is gone (`unavailable`), gone from Slack (`deleted`),
+ * too far into a long thread for one read to reach (`not_loaded`).
+ */
+export const CONVERSATION_TURN_BODY_STATE_VALUES = [
+  "withheld",
+  "loading",
+  "not_loaded",
+  "unavailable",
+  "deleted",
+] as const;
+
+/** Only a Werft user is named; a Slack id never leaves Slack. */
+const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), user_id: userIdSchema }).strict(),
+  z.object({ kind: z.literal("slack_user") }).strict(),
+  z.object({ kind: z.literal("slack_bot") }).strict(),
+  z.object({ kind: z.literal("operator") }).strict(),
+  // The agent's own turn of an unasked message it stepped in for.
+  z
+    .object({ kind: z.literal("agent") })
+    .strict(),
+]);
+
+const KNOWN_KINDS: readonly string[] = CONVERSATION_TURN_REQUESTER_KIND_VALUES;
+
+/**
+ * A later release may store a requester kind this one does not know: the
+ * turn still lists, its kind as stored and no id with it, rather than
+ * failing the whole page.
+ */
+export const conversationTurnRequesterSchema = z.union([
+  knownConversationTurnRequesterSchema,
+  z
+    .object({
+      kind: z.string().refine((kind) => !KNOWN_KINDS.includes(kind)),
+    })
+    .strict(),
+]);
+
+export const conversationTurnItemSchema = z
+  .object({
+    id: conversationTurnIdSchema,
+    started_at: timestampSchema,
+    ended_at: timestampSchema.nullable(),
+    state: z.enum(LISTED_CONVERSATION_TURN_STATE_VALUES),
+    /** The limit that ended a `no_decision` turn, and who held it there. */
+    limit: z
+      .object({
+        reached: z.enum(CONVERSATION_TURN_LIMIT_VALUES),
+        by: z.enum(CONVERSATION_TURN_LIMIT_SIDE_VALUES),
+      })
+      .strict()
+      .nullable(),
+    /**
+     * What refused a `no_decision` turn's provider call: its budget
+     * account's limit, or a model of unknown price: asked for, or answering
+     * a call of its account (with none, its agent) this month.
+     */
+    refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
+    requester: conversationTurnRequesterSchema,
+    decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
+    /** Its provider calls' models, first used first; no released call's. */
+    models: z.array(z.string()),
+    /** Summed over its settled calls. */
+    input_tokens: countSchema,
+    output_tokens: countSchema,
+    cost_usd: costUsdSchema,
+    /** Calls with no usage report: reserved, in flight, or closed unknown. */
+    unpriced_calls: countSchema,
+    slack_thread: z
+      .object({
+        team_id: slackIdSchema,
+        channel_id: slackIdSchema,
+        thread_ts: slackTsSchema,
+        url: z.string().url(),
+      })
+      .strict()
+      .nullable(),
+    /**
+     * The task a turn that handed its message on went to; for any
+     * other turn, the task session open in the turn's thread now.
+     */
+    thread_task_session_id: sessionIdSchema.nullable(),
+    place: z.enum(CONVERSATION_TURN_PLACE_VALUES),
+    /**
+     * The one line the agent wrote on why it decided as it did. Null with no
+     * decision, or when `withheld`.
+     */
+    decision_reason: z.string().nullable(),
+    /**
+     * The read tools the turn was let use, each once, first used first: names
+     * alone, never what they read. Null for a turn from before they were kept.
+     */
+    read_tools: z.array(z.string()).nullable(),
+    /**
+     * The turn's text (people's messages, the answer, the reason) is not for
+     * this reader: a DM is its person's alone, a private channel's turn its
+     * members' now.
+     */
+    withheld: z.boolean(),
+  })
+  .strict();
+
+export const listConversationTurnsQuerySchema = paginationQuerySchema.extend({
+  initiator: z.enum(INITIATOR_VALUES).optional(),
+});
+
+export const listConversationTurnsResponseSchema = pageSchema(
+  conversationTurnItemSchema,
+).strict();
+
+export const conversationTurnParamsSchema = z.object({
+  id: agentIdSchema,
+  turn_id: conversationTurnIdSchema,
+});
+
+/** Where a message was written. */
+export const CONVERSATION_TURN_MESSAGE_SOURCE_VALUES = [
+  "web",
+  "slack",
+] as const;
+
+const bodyStateSchema = z.enum(CONVERSATION_TURN_BODY_STATE_VALUES);
+
+/**
+ * One turn as its row reads, with what was said: the message it answered
+ * (a web message's kept text, a Slack message read from Slack each time and
+ * never kept) and the agent's answer.
+ */
+export const readConversationTurnResponseSchema = z
+  .object({
+    turn: conversationTurnItemSchema,
+    /** The message the turn answered; none for a turn queued before inputs were kept. */
+    messages: z.array(
+      z
+        .object({
+          id: conversationInputIdSchema,
+          source: z.enum(CONVERSATION_TURN_MESSAGE_SOURCE_VALUES),
+          sent_at: timestampSchema,
+          body: z.string().nullable(),
+          /** Null exactly when `body` is there. */
+          body_state: bodyStateSchema.nullable(),
+          /** Its place in Slack; a web message's once Slack mirrors it. */
+          slack: z
+            .object({ ts: slackTsSchema, url: z.string().url() })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+    /** A `reply` decision's answer; null for any other turn. */
+    answer: z
+      .object({
+        body: z.string().nullable(),
+        body_state: bodyStateSchema.nullable(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
+export type ConversationTurnPlace =
+  (typeof CONVERSATION_TURN_PLACE_VALUES)[number];
+export type ConversationTurnBodyState =
+  (typeof CONVERSATION_TURN_BODY_STATE_VALUES)[number];
+export type ReadConversationTurnResponse = z.infer<
+  typeof readConversationTurnResponseSchema
+>;
+export type ConversationTurnRequester = z.infer<
+  typeof conversationTurnRequesterSchema
+>;
+export type ConversationTurnItem = z.infer<typeof conversationTurnItemSchema>;
+export type ListConversationTurnsQuery = z.infer<
+  typeof listConversationTurnsQuerySchema
+>;
+export type ListConversationTurnsResponse = z.infer<
+  typeof listConversationTurnsResponseSchema
+>;

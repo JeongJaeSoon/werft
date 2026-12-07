@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { slackOutboxPresentation, slackOutboxText } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { SecretKey, usesConsoleApp } from "@werft-ai/platform";
@@ -9,6 +11,7 @@ import {
   slackRoleSettings,
   slackRoleStartup,
   slackSessionHandler,
+  tellSlackRequester,
 } from "./main.ts";
 
 const KEY = randomBytes(32).toString("hex");
@@ -162,5 +165,70 @@ describe("slackRepositoryViews", () => {
     if (web === undefined) throw new Error("web missing");
     expect("auth" in web).toBe(false);
     expect(usesConsoleApp(web)).toBe(true);
+  });
+});
+
+describe("tellSlackRequester", () => {
+  test("a task refusal told straight is the grey line an outbox notice of the same words is", async () => {
+    const posted: unknown[] = [];
+    const link_url = "https://console.example/settings/linked-accounts";
+    const told = await tellSlackRequester(
+      {
+        logger: { warn: () => {} },
+        botToken: async () => "bot",
+        outbox: { readerLocale: async () => "en" },
+        slack: {
+          postEphemeral: async (_token, input) => {
+            posted.push(input);
+            return {
+              httpStatus: 200,
+              retryAfterHeader: null,
+              body: { ok: true },
+            };
+          },
+        },
+      },
+      {
+        turnId: 1 as never,
+        workspaceId: "ws-1",
+        subject: { slackUserId: "U0ASKER" } as never,
+        thread: {
+          appId: "app-1",
+          teamId: "T0TEAM",
+          channelId: "C0ROOM1",
+          threadTs: "100.000100",
+        },
+      },
+      { message: "taskConnect", link_url },
+    );
+    expect(told).toBe(true);
+    const body = {
+      text: SLACK_NOTICE_MESSAGES.en.taskConnect,
+      locale: "en" as const,
+      link_url,
+    };
+    const notice = slackOutboxPresentation({ kind: "notice", body });
+    if (notice.kind !== "blocks") throw new Error("no grey line");
+    expect(notice.blocks).toEqual([
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: `ℹ️ Werft notice · ${slackOutboxText(body)}`,
+            verbatim: true,
+          },
+        ],
+      },
+    ]);
+    expect(posted).toEqual([
+      {
+        channelId: "C0ROOM1",
+        userId: "U0ASKER",
+        threadTs: "100.000100",
+        text: slackOutboxText(body),
+        blocks: notice.blocks,
+      },
+    ]);
   });
 });

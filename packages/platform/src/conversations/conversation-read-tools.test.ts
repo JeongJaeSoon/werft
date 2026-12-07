@@ -83,6 +83,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const seen = {
     admitted: [] as unknown[],
     threadReads: 0,
+    threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
     doors: [] as unknown[],
@@ -122,8 +123,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const tools = createConversationReadTools({
     store,
     threads: {
-      async read() {
+      async read(input) {
         seen.threadReads += 1;
+        seen.threadDms.push(input.dm);
         return state.thread;
       },
     },
@@ -245,6 +247,22 @@ describe("createConversationReadTools", () => {
     });
     expect(s.seen.closed).toEqual([s.turn.turnId]);
     expect(s.seen.added).toEqual([]);
+  });
+
+  test("a DM turn's thread is read as a DM's; a channel turn's, a D… channel's too, as none", async () => {
+    const dm = setup(
+      turnOf({
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+        thread: { teamId: "T1", channelId: "D1", ts: "100.0" },
+      }),
+    );
+    await dm.call("read_thread");
+    expect(dm.seen.threadDms).toEqual([true]);
+    const channel = setup(
+      turnOf({ thread: { teamId: "T1", channelId: "D1", ts: "100.0" } }),
+    );
+    await channel.call("read_thread");
+    expect(channel.seen.threadDms).toEqual([false]);
   });
 
   test("a topic with no thread reads an empty one, and asks Slack nothing", async () => {
@@ -539,6 +557,36 @@ describe("the decision tools as the control host answers them", () => {
     );
     expect(await s.decide(spawn)).toEqual({ outcome: "accepted" });
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
+  });
+
+  test("a web turn may answer or stay quiet, and is refused a new task or a hand-off", async () => {
+    const web = () =>
+      turnOf({
+        installationId: null,
+        place: { kind: "dm", personUserId: crypto.randomUUID() },
+      });
+    for (const decision of ALL) {
+      const s = setup(web());
+      s.state.tasks = [task(taskId)];
+      const allowed = decision.tool === "reply" || decision.tool === "no_reply";
+      expect(await s.decide(decision)).toEqual(
+        allowed
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "tool_not_allowed" },
+      );
+      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+    }
+    // An operator's turn has no installation either, and keeps all four.
+    for (const decision of ALL) {
+      const s = setup(
+        turnOf({
+          installationId: null,
+          requester: { kind: "operator", id: "ops@host" },
+        }),
+      );
+      s.state.tasks = [task(taskId)];
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    }
   });
 
   test("route_to_task names an open task the requester sees, behind the private channel's door", async () => {

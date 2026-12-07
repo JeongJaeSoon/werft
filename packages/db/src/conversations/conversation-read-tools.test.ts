@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   conversationTurnLimitReached,
+  createConversationReadTools,
   hashConversationCallToken,
   placeSource,
   type SourceKey,
@@ -36,6 +37,7 @@ import {
   conversationTurnPermits,
   conversationTurns,
   deletedSources,
+  memberships,
   sessionShares,
   sessions,
   slackInstallations,
@@ -130,7 +132,7 @@ describe("the read tools' store on PostgreSQL", () => {
     const id = conversationTopicIdSchema.parse(randomUUID());
     thread += 1;
     const [row] = await db
-      .select({ channelId: conversations.channelId })
+      .select({ channelId: conversations.channelId, kind: conversations.kind })
       .from(conversations)
       .where(eq(conversations.id, conversationId));
     await db.insert(conversationTopics).values({
@@ -138,9 +140,10 @@ describe("the read tools' store on PostgreSQL", () => {
       workspaceId: ws,
       agentId,
       conversationId,
-      conversationKind: "channel",
+      conversationKind: row?.kind ?? "channel",
       slackTeamId: TEAM,
-      slackChannelId: row?.channelId ?? null,
+      // A DM's thread is in the D… channel Slack sent; its row keeps none.
+      slackChannelId: row?.channelId ?? "D0DM",
       slackThreadTs: `300.${String(thread).padStart(6, "0")}`,
     });
     return id;
@@ -527,6 +530,29 @@ describe("the read tools' store on PostgreSQL", () => {
     });
   });
 
+  test("a DM conversation's turn is admitted with a DM place, its thread the DM's", async () => {
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws, userId, role: "member" })
+      .onConflictDoNothing();
+    const dm = conversationIdSchema.parse(randomUUID());
+    await db.insert(conversations).values({
+      id: dm,
+      workspaceId: ws,
+      agentId,
+      kind: "dm",
+      personUserId: userId,
+    });
+    const admitted = await admit(await leased(dm));
+    expect(admitted.outcome === "admitted" && admitted.turn.place).toEqual({
+      kind: "dm",
+      personUserId: userId,
+    });
+    expect(
+      admitted.outcome === "admitted" && admitted.turn.thread?.channelId,
+    ).toBe("D0DM");
+  });
+
   test("another runtime, another lease, an unknown turn or a lease that ran out is not admitted, and not counted", async () => {
     const turn = await leased();
     expect(
@@ -572,6 +598,87 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await admit(limited, "read_thread")).toEqual({
       outcome: "thread_read_limit",
     });
+  });
+
+  test("keeps each admitted read tool's name once, first used first, and no refused call's", async () => {
+    const turn = await leased();
+    expect((await permitOf(turn.turnId))?.readTools).toEqual([]);
+    await admit(turn, "read_turns");
+    await admit(turn, "read_thread");
+    await admit(turn, "read_thread");
+    await admit(turn, "read_turns");
+    expect(await admit(turn, "read_thread")).toEqual({
+      outcome: "thread_read_limit",
+    });
+    expect((await permitOf(turn.turnId))?.readTools).toEqual([
+      "read_turns",
+      "read_thread",
+    ]);
+
+    // The thread read refused first is not named.
+    const refused = await leased();
+    await store().closeThreadReads(refused.turnId);
+    await admit(refused, "read_thread");
+    await admit(refused, "list_open_tasks");
+    expect((await permitOf(refused.turnId))?.readTools).toEqual([
+      "list_open_tasks",
+    ]);
+
+    // A permit from before names were kept stays not known.
+    const older = await leased();
+    await db.execute(
+      sql`UPDATE conversation_turn_permits SET read_tools = NULL
+        WHERE turn_id = ${older.turnId}::uuid`,
+    );
+    await admit(older, "read_turns");
+    expect((await permitOf(older.turnId))?.readTools).toBeNull();
+  });
+
+  // The server's decision tool call, as the runtime makes it: neither a
+  // thread, a channel door nor a summary is asked on these turns.
+  const tools = () =>
+    createConversationReadTools({
+      store: store(),
+      threads: {} as never,
+      door: {} as never,
+      contexts: {} as never,
+    });
+  const FOUR: ConversationDecision[] = [
+    { tool: "reply", body: "답", reason: "asked" },
+    { tool: "no_reply", reason: "not asked" },
+    { tool: "route_to_task", task_id: randomUUID(), reason: "its task's" },
+    {
+      tool: "spawn_task",
+      goal: "write the report",
+      done_when: "the report is in the thread",
+      repository: "repo-main",
+      reason: "new work",
+    },
+  ];
+
+  test('a decision tool after a read tool leaves only the read tool\'s name: read_turns then each of the four decisions is ["read_turns"]', async () => {
+    for (const decision of FOUR) {
+      const turn = await leased();
+      await admit(turn, "read_turns");
+      await tools().decide({ ...turn, decision });
+      expect({
+        tool: decision.tool,
+        readTools: (await permitOf(turn.turnId))?.readTools,
+      }).toEqual({ tool: decision.tool, readTools: ["read_turns"] });
+    }
+  });
+
+  test("a decision tool refused as not allowed leaves no name either, and a turn that read nothing names nothing", async () => {
+    for (const decision of FOUR.slice(2)) {
+      const turn = await leased(open, {
+        requester: { kind: "agent", id: "U0BOT" },
+      });
+      expect(await tools().decide({ ...turn, decision })).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect((await permitOf(turn.turnId))?.readTools).toEqual([]);
+    }
   });
 
   test("the thirteenth tool call is refused and counted, and the turn's end records the server's tool limit", async () => {

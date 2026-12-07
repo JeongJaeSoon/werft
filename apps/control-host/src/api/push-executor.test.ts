@@ -23,12 +23,12 @@ import {
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import type { AttributionExpectation } from "@werft-ai/runtime-core";
+import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
-  DEFAULT_MAX_GIT_MEMORY_BYTES,
   defaultGitRunner,
   type GitCommandOptions,
   type GitCommandRunner,
-} from "@werft-ai/storage";
+} from "@werft-ai/system";
 import {
   createGitBundleChain,
   type FakeGitHub,

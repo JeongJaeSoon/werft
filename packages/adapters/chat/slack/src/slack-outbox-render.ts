@@ -6,7 +6,10 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
-import { SURFACE_OUTBOX_KIND_TABLE } from "@werft-ai/platform";
+import {
+  SURFACE_OUTBOX_KIND_TABLE,
+  surfaceOutboxLook,
+} from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
@@ -14,7 +17,7 @@ import {
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -39,7 +42,13 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
+        | "emptyReply"
+        | "uncertain"
+        | "link"
+        | "web"
+        | "api"
+        | "afterTurn"
+        | "notice",
         string
       >
     >
@@ -52,6 +61,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
+    notice: "ℹ️ Werft 안내 · ",
   },
   ja: {
     emptyReply: "回答が完了しました。内容はWebで確認してください",
@@ -60,6 +70,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
+    notice: "ℹ️ Werft のお知らせ · ",
   },
   en: {
     emptyReply: "The answer is done. See it on the web",
@@ -68,6 +79,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
+    notice: "ℹ️ Werft notice · ",
   },
 };
 
@@ -223,10 +235,48 @@ export function slackOutboxAiLabel(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   read?: SurfaceAiLabel,
 ): SurfaceAiLabel | undefined {
+  if (slackNoticeLook(claim)) return undefined;
   if (claim.kind === "conversation_reply") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
   return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
+}
+
+/**
+ * Shown as Werft's own grey line: a notice look with no card of its own, whose
+ * buttons a context block could not hold.
+ */
+function slackNoticeLook(claim: Pick<SurfaceOutboxClaim, "kind" | "body">) {
+  return (
+    claim.body.blocks === undefined && surfaceOutboxLook(claim) === "notice"
+  );
+}
+
+/**
+ * Escaped mrkdwn Werft says, as its grey line under the notice prefix; the
+ * guard reads the line again, as the render joined it. Null past one line.
+ */
+export function slackWerftNoticeLine(
+  mrkdwn: string,
+  locale: UserLocale | undefined,
+  guard: SlackTextGuard = (text) => text,
+): unknown | null {
+  const prefix = SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice;
+  return slackContextLine(guard(`${prefix}${mrkdwn}`));
+}
+
+/**
+ * A line Werft tells one person straight, not through the outbox, shown as
+ * the outbox shows a notice: the grey line, its text the notification.
+ */
+export function slackWerftNoticeEphemeral(
+  body: SurfaceOutboxEntry["body"],
+  channelId: string,
+): { text: string; blocks?: unknown[] } {
+  const { guard } = slackOutboxGuard({ kind: "notice", channelId });
+  const text = slackOutboxText(body, guard);
+  const line = slackWerftNoticeLine(text, body.locale, guard);
+  return line === null ? { text } : { text, blocks: [line] };
 }
 
 /** The blocks with the AI line last; as they are without one. */
@@ -274,6 +324,17 @@ export function slackOutboxPresentation(
       blocks: withSlackAiLabel(claim.body.blocks, locale, label),
       fallback: false,
     };
+  }
+  if (slackNoticeLook(claim)) {
+    const line = slackWerftNoticeLine(
+      slackOutboxText(claim.body, guard),
+      locale,
+      guard,
+    );
+    // Longer than one element holds, it goes as plain text.
+    return line === null
+      ? { kind: "text" }
+      : { kind: "blocks", blocks: [line], fallback: true };
   }
   const table =
     claim.kind === "reply" || claim.kind === "conversation_reply"

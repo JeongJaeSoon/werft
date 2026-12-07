@@ -1,10 +1,16 @@
 import {
+  type ConversationInputId,
   type ConversationTurnItem,
   type ConversationTurnRequester,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import type { ConversationTurnListStore } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import type {
+  ConversationTurnListStore,
+  StoredConversationTurn,
+  StoredConversationTurnDetail,
+} from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { channelKindOf } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -13,6 +19,7 @@ import {
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 
 // A turn's Slack channel: its topic's, or a channel conversation's for a
 // web topic Slack has not placed. Null for a web topic of a DM.
@@ -30,7 +37,11 @@ const agentTurns = (workspaceId: string, agentId: string) => sql`
   AND ct.agent_id = ${agentId}::uuid
   AND c.agent_id = ${agentId}::uuid
   -- A web input's holder row never runs; its turn is a row of its own.
-  AND ct.origin = 'm2'`;
+  AND ct.origin = 'm2'
+  -- An unasked message the agent stepped in for and then left unanswered is
+  -- the judgments' list's, by its link alone.
+  AND NOT (ct.requester_kind = 'agent' AND ct.state <> 'running'
+    AND ct.decision IS DISTINCT FROM 'reply')`;
 
 type PageRow = {
   id: ConversationTurnItem["id"];
@@ -44,6 +55,11 @@ type PageRow = {
   requester_kind: string;
   requester_id: string;
   decision: ConversationTurnItem["decision"];
+  decision_reason: string | null;
+  read_tools: string[] | null;
+  conversation_id: string;
+  conversation_kind: "channel" | "dm";
+  closed: boolean;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
@@ -67,6 +83,118 @@ function requesterOf(row: PageRow): ConversationTurnRequester {
 // reads count it; that report's tokens are not split, so none are added.
 const lateReport = lateReportJoin(sql`cc.id`);
 
+const turnRows = (where: SQL, tail: SQL) => sql`
+  SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
+    ct.ended_at, ct.state, ct.limit_reached, ct.limit_reached_by,
+    -- An older image keeps no refused_by: its budget refusal was the
+    -- account's.
+    (SELECT COALESCE(p.refused_by, 'budget')
+      FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id AND p.refusal = 'budget'
+        AND ct.state = 'no_decision') AS refusal,
+    ct.requester_kind, ct.requester_id, ct.decision, ct.decision_reason,
+    (SELECT p.read_tools FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id) AS read_tools,
+    ct.conversation_id, c.kind AS conversation_kind,
+    -- A channel no binding calls public is held closed, as a DM is.
+    (c.kind <> 'channel'
+      OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel') AS closed,
+    place.team_id, place.channel_id, tp.slack_thread_ts AS thread_ts,
+    calls.models, calls.input_tokens, calls.output_tokens,
+    calls.cost_usd, calls.unpriced_calls,
+    -- A turn that handed its message to a task names that task.
+    CASE WHEN ct.decision = 'route_to_task'
+        AND ct.task_effect = 'routed'
+      THEN ct.routed_session_id ELSE link.session_id
+    END AS session_id
+  ${FROM_TURNS}
+  CROSS JOIN LATERAL (
+    SELECT
+      (SELECT array_agg(m.model ORDER BY m.first_at, m.model)
+        FROM (SELECT model, min(created_at) AS first_at
+          FROM conversation_calls
+          -- A released token's request was never sent.
+          WHERE conversation_turn_id = ct.id AND state <> 'released'
+          GROUP BY model) m
+      ) AS models,
+      COALESCE(sum((cc.usage->>'inputTokens')::bigint)
+        FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
+      COALESCE(sum((cc.usage->>'outputTokens')::bigint)
+        FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
+      COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
+        FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
+        0)::text AS cost_usd,
+      count(*) FILTER (
+        WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
+          AND NOT ${lateReport.reported}
+      ) AS unpriced_calls
+    FROM conversation_calls cc ${lateReport.join}
+    WHERE cc.conversation_turn_id = ct.id
+  ) calls
+  LEFT JOIN LATERAL (
+    SELECT sl.session_id FROM session_links sl
+    WHERE sl.workspace_id = ct.workspace_id
+      AND sl.agent_id = ct.agent_id
+      AND sl.channel_id = tp.slack_channel_id
+      AND sl.thread_id = tp.slack_thread_ts
+      AND sl.session_id IS NOT NULL
+      AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
+    ORDER BY sl.created_at DESC, sl.id DESC LIMIT 1
+  ) link ON true
+  WHERE ${where}
+  ${tail}`;
+
+function storedOf(row: PageRow): StoredConversationTurn {
+  return {
+    conversationId: row.conversation_id,
+    closed: row.closed,
+    item: {
+      id: row.id,
+      started_at: iso(row.created_at),
+      ended_at: row.ended_at === null ? null : iso(row.ended_at),
+      state: row.state,
+      limit:
+        row.limit_reached === null || row.limit_reached_by === null
+          ? null
+          : { reached: row.limit_reached, by: row.limit_reached_by },
+      refusal: row.refusal,
+      requester: requesterOf(row),
+      decision: row.decision,
+      models: row.models ?? [],
+      input_tokens: Number(row.input_tokens),
+      output_tokens: Number(row.output_tokens),
+      cost_usd: row.cost_usd,
+      unpriced_calls: Number(row.unpriced_calls),
+      slack_thread:
+        row.team_id === null ||
+        row.channel_id === null ||
+        row.thread_ts === null
+          ? null
+          : {
+              team_id: row.team_id,
+              channel_id: row.channel_id,
+              thread_ts: row.thread_ts,
+              url: slackMessageUrl(row.channel_id, row.thread_ts),
+            },
+      thread_task_session_id: row.session_id,
+      place: row.conversation_kind === "dm" ? "dm" : "channel",
+      decision_reason: row.decision_reason,
+      read_tools: row.read_tools,
+    },
+  };
+}
+
+type MessageRow = {
+  input_id: ConversationInputId | null;
+  web: boolean | null;
+  received_at: Date | string | null;
+  slack_channel_id: string | null;
+  slack_ts: string | null;
+  thread_team_id: string | null;
+  thread_channel_id: string | null;
+  thread_ts: string | null;
+};
+
 export function createPostgresConversationTurnListStore(
   db: Database,
 ): ConversationTurnListStore {
@@ -76,59 +204,8 @@ export function createPostgresConversationTurnListStore(
       const rows = rowsOf<PageRow>(
         await db
           .execute(
-            sql`
-            SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
-              ct.ended_at, ct.state, ct.limit_reached, ct.limit_reached_by,
-              -- An older image keeps no refused_by: its budget refusal was
-              -- the account's.
-              (SELECT COALESCE(p.refused_by, 'budget')
-                FROM conversation_turn_permits p
-                WHERE p.turn_id = ct.id AND p.refusal = 'budget'
-                  AND ct.state = 'no_decision') AS refusal,
-              ct.requester_kind, ct.requester_id, ct.decision,
-              place.team_id, place.channel_id, tp.slack_thread_ts AS thread_ts,
-              calls.models, calls.input_tokens, calls.output_tokens,
-              calls.cost_usd, calls.unpriced_calls,
-              -- A turn that handed its message to a task names that task.
-              CASE WHEN ct.decision = 'route_to_task'
-                  AND ct.task_effect = 'routed'
-                THEN ct.routed_session_id ELSE link.session_id
-              END AS session_id
-            ${FROM_TURNS}
-            CROSS JOIN LATERAL (
-              SELECT
-                (SELECT array_agg(m.model ORDER BY m.first_at, m.model)
-                  FROM (SELECT model, min(created_at) AS first_at
-                    FROM conversation_calls
-                    -- A released token's request was never sent.
-                    WHERE conversation_turn_id = ct.id AND state <> 'released'
-                    GROUP BY model) m
-                ) AS models,
-                COALESCE(sum((cc.usage->>'inputTokens')::bigint)
-                  FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
-                COALESCE(sum((cc.usage->>'outputTokens')::bigint)
-                  FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-                COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
-                  FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
-                  0)::text AS cost_usd,
-                count(*) FILTER (
-                  WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
-                    AND NOT ${lateReport.reported}
-                ) AS unpriced_calls
-              FROM conversation_calls cc ${lateReport.join}
-              WHERE cc.conversation_turn_id = ct.id
-            ) calls
-            LEFT JOIN LATERAL (
-              SELECT sl.session_id FROM session_links sl
-              WHERE sl.workspace_id = ct.workspace_id
-                AND sl.agent_id = ct.agent_id
-                AND sl.channel_id = tp.slack_channel_id
-                AND sl.thread_id = tp.slack_thread_ts
-                AND sl.session_id IS NOT NULL
-                AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
-              ORDER BY sl.created_at DESC, sl.id DESC LIMIT 1
-            ) link ON true
-            WHERE ${agentTurns(input.workspaceId, input.agentId)}
+            turnRows(
+              sql`${agentTurns(input.workspaceId, input.agentId)}
               ${
                 input.rootKinds === null
                   ? sql``
@@ -144,49 +221,92 @@ export function createPostgresConversationTurnListStore(
                 cursor === null
                   ? sql``
                   : sql`AND (ct.created_at, ct.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
-              }
-            ORDER BY ct.created_at DESC, ct.id DESC
-            LIMIT ${input.limit + 1}`,
+              }`,
+              sql`ORDER BY ct.created_at DESC, ct.id DESC
+              LIMIT ${input.limit + 1}`,
+            ),
           )
           .catch(rethrowCursorCastError),
       );
       const page = rows.slice(0, input.limit);
       const last = page[page.length - 1];
       return {
-        items: page.map((row) => ({
-          id: row.id,
-          started_at: iso(row.created_at),
-          ended_at: row.ended_at === null ? null : iso(row.ended_at),
-          state: row.state,
-          limit:
-            row.limit_reached === null || row.limit_reached_by === null
-              ? null
-              : { reached: row.limit_reached, by: row.limit_reached_by },
-          refusal: row.refusal,
-          requester: requesterOf(row),
-          decision: row.decision,
-          models: row.models ?? [],
-          input_tokens: Number(row.input_tokens),
-          output_tokens: Number(row.output_tokens),
-          cost_usd: row.cost_usd,
-          unpriced_calls: Number(row.unpriced_calls),
-          slack_thread:
-            row.team_id === null ||
-            row.channel_id === null ||
-            row.thread_ts === null
-              ? null
-              : {
-                  team_id: row.team_id,
-                  channel_id: row.channel_id,
-                  thread_ts: row.thread_ts,
-                  url: slackMessageUrl(row.channel_id, row.thread_ts),
-                },
-          thread_task_session_id: row.session_id,
-        })),
+        items: page.map(storedOf),
         nextCursor:
           rows.length > input.limit && last
             ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
             : null,
+      };
+    },
+
+    async turn(input): Promise<StoredConversationTurnDetail | null> {
+      const [row] = rowsOf<PageRow>(
+        await db.execute(
+          turnRows(
+            sql`${agentTurns(input.workspaceId, input.agentId)}
+              AND ct.id = ${input.turnId}::uuid`,
+            sql``,
+          ),
+        ),
+      );
+      if (row === undefined) return null;
+      // The input the turn's queue entry names, when it is a message: an
+      // operator's is in no input row.
+      const [message] = rowsOf<MessageRow>(
+        await db.execute(sql`
+          SELECT i.id AS input_id, i.client_message_id IS NOT NULL AS web,
+            i.received_at, i.slack_channel_id, i.slack_ts,
+            tp.slack_team_id AS thread_team_id,
+            tp.slack_channel_id AS thread_channel_id,
+            tp.slack_thread_ts AS thread_ts
+          FROM conversation_turns ct
+          LEFT JOIN conversation_topics tp ON tp.id = ct.topic_id
+          LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
+          LEFT JOIN conversation_inputs i ON i.id = q.input_id
+            AND i.agent_id = ct.agent_id AND i.topic_id = ct.topic_id
+          WHERE ct.id = ${input.turnId}::uuid`),
+      );
+      const stored = storedOf(row);
+      return {
+        ...stored,
+        thread:
+          message?.thread_team_id &&
+          message.thread_channel_id &&
+          message.thread_ts
+            ? {
+                teamId: message.thread_team_id,
+                channelId: message.thread_channel_id,
+                ts: message.thread_ts,
+              }
+            : null,
+        message:
+          message?.input_id && message.received_at !== null
+            ? {
+                id: message.input_id,
+                source: message.web ? "web" : "slack",
+                sentAt: iso(message.received_at),
+                post:
+                  message.slack_channel_id && message.slack_ts
+                    ? {
+                        channelId: message.slack_channel_id,
+                        ts: message.slack_ts,
+                      }
+                    : null,
+              }
+            : null,
+      };
+    },
+
+    async texts(input) {
+      const inputs = await inputTexts(db, input.inputIds);
+      const answers =
+        input.turnId === null
+          ? new Map()
+          : await turnAnswerTexts(db, [input.turnId]);
+      return {
+        inputs,
+        answer:
+          input.turnId === null ? null : (answers.get(input.turnId) ?? null),
       };
     },
   };

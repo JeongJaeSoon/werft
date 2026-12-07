@@ -7,7 +7,7 @@ import {
   githubRefNamesAgentBranch,
   storedAgentGitHubFeaturesSchema,
   storedGitHubFeaturesSchema,
-} from "../access-control/github-settings.ts";
+} from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
@@ -446,6 +446,8 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
+    dm_enabled: z.boolean(),
     /**
      * Always null, as nothing moves. Kept for clients of earlier versions,
      * and with its shape: the typed client drops a field that is only null.
@@ -460,7 +462,7 @@ export const agentSchema = z
     /**
      * No one live administers the agent now: no admin of its own, no live
      * member of an admin team or of its managing team (of the holding team,
-     * no live lead). Workspace owners and admins do not count.
+     * no live lead). Workspace admins do not count.
      */
     ownerless: z.boolean(),
     /**
@@ -1604,7 +1606,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's owners and admins see it.",
+    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it.",
 });
 
 /** Creates the agent and its first version; nothing is released. */
@@ -1615,10 +1617,7 @@ export const createAgentRequestSchema = z
     description: agentDescriptionInputSchema
       .transform((description) => description ?? undefined)
       .optional(),
-    /**
-     * Admins name any live team; anyone else only a team they are
-     * in.
-     */
+    /** Admins name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
         issue.input === undefined ? "managing_team_id is required" : undefined,
