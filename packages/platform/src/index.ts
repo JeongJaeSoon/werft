@@ -282,6 +282,10 @@ export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
+export {
+  needsAttention,
+  skillRepositoryView,
+} from "./extensions/skills/skill-repository-views.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {
   listSkillRepository,
@@ -294,6 +298,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";
