@@ -285,7 +285,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/extensions/builtin/status.ts -> slack_installations",
     "packages/db/src/extensions/builtin/status.ts -> surface_bindings",
     "packages/db/src/extensions/builtin/status.ts -> turns",
-    "packages/db/src/extensions/bundles/extension-bundles.ts -> sessions",
     "packages/db/src/extensions/mcp/agent-workspace-mcp.ts -> agent_releases",
     "packages/db/src/extensions/mcp/agent-workspace-mcp.ts -> agents",
     "packages/db/src/extensions/mcp/agent-workspace-mcp.ts -> users",
