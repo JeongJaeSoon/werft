@@ -431,21 +431,41 @@ describe("에이전트 목록", () => {
       engine: "codex_app_server",
       channels: [],
     };
+    // A kind the contract still names but no runtime of this build serves.
+    const pi = {
+      ...base,
+      id: crypto.randomUUID(),
+      slug: "pi",
+      name: "파이 담당",
+      summary: { ...summary, engine: "pi_coding_agent" },
+    };
     renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": () =>
-        json(200, { items: [{ ...base, summary }], next_cursor: null }),
+        json(200, { items: [{ ...base, summary }, pi], next_cursor: null }),
     });
     const table = await screen.findByRole("table", { name: "에이전트" });
-    const row = (
-      await within(table).findByRole("link", { name: base.name })
-    ).closest("[role=row]");
-    const engine = row?.querySelector("[data-engine]");
-    expect([
-      engine?.textContent,
-      engine?.getAttribute("data-engine"),
-      engine?.getAttribute("title"),
-    ]).toEqual(["지원 안 됨", "codex_app_server", "codex_app_server"]);
+    const engineOf = async (name: string) => {
+      const row = (await within(table).findByRole("link", { name })).closest(
+        "[role=row]",
+      );
+      const engine = row?.querySelector("[data-engine]");
+      return [
+        engine?.textContent,
+        engine?.getAttribute("data-engine"),
+        engine?.getAttribute("title"),
+      ];
+    };
+    expect(await engineOf(base.name)).toEqual([
+      "지원 안 됨",
+      "codex_app_server",
+      "codex_app_server",
+    ]);
+    expect(await engineOf(pi.name)).toEqual([
+      "지원 안 됨",
+      "pi_coding_agent",
+      "pi_coding_agent",
+    ]);
   });
 
   test("긴 이름과 식별자는 한 줄에서 말줄임으로 자르고, 전체는 title에 둔다", async () => {

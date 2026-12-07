@@ -330,14 +330,14 @@ describe("a Claude session on this build is claimed and fed", () => {
           runtime_versions: {
             accepted: [
               CLAUDE_PAIR,
-              { kind: "pi_coding_agent", version: "1.0.0", engine: "pi" },
+              { kind: "other_runtime", version: "1.0.0", engine: "other" },
             ],
           },
         },
         {
           engines: [
             { engine: "claude", runtime: "claude_agent_sdk" },
-            { engine: "pi", runtime: "pi_coding_agent" },
+            { engine: "other", runtime: "other_runtime" },
           ],
         },
       ),

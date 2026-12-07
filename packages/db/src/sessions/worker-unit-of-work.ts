@@ -3766,10 +3766,9 @@ export function createPostgresWorkerUnitOfWork(
           trigger: "turns",
           turn: turn.sequence,
         });
-        // After every event of the turn, which the check above found
-        // durable: the stream ends the turn where the session now reads
-        // . Only an open turn holds a question, so the stored
-        // status is the public one.
+        // After every event of the turn, which the check above found durable:
+        // the stream ends the turn where the session now reads. Only an open
+        // turn holds a question, so the stored status is the public one.
         const recovering =
           unknownOutcome &&
           fenced.session.admissionState !== "recovery_required";
@@ -5043,6 +5042,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved?.requestModel ?? null,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
     .returning({

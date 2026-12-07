@@ -1908,11 +1908,10 @@ export const sessions = pgTable(
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" })
       .notNull()
       .default(0),
-    // Every token of those same calls (input, cache writes and reads,
-    // output), whatever they cost. A provider_usage insert trigger
-    // (migration 0127) adds them, so every API build counts them. Compared
-    // against SESSION_TOKEN_LIMIT wherever cost_usd is compared against its
-    // limit.
+    // Every token of those same calls (input, cache writes and reads, output),
+    // whatever they cost. A provider_usage insert trigger (migration 0127)
+    // adds them, so every API build counts them. Compared against
+    // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
       .default(0),
@@ -3865,6 +3864,8 @@ export const providerUsage = pgTable(
     // says `unknown`): a metered session calls no model after it. False in
     // every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
+    // The answer's head, in ms from its request's going; null before it.
+    firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -4114,9 +4115,8 @@ export const budgetAccounts = pgTable(
 // count twice. unknown_at marks a reserved row whose call was used and not
 // reported within its lease: still held. Older images ignore the column and
 // settle or release the row as reserved. An operator resolves such a row,
-// or the reconciler once its call can no longer run (resolution
-// `estimated`): settled_* is then what it charged, and resolution says which
-// way.
+// or the reconciler once its call can no longer run (resolution `estimated`):
+// settled_* is then what it charged, and resolution says which way.
 export const budgetReservations = pgTable(
   "budget_reservations",
   {
@@ -6596,6 +6596,27 @@ export const conversationTurnSessions = pgTable(
       columns: [table.sessionId],
       foreignColumns: [sessions.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * What the conversation runtime last said asking any API process for a turn:
+ * one row (id always true), overwritten as its id changes with each start.
+ */
+export const conversationRuntimeReports = pgTable(
+  "conversation_runtime_reports",
+  {
+    id: boolean().primaryKey().default(true),
+    /** Null when the runtime is older than saying it. */
+    turnsAtOnce: integer("turns_at_once"),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("conversation_runtime_reports_single_row_check", sql`${table.id}`),
+    check(
+      "conversation_runtime_reports_turns_at_once_check",
+      sql`${table.turnsAtOnce} >= 1`,
+    ),
   ],
 );
 

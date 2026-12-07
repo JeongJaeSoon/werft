@@ -1,6 +1,6 @@
 {
-  "id": "1aa8a39e-a2ee-4a1b-a0dd-2fdbcdd13b4d",
-  "prevId": "09a58c5e-1061-43e2-8fb9-0fad195a6481",
+  "id": "ce0ec7a3-8723-4baf-931f-1358e03481ec",
+  "prevId": "ecf9a2c2-fd01-48df-95d4-5e778bcf75fb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7142,6 +7142,47 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_runtime_reports": {
+      "name": "conversation_runtime_reports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "turns_at_once": {
+          "name": "turns_at_once",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_runtime_reports_single_row_check": {
+          "name": "conversation_runtime_reports_single_row_check",
+          "value": "\"conversation_runtime_reports\".\"id\""
+        },
+        "conversation_runtime_reports_turns_at_once_check": {
+          "name": "conversation_runtime_reports_turns_at_once_check",
+          "value": "\"conversation_runtime_reports\".\"turns_at_once\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.conversation_topics": {
       "name": "conversation_topics",
       "schema": "",
@@ -8713,44 +8754,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "egress_denials_created_at_idx": {
-          "name": "egress_denials_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "egress_denials_session_idx": {
-          "name": "egress_denials_session_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "egress_denials_session_id_sessions_id_fk": {
           "name": "egress_denials_session_id_sessions_id_fk",
@@ -15311,6 +15315,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "first_header_ms": {
+          "name": "first_header_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "recorded_at": {
           "name": "recorded_at",
