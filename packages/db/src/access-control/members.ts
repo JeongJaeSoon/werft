@@ -107,7 +107,9 @@ async function cutOff(
 // Sessions no manager has taken over yet go back to the person who asked for
 // them, wherever they are live again; the cookies and keys stay revoked. Only
 // in the workspaces whose memberships this transaction holds: elsewhere a
-// disable could commit after the liveness read below.
+// disable could commit after the liveness read below. The tables are written
+// as the quoted names drizzle renders: the sessions function only takes SQL
+// written here.
 async function release(
   tx: Database,
   userId: string,
@@ -118,7 +120,7 @@ async function release(
     userId,
     workspaceId,
     (workspace) =>
-      sql`exists (select 1 from ${memberships} join ${users} on ${users.id} = ${memberships.userId} where ${memberships.workspaceId} = ${workspace} and ${memberships.userId} = ${userId} and ${memberships.disabledAt} is null and ${users.disabledAt} is null)`,
+      sql`exists (select 1 from "memberships" join "users" on "users"."id" = "memberships"."user_id" where "memberships"."workspace_id" = ${workspace} and "memberships"."user_id" = ${userId} and "memberships"."disabled_at" is null and "users"."disabled_at" is null)`,
   );
   return { disabled: false as const, sessionsReleased: released.length };
 }
