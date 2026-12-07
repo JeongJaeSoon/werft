@@ -15,6 +15,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { executionQueueFlow } from "./execution-queue.ts";
+export { recordQueueSample } from "./queue-samples.ts";
 export {
   attemptHolds,
   attemptStartedAt,

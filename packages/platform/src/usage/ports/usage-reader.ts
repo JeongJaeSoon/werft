@@ -33,6 +33,18 @@ export type ExecutionQueueFlowRecord = {
   endedTurns: number;
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
+  history: ExecutionQueueHistoryRecord;
+};
+
+/**
+ * The scheduler's per-minute samples from `from`, one entry a minute up to
+ * the current one; null where no pass wrote that minute.
+ */
+export type ExecutionQueueHistoryRecord = {
+  from: Date;
+  sessionsInLine: (number | null)[];
+  executionSlotsUsed: (number | null)[];
+  executionSlotLimit: (number | null)[];
 };
 
 /**
