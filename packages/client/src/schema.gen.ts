@@ -7296,7 +7296,7 @@ export interface components {
             waiting_since?: string | null;
             runtime: {
                 /** @enum {string} */
-                kind: "claude_agent_sdk" | "pi_coding_agent";
+                kind: "claude_agent_sdk";
                 version: string;
                 /** @description The provider connection the session's model is called through, as its agent release named it. */
                 connection_id: string;
@@ -7455,7 +7455,7 @@ export interface components {
             waiting_since?: string | null;
             runtime: {
                 /** @enum {string} */
-                kind: "claude_agent_sdk" | "pi_coding_agent";
+                kind: "claude_agent_sdk";
                 version: string;
                 /** @description The provider connection the session's model is called through, as its agent release named it. */
                 connection_id: string;

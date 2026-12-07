@@ -5358,8 +5358,7 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "claude_agent_sdk",
-                      "pi_coding_agent"
+                      "claude_agent_sdk"
                     ]
                   },
                   "version": {
@@ -5956,8 +5955,7 @@
                   "kind": {
                     "type": "string",
                     "enum": [
-                      "claude_agent_sdk",
-                      "pi_coding_agent"
+                      "claude_agent_sdk"
                     ]
                   },
                   "version": {

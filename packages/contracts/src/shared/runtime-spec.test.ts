@@ -216,17 +216,16 @@ describe("runtime spec contract", () => {
     ).toBe(false);
   });
 
-  test("a runtime kind is Claude's or Pi's, and a Codex release's is refused", () => {
-    expect([...RUNTIME_KIND_VALUES]).toEqual([
-      "claude_agent_sdk",
-      "pi_coding_agent",
-    ]);
-    expect(
-      specSourceSchema.safeParse({
-        ...source,
-        runtime: { ...source.runtime, kind: "codex_app_server" },
-      }).success,
-    ).toBe(false);
+  test("a runtime kind is Claude's, and a Codex or Pi release's is refused", () => {
+    expect([...RUNTIME_KIND_VALUES]).toEqual(["claude_agent_sdk"]);
+    for (const kind of ["codex_app_server", "pi_coding_agent"]) {
+      expect(
+        specSourceSchema.safeParse({
+          ...source,
+          runtime: { ...source.runtime, kind },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   test("a connection kind is one of the two the catalog knows", () => {

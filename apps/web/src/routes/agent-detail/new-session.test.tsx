@@ -199,7 +199,7 @@ describe("이 에이전트로 새 세션", () => {
     const server = await released();
     const release = server.detail().active_release;
     if (!release) throw new Error("no active release");
-    let engine = "pi_coding_agent";
+    let engine = "other_runtime";
     const { services } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
