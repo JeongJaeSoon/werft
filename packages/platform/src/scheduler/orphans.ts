@@ -3,7 +3,7 @@ import {
   fieldsOf,
   keyOf,
   messageOf,
-  type PassContext,
+  type PassWith,
   refOf,
 } from "./pass-context.ts";
 import type {
@@ -12,7 +12,9 @@ import type {
 } from "./ports/execution-backend.ts";
 
 /** The first half of step 2: provider resources without a matching row. */
-export async function terminateOrphans(ctx: PassContext): Promise<void> {
+export async function terminateOrphans(
+  ctx: PassWith<"filterKnown">,
+): Promise<void> {
   const { backend, lock, logger, store, summary } = ctx;
   const managed = await backend.listManaged();
   const known = new Set(
