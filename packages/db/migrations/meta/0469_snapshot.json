@@ -1,6 +1,6 @@
 {
-  "id": "454106e1-f560-4518-a565-03a8c9cb5042",
-  "prevId": "166935b7-924b-492e-93bc-5c4690ec9e53",
+  "id": "640dc5cc-2689-43a8-ad17-c8bc7934d765",
+  "prevId": "454106e1-f560-4518-a565-03a8c9cb5042",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23694,6 +23694,13 @@
         },
         "sent_by_person": {
           "name": "sent_by_person",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "from_person_message": {
+          "name": "from_person_message",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -2237,10 +2237,9 @@ export const turns = pgTable(
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
     firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
-    // Whose share of the slots the turn counts against and which of its
-    // lines it waits in (`queueKeysOf`), and when it joined the line. Null
-    // before 0456 and from a release that does not write them; read as the
-    // session's own, chat, and created_at.
+    // Whose share of the slots the turn counts against, which of its lines it
+    // waits in (`queueKeysOf`) and since when. Null before 0456 and from a
+    // release not writing them: read as the session's own, chat, created_at.
     queueOwner: text("queue_owner").$type<QueueOwnerKey>(),
     queueSource: text("queue_source").$type<QueueSourceKey>(),
     queueSince: timestamp("queue_since", { withTimezone: true }),
@@ -2256,8 +2255,9 @@ export const turns = pgTable(
     boundaryStopDeclinedAt: timestamp("boundary_stop_declined_at", {
       withTimezone: true,
     }),
-    // personTurn: waits in line as short work however long its session ran.
+    // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
+    fromPersonMessage: boolean("from_person_message").notNull().default(false),
   },
   (table) => [
     check(

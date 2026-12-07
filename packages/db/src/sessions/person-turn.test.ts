@@ -7,8 +7,9 @@ import {
 } from "@werft-ai/contracts";
 import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { providerCallGradeOf } from "../conversations/provider-call-grade.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { apiKeys, turns } from "../schema.ts";
@@ -43,13 +44,41 @@ const uow = () =>
   createPostgresSessionUnitOfWork(db, slackSessionInputParticipation);
 const LEGACY_OWNER = "00000000-0000-4000-8000-00000000000a";
 
-async function sentByPerson(sessionId: string) {
-  const rows = await db
-    .select({ sent: turns.sentByPerson })
+async function personFlags(sessionId: string) {
+  return db
+    .select({ sent: turns.sentByPerson, from: turns.fromPersonMessage })
     .from(turns)
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
-  return rows.map((row) => row.sent);
+}
+
+async function sentByPerson(sessionId: string) {
+  return (await personFlags(sessionId)).map((row) => row.sent);
+}
+
+async function fromPersonMessage(sessionId: string) {
+  return (await personFlags(sessionId)).map((row) => row.from);
+}
+
+/** The grade of a model call the session's last turn makes as it runs. */
+async function lastTurnCallGrade(sessionId: string) {
+  const attemptId = randomUUID();
+  const [last] = await db
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  await db
+    .update(turns)
+    .set({ status: "running", attemptId, startedAt: new Date() })
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.sequence, last?.sequence ?? 0),
+      ),
+    );
+  return providerCallGradeOf(db, { sessionId, attemptId });
 }
 
 async function started(
@@ -123,6 +152,8 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
       (await uow().appendInputAtomic(slackReply(s, sessionId))).outcome,
     ).toBe("accepted");
     expect(await sentByPerson(sessionId)).toEqual([true, true]);
+    expect(await fromPersonMessage(sessionId)).toEqual([false, false]);
+    expect(await lastTurnCallGrade(sessionId)).toBe("first");
   });
 
   test("a web message is a person's", async () => {
@@ -170,6 +201,26 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     expect(await sentByPerson(sessionId)).toEqual([false]);
   });
 
+  test("a task turn a person's mention handed on makes first-grade model calls", async () => {
+    const s = await slackAcceptanceStage(db);
+    const sessionId = await started(slackStart(s, { task: slackTask() }));
+    expect(await fromPersonMessage(sessionId)).toEqual([true]);
+    expect(await lastTurnCallGrade(sessionId)).toBe("first");
+  });
+
+  test("a task turn the agent opened itself makes second-grade model calls, read by its own attempt only", async () => {
+    const s = await slackAcceptanceStage(db);
+    const agentKey = await key(s.workspaceId, "agent", { agentId: s.agentId });
+    const sessionId = await started(apiStart(s, agentKey));
+    expect(await personFlags(sessionId)).toEqual([
+      { sent: false, from: false },
+    ]);
+    expect(await lastTurnCallGrade(sessionId)).toBe("second");
+    expect(
+      await providerCallGradeOf(db, { sessionId, attemptId: randomUUID() }),
+    ).toBe("first");
+  });
+
   test("an input a conversation turn hands on is no person's, a reply beside it is", async () => {
     const s = await slackAcceptanceStage(db);
     const sessionId = await started(slackStart(s));
@@ -182,6 +233,8 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     );
     expect(handed.outcome).toBe("accepted");
     expect(await sentByPerson(sessionId)).toEqual([true, false]);
+    expect(await fromPersonMessage(sessionId)).toEqual([false, true]);
+    expect(await lastTurnCallGrade(sessionId)).toBe("first");
   });
 });
 
