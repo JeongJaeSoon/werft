@@ -4757,14 +4757,14 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// Nothing reads or writes it any more. It stays one release so an API from the
+// release before, still beating during a rolling upgrade, finds the table its
+// heartbeat writes; a later migration drops it.
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // Stamped by whoever heartbeats, from its own TTL; the orphan reconciler
-  // compares against this and holds no TTL of its own, so a TTL set on one
-  // process cannot be judged by another's.
   leaseExpiresAt: timestamp("lease_expires_at", {
     withTimezone: true,
   }).notNull(),

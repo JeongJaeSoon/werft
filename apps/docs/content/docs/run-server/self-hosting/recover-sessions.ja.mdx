@@ -36,7 +36,7 @@ docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
 
 コンテナは今回の環境の status と project label で確認します。コンテナの実際の設置 env を使い、開発用 DB アドレスは設定しません。二つ目のコマンドは実際に DB を変更するため、最初の結果を確認してからだけ実行します。
 
-最近の結果は、同じコンテナの `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず、epoch fence と `desired_state = terminated` を DB に記録します。実際のコンテナ削除・不在確認は scheduler が行うため、reconciler pass の成功をコンテナ削除完了とは判断しません。重複 pass の各書き込みは row lock の下で再判定し、同じ lease・interrupt・orphan を二度処理しません。
+最近の結果は、同じコンテナの `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず、epoch fence と `desired_state = terminated` を DB に記録します。実際のコンテナ削除・不在確認は scheduler が行うため、reconciler pass の成功をコンテナ削除完了とは判断しません。重複 pass の各書き込みは row lock の下で再判定し、同じ lease・interrupt を二度処理しません。
 
 <a id="격리-계약-변경을-적용할-때" />
 ### 隔離契約の変更を適用する場合
