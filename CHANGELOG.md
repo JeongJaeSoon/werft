@@ -18,6 +18,9 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 콘솔이나 API에서 `running` 턴이 0인지 본다. `backup --stop`이나 upgrade가 끊은 턴은 `outcome_unknown`이 되고, 그 세션은 `recovery_required`가 된다. 기록은 남는다.
   - `abandon` 뒤 세션은 `stopped`이고 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다. `start_fresh`는 끊기기 전 context를 이어받지 않는다.
 - **깨지는 업그레이드 안내: 모델 자동 이전이 없어진다. 올리기 전에 연결의 사용할 모델에서 뺀 모델로 도는 에이전트를 고친다**(JeongJaeSoon/werft#2909). 그대로 올리면 그 에이전트의 세션은 다른 모델로 옮겨 가지 않고 다음 턴부터 멈춘다. 자세한 것은 아래 "운영자가 할 일"의 같은 항목에 있다.
+- **운영자가 할 일: egress proxy와 api는 어느 순서로 올려도 된다. 업그레이드 문서의 순서(egress proxy → control-host → worker) 그대로 둘 다 올린다**(JeongJaeSoon/werft#2880, JeongJaeSoon/werft#2943, JeongJaeSoon/werft#2962). 응답 헤더 전에 끊긴 호출의 즉시 정산, 429 기록, 429 호출 잡아 두기는 둘 다 올린 뒤에 켜지고, 한쪽만 올라간 동안에는 전과 같이 동작한다.
+  - proxy가 먼저면 그 창 동안 api 로그에 끊긴 호출 정산 요청의 400이 보일 수 있다. 정산은 전처럼 reconciler가 하니 운영자가 손댈 것은 없다.
+  - egress proxy만 `v0.6.9`로 남으면 모델 회사의 429가 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다.
 - **운영자가 할 일: api와 slack 역할을 함께 올리고, Slack 대화가 한산한 때 올린다**(JeongJaeSoon/werft#2907, JeongJaeSoon/werft#2956, JeongJaeSoon/werft#2965).
   - `v0.6.9` slack replica가 섞여 도는 동안에는 에이전트가 낀 스레드의 사람 답글이 2분 뒤 판단 없이 버려질 수 있다. 새 판은 그 답글을 판단될 때까지 기다리지만, 판단자가 답글을 잡은 지 2분 안에 판단을 쓰지 못하면 `v0.6.9` replica가 그 답글을 버린다.
   - `v0.6.9` slack 역할이 받은 멘션은 runtime이 없을 때 30분을 기다리지 않고 옛 규칙대로 약 100초 뒤 `세 번 시도했지만 답하지 못했어요`로 끝난다. 새 판이 넣은 멘션도 `v0.6.9` slack 역할은 180초 넘게 기다리면 실패로 끝낸다.
@@ -66,7 +69,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 모델 회사의 429(초 단위 retry-after)는 엔진에 넘기지 않고 proxy가 그 시간 뒤에 같은 호출을 다시 보낸다. retry-after가 없는 429(월 지출 한도)와 잡아 두는 시간을 넘는 429는 전처럼 엔진에 넘긴다.
   - 모델 회사가 1분에 주는 입력 토큰보다 큰 요청은 기다려도 지나지 못하므로 413으로 끝낸다. Slack 멘션이면 스레드에 `요청이 이 모델의 한도보다 커서 처리할 수 없어요`라고 알리고 다시 시도하지 않는다.
   - Slack 멘션의 turn이 모델 회사를 기다리다 끝나면 시도 수에 넣지 않고 5초 뒤 다시 한다. 실제 오류로 끝난 시도만 세 번까지 센다.
-  - egress proxy와 api를 모두 올린 뒤에 켜진다. 한쪽만 올라간 동안에는 전과 같이 동작한다. 되돌릴 때도 한쪽만 내려가면 전과 같이 동작한다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429는 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다.
+  - egress proxy와 api는 어느 순서로 올려도 된다. 둘 다 올린 뒤에 켜진다. 한쪽만 올라간 동안에는 전과 같이 동작한다. 되돌릴 때도 한쪽만 내려가면 전과 같이 동작한다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429는 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다.
   - migration 셋이 들어 있다. `0470_turn_from_person_message`는 `turns`에 열 하나를 더한다(기본값이 상수라 행을 다시 쓰지 않는다). `0471_provider_call_line`은 줄 표 `provider_call_line`을 만들고 `provider_throttles`에 열 하나를 더한다. `0473_provider_wait`는 `conversation_calls`, `conversation_turn_permits`, `provider_throttles`에 열을 더한다. 0470과 0473은 `lock_timeout` 30초 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌리면 된다. 옛 image는 이 표와 열을 읽지 않으므로 되돌릴 때 지울 것은 없다.
 - **모델 회사가 호출에 429로 답하면 연결과 모델별로 DB에 남기고 지표로 보인다**(JeongJaeSoon/werft#2943). 지표는 `werft_provider_throttled`(retry-after가 아직 지나지 않았으면 1)와 `werft_provider_throttles_total`이고, 라벨은 `connection`과 `model`이다. 호출과 그 답, 엔진의 재시도는 달라지지 않는다.
   - status가 429이고 retry-after가 초 단위 정수인 답만 센다. 날짜 형식이거나 retry-after가 없는 429는 세지 않는다.
@@ -142,7 +145,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 에이전트의 "모델 자동 이전" 스위치와 연결의 모델 계열·순위(`model_families`)는 화면과 API에서 없어졌다. `PATCH /v1/agents/{id}`에 `auto_model_migration`을 보내거나 `POST /v1/installation/settings/connections/{id}/models`에 `model_families`를 보내면 400이다. 설정 문서 import는 이전 버전이 내보낸 문서의 `model_families`를 읽고 버린다.
   - 응답의 `auto_model_migration`(늘 `false`), `model_migration_failure`(늘 `null`), `model_successors`(늘 빈 객체), `model_families`(늘 `null`)는 이번 릴리스까지 남고 다음 릴리스에서 없어진다. DB 열도 이번에는 그대로 두고 읽거나 쓰지 않는다.
   - api replica를 하나씩 올리는 동안에는 아직 올리지 않은 옛 replica가 DB에 남은 `model_families`를 읽고 세션을 다음 모델로 옮길 수 있다. 모든 replica가 올라가면 더 옮기지 않는다. 이미 옮겨진 세션은 옮겨 간 모델로 계속 돈다.
-- **응답 헤더 전에 끊긴 모델 호출은 lease를 기다리지 않고 그 자리에서 추정 비용으로 정산됩니다**(JeongJaeSoon/werft#2880). interrupt나 시간 한도로 끊긴 호출의 예약이 5분 동안 세션 한도를 쥐고 있어, 쓰지 않은 돈 때문에 다음 턴이 `BUDGET_EXCEEDED`로 거절되던 일이 없어집니다. 금액과 `추정` 표시는 v0.6.9의 reconciler 정산(JeongJaeSoon/werft#2799)과 같습니다. migration은 없습니다. api를 egress proxy보다 먼저 올립니다. 옛 api는 새 proxy의 정산 요청을 400으로 거절하고, 그 호출은 전처럼 lease 뒤 reconciler가 정산합니다.
+- **응답 헤더 전에 끊긴 모델 호출은 lease를 기다리지 않고 그 자리에서 추정 비용으로 정산됩니다**(JeongJaeSoon/werft#2880). interrupt나 시간 한도로 끊긴 호출의 예약이 5분 동안 세션 한도를 쥐고 있어, 쓰지 않은 돈 때문에 다음 턴이 `BUDGET_EXCEEDED`로 거절되던 일이 없어집니다. 금액과 `추정` 표시는 v0.6.9의 reconciler 정산(JeongJaeSoon/werft#2799)과 같습니다. migration은 없습니다. egress proxy와 api는 어느 순서로 올려도 됩니다. 둘 다 올린 뒤에 켜집니다. proxy가 먼저면 그 창 동안 옛 api가 새 proxy의 정산 요청을 400으로 거절해 api 로그에 그 400이 보일 수 있습니다. 그 호출은 전처럼 lease 뒤 reconciler가 정산하니 운영자가 손댈 것은 없습니다.
 - **스킬과 워크스페이스 MCP 서버에 "기본 설치"를 두고, 켜 두면 그 뒤에 만드는 에이전트에만 붙인다**(JeongJaeSoon/werft#2950). 이미 있는 에이전트는 바뀌지 않는다. 기본 설치할 수 있는 수에는 상한이 없고, 기본 설치가 많아도 에이전트 만들기는 거절되지 않는다.
   - 워크스페이스 MCP 서버는 `PUT /v1/workspace/mcp-servers/{id}/default-install`로 켜고 끈다. 기본값은 켜짐이라, 따로 끄지 않으면 지금처럼 새 에이전트가 모든 서버를 받는다. 끈 서버와, 로그인이 필요한데 연결되지 않은 서버는 새 에이전트에서 꺼진 채로 시작한다.
   - 스킬은 `PUT /v1/workspace/skills/{name}/default-install`로 켜고 끈다. 승인된 현재 버전이 있는 스킬만 붙인다. 승인 대기 중이거나 보관된 버전뿐인 스킬, 저장소에서 숨겨지거나 빠진 스킬, 워크스페이스가 이미 붙인 스킬은 붙이지 않는다.
