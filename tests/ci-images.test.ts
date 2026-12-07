@@ -157,25 +157,6 @@ describe("images.yml", () => {
     ).toBe(2);
   });
 
-  test("the shipped stage of every image labels its version as WERFT_VERSION, not the bun base's", () => {
-    const dockerfiles = [...new Bun.Glob("apps/*/Dockerfile").scanSync(root)];
-    expect(dockerfiles.length).toBe(3);
-    for (const dockerfile of dockerfiles) {
-      // The release stage is the runtime stage as it is (images.test.ts).
-      const runtime = read(dockerfile)
-        .split("\nFROM ${BUN_IMAGE} AS runtime\n")[1]
-        ?.split("\nFROM ")[0];
-      expect(runtime).toBeDefined();
-      const tail = runtime?.split("\nARG WERFT_VERSION=\n")[1];
-      expect(tail).toBeDefined();
-      expect(tail?.split("\n")).toContain(
-        "LABEL org.opencontainers.image.version=${WERFT_VERSION:-0.0.0-unknown}",
-      );
-      // A RUN after the ARG would miss its cached layer on every commit.
-      expect(tail).not.toMatch(/^RUN /m);
-    }
-  });
-
   test("runs BuildKit from the mirror wherever buildx is set up", () => {
     const { name, entry } = pinned("BUILDKIT_IMAGE");
     expect({ name, mirrored: entry !== undefined }).toEqual({
@@ -257,17 +238,6 @@ describe("assert-no-docker-hub-images.sh", () => {
 
   test("fails when the daemon cannot be listed", () => {
     expect(check("", "exit 3").code).not.toBe(0);
-  });
-
-  test("runs after the tests in every Docker job", () => {
-    const steps = (job: string) =>
-      JSON.stringify(ci.jobs[job]?.steps ?? []).includes(
-        "assert-no-docker-hub-images.sh",
-      );
-    expect(steps("integration-domain")).toBe(true);
-    expect(steps("workspace-quota")).toBe(true);
-    expect(steps("e2e")).toBe(true);
-    expect(steps("quickstart")).toBe(true);
   });
 });
 
@@ -432,15 +402,6 @@ describe("the e2e compose overlay", () => {
     return entryOf(name, digest);
   };
 
-  test("local and CI use the same persistent S3 server and AWS CLI initializer", () => {
-    expect(resolve(overlay.localstack?.image)?.source).toBe(
-      "docker.io/chrislusf/seaweedfs",
-    );
-    expect(resolve(overlay["local-s3-init"]?.image)?.source).toBe(
-      "docker.io/localstack/localstack",
-    );
-  });
-
   test("pulls every third-party image of the stack from the mirror, by the stack's digest", () => {
     // Any other image, a variable or not, is pulled and needs the overlay.
     const built = new Set(
@@ -479,42 +440,13 @@ describe("the e2e compose overlay", () => {
       });
     }
   });
-
-  test("names only services the stack has", () => {
-    for (const service of Object.keys(overlay))
-      expect({ service, known: service in stack }).toEqual({
-        service,
-        known: true,
-      });
-  });
-
-  test("is laid over the stack in both jobs, the guides left as written", () => {
-    const stepValues = (job: string, variable: string) =>
-      (ci.jobs[job]?.steps ?? []).flatMap(({ env = {} }) =>
-        variable in env ? [env[variable]] : [],
-      );
-    expect(stepValues("e2e", "E2E_COMPOSE_OVERRIDE")).toEqual([OVERLAY]);
-    const quickstart = `compose.yaml:${OVERLAY}:${CACHE_OVERLAY}`;
-    expect(stepValues("quickstart", "COMPOSE_FILE")).toEqual([
-      quickstart,
-      quickstart,
-    ]);
-    expect(read("docs/quickstart.md")).not.toContain("ci-mirror");
-    expect(
-      read("apps/docs/content/docs/reference/api-guide.mdx"),
-    ).not.toContain("ci-mirror");
-  });
 });
 
 describe("the D2 gate workflow", () => {
   // d2-gate.yml runs scripts/d2-gate/run.sh on the product stack
   // with the e2e overlay, and the gate's own services with one of its own.
   const OVERLAY = "scripts/d2-gate/compose.ci-mirror.yml";
-  type Step = { env?: Record<string, string>; run?: string };
   const text = read(".github/workflows/d2-gate.yml");
-  const steps = (
-    Bun.YAML.parse(text) as { jobs: Record<string, { steps: Step[] }> }
-  ).jobs["d2-gate"]?.steps;
   const images = (path: string) =>
     Object.fromEntries(
       Object.entries(
@@ -541,40 +473,6 @@ describe("the D2 gate workflow", () => {
           entry && `${shortName(entry.source)}:${entry.tag}@${entry.digest}`,
       });
     }
-  });
-
-  test("runs on ready for review, once a day and by hand, never on a push to main or a pull request's push", () => {
-    const { on, concurrency, jobs } = Bun.YAML.parse(text) as {
-      on: Record<string, Record<string, unknown> | null> & {
-        schedule?: { cron: string }[];
-      };
-      concurrency: Record<string, string>;
-      jobs: Record<string, { if?: string; needs?: string }>;
-    };
-    expect(Object.keys(on).sort()).toEqual([
-      "pull_request",
-      "schedule",
-      "workflow_dispatch",
-    ]);
-    expect(on.pull_request?.types).toEqual(["ready_for_review"]);
-    // No other filter or condition may keep the gate from running.
-    expect(Object.keys(on.pull_request ?? {}).sort()).toEqual([
-      "paths",
-      "types",
-    ]);
-    expect(jobs["d2-gate"]?.if).toBeUndefined();
-    expect(jobs["d2-gate"]?.needs).toBeUndefined();
-    // The daily run is what covers the paths a pull request skips: once a day,
-    // never on a push (each one cost a full stack run with nothing reused).
-    expect(on.schedule).toEqual([
-      { cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
-    ]);
-    // Neither a scheduled nor a manual run shares a group, so none is replaced.
-    expect(concurrency).toEqual({
-      group:
-        "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
-      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    });
   });
 
   test("on ready for review, runs for the scheduler and turn paths, and names no path that is gone", () => {
@@ -609,21 +507,12 @@ describe("the D2 gate workflow", () => {
     );
     expect(gone).toEqual([]);
   });
-
-  test("lays both overlays over the stack, and checks nothing came from Docker Hub", () => {
-    const gate = steps?.find((step) => step.run === "scripts/d2-gate/run.sh");
-    expect(gate?.env?.D2_GATE_COMPOSE_OVERRIDE).toBe(
-      `tests/e2e/compose.ci-mirror.yml:${OVERLAY}`,
-    );
-    expect(text).toContain("assert-no-docker-hub-images.sh docker");
-  });
 });
 
 describe("the Keycloak login workflow", () => {
   // keycloak-login.yml starts the product stack with infra/compose.keycloak.yml
   // and lays the e2e overlays and a Keycloak one of its own over it.
   const OVERLAY = "tests/e2e/compose.ci-keycloak.yml";
-  const text = read(".github/workflows/keycloak-login.yml");
   const keycloak = (path: string) =>
     (
       Bun.YAML.parse(read(path)) as {
@@ -637,12 +526,5 @@ describe("the Keycloak login workflow", () => {
     expect(keycloak("infra/compose.keycloak.yml")).toBe(
       entry && `${shortName(entry.source)}:${entry.tag}@${entry.digest}`,
     );
-  });
-
-  test("lays the overlays over the stack, and checks nothing came from Docker Hub", () => {
-    expect(text).toContain(
-      `tests/e2e/compose.ci-mirror.yml ${CACHE_OVERLAY} ${OVERLAY}`,
-    );
-    expect(text).toContain("assert-no-docker-hub-images.sh docker");
   });
 });

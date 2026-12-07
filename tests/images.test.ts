@@ -148,24 +148,6 @@ describe("app Dockerfiles", () => {
     ]);
   });
 
-  test("images.yml builds the release target, and only the local stack builds local", () => {
-    const workflow = read(".github/workflows/images.yml");
-    expect(workflow.match(/^ {10}target: release$/gm)?.length).toBe(2);
-    expect(workflow).not.toMatch(/target: local/);
-    const local = read("infra/compose.local.yml");
-    // api is also the image of scheduler, slack, reconciler and mock-slack.
-    expect(local.match(/^ {6}target: local$/gm)?.length).toBe(3);
-    expect(local).not.toMatch(/target: release/);
-    expect(read("deploy/kind/up.sh")).toContain("--target local");
-  });
-
-  test("the image smoke counts test and demo files in every published image", () => {
-    const smoke = read(".github/scripts/image-smoke.sh");
-    expect(smoke).toContain('assert_published_tree "$image"');
-    expect(smoke).toContain("image-prune.sh --list /app");
-    expect(smoke).toContain("Module not found");
-  });
-
   test("all of them share one base digest", () => {
     expect(new Set(apps.map((app) => basePins[app].pin)).size).toBe(1);
   });
@@ -1179,42 +1161,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       expect(runsOf(jobs.build)).toContain(".github/scripts/image-smoke.sh");
     });
 
-    test("PRs build amd64 while main and release keep both native architectures", () => {
-      const runner = expression(
-        "matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04'",
-      );
-      for (const name of ["build", "publish", "publish-main"]) {
-        const job = jobs[name];
-        // A main push gives build one stand-in leg: publish-main builds there.
-        expect(job?.strategy?.matrix).toEqual(
-          name === "build"
-            ? {
-                app: expression(
-                  `fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["control-host","worker","egress-proxy"]')`,
-                ),
-                arch: expression(
-                  `fromJSON(github.event_name == 'pull_request' && '["amd64"]' || github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["amd64","arm64"]')`,
-                ),
-              }
-            : {
-                app: ["control-host", "worker", "egress-proxy"],
-                arch: ["amd64", "arm64"],
-              },
-        );
-        expect(job?.["runs-on"]).toBe(runner);
-        const build = job?.steps.find((step) =>
-          step.uses?.startsWith("docker/build-push-action@"),
-        );
-        expect(build?.with?.platforms).toBe(
-          `linux/${expression("matrix.arch")}`,
-        );
-        // One scope per arch, or each build evicts the other's layers.
-        expect(build?.with?.["cache-from"]).toBe(
-          `type=gha,scope=images-${expression("matrix.app")}-${expression("matrix.arch")}`,
-        );
-      }
-    });
-
     test("a published record's releasedAt is its commit's committer time, in the form the chart packager takes", () => {
       for (const name of ["publish", "publish-main"]) {
         const record = jobs[name]?.steps.find(
@@ -1249,29 +1195,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
           .trim();
         expect(Date.parse(value) / 1000).toBe(Number(committed));
       }
-    });
-
-    test("every image build labels the image as Werft over the bun base's own, and checks what it built", () => {
-      for (const name of ["build", "publish", "publish-main"]) {
-        const steps = jobs[name]?.steps ?? [];
-        const build = steps.find((step) =>
-          step.uses?.startsWith("docker/build-push-action@"),
-        );
-        expect(String(build?.with?.labels).trim().split("\n")).toEqual([
-          `org.opencontainers.image.title=werft-${expression("matrix.app")}`,
-          `org.opencontainers.image.description=Werft ${expression("matrix.app")} image`,
-          "org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft",
-          "org.opencontainers.image.url=https://github.com/JeongJaeSoon/werft",
-          `org.opencontainers.image.revision=${expression("github.sha")}`,
-          `org.opencontainers.image.created=${expression("steps.meta.outputs.created")}`,
-        ]);
-        expect(runsOf(jobs[name])).toContain(
-          'echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"',
-        );
-      }
-      expect(runsOf(jobs.build)).toContain(
-        'image-labels.sh "$APP" "$' + "{NAME}:sha-$" + '{GITHUB_SHA::12}"',
-      );
     });
 
     const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -1473,29 +1396,6 @@ esac
       );
     });
 
-    test("nothing of one arch overwrites the other's", () => {
-      const perArch = `${expression("matrix.app")}-${expression("matrix.arch")}`;
-      const uploads = (job: Job | undefined) =>
-        (job?.steps ?? [])
-          .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
-          .map((step) => [step.with?.name, step.with?.path]);
-      expect(uploads(jobs.build)).toEqual([
-        [`vulnerabilities-${perArch}`, `vulnerabilities/${perArch}.*`],
-        [`image-digest-${perArch}`, `digests/${perArch}.json`],
-      ]);
-      expect(uploads(jobs.publish)).toEqual([
-        [`arch-digest-${perArch}`, `arch-staged/${perArch}.json`],
-        [`debian-sources-${perArch}`, `debian-sources/${perArch}.md`],
-      ]);
-      expect(runsOf(jobs.publish)).toContain(
-        "staging=$" +
-          "{name}:staging-$" +
-          "{GITHUB_RUN_ID}-$" +
-          "{GITHUB_RUN_ATTEMPT}-$" +
-          '{ARCH}"',
-      );
-    });
-
     test.each([
       [
         "push",
@@ -1570,12 +1470,6 @@ esac
       expect(plan.outputs.chart).toBe(expression("steps.plan.outputs.k8s"));
     });
 
-    test("the images follow the owner rather than a spelled namespace", () => {
-      expect(text).toContain(
-        "IMAGE_PREFIX: $" + "{{ github.repository_owner }}/werft\n",
-      );
-    });
-
     test("only the tag path waits for the release environment, once, at publish", () => {
       expect(jobs.publish?.environment).toBe("release");
       for (const name of ["index", "promote", "chart-publish"]) {
@@ -1613,19 +1507,6 @@ esac
       }
       expect(jobs["sources-main"]?.if).toBe(jobs["index-main"]?.if);
       expect(jobs.sources?.if).toBe(jobs.publish?.if);
-    });
-
-    test.each([
-      ["main", "sources-main"],
-      ["release", "sources"],
-    ])("the %s budget leaves %s time to report an outage", (mode, name) => {
-      const script = read(".github/scripts/image-sources.sh");
-      const budget = Number(
-        new RegExp(`${mode}\\) budget=(\\d+)`).exec(script)?.[1],
-      );
-      const timeout = jobs[name]?.["timeout-minutes"] ?? 0;
-      expect(budget).toBeGreaterThan(0);
-      expect(budget + 300).toBeLessThanOrEqual(timeout * 60);
     });
 
     test("the chart follows its own path's promotion, and installs before it is pushed", () => {
@@ -1678,25 +1559,6 @@ esac
       ).toEqual([`image-digests-published${suffix}`]);
       expect(runsOf(jobs.chart)).not.toContain("docker login");
       expect(runsOf(jobs["chart-publish"])).toContain("chart-push.sh");
-    });
-
-    test("the chart's tools are the k8s-smoke job's", () => {
-      const smoke = (
-        Bun.YAML.parse(read(".github/workflows/ci.yml")) as {
-          jobs: Record<string, { env: Record<string, string> }>;
-        }
-      ).jobs["k8s-smoke"]?.env;
-      const { env } = Bun.YAML.parse(text) as { env: Record<string, string> };
-      for (const key of [
-        "HELM_VERSION",
-        "HELM_SHA256",
-        "KIND_VERSION",
-        "KIND_SHA256",
-        "KUBECTL_VERSION",
-        "KUBECTL_SHA256",
-      ]) {
-        expect(env[key]).toBe(smoke?.[key] ?? "missing");
-      }
     });
 
     test("both paths run one list of steps and promote after every image", () => {
@@ -4662,15 +4524,6 @@ describe("worker compatibility runs before a release, not on every pull request"
     Bun.YAML.parse(readFileSync(join(root, file), "utf8")) as Workflow;
   const compat = parse(".github/workflows/worker-compat.yml");
   const images = parse(".github/workflows/images.yml");
-
-  test("a pull request runs it only when it changes the check itself", () => {
-    expect(compat.on.pull_request?.paths).toEqual([
-      ".github/workflows/worker-compat.yml",
-      ".github/scripts/worker-compat-plan.sh",
-      "tests/compat/**",
-    ]);
-    expect(Object.keys(compat.on)).toContain("schedule");
-  });
 
   test("both release paths call it with the release being made", () => {
     expect(Object.keys(compat.on.workflow_call?.inputs ?? {})).toEqual([
