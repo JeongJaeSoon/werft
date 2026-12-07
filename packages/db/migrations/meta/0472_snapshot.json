@@ -1,6 +1,6 @@
 {
-  "id": "25800628-92cd-4e4f-8fbb-fe0a8ef6ba70",
-  "prevId": "37b56e54-1a1f-48fb-9011-feed8f491ffb",
+  "id": "2d7295ac-d678-404d-a834-11fbbdc3a6b6",
+  "prevId": "af49ace4-5951-43df-8399-83eb69a6c517",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19457,6 +19457,64 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.skill_default_installs": {
+      "name": "skill_default_installs",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "skill_default_installs_workspace_id_workspaces_id_fk": {
+          "name": "skill_default_installs_workspace_id_workspaces_id_fk",
+          "tableFrom": "skill_default_installs",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "skill_default_installs_pk": {
+          "name": "skill_default_installs_pk",
+          "columns": ["workspace_id", "name"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "skill_default_installs_name_check": {
+          "name": "skill_default_installs_name_check",
+          "value": "\"skill_default_installs\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.skill_git_sources": {
       "name": "skill_git_sources",
       "schema": "",
@@ -25068,6 +25126,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "default_install": {
+          "name": "default_install",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_by_user_id": {
           "name": "created_by_user_id",

@@ -106,6 +106,8 @@ export type WorkspaceMcpServerRecord = {
   toolsReadOnly: string[];
   /** An admin's `allow` or `block` by tool name. */
   toolChoices: Record<string, string>;
+  /** Whether an agent created from now on starts with the server on. */
+  defaultInstall: boolean;
   createdBy: WorkspaceMcpPerson | null;
   createdAt: Date;
   connection: WorkspaceMcpConnectionRecord;
@@ -360,6 +362,25 @@ export interface WorkspaceMcpStore {
         receiptId: string | null;
       }
     | { outcome: "tool_unknown"; tool: string }
+    | { outcome: "not_found" | "actor_inactive" }
+  >;
+  /**
+   * Sets whether an agent created from now on starts with the server on,
+   * with a receipt of before and after; `receiptId` is null when nothing
+   * changed. Agents that exist are not touched.
+   */
+  setDefaultInstall(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      defaultInstall: boolean;
+    },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        receiptId: string | null;
+      }
     | { outcome: "not_found" | "actor_inactive" }
   >;
 }

@@ -13,7 +13,7 @@ import ts from "typescript";
  * a transaction that answers the refusal.
  */
 
-const ROOT = join(import.meta.dir, "../../..");
+const ROOT = join(import.meta.dir, "..");
 const SCANNED = ["packages", "apps", "scripts"];
 // Fixtures write turns to set a scene, not to take input.
 const SKIPPED = new Set([

@@ -1,5 +1,6 @@
 import {
   createPostgresExtensionBundleStore,
+  createPostgresSkillDefaultInstallStore,
   type Database,
 } from "@werft-ai/db";
 import type { SessionExtensionsDeps } from "@werft-ai/platform";
@@ -15,5 +16,13 @@ export function extensionDepsFor(db: Database): SessionExtensionsDeps {
   return {
     store: createPostgresExtensionBundleStore(db),
     skillCalling: (kind) => installedRuntimes.skillCalling(kind),
+  };
+}
+
+/** The stores the skills service reads and writes. */
+export function skillStoresFor(db: Database) {
+  return {
+    store: createPostgresExtensionBundleStore(db),
+    defaultInstalls: createPostgresSkillDefaultInstallStore(db),
   };
 }

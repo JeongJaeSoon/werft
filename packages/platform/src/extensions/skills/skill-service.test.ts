@@ -15,6 +15,7 @@ import type {
   RevertSkillResult,
   ReviewExtensionBundleResult,
 } from "../ports/extension-bundle-store.ts";
+import type { SkillDefaultInstallStore } from "../ports/skill-default-install-store.ts";
 import { plainTextHostExtractor } from "./skill-checks.ts";
 import type { RepositorySkillGate } from "./skill-repository-gate.ts";
 import { createSkillService } from "./skill-service.ts";
@@ -160,16 +161,34 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
   const objects = createMemoryCheckpointObjectStore();
   const gate: { secrets?: SecretFinding[]; answers?: boolean; runs?: number } =
     {};
+  const defaults = new Set<string>();
+  const defaultInstalls: SkillDefaultInstallStore = {
+    names: async () => new Set(defaults),
+    async set(input) {
+      if (!rows.some((row) => row.name === input.name)) {
+        return { outcome: "not_found" };
+      }
+      const had = defaults.has(input.name);
+      if (input.defaultInstall) defaults.add(input.name);
+      else defaults.delete(input.name);
+      return {
+        outcome: "saved",
+        receiptId: had === input.defaultInstall ? null : newId(),
+      };
+    },
+  };
   const service = createSkillService({
     authorization: createAuthorizationPolicy({}),
     store,
     objects,
     hosts: plainTextHostExtractor,
     gate: options.gate ?? inProcessSkillGate(gate),
+    defaultInstalls,
     ...(options.ownIds === false ? {} : { newId }),
   });
   return {
     service,
+    defaults,
     gate,
     store,
     objects,
@@ -228,6 +247,7 @@ describe("the skill service", () => {
           mode: "required",
         }),
         service.deleteAgentAttachment(api, AGENT, "research"),
+        service.putDefaultInstall(api, "research", { default_install: true }),
       ]) {
         expect(await refusal(write)).toBe("FORBIDDEN:web_session_required");
       }
@@ -237,6 +257,42 @@ describe("the skill service", () => {
     expect(
       await refusal(service.register(caller("web", "member"), upload("x"))),
     ).toStartWith("FORBIDDEN");
+  });
+
+  test("a manager sets a skill's default install; the list shows it, a member and an unknown name are refused", async () => {
+    const { service, defaults } = setup();
+    const web = caller("web");
+    await service.register(web, upload("research"));
+    expect(
+      (await service.list(web)).items.map((item) => item.default_install),
+    ).toEqual([false]);
+    expect(
+      await service.putDefaultInstall(web, "research", {
+        default_install: true,
+      }),
+    ).toMatchObject({ name: "research", default_install: true });
+    expect([...defaults]).toEqual(["research"]);
+    expect(
+      (await service.list(web)).items.map((item) => item.default_install),
+    ).toEqual([true]);
+    expect(
+      await service.putDefaultInstall(web, "research", {
+        default_install: true,
+      }),
+    ).toMatchObject({ receipt_id: null });
+    expect(
+      await refusal(
+        service.putDefaultInstall(caller("web", "member"), "research", {
+          default_install: false,
+        }),
+      ),
+    ).toStartWith("FORBIDDEN");
+    expect(
+      await refusal(
+        service.putDefaultInstall(web, "unknown", { default_install: true }),
+      ),
+    ).toStartWith("NOT_FOUND");
+    expect([...defaults]).toEqual(["research"]);
   });
 
   test("an upload is one skill directory; its issues name the uploaded paths", async () => {

@@ -11,7 +11,6 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { createPendingRequestService } from "../sessions/pending-service.ts";
 import type {
   AnswerRequestInput,
@@ -23,6 +22,7 @@ import { createSessionService } from "../sessions/session-service.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { WorkerUnitOfWork } from "../workers/ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "../workers/worker-gateway.ts";
 import {
   type AgentAuthority,

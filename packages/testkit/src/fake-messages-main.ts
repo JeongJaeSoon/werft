@@ -1,8 +1,12 @@
 import { startFakeAnthropicServer } from "./fake-anthropic.ts";
-import { bucketFrom, rateLimitResponse } from "./fake-bucket.ts";
+import {
+  bucketFrom,
+  createRefusalLog,
+  rateLimitResponse,
+} from "./fake-bucket.ts";
 import { latencyFrom } from "./fake-latency.ts";
 import { createRequestLog } from "./request-log.ts";
-import { costOf } from "./scripted-messages.ts";
+import { costOf, specIdOf } from "./scripted-messages.ts";
 
 // The local stack's Messages API: the `fake-messages` connection in
 // tests/fixtures/settings/fake-model.json points here, so a session runs end to end without an
@@ -17,6 +21,7 @@ const controlPort = Number(process.env.FAKE_MESSAGES_CONTROL_PORT ?? "4011");
 const log = createRequestLog(KEEP_RECORDED);
 // Both off unless a load run's stack sets them (tests/e2e/compose.yml).
 const bucket = bucketFrom(process.env.FAKE_MESSAGES_BUCKET);
+const refusals = createRefusalLog(KEEP_RECORDED);
 const server = startFakeAnthropicServer(
   (request) => log.reply(request, FALLBACK),
   // The log above is the record; the server keeps no request bodies.
@@ -28,10 +33,11 @@ const server = startFakeAnthropicServer(
       ? {}
       : {
           admit: (request) => {
-            const refused = bucket.take(costOf(request));
-            return refused === null
-              ? undefined
-              : rateLimitResponse(refused.retryAfterSec);
+            const cost = costOf(request);
+            const refused = bucket.take(cost);
+            if (refused === null) return undefined;
+            refusals.add(specIdOf(request), cost.class);
+            return rateLimitResponse(refused.retryAfterSec);
           },
         }),
   },
@@ -54,6 +60,14 @@ Bun.serve({
       return bucket === undefined
         ? new Response("no bucket", { status: 404 })
         : Response.json(bucket.counts());
+    }
+    // ... and each request it turned away, past the `after` a load run last read.
+    if (url.pathname === "/refused") {
+      return bucket === undefined
+        ? new Response("no bucket", { status: 404 })
+        : Response.json(
+            refusals.after(Number(url.searchParams.get("after") ?? 0) || 0),
+          );
     }
     if (url.pathname !== "/requests") {
       return new Response("not found", { status: 404 });

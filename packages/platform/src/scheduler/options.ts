@@ -1,6 +1,6 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { Setting } from "../limits/index.ts";
-import type { LongWorkSettings } from "../ports/worker-unit-of-work.ts";
+import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import type {
   ExecutionBackend,
   ExecutionRef,

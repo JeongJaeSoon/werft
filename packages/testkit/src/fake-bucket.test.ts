@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { RecordedRequest } from "./fake-anthropic.ts";
 import { startFakeAnthropicServer, textReply } from "./fake-anthropic.ts";
-import { bucketFrom, rateLimitResponse } from "./fake-bucket.ts";
-import { CALL_SPEC_MARKER, costOf, SPEC_MARKER } from "./scripted-messages.ts";
+import {
+  bucketFrom,
+  createRefusalLog,
+  rateLimitResponse,
+} from "./fake-bucket.ts";
+import {
+  CALL_SPEC_MARKER,
+  costOf,
+  SPEC_MARKER,
+  specIdOf,
+} from "./scripted-messages.ts";
 
 function clock() {
   let at = 0;
@@ -156,6 +165,51 @@ describe("costOf", () => {
     expect(
       costOf(requestWith(`${SPEC_MARKER}{"id":`, [{ name: "Bash" }])),
     ).toEqual(cost());
+  });
+
+  test("specIdOf names the spec a session or conversation call carries, and null for none", () => {
+    const id = `seat-${crypto.randomUUID()}`;
+    const gate = { id, steps: [], final: "done" };
+    expect(
+      specIdOf(
+        requestWith(`${SPEC_MARKER}${JSON.stringify(gate)}`, [
+          { name: "Bash" },
+        ]),
+      ),
+    ).toBe(id);
+    expect(
+      specIdOf(
+        requestWith(
+          `${CALL_SPEC_MARKER}${JSON.stringify({ id, reply: "hi" })}`,
+        ),
+      ),
+    ).toBe(id);
+    expect(specIdOf(requestWith("hello"))).toBeNull();
+    expect(
+      specIdOf(requestWith(`${SPEC_MARKER}{"id":`, [{ name: "Bash" }])),
+    ).toBeNull();
+  });
+});
+
+describe("createRefusalLog", () => {
+  test("numbers each refusal, gives those past a number, and keeps the latest only", () => {
+    let at = Date.parse("2026-12-07T00:00:00.000Z");
+    const log = createRefusalLog(2, () => {
+      at += 1000;
+      return new Date(at);
+    });
+    log.add("a", 0);
+    log.add(null, null);
+    expect(log.after(0)).toEqual([
+      { n: 1, at: "2026-12-07T00:00:01.000Z", spec_id: "a", class: 0 },
+      { n: 2, at: "2026-12-07T00:00:02.000Z", spec_id: null, class: null },
+    ]);
+    log.add("c", 2);
+    expect(log.after(0).map((r) => r.n)).toEqual([2, 3]);
+    expect(log.after(2)).toEqual([
+      { n: 3, at: "2026-12-07T00:00:03.000Z", spec_id: "c", class: 2 },
+    ]);
+    expect(log.after(3)).toEqual([]);
   });
 });
 

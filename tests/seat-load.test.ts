@@ -21,6 +21,8 @@ import {
   buildRun,
   checksOf,
   type RunInput,
+  refusedRequests,
+  turnResults,
 } from "../scripts/seat-load/report.ts";
 import {
   arrivalTimes,
@@ -726,6 +728,136 @@ describe("seat-load company scenes", () => {
     expect(
       planOf(asUser(companyTurn(5, null, 20, model).text))?.spec.steps,
     ).toEqual([]);
+  });
+
+  test("a turn no longer than req_gap_sec is one model call the fake holds for the turn's length; a longer one spends it in tools", () => {
+    const model = { in_tok: 2000, out_tok: 100, class: 0 };
+    const short = planOf(asUser(companyTurn(12.3456, null, 20, model).text));
+    expect(short?.spec.steps).toEqual([]);
+    expect(short?.spec.finalDelayMs).toBe(12346);
+    expect(
+      planOf(asUser(companyTurn(20, null, 20, model).text))?.spec.finalDelayMs,
+    ).toBe(20000);
+    // Asked mid-turn: the answer comes first, then the held last call.
+    const asking = planOf(asUser(companyTurn(8, 0.5, 20, model).text));
+    expect(asking?.spec.steps.map((step) => step.tool)).toEqual([
+      "AskUserQuestion",
+    ]);
+    expect(asking?.spec.finalDelayMs).toBe(8000);
+    expect(
+      planOf(asUser(companyTurn(65, null, 20, model).text))?.spec.finalDelayMs,
+    ).toBeUndefined();
+  });
+
+  test("turn_results: each company turn's status, the product's reason and the seconds it ran next to the scene's", () => {
+    const ask = `seat-${crypto.randomUUID()}`;
+    const job = `seat-${crypto.randomUUID()}`;
+    const running = `seat-${crypto.randomUUID()}`;
+    const session = crypto.randomUUID();
+    const planned = new Map([
+      [ask, { tag: "ask", seconds: 12.346 }],
+      [job, { tag: "bglong", seconds: 300 }],
+      [running, { tag: "ask", seconds: 5 }],
+    ]);
+    const row = { session_id: session, reason: null, started: 10, ended: null };
+    expect(
+      turnResults(
+        [
+          {
+            ...row,
+            spec_id: ask,
+            sequence: 1,
+            status: "completed",
+            ended: 22.4,
+          },
+          {
+            ...row,
+            spec_id: job,
+            sequence: 2,
+            status: "failed",
+            reason: "api_error",
+            ended: 13.25,
+          },
+          { ...row, spec_id: running, sequence: 3, status: "running" },
+          // Not a turn this run sent.
+          {
+            ...row,
+            spec_id: `seat-${crypto.randomUUID()}`,
+            sequence: 4,
+            status: "completed",
+          },
+        ],
+        planned,
+      ),
+    ).toEqual([
+      {
+        spec_id: ask,
+        tag: "ask",
+        session_id: session,
+        sequence: 1,
+        planned_sec: 12.35,
+        status: "completed",
+        succeeded: true,
+        reason: null,
+        ran_sec: 12.4,
+      },
+      {
+        spec_id: job,
+        tag: "bglong",
+        session_id: session,
+        sequence: 2,
+        planned_sec: 300,
+        status: "failed",
+        succeeded: false,
+        reason: "api_error",
+        ran_sec: 3.25,
+      },
+      {
+        spec_id: running,
+        tag: "ask",
+        session_id: session,
+        sequence: 3,
+        planned_sec: 5,
+        status: "running",
+        succeeded: false,
+        reason: null,
+        ran_sec: null,
+      },
+    ]);
+  });
+
+  test("refused_requests: each 429 by time from the run's start, class (a person waits or not) and spec, counting what the log let go", () => {
+    const ask = `seat-${crypto.randomUUID()}`;
+    const started = Date.parse("2026-12-07T09:00:00.000Z");
+    const planned = new Map([[ask, { tag: "ask", seconds: 10 }]]);
+    expect(
+      refusedRequests(
+        [
+          { n: 5, at: "2026-12-07T09:00:03.500Z", spec_id: "m1", class: 2 },
+          { n: 3, at: "2026-12-07T09:00:01.250Z", spec_id: ask, class: 0 },
+          { n: 6, at: "2026-12-07T08:59:59.000Z", spec_id: null, class: null },
+        ],
+        started,
+        planned,
+      ),
+    ).toEqual({
+      missed: 3,
+      requests: [
+        { t_sec: 1.25, class: 0, person_waits: true, spec_id: ask, tag: "ask" },
+        { t_sec: 3.5, class: 2, person_waits: false, spec_id: "m1", tag: null },
+        {
+          t_sec: -1,
+          class: null,
+          person_waits: false,
+          spec_id: null,
+          tag: null,
+        },
+      ],
+    });
+    expect(refusedRequests([], started, planned)).toEqual({
+      missed: 0,
+      requests: [],
+    });
   });
 
   test("a long job's work is log-normal from p50 and p90, held within min and max", () => {

@@ -21,13 +21,23 @@ import type {
   WorkspaceTtls,
 } from "./ports/scheduler-store.ts";
 
+type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
+  store: Pick<
+    SchedulerStore,
+    | "claimWorkspaceReclaim"
+    | "filterRetainedSessions"
+    | "finishWorkspaceReclaim"
+    | "listPendingWorkspaceReclaims"
+  >;
+};
+
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
  * new claim is made on a stopped or paused session's workspace, and only
  * the workspaces nothing will come back to go.
  */
 async function workspaceTtlsOf(
-  options: ReclaimOptions,
+  options: Pick<ReclaimOptions, "logger" | "workspaceTtls">,
 ): Promise<WorkspaceTtls> {
   if (options.workspaceTtls === undefined) {
     return {
@@ -53,7 +63,7 @@ async function workspaceTtlsOf(
  * pass, and on its own from `reclaimWorkspaces`.
  */
 export async function collectWorkspaces(
-  options: ReclaimOptions,
+  options: WorkspaceReclaimOptions,
   summary: SchedulerRunSummary,
   lock: AbortSignal,
 ): Promise<void> {
@@ -182,7 +192,7 @@ async function removeUnclaimed(
 type WorkspaceRemoval = {
   logger: SchedulerLogger;
   remove: (id: string, sessionId: string) => Promise<WorkspaceRemovalResult>;
-  store: SchedulerStore;
+  store: Pick<SchedulerStore, "finishWorkspaceReclaim">;
   summary: SchedulerRunSummary;
 };
 

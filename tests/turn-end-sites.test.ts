@@ -13,7 +13,7 @@ import ts from "typescript";
  * object; a write whose object this scan cannot read is named below.
  */
 
-const ROOT = join(import.meta.dir, "../../..");
+const ROOT = join(import.meta.dir, "..");
 const SCANNED = ["packages", "apps", "scripts"];
 const SKIPPED = new Set([
   "node_modules",
@@ -32,7 +32,7 @@ const OPAQUE: Record<string, string> = {
 
 const STILL_TO_RUN = new Set<string>(UNFINISHED_TURN_STATUSES);
 const RAW_STATUS_WRITE =
-  /\bupdate\s+(?:"?public"?\.)?(?:"?turns"?|\$\{\s*turns\s*\})\s+set\b[^;]*\bstatus\s*=/i;
+  /\bupdate\s+(?:"?public"?\.)?(?:"?turns"?|\$\{\s*turns\s*\})(?:\s+(?:as\s+)?\w+)?\s+set\b[^;]*\bstatus\s*=/i;
 
 function sources(directory: string): string[] {
   const found: string[] = [];
@@ -98,8 +98,14 @@ function lacks(object: ts.Expression): string[] | null {
   ) {
     return [];
   }
+  // `endedAt: null` names the key and still leaves the turn without an end.
   const ended = object.properties.some(
-    (property) => keyOf(property) === "endedAt",
+    (property) =>
+      keyOf(property) === "endedAt" &&
+      !(
+        ts.isPropertyAssignment(property) &&
+        property.initializer.kind === ts.SyntaxKind.NullKeyword
+      ),
   );
   return ended ? [] : [`${status.getText()} without endedAt`];
 }
@@ -236,12 +242,16 @@ describe("the scan", () => {
       async function inserted(tx) { await tx.insert(t).values([{ status: "queued" }, { status: "cancelled" }]); }
       async function raw(tx) { await tx.execute(sql\`UPDATE turns SET status = 'completed' WHERE id = \${id}\`); }
       async function other(tx) { await tx.update(sessions).set({ status: "closed" }); }
+      async function table(tx) { await tx.execute(sql\`UPDATE turns t SET status = 'cancelled'\`); }
+      async function nulled(tx) { await tx.update(t).set({ status: "completed", endedAt: null }); }
     `);
     expect(problems.map((problem) => problem.split(":")[0]).sort()).toEqual([
       "packages/db/src/sample.ts#aliased",
       "packages/db/src/sample.ts#inserted",
       "packages/db/src/sample.ts#namespaced",
+      "packages/db/src/sample.ts#nulled",
       "packages/db/src/sample.ts#raw",
+      "packages/db/src/sample.ts#table",
     ]);
   });
 
