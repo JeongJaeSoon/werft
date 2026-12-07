@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -85,14 +92,16 @@ type Answers = {
   pulls?: unknown;
   runs?: unknown;
   jobs?: unknown;
-  fail?: boolean;
+  // true fails every lookup; a name fails only that one (the others answer).
+  fail?: boolean | "pulls" | "runs" | "jobs";
+  [perRun: `jobs-${number}`]: unknown;
 };
 function answer(a: Answers) {
   for (const [key, value] of Object.entries(a)) {
     if (key === "fail") continue;
     writeFileSync(join(fake, `${key}.json`), JSON.stringify(value));
   }
-  if (a.fail) writeFileSync(join(fake, "fail"), "");
+  if (a.fail) writeFileSync(join(fake, "fail"), a.fail === true ? "" : a.fail);
   else rmSync(join(fake, "fail"), { force: true });
 }
 const pr = (head = sha.head, mergeSha = sha.merge) => [
@@ -200,7 +209,6 @@ beforeAll(() => {
   writeFileSync(
     join(fake, "bin/gh"),
     `#!/usr/bin/env bash
-[ -e "$FAKE/fail" ] && exit 1
 shift
 q=.
 while [ $# -gt 0 ]; do
@@ -210,9 +218,18 @@ done
 case "$path" in
   */pulls) f=pulls ;;
   */workflows/ci.yml/runs*) f=runs ;;
-  */jobs*) f=jobs ;;
+  */jobs*)
+    f=jobs
+    id=\${path#*/runs/}
+    [ -e "$FAKE/jobs-\${id%%/*}.json" ] && f=jobs-\${id%%/*}
+    ;;
   *) echo "unexpected $path" >&2; exit 1 ;;
 esac
+# An empty fail file fails every call; otherwise only the named lookup.
+if [ -e "$FAKE/fail" ]; then
+  want=$(cat "$FAKE/fail")
+  [ -z "$want" ] || [ "$want" = "\${f%%-*}" ] && exit 1
+fi
 jq -r "$q" "$FAKE/$f.json"
 `,
   );
@@ -417,6 +434,53 @@ describe("ci-reuse.sh", () => {
     answer({ fail: true });
     refused(run(), "could not look up");
     answer({ fail: false });
+  });
+
+  test.each([
+    ["pulls", "could not look up the pull request"],
+    ["runs", "could not list the PR's CI runs"],
+    ["jobs", "could not read the jobs of run 11"],
+  ] as const)("a failed %s lookup alone runs everything", (lookup, why) => {
+    // Every other lookup answers: only this one fails.
+    hit();
+    answer({ fail: lookup });
+    refused(run(), why);
+    answer({ fail: false });
+  });
+
+  describe("two PR runs of the same head", () => {
+    const at = (id: number) => ({
+      ...runs().workflow_runs[0],
+      id,
+      html_url: `https://github.invalid/runs/${id}`,
+    });
+    const both = (older: string | undefined, newer: string | undefined) => {
+      answer({
+        pulls: pr(),
+        runs: {
+          // Out of order on purpose: the latest is picked by id, not by place.
+          workflow_runs: [at(12), at(11)],
+        },
+        "jobs-11": { jobs: recorded([tested(older)]) },
+        "jobs-12": { jobs: recorded([tested(newer)]) },
+      });
+    };
+    afterEach(() => {
+      for (const id of [11, 12])
+        rmSync(join(fake, `jobs-${id}.json`), { force: true });
+    });
+
+    test("the latest run is the one judged: reused when it tested this tree", () => {
+      both(sha.siblingTree, sha.tree);
+      const r = run();
+      expect(r.outputs.reused).toBe("https://github.invalid/runs/12");
+      expect(r.why).toContain(`run=12 head=${sha.head}`);
+    });
+
+    test("the latest run is the one judged: not reused when only the older one tested this tree", () => {
+      both(sha.tree, sha.siblingTree);
+      refused(run(), `run 12 tested tree ${sha.siblingTree?.slice(0, 12)}`);
+    });
   });
 
   test("a sharded domain is evidence only as its complete set of passed shards", () => {
