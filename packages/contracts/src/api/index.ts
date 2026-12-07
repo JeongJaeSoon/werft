@@ -4,6 +4,7 @@ export * from "./answer.ts";
 export * from "./control.ts";
 export * from "./direct-messages.ts";
 export * from "./dm-settings.ts";
+export * from "./egress-destinations.ts";
 export * from "./event.ts";
 export * from "./github-work.ts";
 export * from "./health.ts";

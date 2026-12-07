@@ -173,6 +173,7 @@
 | `worker_credentials` | `sessions` | Kiel |
 | `worker_image_refusals` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |
+| `workspace_egress_destinations` | `sessions` | Kiel. 워크스페이스의 허용한 주소(host:port, 워크스페이스 전체 또는 에이전트 하나). 워크스페이스 owner·admin이 더하고 빼며 receipt를 남긴다(`sessions/egress-destinations.ts`) |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |

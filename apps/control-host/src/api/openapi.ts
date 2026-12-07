@@ -88,10 +88,12 @@ import {
   createSettingsConnectionRequestSchema,
   createSlackAppRequestSchema,
   createSlackAppResponseSchema,
+  createEgressDestinationRequestSchema,
   createTeamRequestSchema,
   createWorkspaceMcpServerRequestSchema,
   credentialBindingParamsSchema,
   deleteAgentResponseSchema,
+  deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteSlackAppResponseSchema,
@@ -108,6 +110,9 @@ import {
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
   dmTopicParamsSchema,
+  egressDestinationListSchema,
+  egressDestinationParamsSchema,
+  egressDestinationSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
@@ -858,6 +863,10 @@ const responseComponents = {
     disconnectWorkspaceMcpServerResponseSchema,
   DeleteWorkspaceMcpServerResponse: deleteWorkspaceMcpServerResponseSchema,
   AgentWorkspaceMcpServerList: agentWorkspaceMcpServerListSchema,
+  EgressDestination: egressDestinationSchema,
+  EgressDestinationList: egressDestinationListSchema,
+  CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
+  DeleteEgressDestinationResponse: deleteEgressDestinationResponseSchema,
   SkillList: skillListSchema,
   RegisterSkillRequest: registerSkillRequestSchema,
   RegisterSkillResponse: registerSkillResponseSchema,
@@ -1341,6 +1350,18 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
 };
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
+const EGRESS_DESTINATION_MANAGERS =
+  "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
+const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
+const EXAMPLE_EGRESS_DESTINATION = {
+  id: EXAMPLE_EGRESS_DESTINATION_ID,
+  agent_id: null,
+  host: "api.example.com",
+  port: 443,
+  network: "public",
+  created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+  created_at: "2026-12-08T01:00:00.000Z",
+};
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -6634,6 +6655,60 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/workspace/egress-destinations",
+    operationId: "listEgressDestinations",
+    tag: "Workspace settings",
+    summary: "Network access: the workspace's allowed addresses",
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. The egress proxy does not read this list yet.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EgressDestinationList",
+      description:
+        "The allowed addresses: the whole workspace's first, then by agent, host and port.",
+      example: { items: [EXAMPLE_EGRESS_DESTINATION] },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-destinations",
+    operationId: "createEgressDestination",
+    tag: "Workspace settings",
+    summary: "Network access: add an allowed address",
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
+    auth: "session",
+    body: "CreateEgressDestinationRequest",
+    requestExample: { host: "api.example.com" },
+    success: {
+      status: 201,
+      schema: "EgressDestination",
+      description:
+        "The allowed address: 201 when this call added it, 200 with the row as it is when the workspace already allowed that host:port for that scope (no receipt).",
+      example: EXAMPLE_EGRESS_DESTINATION,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/workspace/egress-destinations/{id}",
+    operationId: "deleteEgressDestination",
+    tag: "Workspace settings",
+    summary: "Network access: remove an allowed address",
+    description: `${EGRESS_DESTINATION_MANAGERS} Deletes the row; another workspace's id is 404. Writes a \`remove_egress_destination\` receipt with what the row was.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeleteEgressDestinationResponse",
+      description: "The id of the allowed address that is gone.",
+      example: { id: EXAMPLE_EGRESS_DESTINATION_ID, deleted: true },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
     method: "put",
     path: "/v1/workspace/mcp-servers/{id}/token",
     operationId: "putWorkspaceMcpBearerToken",
@@ -11151,6 +11226,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return workspaceVariableParamsSchema;
   if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
     return workspaceMcpServerParamsSchema;
+  if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
+    return egressDestinationParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}/skills/"))
     return skillRepositorySkillParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}"))

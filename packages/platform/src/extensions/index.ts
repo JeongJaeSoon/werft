@@ -21,6 +21,11 @@ export {
 } from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
+  type InstallationHostsCause,
+  installationHostsRetry,
+  installationHostsUnknown,
+} from "./ports/installation-hosts.ts";
+export {
   attachedMcpServers,
   type SessionAttachment,
   sessionAttachments,

@@ -23,6 +23,7 @@ import type {
   CredentialBindingService,
   DirectMessageReadService,
   DmSettingsService,
+  EgressDestinationService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -151,6 +152,7 @@ import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
@@ -238,6 +240,7 @@ function apiApp() {
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);

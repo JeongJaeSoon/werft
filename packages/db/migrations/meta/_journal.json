@@ -2682,6 +2682,13 @@
       "when": 1796671369112,
       "tag": "0477_conversation_runtime_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 478,
+      "version": "7",
+      "when": 1796678006176,
+      "tag": "0478_workspace_egress_destinations",
+      "breakpoints": true
     }
   ]
 }

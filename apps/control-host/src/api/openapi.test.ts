@@ -584,6 +584,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/variables/{name}",
         "/v1/workspace/variables",
         "/v1/workspace/variables/{name}",
+        "/v1/workspace/egress-destinations",
+        "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/mcp-servers",
         "/v1/workspace/mcp-servers/discover",
         "/v1/workspace/mcp-servers/{id}",

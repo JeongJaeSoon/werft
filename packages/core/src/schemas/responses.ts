@@ -41,6 +41,7 @@ import {
   createSessionResponseSchema,
   createSlackAppResponseSchema,
   deleteAgentResponseSchema,
+  deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteSlackAppResponseSchema,
@@ -53,6 +54,8 @@ import {
   discoverLoginProviderResponseSchema,
   discoverWorkspaceMcpServerResponseSchema,
   dispatchWorkflowResponseSchema,
+  egressDestinationListSchema,
+  egressDestinationSchema,
   emergencyStopSlackBindingResponseSchema,
   envVariableListSchema,
   eraseMemoryRevisionResponseSchema,
@@ -476,6 +479,10 @@ export const responseSchemas = {
   "DELETE /v1/workspace/variables/{name}": deleteEnvVariableResponseSchema,
   "PUT /v1/workspace/variables/{name}/grants":
     putEnvVariableGrantsResponseSchema,
+  "GET /v1/workspace/egress-destinations": egressDestinationListSchema,
+  "POST /v1/workspace/egress-destinations": egressDestinationSchema,
+  "DELETE /v1/workspace/egress-destinations/{id}":
+    deleteEgressDestinationResponseSchema,
   "GET /v1/workspace/mcp-servers": workspaceMcpServerListSchema,
   "POST /v1/workspace/mcp-servers/discover":
     discoverWorkspaceMcpServerResponseSchema,

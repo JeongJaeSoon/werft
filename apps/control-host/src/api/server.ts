@@ -335,6 +335,7 @@ import {
   createEgressDenialHandler,
   routeEgressDenials,
 } from "./egress-denials.ts";
+import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   githubApiEnvWarnings,
@@ -1063,10 +1064,9 @@ const envVariableService = createEnvVariableService({
   store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
-// The egress proxy's authorizer, on a port of its own that no
-// worker allowlist names. Read before anything listens, so a half-set pair
-// stops the process instead of starting an API whose workers cannot reach
-// their provider.
+// The egress proxy's authorizer, on a port of its own that no worker
+// allowlist names. Read before anything listens, so a half-set pair stops the
+// process instead of starting an API whose workers cannot reach their provider.
 const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
@@ -1310,9 +1310,8 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a
-// minute on: a component that reported just after the first ask is not
-// called stuck.
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
@@ -2495,6 +2494,12 @@ const app = createApiApp({
     registerCredentialBindingRoutes(router, credentialBindingService);
     registerEnvVariableRoutes(router, envVariableService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    egressDestinationRoutes({
+      db,
+      authorization,
+      network: connectionNetwork,
+      listed: workspaceMcpHosts,
+    })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
       registerSkillRepositoryRoutes(router, skillRepositories);
