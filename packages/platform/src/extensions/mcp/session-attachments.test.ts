@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { attachedSkills } from "../bundles/session-attachments.ts";
 import {
   type AttachedMcpServer,
   attachedMcpServers,
-  attachedSkills,
   sessionAttachments,
 } from "./session-attachments.ts";
 

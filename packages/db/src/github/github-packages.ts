@@ -24,9 +24,12 @@ import {
   secretAuditRefusal,
   writeSecretInTx,
 } from "../secrets/index.ts";
-import { insertReceipt, insertUnlinkedReceipt } from "../sessions/index.ts";
+import {
+  creatorOf,
+  insertReceipt,
+  insertUnlinkedReceipt,
+} from "../sessions/index.ts";
 import { workspaceReceiptRow } from "../succeeded-receipt.ts";
-import { creatorOf } from "./mcp-egress.ts";
 
 const tokenSlot = (workspaceId: string): SecretSlot => ({
   workspaceId: workspaceId.toLowerCase(),
