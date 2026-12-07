@@ -32,12 +32,14 @@ export type LineGrade = "first" | "second";
  * How long a call is held for its turn in the line, from its first question,
  * by its grade: a call a person waits on for longer than the rest. Both are
  * inside what an engine waits for an answer's first bytes (6 min); past it
- * the call is answered 503, or handed the 429 that came then.
+ * the call is answered 503, or handed the 429 that came then. A conversation
+ * turn's call is held no longer than its turn runs, whatever its grade.
  */
-export const LINE_HOLD_MS: Readonly<Record<LineGrade, number>> = {
+export const LINE_HOLD_MS = {
   first: 240_000,
   second: 120_000,
-};
+  conversation: 120_000,
+} as const satisfies Record<LineGrade | "conversation", number>;
 /** How soon a waiting call asks again when its answer named no time. */
 const ASK_AGAIN_MS = 1_000;
 

@@ -224,6 +224,7 @@ import type {
   EgressPurpose,
   FenceRejection,
   FinalizeResult,
+  ProviderUsageInput,
   ResolvedCredential,
   WorkerBinding,
   WorkerFence,
@@ -3088,12 +3089,9 @@ export function createWorkerGateway(deps: {
     // What one Messages call through the provider route used, as the proxy
     // read it off the answer. This is the session's spend: the
     // engine's calls and any a tool made with the engine's token alike.
-    async recordProviderUsage(report: {
-      exchangeId: string;
-      sessionId: string;
-      attemptId: string;
-      usage: ProviderUsage;
-    }): Promise<{
+    async recordProviderUsage(
+      report: Omit<ProviderUsageInput, "priceFor" | "priceVersion">,
+    ): Promise<{
       costUsd: number;
       pricedBy: PricedBy;
       ledgerForeignRow?: true;

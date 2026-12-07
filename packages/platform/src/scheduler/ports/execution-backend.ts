@@ -413,7 +413,8 @@ export class LaunchSpecMismatchError extends Error {
 
 /**
  * The provider has no room for the launch's resource right now, because a
- * ceiling it was configured with is reached, and it built nothing. Not a
+ * ceiling it was configured with is reached or it ran out of something a
+ * worker that ends gives back, and it built nothing. Not a
  * failure: the launch keeps its slot, nothing is counted or backed off, and
  * a later pass tries again once something on the host has given room back.
  */

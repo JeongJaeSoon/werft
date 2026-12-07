@@ -357,7 +357,7 @@ describe("the provider's 429 on a call out of the line", () => {
       const up = provider([() => refused429(retryAfter), answered]);
       const auth = authorizer(() => callGrant(up.port, grade));
       const server = proxy(auth.url, up.port, {
-        lineHoldMs: { first: 2_000, second: 2_000 },
+        lineHoldMs: { conversation: 2_000, first: 2_000, second: 2_000 },
       });
 
       const response = await messages(server.port);
@@ -384,7 +384,7 @@ describe("the provider's 429 on a call out of the line", () => {
       asked === 0 ? callGrant(up.port, "second") : waitInLine("second", 100),
     );
     const server = proxy(auth.url, up.port, {
-      lineHoldMs: { first: 1_600, second: 1_600 },
+      lineHoldMs: { conversation: 1_600, first: 1_600, second: 1_600 },
     });
 
     const response = await messages(server.port);

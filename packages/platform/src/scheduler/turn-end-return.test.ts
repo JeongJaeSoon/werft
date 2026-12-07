@@ -5,7 +5,6 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
-  longShare,
   type OwnerFacts,
   ownerThreshold,
   SEAT_RULES,
@@ -55,8 +54,6 @@ const waits = (who: string, waitedS: number, long = false): WaitingSession => ({
 const asked = (over: Partial<TurnEndFacts>): TurnEndFacts => ({
   slotLimit: SLOTS,
   ownerSharePercent: SEAT_RULES.ownerSharePercent,
-  longSharePercent: SEAT_RULES.longSharePercent,
-  longRunning: 0,
   free: 0,
   returning: 0,
   owners: [],
@@ -264,12 +261,10 @@ describe("returnsSlotAtTurnEnd", () => {
     expect(handsBack(20)).toBe(false);
   });
 
-  describe("while long work holds the long share and long work waits", () => {
-    const FULL = longShare(SLOTS);
+  describe("short work goes first at a turn's end too", () => {
     const held = (over: Partial<TurnEndFacts>, sessionLong: boolean) =>
       returnsSlotAtTurnEnd(
         asked({
-          longRunning: FULL,
           owners: [runs("agent:me", 1), runs("agent:new", 0)],
           waiting: [waits("agent:new", 1, true)],
           session: {
@@ -286,8 +281,27 @@ describe("returnsSlotAtTurnEnd", () => {
       expect(held({}, true)).toBe(true);
     });
 
-    test("a short session keeps its slot: the long work could not take it", () => {
+    test("a short session with its next turn queued keeps its slot from the long work in line, though that owner runs fewer", () => {
       expect(held({}, false)).toBe(false);
+    });
+
+    test("a long session hands its slot to a short session in line whose owner runs as many, and keeps it from long work of that owner", () => {
+      const owners = [runs("agent:me", 1), runs("agent:same", 1)];
+      expect(
+        held({ owners, waiting: [waits("agent:same", 1, false)] }, true),
+      ).toBe(true);
+      expect(
+        held({ owners, waiting: [waits("agent:same", 1, true)] }, true),
+      ).toBe(false);
+    });
+
+    test("a short session hands its slot to another short session whose owner runs fewer, long work in line or not", () => {
+      expect(
+        held(
+          { waiting: [waits("agent:new", 1, true), waits("agent:new", 1)] },
+          false,
+        ),
+      ).toBe(true);
     });
 
     test("a long session running few keeps its slot under the hold time", () => {
@@ -307,12 +321,10 @@ describe("returnsSlotAtTurnEnd", () => {
     });
   });
 
-  test("long work a free slot goes to fills the long share: a short session keeps its slot from the long work behind it, and a long session hands its own back", () => {
+  test("a free slot goes to the long work first in line: a short session keeps its slot from the long work behind it, and a long session hands its own back", () => {
     const held = (sessionLong: boolean) =>
       returnsSlotAtTurnEnd(
         asked({
-          // One long slot left, and the free slot's taker fills it.
-          longRunning: longShare(SLOTS) - 1,
           free: 1,
           owners: [runs("agent:me", 1)],
           waiting: [
@@ -332,17 +344,14 @@ describe("returnsSlotAtTurnEnd", () => {
     expect(held(true)).toBe(true);
   });
 
-  test("a turn carried back into the one long slot left by a free slot holds it: the next turn carried back is long work again and takes no short session's slot at its turn's end", () => {
-    const FULL = longShare(SLOTS);
+  test("a turn carried back is long work, whether or not its session ran long: one takes the free slot, and the next takes no short session's slot at its turn's end", () => {
     const back = (who: string, waitedS: number): WaitingSession => ({
-      ...waits(who, waitedS, true),
+      ...waits(who, waitedS, false),
       carriesYield: true,
     });
     expect(
       returnsSlotAtTurnEnd(
         asked({
-          longRunning: FULL + 1,
-          longHeld: FULL - 1,
           free: 1,
           owners: [runs("agent:me", 1)],
           waiting: [back("agent:first", 20), back("agent:second", 10)],

@@ -78,7 +78,6 @@ export type NumberLimit = {
     | "tokens"
     | "share"
     | "hold"
-    | "longShare"
     | "longTurn"
     | "longSession"
     | "yieldAfter"
@@ -169,15 +168,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 0,
     aboveMin: false,
     max: 86_400,
-    whole: true,
-  },
-  {
-    key: "queue_long_share_percent",
-    name: "longShare",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 100,
     whole: true,
   },
   {

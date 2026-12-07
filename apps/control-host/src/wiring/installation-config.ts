@@ -156,7 +156,6 @@ const tokenLimitOf = (saved: number): number | null =>
 
 /** The scheduler and the api judge long work by the same read. */
 const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
-  longSharePercent: read.get("queue_long_share_percent"),
   longTurnSec: read.get("queue_long_turn_sec"),
   longSessionSec: read.get("queue_long_session_sec"),
 });

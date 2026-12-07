@@ -8,7 +8,6 @@ import {
   type OwnerFacts,
   ownerThreshold,
   planLaunches,
-  SEAT_RULES,
   type WaitingSession,
 } from "./launch-order.ts";
 import { returnsSlotAtTurnEnd } from "./turn-end-return.ts";
@@ -47,6 +46,11 @@ type Scenario = {
    * before its next tool, a tick later. Left out, no turn is asked.
    */
   yieldAfter?: number;
+  /**
+   * A session whose last turn ran this many ticks is long work, at its
+   * turn's end and in line alike. Left out, all work is short.
+   */
+  longTurn?: number;
   /** The longest wait the search finds. */
   worst: number;
 };
@@ -194,6 +198,19 @@ const SCENARIOS: Scenario[] = [
     sibling: true,
     worst: 7,
   },
+  {
+    name: "two slots: a session whose turns may run long, and an owner running one turn whose second session waits: a slot given back as long work goes to the short session, not back to the long one",
+    slots: 2,
+    hold: 2,
+    longestTurn: 4,
+    longTurn: 3,
+    sessions: { g1: loop("g1"), g2: once("g2"), w: once("g2") },
+    attached: ["g1", "g2"],
+    waiting: { w: 0 },
+    ahead: 0,
+    sibling: true,
+    worst: 4,
+  },
 ];
 
 type Slot = {
@@ -212,6 +229,8 @@ type State = {
   waiting: Map<string, number>;
   ownerReleased: Map<string, number>;
   sessionReleased: Map<string, number>;
+  /** Sessions whose last turn ran `longTurn`. */
+  ranLong: Set<string>;
 };
 
 function search(scenario: Scenario) {
@@ -233,7 +252,17 @@ function search(scenario: Scenario) {
     waiting: new Map(state.waiting),
     ownerReleased: new Map(state.ownerReleased),
     sessionReleased: new Map(state.sessionReleased),
+    ranLong: new Set(state.ranLong),
   });
+
+  // One reading of long work for a turn's end and for the line.
+  const isLong = (state: State, name: string) => state.ranLong.has(name);
+  const turnEnded = (state: State, slot: Slot) => {
+    const ran = state.tick - slot.turnStart;
+    if (scenario.longTurn !== undefined && ran >= scenario.longTurn) {
+      state.ranLong.add(slot.name);
+    } else state.ranLong.delete(slot.name);
+  };
 
   const ownersOf = (state: State): OwnerFacts[] => {
     const owners = new Map<string, OwnerFacts>();
@@ -259,7 +288,7 @@ function search(scenario: Scenario) {
         source: CHAT,
         since: at(since),
         releasedAt: released === undefined ? null : at(released),
-        long: false,
+        long: isLong(state, name),
       };
     });
 
@@ -281,12 +310,16 @@ function search(scenario: Scenario) {
     // the same when its next tool comes before the next pass, which would
     // have let it off: one slot more than the line asked for comes back.
     const yielded = new Set<string>();
+    // Slots whose session ran its one turn this tick: a session that gave
+    // its slot back may take one of these, never the slot it gave.
+    let finished = 0;
     const freeBefore = scenario.slots - state.slots.length;
     const othersWaiting = state.waiting.size;
     const ended = state.slots
       .filter((slot) => slot.phase === "run" && (slot.left <= 0 || slot.asked))
       .sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const slot of ended) {
+      turnEnded(state, slot);
       if (slot.asked && slot.left > 0) {
         // Stopped before its next tool: the turn that carries on is in
         // line from now.
@@ -299,6 +332,7 @@ function search(scenario: Scenario) {
       slot.asked = false;
       if (scenario.sessions[slot.name]?.kind === "once") {
         release(slot);
+        finished += 1;
         continue;
       }
       const owners = ownersOf(state);
@@ -307,8 +341,6 @@ function search(scenario: Scenario) {
       const handsBack = returnsSlotAtTurnEnd({
         slotLimit: scenario.slots,
         ownerSharePercent: 10,
-        longSharePercent: SEAT_RULES.longSharePercent,
-        longRunning: 0,
         free: scenario.slots - state.slots.length,
         returning: 0,
         owners,
@@ -317,7 +349,7 @@ function search(scenario: Scenario) {
           sessionId: idOf(slot.name),
           owner: ownerOf(slot.name),
           source: CHAT,
-          long: false,
+          long: isLong(state, slot.name),
         },
         heldMs,
         holdMs,
@@ -358,9 +390,11 @@ function search(scenario: Scenario) {
       waiting: waitingOf(state),
     });
     let served = false;
+    let takenBack = 0;
     for (const launch of planned) {
       const name = names.get(launch.sessionId) as string;
-      if (yielded.has(name) || (yielded.size === 0 && gaveBack.has(name))) {
+      if (yielded.size === 0 && gaveBack.has(name)) takenBack += 1;
+      if (yielded.has(name) || takenBack > finished) {
         problems.push(`tick ${tick}: ${name} took back the slot it gave`);
       }
       state.waiting.delete(name);
@@ -382,8 +416,6 @@ function search(scenario: Scenario) {
         holdMs: scenario.hold * 1_000,
         slotLimit: scenario.slots,
         ownerSharePercent: 10,
-        longSharePercent: SEAT_RULES.longSharePercent,
-        longRunning: 0,
         free: scenario.slots - state.slots.length,
         returning: 0,
         owners: ownersOf(state),
@@ -474,6 +506,7 @@ function search(scenario: Scenario) {
       entries(state.waiting),
       entries(state.ownerReleased),
       entries(state.sessionReleased),
+      [...state.ranLong].sort().join(","),
     ].join("|");
   };
 
@@ -526,6 +559,7 @@ function search(scenario: Scenario) {
         waiting: new Map(Object.entries(scenario.waiting)),
         ownerReleased: new Map(),
         sessionReleased: new Map(),
+        ranLong: new Set(),
       }),
     );
   }
