@@ -606,6 +606,9 @@ describe("request body bytes in flight", () => {
       expect(over.status).toBe(503);
       expect(over.headers.get("retry-after")).toBe("1");
       expect(await over.text()).toBe("too many request bytes in flight\n");
+      // Its body is left unread: a request after it on the same connection
+      // would be read as that body's remainder.
+      expect(over.headers.get("connection")).toBe("close");
     }
     expect(call.status).toBe(200);
     expect(auth.asked.filter(({ purpose }) => purpose === "mcp")).toHaveLength(

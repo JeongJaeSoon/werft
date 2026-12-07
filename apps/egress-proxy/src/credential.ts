@@ -1589,7 +1589,11 @@ export function startCredentialProxy(
       purpose,
       ...fields,
     });
-    return retryLater(purpose, "too many request bytes in flight");
+    const answer = retryLater(purpose, "too many request bytes in flight");
+    // Given up unread or half read: the rest of the body may still be on its
+    // way, and a request sent after it would be read as its remainder.
+    answer.headers.set("connection", "close");
+    return answer;
   }
 
   /** The answer to a body given up for its own size or for its room's. */
@@ -1601,11 +1605,7 @@ export function startCredentialProxy(
     if (error instanceof BodyTooLargeError) {
       return reply(413, "request body too large", purpose);
     }
-    if (!(error instanceof BodyCrowdedError)) return null;
-    const answer = crowded(purpose, fields);
-    // The rest of the body may still be on its way.
-    answer.headers.set("connection", "close");
-    return answer;
+    return error instanceof BodyCrowdedError ? crowded(purpose, fields) : null;
   }
 
   function builtinUnavailable(): Response {
