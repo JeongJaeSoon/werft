@@ -8,4 +8,4 @@
   - 모델 회사가 1분에 주는 입력 토큰보다 큰 요청은 기다려도 지나지 못하므로 413으로 끝낸다. Slack 멘션이면 스레드에 `요청이 이 모델의 한도보다 커서 처리할 수 없어요`라고 알리고 다시 시도하지 않는다.
   - Slack 멘션의 turn이 모델 회사를 기다리다 끝나면 시도 수에 넣지 않고 5초 뒤 다시 한다. 실제 오류로 끝난 시도만 세 번까지 센다.
   - egress proxy와 api를 모두 올린 뒤에 켜진다. 한쪽만 올라간 동안에는 전과 같이 동작한다. 되돌릴 때도 한쪽만 내려가면 전과 같이 동작한다.
-  - migration 하나가 `conversation_calls`, `conversation_turn_permits`, `provider_throttles`에 열을 더한다. 옛 image는 이 열을 읽지 않으므로 되돌릴 때 지울 것은 없다.
+  - migration 셋이 들어 있다. `0470_turn_from_person_message`는 `turns`에 열 하나를 더한다(기본값이 상수라 행을 다시 쓰지 않는다). `0471_provider_call_line`은 줄 표 `provider_call_line`을 만들고 `provider_throttles`에 열 하나를 더한다. `0472_provider_wait`는 `conversation_calls`, `conversation_turn_permits`, `provider_throttles`에 열을 더한다. 0470과 0472는 `lock_timeout` 30초 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌리면 된다. 옛 image는 이 표와 열을 읽지 않으므로 되돌릴 때 지울 것은 없다.
