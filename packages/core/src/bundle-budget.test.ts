@@ -158,9 +158,13 @@ const BUDGET_BYTES: Record<string, number> = {
   // 169,272 (56 over), so each takes 128 bytes more. The conversation
   // runtime's turns at once, told with its poll and shown in the
   // installation settings, put ./schemas 24 bytes over main's 172,281 (17
-  // over its budget), so it takes 128 bytes more; ./forms fits.
-  "./schemas": 168 * 1024 + 384,
-  "./forms": 165 * 1024 + 384,
+  // over its budget), so it takes 128 bytes more; ./forms fits. A
+  // workspace's allowed addresses (their list, request and answers, and two
+  // receipt operations) put ./schemas 161 bytes over main's 172,312 (57 over
+  // its budget), so it takes 128 bytes more, and ./forms 182 bytes over
+  // main's 169,336 (174 over its budget), so it takes 256 bytes more.
+  "./schemas": 168 * 1024 + 512,
+  "./forms": 165 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

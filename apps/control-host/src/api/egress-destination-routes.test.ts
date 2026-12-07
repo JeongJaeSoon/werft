@@ -184,7 +184,10 @@ beforeEach(async () => {
       decisions: createPostgresDecisionLog(db),
     }),
     store,
-    network: connectionNetworkCheck(async () => ["postgres", "10.0.0.9"], lookup),
+    network: connectionNetworkCheck(
+      async () => ["postgres", "10.0.0.9"],
+      lookup,
+    ),
     credentialRoute: egressCredentialRoute({
       listed: { credential: ["github.com:443"], private: [] },
       connectionEndpoints: () => store.connectionEndpoints(),

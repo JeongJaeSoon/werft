@@ -1,7 +1,4 @@
-import type {
-  EgressDestinationId,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { EgressDestinationId, WorkspaceRole } from "@werft-ai/contracts";
 import {
   type EgressDestinationRecord,
   type EgressDestinationStore,
@@ -114,7 +111,10 @@ export function createPostgresEgressDestinationStore(
         .select(rowColumns)
         .from(workspaceEgressDestinations)
         .where(
-          eq(workspaceEgressDestinations.workspaceId, workspaceId.toLowerCase()),
+          eq(
+            workspaceEgressDestinations.workspaceId,
+            workspaceId.toLowerCase(),
+          ),
         )
         // The whole workspace's first, then by agent, host and port.
         .orderBy(
@@ -165,11 +165,17 @@ export function createPostgresEgressDestinationStore(
                 eq(workspaceEgressDestinations.port, input.port),
               ),
             );
-          if (row === undefined) throw new Error("the destination is not readable");
+          if (row === undefined)
+            throw new Error("the destination is not readable");
           if (inserted === undefined) {
             return { outcome: "existing" as const, record: recordOf(row) };
           }
-          await writeReceipt(tx, input.principal, "allow_egress_destination", row);
+          await writeReceipt(
+            tx,
+            input.principal,
+            "allow_egress_destination",
+            row,
+          );
           return { outcome: "added" as const, record: recordOf(row) };
         });
       } catch (error) {
@@ -200,7 +206,12 @@ export function createPostgresEgressDestinationStore(
         await tx
           .delete(workspaceEgressDestinations)
           .where(eq(workspaceEgressDestinations.id, row.id));
-        await writeReceipt(tx, input.principal, "remove_egress_destination", row);
+        await writeReceipt(
+          tx,
+          input.principal,
+          "remove_egress_destination",
+          row,
+        );
         return { outcome: "removed" as const };
       });
     },

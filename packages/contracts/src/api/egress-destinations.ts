@@ -12,8 +12,7 @@ export type EgressDestinationId = string & {
   readonly __brand: "EgressDestinationId";
 };
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseEgressDestinationId(
   value: string,
@@ -24,6 +23,7 @@ export function parseEgressDestinationId(
 export const EGRESS_DESTINATION_DEFAULT_PORT = 443;
 /** The longest DNS name; an address is shorter. */
 const HOST_TEXT_MAX = 255;
+const portSchema = z.number().int().min(1).max(65535);
 
 export const egressDestinationNetworkSchema = z.enum(["public", "private"]);
 export type EgressDestinationNetwork = z.infer<
@@ -37,7 +37,7 @@ export const egressDestinationSchema = z
     agent_id: z.uuid().nullable(),
     /** Lower case ASCII, an international name as punycode; an IPv6 address without brackets. */
     host: z.string(),
-    port: z.number().int().min(1).max(65535),
+    port: portSchema,
     /** `private` only once an owner or admin acknowledged it. */
     network: egressDestinationNetworkSchema,
     created_by: z
@@ -61,14 +61,10 @@ export const egressDestinationParamsSchema = z
 export const createEgressDestinationRequestSchema = z
   .object({
     /** A name or an address, exactly; no wildcard, scheme, path or port. */
-    host: z
-      .string()
-      .min(1)
-      .max(HOST_TEXT_MAX)
-      .refine(isStorableIdentifier, {
-        message: "must hold no control character or lone surrogate",
-      }),
-    port: z.number().int().min(1).max(65535).optional(),
+    host: z.string().min(1).max(HOST_TEXT_MAX).refine(isStorableIdentifier, {
+      message: "must hold no control character or lone surrogate",
+    }),
+    port: portSchema.optional(),
     /** Left out or null: the whole workspace. */
     agent_id: z.uuid().nullable().optional(),
     /**
