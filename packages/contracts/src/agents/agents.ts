@@ -7,7 +7,7 @@ import {
   githubRefNamesAgentBranch,
   storedAgentGitHubFeaturesSchema,
   storedGitHubFeaturesSchema,
-} from "../access-control/github-settings.ts";
+} from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,

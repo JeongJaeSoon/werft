@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
-import { githubCeilingSchema } from "../access-control/github-settings.ts";
+import { githubCeilingSchema } from "../github/github-settings.ts";
 import {
   type AgentGitHub,
   type AgentGitHubSettingsRow,
