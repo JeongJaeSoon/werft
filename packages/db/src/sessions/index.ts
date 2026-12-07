@@ -21,6 +21,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export {
   awaitingLaunch,
@@ -74,6 +75,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
+export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
