@@ -236,7 +236,9 @@ jobs:
         run: |
           args=()
           if [ "$ONLY" != check ] && [ "$DOMAINS" = '["surface"]' ]; then
-            args+=(--exclude-surface)
+            # Only the parts the changed code paths reach (the plan's own
+            # selection); a list that cannot be read keeps every part.
+            args+=(--exclude-surface --paths "${RUNNER_TEMP:-}/ci-code-paths")
           fi
           matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"

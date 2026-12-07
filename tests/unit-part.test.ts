@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discover } from "../.github/scripts/test-files.ts";
@@ -8,6 +8,7 @@ import {
   PARTS,
   partOf,
   pick,
+  reachedParts,
   withoutSurface,
 } from "../.github/scripts/unit-part.ts";
 
@@ -93,6 +94,8 @@ describe("unit-part.ts", () => {
             ...Bun.env,
             ONLY: only,
             DOMAINS: '["surface"]',
+            // No changed-path list here, so every complement part runs.
+            RUNNER_TEMP: dir,
             GITHUB_OUTPUT: output,
           },
         });
@@ -164,6 +167,126 @@ describe("unit-part.ts", () => {
     ).toThrow("belongs to no integration job");
   });
 
+  describe("a web-only plan runs only the parts its changed paths reach", () => {
+    const declaration = readFileSync(
+      join(repo, ".github/integration-domains.yml"),
+      "utf8",
+    );
+    const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
+    const complement = withoutSurface(suite, declaration);
+    const unitsOf = (changed: string[]) =>
+      matrix(complement, reachedParts(suite, declaration, changed)).map(
+        (entry) => entry.unit,
+      );
+    const webPath = "apps/web/src/routes/agents.tsx";
+
+    test("web paths alone leave out the db part and keep the parts they reach", () => {
+      const units = unitsOf([webPath]);
+      expect(units).not.toContain("packages-db");
+      expect(units).toEqual(["packages", "worker-web", "rest"]);
+    });
+
+    test("a db or contracts path beside the web path keeps the db part", () => {
+      for (const other of [
+        "packages/db/src/queries.ts",
+        "packages/contracts/src/agents.ts",
+        "packages/db/migrations/0999_a.sql",
+      ]) {
+        expect(unitsOf([webPath, other])).toContain("packages-db");
+      }
+    });
+
+    test("a web dependency change runs every part, like every domain", () => {
+      expect(unitsOf(["apps/web/package.json"])).toEqual(
+        matrix(complement).map((entry) => entry.unit),
+      );
+    });
+
+    test("the matrix command reads the changed paths from a file", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "unit-paths-"));
+      try {
+        const write = (name: string, paths: string[]) => {
+          const file = join(dir, name);
+          writeFileSync(file, paths.map((path) => `${path}\0`).join(""));
+          return file;
+        };
+        const unitsFrom = async (file: string) => {
+          const outcome = await part([
+            "matrix",
+            "--exclude-surface",
+            "--paths",
+            file,
+          ]);
+          expect(outcome.exitCode).toBe(0);
+          return (JSON.parse(outcome.lines.join("")) as { unit: string }[]).map(
+            (entry) => entry.unit,
+          );
+        };
+        const every = matrix(complement).map((entry) => entry.unit);
+        const [web, mixed, empty, missing] = await Promise.all([
+          unitsFrom(write("web", [webPath])),
+          unitsFrom(write("mixed", [webPath, "packages/db/src/queries.ts"])),
+          unitsFrom(write("empty", [])),
+          unitsFrom(join(dir, "missing")),
+        ]);
+        expect(web).not.toContain("packages-db");
+        expect(mixed).toEqual(every);
+        // Nothing to judge by: run every part.
+        expect(empty).toEqual(every);
+        expect(missing).toEqual(every);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test("the workflow's units step passes the plan's changed code paths", () => {
+      const workflow = Bun.YAML.parse(
+        readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
+      );
+      const command = workflow.jobs.changes.steps.find(
+        (step: { id?: string }) => step.id === "units",
+      ).run;
+      const dir = mkdtempSync(join(tmpdir(), "unit-step-"));
+      try {
+        let runs = 0;
+        const plan = (changed: string[] | undefined) => {
+          const output = join(dir, `out-${++runs}`);
+          if (changed) {
+            writeFileSync(
+              join(dir, "ci-code-paths"),
+              changed.map((path) => `${path}\0`).join(""),
+            );
+          } else {
+            rmSync(join(dir, "ci-code-paths"), { force: true });
+          }
+          const result = Bun.spawnSync(["bash", "-e", "-c", command], {
+            cwd: repo,
+            env: {
+              ...Bun.env,
+              ONLY: "all",
+              DOMAINS: '["surface"]',
+              RUNNER_TEMP: dir,
+              GITHUB_OUTPUT: output,
+            },
+          });
+          expect(result.exitCode).toBe(0);
+          return (
+            JSON.parse(
+              readFileSync(output, "utf8").trim().slice("matrix=".length),
+            ) as { unit: string }[]
+          ).map((entry) => entry.unit);
+        };
+        expect(plan([webPath])).not.toContain("packages-db");
+        expect(plan([webPath, "packages/db/src/queries.ts"])).toContain(
+          "packages-db",
+        );
+        expect(plan(undefined)).toContain("packages-db");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   test("rejects anything but a part name", async () => {
     for (const args of [
       [],
@@ -171,6 +294,9 @@ describe("unit-part.ts", () => {
       ["packages", "rest"],
       ["matrix", "--unknown"],
       ["matrix", "--exclude-surface", "extra"],
+      ["matrix", "--paths", "x"],
+      ["matrix", "--exclude-surface", "--paths"],
+      ["packages", "--paths", "x"],
     ]) {
       const outcome = await part(args);
       expect(outcome.exitCode).toBe(2);

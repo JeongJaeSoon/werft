@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assign, readJobs } from "./integration-jobs.ts";
+import { assign, readJobs, selectDomains } from "./integration-jobs.ts";
 import { suiteFiles } from "./test-files.ts";
 
 export const PARTS = [
@@ -48,37 +48,94 @@ export function withoutSurface(files: string[], declaration: string): string[] {
   return files.filter((path) => !excluded.has(path));
 }
 
-export function matrix(files: string[]) {
-  return PARTS.filter((unit) =>
-    files.some((path) => partOf(path) === unit),
+/**
+ * The parts that hold a file of a domain, other than surface, that the changed
+ * paths reach, by the same selection that plans a pull request's integration
+ * domains. `suite` is every test file: ownership is assigned over all of it. A
+ * part is kept whole: it runs every file of it, not only the reached domain's.
+ */
+export function reachedParts(
+  suite: string[],
+  declaration: string,
+  changed: string[],
+): Set<Part> {
+  const { domains } = selectDomains(declaration, changed);
+  const ownership = assign(suite, readJobs(declaration));
+  return new Set(
+    domains
+      .filter((name) => name !== "surface")
+      .flatMap((name) => ownership.get(name) ?? [])
+      .map((path) => partOf(path)),
+  );
+}
+
+export function matrix(files: string[], only?: ReadonlySet<Part>) {
+  return PARTS.filter(
+    (unit) =>
+      (only === undefined || only.has(unit)) &&
+      files.some((path) => partOf(path) === unit),
   ).map((unit) => ({ part: LABELS[unit], unit }));
 }
 
 function main(argv: string[]): void {
-  const [command, option] = argv;
-  if (
-    command === undefined ||
-    (command !== "matrix" && !PARTS.includes(command as Part)) ||
-    argv.length > 2 ||
-    (option !== undefined && option !== "--exclude-surface")
-  ) {
+  const [command, ...options] = argv;
+  let excludeSurface = false;
+  let pathsFile: string | undefined;
+  let valid =
+    command !== undefined &&
+    (command === "matrix" || PARTS.includes(command as Part));
+  for (let index = 0; valid && index < options.length; index++) {
+    const option = options[index];
+    if (option === "--exclude-surface" && !excludeSurface) {
+      excludeSurface = true;
+    } else if (
+      option === "--paths" &&
+      command === "matrix" &&
+      pathsFile === undefined &&
+      options[index + 1] !== undefined
+    ) {
+      pathsFile = options[++index];
+    } else {
+      valid = false;
+    }
+  }
+  if (!valid || (pathsFile !== undefined && !excludeSurface)) {
     console.error(
-      `usage: unit-part.ts <matrix|${PARTS.join("|")}> [--exclude-surface]`,
+      `usage: unit-part.ts <${PARTS.join("|")}> [--exclude-surface] | matrix [--exclude-surface [--paths <changed code paths, NUL-separated>]]`,
     );
     process.exit(2);
   }
 
   const cwd = join(import.meta.dir, "..", "..");
   const all = suiteFiles(cwd);
-  const files = option
-    ? withoutSurface(
-        all,
-        readFileSync(join(cwd, ".github/integration-domains.yml"), "utf8"),
-      )
-    : all;
+  const declaration = readFileSync(
+    join(cwd, ".github/integration-domains.yml"),
+    "utf8",
+  );
+  const files = excludeSurface ? withoutSurface(all, declaration) : all;
   if (command === "matrix") {
-    const entries = matrix(files);
+    let only: Set<Part> | undefined;
+    if (pathsFile !== undefined) {
+      // A list that cannot be read or selected by proves nothing: every part runs.
+      try {
+        const changed = readFileSync(pathsFile, "utf8")
+          .split("\0")
+          .filter(Boolean);
+        only = reachedParts(all, declaration, changed);
+      } catch (error) {
+        console.error(
+          `unit parts: cannot judge the changed paths, running every part: ${(error as Error).message}`,
+        );
+      }
+    }
+    const entries = matrix(files, only);
     if (entries.length === 0) throw new Error("unit matrix has no files");
+    const skipped = PARTS.filter(
+      (unit) => !entries.some((entry) => entry.unit === unit),
+    );
+    console.error(
+      `unit parts: ${entries.map((entry) => entry.unit).join(", ")}; not run: ${skipped.join(", ") || "none"}`,
+    );
     console.log(JSON.stringify(entries));
     return;
   }
