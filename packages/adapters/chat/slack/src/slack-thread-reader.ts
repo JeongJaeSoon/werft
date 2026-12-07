@@ -56,6 +56,7 @@ export function createSlackThreadReader(deps: {
     agentId,
     thread,
     limit,
+    oldest,
   }: Parameters<ConversationThreadReader["read"]>[0]): ReturnType<
     ConversationThreadReader["read"]
   > {
@@ -78,6 +79,7 @@ export function createSlackThreadReader(deps: {
         channelId: thread.channelId,
         threadTs: thread.ts,
         limit,
+        ...(oldest === undefined ? {} : { oldest }),
       });
     } catch (error) {
       if (error instanceof SlackRateLimitedError) throw error;
