@@ -6,4 +6,4 @@
   - 메모리 바닥은 둘이다. 동시에 여는 교환 256개에 닿으면 줄에서 기다린다. 받아 둔 요청 본문은 object store 올리기와 그 밖의 route(모델 호출 포함)를 따로 512 MiB씩 세고, 모델 호출 쪽 본문만으로 512 MiB에 닿은 때에만 그 요청이 곧바로 `503`과 `Retry-After`를 받는다.
   - egress-proxy 메모리 상한이 512 MiB 늘었다(Compose `mem_limit` `3072m`에서 `3584m`, chart `egressProxy.resources.limits.memory` `3072Mi`에서 `3584Mi`). values에서 이 값을 직접 정한 설치는 512 MiB를 더한다.
   - proxy 로그가 모델 회사의 429를 나눠 적는다. `Credential route` 줄의 `caught`가 `true`면 proxy가 잡아 두고 다시 물은 429, `false`면 엔진에 넘긴 429다. 기다리다 끝난 `503`은 `Credential route wait ended` 줄이고, `ended`가 `hold`면 잡아 두기 끝, `line`이면 자리 줄 끝이다.
-  - migration `0476_provider_usage_first_header`가 `provider_usage`에 호출마다 첫 헤더까지 걸린 시간(ms) 칸을 더한다. 비어 있어도 되는 칸이고 표를 다시 쓰지 않는다. `lock_timeout`(30초)에 걸리면 migrate를 다시 돌린다. egress proxy와 api는 어느 순서로 올려도 된다.
+  - migration `0477_provider_usage_first_header`가 `provider_usage`에 호출마다 첫 헤더까지 걸린 시간(ms) 칸을 더한다. 비어 있어도 되는 칸이고 표를 다시 쓰지 않는다. `lock_timeout`(30초)에 걸리면 migrate를 다시 돌린다. egress proxy와 api는 어느 순서로 올려도 된다.

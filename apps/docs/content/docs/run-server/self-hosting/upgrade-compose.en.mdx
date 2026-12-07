@@ -166,7 +166,7 @@ An installation upgrading to `v0.6.10` reads its to-dos in the `v0.6.10` section
 From this release the egress-proxy memory limit is 512 MiB higher (`mem_limit` from `3072m` to `3584m`). The proxy counts request bodies going to the object store and the other request bodies (model calls among them) apart, 512 MiB each. So a model call is not answered `503` for the body sum while large bundles are being uploaded.
 
 - **Leave the host 512 MiB more memory.** The release's compose file brings the new value, so there is no setting to change.
-- **Upgrade in the usual order.** The egress proxy and the api may go in either order. Migration `0476_provider_usage_first_header` adds one nullable column to `provider_usage` and rewrites no table. It fails if it cannot take its lock within `lock_timeout` (30 seconds); run migrate again then. While an earlier proxy remains the column stays empty, and an earlier api ignores the time a new proxy sends.
+- **Upgrade in the usual order.** The egress proxy and the api may go in either order. Migration `0477_provider_usage_first_header` adds one nullable column to `provider_usage` and rewrites no table. It fails if it cannot take its lock within `lock_timeout` (30 seconds); run migrate again then. While an earlier proxy remains the column stays empty, and an earlier api ignores the time a new proxy sends.
 - **Rolling back.** Call `upgrade` again with the earlier release file. An earlier proxy takes at most 32 exchanges from one worker, and answers `503` when no place frees within 20 seconds.
 
 <a id="활동-없는-작업을-내려-두는-릴리스" />
