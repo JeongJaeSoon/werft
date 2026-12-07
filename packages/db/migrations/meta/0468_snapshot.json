@@ -1,5 +1,5 @@
 {
-  "id": "a355a502-6330-47db-b6db-5fa34937a337",
+  "id": "454106e1-f560-4518-a565-03a8c9cb5042",
   "prevId": "166935b7-924b-492e-93bc-5c4690ec9e53",
   "version": "7",
   "dialect": "postgresql",
@@ -6919,6 +6919,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "waiting_until": {
+          "name": "waiting_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11075,6 +11081,12 @@
         },
         "ended_at": {
           "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "waiting_until": {
+          "name": "waiting_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -19326,64 +19338,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.skill_default_installs": {
-      "name": "skill_default_installs",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "set_by": {
-          "name": "set_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "set_at": {
-          "name": "set_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "skill_default_installs_workspace_id_workspaces_id_fk": {
-          "name": "skill_default_installs_workspace_id_workspaces_id_fk",
-          "tableFrom": "skill_default_installs",
-          "tableTo": "workspaces",
-          "columnsFrom": ["workspace_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "skill_default_installs_pk": {
-          "name": "skill_default_installs_pk",
-          "columns": ["workspace_id", "name"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "skill_default_installs_name_check": {
-          "name": "skill_default_installs_name_check",
-          "value": "\"skill_default_installs\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.skill_git_sources": {
       "name": "skill_git_sources",
       "schema": "",
@@ -24988,13 +24942,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "default_install": {
-          "name": "default_install",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "created_by_user_id": {
           "name": "created_by_user_id",

@@ -21,6 +21,10 @@ import {
   usageToolsResponseSchema,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import {
+  EXECUTION_QUEUE_WINDOW_SEC,
+  executionQueueFlowSchema,
+} from "@werft-ai/contracts/execution-queue";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { SessionServiceError } from "../access-control/index.ts";
@@ -34,6 +38,7 @@ import type {
   SessionLimits,
 } from "../limits/installation-limits.ts";
 import type {
+  ExecutionQueueFlowRecord,
   SessionUsageRecord,
   UsageToolCallsFilter,
   UsageTotalsFilter,
@@ -110,6 +115,13 @@ const asked: UsageTotalsFilter[] = [];
 let unknownPrice = { callCount: 0, tokens: 0 };
 const unknownPriceAsked: unknown[] = [];
 const peopleAsked: { ownerId: string; agentId?: string }[] = [];
+// What the reader says of the execution queue, and the windows asked for.
+let queueFlow: ExecutionQueueFlowRecord = {
+  readAt,
+  endedTurns: 0,
+  claimWaitP95Ms: null,
+};
+const queueFlowAsked: number[] = [];
 
 function service(
   session: SessionUsageRecord | null = record,
@@ -133,6 +145,10 @@ function service(
         archivedEventsBytes: 2048,
         archivedEventsUpdatedAt: readAt,
       }),
+      executionQueueFlow: async (windowSec) => {
+        queueFlowAsked.push(windowSec);
+        return queueFlow;
+      },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
       sessionUsage: async () => session,
@@ -524,8 +540,10 @@ describe("usage service", () => {
       testCaller(WORKSPACE),
     ]) {
       asked.length = 0;
+      queueFlowAsked.length = 0;
       for (const read of [
         () => service().getInstallationLimits(caller),
+        () => service().getExecutionQueueFlow(caller),
         () => service().getUsageSummary(caller, query("installation")),
         () => service().getUsageTools(caller, toolsQuery("installation")),
         () =>
@@ -540,11 +558,44 @@ describe("usage service", () => {
         expect((error as SessionServiceError).code).toBe("FORBIDDEN");
       }
       expect(asked).toEqual([]);
+      expect(queueFlowAsked).toEqual([]);
     }
     asked.length = 0;
     await service().getUsageSummary(user("admin"), query("installation"));
     await service().getUsageTools(user("admin"), toolsQuery("installation"));
     expect(asked).toEqual([{ kind: "installation" }, { kind: "installation" }]);
+  });
+
+  test("the execution queue reads the last hour for an admin, and a figure with no turn behind it is null, not 0", async () => {
+    queueFlowAsked.length = 0;
+    for (const [record, figures] of [
+      [
+        { endedTurns: 0, claimWaitP95Ms: null },
+        { ended_turns: null, claim_wait_p95_ms: null },
+      ],
+      [
+        { endedTurns: 0, claimWaitP95Ms: 0 },
+        { ended_turns: null, claim_wait_p95_ms: 0 },
+      ],
+      [
+        { endedTurns: 7, claimWaitP95Ms: null },
+        { ended_turns: 7, claim_wait_p95_ms: null },
+      ],
+      [
+        { endedTurns: 42, claimWaitP95Ms: 8150 },
+        { ended_turns: 42, claim_wait_p95_ms: 8150 },
+      ],
+    ] as const) {
+      queueFlow = { readAt, ...record };
+      const body = await service().getExecutionQueueFlow(user("admin"));
+      expect(executionQueueFlowSchema.parse(body)).toEqual({
+        window_sec: EXECUTION_QUEUE_WINDOW_SEC,
+        refreshed_at: readAt.toISOString(),
+        ...figures,
+      });
+    }
+    expect(queueFlowAsked).toEqual(Array(4).fill(EXECUTION_QUEUE_WINDOW_SEC));
+    expect(EXECUTION_QUEUE_WINDOW_SEC).toBe(3600);
   });
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {
@@ -681,6 +732,9 @@ describe("usage service", () => {
       limits,
       reader: {
         installationUsage: async () => {
+          throw new Error("not read");
+        },
+        executionQueueFlow: async () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
@@ -910,6 +964,9 @@ describe("usage service", () => {
         installationUsage: async () => {
           throw new Error("not read");
         },
+        executionQueueFlow: async () => {
+          throw new Error("not read");
+        },
         agentExists: async () => false,
         sessionUsage: async () => null,
         usageSummary: async () => {
@@ -1014,6 +1071,7 @@ describe("usage service", () => {
           limits,
           reader: {
             installationUsage: notRead,
+            executionQueueFlow: notRead,
             agentExists: async () => false,
             sessionUsage: async () => null,
             usageSummary: notRead,
@@ -1115,6 +1173,7 @@ describe("usage service", () => {
       limits,
       reader: {
         installationUsage: notRead,
+        executionQueueFlow: notRead,
         agentExists: async () => false,
         sessionUsage: async () => null,
         usageSummary: notRead,
@@ -1337,6 +1396,7 @@ describe("usage service", () => {
       limits,
       reader: {
         installationUsage: notRead,
+        executionQueueFlow: notRead,
         agentExists: async () => false,
         sessionUsage: async () => null,
         usageSummary: notRead,

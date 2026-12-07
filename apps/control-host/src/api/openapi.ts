@@ -465,6 +465,10 @@ import {
   workspaceParamsSchema,
   workspaceVariableParamsSchema,
 } from "@werft-ai/contracts";
+import {
+  EXECUTION_QUEUE_WINDOW_SEC,
+  executionQueueFlowSchema,
+} from "@werft-ai/contracts/execution-queue";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -759,6 +763,7 @@ const responseComponents = {
   InstallationLimitsResponse: installationLimitsResponseSchema,
   MemberLimitsResponse: memberLimitsResponseSchema,
   LimitsResponse: limitsResponseSchema,
+  ExecutionQueueFlow: executionQueueFlowSchema,
   UsageSummaryResponse: usageSummaryResponseSchema,
   UsageOutcomesResponse: usageOutcomesResponseSchema,
   UsageAchievementsResponse: usageAchievementsResponseSchema,
@@ -10156,6 +10161,27 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/execution-queue",
+    operationId: "getExecutionQueueFlow",
+    tag: "Limits & receipts",
+    summary: "How the execution queue moved over the last hour",
+    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ExecutionQueueFlow",
+      description: "The queue's figures as of `refreshed_at`.",
+      example: {
+        window_sec: EXECUTION_QUEUE_WINDOW_SEC,
+        refreshed_at: "2026-10-11T08:15:43.000Z",
+        ended_turns: 42,
+        claim_wait_p95_ms: 8150,
+      },
+    },
+    errors: [401, 403, 503],
   },
   {
     method: "get",

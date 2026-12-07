@@ -238,6 +238,7 @@ import {
   workspaceMcpServerListSchema,
   workspaceMcpServerSchema,
 } from "@werft-ai/contracts";
+import { executionQueueFlowSchema } from "@werft-ai/contracts/execution-queue";
 // biome-ignore lint/style/noRestrictedImports: the schemas entry is where the core may name zod; the root entry still may not.
 import type { ZodType } from "zod";
 
@@ -626,6 +627,7 @@ export const responseSchemas = {
   "POST /v1/installation/settings/repositories/{id}/credential":
     settingsChangeResponseSchema,
   "GET /v1/limits": limitsResponseSchema,
+  "GET /v1/execution-queue": executionQueueFlowSchema,
   "GET /v1/usage/summary": usageSummaryResponseSchema,
   "GET /v1/usage/outcomes": usageOutcomesResponseSchema,
   "GET /v1/usage/achievements": usageAchievementsResponseSchema,

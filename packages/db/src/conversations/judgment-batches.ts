@@ -115,13 +115,16 @@ const atOf = (now: Date | undefined) =>
 
 /**
  * Ends the judging batches past their deadline as failed: their judge died.
- * Their messages stay in them and expire unjudged.
+ * Their messages stay in them and expire unjudged. A judge that waited is
+ * given its deadline from its wait's end (`batchWaitingUntil`): one waiting
+ * still is not dead.
  */
 async function failOverdue(tx: Database, at: SQL) {
   await tx.execute(sql`
     UPDATE judgment_batches SET state = 'failed', ended_at = ${at}
     WHERE state = 'judging'
-      AND closed_at <= ${at} - ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`);
+      AND greatest(closed_at, waiting_until)
+        <= ${at} - ${secs(JUDGMENT_BATCH_DEADLINE_MS)}`);
 }
 
 /**
@@ -132,7 +135,7 @@ async function failOverdue(tx: Database, at: SQL) {
 async function dropCrowdedOut(
   tx: Database,
   channel: Channel,
-  rows: readonly HeldRow[],
+  rows: readonly { id: string }[],
   at: SQL,
 ) {
   const dropped = await dropBufferedInputs(
@@ -326,6 +329,70 @@ async function closeChannel(
       inputs,
     },
   };
+}
+
+/**
+ * Until when (a time in SQL) a judging batch's judge waits, on the
+ * provider's limit or in line for a slot, holding no slot (`slotsInUse`).
+ * Taking its slot back it writes the time it did: from then it holds one
+ * again, and its judge's deadline is counted (`failOverdue`).
+ */
+export async function batchWaitingUntil(
+  db: Database,
+  id: string,
+  until: SQL,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE judgment_batches SET waiting_until = ${until}
+    WHERE id = ${id}::uuid AND state = 'judging'`);
+}
+
+/**
+ * Removes, unjudged, the messages of a judging batch whose judge waited till
+ * they were worth no judgment: counted crowded out, as those of a batch
+ * never closed in time are. The agent is locked first, as a close locks it
+ * before a message's row.
+ */
+export async function dropWaitedOutInputs(
+  db: Database,
+  batch: {
+    workspaceId: string;
+    agentId: string;
+    teamId: string;
+    channelId: string;
+  },
+  inputs: readonly string[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      SELECT 1 FROM agents WHERE id = ${batch.agentId}::uuid FOR KEY SHARE`);
+    await dropCrowdedOut(
+      tx,
+      {
+        workspace_id: batch.workspaceId,
+        agent_id: batch.agentId,
+        slack_team_id: batch.teamId,
+        slack_channel_id: batch.channelId,
+      },
+      inputs.map((id) => ({ id })),
+      sql`now()`,
+    );
+  });
+}
+
+/**
+ * Locks a batch's row to the end of `tx`. Its judge takes it before the
+ * slots' lock, so what it writes of the batch under that lock waits on
+ * nothing: a close that fails the batch overdue holds the row, then asks
+ * for the slots' lock.
+ */
+export async function lockJudgingBatch(
+  tx: Database,
+  id: string,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT 1 FROM judgment_batches WHERE id = ${id}::uuid FOR UPDATE`,
+  );
 }
 
 /**

@@ -25,6 +25,7 @@ import type {
   ConversationCallExecutor,
   ConversationCallResult,
 } from "./conversation-call-executor.ts";
+import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import type { SourceKey } from "./source-sets.ts";
 
@@ -32,6 +33,11 @@ import type { SourceKey } from "./source-sets.ts";
 export const M1_MAX_TOKENS = 400;
 /** A call that failed in a way worth trying again is tried once more. */
 export const M1_ATTEMPTS = 2;
+/**
+ * How long a place with nothing to take, or a judgment back from a wait with
+ * no slot free, waits to look again.
+ */
+export const M1_RECHECK_MS = 1_000;
 
 const DATA_OPEN = "<<<DATA";
 const DATA_CLOSE = "DATA>>>";
@@ -244,6 +250,32 @@ export type M1Judgment = {
   modelCalled: boolean;
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
+  /**
+   * It waited, on the provider's limit or in line for a slot, till what it
+   * judged was worth no judgment (`M1Wait.till`): no record, and the caller
+   * drops what it judged as what was never judged in time is dropped.
+   */
+  waitedOut?: true;
+};
+
+/**
+ * What a judgment holds while it waits, on the provider's 429 or in line for
+ * a slot: given back meanwhile.
+ */
+export type M1Wait = {
+  /**
+   * Till when what it judges is worth a judgment. The one end of a wait:
+   * neither how long it waited nor how often the limit refused it ends one.
+   */
+  till: Date;
+  start(until: Date): Promise<void>;
+  /**
+   * Asks for it back. True: taken, and the next call goes. `waiting`: the
+   * installation has no slot free, and it stays given back till `until`, to
+   * ask again. False: it went to another meanwhile (a turn of its thread),
+   * and it ends without another call.
+   */
+  resume(until: Date): Promise<boolean | "waiting">;
 };
 
 type Deps = {
@@ -252,6 +284,8 @@ type Deps = {
   release(subject: M1Subject): Promise<M1Release>;
   context: JudgmentContexts;
   executor: Pick<ConversationCallExecutor, "run">;
+  clock?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -299,15 +333,21 @@ const RETRYABLE_FAILED: Record<string, JudgmentFailedReason> = {
 
 /**
  * M1's judge: one model call, tried once more when it failed in a way worth it,
- * on the agent's team as nobody's request. It records only: what becomes of the
+ * on the agent's team as nobody's request. A call the provider's limit refused
+ * is no such failure: the judgment waits and calls again, till what it judges
+ * is worth no judgment. It records only: what becomes of the
  * result is the caller's, who checks the gate again when it writes. Throws when
  * a reservation could not be written.
  */
 export function createM1Judge(deps: Deps) {
+  const clock = deps.clock ?? Date.now;
+  const sleep =
+    deps.sleep ??
+    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   return {
     async judge(
       subject: M1Subject,
-      options: { rejudge?: boolean } = {},
+      options: { rejudge?: boolean; wait: M1Wait },
     ): Promise<M1Judgment> {
       const none = { record: null, left: [], modelCalled: false };
       if (!(await deps.gate(subject))) return none;
@@ -407,8 +447,31 @@ export function createM1Judge(deps: Deps) {
       let failed: JudgmentFailedReason | null = null;
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
-      for (let attempt = 1; attempt <= M1_ATTEMPTS; attempt += 1) {
-        if (attempt > 1 && !(await deps.gate(subject))) return none;
+      // Back from its wait, a judgment asks for what it gave back as a claim
+      // asks for it. With no slot free it waits in line, given back till
+      // what it judges is worth no judgment, and asks again each second.
+      const takeBack = async (
+        wait: M1Wait,
+      ): Promise<boolean | "waited_out"> => {
+        for (;;) {
+          if (clock() >= wait.till.getTime()) return "waited_out";
+          const back = await wait.resume(wait.till);
+          if (back !== "waiting") return back;
+          await sleep(M1_RECHECK_MS);
+        }
+      };
+      // Calls the provider's limit refused, and calls that failed otherwise.
+      let limited = 0;
+      let faults = 0;
+      for (let attempt = 1; ; attempt += 1) {
+        if (attempt > 1 && !(await deps.gate(subject))) {
+          // Closed while it waited out the limit, no call of it having
+          // failed: stopped before the model, as its write records a gate
+          // found closed.
+          return limited > 0 && failed === null
+            ? { ...notCalled("model_unavailable", release.releaseId), left }
+            : none;
+        }
         const result: ConversationCallResult<M1Answer> =
           await deps.executor.run({
             workspaceId: subject.workspaceId,
@@ -453,8 +516,48 @@ export function createM1Judge(deps: Deps) {
           case "timed_out":
           case "unreachable":
           case "provider_error":
+            if (result.outcome === "provider_error" && result.status === 429) {
+              // Nobody waits on M1: its next call does not take back at once
+              // the room a person's turn is waiting for, and its slot and
+              // thread are given back while it waits. Wait as the provider
+              // asks, else as long as a mention turn waits before its third
+              // try, and from its second refusal on no shorter than that: a
+              // limit that asks for no wait is not asked in a loop.
+              const pause = Math.max(
+                result.retryAfterMs ?? MENTION_TURN_RETRY_DELAYS_MS[1],
+                limited > 0 ? MENTION_TURN_RETRY_DELAYS_MS[1] : 0,
+              );
+              limited += 1;
+              // The limit is no failure of the judgment, however often it
+              // comes: it waits, and what ends the wait is the time what it
+              // judges is worth a judgment, alone.
+              const { wait } = options;
+              const room = wait.till.getTime() - clock();
+              if (room > 0) {
+                await wait.start(new Date(clock() + Math.min(pause, room)));
+                await sleep(Math.min(pause, room));
+              }
+              const back = await takeBack(wait);
+              if (back === "waited_out") {
+                return { record: null, left, modelCalled, waitedOut: true };
+              }
+              if (back) continue;
+              // Its thread's one call place went to a turn, which read the
+              // thread since: no failure of the provider's, and no call
+              // more. Stopped before the model, as a call the topic's
+              // limit refuses is, a failure before it kept alike.
+              if (failed === null) {
+                return {
+                  ...notCalled("concurrency_limited", release.releaseId),
+                  left,
+                };
+              }
+              break;
+            }
             failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
-            if (result.retryable) continue;
+            if (!result.retryable) break;
+            faults += 1;
+            if (faults < M1_ATTEMPTS) continue;
             break;
           case "refused":
           case "concurrency_limited":

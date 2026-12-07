@@ -23,6 +23,10 @@ import {
   type UsageToolsResponse,
 } from "@werft-ai/contracts";
 import {
+  EXECUTION_QUEUE_WINDOW_SEC,
+  type ExecutionQueueFlow,
+} from "@werft-ai/contracts/execution-queue";
+import {
   type AuthorizationPolicy,
   type Caller,
   requirePermitted,
@@ -262,6 +266,18 @@ export function createUsageService(deps: {
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
           session_token_limit: limits.sessionTokenLimit,
         },
+      };
+    },
+
+    // Every owner's turns, so the installation readers' alone, as the limits.
+    async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
+      await requireInstallationReader(actor);
+      const flow = await reader.executionQueueFlow(EXECUTION_QUEUE_WINDOW_SEC);
+      return {
+        window_sec: EXECUTION_QUEUE_WINDOW_SEC,
+        refreshed_at: flow.readAt.toISOString(),
+        ended_turns: flow.endedTurns === 0 ? null : flow.endedTurns,
+        claim_wait_p95_ms: flow.claimWaitP95Ms,
       };
     },
 

@@ -40,6 +40,9 @@ const app = createApiApp({
             archivedEventsBytes: 0,
             archivedEventsUpdatedAt: null,
           }),
+          executionQueueFlow: async () => {
+            throw new Error("not read in these tests");
+          },
           agentExists: async () => false,
           sessionUsage: async () => null,
           usageSummary: async () => {
@@ -87,6 +90,7 @@ const headers = { "X-Owner-Id": "owner-a" };
 test("refuses installation figures and a summary of one's own sessions under AUTH_MODE=none", async () => {
   for (const path of [
     "/v1/limits",
+    "/v1/execution-queue",
     "/v1/usage/summary?scope=installation&since=2026-10-01",
     "/v1/usage/summary?scope=me&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
