@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/runtime-core";
 import {
   leaseTimeLeft,
+  nextHeartbeatDelay,
   renewedLeaseDeadline,
 } from "../../apps/worker/src/heartbeat.ts";
 import { NO_DATA } from "./model-calls.ts";
@@ -49,12 +50,7 @@ export function replyKind(
 ): "ok" | "lost" | "retry" | "refused" {
   if (reply === null) return "retry";
   if (reply.status >= 200 && reply.status < 300) return "ok";
-  let envelope: { code?: unknown; retryable?: unknown } | undefined;
-  try {
-    envelope = JSON.parse(reply.body)?.error;
-  } catch {
-    envelope = undefined;
-  }
+  const envelope = envelopeOf(reply);
   const error =
     typeof envelope?.code === "string"
       ? new WorkerGatewayRequestError(
@@ -71,6 +67,48 @@ export function replyKind(
         );
   if (isOwnershipLost(error)) return "lost";
   return isRetryable(error) ? "retry" : "refused";
+}
+
+function envelopeOf(
+  reply: Reply,
+): { code?: unknown; retryable?: unknown } | undefined {
+  try {
+    return JSON.parse(reply.body)?.error;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A 503 the proxy gave in plain text, not the gateway's error envelope. */
+export function isProxyRefusal(reply: Reply) {
+  return reply.status === 503 && typeof envelopeOf(reply)?.code !== "string";
+}
+
+/**
+ * Proxy 503s by the worker route they refused: the beat, the poll and the
+ * finalize apart, the rest together and by route.
+ */
+export function proxy503ByPath(byRoute: Map<string, number>) {
+  const named: Record<string, "heartbeat" | "pending_control" | "finalize"> = {
+    "/heartbeat": "heartbeat",
+    "/pending-control": "pending_control",
+    "/finalize": "finalize",
+  };
+  const result = {
+    heartbeat: 0,
+    pending_control: 0,
+    finalize: 0,
+    other: { total: 0, by_route: {} as Record<string, number> },
+  };
+  for (const [route, n] of byRoute) {
+    const key = named[route];
+    if (key) result[key] += n;
+    else {
+      result.other.total += n;
+      result.other.by_route[route] = n;
+    }
+  }
+  return result;
 }
 
 export type Settled =
@@ -102,6 +140,54 @@ export async function sendUntilSettled(
     await sleep(options.intervalMs);
     if (options.giveUp()) return { kind: "gave_up" };
   }
+}
+
+/**
+ * A wait in whole milliseconds, never shorter than `ms`: a timer set for a
+ * fraction can fire before the instant it was set for.
+ */
+export const wholeMs = (ms: number) => Math.ceil(Math.max(0, ms));
+
+/**
+ * A fake worker's beats, one at a time: the next goes out an interval after
+ * the last, or half of what the lease has left when that is sooner
+ * (apps/worker/src/heartbeat.ts `nextHeartbeatDelay`), and is waited for
+ * until the lease would end. "gave_up" when the lease ends with no beat
+ * accepted in time. The wait for the lease's end is a whole number of
+ * milliseconds and its end is not asked about again: a loop that asked what
+ * was left after a timer fired a fraction of a millisecond early sent beat
+ * after beat without waiting, and a stopped worker's link went on sending
+ * them for minutes.
+ */
+export async function beatWhileLeased(options: {
+  intervalMs: number;
+  /** What is left of the lease, less its safety margin. */
+  leaseLeft: () => number;
+  stopped: () => boolean;
+  /** Sends one beat; settles with its answer, which may renew the lease. */
+  beat: () => Promise<unknown>;
+  sleep?: (ms: number) => Promise<unknown>;
+}): Promise<"stopped" | "gave_up"> {
+  const sleep = options.sleep ?? Bun.sleep;
+  const unanswered = Symbol("unanswered");
+  while (!options.stopped()) {
+    const left = options.leaseLeft();
+    // Under 2 ms half of what is left is no wait at all, and beats refused
+    // at once would go out one after another.
+    if (left < 2) return "gave_up";
+    await sleep(nextHeartbeatDelay(options.intervalMs, left));
+    if (options.stopped()) break;
+    const answered = options.beat().then(
+      () => undefined,
+      () => undefined,
+    );
+    const first = await Promise.race([
+      answered,
+      sleep(wholeMs(options.leaseLeft())).then(() => unanswered),
+    ]);
+    if (first === unanswered && !options.stopped()) return "gave_up";
+  }
+  return "stopped";
 }
 
 /**

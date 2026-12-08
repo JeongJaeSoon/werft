@@ -1279,8 +1279,7 @@ const askInstallationHosts = createInstallationHosts({
     ]),
   ],
 });
-// Every ask is watched for how long the hosts go untold. A throw is an
-// untold list too.
+// Every ask is watched for how long hosts go untold; a throw is untold too.
 const installationHosts: typeof askInstallationHosts = async (watch) => {
   let list: readonly string[] | null = null;
   try {
@@ -1757,8 +1756,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-// Each replica judges the sessions whose evidence changed; only it writes
-// achievements.
+// A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
 // The judge calls Luna through the egress proxy's credential listener, the
@@ -2524,6 +2522,7 @@ const server = serveApiApp(app, {
   listener: "api",
   port: Number(process.env.PORT ?? 3000),
   guard: ambiguousPaths,
+  shutdown,
 });
 // With PORT=0 the OS picks the port; this line is the only place it shows.
 logger.info("API listening", { port: server.port });
@@ -2555,6 +2554,7 @@ const internalServer = serveApiApp(internalApp, {
   listener: "internal",
   port: internalApiPortFromEnv(process.env),
   guard: ambiguousPaths,
+  shutdown,
 });
 logger.info("Internal API listening", { port: internalServer.port });
 

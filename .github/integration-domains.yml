@@ -265,6 +265,7 @@ domains:
       - tests/credential-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
+      - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
   # What runs inside a worker, none of it needing a service: the worker
   # process, runtime adapters, platform services — plus the UI component

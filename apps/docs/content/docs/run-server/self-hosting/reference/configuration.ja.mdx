@@ -193,6 +193,7 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | 個別 key なし | proxy の forward・credential listener アドレス |
 | `EGRESS_PROXY_PORT` | 3128 | 個別 key なし | forward proxy ポート |
 | `EGRESS_CREDENTIAL_PORT` | 3129 | 個別 key なし | credential route ポート |
+| `WORKER_GATEWAY_URL` | proxy コード：なし。Compose：`http://api:3200`、chart：scheduler が受け取る値と同じ | 自動生成 | proxy が読むときは、worker が control API に送る要求を見分けるアドレスです。forward proxy がこの host とポートに送る http 要求は、ほかの接続の後ろに並びません([隔離](/run-server/self-hosting/explanation/isolation)の「混んでいるとき」)。scheduler が worker に渡す値と同じである必要があります。設定がないか https のときは、その要求もほかの要求と同じ列に並び、起動ログに警告が残ります |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | object store へのアップロード本文の枠（MiB）。正の整数でなければ proxy 起動拒否。512 未満なら起動し警告ログ |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | モデル呼び出し本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | コンテナのメモリから計算（[隔離の説明](/run-server/self-hosting/explanation/isolation)） | 個別 key なし（`egressProxy.extraEnv`） | それ以外の credential route（MCP、リポジトリ、パッケージ、judgment）本文の枠（MiB）。正の整数でなければ proxy 起動拒否。32 未満なら起動し警告ログ |

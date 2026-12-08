@@ -10,6 +10,7 @@ import {
   internalApiPortFromEnv,
   serveApiApp,
 } from "./listeners.ts";
+import { createShutdown } from "./shutdown.ts";
 
 const servers: { stop(close?: boolean): unknown }[] = [];
 afterEach(() => {
@@ -24,9 +25,12 @@ afterAll(() => rm(dist, { recursive: true, force: true }));
 function listeners() {
   const reached: string[] = [];
   const guard = ambiguousPathGuard({ warn: () => undefined });
+  const shutdown = createShutdown({
+    logger: { info() {}, warn() {}, error() {} },
+  });
   const publicServer = serveApiApp(
     createApiApp({ authMode: "api-key", webDistDir: dist }),
-    { listener: "api", port: 0, hostname: "127.0.0.1", guard },
+    { listener: "api", port: 0, hostname: "127.0.0.1", guard, shutdown },
   );
   const internalServer = serveApiApp(
     createInternalApiApp({
@@ -36,7 +40,7 @@ function listeners() {
           return context.text("internal");
         }),
     }),
-    { listener: "internal", port: 0, hostname: "127.0.0.1", guard },
+    { listener: "internal", port: 0, hostname: "127.0.0.1", guard, shutdown },
   );
   servers.push(publicServer, internalServer);
   return {
