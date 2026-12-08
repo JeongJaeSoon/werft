@@ -732,6 +732,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. True also for a session with no committed checkpoint whose turn ended `outcome_unknown`: start_fresh runs that turn's input again. Absent from a server older than the field.",
   }),
   durability: sessionDurabilitySchema,
+  egress_denials_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
       "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",

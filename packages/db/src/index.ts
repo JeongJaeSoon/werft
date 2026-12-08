@@ -164,10 +164,11 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export * from "./sessions/database-server-addresses.ts";
 export {
-  deleteAttemptEgressDenials,
+  createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
   type EgressDenialOutcome,
   type EgressDenialReport,
+  expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
