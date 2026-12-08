@@ -9,7 +9,9 @@ import {
   dmTopicItemSchema,
   dmTurnSchema,
   type ListDmTopicsResponse,
+  linkedAccountSchema,
   listDmTopicsResponseSchema,
+  postDmMessageResponseSchema,
   type ReadDmTopicResponse,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
@@ -19,11 +21,12 @@ import {
   json,
   me,
   memberMe,
+  USER_ID,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 
 const AT = "2026-12-09T05:00:00.000Z";
 const LATER = "2026-12-09T05:00:09.000Z";
@@ -1136,5 +1139,469 @@ describe("웹 DM 화면", () => {
     expect(within(topics).getByText("배포 설정 질문").getAttribute("dir")).toBe(
       "auto",
     );
+  });
+});
+
+function sentAnswer(topicId: string, over: Record<string, unknown> = {}) {
+  return postDmMessageResponseSchema.parse({
+    id: crypto.randomUUID(),
+    topic_id: topicId,
+    seq: 2,
+    mirror: "pending",
+    not_started: null,
+    ...over,
+  });
+}
+
+function linkedSlack(status: "active" | "revoked") {
+  return linkedAccountSchema.parse({
+    id: crypto.randomUUID(),
+    user_id: USER_ID,
+    provider: "slack",
+    external_tenant: "T0001",
+    external_user_id: "U0001",
+    external_tenant_name: null,
+    external_user_name: null,
+    status,
+    verified_at: AT,
+    revision: 1,
+    expires_at: null,
+  });
+}
+
+const FIELD = "에이전트에게 보낼 글";
+
+function write(field: HTMLElement, text: string) {
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.submit(field.closest("form") as HTMLFormElement);
+}
+
+describe("웹 DM 입력창", () => {
+  /** One open topic of one agent; `posted` says what the read shows after a send. */
+  function composerServer(
+    reviewer: AgentListItem,
+    id: string,
+    post: () => Response | Promise<Response>,
+    after: () => DmMessage[] = () => [message()],
+  ): Routes {
+    return {
+      ...dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(200, topicRead(id, after())),
+        },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+      [`POST /v1/agents/${reviewer.id}/dm/messages`]: post,
+    };
+  }
+
+  const posts = (
+    calls: readonly { method: string; path: string; body: unknown }[],
+  ) =>
+    calls
+      .filter(
+        (call) => call.method === "POST" && call.path.endsWith("/dm/messages"),
+      )
+      .map((call) => call.body as Record<string, unknown>);
+
+  test("입력창으로 보내면 보내는 중을 거쳐 보냈습니다가 되고, 주제를 다시 읽어 내 글이 보인다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posted = false;
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(
+        reviewer,
+        id,
+        async () => {
+          await held;
+          posted = true;
+          return json(201, sentAnswer(id));
+        },
+        () =>
+          posted
+            ? [
+                message(),
+                message({
+                  body: "새로 보낸 글",
+                  turns: [waitingTurn(new Date().toISOString())],
+                }),
+              ]
+            : [message()],
+      ),
+    );
+    const messages = await pane("글");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "  새로 보낸 글  ");
+    expect(
+      await within(messages).findByText(dmKo["dm.composer.sending"]),
+    ).toBeDefined();
+    release();
+    expect(
+      await within(messages).findByText(dmKo["dm.composer.sent"]),
+    ).toBeDefined();
+    expect(await within(messages).findByText("새로 보낸 글")).toBeDefined();
+    expect((field as HTMLTextAreaElement).value).toBe("");
+    const [body] = posts(api.calls);
+    expect(body?.topic_id).toBe(id);
+    expect(body?.body).toBe("새로 보낸 글");
+    expect(String(body?.client_message_id)).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+  });
+
+  test("연결이 끊겨 보내지 못하면 글을 지키고, 다시 보내기는 같은 client_message_id와 같은 글로 보낸다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let attempts = 0;
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => {
+        attempts += 1;
+        if (attempts === 1) throw new TypeError("connection reset");
+        return json(201, sentAnswer(id));
+      }),
+    );
+    const messages = await pane("글");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "끊겨도 남을 글");
+    expect(
+      await within(messages).findByText(dmKo["dm.composer.failed"]),
+    ).toBeDefined();
+    expect((field as HTMLTextAreaElement).value).toBe("끊겨도 남을 글");
+    (
+      within(messages).getByRole("button", {
+        name: dmKo["dm.composer.resend"],
+      }) as HTMLButtonElement
+    ).click();
+    expect(
+      await within(messages).findByText(dmKo["dm.composer.sent"]),
+    ).toBeDefined();
+    const [first, second] = posts(api.calls);
+    expect(second).toEqual(first as Record<string, unknown>);
+    expect(first?.body).toBe("끊겨도 남을 글");
+    expect((field as HTMLTextAreaElement).value).toBe("");
+    expect(
+      within(messages).queryByRole("button", {
+        name: dmKo["dm.composer.resend"],
+      }),
+    ).toBeNull();
+  });
+
+  test("시간 초과나 서버 오류 뒤 글을 고치지 않고 다시 보내면 같은 키로, 고쳐 보내면 새 키로 보낸다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const answers = [
+      () => apiError(503, "BACKEND_UNAVAILABLE", "down", true),
+      () => apiError(408, "REQUEST_TIMEOUT", "slow body"),
+      () => json(201, sentAnswer(id)),
+    ];
+    let attempt = 0;
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => {
+        const answer = answers[attempt] ?? answers[2];
+        attempt += 1;
+        return (answer as () => Response)();
+      }),
+    );
+    const messages = await pane("글");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "첫 글");
+    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    await waitFor(() => expect(posts(api.calls)).toHaveLength(1));
+    write(field, "첫 글");
+    await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
+    await within(messages).findByText(dmKo["dm.composer.failed"]);
+    write(field, "고친 글");
+    expect(
+      await within(messages).findByText(dmKo["dm.composer.sent"]),
+    ).toBeDefined();
+    const [first, again, edited] = posts(api.calls);
+    expect(again).toEqual(first as Record<string, unknown>);
+    expect(edited?.body).toBe("고친 글");
+    expect(edited?.client_message_id).not.toBe(first?.client_message_id);
+  });
+
+  test("409 dm_off, 400, 409 IDEMPOTENCY_CONFLICT는 까닭을 보이고 다시 보내기를 두지 않는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    for (const [answer, shown] of [
+      [
+        () =>
+          apiError(409, "AGENT_NOT_RUNNABLE", "off", false, {
+            reason_code: "dm_off",
+          }),
+        dmKo["dm.notStarted.dmOff"],
+      ],
+      [
+        () => apiError(400, "BAD_REQUEST", "too long"),
+        dmKo["dm.composer.invalid"],
+      ],
+      [
+        () => apiError(409, "IDEMPOTENCY_CONFLICT", "other body"),
+        dmKo["dm.composer.conflict"],
+      ],
+    ] as const) {
+      const id = crypto.randomUUID();
+      let refused = false;
+      const routes = composerServer(reviewer, id, () => {
+        refused = true;
+        return answer();
+      });
+      // The server turned one-to-one conversations off before the send.
+      routes[`GET /v1/agents/${reviewer.id}/dm/topics/${id}`] = () =>
+        json(
+          200,
+          topicRead(id, [message()], {
+            dm_enabled: !(refused && shown === dmKo["dm.notStarted.dmOff"]),
+          }),
+        );
+      const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+      const messages = await pane("글");
+      const field = await within(messages).findByRole("textbox", {
+        name: FIELD,
+      });
+      write(field, "거절될 글");
+      expect(await within(messages).findByText(shown)).toBeDefined();
+      expect((field as HTMLTextAreaElement).value).toBe("거절될 글");
+      expect(
+        within(messages).queryByRole("button", {
+          name: dmKo["dm.composer.resend"],
+        }),
+      ).toBeNull();
+      if (shown === dmKo["dm.notStarted.dmOff"]) {
+        expect(
+          await within(messages).findByText(dmKo["dm.composerOff"]),
+        ).toBeDefined();
+        expect((field as HTMLTextAreaElement).disabled).toBe(true);
+      }
+      view.container.remove();
+      document.body.innerHTML = "";
+    }
+  });
+
+  test("IDEMPOTENCY_CONFLICT 뒤 다시 보내면 새 키로 보낸다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let attempt = 0;
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => {
+        attempt += 1;
+        return attempt === 1
+          ? apiError(409, "IDEMPOTENCY_CONFLICT", "other body")
+          : json(201, sentAnswer(id));
+      }),
+    );
+    const messages = await pane("글");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "같은 글");
+    await within(messages).findByText(dmKo["dm.composer.conflict"]);
+    write(field, "같은 글");
+    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    const [first, second] = posts(api.calls);
+    expect(second?.client_message_id).not.toBe(first?.client_message_id);
+  });
+
+  test("새 주제 버튼으로 연 판에서 보내면 topic_id null로 보내고 받은 주제로 간다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const made = crypto.randomUUID();
+    const { api, history } = renderAt(`/dm/${reviewer.id}`, {
+      ...dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([topicItem()])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${made}`]: () =>
+            json(200, topicRead(made, [message({ body: "새 주제의 첫 글" })])),
+        },
+      }),
+      "GET /v1/linked-accounts": () => json(200, { items: [] }),
+      [`POST /v1/agents/${reviewer.id}/dm/messages`]: () =>
+        json(201, sentAnswer(made, { seq: 1, mirror: "not_target" })),
+    });
+    const topics = await pane("주제");
+    (
+      await within(topics).findByRole("link", { name: dmKo["dm.topics.new"] })
+    ).click();
+    const messages = await pane("글");
+    expect(
+      await within(messages).findByText(dmKo["dm.topic.newBody"]),
+    ).toBeDefined();
+    expect(messages.className).not.toContain("hidden");
+    const field = await within(messages).findByRole("textbox", { name: FIELD });
+    write(field, "새 주제의 첫 글");
+    await waitFor(() =>
+      expect(history.location.search).toContain(`topic=${made}`),
+    );
+    expect(
+      await within(messages).findByRole("list", { name: "글" }),
+    ).toBeDefined();
+    const [body] = posts(api.calls);
+    expect(body?.topic_id).toBeNull();
+  });
+
+  test("꺼진 에이전트에는 새 주제 버튼과 입력창이 없다", async () => {
+    const reviewer = agent("결제 에이전트", false);
+    const id = crypto.randomUUID();
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () =>
+            json(
+              200,
+              topicList([topicItem({ id: id as never })], {
+                dm_enabled: false,
+              }),
+            ),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(200, topicRead(id, [message()], { dm_enabled: false })),
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    await within(topics).findByText(dmKo["dm.topics.off"]);
+    expect(
+      within(topics).queryByRole("link", { name: dmKo["dm.topics.new"] }),
+    ).toBeNull();
+    const messages = await pane("글");
+    await within(messages).findByText(dmKo["dm.composerOff"]);
+    expect(within(messages).queryByRole("textbox")).toBeNull();
+  });
+
+  test("확인하지 못한 거울은 다시 보내기로 거울 route를 부르고 주제를 다시 읽는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const sent = message({ mirror: "unconfirmed" });
+    let resent = false;
+    const { api } = renderAt(`/dm/${reviewer.id}?topic=${id}`, {
+      ...dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(id, [
+                { ...sent, mirror: resent ? "pending" : "unconfirmed" },
+              ]),
+            ),
+        },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+      [`POST /v1/agents/${reviewer.id}/dm/messages/${sent.id}/mirror`]: () => {
+        resent = true;
+        return json(202, { mirror: "pending" });
+      },
+    });
+    const messages = await pane("글");
+    const line = await waitFor(() => {
+      const found = messages.querySelector('[data-mirror="unconfirmed"]');
+      expect(found?.textContent).toContain(dmKo["dm.mirror.unconfirmed"]);
+      return found as HTMLElement;
+    });
+    (
+      within(line).getByRole("button", {
+        name: dmKo["dm.mirror.resend"],
+      }) as HTMLButtonElement
+    ).click();
+    expect(
+      await within(messages).findByText(dmKo["dm.mirror.pending"]),
+    ).toBeDefined();
+    expect(
+      api.calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.path ===
+            `/v1/agents/${reviewer.id}/dm/messages/${sent.id}/mirror`,
+      ),
+    ).toBe(true);
+    expect(
+      within(messages).queryByRole("button", {
+        name: dmKo["dm.mirror.resend"],
+      }),
+    ).toBeNull();
+  });
+
+  test("그린 주제를 다시 읽다 404가 나면 찾을 수 없습니다 판으로 바뀐다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let reads = 0;
+    const { services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () => {
+            reads += 1;
+            return reads === 1
+              ? json(200, topicRead(id, [message()]))
+              : apiError(404, "NOT_FOUND", "gone");
+          },
+        },
+      }),
+    );
+    const messages = await pane("글");
+    await within(messages).findByText("설정 파일");
+    await services.queryClient
+      .refetchQueries({ predicate: (q) => q.queryKey.includes("dm-topic") })
+      .catch(() => {});
+    expect(
+      await within(messages).findByText(dmKo["dm.notFound.topicTitle"]),
+    ).toBeDefined();
+    expect(within(messages).queryByText(dmKo["dm.messages.stale"])).toBeNull();
+    expect(within(messages).queryByText("설정 파일")).toBeNull();
+  });
+
+  test("Slack 계정이 없거나 끊겼으면 입력창 위에 띠가 있고, 있으면 없고, 읽지 못하면 없다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    for (const [accounts, shown] of [
+      [() => json(200, { items: [] }), true],
+      [() => json(200, { items: [linkedSlack("revoked")] }), true],
+      [() => json(200, { items: [linkedSlack("active")] }), false],
+      [() => apiError(500, "INTERNAL", "boom"), false],
+    ] as const) {
+      const id = crypto.randomUUID();
+      const routes = composerServer(reviewer, id, () =>
+        json(201, sentAnswer(id)),
+      );
+      routes["GET /v1/linked-accounts"] = accounts;
+      const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+      const messages = await pane("글");
+      await within(messages).findByRole("textbox", { name: FIELD });
+      if (shown) {
+        const band = await within(messages).findByText(
+          dmKo["dm.composer.slackUnlinked"],
+        );
+        expect(
+          within(band)
+            .getByRole("link", { name: dmKo["dm.composer.slackLink"] })
+            .getAttribute("href"),
+        ).toBe("/settings/linked-accounts");
+      } else {
+        await waitFor(() =>
+          expect(
+            view.api.calls.some((call) => call.path === "/v1/linked-accounts"),
+          ).toBe(true),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(
+          within(messages).queryByText(dmKo["dm.composer.slackUnlinked"]),
+        ).toBeNull();
+      }
+      view.container.remove();
+      document.body.innerHTML = "";
+    }
   });
 });

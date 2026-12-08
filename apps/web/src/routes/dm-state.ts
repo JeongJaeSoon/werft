@@ -15,6 +15,9 @@ export const DM_REFETCH_MS = 3_000;
 /** The pace after a read again failed, unless the server asks for longer. */
 export const DM_FAILED_REFETCH_MS = 30_000;
 
+/** The longest a Retry-After is waited out: the header comes from outside. */
+export const DM_LONGEST_REFETCH_MS = 5 * 60_000;
+
 /** A turn waiting this long behind others gets the "earlier requests" line. */
 export const QUEUED_NOTICE_MS = 10_000;
 
@@ -30,7 +33,8 @@ export function dmOn(
 
 /**
  * The pace to read again at: only while some turn waits or runs, and slower
- * after the last read failed, at least as long as its Retry-After.
+ * after the last read failed: its Retry-After, between 30 seconds and 5
+ * minutes.
  */
 export function refetchWhileOpen(
   open: boolean,
@@ -39,7 +43,33 @@ export function refetchWhileOpen(
   if (!open) return false;
   if (error === null || error === undefined) return DM_REFETCH_MS;
   const asked = error instanceof ApiError ? error.retryAfterMs : undefined;
-  return Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_REFETCH_MS);
+  return Math.min(
+    Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_FAILED_REFETCH_MS),
+    DM_LONGEST_REFETCH_MS,
+  );
+}
+
+/**
+ * What a failed send means for the next one. `retry`: it may have been kept
+ * (the connection dropped, a timeout, the server down), so it is sent again
+ * as it was, under the same key. `dmOff` and `refused`: nothing was kept and
+ * the same send gets the same answer.
+ */
+export type SendFailure = "retry" | "dmOff" | "refused";
+
+export function sendFailure(error: unknown): SendFailure {
+  if (!(error instanceof ApiError)) return "retry";
+  const reason = (error.details as { reason_code?: unknown } | null)
+    ?.reason_code;
+  if (error.code === "AGENT_NOT_RUNNABLE" && reason === "dm_off") {
+    return "dmOff";
+  }
+  return error.code === "NETWORK_ERROR" ||
+    error.status === 408 ||
+    error.status === 429 ||
+    error.status >= 500
+    ? "retry"
+    : "refused";
 }
 
 export type TopicStatus =
