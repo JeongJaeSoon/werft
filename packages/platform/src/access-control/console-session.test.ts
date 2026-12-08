@@ -6,20 +6,22 @@ const workspaceId = crypto.randomUUID();
 const userId = crypto.randomUUID();
 const keyId = crypto.randomUUID();
 
-const person = {
+type Principal = Parameters<typeof callerFor>[0];
+
+const person: Principal = {
   kind: "user",
   id: userId,
   workspace_id: workspaceId,
   role: "admin",
   scopes: ["sessions:read", "sessions:write"],
-} as const;
-const key = {
+};
+const key: Principal = {
   kind: "api_key",
   id: keyId,
   owner_id: workspaceId,
   workspace_id: workspaceId,
   scopes: ["sessions:read", "sessions:write"],
-} as const;
+};
 
 describe("consoleUserOf", () => {
   test("a person on the web surface is the console's user", () => {
