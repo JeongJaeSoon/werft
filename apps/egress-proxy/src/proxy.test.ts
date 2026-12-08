@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/testkit/tls-client-hello";
 import type { TCPSocketListener } from "bun";
 import { createProxyLogger } from "./logger.ts";
+import { connectionsFor, openFileLimit } from "./open-files.ts";
 import type { EgressResolver } from "./policy.ts";
 import {
   type EgressProxyServer,
@@ -1904,6 +1905,82 @@ describe("egress proxy", () => {
       }
     });
 
+    // The same six hundred connections at once, against the count the proxy
+    // had and the one a 4,096-descriptor limit gives it.
+    async function refusedOfSixHundred(maxConnections: number): Promise<{
+      refused: number;
+      served: number;
+    }> {
+      const server = await waitingProxy({
+        headTimeoutMs: 60_000,
+        maxConnections,
+        maxConnectionsPerClient: 10_000,
+      });
+      const all: Conversation[] = [];
+      try {
+        for (let n = 0; n < 600; n += 1) all.push(await connect(server.port));
+        const refused = () =>
+          all.filter((one) => one.text().includes(" 503 ")).length;
+        // Whatever is turned away is turned away at once.
+        await Bun.sleep(500);
+        // In arrival order and sixty-four at a time, so the upstream's own
+        // listen backlog is not what answers. One served ends, and its slot
+        // goes to one that waits.
+        const left = all.filter((one) => !one.isClosed());
+        for (let at = 0; at < left.length; at += 64) {
+          const batch = left.slice(at, at + 64);
+          batch.forEach((one, n) => {
+            one.send(get(`/${at + n}`));
+          });
+          await waitFor(
+            () => batch.every((one) => one.text().includes("HTTP/1.1 ")),
+            20_000,
+          );
+        }
+        return {
+          refused: refused(),
+          served: all.filter((one) => one.text().includes("HTTP/1.1 200"))
+            .length,
+        };
+      } finally {
+        for (const one of all) one.close();
+        server.stop();
+      }
+    }
+
+    test("six hundred connections at once: 256 open and 256 waiting turned 88 away, the count from the open-file limit turns none away", async () => {
+      expect(await refusedOfSixHundred(256)).toEqual({
+        refused: 88,
+        served: 512,
+      });
+      expect(await refusedOfSixHundred(connectionsFor(4_096))).toEqual({
+        refused: 0,
+        served: 600,
+      });
+    }, 60_000);
+
+    test("unset, the count is a quarter of the descriptors this process may open", async () => {
+      const lines: string[] = [];
+      const server = await startEgressProxy({
+        selfAddresses: noSelf,
+        logger: createProxyLogger("info", (line) => lines.push(line)),
+        policy: { allow: [], allowPrivate: [{ host: "a.test", port: 1 }] },
+        port: 0,
+        resolve,
+      });
+      server.stop();
+      const limit = openFileLimit();
+      expect(limit).not.toBeNull();
+      const listening = lines
+        .map((line) => JSON.parse(line))
+        .find((entry) => entry.message === "Egress proxy listening");
+      expect(listening?.fields).toMatchObject({
+        max_connections: Math.floor((limit ?? 0) / 4),
+        open_files: limit,
+        queue_room_bytes: 2_147_483_648,
+      });
+    });
+
     test("a connection served after waiting is judged like any other", async () => {
       const server = await waitingProxy({ maxConnections: 1 });
       try {
@@ -2626,7 +2703,7 @@ async function connect(
     },
     sendBytes,
     stopReading(): void {
-      // Untyped in bun-types; see the note on `reader` in proxy.ts.
+      // Untyped in bun-types; see the note on `reader` in proxy-sockets.ts.
       (socket as unknown as { pause(): boolean }).pause();
     },
     resumeReading(): void {

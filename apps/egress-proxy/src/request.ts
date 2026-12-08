@@ -242,6 +242,25 @@ export function parseField(
   return { name: name.toLowerCase(), value: value.trim() };
 }
 
+/**
+ * The request whose head `buffer` holds, with what came behind it; null
+ * while the head is not all there, "large" once it is past `maxBytes`. The
+ * size holds whether or not the terminator arrived in the same chunk as
+ * the bytes that crossed it.
+ */
+export function takeRequest(
+  buffer: Uint8Array,
+  maxBytes: number,
+): { request: ProxyRequest; rest: Uint8Array } | "large" | null {
+  const end = headEnd(buffer);
+  if (end < 0 ? buffer.byteLength > maxBytes : end - 4 > maxBytes) {
+    return "large";
+  }
+  if (end < 0) return null;
+  const head = new TextDecoder().decode(buffer.subarray(0, end - 4));
+  return { request: parseRequestHead(head), rest: buffer.slice(end) };
+}
+
 /** Index just past the CRLFCRLF that ends the head, or -1. */
 export function headEnd(buffer: Uint8Array): number {
   for (let i = 3; i < buffer.byteLength; i += 1) {

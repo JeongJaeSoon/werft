@@ -8,6 +8,7 @@ import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
   decideEgress,
   type EgressDestination,
@@ -17,11 +18,19 @@ import {
   normalizeHost,
 } from "./policy.ts";
 import {
+  concat,
+  flush,
+  push,
+  type Queue,
+  startReading,
+  stopReading,
+} from "./proxy-sockets.ts";
+import { describe, loggedHost, nameable, reasonPhrase } from "./proxy-words.ts";
+import {
   type BodyFramer,
   createBodyFramer,
-  headEnd,
   type ProxyRequest,
-  parseRequestHead,
+  takeRequest,
 } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import {
@@ -82,7 +91,11 @@ const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
  * connection is past its head.
  */
 const DEFAULT_STALL_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_CONNECTIONS = 256;
+/**
+ * What every connection's queues together may hold when nobody says: the
+ * memory the body rooms are solved beside (request-bodies.ts).
+ */
+const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /** A destination resolving to more addresses than this is not tried further. */
 const MAX_CONNECT_ATTEMPTS = 4;
@@ -106,8 +119,25 @@ export type EgressProxyOptions = {
   logger?: ProxyLogger;
   /** Bytes a slow peer may leave queued before the proxy stops reading. */
   maxBufferedBytes?: number;
+  /**
+   * Connections worked on at once, calls to the gateway apart. A quarter of
+   * the file descriptors this process may open when unset: a connection at
+   * rest holds a descriptor and next to no memory, so the descriptors are
+   * what bounds how many there are (open-files.ts).
+   */
   maxConnections?: number;
+  /**
+   * From one client, in each line. With as many again waiting, this is
+   * what keeps one worker from holding the proxy's file descriptors.
+   */
   maxConnectionsPerClient?: number;
+  /**
+   * Bytes all connections' queues together may hold. Past it nothing is
+   * refused: a peer's bytes that cannot be written at once are queued and
+   * the proxy stops reading their sender until that queue has drained, as
+   * it does for one queue past `maxBufferedBytes`.
+   */
+  queueRoomBytes?: number;
   policy: EgressPolicy;
   port?: number;
   /**
@@ -146,67 +176,6 @@ export type EgressProxyServer = {
   stood(): Record<Lane, { connections: number; longestMs: number }>;
   stop(): void;
 };
-
-type Queue = { bytes: number; chunks: Uint8Array[] };
-
-/**
- * Bun's TCP sockets stop and restart reading at runtime — the peer then sees
- * TCP backpressure instead of this process buffering — but `bun-types` only
- * declares it on WebSocket, so the cast lives here rather than at four call
- * sites.
- *
- * ponytail: a hand-written declaration of someone else's API, verified
- * against Bun 1.3.11. Delete it the moment `bun-types` carries `pause` and
- * `resume` on `Socket`; if a Bun upgrade ever drops them, the proxy would
- * buffer without limit, so `a client that stops reading is dropped` is the
- * test that has to stay green.
- */
-type SocketReader = { pause(): boolean; resume(): boolean };
-
-function reader(socket: Socket<never> | Socket<unknown>): SocketReader {
-  return socket as unknown as SocketReader;
-}
-
-/**
- * The sockets this proxy is not reading, by its own account, because Bun's
- * does not hold: a write that comes back short turns the socket's reading
- * back on, and `pause()` on a socket Bun still counts as paused does nothing
- * (Bun 1.3.14, macOS and Linux). A peer that sends while it is being sent to
- * would otherwise fill its queue without end. Bun 1.4.5 keeps a paused
- * socket paused; this and the second half of `write` go when the pin moves.
- *
- * A stop takes hold between read events, not inside one: Bun 1.3.14 reads
- * on while reads come back full, paused or not, so a fast peer can put a
- * queue past its floor by one event's reads rather than by one read.
- */
-const stopped = new WeakSet<object>();
-
-function stopReading(socket: Socket<never> | Socket<unknown>): void {
-  stopped.add(socket);
-  reader(socket).pause();
-}
-
-function startReading(socket: Socket<never> | Socket<unknown>): void {
-  stopped.delete(socket);
-  reader(socket).resume();
-}
-
-/**
- * Hands the socket what it takes of `bytes`. A socket this proxy had
- * stopped reading is stopped again after a short write, the one write that
- * undoes it, and the resume is what makes Bun act on the pause. Not after a
- * whole write: the resume also asks for a drain, which a socket with room
- * answers at once, every time.
- */
-function write(target: Socket<unknown>, bytes: Uint8Array): number {
-  // A closed socket reports -1, which must not be read as an offset.
-  const written = Math.max(0, target.write(bytes));
-  if (written < bytes.byteLength && stopped.has(target)) {
-    reader(target).resume();
-    reader(target).pause();
-  }
-  return written;
-}
 
 /** The one thing a test needs to hold open: how an upstream is dialled. */
 type UpstreamDialer = (options: {
@@ -340,22 +309,22 @@ export async function startEgressProxy(
       : `ok source=${options.sourceDigest}`;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const maxConnections = options.maxConnections ?? DEFAULT_MAX_CONNECTIONS;
+  const openFiles =
+    options.maxConnections === undefined ? openFileLimitAtStart() : null;
+  const maxConnections = options.maxConnections ?? connectionsFor(openFiles);
+  const queueRoom = options.queueRoomBytes ?? DEFAULT_QUEUE_ROOM_BYTES;
+  /** What every connection's two queues hold, together. */
+  let queued = 0;
   const maxPerClient =
     options.maxConnectionsPerClient ?? DEFAULT_MAX_CONNECTIONS_PER_CLIENT;
   const stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
-  const gateway =
-    options.gateway === undefined
-      ? undefined
-      : {
-          host: normalizeHost(options.gateway.host),
-          port: options.gateway.port,
-        };
-  /**
-   * The control line when the proxy would dial the gateway for the request:
-   * the host and port it hands the policy and then connects to, so nothing
-   * but a call to the control API can stand there.
-   */
+  const gateway = options.gateway && {
+    host: normalizeHost(options.gateway.host),
+    port: options.gateway.port,
+  };
+  // The control line when the proxy would dial the gateway for the request:
+  // the host and port it hands the policy and then connects to, so nothing
+  // but a call to the control API can stand there.
   const laneOf = (request: ProxyRequest): Lane =>
     gateway !== undefined &&
     request.kind === "forward" &&
@@ -377,7 +346,6 @@ export async function startEgressProxy(
     work: { connections: 0, longestMs: 0 },
     control: { connections: 0, longestMs: 0 },
   };
-  const connections = new Set<Socket<ClientState>>();
   const pool = createUpstreamPool(options.upstreamIdleMs);
 
   const listener: TCPSocketListener<ClientState> = Bun.listen<ClientState>({
@@ -385,10 +353,10 @@ export async function startEgressProxy(
     port: options.port ?? DEFAULT_PROXY_PORT,
     socket: {
       close(socket) {
-        connections.delete(socket);
         socket.data.wait?.abort();
         release(socket);
         socket.data.phase = "closed";
+        forget(socket.data);
         socket.data.upstream?.end();
       },
       data(socket, chunk) {
@@ -396,7 +364,7 @@ export async function startEgressProxy(
       },
       drain(socket) {
         // This socket became writable, so what drains is what it is owed.
-        flush(socket, socket.data.toClient);
+        writeQueued(socket, socket.data.toClient);
         if (socket.data.toClient.chunks.length > 0) return;
         if (socket.data.closeWhenDrained) {
           socket.data.phase = "closed";
@@ -413,9 +381,11 @@ export async function startEgressProxy(
       },
       error(socket, error) {
         logger.warn("Client connection failed", { error: error.message });
-        connections.delete(socket);
         socket.data.wait?.abort();
         release(socket);
+        // Nothing more is queued for it, whether or not a close follows.
+        socket.data.phase = "closed";
+        forget(socket.data);
         socket.data.upstream?.end();
       },
       open(socket) {
@@ -451,9 +421,7 @@ export async function startEgressProxy(
           upstream: null,
           waitingSince: performance.now(),
         };
-        connections.add(socket);
-        // Nothing is known of it yet, so it stands with all other work until
-        // its head says otherwise.
+        // With all other work, until its head says otherwise.
         stand(socket, "work");
       },
     },
@@ -480,14 +448,11 @@ export async function startEgressProxy(
     state.phase = "waiting";
     state.waitingSince = performance.now();
     void line.admit(state.remote, wait.signal).then((slot) => {
-      // It left for the other line while this one answered.
-      if (state.wait !== wait) {
-        slot?.();
-        return;
-      }
-      state.wait = null;
-      // Gone between the answer and this turn of the loop.
-      if (state.phase !== "waiting") {
+      // It left for the other line while this one answered, or it went
+      // between the answer and this turn of the loop.
+      const left = state.wait !== wait;
+      if (!left) state.wait = null;
+      if (left || state.phase !== "waiting") {
         slot?.();
         return;
       }
@@ -629,6 +594,7 @@ export async function startEgressProxy(
     state.keepAlive = false;
     state.phase = "head";
     state.reused = true;
+    queued -= state.toUpstream.bytes;
     state.toUpstream = { bytes: 0, chunks: [] };
     state.upstream = null;
     // Reading stopped if the old upstream fell behind on the request body.
@@ -658,7 +624,7 @@ export async function startEgressProxy(
       if (upstream === null || bytes === null || bytes.byteLength === 0) {
         return;
       }
-      if (!push(upstream, state.toUpstream, bytes, maxBuffered)) {
+      if (!enqueue(upstream, state.toUpstream, bytes)) {
         stall(
           socket,
           socket,
@@ -703,28 +669,11 @@ export async function startEgressProxy(
     }
   }
 
-  /**
-   * The request whose head the buffer holds, cut off it with what came
-   * behind; null while the head is not all there, "large" once it is past a
-   * head's size. The size holds whether or not the terminator arrived in
-   * the same chunk as the bytes that crossed it.
-   */
-  function takeHead(
-    state: ClientState,
-  ): { request: ProxyRequest; rest: Uint8Array } | "large" | null {
-    const end = headEnd(state.buffer);
-    if (
-      end < 0
-        ? state.buffer.byteLength > MAX_HEAD_BYTES
-        : end - 4 > MAX_HEAD_BYTES
-    ) {
-      return "large";
-    }
-    if (end < 0) return null;
-    const head = new TextDecoder().decode(state.buffer.subarray(0, end - 4));
-    const rest = state.buffer.slice(end);
-    state.buffer = new Uint8Array(0);
-    return { request: parseRequestHead(head), rest };
+  /** `takeRequest` off the connection's buffer, which a request empties. */
+  function takeHead(state: ClientState): ReturnType<typeof takeRequest> {
+    const taken = takeRequest(state.buffer, MAX_HEAD_BYTES);
+    if (taken !== null && taken !== "large") state.buffer = new Uint8Array(0);
+    return taken;
   }
 
   function readHead(socket: Socket<ClientState>): void {
@@ -997,11 +946,10 @@ export async function startEgressProxy(
     }
     state.phase = "piping";
     upstream.adopt();
-    push(
+    enqueue(
       upstream.socket,
       state.toUpstream,
       new TextEncoder().encode(request.head),
-      maxBuffered,
     );
     releaseEarly(socket, upstream.socket);
   }
@@ -1017,7 +965,7 @@ export async function startEgressProxy(
     // are queued whatever the cap says; only the reading stops.
     let keepingUp = true;
     for (const pending of state.early.splice(0)) {
-      keepingUp = push(upstream, state.toUpstream, pending, maxBuffered);
+      keepingUp = enqueue(upstream, state.toUpstream, pending);
     }
     if (!keepingUp) {
       stall(socket, socket, "Dropping a connection whose upstream fell behind");
@@ -1190,7 +1138,7 @@ export async function startEgressProxy(
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
       if (answer === null) {
-        return push(client, client.data.toClient, chunk, maxBuffered);
+        return enqueue(client, client.data.toClient, chunk);
       }
       const result = answer.push(chunk);
       if ("error" in result) {
@@ -1199,7 +1147,7 @@ export async function startEgressProxy(
       }
       const keepingUp =
         result.bytes.byteLength === 0 ||
-        push(client, client.data.toClient, result.bytes, maxBuffered);
+        enqueue(client, client.data.toClient, result.bytes);
       if (!answer.complete) return keepingUp;
       // The exchange is over whether or not the upstream agrees. From here
       // nothing this upstream does reaches the client, which may already be
@@ -1279,7 +1227,7 @@ export async function startEgressProxy(
       drain(socket) {
         if (phase !== "adopted") return;
         // The upstream became writable, so what drains is what it is owed.
-        flush(socket, client.data.toUpstream);
+        writeQueued(socket, client.data.toUpstream);
         if (client.data.toUpstream.chunks.length > 0) return;
         startReading(client);
         unstall(client);
@@ -1415,6 +1363,37 @@ export async function startEgressProxy(
     return state.toClient.bytes + state.toUpstream.bytes;
   }
 
+  /**
+   * Writes `chunk`, queueing what the target does not take. False once the
+   * sender is to stop being read: its own queue is past its floor, or it
+   * left bytes queued while all the queues together are past their room. A
+   * target that takes everything at once is never held back by the others.
+   */
+  function enqueue(
+    target: Socket<unknown>,
+    queue: Queue,
+    chunk: Uint8Array,
+  ): boolean {
+    const before = queue.bytes;
+    const keepingUp = push(target, queue, chunk, maxBuffered);
+    queued += queue.bytes - before;
+    return keepingUp && (queue.bytes === 0 || queued <= queueRoom);
+  }
+
+  /** Hands the target what it now takes of its queue. */
+  function writeQueued(target: Socket<unknown>, queue: Queue): void {
+    const before = queue.bytes;
+    flush(target, queue);
+    queued += queue.bytes - before;
+  }
+
+  /** The connection is gone, and what was queued on it goes with it. */
+  function forget(state: ClientState): void {
+    queued -= owed(state);
+    state.toClient = { bytes: 0, chunks: [] };
+    state.toUpstream = { bytes: 0, chunks: [] };
+  }
+
   /** Both queues drained, so neither side is owed anything: disarm. */
   function unstall(socket: Socket<ClientState>): void {
     if (socket.data.stallTimer === undefined) return;
@@ -1487,47 +1466,23 @@ export async function startEgressProxy(
     allow: options.policy.allow.map(describe),
     allow_private: options.policy.allowPrivate.map(describe),
     gateway: gateway === undefined ? null : describe(gateway),
+    // What bounds the forward proxy: descriptors for how many connections,
+    // memory for what they hold.
+    max_connections: maxConnections,
+    open_files: openFiles,
+    queue_room_bytes: queueRoom,
     port: listener.port,
     source: options.sourceDigest,
   });
   return {
     port: listener.port,
-    queuedBytes(): number {
-      let bytes = 0;
-      for (const socket of connections) bytes += owed(socket.data);
-      return bytes;
-    },
+    queuedBytes: () => queued,
     stood: () => ({ work: { ...stood.work }, control: { ...stood.control } }),
     stop(): void {
       listener.stop(true);
       pool.closeAll();
     },
   };
-}
-
-/** A DNS name, as normalizeHost leaves it; an IP literal is told by isIP. */
-const DNS_NAME =
-  /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
-const nameable = (host: string) => isIP(host) !== 0 || DNS_NAME.test(host);
-
-/**
- * A host as a log line may carry it. A CONNECT authority split at its last
- * colon can hold a bare CR, LF or any other byte, so one that is no name
- * is logged by its length alone, and so is a reason that may quote it.
- */
-function loggedHost(
-  host: string,
-  named: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return nameable(host)
-    ? { host, ...named }
-    : { host: "invalid authority", hostLength: host.length };
-}
-
-function describe(destination: { host: string; port: number }): string {
-  return destination.host.includes(":")
-    ? `[${destination.host}]:${destination.port}`
-    : `${destination.host}:${destination.port}`;
 }
 
 // libc, not node:dns: Bun's node:dns answers from c-ares, which keeps a
@@ -1539,66 +1494,3 @@ export const systemResolver: EgressResolver = async (host) => {
   const entries = await Bun.dns.lookup(host, { backend: "libc" });
   return entries.map((entry) => entry.address);
 };
-
-function reasonPhrase(status: number): string {
-  switch (status) {
-    case 200:
-      return "OK";
-    case 400:
-      return "Bad Request";
-    case 403:
-      return "Forbidden";
-    case 408:
-      return "Request Timeout";
-    case 431:
-      return "Request Header Fields Too Large";
-    case 502:
-      return "Bad Gateway";
-    case 503:
-      return "Service Unavailable";
-    case 505:
-      return "HTTP Version Not Supported";
-    default:
-      return "Error";
-  }
-}
-
-/** false once the queue is past the cap, which the caller answers by pausing. */
-function push(
-  target: Socket<unknown>,
-  queue: Queue,
-  chunk: Uint8Array,
-  max: number,
-): boolean {
-  let remainder = chunk;
-  if (queue.chunks.length === 0) {
-    const written = write(target, chunk);
-    if (written >= chunk.byteLength) return true;
-    remainder = chunk.subarray(written);
-  }
-  queue.chunks.push(remainder);
-  queue.bytes += remainder.byteLength;
-  return queue.bytes <= max;
-}
-
-function flush(target: Socket<unknown>, queue: Queue): void {
-  while (queue.chunks.length > 0) {
-    const head = queue.chunks[0];
-    if (head === undefined) return;
-    const written = write(target, head);
-    if (written === 0) return;
-    queue.bytes -= written;
-    if (written < head.byteLength) {
-      queue.chunks[0] = head.subarray(written);
-      return;
-    }
-    queue.chunks.shift();
-  }
-}
-
-function concat(left: Uint8Array, right: Uint8Array): Uint8Array {
-  const out = new Uint8Array(left.byteLength + right.byteLength);
-  out.set(left, 0);
-  out.set(right, left.byteLength);
-  return out;
-}

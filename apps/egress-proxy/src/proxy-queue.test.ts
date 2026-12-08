@@ -6,7 +6,7 @@ import { startEgressProxy } from "./proxy.ts";
 /**
  * What the proxy holds for peers that are not reading, while both ends of a
  * tunnel send. A socket that is written to while its reading is stopped is
- * the case Bun gets wrong (see `stopped` in proxy.ts): the queue then took
+ * the case Bun gets wrong (see `stopped` in proxy-sockets.ts): the queue then took
  * everything that end had to send, one tunnel being enough to take the
  * proxy's memory, and with it every session's route out.
  *
@@ -26,6 +26,14 @@ type Side = "client" | "upstream";
 async function flood(
   tunnels: number,
   first: Side,
+  options: {
+    /** What all the queues together may hold; each its own floor without. */
+    room?: number;
+    /** Run once the first end's flood has stopped moving. */
+    whileHeld?: (proxyPort: number) => Promise<void>;
+    /** Destinations `whileHeld` reaches, beside the tunnels' upstream. */
+    also?: { host: string; port: number }[];
+  } = {},
 ): Promise<{
   /** Queued with only the first end sending, nobody reading. */
   oneWay: number;
@@ -75,9 +83,13 @@ async function flood(
     selfAddresses: () => [],
     logger: createProxyLogger("error", () => undefined),
     maxBufferedBytes: FLOOR,
+    ...(options.room === undefined ? {} : { queueRoomBytes: options.room }),
     policy: {
       allow: [],
-      allowPrivate: [{ host: "tunnel.test", port: upstreamPort }],
+      allowPrivate: [
+        { host: "tunnel.test", port: upstreamPort },
+        ...(options.also ?? []),
+      ],
     },
     port: 0,
     resolve: async () => ["127.0.0.1"],
@@ -90,7 +102,10 @@ async function flood(
    */
   const level = async (directions: number): Promise<number> => {
     const deadline = Date.now() + 20_000;
-    const near = directions * (FLOOR - 128 * 1024);
+    const near = Math.min(
+      directions * (FLOOR - 128 * 1024),
+      (options.room ?? Number.POSITIVE_INFINITY) - 128 * 1024,
+    );
     while (proxy.queuedBytes() <= near && Date.now() < deadline) {
       await Bun.sleep(10);
     }
@@ -109,6 +124,7 @@ async function flood(
     expect(await tell(String(proxy.port))).toBe("open");
     expect(await tell(`send ${first}`)).toBe("ok");
     const oneWay = await level(tunnels);
+    await options.whileHeld?.(proxy.port);
     expect(await tell(`send ${second}`)).toBe("ok");
     const bothWays = await level(2 * tunnels);
     expect(await tell(`read ${first}`)).toBe("ok");
@@ -184,5 +200,54 @@ describe("forward proxy queues", () => {
       outOfOrder: 0,
     });
     expect(seen.afterwards).toBe(0);
+  }, 120_000);
+
+  // Four tunnels whose queues together may hold 2 MiB, half of what their
+  // four floors would let them: each stops at the first read it cannot
+  // write on once the queues together are past that, so each direction may
+  // add a read's worth (up to 256 KiB) past it, or have a drain shave
+  // 128 KiB off. Without the room the same scene holds 3.5 to 5 MiB one
+  // way and 7 to 10 MiB both ways (the test above).
+  test("four tunnels flooded both ways are held to the room all queues share, nothing is refused, and every byte arrives once it is read", async () => {
+    const big = "r".repeat(4 * 1024 * 1024);
+    const reading = Bun.serve({
+      fetch: () => new Response(big),
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    let answered: { status: number; bytes: number } | undefined;
+    try {
+      const seen = await flood(4, "client", {
+        room: 2 * 1024 * 1024,
+        also: [{ host: "reading.test", port: reading.port ?? 0 }],
+        // The room is full of bytes nobody reads. A request whose two ends
+        // do read is still given its place and its whole answer.
+        whileHeld: async (proxyPort) => {
+          const response = await fetch(
+            `http://reading.test:${reading.port}/answer`,
+            { proxy: `http://127.0.0.1:${proxyPort}` },
+          );
+          answered = {
+            status: response.status,
+            bytes: (await response.arrayBuffer()).byteLength,
+          };
+        },
+      });
+      expect(answered).toEqual({ status: 200, bytes: 4_194_304 });
+      expect(seen.oneWay).toBeGreaterThan(1_572_864);
+      expect(seen.oneWay).toBeLessThanOrEqual(3_145_728);
+      expect(seen.bothWays).toBeGreaterThan(1_572_864);
+      expect(seen.bothWays).toBeLessThanOrEqual(4_194_304);
+      expect(seen.firstStillHeld).toBeGreaterThan(1_572_864);
+      expect(seen.firstStillHeld).toBeLessThanOrEqual(3_145_728);
+      expect(seen.received).toEqual({
+        clientReceived: [16_777_216, 16_777_216, 16_777_216, 16_777_216],
+        upstreamReceived: [25_165_824, 25_165_824, 25_165_824, 25_165_824],
+        outOfOrder: 0,
+      });
+      expect(seen.afterwards).toBe(0);
+    } finally {
+      await reading.stop(true);
+    }
   }, 120_000);
 });
