@@ -83,6 +83,7 @@ import {
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
+  EGRESS_PURPOSE_VALUES,
   ENDED_ATTEMPT_STATES,
   ENGAGEMENT_KIND_VALUES,
   ENV_VARIABLE_KIND_VALUES,
@@ -4678,13 +4679,11 @@ export const workerImageRefusals = pgTable(
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
-// worker's own calls, `provider` and `repository` the egress proxy's credential
-// routes, `object_store` its object store route, and `mcp` the remote MCP route
-// of a session whose agent release names a server (only then is one issued),
-// and `packages` its package registry route. `egress_report` opens nothing: the
-// engine's proxy variables carry it so the forward proxy can say which attempt
-// it turned away (`egress_denials`). All of them are issued, extended and
-// revoked together, and a token only ever works for its own purpose.
+// worker's own calls, each egress purpose its egress proxy route (`mcp` only
+// for a session whose agent release names a server). `egress_report` opens
+// nothing: the engine's proxy variables carry it so the forward proxy can say
+// which attempt it turned away (`egress_denials`). All of them are issued,
+// extended and revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -4715,7 +4714,7 @@ export const workerCredentials = pgTable(
       .where(sql`${table.revokedAt} IS NULL`),
     check(
       "worker_credentials_purpose_check",
-      sql`${table.purpose} IN ('gateway', 'provider', 'repository', 'object_store', 'mcp', 'packages', 'egress_report')`,
+      sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
     ),
     check(
       "worker_credentials_binding_check",
