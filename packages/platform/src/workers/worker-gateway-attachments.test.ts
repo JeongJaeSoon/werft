@@ -187,6 +187,7 @@ function wired() {
   };
   const pending = {
     hasUndelivered: async () => false,
+    pendingControlDue: async () => true,
     pendingControlAtomic: async () => ({
       outcome: "ok",
       control: null,
