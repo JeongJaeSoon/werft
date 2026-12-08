@@ -12,7 +12,9 @@ import type { ContextFragment } from "../ports/context-fragment-source.ts";
 import { fitContext } from "./context-assembler.ts";
 import {
   CONVERSATION_CALL_TIMEOUT_MS,
+  type ConversationCallExecutor,
   type ConversationCallResult,
+  createConversationCallExecutor,
 } from "./conversation-call-executor.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
 import {
@@ -83,6 +85,8 @@ function judgeWith(
     clock?: () => number;
     sleep?: (ms: number) => Promise<void>;
     onRun?: () => void;
+    /** Runs each call after the results are recorded, in place of them. */
+    executor?: ConversationCallExecutor;
   } = {},
 ) {
   const runs: Run[] = [];
@@ -108,6 +112,9 @@ function judgeWith(
       run: (async (input: Run) => {
         runs.push(input);
         options.onRun?.();
+        if (options.executor !== undefined) {
+          return options.executor.run(input as never);
+        }
         const next = results.shift();
         if (next === undefined) throw new Error("no more results");
         return next;
@@ -1279,5 +1286,74 @@ describe("M1 back from its 429 wait asks for its slot again", () => {
       decision: "quiet",
       reason: "concurrency_limited",
     });
+  });
+});
+
+describe("M1 told by the proxy to wait its turn in the provider's line", () => {
+  test("three waits in the line are each waited with the call given back, none counts as a failure, and the fourth call's answer is the record", async () => {
+    const time = virtualTime();
+    const givenUp: string[] = [];
+    let sent = 0;
+    const executor = createConversationCallExecutor({
+      calls: {
+        issue: async () => ({
+          outcome: "issued",
+          callId: callId(),
+          token: ["wec", "line"].join("_"),
+          expiresAt: new Date(time.clock() + 120_000),
+        }),
+        giveUp: async (id) => {
+          givenUp.push(id);
+          return { outcome: "released" as const };
+        },
+      },
+      egressUrl: "http://egress-proxy:3129/",
+      // The proxy's answer to a call whose caller waits its turn itself.
+      http: async () => {
+        sent += 1;
+        if (sent <= 3) {
+          return {
+            status: 429,
+            text: "provider_line: the model provider is holding calls on this connection back\n",
+            headers: new Headers({
+              "x-werft-provider-line": "second",
+              "retry-after": "3",
+            }),
+          };
+        }
+        return {
+          status: 200,
+          text: JSON.stringify({
+            type: "message",
+            role: "assistant",
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ decision: "quiet", reason: "unclear" }),
+              },
+            ],
+            stop_reason: "end_turn",
+          }),
+          headers: new Headers(),
+        };
+      },
+      logger: { warn: () => {} },
+    });
+    const { judge, runs } = judgeWith([], {
+      clock: time.clock,
+      sleep: time.sleep,
+      executor,
+    });
+    const judged = await judge.judge(subjectOf(post("a", "1.1")));
+    expect(runs.map((run) => run.attempt)).toEqual([1, 2, 3, 4]);
+    expect(new Set(runs.map((run) => run.callKey)).size).toBe(1);
+    expect(givenUp).toHaveLength(3);
+    expect(time.sleeps[0]).toBe(3_000);
+    expect(judged.record?.verdict).toEqual({
+      outcome: "judged",
+      decision: "quiet",
+      reason: "unclear",
+    });
+    expect(judged.record?.attempts).toBe(4);
   });
 });

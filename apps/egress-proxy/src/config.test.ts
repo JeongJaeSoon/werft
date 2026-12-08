@@ -17,11 +17,40 @@ describe("egressProxyConfigFromEnv", () => {
         { host: "github.com", port: 443 },
       ],
       allowPrivate: [{ host: "host.docker.internal", port: 3000 }],
+      bodyRoomMib: {},
       credential: null,
+      gateway: null,
       hostname: "127.0.0.1",
       logLevel: "warn",
       port: 8080,
     });
+  });
+
+  test("the worker gateway is read as the host and port a worker's request names", () => {
+    const base = { EGRESS_PRIVATE_ALLOWLIST: "api:3200" };
+    const gatewayOf = (value: string) =>
+      egressProxyConfigFromEnv({ ...base, WORKER_GATEWAY_URL: value }).gateway;
+    expect(gatewayOf("http://api:3200")).toEqual({ host: "api", port: 3200 });
+    expect(gatewayOf("http://API.internal.:3200/")).toEqual({
+      host: "api.internal",
+      port: 3200,
+    });
+    expect(gatewayOf("http://gateway.example")).toEqual({
+      host: "gateway.example",
+      port: 80,
+    });
+    expect(gatewayOf("http://[::1]:3200")).toEqual({ host: "::1", port: 3200 });
+    // Unset or empty there is none, and none for a tunnelled gateway.
+    expect(egressProxyConfigFromEnv(base).gateway).toBeNull();
+    expect(gatewayOf("")).toBeNull();
+    expect(gatewayOf("https://api:3200")).toBeNull();
+    expect(() => gatewayOf("not a url")).toThrow(
+      "WORKER_GATEWAY_URL is not a URL",
+    );
+    // A bare host:port reads as a scheme, and names no gateway.
+    expect(() => gatewayOf("api:3200")).toThrow(
+      "WORKER_GATEWAY_URL must be http or https",
+    );
   });
 
   test("defaults the port, address and level", () => {
@@ -37,6 +66,31 @@ describe("egressProxyConfigFromEnv", () => {
         LOG_LEVEL: "verbose",
       }),
     ).toThrow('LOG_LEVEL must be one of debug|info|warn|error, got "verbose"');
+  });
+
+  test("the body room variables set only the rooms they name, and a value that is no positive whole number fails at startup", () => {
+    const base = { EGRESS_ALLOWLIST: "a.test:443" };
+    expect(
+      egressProxyConfigFromEnv({
+        ...base,
+        EGRESS_BODY_ROOM_OBJECT_STORE_MIB: "1024",
+        EGRESS_BODY_ROOM_OTHER_MIB: "64",
+      }).bodyRoomMib,
+    ).toEqual({ stored: 1024, other: 64 });
+    expect(
+      egressProxyConfigFromEnv({ ...base, EGRESS_BODY_ROOM_MODEL_MIB: "256" })
+        .bodyRoomMib,
+    ).toEqual({ called: 256 });
+    for (const value of ["0", "-1", "1.5", "lots"]) {
+      expect(() =>
+        egressProxyConfigFromEnv({
+          ...base,
+          EGRESS_BODY_ROOM_MODEL_MIB: value,
+        }),
+      ).toThrow(
+        `EGRESS_BODY_ROOM_MODEL_MIB ${value} is not a positive whole number of MiB`,
+      );
+    }
   });
 
   test("an empty policy is a misconfiguration, not a lockdown", () => {

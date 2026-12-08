@@ -31,6 +31,10 @@ import {
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
 import {
+  bodyRoomsFor,
+  DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+} from "../apps/egress-proxy/src/request-bodies.ts";
+import {
   GH_VERSION,
   GIT_LFS_COMPRESS,
   GIT_LFS_GO,
@@ -3365,9 +3369,15 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     expect(proxy?.cap_drop).toEqual(["ALL"]);
     expect(proxy?.security_opt).toEqual(["no-new-privileges:true"]);
     expect(proxy?.restart).toBe("unless-stopped");
-    expect(proxy?.mem_limit).toBe("3072m");
-    // The budget comment in compose is arithmetic over this default.
+    expect(proxy?.mem_limit).toBe("5120m");
+    // The budget comment in compose is arithmetic over the rooms the proxy
+    // solves from this memory; these defaults are the rooms when none is set.
+    expect(bodyRoomsFor(5120, {})).toEqual({
+      rooms: { stored: 512, called: 492, other: 123 },
+      fits: true,
+    });
     expect(DEFAULT_MAX_BODY_BYTES_IN_FLIGHT).toBe(512 * 1024 * 1024);
+    expect(DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT).toBe(128 * 1024 * 1024);
   });
 });
 
@@ -3961,6 +3971,24 @@ describe("compose layers", () => {
       authorizer: "3100",
       proxyAuthorizer: "3100",
     });
+  });
+
+  test("the egress proxy is told the worker gateway the scheduler hands workers, by default and when it is set", () => {
+    const rendered = render(LOCAL_LAYERS).model?.services;
+    expect([
+      rendered?.["egress-proxy"]?.environment?.WORKER_GATEWAY_URL,
+      rendered?.scheduler?.environment?.WORKER_GATEWAY_URL,
+    ]).toEqual(["http://api:3200", "http://api:3200"]);
+    const moved = render(LOCAL_LAYERS, {
+      WORKER_GATEWAY_URL: "http://host.docker.internal:3200",
+    }).model?.services;
+    expect([
+      moved?.["egress-proxy"]?.environment?.WORKER_GATEWAY_URL,
+      moved?.scheduler?.environment?.WORKER_GATEWAY_URL,
+    ]).toEqual([
+      "http://host.docker.internal:3200",
+      "http://host.docker.internal:3200",
+    ]);
   });
 
   test.each([

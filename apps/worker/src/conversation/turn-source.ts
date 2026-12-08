@@ -76,6 +76,8 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       runtimeId: ConversationRuntimeId;
       waitMs: number;
       requestTimeoutMs: number;
+      /** Told with each poll, so the console can show it. */
+      turnsAtOnce?: number;
       fetch?: FetchLike;
     },
   ) {
@@ -113,7 +115,11 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
   async next(signal: AbortSignal): Promise<ConversationRuntimeTurn | null> {
     const response = await this.post(
       "/next-turn",
-      { runtime_id: this.options.runtimeId, wait_ms: this.options.waitMs },
+      {
+        runtime_id: this.options.runtimeId,
+        wait_ms: this.options.waitMs,
+        turns_at_once: this.options.turnsAtOnce,
+      },
       AbortSignal.any([
         signal,
         AbortSignal.timeout(

@@ -37,7 +37,6 @@
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
-| `slack_settings` | `access-control` | Musterrolle |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |
 | `web_sessions` | `access-control` | Musterrolle |
@@ -63,6 +62,7 @@
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_inputs` | `conversations` | Wache |
+| `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
@@ -136,6 +136,7 @@
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
 | `execution_queue_samples` | `sessions` | Kiel. scheduler pass가 분마다 한 줄 쓰고 하루 지난 줄을 지운다(`sessions/queue-samples.ts`) |
+| `execution_seats` | `sessions` | Kiel. 한 행. scheduler pass가 그 pass의 작업 자리 수와 근거를 쓰고, API가 읽는다(`sessions/execution-seats.ts`) |
 | `idempotency_keys` | `sessions` | Kiel |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
@@ -187,6 +188,7 @@
 | `slack_notice_approvals` | `surface` | Wache. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
+| `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |

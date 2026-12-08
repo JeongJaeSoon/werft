@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { UUID } from "../control-shared.ts";
+import { RELEASE_CARD_REFS } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -27,7 +28,6 @@ import {
   users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { RELEASE_CARD_REFS } from "./release-card-refs.ts";
 
 // Aliased: callers pass an outer `agents.id` as `agentId`.
 const managed = alias(agents, "managed_agent");

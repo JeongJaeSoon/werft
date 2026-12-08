@@ -447,4 +447,117 @@ describe("ci.yml main push group", () => {
     );
     expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
   });
+
+  type Step = { if?: string; uses?: string; run?: string };
+  const jobs = (ci?.jobs ?? {}) as Record<
+    string,
+    Job & { needs?: string | string[]; steps?: Step[] }
+  >;
+  const waits = (github: Record<string, unknown>, reused = "") => {
+    const steps = jobs["main-push-delay"]?.steps ?? [];
+    expect(steps).toHaveLength(1);
+    const needs = { changes: { outputs: { reused } } };
+    return Boolean(evaluate(steps[0]?.if ?? "", { github, needs }));
+  };
+
+  test("only a main push a newer push can cancel waits before its heavy jobs", () => {
+    const single = push("fix: a (#5)");
+    expect(cancels(single)).toBe("true");
+    expect(waits(single)).toBe(true);
+    const moved = { ...single, event: { ...single.event, commits: [] } };
+    expect(waits(moved)).toBe(true);
+    for (const messages of [
+      ["chore(release): v0.6.1 (#2427)"],
+      ["docs(changelog): v0.6.2 릴리스 절 (#2459)"],
+      ["fix: a", "fix: b"],
+    ]) {
+      expect(cancels(push(...messages))).toBe("false");
+      expect(waits(push(...messages))).toBe(false);
+    }
+    const pr = {
+      event_name: "pull_request",
+      ref: "refs/pull/12/merge",
+      event: { pull_request: { number: 12 } },
+    };
+    expect(waits(pr)).toBe(false);
+    const manual = {
+      event_name: "workflow_dispatch",
+      ref: "refs/heads/main",
+      event: { inputs: { only: "all" } },
+    };
+    expect(waits(manual)).toBe(false);
+    const branch = { ...single, ref: "refs/heads/other" };
+    expect(waits(branch)).toBe(false);
+  });
+
+  test("a push that reuses its tree's PR run passes the delay without sleeping, and nothing behind it is skipped", () => {
+    const single = push("fix: a (#5)");
+    const run = "https://github.com/o/r/actions/runs/1";
+    expect(waits(single, run)).toBe(false);
+    // Only the step is skipped: a skipped delay job would skip check-part's
+    // unit parts that a reused run still has to run.
+    expect((jobs["main-push-delay"] as { if?: string } | undefined)?.if).toBe(
+      undefined,
+    );
+    const checkPart = jobs["check-part"] as { if?: string } | undefined;
+    expect(checkPart?.if).toContain("needs.changes.outputs.reused != ''");
+    expect(jobs["check-part"]?.needs).toContain("main-push-delay");
+  });
+
+  test("the delay stays out of the baseline ratchet and the check verdict", () => {
+    const ratchet = jobs["baseline-ratchet"] as
+      | { if?: string; needs?: unknown }
+      | undefined;
+    // The ratchet runs only on pull requests, where the delay never sleeps,
+    // and must not wait for it.
+    expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
+    expect(ratchet?.needs).toBe(undefined);
+    const check = jobs.check;
+    expect(check?.needs).toContain("baseline-ratchet");
+    expect(check?.needs).not.toContain("main-push-delay");
+    const verdict = check?.steps?.find(
+      (step) => (step as { id?: string }).id === "verdict",
+    ) as { env?: Record<string, string>; run?: string } | undefined;
+    expect(verdict?.env?.BASELINE).toBe(
+      `\${{ needs.baseline-ratchet.result }}`,
+    );
+    expect(JSON.stringify(verdict)).not.toContain("main-push-delay");
+  });
+
+  test("every job that checks out code waits behind the delay, but the plan and static checks", () => {
+    const needsOf = (name: string): string[] => {
+      const needs = jobs[name]?.needs ?? [];
+      return typeof needs === "string" ? [needs] : needs;
+    };
+    const behind = (name: string, seen = new Set<string>()): Set<string> => {
+      for (const need of needsOf(name)) {
+        if (seen.has(need)) continue;
+        seen.add(need);
+        behind(need, seen);
+      }
+      return seen;
+    };
+    // The delay reads the plan's reuse verdict, so it starts after the plan.
+    expect(needsOf("main-push-delay")).toEqual(["changes"]);
+    const prompt = new Set([
+      "changes",
+      "static",
+      "baseline-ratchet",
+      "docs-checks",
+    ]);
+    const checksOut = Object.entries(jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some((step) =>
+          step.uses?.startsWith("actions/checkout@"),
+        ),
+      )
+      .map(([name]) => name);
+    expect(checksOut).toEqual(expect.arrayContaining([...prompt, "e2e"]));
+    for (const name of checksOut) {
+      expect({ name, waits: behind(name).has("main-push-delay") }).toEqual({
+        name,
+        waits: !prompt.has(name),
+      });
+    }
+  });
 });

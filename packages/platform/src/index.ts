@@ -213,6 +213,7 @@ export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
 export * from "./sessions/session-stop.ts";
+export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
@@ -282,6 +283,10 @@ export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
+export {
+  needsAttention,
+  skillRepositoryView,
+} from "./extensions/skills/skill-repository-views.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {
   listSkillRepository,
@@ -294,6 +299,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

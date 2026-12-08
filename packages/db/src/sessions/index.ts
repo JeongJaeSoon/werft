@@ -21,13 +21,11 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export {
-  awaitingLaunch,
-  longSlotLeft,
-  readLineFacts,
-} from "./line-facts.ts";
+export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -73,6 +71,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
+export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -160,6 +159,11 @@ export {
   stoppedWork,
 } from "./stopped-work.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export {
+  markAwaitingTakeover,
+  releaseAwaitingTakeover,
+  takeOverSession,
+} from "./takeover-marks.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";

@@ -19,7 +19,9 @@ import {
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
 import { readSetting, type Setting } from "../limits/index.ts";
+import { delayOrAbort } from "../polling.ts";
 import type {
+  ConversationRuntimeReport,
   ConversationTurnOutcome,
   ConversationTurnQueue,
   ConversationTurnReport,
@@ -90,6 +92,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
   const topicFreedAt = new Map<string, number>();
   // How many turns were queued: the next one's place in the order queued.
   let queued = 0;
+  let lastRuntimeReport: ConversationRuntimeReport | null = null;
 
   const topicBusy = (topicId: string) =>
     [...entries.values()].some(
@@ -186,6 +189,11 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
 
   return {
     durable: false,
+
+    async reportRuntime(report) {
+      lastRuntimeReport = report;
+    },
+    runtimeReport: async () => lastRuntimeReport && { ...lastRuntimeReport },
 
     async enqueue(
       turn,
@@ -1329,24 +1337,7 @@ export function createConversationRuntimeTurns(deps: {
   leased?: (turn: ConversationRuntimeTurn) => Promise<void>;
 }) {
   const now = deps.now ?? (() => new Date());
-  const sleep =
-    deps.sleep ??
-    ((ms: number, signal?: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        if (signal?.aborted) {
-          resolve();
-          return;
-        }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      }));
+  const sleep = deps.sleep ?? delayOrAbort;
   const pollMs = deps.pollMs ?? 250;
   const fallbackPollMs = deps.fallbackPollMs ?? 5_000;
 
@@ -1392,6 +1383,8 @@ export function createConversationRuntimeTurns(deps: {
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
   let lastPollAt: Date | null = null;
+  const polledWithin = (withinMs: number): boolean =>
+    lastPollAt !== null && now().getTime() - lastPollAt.getTime() <= withinMs;
 
   return {
     queue: deps.queue,
@@ -1400,9 +1393,15 @@ export function createConversationRuntimeTurns(deps: {
     async nextTurn(input: {
       runtimeId: ConversationRuntimeId;
       waitMs: number;
+      /** What the runtime says it runs at once; an older runtime says nothing. */
+      turnsAtOnce?: number;
       /** Ends the wait early, with no turn. */
       stop?: AbortSignal;
     }): Promise<ConversationRuntimeTurn | null> {
+      await deps.queue.reportRuntime({
+        turnsAtOnce: input.turnsAtOnce ?? null,
+        reportedAt: now(),
+      });
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         const at = now();
@@ -1472,12 +1471,10 @@ export function createConversationRuntimeTurns(deps: {
     },
 
     /** Whether a runtime asked for a turn within the last `withinMs`. */
-    runtimePolledWithin(withinMs: number): boolean {
-      return (
-        lastPollAt !== null &&
-        now().getTime() - lastPollAt.getTime() <= withinMs
-      );
-    },
+    runtimePolledWithin: polledWithin,
+
+    /** What the runtime last said asking any API process, however long ago. */
+    runtimeReport: () => deps.queue.runtimeReport(),
 
     /** How the turn ended; null when it was never queued. */
     async ended(

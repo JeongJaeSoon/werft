@@ -189,8 +189,8 @@ describe("the installation's slots", () => {
   // Eight slots: what may take one, by how many are taken.
   type Row = { name: string; work: SlotWork; total: number; free: boolean };
   const turn = { kind: "turn" } as const;
-  const judgment = (calledWaiting: number) =>
-    ({ kind: "judgment", calledWaiting }) as const;
+  const judgment = (waitingAhead: number) =>
+    ({ kind: "judgment", waitingAhead }) as const;
   const ROWS: Row[] = [
     // Every slot taken: nothing.
     { name: "full, turn", work: turn, total: 8, free: false },
@@ -199,7 +199,7 @@ describe("the installation's slots", () => {
     { name: "last slot, turn", work: turn, total: 7, free: true },
     { name: "last slot, judgment", work: judgment(0), total: 7, free: true },
     { name: "none taken, turn", work: turn, total: 0, free: true },
-    // A judgment leaves the free slots to the called turns waiting for them.
+    // A judgment leaves the free slots to the called and engaged turns waiting.
     {
       name: "judgment, room past the waiting",
       work: judgment(2),

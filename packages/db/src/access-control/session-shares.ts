@@ -28,6 +28,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { lockPeople, parseTurnSequence, UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -46,10 +47,13 @@ import {
   turns,
   users,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  approvalPlaceOf,
+  insertPrincipalReceipt,
+  requesterOfPlace,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
-import { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the
@@ -405,7 +409,7 @@ async function setShare(
     });
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
-    await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);
+    await notifyAfterCommit(tx, "session_events", sessionId);
     const share = await readShare(tx, input.ownerId, sessionId);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };

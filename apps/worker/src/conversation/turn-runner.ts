@@ -55,6 +55,20 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
   ];
 }
 
+/**
+ * The platform's word to a conversation turn's engine, appended to its system
+ * prompt. The agent's own instructions come later, in the turn's input, and
+ * win where the two differ.
+ */
+export const CONVERSATION_TURN_INSTRUCTIONS =
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body.";
+
+/** Sent once, in the same turn, when the engine ended it with no decision. */
+export const DECISION_ASKED_AGAIN =
+  "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
+
+const DECISION_TOOLS_ONLY = "Only a decision tool can be called now.";
+
 const utf8 = new TextEncoder();
 // As a request body carries it: quoted and escaped.
 const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
@@ -155,6 +169,8 @@ export function createConversationTurnRunner(deps: {
     deps.modelCallLimit ?? CONVERSATION_TURN_MODEL_CALL_LIMIT;
   const toolCallLimit = deps.toolCallLimit ?? CONVERSATION_TURN_TOOL_CALL_LIMIT;
   const { sessions } = deps;
+  // The sessions, by key, whose turn was asked again for its decision alone.
+  const decisionOnly = new Set<string>();
 
   const held: ConversationTurnRunner = {
     async run(turn, stop) {
@@ -165,14 +181,23 @@ export function createConversationTurnRunner(deps: {
         directory: TopicSession["directory"],
         permitKey: string,
         engines: RuntimeProcessObserver,
-      ) =>
-        deps.runtime
+      ) => {
+        const decides = new Set(
+          turnDecisionTools(turn).map(
+            (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
+          ),
+        );
+        return deps.runtime
           .createRuntime({
             stateDir: directory.stateDir,
             // The token is bound to its first request: a retry is another, refused.
             providerMaxRetries: 0,
             // Its session sees the engine exit before the directory goes.
             processObserver: engines,
+            precheckTool: async (tool) =>
+              decisionOnly.has(permitKey) && !decides.has(tool)
+                ? DECISION_TOOLS_ONLY
+                : null,
           })
           .start({
             config: {
@@ -207,7 +232,7 @@ export function createConversationTurnRunner(deps: {
               },
             },
             bundle: {
-              instructions: [],
+              instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
               repoInstructions: null,
               mcpServers: [],
               localToolServers: [
@@ -215,6 +240,7 @@ export function createConversationTurnRunner(deps: {
               ],
             },
           });
+      };
       let session: TopicSession;
       try {
         session = continued
@@ -320,6 +346,17 @@ export function createConversationTurnRunner(deps: {
           if (cut !== null) return failed("engine_failed");
           // The one decision the control host accepted and recorded, reported for its log.
           const decision = deps.tools.decision(session.permitKey);
+          // Once, on what the session already read: the decision alone.
+          if (decision === undefined && !decisionOnly.has(session.permitKey)) {
+            decisionOnly.add(session.permitKey);
+            awaitingCall = true;
+            // The engine skips an id it has seen.
+            run.send({
+              message: DECISION_ASKED_AGAIN,
+              uuid: crypto.randomUUID(),
+            });
+            continue;
+          }
           return {
             outcome: "completed",
             text: text.slice(0, CONVERSATION_TURN_TEXT_MAX),
@@ -337,6 +374,7 @@ export function createConversationTurnRunner(deps: {
       } finally {
         clearTimeout(timer);
         stop.removeEventListener("abort", onStop);
+        decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
         deps.tools.release(session.permitKey);
       }

@@ -97,6 +97,33 @@ describe("claudeEventCodec", () => {
     ).not.toHaveProperty("tool_result");
   });
 
+  test("a result the adapter marked not run says so; any other carries no mark", () => {
+    const result = (fields: Record<string, unknown>) =>
+      neutral("tool_result", {
+        type: "tool_result",
+        tool_use_id: "t",
+        content: "rejected",
+        is_error: true,
+        ...fields,
+      }).tool_result;
+    expect(result({ not_run: true })).toEqual({
+      tool_call_id: "t",
+      is_error: true,
+      text: "rejected",
+      not_run: true,
+    });
+    expect(result({})).toEqual({
+      tool_call_id: "t",
+      is_error: true,
+      text: "rejected",
+    });
+    expect(result({ not_run: "true" })).toEqual({
+      tool_call_id: "t",
+      is_error: true,
+      text: "rejected",
+    });
+  });
+
   test("a turn end carries its outcome and the engine's session as a ref", () => {
     expect(
       neutral("result", {
