@@ -1,6 +1,6 @@
 {
-  "id": "9c260f63-1e9e-4d35-85f8-7994bb84d5e4",
-  "prevId": "bd459e22-77a0-4a55-ab14-9a0376466aa8",
+  "id": "95852a91-d60c-4711-a5f3-bd836e143b83",
+  "prevId": "9c260f63-1e9e-4d35-85f8-7994bb84d5e4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7990,6 +7990,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_detail": {
+          "name": "end_detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slack_status_reset_at": {
           "name": "slack_status_reset_at",
           "type": "timestamp with time zone",
@@ -8207,6 +8219,10 @@
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
           "value": "(\"conversation_turns\".\"limit_reached\" IS NULL) = (\"conversation_turns\".\"limit_reached_by\" IS NULL) AND (\"conversation_turns\".\"limit_reached\" IS NULL OR (\"conversation_turns\".\"state\" = 'no_decision' AND \"conversation_turns\".\"limit_reached\" IN ('model_call_limit','tool_call_limit','time_limit') AND \"conversation_turns\".\"limit_reached_by\" IN ('runner','server')))"
+        },
+        "conversation_turns_end_reason_check": {
+          "name": "conversation_turns_end_reason_check",
+          "value": "(\"conversation_turns\".\"end_reason\" IS NULL OR (\"conversation_turns\".\"state\" = 'no_decision' AND \"conversation_turns\".\"end_reason\" IN ('completed_no_decision','engine_failed','runtime_failed','model_call_limit','tool_call_limit','time_limit','interrupted','not_taken','stale','lease_expired','emergency_stopped','rollout_lowered','dm_turned_off','not_queued','budget','concurrency','gave_up_after_retries'))) AND (\"conversation_turns\".\"end_detail\" IS NULL OR (\"conversation_turns\".\"end_reason\" IS NOT NULL AND \"conversation_turns\".\"end_detail\" ~ '^[a-z0-9_]{1,64}$'))"
         },
         "conversation_turns_shape_check": {
           "name": "conversation_turns_shape_check",
