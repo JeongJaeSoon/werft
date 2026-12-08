@@ -197,10 +197,11 @@ describe("readiness probe", () => {
         PROVIDER_MAX_RETRIES: "11",
       }),
     ).toEqual({ ready: true });
-    expect(await probe({ EXECUTION_SLOT_LIMIT: undefined })).toEqual({
+    expect(await probe({ EXECUTION_SLOT_LIMIT: "ten" })).toEqual({
       ready: false,
       check: "config",
-      reason: "configuration: EXECUTION_SLOT_LIMIT is required",
+      reason:
+        "configuration: EXECUTION_SLOT_LIMIT must be an integer from 0 to 10000",
     });
   });
 

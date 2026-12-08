@@ -213,6 +213,7 @@ export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
 export * from "./sessions/session-stop.ts";
+export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";

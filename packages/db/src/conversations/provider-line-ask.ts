@@ -3,6 +3,7 @@ import { type ProviderLineAnswer, providerCallGrade } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import {
   askProviderLine,
+  conversationCallLineFacts,
   conversationCallTurn,
   type ProviderThrottleReport,
   providerCallAnswered,
@@ -14,11 +15,16 @@ import {
   runningTurnPersonFlags,
   sessionCallTargetOf,
 } from "../sessions/index.ts";
+import { providerCallGradeOf } from "./provider-call-grade.ts";
 
-/** Whose model call asks the line: a session's attempt, or a turn's permit. */
+/**
+ * Whose model call asks the line: a session's attempt, a turn's permit, or
+ * a one-call conversation call (a judgment's or a summary's).
+ */
 export type ProviderLineAsker =
   | { sessionId: string; attemptId: string }
-  | { turnPermitTokenHash: Uint8Array };
+  | { turnPermitTokenHash: Uint8Array }
+  | { conversationCallTokenHash: Uint8Array };
 
 /** What the egress authorizer is handed of the provider's line. */
 export function createProviderLine(db: Database) {
@@ -87,6 +93,9 @@ export async function askProviderLineFor(
     });
     return answer.go ? { go: true, grade } : answer;
   }
+  if ("conversationCallTokenHash" in asker) {
+    return await conversationCallAsks(db, asker, exchangeId, uncachedBytes);
+  }
   const [permit] = await db
     .select({
       turnId: conversationTurnPermits.turnId,
@@ -121,6 +130,39 @@ export async function askProviderLineFor(
   if ("tooLarge" in answer) await turnCallTooLarge(db, permit.turnId);
   else await turnWaitsOnProvider(db, permit.turnId);
   return answer;
+}
+
+/**
+ * A one-call conversation call in the line, in its grade
+ * (providerCallGradeOf), as one row of its key, so its caller's next
+ * attempt finds the place the first stood in. A call of no class, as an
+ * image from before the class was kept issues, stands in no line. One no
+ * wait lets through goes as it always went: its caller waits out the
+ * provider's 429s and drops no judgment for it.
+ */
+async function conversationCallAsks(
+  db: Database,
+  asker: { conversationCallTokenHash: Uint8Array },
+  exchangeId: string,
+  uncachedBytes: number | undefined,
+): Promise<ProviderLineAnswer> {
+  const call = await conversationCallLineFacts(
+    db,
+    asker.conversationCallTokenHash,
+  );
+  // No such call: the grant's own check refuses it.
+  if (!call || call.callClass === null) return { go: true };
+  const grade = await providerCallGradeOf(db, { conversationCallId: call.id });
+  const answer = await askProviderLine(db, {
+    connectionId: call.connectionId,
+    model: call.model,
+    key: `call:${call.callKey ?? call.id}`,
+    grade,
+    exchangeId,
+    uncachedBytes,
+  });
+  if (answer.go) return { go: true, grade };
+  return "tooLarge" in answer ? { go: true } : answer;
 }
 
 /**

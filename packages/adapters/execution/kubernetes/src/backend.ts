@@ -359,6 +359,11 @@ export class KubernetesBackend implements ExecutionBackend {
       "pods",
       selectorFor("worker", this.config.installationId),
     );
+    // Resolved once for the listing; unresolved, no Pod reads as current
+    // and each inspect says so.
+    const proxyAddress = await this.refreshProxyAddress().catch(
+      () => this.proxyAddress,
+    );
     const managed: ManagedExecution[] = [];
     for (const pod of pods) {
       const labels = pod.metadata.labels ?? {};
@@ -366,6 +371,9 @@ export class KubernetesBackend implements ExecutionBackend {
       const generation = Number(labels[LABELS.generation]);
       if (!executionId || !Number.isInteger(generation)) continue;
       managed.push({
+        current:
+          proxyAddress !== null &&
+          this.contractVerdictOf(pod, proxyAddress) === "current",
         executionId,
         generation,
         providerRef: uidOf(pod),

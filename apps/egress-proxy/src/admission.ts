@@ -1,10 +1,9 @@
 /**
- * How long work past the counts waits for a slot before it is refused: the
- * undecided hold's span. A conversation runtime call has no retry of its
- * own, and an engine's two come within seconds; a burst is ridden out here.
- * A kept connection that goes quiet is closed at the head deadline, which
- * this outlasts: a client whose own pool holds all of its slots gets one
- * back within it.
+ * How long an exchange past the credential routes' counts waits for a slot
+ * before it is refused: the undecided hold's span. A conversation runtime
+ * call has no retry of its own, and an engine's two come within seconds; a
+ * burst is ridden out here. The forward proxy sets no wait: a connection
+ * there stands until a slot frees or its client hangs up.
  */
 export const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 
@@ -15,14 +14,15 @@ export const DEFAULT_ADMISSION_WAIT_MS = 20_000;
  * goes to the back, and one held back by its own count is passed over, so
  * one worker's backlog never stands ahead of another's.
  *
- * As many may wait as may be open, in all and per client, so a client
- * opening connections in a loop is told no at once rather than holding
- * file descriptors without end.
+ * As many may wait as may be open, in all and per client. That is what
+ * protects the process's file descriptors: a client opening connections in
+ * a loop is told no at once rather than holding descriptors without end,
+ * and it is the only work turned away where no wait is set.
  */
 export type Admission = {
   /**
-   * A slot's release, now or once one frees within the wait; null past the
-   * wait, when as many already wait as the counts allow, or once `gone`
+   * A slot's release, now or once one frees; null when as many already wait
+   * as the counts allow, past the wait where one is set, or once `gone`
    * aborts. The release may be called more than once.
    */
   admit(client: string, gone: AbortSignal): Promise<(() => void) | null>;
@@ -30,6 +30,8 @@ export type Admission = {
   full(client: string): boolean;
   /** Whether every slot in all is taken. */
   taken(): boolean;
+  /** How many stand waiting, in all. */
+  waiting(): number;
 };
 
 type Waiter = { client: string; settle: (release: () => void) => void };
@@ -37,7 +39,8 @@ type Waiter = { client: string; settle: (release: () => void) => void };
 export function createAdmission(options: {
   total: number;
   perClient: number;
-  waitMs: number;
+  /** Unset, a waiter stands until a slot frees or it is gone. */
+  waitMs?: number;
 }): Admission {
   const { total, perClient: perClientMax, waitMs } = options;
   let open = 0;
@@ -92,6 +95,7 @@ export function createAdmission(options: {
   return {
     full,
     taken: () => open >= total,
+    waiting: () => waitingCount,
     admit(client, gone) {
       if (open < total && !full(client)) return Promise.resolve(take(client));
       const queue = waiting.get(client) ?? [];
@@ -110,7 +114,10 @@ export function createAdmission(options: {
           resolve(release);
         };
         const waiter: Waiter = { client, settle: stop };
-        const timer = setTimeout(() => stop(null), waitMs);
+        const timer =
+          waitMs === undefined
+            ? undefined
+            : setTimeout(() => stop(null), waitMs);
         const hungUp = () => stop(null);
         gone.addEventListener("abort", hungUp, { once: true });
         queue.push(waiter);

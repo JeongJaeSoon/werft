@@ -772,7 +772,6 @@ integration("M1 judgment records", () => {
       topicId: place.topicId,
       posts: [{ inputId, ts: "400.000001", body: "thanks all" }],
     });
-    expect(claimed?.rateLimited).toBe(false);
     if (claimed === null || claimed === undefined) throw new Error("none");
     expect(
       await store.finishReply(
@@ -930,7 +929,7 @@ integration("M1 judgment records", () => {
     }
     expect(await request(place, onInput, "800.000003")).toBe(1);
   });
-  test("an engaged reply past the channel's twelve an hour is rate limited", async () => {
+  test("an engaged reply after the channel's 12 judgments in the hour is still claimed and judged", async () => {
     const store = createPostgresM1JudgmentStore(db);
     const counted = async (place: Place, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -960,19 +959,20 @@ integration("M1 judgment records", () => {
     );
     const full = await channel();
     await counted(full, 12);
-    await hold(full, "901.000001", "one more", "m1_engaged");
-    const [limited] = await store.claimReplies();
-    expect(limited?.subject.channelId).toBe(full.channelId);
-    expect(limited?.rateLimited).toBe(true);
-    if (limited) await store.finishReply(limited.id, null);
-
-    const room = await channel();
-    await counted(room, 11);
-    await hold(room, "902.000001", "the last place", "m1_engaged");
-    const [fits] = await store.claimReplies();
-    expect(fits?.subject.channelId).toBe(room.channelId);
-    expect(fits?.rateLimited).toBe(false);
-    if (fits) await store.finishReply(fits.id, null);
+    const inputId = await hold(full, "901.000001", "one more", "m1_engaged");
+    const [claimed] = await store.claimReplies();
+    expect(claimed?.subject.channelId).toBe(full.channelId);
+    if (claimed === undefined) throw new Error("none");
+    expect(
+      await store.finishReply(
+        claimed.id,
+        judgedRecord(inputId, ["901.000001"]),
+      ),
+    ).toBe("written");
+    const done = await rowsOf(full.channelId);
+    expect(done.filter((row) => row.refs[0] === "901.000001")).toMatchObject([
+      { outcome: "judged", grade: "m1_engaged" },
+    ]);
   });
 
   test("two judges claiming at once on two connections: each thread's waiting replies all go to one of them, in order", async () => {

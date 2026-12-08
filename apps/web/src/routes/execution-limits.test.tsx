@@ -449,13 +449,11 @@ describe("설정 › 실행 한도의 작업 공간 용량", () => {
 });
 
 describe("설정 › 실행 한도의 턴 양보", () => {
-  const AFTER = "양보 기준 시간 (초)";
   const yieldSection = () => sectionOf("턴 양보");
-  const afterSection = () => sectionOf("양보 기준 시간");
   const toggle = (area: HTMLElement) =>
     within(area).getByRole("switch", { name: "오래 돈 턴에 양보 요청" });
 
-  test("기본값은 켜짐과 1,800초이고, 끄고 시간을 바꾸면 두 키만 한 번에 보낸다", async () => {
+  test("기본값은 켜짐이고, 스위치는 긴 턴 시간 바로 아래에 있으며 양보 기준 시간과 긴 세션 시간 칸은 없다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
       ...routes(() => current),
@@ -463,94 +461,36 @@ describe("설정 › 실행 한도의 턴 양보", () => {
         current = {
           ...DEFAULTS,
           turn_yield_enabled: { ...entry(false, true), default: true },
-          turn_yield_after_sec: { ...entry(900, true), default: 1800 },
         };
         return json(200, { ...current, receipt_id: RECEIPT });
       },
     });
     const user = await setupUser();
     const area = await yieldSection();
-    const after = await afterSection();
+    const longTurn = await sectionOf("긴 턴 시간");
+    expect(area.textContent).toContain("긴 턴 시간보다 오래 돈 턴");
     expect(toggle(area).getAttribute("aria-checked")).toBe("true");
     expect(area.textContent).toContain(
       "저장한 값이 없어 기본값(켜짐)을 씁니다.",
     );
-    expect(field(after, AFTER).value).toBe("1800");
-    expect(after.textContent).toContain(
-      "저장한 값이 없어 기본값(1,800초)을 씁니다.",
-    );
-    await user.click(toggle(area));
-    await user.clear(field(after, AFTER));
-    await user.type(field(after, AFTER), "900");
-    screen.getByText("저장하지 않은 한도 2개");
-    await user.click(saveButton());
-    await screen.findByText("한도 2개를 저장했습니다.");
-    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
-      turn_yield_enabled: false,
-      turn_yield_after_sec: 900,
-    });
-    expect(toggle(area).getAttribute("aria-checked")).toBe("false");
-    expect(area.textContent).toContain("기본값은 켜짐입니다.");
-    expect(field(after, AFTER).value).toBe("900");
-    screen.getByText("저장하지 않은 변경이 없습니다.");
-  });
-
-  test("스위치만 끄면 그 키만 보내고 턴 양보 설정을 저장했다고 알린다", async () => {
-    let current = DEFAULTS;
-    const { api } = renderAt(PAGE, {
-      ...routes(() => current),
-      [`PATCH ${API}`]: () => {
-        current = {
-          ...DEFAULTS,
-          turn_yield_enabled: { ...entry(false, true), default: true },
-        };
-        return json(200, { ...current, receipt_id: RECEIPT });
-      },
-    });
-    const user = await setupUser();
-    const area = await yieldSection();
+    const groups = screen.getAllByRole("group");
+    expect(groups.indexOf(area)).toBe(groups.indexOf(longTurn) + 1);
+    for (const name of ["양보 기준 시간", "긴 세션 시간"]) {
+      expect(screen.queryByRole("group", { name }) === null).toBe(true);
+    }
     await user.click(toggle(area));
     await user.click(saveButton());
     await screen.findByText("턴 양보 설정을 저장했습니다.");
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       turn_yield_enabled: false,
     });
-  });
-
-  test("기준 시간은 60초부터 604,800초까지만 보낸다", async () => {
-    let current = DEFAULTS;
-    const { api } = renderAt(PAGE, {
-      ...routes(() => current),
-      [`PATCH ${API}`]: () => {
-        current = {
-          ...DEFAULTS,
-          turn_yield_after_sec: { ...entry(60, true), default: 1800 },
-        };
-        return json(200, { ...current, receipt_id: RECEIPT });
-      },
-    });
-    const user = await setupUser();
-    const after = await afterSection();
-    const invalid = "60부터 604,800까지의 정수(초)를 적으세요.";
-    for (const refused of ["59", "604801"]) {
-      await user.clear(field(after, AFTER));
-      await user.type(field(after, AFTER), refused);
-      await user.click(saveButton());
-      await waitFor(() => expect(after.textContent).toContain(invalid));
-      expect(document.activeElement === field(after, AFTER)).toBe(true);
-    }
-    expect(api.calls.some((call) => call.method === "PATCH")).toBe(false);
-    await user.clear(field(after, AFTER));
-    await user.type(field(after, AFTER), "60");
-    expect(after.textContent).not.toContain(invalid);
-    await user.click(saveButton());
-    await screen.findByText("양보 기준 시간을 저장했습니다.");
-    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
-      turn_yield_after_sec: 60,
-    });
+    expect(toggle(area).getAttribute("aria-checked")).toBe("false");
+    expect(area.textContent).toContain("기본값은 켜짐입니다.");
+    screen.getByText("저장하지 않은 변경이 없습니다.");
   });
 
   test("서버가 스위치만 거절하면 그 스위치에만 이유를 두고 포커스를 옮긴다", async () => {
+    const LONG_TURN = "긴 턴 시간 (초)";
     renderAt(PAGE, {
       ...routes(() => DEFAULTS),
       [`PATCH ${API}`]: () =>
@@ -560,23 +500,23 @@ describe("설정 › 실행 한도의 턴 양보", () => {
     });
     const user = await setupUser();
     const area = await yieldSection();
-    const after = await afterSection();
+    const longTurn = await sectionOf("긴 턴 시간");
     await user.click(toggle(area));
-    await user.clear(field(after, AFTER));
-    await user.type(field(after, AFTER), "900");
+    await user.clear(field(longTurn, LONG_TURN));
+    await user.type(field(longTurn, LONG_TURN), "400");
     await user.click(saveButton());
     await waitFor(() =>
       expect(toggle(area).getAttribute("aria-invalid")).toBe("true"),
     );
     expect(document.activeElement === toggle(area)).toBe(true);
-    expect(field(after, AFTER).getAttribute("aria-invalid")).toBe(null);
+    expect(field(longTurn, LONG_TURN).getAttribute("aria-invalid")).toBe(null);
     const error = (toggle(area).getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id))
       .find((element) => element?.getAttribute("role") === "alert");
     expect((error?.textContent ?? "").length).toBeGreaterThan(0);
     expect(toggle(area).getAttribute("aria-checked")).toBe("false");
-    expect(field(after, AFTER).value).toBe("900");
+    expect(field(longTurn, LONG_TURN).value).toBe("400");
   });
 
   test("옛 API가 두 키 없이 답하면 두 칸은 없고, 다른 한도는 저장한다", async () => {
@@ -785,6 +725,83 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       session_archive_after_days: 180,
     });
+  });
+});
+
+describe("설정 › 실행 한도의 대화 칸", () => {
+  const REPORTED_AT = "2026-12-08T03:00:00.000Z";
+  const slotsOf = (
+    turns: number | null | undefined,
+    reportedAt: string | null = turns == null ? null : REPORTED_AT,
+  ): InstallationConfig => ({
+    ...DEFAULTS,
+    ...(turns === undefined
+      ? {}
+      : {
+          conversation_turns_at_once: turns,
+          conversation_turns_reported_at: reportedAt,
+        }),
+  });
+  const TURNS_OVER =
+    "대화 런타임은 메모리에 맞춰 대화 턴을 8개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
+  const UNKNOWN =
+    "대화 런타임이 대화 턴을 몇 개까지 함께 돌리는지 아직 모릅니다.";
+
+  test("칸이 런타임이 함께 돌리는 턴보다 많으면 그 수와 넘는 칸은 판단만 쓴다는 것을 적는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => slotsOf(8)),
+    );
+    const area = await sectionOf("대화 칸");
+    await waitFor(() => expect(area.textContent).toContain(TURNS_OVER));
+  });
+
+  test("칸이 그 수 이하이면 수만 적고, 고쳐 쓰는 칸 값을 따라 바뀐다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => slotsOf(30)),
+    );
+    const user = await setupUser();
+    const area = await sectionOf("대화 칸");
+    const turns =
+      "대화 런타임은 메모리에 맞춰 대화 턴을 30개까지 함께 돌립니다.";
+    await waitFor(() => expect(area.textContent).toContain(turns));
+    expect(area.textContent).not.toContain("판단만 씁니다");
+    await user.clear(field(area, "대화 칸 (개)"));
+    await user.type(field(area, "대화 칸 (개)"), "31");
+    expect(area.textContent).toContain("그보다 많은 칸은 판단만 씁니다.");
+  });
+
+  const unknownShown = async (turns: null | undefined) => {
+    renderAt(
+      PAGE,
+      routes(() => slotsOf(turns)),
+    );
+    const area = await sectionOf("대화 칸");
+    await waitFor(() => expect(area.textContent).toContain(UNKNOWN));
+    expect(area.textContent).not.toContain("개까지 함께 돌립니다");
+  };
+
+  test("런타임이 마지막으로 알린 수와 그 시각을 적는다(턴이 모두 오래 돌아 받으러 오지 않는 동안에도)", async () => {
+    renderAt(
+      PAGE,
+      routes(() => slotsOf(8)),
+    );
+    const area = await sectionOf("대화 칸");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
+      ),
+    );
+    expect(area.textContent).not.toContain(UNKNOWN);
+  });
+
+  test("런타임이 한 번도 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
+    await unknownShown(null);
+  });
+
+  test("옛 API가 수를 보내지 않아도 모른다고 적는다", async () => {
+    await unknownShown(undefined);
   });
 });
 
@@ -1025,6 +1042,10 @@ describe("limitValueOf", () => {
         "turn_yield_enabled",
         // Taken and ignored until the next release drops it.
         "queued_input_limit_per_session",
+        // Taken and read by nothing: off this screen, dropped two releases on.
+        "queue_long_share_percent",
+        "queue_long_session_sec",
+        "turn_yield_after_sec",
         // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
         "pending_request_park_after_sec",

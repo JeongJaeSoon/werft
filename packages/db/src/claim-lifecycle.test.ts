@@ -115,6 +115,7 @@ class NonceHoldingBackend implements ExecutionBackend {
 
   async listManaged() {
     return [...this.containers.values()].map(({ intent, state }) => ({
+      current: !this.stale.has(keyOf(intent)),
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: keyOf(intent),

@@ -85,6 +85,7 @@ if (testDatabaseUrl()) {
     const { db, pool } = await apiProcess();
     // The queue is one for the installation: no turn of another test waits.
     await pool.query("DELETE FROM conversation_turn_queue");
+    await pool.query("DELETE FROM conversation_runtime_reports");
     const fixture = await conversationTurnQueueFixture(db);
     return {
       queue: createPostgresConversationTurnQueue(db, key),
@@ -94,6 +95,32 @@ if (testDatabaseUrl()) {
 }
 
 integration("the conversation turn queue across API processes (0355)", () => {
+  test("two API processes answer the same runtime report, whichever one the runtime asked", async () => {
+    const asked = await apiProcess();
+    await asked.pool.query("DELETE FROM conversation_runtime_reports");
+    const other = await apiProcess();
+    const first = createPostgresConversationTurnQueue(asked.db, key);
+    const second = createPostgresConversationTurnQueue(other.db, key);
+    expect(await second.runtimeReport()).toBeNull();
+
+    await first.reportRuntime({
+      turnsAtOnce: 30,
+      reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+    });
+    expect(await second.runtimeReport()).toEqual({
+      turnsAtOnce: 30,
+      reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+    });
+    await second.reportRuntime({
+      turnsAtOnce: 8,
+      reportedAt: new Date("2026-12-08T03:00:20.000Z"),
+    });
+    expect(await first.runtimeReport()).toEqual({
+      turnsAtOnce: 8,
+      reportedAt: new Date("2026-12-08T03:00:20.000Z"),
+    });
+  });
+
   test("a turn queued before a restart is still there, and the next runtime takes it", async () => {
     const before = await apiProcess();
     await before.pool.query("DELETE FROM conversation_turn_queue");

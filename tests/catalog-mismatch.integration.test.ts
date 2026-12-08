@@ -146,6 +146,7 @@ class WorkerBackend implements ExecutionBackend {
     const nonce = await intent.issueBootstrapNonce();
     const providerRef = `ctr-${intent.executionId}`;
     this.running.set(intent.executionId, {
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef,

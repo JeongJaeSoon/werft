@@ -41,20 +41,10 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
-  /**
-   * Long work counted against the long share: held slots that are long
-   * work, and sessions in line that carry on a long turn that yielded.
-   */
-  longRunning: number;
-  /** Of `longRunning`, the held slots. */
-  longHeld: number;
 };
 
-/**
- * What makes work long: a held slot whose first open turn has been open
- * `turnSec`, or a session whose turns ran `sessionSec` in the last day.
- */
-export type LongWorkTimes = { turnSec: number; sessionSec: number };
+/** What makes work long: a last turn that ran `turnSec`. */
+export type LongWorkTimes = { turnSec: number };
 
 export type ReserveLaunchInput = {
   backend: ExecutionBackendKind;
@@ -82,13 +72,6 @@ export type ReserveLaunchInput = {
    * transaction so concurrent scheduler passes cannot both take the last slot.
    */
   slotLimit: number;
-  /**
-   * Only for a long session, or one carrying a yielded long turn on: long
-   * work is counted again under the same lock, and the launch refused while
-   * it holds `slots`. For one carrying a yielded turn on, what is counted is
-   * the held slots and the yielded turns ahead of it in line.
-   */
-  long?: LongWorkTimes & { slots: number };
 };
 
 /**
@@ -644,6 +627,18 @@ export interface SchedulerStore {
     ref: ExecutionRef,
     observation: ExecutionObservation,
   ): Promise<void>;
+  /**
+   * `recordObservation` for every launch a listing showed still running, in
+   * one write: `observedAt` moves on each row last recorded `running`, and a
+   * row that has left that state since is left as it is. A row another
+   * transaction holds is not waited on; the next pass records it.
+   */
+  recordStillRunning(refs: ExecutionRef[], observedAt: Date): Promise<void>;
+  /**
+   * The open launches of `backend` asked to go (`desiredState` terminated),
+   * as the rows stand now: `desiredStateOf` for all of them in one read.
+   */
+  listKillRequests(backend: ExecutionBackendKind): Promise<ExecutionRef[]>;
   /**
    * Keeps a worker's own word that it gave its lease up
    * (`WORKER_LEASE_LOST_END_REASON`) on the launch's attempts, before the

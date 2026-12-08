@@ -113,6 +113,7 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
@@ -434,6 +435,8 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/github/attribution": sessionGitHubAttributionSchema,
   "GET /v1/sessions/{id}/github/refusals":
     listSessionGitHubRefusalsResponseSchema,
+  "GET /v1/sessions/{id}/egress-denials":
+    listSessionEgressDenialsResponseSchema,
   "GET /v1/sessions/{id}/outcomes": listSessionOutcomesResponseSchema,
   "GET /v1/sessions/{id}/achievements": listSessionAchievementsResponseSchema,
   "POST /v1/sessions/{id}/achievement-judgments": rejudgeSessionResponseSchema,
