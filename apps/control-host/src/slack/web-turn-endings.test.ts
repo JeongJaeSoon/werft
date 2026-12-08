@@ -189,8 +189,16 @@ function harness(
       },
     },
     agents: {
-      get: async () => ({
-        agent: { status: "active" },
+      get: async (_workspaceId: string, agentId: string) => ({
+        agent: {
+          status: "active",
+          dm_enabled: (
+            await client.query<{ dm_enabled: boolean }>(
+              "SELECT dm_enabled FROM agents WHERE id = $1",
+              [agentId],
+            )
+          ).rows[0]?.dm_enabled,
+        },
         active_release: release,
       }),
     } as never,
@@ -444,6 +452,43 @@ test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min 
     })),
     { end_reason: "gave_up_after_retries", marked: true },
   ]);
+  expect(slack).toEqual([]);
+});
+
+test("a web input's try whose next comes after its agent's one-to-one conversations were turned off is let go: no next try, given up on with nothing said", async () => {
+  const asked = await world();
+  const start = new Date(Date.now() + 24 * 60 * 60_000);
+  let clock = start;
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
+  clock = new Date(start.getTime() + 1_000);
+  const leased = await queue.lease({
+    runtimeId,
+    now: clock,
+    leaseMs: CONVERSATION_TURN_LEASE_MS,
+    slots: CONVERSATION_SLOTS_DEFAULT,
+  });
+  if (leased === null) throw new Error("not leased");
+  await queue.report({
+    turnId: leased.turn_id,
+    leaseId: leased.lease_id,
+    runtimeId,
+    result: { outcome: "failed", reason: "engine_failed" },
+    now: clock,
+  });
+  await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+    asked.agentId,
+  ]);
+  clock = new Date(start.getTime() + 11_001);
+  expect(await pass()).toMatchObject({ retried: 0, gaveUp: 0 });
+  clock = new Date(start.getTime() + 60_000);
+  await pass();
+  const { rows } = await client.query<{ end_reason: string; marked: boolean }>(
+    `SELECT end_reason, slack_status_reset_at IS NOT NULL AS marked
+     FROM conversation_turns WHERE agent_id = $1 AND origin = 'm2'`,
+    [asked.agentId],
+  );
+  expect(rows).toEqual([{ end_reason: "engine_failed", marked: true }]);
   expect(slack).toEqual([]);
 });
 

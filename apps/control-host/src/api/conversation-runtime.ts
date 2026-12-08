@@ -574,7 +574,11 @@ export function createWebInputConversationTurns(deps: {
       agent:
         agent === null || rollout === null
           ? null
-          : { status: agent.agent.status, rollout },
+          : {
+              status: agent.agent.status,
+              rollout,
+              dmEnabled: agent.agent.dm_enabled,
+            },
       release: release !== null,
       connection:
         release !== null &&

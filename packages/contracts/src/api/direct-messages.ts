@@ -78,13 +78,15 @@ export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];
  * Why a web message no turn answered was not started, read from the agent as
  * it is now and the message's text, since the refusal itself is not kept: the
  * first that a web input's turn start would refuse it for, in that start's
- * order. `too_long`: its text is past a turn's input. `can_start`: nothing
- * stops it now, so sending it again under its client message id starts it.
+ * order. `dm_off`: the agent's one-to-one conversations are off. `too_long`:
+ * its text is past a turn's input. `can_start`: nothing stops it now, so
+ * sending it again under its client message id starts it.
  */
 export const DM_NOT_STARTED_REASON_VALUES = [
   "agent_deleted",
   "agent_archived",
   "agent_paused",
+  "dm_off",
   "rollout_not_on",
   "no_active_release",
   "connection_unavailable",
@@ -174,9 +176,13 @@ export const dmTopicItemSchema = z
   })
   .strict();
 
+/** The agent's one-to-one conversations are on: a new message may be sent. */
+const dmEnabledSchema = z.boolean();
+
 export const listDmTopicsQuerySchema = paginationQuerySchema;
-export const listDmTopicsResponseSchema =
-  pageSchema(dmTopicItemSchema).strict();
+export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)
+  .extend({ dm_enabled: dmEnabledSchema })
+  .strict();
 
 export const dmTopicParamsSchema = z.object({
   id: agentIdSchema,
@@ -196,6 +202,7 @@ export const readDmTopicResponseSchema = z
     /** Oldest first; `next_cursor` reads the ones before. */
     messages: z.array(dmMessageSchema),
     next_cursor: z.string().min(1).nullable(),
+    dm_enabled: dmEnabledSchema,
   })
   .strict();
 

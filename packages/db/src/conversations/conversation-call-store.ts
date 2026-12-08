@@ -699,11 +699,13 @@ export function createPostgresConversationCalls(
             }
           }
           // Under the share of the agent's row taken first: a change of the
-          // rollout or the status writes that row, so one waits for the other.
+          // rollout, the status or the one-to-one setting writes that row,
+          // so one waits for the other.
           const [agent] = await tx
             .select({
               rollout: agents.conversationRollout,
               status: agents.status,
+              dmEnabled: agents.dmEnabled,
             })
             .from(agents)
             .where(eq(agents.id, input.agentId));
@@ -716,12 +718,17 @@ export function createPostgresConversationCalls(
                 : {
                     status: agentStatusSchema.parse(agent.status),
                     rollout: agent.rollout,
+                    dmEnabled: agent.dmEnabled,
                   },
             release: true,
             connection: true,
             tooLong: false,
           });
-          if (refusal === "unknown_agent" || refusal === "rollout_off") {
+          if (
+            refusal === "unknown_agent" ||
+            refusal === "dm_off" ||
+            refusal === "rollout_off"
+          ) {
             return { outcome: refusal };
           }
           if (refusal !== null) return { outcome: "agent_inactive" };

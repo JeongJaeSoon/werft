@@ -287,6 +287,35 @@ describe("a web input's turn", () => {
     }
   });
 
+  test("one-to-one conversations turned off after the start judged them on: the issue reads them under the agent's lock and refuses dm_off, no turn and no permit; paused still answers first", async () => {
+    const cells = [
+      [{}, "dm_off"],
+      [{ rollout: "shadow" }, "dm_off"],
+      [{ status: "paused" }, "agent_inactive"],
+    ] as const;
+    for (const [options, outcome] of cells) {
+      const w = await world(options);
+      // The start's own read, unlocked, found them on; the turn-off lands now.
+      await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+        w.agentId,
+      ]);
+      expect(await issue(w).issued, outcome).toEqual({ outcome });
+      expect(await m2Turns(w.agentId)).toEqual([]);
+      expect(await permits(w.agentId)).toEqual([]);
+    }
+    // On again, the same input is a turn.
+    const w = await world();
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      w.agentId,
+    ]);
+    expect(await issue(w).issued).toEqual({ outcome: "dm_off" });
+    await client.query("UPDATE agents SET dm_enabled = true WHERE id = $1", [
+      w.agentId,
+    ]);
+    expect(await issue(w).issued).toMatchObject({ outcome: "issued" });
+    expect(await m2Turns(w.agentId)).toHaveLength(1);
+  });
+
   test("a channel conversation's web input makes no turn here", async () => {
     const w = await world();
     const channel = conversationIdSchema.parse(randomUUID());

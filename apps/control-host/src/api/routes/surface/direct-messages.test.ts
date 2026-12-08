@@ -40,6 +40,7 @@ const PAGE = listDmTopicsResponseSchema.parse({
     },
   ],
   next_cursor: "eyJ4IjoxfQ",
+  dm_enabled: true,
 });
 
 const TOPIC_READ = readDmTopicResponseSchema.parse({
@@ -58,11 +59,12 @@ const TOPIC_READ = readDmTopicResponseSchema.parse({
       body_state: null,
       slack: null,
       mirror: "not_target",
-      not_started: { reason: "rollout_not_on" },
+      not_started: { reason: "dm_off" },
       turns: [],
     },
   ],
   next_cursor: null,
+  dm_enabled: false,
 });
 
 type Service = Pick<DirectMessageReadService, "listTopics" | "readTopic">;
@@ -141,7 +143,7 @@ describe("GET /v1/agents/{id}/dm/topics", () => {
 });
 
 describe("GET /v1/agents/{id}/dm/topics/{topic_id}", () => {
-  test("answers the service's topic for the agent, topic and query given", async () => {
+  test("answers the service's topic for the agent, topic and query given, its one-to-one setting and a message's dm_off reason carried", async () => {
     const asked: Parameters<Service["readTopic"]>[] = [];
     const response = await app({
       readTopic: async (...args) => {
@@ -150,9 +152,12 @@ describe("GET /v1/agents/{id}/dm/topics/{topic_id}", () => {
       },
     }).request(`${topicPath}?limit=3`, { headers: owner });
     expect(response.status).toBe(200);
-    expect(readDmTopicResponseSchema.parse(await response.json())).toEqual(
-      TOPIC_READ,
-    );
+    const body = await response.json();
+    expect([body.dm_enabled, body.messages[0]?.not_started]).toEqual([
+      false,
+      { reason: "dm_off" },
+    ]);
+    expect(readDmTopicResponseSchema.parse(body)).toEqual(TOPIC_READ);
     expect(
       asked.map(([, agentId, topicId, query]) => [agentId, topicId, query]),
     ).toEqual([[AGENT, TOPIC, { limit: 3 }]]);

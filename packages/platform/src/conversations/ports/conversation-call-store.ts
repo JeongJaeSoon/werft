@@ -374,6 +374,8 @@ export type ConversationWebInputTurnIssue =
   // No web input of that person in that topic.
   | { outcome: "unknown_input" }
   | { outcome: "rollout_off" }
+  // The agent's one-to-one conversations are off.
+  | { outcome: "dm_off" }
   // The agent is paused or archived.
   | { outcome: "agent_inactive" };
 
