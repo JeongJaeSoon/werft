@@ -193,13 +193,11 @@ describe("the thread's task a By The Way turn reads", () => {
     const id = await session();
     await link(id, ts);
     for (let i = 0; i < 3; i++) {
-      await db
-        .insert(events)
-        .values({
-          sessionId: id,
-          type: "status",
-          payload: { phase: "running" },
-        });
+      await db.insert(events).values({
+        sessionId: id,
+        type: "status",
+        payload: { phase: "running" },
+      });
     }
     expect(await taskIn(turnIn(ts), null)).toEqual({
       sessionId: id,
@@ -313,14 +311,12 @@ describe("the thread's task a By The Way turn reads", () => {
     const ts = newThread();
     const id = await session();
     await link(id, ts);
-    await db
-      .insert(sessionShares)
-      .values({
-        sessionId: id,
-        ownerId: ws,
-        workspaceId: ws,
-        scope: "private",
-      });
+    await db.insert(sessionShares).values({
+      sessionId: id,
+      ownerId: ws,
+      workspaceId: ws,
+      scope: "private",
+    });
     expect(await taskIn(turnIn(ts), null)).toBeNull();
     expect(
       (
