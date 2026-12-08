@@ -6788,8 +6788,8 @@ export const conversationInputs = pgTable(
       .notNull()
       .defaultNow(),
     /**
-     * Set on a buffered Slack message only: an unmentioned message held for
-     * the judgment, with no turn, and removed whole at this time.
+     * Set on a buffered (unmentioned) Slack message only, with no turn: a reply
+     * held for its judgment goes at this time, an overheard one once read.
      */
     bufferExpiresAt: timestamp("buffer_expires_at", { withTimezone: true }),
     /**
@@ -6922,7 +6922,7 @@ export const judgmentBatches = pgTable(
     releaseId: text("release_id").notNull(),
     /** `judging`, `judged`, `failed` or `rate_limited` (past the cap). */
     state: text().notNull(),
-    /** Set when judged: whether the judgment called the model. */
+    /** Set when judged: whether it called the model (a catch-up's: false). */
     modelCalled: boolean("model_called"),
     closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),

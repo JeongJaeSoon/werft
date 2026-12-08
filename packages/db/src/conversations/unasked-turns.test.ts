@@ -12,7 +12,6 @@ import {
   conversationJudgmentIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
@@ -41,7 +40,11 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
-import { holdBufferedInput, tallyStaleTurn } from "./judgment-buffer.ts";
+import {
+  holdBufferedInput,
+  purgeJudgmentBuffer,
+  tallyStaleTurn,
+} from "./judgment-buffer.ts";
 import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
 import { takeSlackTurnInput } from "./slack-turn-inputs.ts";
 
@@ -1097,7 +1100,6 @@ describe("a closed work's thread reply that spoke (v1-b/U1)", () => {
             rule: { decision: "reply", reason: "default_reply" },
           },
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     await client.query(
@@ -1148,7 +1150,7 @@ describe("a closed work's thread reply that spoke (v1-b/U1)", () => {
         },
       ),
     );
-    const judge: M1Judge = {
+    const judge: Pick<M1Judge, "judge"> = {
       judge: async (subject) => ({
         record: {
           verdict: {
@@ -1227,7 +1229,6 @@ describe("a batch that spoke keeps its post's topic for the turn (v1-b/U1)", () 
           ts: POST,
           buffered: { body: "where is the deploy doc?", slackUserId: "U0P" },
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     expect(held.outcome).toBe("held");
@@ -1293,27 +1294,25 @@ describe("a batch that spoke keeps its post's topic for the turn (v1-b/U1)", () 
   });
 });
 
-describe("the channel's buffer limit leaves replies waiting for their judgment alone", () => {
-  const LIMIT = 2;
-  const hold = (
-    at: Place,
-    ts: string,
-    judgment?: "m1_engaged",
-  ): Promise<{ outcome: string; dropped: number }> =>
-    db.transaction((tx) =>
-      holdBufferedInput(
-        tx,
-        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
-        {
-          topicId: at.topicId,
-          channelId: CHANNEL,
-          ts,
-          buffered: { body: "chatter", slackUserId: "U0P" },
-          ...(judgment === undefined ? {} : { judgment }),
-        },
-        LIMIT,
-      ),
-    );
+describe("a channel's buffer drops no overheard post by count", () => {
+  const tsOf = (n: number) => `200.${String(n).padStart(6, "0")}`;
+  const holdMany = async (at: Place, count: number) => {
+    for (let n = 1; n <= count; n += 1) {
+      const held = await db.transaction((tx) =>
+        holdBufferedInput(
+          tx,
+          { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+          {
+            topicId: at.topicId,
+            channelId: CHANNEL,
+            ts: tsOf(n),
+            buffered: { body: "chatter", slackUserId: "U0P" },
+          },
+        ),
+      );
+      expect(held.outcome).toBe("held");
+    }
+  };
   const heldTs = async () =>
     (
       await client.query<{ slack_ts: string }>(
@@ -1321,39 +1320,46 @@ describe("the channel's buffer limit leaves replies waiting for their judgment a
       )
     ).rows.map((row) => row.slack_ts);
 
-  test("an engaged reply waiting for its judgment stays when the channel goes past the limit", async () => {
+  test("150 overheard posts of one channel within ten minutes all stay, and one batch takes all 150 to be judged", async () => {
     const at = await place();
-    await hold(at, "100.000010", "m1_engaged");
-    for (const ts of ["100.000011", "100.000012", "100.000013"]) {
-      await hold(at, ts);
-    }
-    expect(await heldTs()).toEqual(["100.000010", "100.000012", "100.000013"]);
-  });
-
-  test("many waiting replies push no overheard post out sooner", async () => {
-    const at = await place();
-    await hold(at, "100.000010");
-    await hold(at, "100.000011");
-    for (const ts of ["100.000012", "100.000013", "100.000014"]) {
-      expect((await hold(at, ts, "m1_engaged")).dropped).toBe(0);
-    }
-    expect(await heldTs()).toEqual([
-      "100.000010",
-      "100.000011",
-      "100.000012",
-      "100.000013",
-      "100.000014",
-    ]);
-  });
-
-  test("a reply already judged is pushed out like any other post", async () => {
-    const at = await place();
-    await hold(at, "100.000010", "m1_engaged");
+    // A batch is closed for an agent with a release only.
     await client.query(
-      "UPDATE conversation_judgments SET outcome = 'not_called', decision = 'quiet', reason = 'budget_refused', judged_at = now() WHERE outcome IS NULL",
+      "UPDATE agents SET status = 'active', active_release_id = 'rel-unasked', activation_revision = 1 WHERE id = $1",
+      [AGENT],
     );
-    await hold(at, "100.000011");
-    expect((await hold(at, "100.000012")).dropped).toBe(1);
-    expect(await heldTs()).toEqual(["100.000011", "100.000012"]);
+    await client.query(
+      `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+         repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+         ${RELEASE_SPEC_SQL_COLUMNS})
+       VALUES ('rel-unasked', $1, $2, $3, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+      [AGENT, randomUUID(), "a".repeat(64)],
+    );
+    await holdMany(at, 150);
+    const held = await heldTs();
+    expect(held).toHaveLength(150);
+    expect(held[0]).toBe("200.000001");
+    expect(held.at(-1)).toBe("200.000150");
+    await client.query(
+      "UPDATE conversation_inputs SET received_at = now() - interval '20 seconds'",
+    );
+    const closed = await createPostgresJudgmentBatchStore(db).closeNext();
+    if (closed?.outcome !== "judging") {
+      throw new Error(`no batch to judge: ${JSON.stringify(closed)}`);
+    }
+    expect(closed.batch.inputs).toHaveLength(150);
+  });
+
+  test("past ten minutes, unjudged, the 150 posts all stay too", async () => {
+    const at = await place();
+    await holdMany(at, 150);
+    const later = (ms: number) =>
+      purgeJudgmentBuffer(db, {
+        limit: 1000,
+        dryRun: false,
+        now: new Date(Date.now() + ms),
+      });
+    expect((await later(9 * 60_000)).expired).toBe(0);
+    expect((await later(10 * 60_000 + 1000)).expired).toBe(0);
+    expect(await heldTs()).toHaveLength(150);
   });
 });

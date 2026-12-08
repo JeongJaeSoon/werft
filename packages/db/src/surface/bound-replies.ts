@@ -2,7 +2,6 @@ import {
   type ConversationInputId,
   type ConversationJudgmentId,
   type ConversationTurnId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   receiptIdSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -150,12 +149,7 @@ async function claimHeld(tx: Database, fence: SurfaceInboundFence) {
  * that takes it then takes the held row. The held row keeps a judgment record
  * until then, ended or not, so M1's batches never take it.
  */
-export function createPostgresBoundReplyStore(
-  db: Database,
-  options: { bufferLimit?: () => Promise<number> } = {},
-): BoundReplyStore {
-  const bufferLimit =
-    options.bufferLimit ?? (async () => JUDGMENT_BUFFER_LIMIT_PER_CHANNEL);
+export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
   return {
     async work(sessionId) {
       const admission = await sessionAdmission(db, sessionId);
@@ -306,7 +300,6 @@ export function createPostgresBoundReplyStore(
     engagedBefore: (post) => postEngaged(db, post),
 
     async taskReply(reply) {
-      const limit = await bufferLimit();
       // A mention is the agent's to answer: a quiet never drops it.
       const kept = (ended: Ended) =>
         reply.mentioned !== true && keptQuiet(ended);
@@ -457,22 +450,17 @@ export function createPostgresBoundReplyStore(
             `topic ${reply.topicId} is no topic of the reply's agent`,
           );
         }
-        const hold = await holdBufferedInput(
-          tx,
-          reply,
-          {
-            topicId: reply.topicId,
-            channelId: reply.channelId,
-            ts: reply.ts,
-            buffered: { body: reply.body, slackUserId: reply.slackUserId },
-            judgment: {
-              grade: "m1_to_task",
-              rule: reply.rule,
-              workSessionId: reply.sessionId,
-            },
+        const hold = await holdBufferedInput(tx, reply, {
+          topicId: reply.topicId,
+          channelId: reply.channelId,
+          ts: reply.ts,
+          buffered: { body: reply.body, slackUserId: reply.slackUserId },
+          judgment: {
+            grade: "m1_to_task",
+            rule: reply.rule,
+            workSessionId: reply.sessionId,
           },
-          limit,
-        );
+        });
         if (hold.outcome === "marked") return "session";
         const [still] = rowsOf(
           await tx.execute(sql`
@@ -480,15 +468,7 @@ export function createPostgresBoundReplyStore(
             WHERE ${atPost(reply, "i")} AND i.slack_ts = ${reply.ts}
               AND i.buffer_expires_at IS NOT NULL`),
         );
-        if (still !== undefined) return "waiting";
-        // The channel's limit took it at once, newer posts filling the
-        // buffer: no wait would end, so the work takes it now.
-        if (hold.outcome === "held") {
-          await tx.execute(
-            endUnjudged(sql`${taskJudgmentsOf(reply)} AND j.input_id IS NULL`),
-          );
-        }
-        return "session";
+        return still === undefined ? "session" : "waiting";
       });
     },
   };

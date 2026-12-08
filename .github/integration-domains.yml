@@ -103,6 +103,7 @@ domains:
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/ingest/
+      - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
@@ -264,6 +265,7 @@ domains:
       - tests/credential-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
+      - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
   # What runs inside a worker, none of it needing a service: the worker
   # process, runtime adapters, platform services — plus the UI component

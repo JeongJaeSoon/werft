@@ -89,6 +89,10 @@ const judgeWith = (
     left: [],
     modelCalled: true,
   }),
+  catchUp: async () => ({
+    outcome: "not_caught_up",
+    reason: "no_active_release",
+  }),
 });
 
 function speakerOf(fail = false) {
@@ -108,11 +112,11 @@ function storeOf(writes: M1BatchWrite[] = []) {
   const ids: ConversationJudgmentId[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropWaitedOut: async () => {},
+    dropCaughtUp: async () => 0,
     writeSummaryLine: async () => {
       throw new Error("no line is written here");
     },
@@ -160,6 +164,29 @@ describe("a batch that spoke (v1-b/U1)", () => {
         ],
       },
     ]);
+  });
+
+  test("a judgment that answers speak past three minutes of the post's receipt makes no turn; its record is written", async () => {
+    const batch = batchOf("1.1");
+    const post = batch.inputs[0];
+    if (post === undefined) throw new Error("one");
+    const received = post.receivedAt.getTime();
+    for (const [late, turns] of [
+      [3 * 60_000, 1],
+      [3 * 60_000 + 1, 0],
+    ] as const) {
+      const { spoken, speaker } = speakerOf();
+      const { store, ids } = storeOf();
+      await createM1BatchJudge({
+        judge: judgeWith(SPEAK, "1.1"),
+        store,
+        speaker,
+        logger: quiet,
+        clock: () => received + late,
+      }).judge(batch);
+      expect(ids).toHaveLength(1);
+      expect(spoken).toHaveLength(turns);
+    }
   });
 
   test("a quiet record or an invalid target makes no turn", async () => {

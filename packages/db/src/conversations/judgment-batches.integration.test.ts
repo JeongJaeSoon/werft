@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import { type JudgmentBatch, runJudgmentBatches } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -129,7 +126,6 @@ integration("judgment batches across workers", () => {
           ts,
           buffered: { body: "chatter", slackUserId: "U0PERSON" },
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     await pool.query(
@@ -149,6 +145,9 @@ integration("judgment batches across workers", () => {
           // Held open, so the other worker meets it judging.
           await new Promise((resolve) => setTimeout(resolve, 50));
           return { modelCalled: true, left: [] };
+        },
+        async catchUp() {
+          return { modelCalled: false, left: [] };
         },
       };
       const worker = () =>
@@ -229,16 +228,21 @@ integration("judgment batches across workers", () => {
     }
   });
 
-  test("an expiry purge racing an archive never deadlocks", async () => {
+  test("a purge for the disk racing an archive never deadlocks", async () => {
+    const unjudged = async (channelId: string) =>
+      Number(
+        (
+          await pool.query<{ unjudged: string }>(
+            "SELECT unjudged_count AS unjudged FROM judgment_channel_tallies WHERE agent_id = $1 AND slack_channel_id = $2",
+            [agentId, channelId],
+          )
+        ).rows[0]?.unjudged ?? 0,
+      );
     for (let round = 0; round < 10; round++) {
       const place = await heardChannel();
       for (let n = 0; n < 30; n++) {
         await quietPost(place, `600.${String(n).padStart(6, "0")}`);
       }
-      await pool.query(
-        "UPDATE conversation_inputs SET buffer_expires_at = now() - interval '1 second' WHERE slack_channel_id = $1",
-        [place.channelId],
-      );
       // A channel with no tally yet, so the purge inserts one.
       await pool.query(
         "DELETE FROM judgment_channel_tallies WHERE slack_channel_id = $1",
@@ -257,12 +261,20 @@ integration("judgment batches across workers", () => {
           channelId: place.channelId,
         });
       });
+      // A buffer past a disk of one byte: every row not being judged goes,
+      // those earlier tests left too (the limit is over all of them).
       const [purged, dropped] = await Promise.all([
-        purgeJudgmentBuffer(db, { limit: 100, dryRun: false }),
+        purgeJudgmentBuffer(db, { limit: 1000, dryRun: false, diskBytes: 1 }),
         archive,
       ]);
-      // Every row went once, by one or the other.
-      expect(purged.expired + dropped).toBe(30);
+      // Every row went once, by one or the other, those of the purge counted.
+      expect(purged.diskRead).toBe(true);
+      expect((await unjudged(place.channelId)) + dropped).toBe(30);
+      const left = await pool.query(
+        "SELECT 1 FROM conversation_inputs WHERE slack_channel_id = $1",
+        [place.channelId],
+      );
+      expect(left.rows).toEqual([]);
     }
   });
 
@@ -319,6 +331,10 @@ integration("judgment batches across workers", () => {
           async judge(batch: JudgmentBatch) {
             judged.push(batch.channelId);
             return { modelCalled: true, left: [] };
+          },
+          async catchUp(batch: JudgmentBatch) {
+            judged.push(`${batch.channelId}:catch_up`);
+            return { modelCalled: false, left: [] };
           },
         },
         logger: { warn() {} },
@@ -415,19 +431,23 @@ integration("judgment batches across workers", () => {
     return place;
   }
 
-  test("two workers meeting one batch past 3 minutes drop its messages once and count them once", async () => {
+  test("two workers meeting one channel past 3 minutes make one catch-up batch of its messages, none dropped or counted", async () => {
     for (let round = 0; round < 5; round++) {
       const place = await staleChannel(round);
       const store = createPostgresJudgmentBatchStore(db);
-      await Promise.all([store.closeNext(), store.closeNext()]);
-      expect(await heldAndCrowded(place.channelId)).toEqual({
-        held: [],
-        crowded: 5,
-      });
+      const closed = await Promise.all([store.closeNext(), store.closeNext()]);
+      const mine = closed.filter(
+        (close) => close?.batch.channelId === place.channelId,
+      );
+      expect(
+        mine.map((close) => [close?.outcome, close?.batch.inputs.length]),
+      ).toEqual([["catch_up", 5]]);
+      const { held, crowded } = await heldAndCrowded(place.channelId);
+      expect([held.length, crowded]).toEqual([5, 0]);
     }
   });
 
-  test("a batch past 3 minutes dropped while a new message of its channel is held: the new one stays, and only what went is counted", async () => {
+  test("a channel past 3 minutes closed while a new message of it is held: the new one judged with the rest, or left for its own batch, and none dropped", async () => {
     for (let round = 0; round < 10; round++) {
       const place = await staleChannel(round);
       const fresh = `950.${round}00000`;
@@ -441,17 +461,21 @@ integration("judgment batches across workers", () => {
             ts: fresh,
             buffered: { body: "new", slackUserId: "U0PERSON" },
           },
-          JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
         ),
       );
-      await Promise.all([
+      const [closed] = await Promise.all([
         createPostgresJudgmentBatchStore(db).closeNext(),
         hold,
       ]);
       const { held, crowded } = await heldAndCrowded(place.channelId);
-      // Held first, the new message makes the batch new again: none go.
-      expect(held).toContain(fresh);
-      expect([held.length, crowded]).toEqual(crowded === 0 ? [6, 0] : [1, 5]);
+      expect([held.length, crowded]).toEqual([6, 0]);
+      // Held first, the new message makes the channel's batch one to judge.
+      const taken = closed?.batch.inputs.map((input) => input.ts) ?? [];
+      expect([closed?.outcome, taken.length, taken.includes(fresh)]).toEqual(
+        closed?.outcome === "catch_up"
+          ? ["catch_up", 5, false]
+          : ["judging", 6, true],
+      );
     }
   });
 });

@@ -3030,77 +3030,25 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     });
   }
 
-  /** Rows of any table whose text holds `needle`, by table: a dump's view. */
-  async function tablesHolding(needle: string) {
-    const { rows: tables } = (await db.execute(
-      sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
-    )) as unknown as { rows: { table_name: string }[] };
-    const holding: string[] = [];
-    for (const { table_name } of tables) {
-      const { rows } = (await db.execute(
-        sql`SELECT 1 FROM ${sql.identifier(table_name)} r WHERE r::text LIKE ${`%${needle}%`} LIMIT 1`,
-      )) as unknown as { rows: unknown[] };
-      if (rows.length > 0) holding.push(table_name);
-    }
-    return holding;
-  }
-
-  test("past the installation's buffer limit, the oldest held posts go whole, the channel counts them, and nothing keeps their text", async () => {
+  test("a saved buffer limit is taken and ignored: every held post stays, none is counted", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
         .createPostgresInstallationConfigStore(db)
         .importValue("judgment_buffer_limit_per_channel", 2),
     ).toBe(true);
-    const logs: { message: string; fields?: Record<string, unknown> }[] = [];
-    const inbox = slackInbox(db, {
-      info: (message, fields) => logs.push({ message, fields: { ...fields } }),
-      warn: () => {},
-    });
+    const inbox = slackInbox(db, { info: () => {}, warn: () => {} });
     const { handle } = handler();
-    const posts = ["100.000100", "100.000200", "100.000300"];
-    for (const ts of posts) {
-      await deliver(fixture, message(ts, { text: `post-${ts}-text` }));
+    for (const ts of ["100.000100", "100.000200", "100.000300"]) {
+      await deliver(fixture, message(ts));
     }
     await drain(handle, inbox);
-    expect(await heldTs(fixture)).toEqual(["100.000200", "100.000300"]);
-    const overflows = await db.select().from(schema.judgmentBufferOverflows);
-    expect(overflows.map(({ lastDroppedAt: _, ...row }) => row)).toEqual([
-      {
-        workspaceId: fixture.workspaceId,
-        agentId: fixture.agentId,
-        slackTeamId: TEAM,
-        slackChannelId: CHANNEL,
-        droppedCount: 1,
-      },
+    expect(await heldTs(fixture)).toEqual([
+      "100.000100",
+      "100.000200",
+      "100.000300",
     ]);
-    expect(
-      logs.filter((line) => line.message === "Judgment buffer over limit"),
-    ).toEqual([
-      {
-        message: "Judgment buffer over limit",
-        fields: {
-          workspace_id: fixture.workspaceId,
-          agent_id: fixture.agentId,
-          channel_id: CHANNEL,
-          dropped_count: 1,
-        },
-      },
-    ]);
-    expect(await tablesHolding("post-100.000100-text")).toEqual([]);
-    // The scan finds a text that is kept, so an empty one above means gone.
-    expect(await tablesHolding("post-100.000300-text")).toEqual([
-      "conversation_inputs",
-    ]);
-
-    // One more post adds to the same count.
-    await deliver(fixture, message("100.000400"));
-    await drain(handle, inbox);
-    expect(await heldTs(fixture)).toEqual(["100.000300", "100.000400"]);
-    const [count] = await db
-      .select({ dropped: schema.judgmentBufferOverflows.droppedCount })
-      .from(schema.judgmentBufferOverflows);
-    expect(count?.dropped).toBe(2);
+    expect(await db.select().from(schema.judgmentBufferOverflows)).toEqual([]);
   });
 
   test("switched on, a mention is a conversation turn, not a session, and is not held", async () => {
@@ -3229,9 +3177,9 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       [{ ts: "100.000100", body: "and the next step" }],
     ],
     [
-      "ten minutes on it is gone",
+      "ten minutes on, unjudged, it stays",
       [{ post: "100.000100" }, { purgeAt: 10 * 60_000 + 1000 }],
-      [],
+      [{ ts: "100.000100", body: "and the next step" }],
     ],
   ];
   for (const [name, steps, left] of transitions) {
@@ -3371,26 +3319,35 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     ).toEqual(["judged"]);
   });
 
-  test("the pass counts what it removed, expired or unheard, and a dry run removes nothing", async () => {
+  test("the pass keeps overheard posts past their time, counts those it removed unheard, and a dry run removes nothing", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     await deliver(fixture, message("100.000100"));
     await deliver(fixture, message("100.000200"));
     await drain(handler().handle);
     const later = new Date(Date.now() + 11 * 60_000);
+    const removed = (unlistened: number) => ({
+      expired: 0,
+      unjudged: 0,
+      unlistened,
+      diskDropped: 0,
+      diskRead: true,
+      batches: 0,
+    });
+    expect(await purge(later)).toEqual(removed(0));
+    expect(await heldTs(fixture)).toHaveLength(2);
+    await db
+      .update(surfaceBindings)
+      .set({ listen: "mention" })
+      .where(eq(surfaceBindings.agentId, fixture.agentId));
     expect(
       await schema.purgeJudgmentBuffer(db, {
         limit: 100,
         dryRun: true,
         now: later,
       }),
-    ).toEqual({ expired: 2, unjudged: 2, unlistened: 0, batches: 0 });
+    ).toEqual(removed(2));
     expect(await heldTs(fixture)).toHaveLength(2);
-    expect(await purge(later)).toEqual({
-      expired: 2,
-      unjudged: 2,
-      unlistened: 0,
-      batches: 0,
-    });
+    expect(await purge(later)).toEqual(removed(2));
     expect(await heldTs(fixture)).toEqual([]);
   });
 
@@ -3407,7 +3364,12 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         retentionMs: 0,
       });
     expect(await purgeMarks()).toEqual({ deleted: 0, edited: 0 });
-    await purge(new Date(Date.now() + 11 * 60_000));
+    // Unheard, the post goes.
+    await db
+      .update(surfaceBindings)
+      .set({ listen: "mention" })
+      .where(eq(surfaceBindings.agentId, fixture.agentId));
+    expect((await purge()).unlistened).toBe(1);
     expect(await purgeMarks()).toEqual({ deleted: 0, edited: 1 });
   });
 });
@@ -11639,7 +11601,7 @@ describe.each(ENGINES)(
       | "failed"
       | "budget_refused"
       | "throws";
-    const judge = (said: Said): M1Judge => ({
+    const judge = (said: Said): Pick<M1Judge, "judge"> => ({
       judge: async (subject) => {
         if (said === "throws") throw new Error("the model is down");
         const spoke = said === "speak" || said === "btw" || said === "tell";
@@ -13807,95 +13769,6 @@ describe.each(ENGINES)(
         expect(await unaskedTurns()).toEqual([]);
       });
 
-      test("a reply the buffer's limit takes at once goes to the work, with no wait left behind", async () => {
-        const fixture = await agentInSlack("main", { rollout: "shadow" });
-        const { handle } = handler();
-        const OTHER = "100.000700";
-        await deliver(fixture, mention(THREAD));
-        await deliver(fixture, mention(OTHER));
-        expect(await drain(handle)).toMatchObject({ processed: 2 });
-        const opened = await sessionsOf(fixture);
-        expect(opened).toHaveLength(2);
-        for (const session of opened) {
-          await db
-            .update(sessions)
-            .set({ status: "queued" })
-            .where(eq(sessions.id, session.id));
-        }
-        expect(
-          await schema
-            .createPostgresInstallationConfigStore(db)
-            .importValue("judgment_buffer_limit_per_channel", 1),
-        ).toBe(true);
-        await rollout(fixture, "on");
-        // A newer reply of the other work takes the channel's one place.
-        await deliver(
-          fixture,
-          message("100.000900", { thread_ts: OTHER, text: "a later one" }),
-        );
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-        await deliver(fixture, reply());
-        expect(await drain(handle)).toMatchObject({ processed: 1 });
-        const [input] = await replyInput();
-        expect(input).toMatchObject({ held: false, body: null });
-        expect(input?.turnId).not.toBeNull();
-        // Only the newer reply's judgment waits; the older one's is ended
-        // and kept, so the post is not held again.
-        const left = await judgments();
-        expect(left).toHaveLength(2);
-        expect(left).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ grade: "m1_to_task", outcome: null }),
-            expect.objectContaining({ grade: "m1_to_task", outcome: "failed" }),
-          ]),
-        );
-      });
-
-      test("a reply the buffer's limit took while it waited, its record ended by the judge, is not held again", async () => {
-        const fixture = await agentInSlack("main", { rollout: "shadow" });
-        const { handle } = handler();
-        const OTHER = "100.000700";
-        await deliver(fixture, mention(THREAD));
-        await deliver(fixture, mention(OTHER));
-        expect(await drain(handle)).toMatchObject({ processed: 2 });
-        const opened = await sessionsOf(fixture);
-        for (const session of opened) {
-          await db
-            .update(sessions)
-            .set({ status: "queued" })
-            .where(eq(sessions.id, session.id));
-        }
-        expect(
-          await schema
-            .createPostgresInstallationConfigStore(db)
-            .importValue("judgment_buffer_limit_per_channel", 1),
-        ).toBe(true);
-        await rollout(fixture, "on");
-        await deliver(fixture, reply());
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-        // A newer reply of the other work takes the channel's one place.
-        await deliver(
-          fixture,
-          message("100.000900", { thread_ts: OTHER, text: "a later one" }),
-        );
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-        expect(await replyInput()).toEqual([]);
-        // The judge finds the older reply's row gone and ends its record.
-        await judgeReplies("speak");
-        await due();
-        expect(await drain(handle)).toMatchObject({ processed: 2 });
-        const told = await Promise.all(
-          opened.map((session) => messagesOf(session.id)),
-        );
-        expect(told.flat()).toEqual(
-          expect.arrayContaining(["and the next step", "a later one"]),
-        );
-        expect(await judgments()).toEqual([
-          expect.objectContaining({ grade: "m1_to_task", outcome: "failed" }),
-          expect.objectContaining({ grade: "m1_to_task", outcome: "judged" }),
-        ]);
-      });
-
       test("a reply evicted while it waits is sent to the work once: a look again, its turn failed, holds nothing", async () => {
         const { fixture, handle } = await workThread("queued");
         await deliver(fixture, reply());
@@ -13905,7 +13778,7 @@ describe.each(ENGINES)(
           .from(schema.conversationInputs)
           .where(eq(schema.conversationInputs.slackTs, REPLY));
         if (held === undefined) throw new Error("not held");
-        // The buffer's limit takes its row before the judge looks at it.
+        // Its row goes before the judge looks at it.
         await db
           .delete(schema.conversationInputs)
           .where(eq(schema.conversationInputs.slackTs, REPLY));

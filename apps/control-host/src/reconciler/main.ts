@@ -38,6 +38,7 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { withRoleDatabase } from "../job-database.ts";
+import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -149,6 +150,7 @@ export function reconcileOnce(
   environment: NodeJS.ProcessEnv,
   logger: ReconcilerLogger,
 ): Promise<ReconcilerRun> {
+  const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
     environment: {
       ...(environment.HEARTBEAT_TTL_SEC === undefined
@@ -192,7 +194,8 @@ export function reconcileOnce(
     purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),
     purgeFailedSlackInboundPayloads: (options) =>
       purgeFailedSlackInboundPayloads(db, options),
-    purgeJudgmentBuffer: (options) => purgeJudgmentBuffer(db, options),
+    purgeJudgmentBuffer: (options) =>
+      purgeJudgmentBuffer(db, { ...options, diskBytes }),
     purgeSlackSourceMarks: (options) =>
       purgeUnknownSlackSourceMarks(db, options),
     pruneChannelSummaryHistory: (options) =>
