@@ -96,6 +96,7 @@ function folderOf(options: {
           version: fold.expectedVersion + 1,
           lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
           skipped: [],
+          deleted: [],
         }
       );
     },
@@ -486,6 +487,7 @@ describe("a batch's fold", () => {
             version: 4,
             lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
             skipped: [],
+            deleted: [],
           };
         },
         recordBatch: async (): Promise<M1BatchWrite> => {

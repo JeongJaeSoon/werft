@@ -53,6 +53,8 @@ function channel(options: {
   const dropped: string[][] = [];
   const unjudged: string[][] = [];
   const logs: { message: string; fields?: Record<string, unknown> }[] = [];
+  const deletedMarks = new Set<string>();
+  let beforeWrite: (() => void) | undefined;
   let version = 0;
   const writes = [...(options.writes ?? [])];
   const answers = [...options.answers];
@@ -107,9 +109,32 @@ function channel(options: {
     recordBatch: async () => {
       throw new Error("a catch-up writes no record");
     },
-    writeSummaryLine: async (_batch, line) => {
+    writeSummaryLine: async (batch, line) => {
       const write = writes.shift();
       if (write !== undefined) return write;
+      const land = beforeWrite;
+      beforeWrite = undefined;
+      land?.();
+      // As the store marks a source: deleted, or edited after the text read.
+      const read = new Map(batch.inputs.map((input) => [input.inputId, input]));
+      const marked = line.sources.flatMap(({ inputId }) => {
+        if (inputId === null) return [];
+        const was = read.get(inputId);
+        const now = buffer.get(inputId);
+        return deletedMarks.has(inputId) ||
+          (was !== undefined && now !== undefined && was.body !== now.body)
+          ? [inputId]
+          : [];
+      });
+      if (marked.length > 0) {
+        return {
+          outcome: "written",
+          version,
+          lineIds: [],
+          skipped: marked,
+          deleted: marked.filter((id) => deletedMarks.has(id)),
+        };
+      }
       lines.push({
         text: line.text,
         sources: line.sources.map(({ inputId, place }) => ({ inputId, place })),
@@ -120,6 +145,7 @@ function channel(options: {
         version,
         lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
         skipped: [],
+        deleted: [],
       };
     },
     dropCaughtUp: async (_batch, posts, dropOptions) => {
@@ -148,6 +174,25 @@ function channel(options: {
     unjudged,
     logs,
     buffer,
+    /** Runs once between the next catch-up's read and its line's write. */
+    betweenReadAndWrite(land: () => void) {
+      beforeWrite = land;
+    },
+    /** Slack's edit of a held post: its buffered row takes the new text. */
+    edit(input: Input, body: string) {
+      buffer.set(input.inputId, {
+        ...input,
+        body,
+        editMark: new Date(base + 3_600_000).toISOString(),
+      });
+    },
+    /**
+     * A delete mark whose delete left this agent's buffered row, as an admin
+     * delete of another agent's records does.
+     */
+    markDeleted(input: Input) {
+      deletedMarks.add(input.inputId);
+    },
     /** Holds `count` short posts, oldest first, or the bodies given. */
     post(count: number, body = (n: number) => `ok ${n}`) {
       const posted: Input[] = [];
@@ -275,6 +320,89 @@ describe("a catch-up whose line is not in the summary", () => {
     ]);
     expect(ch.dropped).toEqual([posted.map((input) => input.inputId)]);
     expect(ch.buffer.size).toBe(0);
+  });
+
+  test("skipped, one of 10 edited since it was read: all 10 stay; the next catch-up reads the new text, writes a line of the 10 and removes them", async () => {
+    const ch = channel({
+      answers: ["people talked about the release", "people agreed to ship"],
+    });
+    const posted = ch.post(10);
+    const edited = posted[3] as Input;
+    ch.betweenReadAndWrite(() => ch.edit(edited, "ok 4, edited"));
+
+    const first = await ch.catchUp();
+
+    expect(ch.lines).toEqual([]);
+    expect(ch.dropped).toEqual([]);
+    expect(first).toEqual({ modelCalled: false, left: [] });
+    expect(ch.buffer.size).toBe(10);
+    expect(lastCatchUpLog(ch.logs)).toMatchObject({
+      read_count: 10,
+      kept_count: 10,
+      dropped_count: 0,
+      deleted_count: 0,
+      summary: "skipped",
+    });
+
+    const second = await ch.catchUp();
+
+    expect(ch.runs[1]).toContain("ok 4, edited");
+    const all = posted.map((input) => input.inputId);
+    expect(ch.lines.map((line) => line.text)).toEqual([
+      "people agreed to ship",
+    ]);
+    expect(ch.lines[0]?.sources.map((source) => source.inputId)).toEqual(all);
+    expect(ch.dropped).toEqual([all]);
+    expect(second).toEqual({ modelCalled: false, left: [] });
+    expect(ch.buffer.size).toBe(0);
+    expect(lastCatchUpLog(ch.logs)).toMatchObject({
+      read_count: 10,
+      dropped_count: 10,
+      summary: "written",
+    });
+  });
+
+  test("skipped, one of 10 deleted since it was read: only that one is removed, uncounted, and 9 stay; the next catch-up writes a line of the 9 and skips nothing", async () => {
+    const ch = channel({
+      answers: ["people talked about the release", "people agreed to ship"],
+    });
+    const posted = ch.post(10);
+    const deleted = posted[6] as Input;
+    ch.betweenReadAndWrite(() => ch.markDeleted(deleted));
+
+    const first = await ch.catchUp();
+
+    expect(ch.lines).toEqual([]);
+    expect(ch.dropped).toEqual([[deleted.inputId]]);
+    expect(ch.unjudged).toEqual([]);
+    expect(first).toEqual({ modelCalled: false, left: [] });
+    const rest = posted
+      .filter((input) => input !== deleted)
+      .map((input) => input.inputId);
+    expect([...ch.buffer.keys()]).toEqual(rest);
+    expect(lastCatchUpLog(ch.logs)).toMatchObject({
+      read_count: 10,
+      kept_count: 9,
+      dropped_count: 1,
+      deleted_count: 1,
+      summary: "skipped",
+    });
+
+    const second = await ch.catchUp();
+
+    expect(ch.lines.map((line) => line.text)).toEqual([
+      "people agreed to ship",
+    ]);
+    expect(ch.lines[0]?.sources.map((source) => source.inputId)).toEqual(rest);
+    expect(ch.dropped).toEqual([[deleted.inputId], rest]);
+    expect(second).toEqual({ modelCalled: false, left: [] });
+    expect(ch.buffer.size).toBe(0);
+    expect(lastCatchUpLog(ch.logs)).toMatchObject({
+      read_count: 9,
+      dropped_count: 9,
+      deleted_count: 0,
+      summary: "written",
+    });
   });
 
   test("invalid: no post is removed", async () => {

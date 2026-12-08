@@ -360,8 +360,21 @@ export async function writeM1SummaryLine(
   batch: JudgmentBatch,
   draft: M1SummaryDraft,
 ): Promise<M1SummaryOutcome | null> {
-  if (!summaryTextFits(draft.text)) return "invalid";
-  if (copiesMessage(draft.text, draft.messages)) return "copied";
+  return (await writeLine(store, batch, draft)).outcome;
+}
+
+/** As writeM1SummaryLine, with the sources a skipped line read since deleted. */
+async function writeLine(
+  store: Pick<M1JudgmentStore, "writeSummaryLine">,
+  batch: JudgmentBatch,
+  draft: M1SummaryDraft,
+): Promise<{
+  outcome: M1SummaryOutcome | null;
+  deleted: readonly ConversationInputId[];
+}> {
+  const done = (outcome: M1SummaryOutcome | null) => ({ outcome, deleted: [] });
+  if (!summaryTextFits(draft.text)) return done("invalid");
+  if (copiesMessage(draft.text, draft.messages)) return done("copied");
   let expectedVersion = draft.expectedVersion;
   for (let attempt = 1; attempt <= M1_SUMMARY_WRITE_ATTEMPTS; attempt += 1) {
     const result = await store.writeSummaryLine(batch, {
@@ -371,19 +384,21 @@ export async function writeM1SummaryLine(
     });
     switch (result.outcome) {
       case "gate_closed":
-        return null;
+        return done(null);
       case "channel_gone":
-        return "channel_gone";
+        return done("channel_gone");
       case "written":
-        return result.lineIds.length > 0 ? "written" : "skipped";
+        return result.lineIds.length > 0
+          ? done("written")
+          : { outcome: "skipped", deleted: result.deleted };
       case "conflict":
         expectedVersion = result.version;
         continue;
       default:
-        return "invalid";
+        return done("invalid");
     }
   }
-  return "lost";
+  return done("lost");
 }
 
 type VoidLogger = {
@@ -575,10 +590,12 @@ export function createM1BatchJudge(deps: {
     },
     // Its posts stay in the batch unless the call read them and its line is
     // in the summary, or it found nothing worth keeping: one not written
-    // (copied, invalid, lost) leaves them for the next catch-up, which reads
-    // them again. A channel
-    // gone takes them, counted unjudged. It makes no M1 call, so
-    // `modelCalled` is false.
+    // (copied, invalid, lost, skipped) leaves them for the next catch-up,
+    // which reads them again. A skipped line read a message deleted or edited
+    // since: the deleted ones go, as another agent's delete of the records
+    // leaves this one's buffered row, which would skip every line again; the
+    // edited ones stay, read again by their new text. A channel gone takes
+    // them, counted unjudged. It makes no M1 call, so `modelCalled` is false.
     async catchUp(batch) {
       const caught = await deps.judge.catchUp(subjectOfBatch(batch));
       if (caught.outcome !== "caught_up") {
@@ -591,19 +608,17 @@ export function createM1BatchJudge(deps: {
         }
         return { modelCalled: false, left: [] };
       }
-      const line =
+      const { outcome: line, deleted } =
         caught.summary === null
-          ? "nothing_to_keep"
-          : await writeM1SummaryLine(deps.store, batch, caught.summary);
+          ? { outcome: "nothing_to_keep" as const, deleted: [] }
+          : await writeLine(deps.store, batch, caught.summary);
       let dropped = 0;
-      // `skipped`: a message it read was deleted or edited since, which takes
-      // a written line away alike.
-      if (
-        line === "nothing_to_keep" ||
-        line === "written" ||
-        line === "skipped"
-      ) {
+      const read = new Set(ids(caught.read));
+      const deletedRead = deleted.filter((id) => read.has(id));
+      if (line === "nothing_to_keep" || line === "written") {
         dropped = await deps.store.dropCaughtUp(batch, ids(caught.read));
+      } else if (line === "skipped" && deletedRead.length > 0) {
+        dropped = await deps.store.dropCaughtUp(batch, deletedRead);
       } else if (line === "channel_gone") {
         dropped = await deps.store.dropCaughtUp(batch, ids(caught.read), {
           unjudged: true,
@@ -614,7 +629,9 @@ export function createM1BatchJudge(deps: {
         batch_id: batch.id,
         read_count: caught.read.length,
         left_count: caught.left.length,
+        kept_count: caught.read.length - dropped,
         dropped_count: dropped,
+        deleted_count: deletedRead.length,
         summary: line,
       });
       if (line === "written") await fold(batch);

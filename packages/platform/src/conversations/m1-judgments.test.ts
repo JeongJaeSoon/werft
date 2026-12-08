@@ -183,6 +183,7 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
           version: line.expectedVersion + 1,
           lineIds: [randomUUID() as never],
           skipped: [],
+          deleted: [],
         }
       );
     },
@@ -592,7 +593,15 @@ describe("the summary line (a1/J8)", () => {
   test("a source marked since it was read, or a closed gate, adds no line", async () => {
     const skipped = batchStore(
       [],
-      [{ outcome: "written", version: 4, lineIds: [], skipped: [] }],
+      [
+        {
+          outcome: "written",
+          version: 4,
+          lineIds: [],
+          skipped: [],
+          deleted: [],
+        },
+      ],
     );
     await createM1BatchJudge({
       judge: judgedWith("someone asked for a review"),
