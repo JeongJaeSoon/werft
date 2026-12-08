@@ -1,0 +1,694 @@
+import { randomUUID } from "node:crypto";
+import {
+  type AgentId,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
+  MEMORY_TITLE_MAX_LENGTH,
+  type MemoryAccess,
+  type MemoryHarvestRefusalReason,
+  type MemoryHarvestTurnRefusal,
+  memoryShownPath,
+} from "@werft-ai/contracts";
+import {
+  bodyBytes,
+  type CheckedMemoryFile,
+  checkMemoryFile,
+  lineUpMemoryFile,
+  MEMORY_INDEX_PATH,
+  type MemoryHarvestFileResult,
+  type MemoryHarvestResult,
+  type MemoryTurnRef,
+  type MemoryUnreadFile,
+  memoryFileNeedsLineUp,
+  memoryFolderOverLimit,
+  memoryHarvestDeletion,
+  memoryHarvestRefusal,
+  memoryHarvestWrite,
+  type mergeMemoryLines,
+  newIndexLines,
+  type SourceSet,
+  type StoredMemoryHarvestAnswer,
+  type StoredSourceSet,
+  sourceSetOf,
+  storedMemoryHarvestAnswer,
+  storedSourceSet,
+  unionSourceSets,
+} from "@werft-ai/platform";
+import { and, eq, lt, sql } from "drizzle-orm";
+import { memoryLevelsOf } from "../agents/index.ts";
+import { lockedDeletedSource } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  memoryDocuments,
+  memoryHarvestAnswers,
+  memoryHarvestRefusals,
+  memoryIndexLines,
+  memoryRevisions,
+} from "../schema.ts";
+import { memoryTurnOf } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  type FolderRow,
+  folderRows,
+  lockFolder,
+  revisionBody,
+  revisionText,
+  sha256,
+} from "./folder.ts";
+
+/**
+ * A file's first answer, for its request sent again. What it hands back of
+ * the file is read from the revisions as they are: of a file a person
+ * purged since, or a revision whose text a person erased, nothing is.
+ */
+async function answeredAgain(
+  tx: Database,
+  file: CheckedMemoryFile,
+  kept: StoredMemoryHarvestAnswer,
+): Promise<MemoryHarvestFileResult> {
+  const path = file.path;
+  if (kept.outcome === "accepted") {
+    const [written] = await tx
+      .select({
+        body: memoryRevisions.body,
+        unmerged: memoryRevisions.unmerged,
+        erasedAt: memoryRevisions.erasedAt,
+      })
+      .from(memoryRevisions)
+      .where(
+        and(
+          eq(memoryRevisions.documentId, kept.documentId),
+          eq(memoryRevisions.revision, kept.revision),
+        ),
+      );
+    if (written?.erasedAt != null) {
+      // Erased since: answered as a purged file is, with none of its text.
+      // An empty body would be laid out as the session's file.
+      return file.body === null
+        ? { path, outcome: "unchanged" }
+        : { path, outcome: "accepted", revision: kept.revision, body: null };
+    }
+    if (file.body === null) {
+      // A deletion that was not carried out: purged since, the file is gone
+      // as the session left it.
+      return written === undefined
+        ? { path, outcome: "unchanged" }
+        : {
+            path,
+            outcome: "accepted",
+            revision: kept.revision,
+            body: written.body,
+          };
+    }
+    return {
+      path,
+      outcome: "accepted",
+      revision: kept.revision,
+      body:
+        written === undefined || written.body === file.body
+          ? null
+          : written.body,
+      ...(written?.unmerged != null && written.unmerged.length > 0
+        ? { unmerged: written.unmerged }
+        : {}),
+    };
+  }
+  if (kept.outcome === "refused") {
+    const { apart, ...refused } = kept;
+    const current =
+      apart === undefined
+        ? null
+        : await revisionBody(tx, apart.documentId, apart.current);
+    return {
+      path,
+      ...refused,
+      ...(apart !== undefined && current !== null
+        ? {
+            held: apart.held,
+            current: { revision: apart.current, body: current },
+          }
+        : {}),
+    };
+  }
+  return { path, ...kept };
+}
+
+/**
+ * The path a refusal row keeps, shown as a notice shows it and cut to the
+ * path limit in code points. PostgreSQL text cannot hold the NUL a name may
+ * have, nor the lone surrogate: sent as it is, the row would lose its end or
+ * be refused whole.
+ */
+function refusalPath(path: string): string {
+  const kept = [...memoryShownPath(path)];
+  return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
+}
+
+async function recordRefusal(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    turn: MemoryTurnRef;
+    path: string;
+    bodySha256: string;
+    reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
+    /** How a body over the size limit came, when it was not handed in so. */
+    way?: "merged" | "held_apart";
+  },
+): Promise<void> {
+  const values = {
+    reason: input.reason,
+    cause:
+      input.reason === "size" ? (input.way ?? ("handed_in" as const)) : null,
+    sessionId: input.turn.sessionId,
+    turnId: input.turn.turn,
+  };
+  await tx
+    .insert(memoryHarvestRefusals)
+    .values({
+      ...values,
+      workspaceId: input.workspaceId,
+      agentId: input.turn.agentId,
+      path: refusalPath(input.path),
+      bodySha256: input.bodySha256,
+    })
+    .onConflictDoUpdate({
+      target: [
+        memoryHarvestRefusals.agentId,
+        memoryHarvestRefusals.path,
+        memoryHarvestRefusals.bodySha256,
+      ],
+      set: { ...values, lastAt: sql`now()` },
+    });
+}
+
+/** A refusal row in a savepoint of its own: the row only records the refusal. */
+async function recordRefusalAlone(
+  tx: Database,
+  input: Parameters<typeof recordRefusal>[1],
+): Promise<void> {
+  try {
+    await tx.transaction((savepoint) => recordRefusal(savepoint, input));
+  } catch {
+    // The answer still says it.
+  }
+}
+
+type HarvestTurnRow = NonNullable<Awaited<ReturnType<typeof memoryTurnOf>>>;
+
+/** The turn a harvest is for, once it may hand files in. */
+type HarvestTurn = {
+  ref: MemoryTurnRef;
+  row: HarvestTurnRow;
+  workspaceId: string;
+  sources: SourceSet;
+  /** Why every body it hands in is refused, whatever the body holds. */
+  whole: MemoryHarvestRefusalReason | null;
+};
+
+/**
+ * Reads the turn's row again and judges whether it may hand anything in:
+ * only the attempt the turn was handed to, and only for the last turn its
+ * session handed out, since an earlier turn's name would carry what a
+ * later, narrower one wrote.
+ */
+async function judgedTurn(
+  tx: Database,
+  ref: MemoryTurnRef,
+): Promise<HarvestTurn | { refused: MemoryHarvestTurnRefusal }> {
+  const row = await memoryTurnOf(tx, ref.sessionId, ref.turn);
+  if (row === null || row.workspaceId === null) return { refused: "no_turn" };
+  const workspaceId = row.workspaceId;
+  // A turn refused whole leaves one line under its session's agent, however
+  // many requests it is refused over: what it wrote was not taken, and no
+  // file's refusal says so.
+  const refusedWhole = async (refused: MemoryHarvestTurnRefusal) => {
+    if (row.agentId !== null) {
+      await recordRefusalAlone(tx, {
+        workspaceId,
+        turn: { ...ref, agentId: row.agentId as AgentId },
+        path: MEMORY_HARVEST_WHOLE_TURN_PATH,
+        bodySha256: sha256(`${ref.sessionId}:${ref.turn}`),
+        reason: refused,
+      });
+    }
+    return { refused };
+  };
+  if (row.attemptId !== ref.attemptId || row.later) {
+    return refusedWhole("no_turn");
+  }
+  const [levels] = rowsOf<{
+    agent_access: string | null;
+    ceiling: string | null;
+  }>(await tx.execute(sql`SELECT ${memoryLevelsOf(ref.agentId, workspaceId)}`));
+  const refused = memoryHarvestRefusal({
+    agentId: ref.agentId,
+    sessionAgentId: row.agentId as AgentId | null,
+    agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
+    ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
+    turnAccess: row.memoryAccess as MemoryAccess | null,
+    mounted: row.mounted,
+  });
+  if (refused !== null) return refusedWhole(refused);
+
+  const sources = sourceSetOf(row.sources);
+  const whole: MemoryHarvestRefusalReason | null = sources.overflow
+    ? "sources_overflow"
+    : (await lockedDeletedSource(tx, {
+          workspaceId,
+          sessionId: ref.sessionId,
+          sources: row.sources,
+          throughTurn: ref.turn,
+        })) !== null
+      ? "source_deleted"
+      : null;
+  return { ref, row, workspaceId, sources, whole };
+}
+
+/**
+ * The same request of the same turn is that request sent again, its answer
+ * lost: it is answered as it was and nothing is written, whatever any
+ * session wrote since. Judged again, a file taken out would take out one
+ * another session wrote back, and one answered as already so would be
+ * merged into what others made of it since. A turn's next hand-in of a file
+ * differs in its base revision or its body.
+ */
+function harvestRequest(
+  ref: MemoryTurnRef,
+  sorted: readonly CheckedMemoryFile[],
+  unread: readonly MemoryUnreadFile[],
+) {
+  return {
+    sessionId: ref.sessionId,
+    turnId: ref.turn,
+    requestSha256: sha256(
+      JSON.stringify([
+        sorted.map((file) => [file.path, file.baseRevision, file.body]),
+        unread.map((file) => [
+          file.path,
+          file.bytes,
+          file.bodySha256,
+          file.reason,
+        ]),
+      ]),
+    ),
+  };
+}
+
+type HarvestRequest = ReturnType<typeof harvestRequest>;
+
+/** The first answer of a request sent again; null for a request not answered yet. */
+async function answerAgain(
+  tx: Database,
+  request: HarvestRequest,
+  sorted: readonly CheckedMemoryFile[],
+  unread: readonly MemoryUnreadFile[],
+): Promise<MemoryHarvestResult | null> {
+  const [answered] = await tx
+    .select({ answer: memoryHarvestAnswers.answer })
+    .from(memoryHarvestAnswers)
+    .where(
+      and(
+        eq(memoryHarvestAnswers.sessionId, request.sessionId),
+        eq(memoryHarvestAnswers.turnId, request.turnId),
+        eq(memoryHarvestAnswers.requestSha256, request.requestSha256),
+      ),
+    );
+  if (answered === undefined) return null;
+  const again: MemoryHarvestFileResult[] = [];
+  for (const [at, file] of sorted.entries()) {
+    const kept = answered.answer[at];
+    if (kept !== undefined) again.push(await answeredAgain(tx, file, kept));
+  }
+  return {
+    files: [
+      ...again,
+      ...unread.map((file) => ({
+        path: file.path,
+        outcome: "refused" as const,
+        reason: file.reason,
+      })),
+    ],
+  };
+}
+
+type FileOutcome = {
+  result: MemoryHarvestFileResult;
+  row?: FolderRow;
+  documentId?: string;
+};
+
+async function refuseFile(
+  db: Database,
+  turn: HarvestTurn,
+  path: string,
+  body: string,
+  reason: MemoryHarvestRefusalReason,
+  way?: "merged" | "held_apart",
+): Promise<FileOutcome> {
+  await recordRefusal(db, {
+    workspaceId: turn.workspaceId,
+    turn: turn.ref,
+    path,
+    bodySha256: sha256(body),
+    reason,
+    ...(way === undefined ? {} : { way }),
+  });
+  return {
+    result: {
+      path,
+      outcome: "refused",
+      reason,
+      ...(way === undefined ? {} : { merged: true as const }),
+    },
+  };
+}
+
+async function harvestDeletion(
+  db: Database,
+  doc: FolderRow | undefined,
+  path: string,
+  baseRevision: number | null,
+): Promise<FileOutcome> {
+  const deletion = memoryHarvestDeletion({
+    state: doc?.state ?? "absent",
+    exists: doc !== undefined,
+    baseRevision,
+    currentRevision: doc?.currentRevision ?? null,
+  });
+  if (doc === undefined || deletion.kind === "unchanged") {
+    return { result: { path, outcome: "unchanged" } };
+  }
+  if (deletion.kind === "hand_back") {
+    return {
+      documentId: doc.id,
+      result: {
+        path,
+        outcome: "accepted",
+        revision: deletion.revision,
+        body: (await revisionBody(db, doc.id, deletion.revision)) ?? "",
+      },
+    };
+  }
+  await db
+    .update(memoryDocuments)
+    .set({ state: deletion.to })
+    .where(eq(memoryDocuments.id, doc.id));
+  return {
+    result: { path, outcome: "deleted" },
+    row: { ...doc, state: deletion.to },
+  };
+}
+
+async function harvestBody(
+  db: Database,
+  turn: HarvestTurn,
+  folder: ReadonlyMap<string, FolderRow>,
+  file: CheckedMemoryFile & { body: string },
+  variableValues: readonly string[],
+  merge: typeof mergeMemoryLines,
+): Promise<FileOutcome> {
+  const path = file.path;
+  if (turn.whole !== null)
+    return refuseFile(db, turn, path, file.body, turn.whole);
+  const doc = folder.get(path);
+  const state = doc?.state ?? "absent";
+  let body = file.body;
+  let verdict = file.verdict ?? checkMemoryFile({ path, body, variableValues });
+  let unmerged: string[] = [];
+  let merged = false;
+  // Set when both sessions changed the file too much to be lined up: the
+  // folder's file as it stands, which stays.
+  let apart: { revision: number; body: string } | undefined;
+  const currentRevision = doc?.currentRevision ?? null;
+  if (
+    doc !== undefined &&
+    currentRevision !== null &&
+    memoryFileNeedsLineUp({
+      path,
+      state,
+      verdict,
+      baseRevision: file.baseRevision,
+      currentRevision,
+    })
+  ) {
+    const current = (await revisionBody(db, doc.id, currentRevision)) ?? "";
+    const lined = lineUpMemoryFile({
+      path,
+      mine: body,
+      verdict,
+      current,
+      base:
+        file.baseRevision === null
+          ? null
+          : await revisionText(db, doc.id, file.baseRevision),
+      active: state === "active",
+      variableValues,
+      merge,
+    });
+    ({ body, verdict, unmerged, merged } = lined);
+    if (lined.apart) apart = { revision: currentRevision, body: current };
+  }
+  if (verdict.kind === "refused") {
+    return refuseFile(
+      db,
+      turn,
+      path,
+      body,
+      verdict.reason,
+      merged ? "merged" : undefined,
+    );
+  }
+  const bodySha256 = sha256(body);
+  const write = memoryHarvestWrite({
+    state,
+    verdict: verdict.kind,
+    apart: apart !== undefined,
+    sameBody: doc?.bodySha256 === bodySha256,
+  });
+  if (write === null) return { result: { path, outcome: "unchanged" } };
+  if (write.written) {
+    const limit = memoryFolderOverLimit(
+      [...folder.values()],
+      doc,
+      bodyBytes(body),
+    );
+    if (limit !== null) return refuseFile(db, turn, path, body, limit);
+  }
+  // The turn's sources and the file's before it: what is in it came from both.
+  const sources = unionSourceSets(
+    turn.sources,
+    sourceSetOf(doc?.sources ?? null),
+  );
+  if (sources === null) {
+    return refuseFile(db, turn, path, body, "sources_overflow");
+  }
+  const stored = storedSourceSet(sources);
+
+  let documentId = doc?.id;
+  if (documentId === undefined) {
+    documentId = randomUUID();
+    // Held until its first revision is in: an active row needs one.
+    await db.insert(memoryDocuments).values({
+      id: documentId,
+      workspaceId: turn.workspaceId,
+      scope: "agent",
+      agentId: turn.ref.agentId,
+      path,
+      state: "quarantined",
+    });
+  }
+  const revision = (doc?.lastRevision ?? 0) + 1;
+  await db.insert(memoryRevisions).values({
+    documentId,
+    revision,
+    title: path,
+    body,
+    bodySha256,
+    scanStatus: write.clean ? "clean" : "quarantined",
+    authorSessionId: turn.ref.sessionId,
+    authorTurnId: turn.ref.turn,
+    sources: stored,
+    unmerged: unmerged.length > 0 ? unmerged : null,
+    adoptedAt: write.clean ? new Date() : null,
+  });
+  await db
+    .update(memoryDocuments)
+    .set({
+      state: write.to,
+      ...(write.written ? { currentRevision: revision } : {}),
+    })
+    .where(eq(memoryDocuments.id, documentId));
+  if (
+    write.written &&
+    path === MEMORY_INDEX_PATH &&
+    turn.row.sources !== null
+  ) {
+    const previous =
+      doc?.currentRevision != null
+        ? ((await revisionBody(db, documentId, doc.currentRevision)) ?? "")
+        : "";
+    const lines = newIndexLines(previous, body);
+    if (lines.length > 0) {
+      await db
+        .insert(memoryIndexLines)
+        .values(
+          lines.map((line) => ({
+            documentId: documentId as string,
+            lineSha256: sha256(line),
+            sources: turn.row.sources as StoredSourceSet,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+  }
+  const kept: FolderRow = {
+    id: documentId,
+    path,
+    state: write.to,
+    currentRevision: write.written ? revision : (doc?.currentRevision ?? null),
+    bodySha256: write.written ? bodySha256 : (doc?.bodySha256 ?? null),
+    bytes: write.written ? bodyBytes(body) : (doc?.bytes ?? null),
+    sources: write.written ? stored : (doc?.sources ?? null),
+    lastRevision: revision,
+  };
+  if (apart !== undefined) {
+    // Recorded as not taken, under the hash of the revision held apart.
+    await refuseFile(db, turn, path, body, "size", "held_apart");
+    return {
+      row: kept,
+      documentId,
+      result: {
+        path,
+        outcome: "refused",
+        reason: "size",
+        merged: true,
+        held: revision,
+        current: apart,
+      },
+    };
+  }
+  return {
+    row: kept,
+    documentId,
+    result: write.clean
+      ? {
+          path,
+          outcome: "accepted",
+          revision,
+          body: body === file.body ? null : body,
+          ...(unmerged.length > 0 ? { unmerged } : {}),
+        }
+      : { path, outcome: "quarantined", revision },
+  };
+}
+
+/**
+ * One file, in a savepoint of its own: a file the database will not take is
+ * refused alone, its savepoint goes, and the turn's other files are kept.
+ */
+async function harvestFileAlone(
+  tx: Database,
+  turn: HarvestTurn,
+  folder: ReadonlyMap<string, FolderRow>,
+  file: CheckedMemoryFile,
+  variableValues: readonly string[],
+  merge: typeof mergeMemoryLines,
+): Promise<FileOutcome> {
+  const body = file.body;
+  try {
+    return await tx.transaction((savepoint) =>
+      body === null
+        ? harvestDeletion(
+            savepoint,
+            folder.get(file.path),
+            file.path,
+            file.baseRevision,
+          )
+        : harvestBody(
+            savepoint,
+            turn,
+            folder,
+            { ...file, body },
+            variableValues,
+            merge,
+          ),
+    );
+  } catch {
+    await recordRefusalAlone(tx, {
+      workspaceId: turn.workspaceId,
+      turn: turn.ref,
+      path: file.path,
+      bodySha256: sha256(body ?? ""),
+      reason: "check_failed",
+    });
+    return {
+      result: { path: file.path, outcome: "refused", reason: "check_failed" },
+    };
+  }
+}
+
+/**
+ * Writes what a turn handed in, in its caller's transaction: the turn judged
+ * again, then each file under the folder's lock, then the answer kept for
+ * the request sent again.
+ */
+export async function harvestIn(
+  tx: Database,
+  ref: MemoryTurnRef,
+  files: readonly CheckedMemoryFile[],
+  variableValues: readonly string[],
+  unread: readonly MemoryUnreadFile[],
+  merge: typeof mergeMemoryLines,
+): Promise<MemoryHarvestResult> {
+  const turn = await judgedTurn(tx, ref);
+  if ("refused" in turn) return turn;
+
+  await lockFolder(tx, ref.agentId);
+  const rows = await folderRows(tx, turn.workspaceId, ref.agentId);
+  const folder = new Map(rows.map((one) => [one.path, one]));
+  const sorted = [...files].sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  );
+  const request = harvestRequest(ref, sorted, unread);
+  const again = await answerAgain(tx, request, sorted, unread);
+  if (again !== null) return again;
+
+  const results: MemoryHarvestFileResult[] = [];
+  const answers: StoredMemoryHarvestAnswer[] = [];
+  for (const file of sorted) {
+    const outcome = await harvestFileAlone(
+      tx,
+      turn,
+      folder,
+      file,
+      variableValues,
+      merge,
+    );
+    if (outcome.row !== undefined) folder.set(file.path, outcome.row);
+    results.push(outcome.result);
+    answers.push(storedMemoryHarvestAnswer(outcome.result, outcome.documentId));
+  }
+  // A file handed in without its body is recorded as not taken, under the
+  // hash and the reason its worker gave.
+  for (const file of unread) {
+    await recordRefusalAlone(tx, {
+      workspaceId: turn.workspaceId,
+      turn: ref,
+      path: file.path,
+      bodySha256: file.bodySha256,
+      reason: file.reason,
+    });
+    results.push({ path: file.path, outcome: "refused", reason: file.reason });
+  }
+  // Only a session's last turn hands in: its earlier turns' answers go.
+  await tx
+    .delete(memoryHarvestAnswers)
+    .where(
+      and(
+        eq(memoryHarvestAnswers.sessionId, request.sessionId),
+        lt(memoryHarvestAnswers.turnId, request.turnId),
+      ),
+    );
+  await tx.insert(memoryHarvestAnswers).values({ ...request, answer: answers });
+  return { files: results };
+}

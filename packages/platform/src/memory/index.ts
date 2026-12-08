@@ -19,6 +19,13 @@ export {
   checkMemoryFile,
   type MemoryFileVerdict,
 } from "./harvest-checks.ts";
+export {
+  lineUpMemoryFile,
+  memoryFileNeedsLineUp,
+  memoryHarvestDeletion,
+  memoryHarvestWrite,
+  storedMemoryHarvestAnswer,
+} from "./harvest-plan.ts";
 export { mergeMemoryLines, newIndexLines } from "./index-merge.ts";
 export {
   MEMORY_FOLDER_MAX_BYTES,
