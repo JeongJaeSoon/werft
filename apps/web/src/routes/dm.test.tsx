@@ -1603,7 +1603,7 @@ describe("웹 DM 입력창", () => {
       const messages = await pane("글");
       await within(messages).findByRole("textbox", { name: FIELD });
       await waitFor(() => {
-        const read = view.services.queryClient.getQueryCache().find({
+        const [read] = view.services.queryClient.getQueryCache().findAll({
           predicate: (query) => query.queryKey.includes("linked-accounts"),
         });
         expect(read?.state.status).toBe(settled);
