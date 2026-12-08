@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
+  beatWhileLeased,
   countLockWaits,
+  isProxyRefusal,
   LeaseClock,
   lockWaitTable,
   noData,
   passPhases,
   phaseSummary,
+  proxy503ByPath,
   type Reply,
   Reservoir,
   replyKind,
   rssByConnections,
   sendUntilSettled,
   waitSummary,
+  wholeMs,
 } from "../scripts/seat-load/worker-metrics.ts";
 
 const envelope = (status: number, code: string, retryable: boolean): Reply => ({
@@ -108,6 +112,169 @@ describe("sendUntilSettled", () => {
     });
     expect(settled).toEqual({ kind: "gave_up" });
     expect(calls.sent()).toBe(1);
+  });
+});
+
+describe("beatWhileLeased", () => {
+  // Timers that fire only when the test moves the clock to them, `early` ms
+  // before the instant they were set for.
+  const fakeClock = (early = 0) => {
+    let now = 0;
+    const timers: { due: number; fire: () => void }[] = [];
+    const asked: number[] = [];
+    return {
+      now: () => now,
+      asked,
+      sleep: (ms: number) =>
+        new Promise<void>((fire) => {
+          asked.push(ms);
+          timers.push({ due: now + ms - early, fire });
+        }),
+      async run<T>(loop: Promise<T>): Promise<T> {
+        let ended = false;
+        void loop.finally(() => {
+          ended = true;
+        });
+        for (let fired = 0; fired < 1_000 && !ended; fired += 1) {
+          timers.sort((a, b) => a.due - b.due);
+          const timer = timers.shift();
+          if (timer) {
+            now = Math.max(now, timer.due);
+            timer.fire();
+          }
+          await new Promise((settle) => setImmediate(settle));
+        }
+        if (!ended) throw new Error("the beat loop did not end");
+        return await loop;
+      },
+    };
+  };
+
+  test("whole milliseconds, never fewer than asked", () => {
+    expect(wholeMs(18_000.4)).toBe(18_001);
+    expect(wholeMs(0.3)).toBe(1);
+    expect(wholeMs(2_000)).toBe(2_000);
+    expect(wholeMs(-5)).toBe(0);
+  });
+
+  test("a gateway that never answers gets one beat, and the lease is given up at its end though each timer fires 0.4 ms early", async () => {
+    const clock = fakeClock(0.4);
+    let beats = 0;
+    const ended = await clock.run(
+      beatWhileLeased({
+        intervalMs: 2_000,
+        leaseLeft: () => 20_000 - clock.now(),
+        stopped: () => false,
+        beat: () => {
+          beats += 1;
+          return new Promise(() => {});
+        },
+        sleep: clock.sleep,
+      }),
+    );
+    expect(ended).toBe("gave_up");
+    expect(beats).toBe(1);
+    expect(clock.asked).toEqual([2_000, 18_001]);
+    expect(clock.now()).toBeGreaterThanOrEqual(20_000);
+  });
+
+  test("answered beats go out an interval apart and keep the lease", async () => {
+    const clock = fakeClock();
+    let leaseEnds = 20_000;
+    const sentAt: number[] = [];
+    const ended = await clock.run(
+      beatWhileLeased({
+        intervalMs: 2_000,
+        leaseLeft: () => leaseEnds - clock.now(),
+        stopped: () => sentAt.length >= 3,
+        beat: async () => {
+          sentAt.push(clock.now());
+          leaseEnds = clock.now() + 20_000;
+        },
+        sleep: clock.sleep,
+      }),
+    );
+    expect(ended).toBe("stopped");
+    expect(sentAt).toEqual([2_000, 4_000, 6_000]);
+  });
+
+  test("with 3 s of lease left the beat goes out after half of it", async () => {
+    const clock = fakeClock();
+    let beats = 0;
+    const ended = await clock.run(
+      beatWhileLeased({
+        intervalMs: 2_000,
+        leaseLeft: () => 3_000 - clock.now(),
+        stopped: () => false,
+        beat: () => {
+          beats += 1;
+          return new Promise(() => {});
+        },
+        sleep: clock.sleep,
+      }),
+    );
+    expect(ended).toBe("gave_up");
+    expect(beats).toBe(1);
+    expect(clock.asked).toEqual([1_500, 1_500]);
+  });
+
+  test("refused beats are sent again an interval apart until the lease ends", async () => {
+    const clock = fakeClock();
+    const sentAt: number[] = [];
+    const ended = await clock.run(
+      beatWhileLeased({
+        intervalMs: 2_000,
+        leaseLeft: () => 7_000 - clock.now(),
+        stopped: () => false,
+        beat: () => {
+          sentAt.push(clock.now());
+          return Promise.reject(new Error("connection closed"));
+        },
+        sleep: clock.sleep,
+      }),
+    );
+    expect(ended).toBe("gave_up");
+    // 2 s, 2 s, then half of what is left each time, down to the last
+    // millisecond: every beat after a wait, none at or after the lease's end.
+    expect(sentAt).toEqual([
+      2_000, 4_000, 5_500, 6_250, 6_625, 6_812, 6_906, 6_953, 6_976, 6_988,
+      6_994, 6_997, 6_998, 6_999,
+    ]);
+  });
+
+  test("a worker stopped during the wait sends no beat", async () => {
+    const clock = fakeClock();
+    let beats = 0;
+    const ended = await clock.run(
+      beatWhileLeased({
+        intervalMs: 2_000,
+        leaseLeft: () => 20_000 - clock.now(),
+        stopped: () => clock.now() >= 2_000,
+        beat: async () => {
+          beats += 1;
+        },
+        sleep: clock.sleep,
+      }),
+    );
+    expect(ended).toBe("stopped");
+    expect(beats).toBe(0);
+  });
+
+  test("a lease already over is given up with no beat and no wait", async () => {
+    const clock = fakeClock();
+    let beats = 0;
+    const ended = await beatWhileLeased({
+      intervalMs: 2_000,
+      leaseLeft: () => 0,
+      stopped: () => false,
+      beat: async () => {
+        beats += 1;
+      },
+      sleep: clock.sleep,
+    });
+    expect(ended).toBe("gave_up");
+    expect(beats).toBe(0);
+    expect(clock.asked).toEqual([]);
   });
 });
 
@@ -221,5 +388,47 @@ describe("summaries say 값 없음 with no samples", () => {
         rss_mib_max: 150,
       },
     ]);
+  });
+});
+
+describe("proxy 503 by path", () => {
+  test("only the proxy's plain-text 503 counts, not the gateway's envelope", () => {
+    expect(
+      isProxyRefusal({
+        status: 503,
+        body: "proxy is at its connection limit\n",
+      }),
+    ).toBe(true);
+    expect(isProxyRefusal(envelope(503, "UNAVAILABLE", true))).toBe(false);
+    expect(isProxyRefusal({ status: 502, body: "upstream" })).toBe(false);
+  });
+
+  test("heartbeat, poll and finalize apart, the rest together by route", () => {
+    const zero = {
+      heartbeat: 0,
+      pending_control: 0,
+      finalize: 0,
+      other: { total: 0, by_route: {} },
+    };
+    expect(proxy503ByPath(new Map())).toEqual(zero);
+    expect(
+      proxy503ByPath(
+        new Map([
+          ["/heartbeat", 7],
+          ["/pending-control", 5],
+          ["/finalize", 2],
+          ["/bootstrap-claim", 3],
+          ["/next-input", 4],
+        ]),
+      ),
+    ).toEqual({
+      heartbeat: 7,
+      pending_control: 5,
+      finalize: 2,
+      other: {
+        total: 7,
+        by_route: { "/bootstrap-claim": 3, "/next-input": 4 },
+      },
+    });
   });
 });

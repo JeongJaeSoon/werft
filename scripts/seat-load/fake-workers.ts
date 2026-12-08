@@ -23,8 +23,21 @@
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/fake-workers.ts --out <file> \
  *     [--sessions 100] [--slots N] [--turns 3] [--turn-sec 60] [--duration 300] \
- *     [--conns 2] [--api-pool 10] [--proxy-connections 256] [--backend fake|kubernetes] \
- *     [--worker-procs N] [--idle-sec 120] [--pass-timeout-sec 0]
+ *     [--conns 2] [--api-pool 10] [--proxy-connections N] [--backend fake|kubernetes] \
+ *     [--worker-procs N] [--idle-sec 120] [--pass-timeout-sec 0] \
+ *     [--egress-conns 0] [--queue-room-mib N]
+ *
+ * The proxy runs as the product starts it: the worker gateway named, so the
+ * workers' calls stand in its control line, and without --proxy-connections
+ * the count it takes from its open-file limit. `--egress-conns N` gives
+ * each worker N more connections through the forward proxy to a sink that
+ * stands for a model or a download, the even ones kept and at rest between
+ * a request every ten seconds, the odd ones a download read slowly (50 ms
+ * in every 5 s) so the proxy has to hold what the sink sends; with 1 a
+ * worker adds one kept connection and no download. With them a
+ * run shows the control calls served while other work holds the proxy, the
+ * proxy's memory per kept connection, and its queues filling to their room
+ * (`--queue-room-mib` sets a smaller one than the product's 2048).
  *
  * A fake worker sends again what a real one sends again: the claim every
  * second until its claim timeout, next-input and finalize (same key) every
@@ -41,6 +54,18 @@
  *   - db.lock_waits.top_waiting_statements: the top 8 waiting statements,
  *     each with its commonest blockers (state: opening words).
  *   - proxy.rss_by_open_links: proxy RSS by bands of open worker links.
+ *   - proxy.listening: the connection count, open-file limit and queue room
+ *     the proxy started with. proxy.stood: connections that found a line
+ *     full and stood in it, by line, with the longest any stood; control
+ *     at 0 is the workers' calls never waiting at the proxy.
+ *     proxy.queued_bytes_max and proxy.loop_lag_ms: what its queues held at
+ *     most, and how late its 100 ms timer fired.
+ *   - egress: the --egress-conns connections' requests, the 503s and cut
+ *     connections among them, and the bytes the slow downloads read.
+ *   - proxy.refused_503_by_path: the proxy's own 503s (plain text, not the
+ *     gateway's envelope) for heartbeat, pending_control, finalize, and the
+ *     other routes. A fake worker makes no model or tool calls, so "other"
+ *     is the claim, next-input and release.
  * A summary with no samples is { status: "no_data", note: "값 없음" }.
  *
  * What it leaves out, by design: worker events, checkpoints (every turn ends
@@ -87,16 +112,21 @@ import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
+import { Link, SlowDownload } from "./link.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
+  beatWhileLeased,
   countLockWaits,
   dist,
+  isProxyRefusal,
   LeaseClock,
   type LockWait,
   lockWaitTable,
+  noData,
   type PassMarks,
   passPhases,
   phaseSummary,
+  proxy503ByPath,
   Reservoir,
   replyKind,
   rssByConnections,
@@ -124,7 +154,16 @@ const TURN_SEC = Number(args.get("--turn-sec") ?? 60);
 const DURATION = Number(args.get("--duration") ?? 300);
 const CONNS = Math.max(1, Number(args.get("--conns") ?? 2));
 const API_POOL = Number(args.get("--api-pool") ?? 10);
-const PROXY_CONNECTIONS = Number(args.get("--proxy-connections") ?? 256);
+// Unset, the proxy takes its count from its open-file limit, as it ships.
+const PROXY_CONNECTIONS = args.has("--proxy-connections")
+  ? Number(args.get("--proxy-connections"))
+  : null;
+const QUEUE_ROOM_MIB = args.has("--queue-room-mib")
+  ? Number(args.get("--queue-room-mib"))
+  : null;
+const EGRESS_CONNS = Math.max(0, Number(args.get("--egress-conns") ?? 0));
+const EGRESS_REQUEST_MS = 10_000;
+const SLOW_READ = { everyMs: 5_000, forMs: 50 };
 const IDLE_SEC = Number(args.get("--idle-sec") ?? 120);
 // The pass loop's own (values.yaml scheduler pass timeout) when set: a pass
 // past it is stopped, as the product kills its pass process.
@@ -149,6 +188,7 @@ const GATEWAY_RETRY_MS = 500;
 const CLAIM_TIMEOUT_MS = 60_000;
 const NEXT_INPUT_WAIT_MS = 20_000;
 const API_HOST = "api.werft-scale.invalid";
+const SINK_HOST = "sink.werft-scale.invalid";
 // A digest reference, which the Kubernetes backend requires; nothing pulls it.
 const WORKER_IMAGE = `registry.invalid/worker@sha256:${new Bun.CryptoHasher("sha256").update("fake-worker").digest("hex")}`;
 const log = (...parts: unknown[]) => console.error("[fake-workers]", ...parts);
@@ -208,6 +248,12 @@ const counters = {
   launch_failed: 0,
   workers_exited_idle: 0,
   workers_terminated: 0,
+  // The --egress-conns connections: requests on the kept ones, proxy 503s
+  // and cut connections on either kind, bytes the slow downloads read.
+  egress_requests: 0,
+  egress_refused_503: 0,
+  egress_errors: 0,
+  egress_download_bytes: 0,
 };
 const startDelays: number[] = [];
 const launchDelays: number[] = [];
@@ -239,89 +285,6 @@ const lognormal = (median: number, sigma: number) => {
   const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   return Math.min(median * Math.exp(sigma * z), median * 10);
 };
-
-// --------------------------------------------- one keep-alive HTTP/1.1 link
-type Reply = { status: number; body: string };
-class Link {
-  private socket: Awaited<ReturnType<typeof Bun.connect>> | null = null;
-  private buffer = "";
-  private waiting: ((r: Reply | Error) => void) | null = null;
-  private chain: Promise<unknown> = Promise.resolve();
-  constructor(
-    private readonly proxyPort: number,
-    private readonly apiPort: number,
-  ) {}
-
-  get connected() {
-    return this.socket !== null;
-  }
-
-  close() {
-    this.socket?.end();
-    this.socket = null;
-  }
-
-  post(path: string, token: string, body: unknown): Promise<Reply> {
-    const next = this.chain.then(() => this.send(path, token, body));
-    this.chain = next.catch(() => undefined);
-    return next;
-  }
-
-  private async open() {
-    counters.link_opens += 1;
-    this.buffer = "";
-    this.socket = await Bun.connect({
-      hostname: "127.0.0.1",
-      port: this.proxyPort,
-      socket: {
-        data: (_s, chunk) => {
-          this.buffer += chunk.toString("latin1");
-          this.drain();
-        },
-        close: () => {
-          this.socket = null;
-          this.waiting?.(new Error("connection closed"));
-          this.waiting = null;
-        },
-        error: () => {
-          this.socket = null;
-          this.waiting?.(new Error("connection error"));
-          this.waiting = null;
-        },
-      },
-    });
-  }
-
-  private drain() {
-    const end = this.buffer.indexOf("\r\n\r\n");
-    if (end < 0 || this.waiting === null) return;
-    const head = this.buffer.slice(0, end);
-    const status = Number(head.split(" ")[1]);
-    const length = Number(/content-length:\s*(\d+)/i.exec(head)?.[1] ?? 0);
-    const bytes = Buffer.from(this.buffer.slice(end + 4), "latin1");
-    if (bytes.length < length) return;
-    const body = bytes.subarray(0, length).toString("utf8");
-    this.buffer = bytes.subarray(length).toString("latin1");
-    const done = this.waiting;
-    this.waiting = null;
-    done({ status, body });
-    if (/connection:\s*close/i.test(head)) this.close();
-  }
-
-  private async send(path: string, token: string, body: unknown) {
-    if (this.socket === null) await this.open();
-    const payload = Buffer.from(JSON.stringify(body));
-    const target = `${API_HOST}:${this.apiPort}`;
-    const head =
-      `POST http://${target}/internal/worker${path} HTTP/1.1\r\n` +
-      `Host: ${target}\r\nContent-Type: application/json\r\n` +
-      `Authorization: Bearer ${token}\r\nContent-Length: ${payload.length}\r\n\r\n`;
-    return await new Promise<Reply>((resolve, reject) => {
-      this.waiting = (r) => (r instanceof Error ? reject(r) : resolve(r));
-      this.socket?.write(Buffer.concat([Buffer.from(head), payload]));
-    });
-  }
-}
 
 // ------------------------------------------------------------- fake worker
 type Launch = {
@@ -380,17 +343,24 @@ class FakeWorker {
   private lost = false;
   private lease = new LeaseClock(0, 0);
   private readonly links: Link[];
+  // The --egress-conns connections, to the sink: kept ones and downloads.
+  private readonly kept: Link[] = [];
+  private readonly downloads: SlowDownload[] = [];
   private turnsLeft: number;
   constructor(
     private readonly launch: WorkerLaunch,
-    proxyPort: number,
+    private readonly proxyPort: number,
     apiPort: number,
+    private readonly sinkPort: number,
     private readonly hooks: WorkerHooks,
   ) {
     this.turnsLeft = launch.turnsLeft;
     this.links = Array.from(
       { length: CONNS },
-      () => new Link(proxyPort, apiPort),
+      () =>
+        new Link(proxyPort, `${API_HOST}:${apiPort}`, () => {
+          counters.link_opens += 1;
+        }),
     );
   }
 
@@ -400,13 +370,58 @@ class FakeWorker {
     return this.links[Math.min(role, this.links.length - 1)] as Link;
   }
 
+  // A stopped worker sends nothing more: what its links had queued is
+  // dropped, not sent after it left.
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
-    for (const link of this.links) link.close();
+    for (const link of [...this.links, ...this.kept]) link.shut();
+    for (const download of this.downloads.splice(0)) {
+      counters.egress_download_bytes += download.received;
+      if (download.status === 503) counters.egress_refused_503 += 1;
+      else if (download.cut) counters.egress_errors += 1;
+      download.stop();
+    }
   }
 
   openLinks() {
-    return this.links.filter((link) => link.connected).length;
+    return [...this.links, ...this.kept, ...this.downloads].filter(
+      (link) => link.connected,
+    ).length;
+  }
+
+  /** Bytes the downloads still running have read. */
+  downloading() {
+    return this.downloads.reduce((sum, d) => sum + d.received, 0);
+  }
+
+  // The worker's other traffic through the proxy, for as long as it holds
+  // the session: even connections kept and at rest between a small request
+  // every ten seconds, odd ones a download read slowly.
+  private egress() {
+    const target = `${SINK_HOST}:${this.sinkPort}`;
+    for (let i = 0; i < EGRESS_CONNS; i += 1) {
+      if (i % 2 === 1) {
+        const download = new SlowDownload(this.proxyPort, target, SLOW_READ);
+        this.downloads.push(download);
+        void download.start("/stream").catch(() => {
+          counters.egress_errors += 1;
+        });
+        continue;
+      }
+      const link = new Link(this.proxyPort, target);
+      this.kept.push(link);
+      void (async () => {
+        while (!this.stopped) {
+          const reply = await link.get("/idle").catch(() => null);
+          if (this.stopped) break;
+          counters.egress_requests += 1;
+          if (reply === null) counters.egress_errors += 1;
+          else if (reply.status === 503) counters.egress_refused_503 += 1;
+          await Bun.sleep(EGRESS_REQUEST_MS);
+        }
+      })();
+    }
   }
 
   private leaseLeft() {
@@ -429,10 +444,15 @@ class FakeWorker {
   ) {
     const t = performance.now();
     try {
-      const reply = await this.link(role).post(path, token, body);
+      const reply = await this.link(role).post(
+        `/internal/worker${path}`,
+        token,
+        body,
+      );
       record(path, performance.now() - t);
       bump(`${path} ${reply.status}`);
       if (reply.status === 503) counters.proxy_503 += 1;
+      if (isProxyRefusal(reply)) bump(`proxy503 ${path}`);
       // A proxy refusal says why in a line of plain text; an API error is
       // its error envelope. Both name a cause, never a credential.
       if (reply.status >= 500)
@@ -488,17 +508,18 @@ class FakeWorker {
       execution_generation: Number(claimed.execution_generation),
       auth_revision: Number(claimed.auth_revision),
     };
+    this.egress();
     let lastBeat = performance.now();
     // apps/worker/src/heartbeat.ts: the lease runs from when the accepted
     // beat went out, and is given up the safety margin before it ends,
     // whether or not a beat is still waiting for its answer.
-    const beats = (async () => {
-      while (!this.stopped) {
-        await Bun.sleep(Math.min(HEARTBEAT_MS, this.leaseLeft()));
-        if (this.stopped) break;
-        if (this.leaseLeft() <= 0) return this.loseOwnership(true);
+    const beats = beatWhileLeased({
+      intervalMs: HEARTBEAT_MS,
+      leaseLeft: () => this.leaseLeft(),
+      stopped: () => this.stopped,
+      beat: () => {
         const sentAt = performance.now();
-        const answered = this.call(1, "/heartbeat", token, {
+        return this.call(1, "/heartbeat", token, {
           ...scope,
           attempt_state: "running",
         }).then(
@@ -522,9 +543,10 @@ class FakeWorker {
             if (!this.stopped) counters.heartbeat_failed += 1;
           },
         );
-        await Promise.race([answered, Bun.sleep(this.leaseLeft())]);
-      }
-    })();
+      },
+    }).then((ended) => {
+      if (ended === "gave_up") this.loseOwnership(true);
+    });
     let idleSince = performance.now();
     while (!this.stopped && !stopping) {
       // worker-host.ts next-input poll: `withRetry` every half second.
@@ -759,6 +781,7 @@ class MemoryBackend implements ExecutionBackend {
 if (ROLE === "workers") {
   const proxyPort = Number(args.get("--proxy-port"));
   const apiPort = Number(args.get("--api-port"));
+  const sinkPort = Number(args.get("--sink-port") ?? 0);
   const send = (message: FromWorkers) => process.send?.(message);
   const live = new Map<string, FakeWorker>();
   const hooks = (type: "claimed" | "finalized" | "done") => (s: string) =>
@@ -766,11 +789,17 @@ if (ROLE === "workers") {
   process.on("message", (message: ToWorkers) => {
     if (message.type === "start") {
       const { key } = message.launch;
-      const worker = new FakeWorker(message.launch, proxyPort, apiPort, {
-        claimed: hooks("claimed"),
-        finalized: hooks("finalized"),
-        done: hooks("done"),
-      });
+      const worker = new FakeWorker(
+        message.launch,
+        proxyPort,
+        apiPort,
+        sinkPort,
+        {
+          claimed: hooks("claimed"),
+          finalized: hooks("finalized"),
+          done: hooks("done"),
+        },
+      );
       live.set(key, worker);
       void worker
         .run()
@@ -782,9 +811,14 @@ if (ROLE === "workers") {
     } else if (message.type === "kill") {
       live.get(message.key)?.stop();
     } else if (message.type === "snapshot") {
+      let downloading = 0;
+      for (const worker of live.values()) downloading += worker.downloading();
       send({
         type: "snapshot",
-        counters,
+        counters: {
+          ...counters,
+          egress_download_bytes: counters.egress_download_bytes + downloading,
+        },
         statuses: Object.fromEntries(statuses),
         latencies: Object.fromEntries(latencies),
         loopLag,
@@ -805,35 +839,148 @@ if (ROLE === "workers") {
   await new Promise(() => {});
 }
 
+// ----------------------------------------------------------- sink process
+// What the --egress-conns connections reach: `/idle` answers two bytes on a
+// kept connection, anything else is a body with no end, 64 KiB a second and
+// less when the reader is behind. Apart from the proxy, whose memory and
+// event loop are the ones under measure.
+const SINK_PIECE = new Uint8Array(16 * 1024);
+if (ROLE === "sink") {
+  type Asked = { head: string; streaming: boolean; behind: boolean };
+  const streams = new Set<import("bun").Socket<Asked>>();
+  const sink = Bun.listen<Asked>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        socket.data = { head: "", streaming: false, behind: false };
+      },
+      data(socket, chunk) {
+        const asked = socket.data;
+        if (asked.streaming) return;
+        asked.head += chunk.toString("latin1");
+        for (;;) {
+          const end = asked.head.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          const path = asked.head.slice(0, end).split(" ")[1];
+          asked.head = asked.head.slice(end + 4);
+          if (path === "/idle") {
+            socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+            continue;
+          }
+          socket.write(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\n\r\n",
+          );
+          asked.streaming = true;
+          streams.add(socket);
+          return;
+        }
+      },
+      drain(socket) {
+        socket.data.behind = false;
+      },
+      close(socket) {
+        streams.delete(socket);
+      },
+      error(socket) {
+        streams.delete(socket);
+      },
+    },
+  });
+  setInterval(() => {
+    for (const socket of streams) {
+      if (socket.data.behind) continue;
+      // What the socket does not take is not sent later: the body is filler.
+      if (socket.write(SINK_PIECE) < SINK_PIECE.byteLength)
+        socket.data.behind = true;
+    }
+  }, 250);
+  process.on("message", () => process.exit(0));
+  process.send?.({ type: "listening", port: sink.port });
+  await new Promise(() => {});
+}
+
 // ---------------------------------------------------------- proxy process
 // The proxy runs apart, as its own container does, so its RSS is its own.
+type ProxyListening = {
+  max_connections: number;
+  open_files: number | null;
+  queue_room_bytes: number;
+};
+type ProxyStood = ReturnType<
+  Awaited<ReturnType<typeof startEgressProxy>>["stood"]
+>;
 type FromProxy =
-  | { type: "listening"; port: number }
-  | { type: "rss"; bytes: number };
+  | { type: "listening"; port: number; started: ProxyListening | null }
+  | {
+      type: "sample";
+      rssBytes: number;
+      queuedBytes: number;
+      stood: ProxyStood;
+      loopLag: number[];
+    };
 if (ROLE === "proxy") {
   const apiPort = Number(args.get("--api-port"));
+  const sinkPort = Number(args.get("--sink-port") ?? 0);
   const send = (message: FromProxy) => process.send?.(message);
+  const gateway = { host: API_HOST, port: apiPort };
+  let started: ProxyListening | null = null;
   const proxy = await startEgressProxy({
     hostname: "127.0.0.1",
     port: 0,
-    logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
-    policy: { allow: [], allowPrivate: [{ host: API_HOST, port: apiPort }] },
+    logger: {
+      debug() {},
+      // What the proxy says it started with, as an operator reads it.
+      info(message: string, fields: ProxyListening) {
+        if (message !== "Egress proxy listening") return;
+        started = {
+          max_connections: fields.max_connections,
+          open_files: fields.open_files,
+          queue_room_bytes: fields.queue_room_bytes,
+        };
+      },
+      warn() {},
+      error() {},
+    } as never,
+    policy: {
+      allow: [],
+      allowPrivate: [
+        gateway,
+        ...(sinkPort > 0 ? [{ host: SINK_HOST, port: sinkPort }] : []),
+      ],
+    },
+    // The worker gateway named, as the chart and compose name it.
+    gateway,
     // Every fake worker dials from 127.0.0.1; a real one has an address of
     // its own, so the per-client count would only measure this harness.
     maxConnectionsPerClient: Number.MAX_SAFE_INTEGER,
-    maxConnections: PROXY_CONNECTIONS,
+    ...(PROXY_CONNECTIONS === null
+      ? {}
+      : { maxConnections: PROXY_CONNECTIONS }),
+    ...(QUEUE_ROOM_MIB === null
+      ? {}
+      : { queueRoomBytes: QUEUE_ROOM_MIB * 2 ** 20 }),
     selfAddresses: () => [],
-    resolve: async (host) => (host === API_HOST ? ["127.0.0.1"] : []),
+    resolve: async (host) =>
+      host === API_HOST || host === SINK_HOST ? ["127.0.0.1"] : [],
   });
   setInterval(
-    () => send({ type: "rss", bytes: process.memoryUsage().rss }),
+    () =>
+      send({
+        type: "sample",
+        rssBytes: process.memoryUsage().rss,
+        queuedBytes: proxy.queuedBytes(),
+        stood: proxy.stood(),
+        // This process's own 100 ms timer (`loopLag` above), since the last.
+        loopLag: loopLag.splice(0),
+      }),
     1000,
   );
   process.on("message", () => {
     proxy.stop();
     process.exit(0);
   });
-  send({ type: "listening", port: proxy.port });
+  send({ type: "listening", port: proxy.port, started });
   await new Promise(() => {});
 }
 
@@ -870,6 +1017,7 @@ const schedulerDb = drizzle(schedulerPool, { schema });
 const benchDb = drizzle(benchPool, { schema });
 const notifier = new PostgresSessionNotifier(database.url, silent);
 let proxy: ReturnType<typeof Bun.spawn> | undefined;
+let sink: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 let onChild = (_message: FromWorkers) => {};
@@ -909,22 +1057,51 @@ try {
   // they hold open.
   const openLinks = new Map<number, number>();
   const proxyRss: { connections: number; rssBytes: number }[] = [];
+  const proxyLag: number[] = [];
+  let proxyQueuedMax = 0;
+  let proxyStood: ProxyStood | null = null;
+  let proxyStarted: ProxyListening | null = null;
   let proxyPort = 0;
+  let sinkPort = 0;
+  if (EGRESS_CONNS > 0) {
+    sink = Bun.spawn({
+      cmd: [process.execPath, import.meta.path, "--role", "sink"],
+      stdio: ["ignore", "inherit", "inherit"],
+      ipc: (message: { port: number }) => {
+        sinkPort = message.port;
+      },
+    });
+    const sinkBy = performance.now() + 30_000;
+    while (sinkPort === 0) {
+      if (performance.now() > sinkBy) throw new Error("sink did not start");
+      await Bun.sleep(50);
+    }
+  }
+  const passed = (flag: string, value: number | null) =>
+    value === null ? [] : [flag, String(value)];
   proxy = Bun.spawn({
     cmd: [
       process.execPath,
       import.meta.path,
       ...["--role", "proxy", "--api-port", String(apiPort)],
-      ...["--proxy-connections", String(PROXY_CONNECTIONS)],
+      ...["--sink-port", String(sinkPort)],
+      ...passed("--proxy-connections", PROXY_CONNECTIONS),
+      ...passed("--queue-room-mib", QUEUE_ROOM_MIB),
     ],
     stdio: ["ignore", "inherit", "inherit"],
     ipc: (message: FromProxy) => {
-      if (message.type === "listening") proxyPort = message.port;
-      else if (!stopping)
+      if (message.type === "listening") {
+        proxyPort = message.port;
+        proxyStarted = message.started;
+      } else if (!stopping) {
         proxyRss.push({
           connections: [...openLinks.values()].reduce((a, b) => a + b, 0),
-          rssBytes: message.bytes,
+          rssBytes: message.rssBytes,
         });
+        proxyQueuedMax = Math.max(proxyQueuedMax, message.queuedBytes);
+        proxyStood = message.stood;
+        proxyLag.push(...message.loopLag);
+      }
     },
   });
   const proxyBy = performance.now() + 30_000;
@@ -942,6 +1119,8 @@ try {
           ...["--role", "workers", "--proxy-port", String(proxyPort)],
           ...["--api-port", String(apiPort), "--conns", String(CONNS)],
           ...["--turn-sec", String(TURN_SEC), "--idle-sec", String(IDLE_SEC)],
+          ...["--sink-port", String(sinkPort)],
+          ...["--egress-conns", String(EGRESS_CONNS)],
         ],
         stdio: ["ignore", "inherit", "inherit"],
         ipc: (message: FromWorkers) => {
@@ -1317,7 +1496,10 @@ try {
       duration_sec: DURATION,
       conns_per_worker: CONNS,
       api_pool: API_POOL,
+      // null: the proxy's own, which proxy.listening shows.
       proxy_connections: PROXY_CONNECTIONS,
+      queue_room_mib: QUEUE_ROOM_MIB,
+      egress_conns_per_worker: EGRESS_CONNS,
       idle_sec: IDLE_SEC,
       worker_procs: WORKER_PROCS,
       pass_timeout_sec: PASS_TIMEOUT_SEC,
@@ -1350,9 +1532,29 @@ try {
       worker_loop_lag_ms: dist(workerLag),
     },
     proxy: {
+      refused_503_by_path: proxy503ByPath(
+        new Map(
+          [...finalStatuses.entries()]
+            .filter(([key]) => key.startsWith("proxy503 "))
+            .map(([key, n]) => [key.slice("proxy503 ".length), n]),
+        ),
+      ),
       open_links_max: Math.max(0, ...proxyRss.map((s) => s.connections)),
       rss_by_open_links: rssByConnections(proxyRss),
+      listening: proxyStarted ?? noData,
+      stood: proxyStood ?? noData,
+      queued_bytes_max: proxyQueuedMax,
+      loop_lag_ms: proxyLag.length === 0 ? noData : dist(proxyLag),
     },
+    egress:
+      EGRESS_CONNS === 0
+        ? noData
+        : {
+            requests: finalCounters.egress_requests,
+            refused_503: finalCounters.egress_refused_503,
+            errors: finalCounters.egress_errors,
+            download_bytes: finalCounters.egress_download_bytes,
+          },
     ...(BACKEND === "kubernetes"
       ? {
           kubernetes: {
@@ -1391,6 +1593,8 @@ try {
       launch_per_sec: result.launch_per_sec.overall,
       start_p95: result.start_delay_ms.p95,
       proxy_503: finalCounters.proxy_503,
+      egress_refused_503: finalCounters.egress_refused_503,
+      proxy_stood: proxyStood,
       heartbeat_failed: finalCounters.heartbeat_failed,
       heartbeat_gap_over_20s: finalCounters.heartbeat_gap_over_20s,
       api_pool_max_waiting: poolWaits.api_max,
@@ -1401,6 +1605,7 @@ try {
   clearInterval(lagTimer);
   for (const child of children) child.kill();
   proxy?.kill();
+  sink?.kill();
   server?.stop(true);
   await notifier.close();
   await Promise.all([apiPool.end(), schedulerPool.end(), benchPool.end()]);
