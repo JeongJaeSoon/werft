@@ -637,7 +637,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     const job = workflow.jobs[name];
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
-    expect(job?.needs).toBe("changes");
+    expect(job?.needs).toEqual(["changes", "main-push-delay"]);
     expect(job?.if).toMatch(
       new RegExp(
         `^!cancelled\\(\\) && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
@@ -1347,7 +1347,7 @@ test("the conformance suite runs on a release push or a manual run, never on a p
     `\${{ steps.conformance.outputs.run }}`,
   );
   const job = workflow.jobs.conformance;
-  expect(job?.needs).toBe("changes");
+  expect(job?.needs).toEqual(["changes", "main-push-delay"]);
   expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
   const command = changes?.steps.find((s) => s.id === "conformance")?.run;
   if (!command) throw new Error("no conformance plan step");
