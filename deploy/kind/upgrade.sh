@@ -69,9 +69,19 @@ follow_logs() {
     follow_pids="${follow_pids} $!"
   done
 }
+# Request lines of a healthy Pod would bury the few that matter.
+show_followed() {
+  local followed
+  for followed in "$work"/followed-*.log; do
+    [ -f "$followed" ] || continue
+    echo "-- ${followed##*/}: warnings, errors, 5xx and shutdown lines"
+    grep -E '"level":"(warn|error)"|server_error|Shutdown|Stopped accepting|drained|Connections closed' \
+      "$followed" | tail -n 150 || true
+  done
+}
 finish() {
   local status=$?
-  local pid followed
+  local pid
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
   for pid in $follow_pids; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
@@ -89,13 +99,7 @@ finish() {
       echo "-- logs ${job}" >&2
       k logs "job/${fullname}-${job}" --tail=60 >&2 || true
     done
-    # Request lines of a healthy Pod would bury the few that matter.
-    for followed in "$work"/followed-*.log; do
-      [ -f "$followed" ] || continue
-      echo "-- ${followed##*/}: warnings, errors, 5xx and shutdown lines" >&2
-      grep -E '"level":"(warn|error)"|server_error|Shutdown|Stopped accepting|drained|Connections closed' \
-        "$followed" | tail -n 150 >&2 || true
-    done
+    show_followed >&2
   fi
   if [ -n "$created" ] && [ "${KEEP_CLUSTER:-}" != 1 ]; then
     "$here/up.sh" down || true
@@ -692,6 +696,9 @@ wait_turn "$s4" 2
 [ "$(worker_pods "$s4")" = "$worker_s4" ] || fail "S4 ran turn 2 in another Pod: $(worker_pods "$s4")"
 [ "$(launch_images "$s4")" = "$single_image" ] || fail "S4's launches are $(launch_images "$s4" | tr '\n' ' '), not the one on A"
 echo "S4's worker, started on the single image, ran turn 2 in ${worker_s4} after the list upgrade"
+show_followed
+echo "-- what S4's worker met at the gateway during the rollout"
+k logs "$worker_s4" --tail=60 | grep -E 'worker\.(gateway|failed|stopping)' || true
 [ "$(get "/v1/sessions/${s2}/usage" | jq .cost.reported_turn_count)" = 6 ] || fail "S2's six turns were not reported once each"
 [ "$(get "/v1/sessions/${s4}/usage" | jq .cost.reported_turn_count)" = 2 ] || fail "S4's two turns were not reported once each"
 pass
