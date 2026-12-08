@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { delay, startPolling } from "./polling.ts";
+import { delay, delayOrAbort, startPolling } from "./polling.ts";
 
 test("delay waits the time it is given, and a zero or negative time not at all", async () => {
   const waited = async (ms: number) => {
@@ -11,6 +11,24 @@ test("delay waits the time it is given, and a zero or negative time not at all",
   expect(await waited(40)).toBeGreaterThanOrEqual(39);
   expect(await waited(0)).toBeLessThan(30);
   expect(await waited(-40)).toBeLessThan(30);
+});
+
+test("delayOrAbort ends the wait as soon as it is stopped, or at once when stopped before, and never rejects", async () => {
+  const waited = async (wait: (signal: AbortSignal) => Promise<void>) => {
+    const stop = new AbortController();
+    const start = performance.now();
+    const waiting = wait(stop.signal);
+    setTimeout(() => stop.abort(), 20);
+    await waiting;
+    return performance.now() - start;
+  };
+  expect(await waited((signal) => delayOrAbort(60_000, signal))).toBeLessThan(
+    1_000,
+  );
+
+  const start = performance.now();
+  await delayOrAbort(60_000, AbortSignal.abort());
+  expect(performance.now() - start).toBeLessThan(30);
 });
 
 test("a failing pass is reported and polling goes on", async () => {

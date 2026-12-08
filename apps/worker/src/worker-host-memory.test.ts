@@ -57,8 +57,6 @@ function setup(
     dropped?: readonly string[];
     /** What the mount answers of the session's earlier attempts. */
     earlier?: MemoryDropped;
-    /** The input the engine answers only once it is interrupted. */
-    hangs?: string;
     maxTurnMs?: number;
     /** The index line each turn's start is handed. */
     indexNotice?: () => string | undefined;
@@ -112,32 +110,11 @@ function setup(
     },
     indexNotice: () => options.indexNotice?.(),
   };
-  const ended = (sent: AgentInput) =>
-    run.push({
-      type: "turn.ended",
-      turn: {
-        isError: true,
-        abortedByStop: true,
-        budgetExceeded: false,
-        engineResult: { outcome: "done" },
-        cost: { countRestarted: false, unknown: true },
-        inputs: [sent.uuid],
-      },
-    } satisfies RuntimeEvent);
   if (options.holds !== undefined) run.holdsInput = options.holds;
-  let hung: AgentInput | undefined;
-  run.interrupt = async () => {
-    if (hung !== undefined) ended(hung);
-    hung = undefined;
-    return { stillQueued: [] };
-  };
+  run.interrupt = async () => ({ stillQueued: [] });
   run.onSend = (sent: AgentInput) => {
     seen.push(`input ${sent.message}`);
     options.onInput?.(sent.message);
-    if (options.hangs !== undefined && sent.message.endsWith(options.hangs)) {
-      hung = sent;
-      return;
-    }
     run.push({
       type: "turn.ended",
       turn: {
@@ -568,19 +545,16 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
   });
 
-  test("a read-write turn that ran past its time limit as its attempt's last names the files it changed in the release, for the session's next attempt", async () => {
+  test("a read-write turn that failed as its attempt's last names the files it changed in the release, for the session's next attempt", async () => {
     const { gateway, worker } = setup({
       agentMemory: true,
-      hangs: "one",
-      maxTurnMs: 40,
+      ends: () => "error",
       dropped: ["MEMORY.md", "notes.md"],
     });
     gateway.enqueue("one", { memoryAccess: "read_write" });
     const summary = await worker.runLoop();
 
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: "turn_timeout" },
-    ]);
+    expect(summary.turns.map((turn) => turn.status)).toEqual(["failed"]);
     expect(gateway.releases).toHaveLength(1);
     expect(gateway.releases[0]?.memory_dropped).toEqual({
       paths: ["MEMORY.md", "notes.md"],

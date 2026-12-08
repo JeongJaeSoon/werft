@@ -27,7 +27,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
-  BOUNDARY_STOP_TURN_REASONS,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
@@ -75,6 +74,8 @@ import {
   type BoundaryGateHost,
   type BoundaryStopAsk,
   boundaryGateOf,
+  LONG_RUN_STOP_REASON,
+  stoppedTurnReason,
 } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
@@ -135,6 +136,7 @@ import {
   WorkspaceQuota,
   type WorkspaceQuotaLimits,
 } from "./workspace-quota.ts";
+import { INTERRUPT_CAPTURE_MS, stopUncovered } from "./yield-preflight.ts";
 
 /** Where the claim's object store token goes. */
 export type ObjectStoreAccess = { useToken(token: string): void };
@@ -395,7 +397,7 @@ type Turn = {
    * kept for the checkpoint, and the park control that asked, if one did.
    */
   parking?: { approvals: ParkedApproval[]; controlId?: string };
-  /** The platform asked the turn to stop before its next tool. */
+  /** The turn was asked to stop before its next tool, or ran long. */
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
   sent: boolean;
@@ -530,12 +532,6 @@ function owedModeOf(
 }
 /** How long an interrupted engine gets to produce its terminal frame. */
 const INTERRUPT_GRACE_MS = 5_000;
-/**
- * How long an interrupted turn's capture gets once the engine has stopped.
- * With the grace before it and finalize after it, the turn settles well
- * before the reconciler fences an interrupt still unsettled at 60s.
- */
-const INTERRUPT_CAPTURE_MS = 30_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 const ENGINE_EXIT_GRACE_MS = 5_000;
 /** Kept back from the stop grace for the release call. */
@@ -2466,12 +2462,12 @@ export class WorkerHost {
   }
 
   /**
-   * On expiry the turn is interrupted, and the worker winds down whatever
-   * happens next: an engine that overran its budget is not handed another
-   * input, and a late interrupt must not land on one. An engine that answers
-   * within the grace ends the turn `failed`; one that does not leaves it
-   * `outcome_unknown` for recovery, because the interrupt proves nothing
-   * about what the engine did.
+   * A turn the engine has when its time comes is not ended: it stops before
+   * its next tool and a turn of its own carries it on (boundary-stop.ts).
+   * One whose input never went out is interrupted, and the worker winds
+   * down: an engine that answers within the grace ends the turn `failed`,
+   * one that does not leaves it `outcome_unknown` for recovery, because the
+   * interrupt proves nothing about what the engine did.
    */
   private armDeadline(run: AgentRun, turn: Turn): void {
     const budget = this.options.timeouts.maxTurnMs;
@@ -2486,6 +2482,10 @@ export class WorkerHost {
         this.ownerLost
       )
         return;
+      // The engine has the turn: nothing is cut and no request of it is
+      // cancelled. A tool running now runs to its end, and a turn waiting on
+      // a person keeps waiting; the stop is judged before each later tool.
+      if (turn.sent) return this.boundaryGate(run).stand(LONG_RUN_STOP_REASON);
       turn.timedOut = true;
       const reason = `Turn ${turn.turnId} ran past its ${budget / 1000}s budget`;
       this.logger.warn("worker.turn.timeout", {
@@ -2684,7 +2684,7 @@ export class WorkerHost {
     const settlement: Settlement = parked
       ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
       : stopped
-        ? { ...reported, reason: BOUNDARY_STOP_TURN_REASONS[ask.reason] }
+        ? { ...reported, reason: stoppedTurnReason(ask.reason) }
         : reported;
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
@@ -2959,7 +2959,7 @@ export class WorkerHost {
         terminal === settlement && checkpoint !== null && !refusedAtFinalize,
         refusedAtFinalize
           ? { reason: "publish_failed", infrastructure: false }
-          : captured?.refusal,
+          : (captured?.refusal ?? (captured?.failed ? "failed" : undefined)),
       );
       this.dropGrants(turnId);
       this.turns.push({
@@ -3108,15 +3108,9 @@ export class WorkerHost {
     if (control.kind === "boundary_stop") {
       const open = turn?.closed === false && run !== undefined;
       if (!open || turn.turnId !== control.target_turn_id) return;
-      if (turn.boundaryStop !== undefined || this.stopping !== undefined)
-        return;
-      turn.boundaryStop = { reason: control.reason ?? "yield" };
-      // A runtime with no gate a host can hold has no place to stop at.
-      try {
-        this.guardAdmissions(run);
-      } catch {
-        this.boundaryGate(run).decline("The runtime has no gate to stop at");
-      }
+      // It stands over the worker's own ask for a long run, if any (askOver).
+      if (this.stopping === undefined)
+        this.boundaryGate(run).stand(control.reason ?? "yield");
       return;
     }
     if (control.kind !== "interrupt") return;
@@ -3454,7 +3448,7 @@ export class WorkerHost {
     turn: Turn | undefined,
     finishCapture: (fields: Record<string, unknown>) => void,
   ): Promise<Captured> {
-    const none: Captured = { lease: null, ref: null };
+    const none: Captured = { lease: null, ref: null, failed: true };
     const tolerant = capturing.then(
       (captured) => captured,
       (error: unknown): Captured => {
@@ -4118,16 +4112,18 @@ export class WorkerHost {
       // Taken with the lease: an answer applied after this may have let a
       // tool run that the capture does not hold.
       const answersThrough = this.pending.answersThrough;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Past it the capture is dropped and nothing carries it, so its
+      // uploads stop waiting out a busy store then, not at the attempt's end.
+      // A timeout signal holds no timer that a capture done early must clear.
+      const deadline = AbortSignal.timeout(
+        Math.max(
+          0,
+          (this.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
+            (performance.now() - startedAt),
+        ),
+      );
       const late = new Promise<"late">((resolve) => {
-        timer = setTimeout(
-          () => resolve("late"),
-          Math.max(
-            0,
-            (this.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
-              (performance.now() - startedAt),
-          ),
-        );
+        deadline.addEventListener("abort", () => resolve("late"));
       });
       let ref: CheckpointRef | null | "late";
       try {
@@ -4137,7 +4133,7 @@ export class WorkerHost {
             recheck: () => run.prepareCheckpoint("approval_wait"),
             workerState: { pendingApprovals: waiting },
             point: "approval_wait",
-            abandoned: this.abandonment.signal,
+            abandoned: AbortSignal.any([this.abandonment.signal, deadline]),
           }),
           late,
         ]);
@@ -4147,8 +4143,6 @@ export class WorkerHost {
           reason: describe(error),
         });
         return { failed: "capture_failed" };
-      } finally {
-        clearTimeout(timer);
       }
       const elapsedMs = Math.round(performance.now() - startedAt);
       if (ref === null || ref === "late") {
@@ -4222,13 +4216,11 @@ export class WorkerHost {
     return boundaryGateOf<Turn>({
       logger: this.logger,
       turn: () => this.turn,
+      guard: () => this.guardAdmissions(run),
       stopping: () => this.stopping !== undefined,
       waitingOnPerson: () => this.pending?.outstanding ?? 0,
       readiness: () => parkReadinessOf(run, this.mirrorError),
-      uncovered: async (resume) =>
-        (await run.ready()).effective.checkpoint
-          ? this.checkpoints.parkBlocked?.(resume)
-          : "The run takes no checkpoints",
+      uncovered: (resume, ask) => stopUncovered(run, resume, this.options, ask),
       refresh: async () =>
         this.pending?.refresh(this.options.timeouts.requestTimeoutMs),
       declined: (turn) => this.pending?.declineBoundaryStop(turn.turnId),
@@ -4401,13 +4393,18 @@ export class WorkerHost {
     turnId: string,
     status: Settlement["status"],
     committed: boolean,
-    refusal: CaptureRefusal | undefined,
+    refusal: CaptureRefusal | "failed" | undefined,
   ): OwedCheckpoint | undefined {
     // An unknown outcome goes to a recovery decision, which a checkpoint
     // taken afterwards must not pre-empt.
     if (committed || status === "outcome_unknown") return undefined;
     const earlier = this.owed;
-    const mode = refusal === undefined ? earlier?.mode : owedModeOf(refusal);
+    const mode =
+      refusal === undefined
+        ? earlier?.mode
+        : refusal === "failed"
+          ? (earlier?.mode ?? "quiet")
+          : owedModeOf(refusal);
     if (mode === undefined) return undefined;
     const holdSpent = earlier?.holdSpent ?? false;
     const held = mode === "hold" && !holdSpent;
@@ -5331,6 +5328,8 @@ type Captured = {
   ref: CheckpointRef | null;
   /** Why there is no ref, when the port named it. */
   refusal?: CaptureRefusal;
+  /** The capture threw or ran past its budget: still owed, quietly. */
+  failed?: true;
 };
 
 /**

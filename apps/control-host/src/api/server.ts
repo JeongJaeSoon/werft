@@ -3,7 +3,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
   budgetChoiceOfCall,
@@ -205,8 +204,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  InstallationConfigError,
-  installationLimitsFromEnv,
   messageOf,
   registryCatalog,
   resolveAgentRelease,
@@ -220,13 +217,13 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -323,6 +320,7 @@ import {
   createDatabaseAddresses,
   databaseComponent,
 } from "./database-addresses.ts";
+import { apiDatabases } from "./databases.ts";
 import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -331,6 +329,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress-denial-routes.ts";
 import {
   createEgressDenialHandler,
   routeEgressDenials,
@@ -542,20 +541,6 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
-const limits = (() => {
-  try {
-    return installationLimitsFromEnv(process.env);
-  } catch (error) {
-    // Every problem in one line before the process dies, so the operator
-    // fixes the env file once instead of once per variable.
-    if (error instanceof InstallationConfigError) {
-      logger.error("Refusing to start: installation limits are invalid", {
-        problems: error.problems,
-      });
-    }
-    throw error;
-  }
-})();
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -625,12 +610,14 @@ await startupWait(
   () => pool.query("SELECT 1"),
   isStorageUnavailable,
 );
-const db = drizzle(pool, { schema });
+const databases = apiDatabases(databaseUrl, logger, pool);
+const { db, heartbeatDb } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
 });
+const executionSeats = executionSeatsOf(db, logger);
 const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);
 const installationSettings = settingsSource({
   store: createPostgresInstallationSettingsStore(db, secretKey),
@@ -844,7 +831,7 @@ const sessions = createSessionService({
     logger,
     neutralize,
     archivedEvents: archivedEventSource(checkpointStorage),
-    line: installationConfig.lineRules(limits.executionSlotLimit),
+    line: installationConfig.lineRules(executionSeats),
   }),
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
@@ -865,7 +852,7 @@ const usage = createUsageService({
   authorization,
   reader: createPostgresUsageReader(db),
   limits: async () => ({
-    ...limits,
+    executionSeats: await executionSeats(),
     ...(await installationConfig.sessionLimits()),
     ...(await installationConfig.workerLimits()),
   }),
@@ -961,6 +948,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
+  runtimeReport: () => conversationTurns.runtimeReport(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1062,10 +1050,9 @@ const envVariableService = createEnvVariableService({
   store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
-// The egress proxy's authorizer, on a port of its own that no
-// worker allowlist names. Read before anything listens, so a half-set pair
-// stops the process instead of starting an API whose workers cannot reach
-// their provider.
+// The egress proxy's authorizer, on a port of its own that no worker
+// allowlist names. Read before anything listens, so a half-set pair stops the
+// process instead of starting an API whose workers cannot reach their provider.
 const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
@@ -1110,7 +1097,7 @@ if (
 // Two: one read goes on beside one write a slow database holds; behind two
 // writes a read waits for one to come free, 2 seconds at most.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
-const addressDb = drizzle(addressPool, { schema });
+const addressDb = databases.open(addressPool);
 // This process's own, for the other replicas: a name answers each of them
 // with one address of it.
 const addressReports = startAddressReports({
@@ -1309,9 +1296,8 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a
-// minute on: a component that reported just after the first ask is not
-// called stuck.
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
@@ -1928,8 +1914,7 @@ const skillRepositories =
           ),
       });
 if (skillRepositories !== undefined) {
-  // A repository's listing and every skill switched on in it, about once a
-  // day.
+  // A repository's listing and every skill switched on in it, about once a day.
   const daily = () => {
     void skillRepositories.daily().catch((error: unknown) =>
       logger.warn("The daily skill repository check failed", {
@@ -2015,7 +2000,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2162,7 +2147,7 @@ const workers = createWorkerGateway({
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
-    ...installationConfig.turnSettings(limits.executionSlotLimit),
+    ...installationConfig.turnSettings(executionSeats),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
@@ -2477,6 +2462,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
+    egressDenialRoutes({ db, authorization })(router);
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
@@ -2661,6 +2647,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        { name: "heartbeat-pool", close: () => heartbeatDb.$client.end() },
+        { name: "commit-notices", close: () => databases.notices.close() },
         {
           name: "address-pool",
           close: async () => {

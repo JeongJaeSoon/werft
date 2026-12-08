@@ -95,6 +95,24 @@ describe("conversation turns over the memory queue", () => {
     expect(createMemoryConversationTurnQueue().durable).toBe(false);
   });
 
+  test("the turns a runtime runs at once are known from its last poll however long ago, unknown when it did not say or none asked", async () => {
+    const h = harness();
+    expect(await h.turns.runtimeReport()).toBeNull();
+
+    await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0, turnsAtOnce: 30 });
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
+    // A runtime older than the field: unknown, not the last one's answer.
+    await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+    expect((await h.turns.runtimeReport())?.turnsAtOnce).toBeNull();
+
+    await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0, turnsAtOnce: 8 });
+    h.advance(3_600_000);
+    expect(await h.turns.runtimeReport()).toEqual({
+      turnsAtOnce: 8,
+      reportedAt: new Date("2026-11-24T00:00:00.000Z"),
+    });
+  });
+
   test("a poll waits for a turn up to its wait, and says so to whoever asks if a runtime is there", async () => {
     const h = harness();
     expect(h.turns.runtimePolledWithin(60_000)).toBe(false);

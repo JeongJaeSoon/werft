@@ -58,17 +58,6 @@ export const CONVERSATION_TURN_FRESH_TEXT_MAX = 32_000;
 /** How long a topic's session lives past its last turn's end. */
 export const CONVERSATION_TOPIC_SESSION_IDLE_MS = 10 * 60_000;
 /**
- * How many topic sessions one runtime keeps alive; one more drops the one
- * idle longest. Each holds an engine process (docs: conversation runtime).
- */
-export const CONVERSATION_TOPIC_SESSION_LIMIT = 8;
-/**
- * How many turns one runtime runs at once, each of another topic. A running
- * turn holds its topic's session, which is not dropped under it, so this
- * never exceeds the sessions a runtime keeps.
- */
-export const CONVERSATION_RUNTIME_TURN_CONCURRENCY = 8;
-/**
  * How much a topic session may have been sent and said, in UTF-8 bytes, before
  * its next turn starts anew: four times the context assembler's cap.
  */
@@ -278,6 +267,11 @@ export const conversationNextTurnRequestSchema = z
       .min(0)
       .max(CONVERSATION_NEXT_TURN_MAX_WAIT_MS)
       .optional(),
+    /**
+     * How many turns the runtime runs at once, as its memory allows; a
+     * runtime older than this field sends none.
+     */
+    turns_at_once: z.number().int().min(1).optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<

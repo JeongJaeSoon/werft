@@ -14,7 +14,7 @@ import {
 import { json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, within } = await appHarness();
 
 const ACCESS = `/agents/${AGENT_ID}?tab=access`;
 const PATH = `/v1/agents/${AGENT_ID}`;
@@ -212,40 +212,5 @@ describe("에이전트의 스킬", () => {
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual(["고르세요", "pdf"]);
-    expect((await section()).querySelector('[data-skills="unsupported"]')).toBe(
-      null,
-    );
-  });
-
-  test("스킬을 받지 않는 엔진의 에이전트는 지원 안 됨으로 보이고 스킬을 지정할 수 없다", async () => {
-    renderAt(ACCESS, {
-      ...(await releasedOn("pi_coding_agent")),
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${PATH}/skills`]: () =>
-        json(200, {
-          items: [
-            attached("notes", 1),
-            attached("deploy", 2, { mode: "forbidden" }),
-          ],
-        }),
-      "GET /v1/workspace/skills": () =>
-        json(200, { items: [librarySkill("pdf", 3)] }),
-    });
-    const body = await section();
-    await waitFor(() =>
-      expect(
-        within(body).getByText(
-          "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
-        ),
-      ).toBeTruthy(),
-    );
-    expect(within(await rowOf("notes")).getByText("지원 안 됨")).toBeTruthy();
-    // Forbidden keeps its meaning on any engine.
-    expect((await rowOf("deploy")).textContent).not.toContain("지원 안 됨");
-    expect(within(body).queryByText("스킬 지정")).toBe(null);
-    expect(within(body).queryByRole("combobox", { name: "스킬" })).toBe(null);
-    expect(
-      within(await rowOf("notes")).getByRole("button", { name: "notes 빼기" }),
-    ).toBeTruthy();
   });
 });

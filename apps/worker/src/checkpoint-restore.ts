@@ -7,6 +7,7 @@ import {
   PEELED_REF_FORMAT,
   peeledCommits,
 } from "@werft-ai/runtime-core";
+import { required } from "./capture-checks.ts";
 import {
   type CommittedInstructions,
   check,
@@ -18,7 +19,6 @@ import {
 import {
   CHECKPOINT_GIT_CONFIG,
   checkpointGitLimits,
-  required,
 } from "./workspace-capture.ts";
 
 /**

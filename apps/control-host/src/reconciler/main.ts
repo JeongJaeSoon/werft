@@ -5,6 +5,7 @@ import {
   createPostgresTaskCloses,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
+  expireEgressDenials,
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
@@ -36,7 +37,7 @@ import {
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { queueDatabaseUrl } from "../database-url.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { withRoleDatabase } from "../job-database.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -68,7 +69,7 @@ export async function main(
   const logger = createLogger({
     level: logLevelFromEnv(environment.LOG_LEVEL),
   });
-  await withJobDatabase(
+  await withRoleDatabase(
     "reconciler",
     databaseUrl,
     logger,
@@ -185,6 +186,7 @@ export function reconcileOnce(
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     expireDecisions: (options) => expireAuthzDecisions(db, options),
     expireToolAudits: (options) => expireToolCallAudits(db, options),
+    expireEgressDenials: (options) => expireEgressDenials(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
     purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),

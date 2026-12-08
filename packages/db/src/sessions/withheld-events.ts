@@ -52,6 +52,7 @@ export function withheldEventPayload(
                   tool_call_id: result.tool_call_id,
                   is_error: result.is_error,
                   text: "",
+                  ...(result.not_run === true ? { not_run: true } : {}),
                 },
               },
       };

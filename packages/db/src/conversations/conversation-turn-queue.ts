@@ -28,9 +28,11 @@ import {
   slotFree,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, max, type SQL, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  conversationRuntimeReports,
   conversationTurns,
   conversationTurnQueue as queue,
 } from "../schema.ts";
@@ -91,17 +93,17 @@ export async function tellConversationTurnQueue(
   );
 }
 
-// In a statement's RETURNING: told for each row it wrote, when it commits.
-const told = (payload: unknown) =>
-  sql<string>`pg_notify(${CONVERSATION_TURN_QUEUE_CHANNEL}, ${payload})`;
+// Told for each turn a statement wrote, once `tx` has committed.
+const told = (tx: Database, ...payloads: string[]) =>
+  notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, ...payloads);
 
 /**
  * Tells a lease waiting on the installation's slots that one freed (a judgment
  * ended, a call of unknown end was settled or resolved), so it looks again
- * then and not at its fallback poll. Sent when `tx` commits.
+ * then and not at its fallback poll. Sent once `tx` has committed.
  */
 export async function tellSlotFreed(tx: Database): Promise<void> {
-  await tx.execute(sql`SELECT ${told("slot_freed")}`);
+  await told(tx, "slot_freed");
 }
 
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
@@ -369,7 +371,8 @@ export function createPostgresConversationTurnQueue(
         ...keptInputAt(now),
       })
       .where(eq(queue.turnId, turnId))
-      .returning({ told: told(sql`${queue.turnId}::text`) });
+      .returning({ turnId: queue.turnId });
+    await told(tx, ...ended.map((row) => row.turnId));
     if (ended.length > 0) await wakeSlack(tx, "turn_ended");
   }
 
@@ -432,7 +435,8 @@ export function createPostgresConversationTurnQueue(
           sql`${queue.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`,
         ),
       )
-      .returning({ told: told(sql`${queue.turnId}::text`) });
+      .returning({ turnId: queue.turnId });
+    await told(tx, ...expired.map((row) => row.turnId));
     if (expired.length > 0) await wakeSlack(tx, "turn_ended");
     const open = await tx
       .select({
@@ -599,6 +603,26 @@ export function createPostgresConversationTurnQueue(
   return {
     durable: true,
 
+    async reportRuntime({ turnsAtOnce, reportedAt }) {
+      await db
+        .insert(conversationRuntimeReports)
+        .values({ id: true, turnsAtOnce, reportedAt })
+        .onConflictDoUpdate({
+          target: conversationRuntimeReports.id,
+          set: { turnsAtOnce, reportedAt },
+        });
+    },
+
+    async runtimeReport() {
+      const [row] = await db
+        .select({
+          turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
+          reportedAt: conversationRuntimeReports.reportedAt,
+        })
+        .from(conversationRuntimeReports);
+      return row ?? null;
+    },
+
     async enqueue(
       turn,
       {
@@ -661,10 +685,12 @@ export function createPostgresConversationTurnQueue(
             turnCiphertext: sealed.ciphertext,
           })
           .onConflictDoNothing()
-          .returning({ turnId: queue.turnId, told: told("queued") });
+          .returning({ turnId: queue.turnId });
         // Under the topic's lock, a conflict is that input's attempt alone:
         // an input's tries are all of its topic.
-        return inserted.length > 0 ? "queued" : ("duplicate" as const);
+        if (inserted.length === 0) return "duplicate" as const;
+        await told(db, "queued");
+        return "queued" as const;
       });
     },
 

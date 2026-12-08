@@ -1,5 +1,6 @@
 import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -154,14 +155,18 @@ export async function endUnstartedAgentTurns(
     UPDATE conversation_turn_permits
     SET expires_at = LEAST(expires_at, clock_timestamp())
     WHERE turn_id IN (${endedIds})`);
-  await tx.execute(sql`
+  const unqueued = rowsOf<{ id: string }>(
+    await tx.execute(sql`
     UPDATE conversation_turn_queue
     SET state = 'ended',
       outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
       input_kept_until = NULL
     WHERE turn_id IN (${endedIds}) AND state = 'queued'
-    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
+    RETURNING turn_id::text AS id`),
+  ).map((row) => row.id);
+  // Whoever waits for one of these turns looks once this has committed.
+  await notifyAfterCommit(tx, "conversation_turn_queue", ...unqueued);
   return ended;
 }
 

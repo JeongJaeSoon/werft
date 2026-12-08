@@ -6,10 +6,20 @@
  * is out, keeps a 429 from the engine and asks for the same call again.
  */
 
+import type { ProxyLogger } from "./logger.ts";
+
 /** On a Messages call's grant question: this proxy holds a call told to wait. */
 export const PROVIDER_LINE_HEADER = "x-werft-provider-line";
 /** On the authorizer's answer that tells a call to wait: when to ask again. */
 export const ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+/**
+ * On that answer for a call whose caller waits its turn itself (a
+ * judgment's or a summary's, which gives back its place meanwhile): it is
+ * handed on at once, never held here.
+ */
+export const LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+/** The feature mark that says this proxy hands such a wait on at once. */
+export const LINE_CALLER_WAITS = "line-caller-waits";
 /**
  * On a waiting call's later questions, of a request with nothing marked for
  * the provider's cache: the bytes of its text (uncachedTextBytes).
@@ -17,6 +27,24 @@ export const ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 export const UNCACHED_REQUEST_BYTES_HEADER = "x-werft-uncached-request-bytes";
 /** The refusal of a call larger than all its provider gives in a minute. */
 export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
+/**
+ * A call the authorizer gave no answer to, failed on (a 5xx) or told to ask
+ * later (a 429): an outage, which nothing refused.
+ */
+export type Unreachable = { reasonCode: string; retryAfterSeconds?: number };
+export const UNREACHABLE: Unreachable = {
+  reasonCode: "authorizer_unreachable",
+};
+/**
+ * Waits between asks for a provider call held while the authorizer cannot
+ * read its store; the last repeats.
+ */
+export const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000] as const;
+/**
+ * The longest retry-after an outage hands on: no longer than this proxy
+ * itself waits between asks in an outage.
+ */
+const RETRY_AFTER_LONGEST_SECONDS = DEFAULT_UNDECIDED_BACKOFF_MS[2] / 1_000;
 
 export type LineGrade = "first" | "second";
 
@@ -24,19 +52,29 @@ export type LineGrade = "first" | "second";
  * How long a call is held for its turn in the line, from its first question,
  * by its grade: a call a person waits on for longer than the rest. Both are
  * inside what an engine waits for an answer's first bytes (6 min); past it
- * the call is answered 503, or handed the 429 that came then.
+ * the call is answered 503, or handed the 429 that came then. A conversation
+ * turn's call is held no longer than its turn runs, whatever its grade.
  */
-export const LINE_HOLD_MS: Readonly<Record<LineGrade, number>> = {
+export const LINE_HOLD_MS = {
   first: 240_000,
   second: 120_000,
-};
+  conversation: 120_000,
+} as const satisfies Record<LineGrade | "conversation", number>;
 /** How soon a waiting call asks again when its answer named no time. */
 const ASK_AGAIN_MS = 1_000;
 
-type Undecided = {
+/**
+ * The authorizer could not read the store it decides from, or told the call
+ * to wait its turn in its provider's line. Neither a grant nor a refusal:
+ * nothing goes upstream on it, and the same question may get an answer a
+ * moment later, or when the answer said to ask again.
+ */
+export type Undecided = {
   kind: "undecided";
   reasonCode?: string;
   askAgainMs?: number;
+  /** Told to wait, and its caller waits its turn itself: never held here. */
+  callerWaits?: true;
 };
 type Answer =
   | { kind: "granted" }
@@ -91,7 +129,37 @@ export function undecidedOf(body: unknown, headers: Headers): Undecided {
     ...(askAgain !== null && /^\d{1,6}$/.test(askAgain)
       ? { askAgainMs: Number(askAgain) }
       : {}),
+    ...(headers.get(LINE_CALLER_WAITS_HEADER) === "1"
+      ? { callerWaits: true as const }
+      : {}),
   };
+}
+
+/** The grade a call told to wait is held here in; null for any other. */
+export const heldGradeOf = (answer: Answer): LineGrade | null =>
+  answer.kind === "undecided" && answer.callerWaits === true
+    ? null
+    : lineGradeOf(answer);
+
+/**
+ * The answer to a call told to wait whose caller waits its turn itself: a
+ * 429 its caller reads as the provider's own, which it waits out with its
+ * place given back (a 5xx would reach it bare), naming its grade
+ * (PROVIDER_LINE_HEADER) and when to ask again in whole seconds, at least
+ * one. Null for any other answer.
+ */
+export function callerWaitsReply(answer: Undecided): Response | null {
+  const grade = lineGradeOf(answer);
+  if (answer.callerWaits !== true || grade === null) return null;
+  const askAgainMs = answer.askAgainMs ?? ASK_AGAIN_MS;
+  return new Response(`${undecidedMessage(answer.reasonCode)}\n`, {
+    status: 429,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      [PROVIDER_LINE_HEADER]: grade,
+      "retry-after": String(Math.max(1, Math.ceil(askAgainMs / 1_000))),
+    },
+  });
 }
 
 /** What a worker is told of a call answered undecided. */
@@ -99,10 +167,59 @@ export function undecidedMessage(reasonCode: string | undefined): string {
   if (reasonCode === "installation_hosts_pending") {
     return "installation_hosts_pending: the installation address list is not ready, so the call was not sent; retry in a few seconds";
   }
+  if (reasonCode === UNREACHABLE.reasonCode) {
+    return `${reasonCode}: egress authorizer unreachable, so the call was not sent; retry in a few seconds`;
+  }
   // Said apart from the provider's own failures: the call never left.
   return reasonCode?.startsWith("provider_line_")
     ? "provider_line: the model provider is holding calls on this connection back, so the call was not sent; retry in a few seconds"
     : "egress authorization unavailable; retry in a few seconds";
+}
+
+/**
+ * A grant's body as JSON, null when it is not JSON (unusable, so refused).
+ * A body cut off or timed out throws: the outage, as a failed connection is.
+ */
+export async function grantBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The outage an authorizer's answer that is neither a grant nor its own
+ * refusal (401, 403, 409) shows, logged; null, and logged apart, for one
+ * that says this proxy asked wrongly (a 400 or 404), which stays refused.
+ * A redirect is logged apart from both: the authorizer's address is wrong,
+ * which asking again does not mend, and it is never followed.
+ */
+export function authorizerFault(
+  response: Response,
+  logger: ProxyLogger,
+): Unreachable | null {
+  const { status } = response;
+  if (status >= 300 && status < 400) {
+    logger.error("Egress authorizer redirected", { status });
+    return null;
+  }
+  if (status < 500 && status !== 429) {
+    logger.error("Egress authorizer answered something unusable", { status });
+    return null;
+  }
+  logger.warn("Egress authorizer unreachable", { status });
+  const retryAfter = response.headers.get("retry-after") ?? "";
+  return status === 429 && /^\d{1,6}$/.test(retryAfter)
+    ? {
+        ...UNREACHABLE,
+        retryAfterSeconds: Math.min(
+          Math.max(1, Number(retryAfter)),
+          RETRY_AFTER_LONGEST_SECONDS,
+        ),
+      }
+    : UNREACHABLE;
 }
 
 /**
@@ -139,38 +256,6 @@ export async function decidedWithin<A extends Answer>(
     const refused = again.kind === "refused" && again.status !== 503;
     return refused || clock.now() < until ? again : last;
   }
-}
-
-/**
- * `decidedWithin` for the calls an outage holds, `max` of them at once: one
- * over it is answered undecided at once, so an outage's held calls leave
- * the other routes their slots.
- */
-export function outageHold(
-  max: number,
-  backoffMs: readonly number[],
-  logger: { warn(message: string, fields?: Record<string, unknown>): void },
-) {
-  let held = 0;
-  return async <A extends Answer>(
-    ask: (withinMs: number) => Promise<A>,
-    clock: HoldClock,
-    ms: number,
-    first: A,
-  ): Promise<A> => {
-    if (held >= max) {
-      logger.warn("Not holding an undecided provider call: too many held", {
-        held,
-      });
-      return first;
-    }
-    held += 1;
-    try {
-      return await decidedWithin(ask, { ms, backoffMs }, clock, first);
-    } finally {
-      held -= 1;
-    }
-  };
 }
 
 /** The headers of a Messages call's first question; none for another route. */
