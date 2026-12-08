@@ -41,7 +41,9 @@
 #      DOMAINS (JSON array), DOCS_ONLY, and with TESTS=true INTEGRATION_MATRIX
 #      (the planned integration-domain matrix, one {domain, name} per job) and,
 #      on DOMAINS=["surface"], UNIT_PARTS (the planned unit matrix, one
-#      {part, unit} per part).
+#      {part, unit} per part). Optional SELECTED_DOMAINS (JSON array): the
+#      domains a pull request with this push's diff would run (ci-plan.sh
+#      `selected`); empty keeps every planned domain.
 set -euo pipefail
 
 : "${GH_REPO:?}" "${GITHUB_SHA:?}"
@@ -55,6 +57,11 @@ done
 domains=${DOMAINS:?}
 jq -e 'type == "array" and all(.[]; type == "string")' <<<"$domains" >/dev/null \
   || { echo "::error::ci-reuse.sh: DOMAINS is not a JSON array of names" >&2; exit 2; }
+selected=${SELECTED_DOMAINS:-}
+if [ -n "$selected" ]; then
+  jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<<"$selected" >/dev/null 2>&1 \
+    || { echo "::error::ci-reuse.sh: SELECTED_DOMAINS is not a JSON array of names" >&2; exit 2; }
+fi
 # The integration job names this tree plans (integration-jobs.ts matrix).
 matrix=${INTEGRATION_MATRIX:-}
 if [ "$TESTS" = true ]; then
@@ -127,6 +134,27 @@ tested=$(jq -r '[.[] | select(.name == "changes")] as $changes
 [ "$tested" = "$pushed_tree" ] \
   || none "run ${run_id} tested tree ${tested::12}, not this push's tree ${pushed_tree::12}"
 
+# The domains the PR run must have passed: every domain this push plans, or
+# the narrower set the PR plan chose from its diff when this push's own diff
+# chooses that very set (SELECTED_DOMAINS). A domain neither chose is outside
+# both plans, as for the PR's required checks. A web-only choice is left
+# out: its unit parts follow the plan's own matrix.
+judged=$domains
+narrowed=
+recorded=$(jq -r '[.[] | select(.name == "changes")] as $changes
+  | [$changes[].steps[] | select(.conclusion == "success"
+      and (.name | startswith("Planned domains ")))] as $records
+  | if ($changes | length) == 1 and ($records | length) == 1
+    then $records[0].name | ltrimstr("Planned domains ") else "" end' <<<"$jobs") || recorded=
+if [ "$TESTS" = true ] && [ -n "$selected" ] && [ "$selected" != '["surface"]' ] \
+  && [ "$domains" != '["surface"]' ] \
+  && jq -e --argjson selected "$selected" --argjson domains "$domains" '
+    (type == "array" and all(.[]; type == "string")) and (sort == ($selected | sort))
+    and all(.[]; . as $d | $domains | index($d) != null)' <<<"$recorded" >/dev/null 2>&1; then
+  judged=$selected
+  narrowed=$selected
+fi
+
 # step_passed JOB STEP: that job's latest attempt ran STEP and it passed.
 step_passed() {
   jq -e --arg job "$1" --arg step "$2" '
@@ -164,7 +192,7 @@ need job_passed "check (static)"
 if [ "$TESTS" = true ]; then
   while IFS= read -r domain; do
     domain_passed "$domain" || { core=false; missing="${missing:+$missing, }integration (${domain})"; }
-  done < <(jq -r '.[]' <<<"$domains")
+  done < <(jq -r '.[]' <<<"$judged")
   # A web-only plan runs the other unit tests as `check (<part>)` shards. The
   # PR run narrowed them to the parts its changed paths reach, and a push plans
   # every part: the parts it had are reused (each must have passed), and the
@@ -184,7 +212,7 @@ if [ "$PRODUCT" = true ]; then
   for shard in 1 2 3; do
     need step_passed "e2e (scenario ${shard}/3)" "Alpha path against the compose stack"
   done
-  if jq -e 'index("docker") != null' <<<"$domains" >/dev/null; then
+  if jq -e 'index("docker") != null' <<<"$judged" >/dev/null; then
     need step_passed workspace-quota "Workspace suite against a quota-capable daemon"
   fi
 fi
@@ -201,5 +229,5 @@ helm=false k8s=false sdk_pack=false demo=false ui_pack=false
 [ "$DEMO" = true ] && step_passed demo "Static build" && demo=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
 
-echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} demo=${demo} ui_pack=${ui_pack}) [$(facts)]" >&2
+echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (domains=${narrowed:-all planned} helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} demo=${demo} ui_pack=${ui_pack}) [$(facts)]" >&2
 printf '%s\n' "reused=${run_url}" "unit_parts=${unit_parts}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "demo=${demo}" "ui_pack=${ui_pack}"

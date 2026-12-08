@@ -115,6 +115,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
+      # The domains this run plans, in a step name the jobs API shows: a main
+      # push of the same tree reads a PR run's narrowed choice here
+      # (ci-reuse.sh).
+      - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
       - id: sdk
         name: Plan SDK consumer check
         env:
@@ -243,6 +248,9 @@ jobs:
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
           UNIT_PARTS: ${{ steps.units.outputs.matrix }}
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          # The domains a pull request with this push's diff would run; none
+          # for a release or changelog commit, which keeps every domain.
+          SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
       # this push skips k8s-smoke only because the PR run of its tree passed it.
