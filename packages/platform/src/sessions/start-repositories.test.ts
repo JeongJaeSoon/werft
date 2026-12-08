@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentGitHub, RepositoryCeiling } from "@werft-ai/contracts";
+import {
+  type CatalogRepositoryView,
+  repositoryInCeiling,
+} from "../catalog/index.ts";
 import { testCatalog, testRepository } from "../testing/catalog-fakes.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
 
@@ -79,6 +83,31 @@ describe("startRepositoryRefusal", () => {
       reason: "The workspace does not allow this repository",
       ceilingReads: 0,
     });
+  });
+
+  test("an own GitHub App repository passes the ceiling only when it is `installed`", () => {
+    const view = (extra: Partial<CatalogRepositoryView>) => ({
+      repositories: {
+        own: {
+          url: "https://github.com/acme/own.git",
+          branch: "main",
+          ...extra,
+        },
+      },
+    });
+    const installed: RepositoryCeiling = {
+      repository_ids: [],
+      github_app_repositories: "installed",
+    };
+    const listed: RepositoryCeiling = {
+      repository_ids: [],
+      github_app_repositories: "listed",
+    };
+    const own = view({ own_github_app: true });
+    expect(repositoryInCeiling(own, installed, "own")).toBe(true);
+    expect(repositoryInCeiling(own, listed, "own")).toBe(false);
+    expect(repositoryInCeiling(own, null, "own")).toBe(false);
+    expect(repositoryInCeiling(view({}), installed, "own")).toBe(false);
   });
 
   test("names the first attached repository it refuses", async () => {
