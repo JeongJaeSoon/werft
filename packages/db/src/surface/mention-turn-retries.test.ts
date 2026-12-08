@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTurnId,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnIdSchema,
@@ -643,14 +644,26 @@ test("a try's clock reads its input's tries: those that ended outside the model 
     endReason: "not_taken",
   });
 
-  expect(await retriesOf().attemptOf(last)).toMatchObject({
+  expect(await clockOf(last)).toEqual({
     attempt: 5,
     counted: 1,
     outsideTries: 2,
-    firstTriedAt: new Date(AT.getTime() - 40 * MINUTE_MS),
+    firstTriedAt: "2026-12-07T02:20:00.000Z",
     placeHeldMs: 12 * MINUTE_MS,
   });
 });
+
+/** A try's clock as attemptOf reads it, its time as text: matched as a value. */
+async function clockOf(turn: ConversationTurnId) {
+  const read = await retriesOf().attemptOf(turn);
+  return {
+    attempt: read?.attempt,
+    counted: read?.counted,
+    outsideTries: read?.outsideTries,
+    firstTriedAt: read?.firstTriedAt?.toISOString(),
+    placeHeldMs: read?.placeHeldMs,
+  };
+}
 
 test("a try given up after its tries writes gave_up_after_retries as its turn's end, over the reason its try ended for", async () => {
   const turn = await undecidedTry({
@@ -758,11 +771,11 @@ async function triedAfterWaiting(input: string, attempt: number) {
 test("a try that waited 20 min for its topic's place, its wait started again by a lease's sweep, then failed in its engine, is first tried 20 min ago: when it was queued, not when its take time last moved", async () => {
   const turn = await triedAfterWaiting(randomUUID(), 1);
 
-  expect(await retriesOf().attemptOf(turn)).toMatchObject({
+  expect(await clockOf(turn)).toEqual({
     attempt: 1,
     counted: 0,
     outsideTries: 1,
-    firstTriedAt: new Date("2026-12-07T02:40:00.000Z"),
+    firstTriedAt: "2026-12-07T02:40:00.000Z",
     placeHeldMs: 0,
   });
 });
@@ -784,11 +797,11 @@ test("a try refused a place holds it until the try after it was queued, however 
   });
   const turn = await triedAfterWaiting(input, 3);
 
-  expect(await retriesOf().attemptOf(turn)).toMatchObject({
+  expect(await clockOf(turn)).toEqual({
     attempt: 3,
     counted: 0,
     outsideTries: 2,
-    firstTriedAt: new Date("2026-12-07T02:20:00.000Z"),
+    firstTriedAt: "2026-12-07T02:20:00.000Z",
     // From 02:30, when it was queued, to 02:40, when the try after it was.
     placeHeldMs: 10 * MINUTE_MS,
   });
