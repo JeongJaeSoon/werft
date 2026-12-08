@@ -1181,6 +1181,12 @@ function turnEndReturn(open: () => Promise<Opened>) {
       await s.attached(`agent:s${index}`, { ended: false });
     }
     const longWork = await longInLine(s, "agent:z");
+    await s.db
+      .update(turns)
+      .set({
+        queueSince: sql`clock_timestamp() - ${HOLD_S + 10} * interval '1 second'`,
+      })
+      .where(and(eq(turns.sessionId, longWork), eq(turns.status, "queued")));
     const short = await s.inLine("agent:q");
     const line = await s.store.inspectDemand({ limit: 20 });
     // The long work is first in line.
