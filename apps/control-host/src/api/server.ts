@@ -3,7 +3,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
   budgetChoiceOfCall,
@@ -218,7 +217,6 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
@@ -322,6 +320,7 @@ import {
   createDatabaseAddresses,
   databaseComponent,
 } from "./database-addresses.ts";
+import { apiDatabases } from "./databases.ts";
 import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -389,7 +388,7 @@ import {
   packagesMinReleaseAgeDaysFromEnv,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createBeatPool, createProbePool } from "./pool.ts";
+import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import {
@@ -611,8 +610,8 @@ await startupWait(
   () => pool.query("SELECT 1"),
   isStorageUnavailable,
 );
-const db = drizzle(pool, { schema });
-const heartbeatDb = drizzle(createBeatPool(databaseUrl, logger), { schema });
+const databases = apiDatabases(databaseUrl, logger, pool);
+const { db, heartbeatDb } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1098,7 +1097,7 @@ if (
 // Two: one read goes on beside one write a slow database holds; behind two
 // writes a read waits for one to come free, 2 seconds at most.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
-const addressDb = drizzle(addressPool, { schema });
+const addressDb = databases.open(addressPool);
 // This process's own, for the other replicas: a name answers each of them
 // with one address of it.
 const addressReports = startAddressReports({
@@ -2649,6 +2648,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
         { name: "heartbeat-pool", close: () => heartbeatDb.$client.end() },
+        { name: "commit-notices", close: () => databases.notices.close() },
         {
           name: "address-pool",
           close: async () => {

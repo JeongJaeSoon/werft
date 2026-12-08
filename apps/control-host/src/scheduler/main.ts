@@ -10,7 +10,7 @@ import {
   type SchedulerRunSummary,
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
-import { withJobDatabase } from "../job-database.ts";
+import { withRoleDatabase } from "../job-database.ts";
 import {
   PASS_DEGRADED_EXIT,
   PASS_LOOP_ROLES,
@@ -39,7 +39,7 @@ export async function main(
   const logger = createLogger({ level: config.logLevel });
   // The pass-lock client comes out of this pool too, so a frozen database
   // fails the lock query as well instead of holding the pass open.
-  return withJobDatabase(
+  return withRoleDatabase(
     "scheduler",
     config.databaseUrl,
     logger,

@@ -8,6 +8,7 @@ import {
 import { integerSetting } from "@werft-ai/contracts/settings";
 import * as schema from "@werft-ai/db";
 import {
+  CommitNoticeSender,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBoundReplyStore,
@@ -45,6 +46,7 @@ import {
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
+  sendNoticesAfterCommit,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -640,8 +642,16 @@ export async function main(
     JOB_POOL_TIMEOUTS,
     { max: SLACK_ROLE_POOL_MAX },
   );
+  // What the pass tells (a session queued for the scheduler, a worker's next
+  // input, a conversation turn) leaves after its commit, on a connection of
+  // the pass's own, and the pass ends once the last of it is sent.
+  const notices = new CommitNoticeSender(
+    queueDatabaseUrl(environment),
+    logger,
+    "slack-notify",
+  );
   try {
-    const db = drizzle(pool, { schema });
+    const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
@@ -745,5 +755,6 @@ export async function main(
     return drain;
   } finally {
     await pool.end();
+    await notices.close();
   }
 }
