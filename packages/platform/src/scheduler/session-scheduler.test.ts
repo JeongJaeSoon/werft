@@ -246,6 +246,7 @@ class MemoryStore implements SchedulerStore {
         source: queueSourceKeySchema.parse("chat"),
         since: new Date(place),
         releasedAt: null,
+        waitedMs: this.storageNow() - place,
         long: this.longSessions.has(id),
       }))
       .filter(

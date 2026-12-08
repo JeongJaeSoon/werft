@@ -264,6 +264,7 @@ describe("PostgresSchedulerStore", () => {
       source: "chat",
       since: signaled,
       releasedAt: null,
+      waitedMs: expect.any(Number),
       long: false,
       returnedForRoom: false,
     });
@@ -302,6 +303,47 @@ describe("PostgresSchedulerStore", () => {
     // Back in line, and the line knows when it gave its slot back.
     const [back] = after.waiting.filter((w) => w.sessionId === ids[0]);
     expect(back?.releasedAt).toBeInstanceOf(Date);
+  });
+
+  test("inspectDemand reads a session's wait on the database clock, from the later of its place in line and its last slot return", async () => {
+    const id = await insertUnassigned();
+    const launched = await store.reserveLaunch({
+      ...SPEC,
+      backend: "local_docker",
+      now: NOW,
+      sessionId: id,
+      slotLimit: 10,
+    });
+    if (!launched) throw new Error("no intent");
+    await store.confirmExecutionGone(launched.executionId, NOW, null);
+    const waitedMs = async (inLine: string, returned: string) => {
+      await client.query(
+        `UPDATE unassigned_sessions
+            SET signaled_at = clock_timestamp() - $1::interval
+          WHERE session_id = $2`,
+        [inLine, id],
+      );
+      await client.query(
+        `UPDATE worker_launches
+            SET slot_released_at = clock_timestamp() - $1::interval
+          WHERE session_id = $2`,
+        [returned, id],
+      );
+      const before = Date.now();
+      const demand = await store.inspectDemand({ limit: 10 });
+      const ranMs = Date.now() - before;
+      const [own] = demand.waiting.filter((w) => w.sessionId === id);
+      return { ms: own?.waitedMs ?? Number.NaN, ranMs };
+    };
+    for (const [inLine, returned, fromMs] of [
+      ["1 hour", "5 seconds", 5_000],
+      ["10.001 seconds", "1 hour", 10_001],
+      ["9.999 seconds", "1 hour", 9_999],
+    ] as const) {
+      const { ms, ranMs } = await waitedMs(inLine, returned);
+      expect(ms).toBeGreaterThanOrEqual(fromMs);
+      expect(ms).toBeLessThan(fromMs + ranMs + 1_000);
+    }
   });
 
   test("confirmExecutionGone emits the terminate result through the scheduler store logger", async () => {

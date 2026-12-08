@@ -290,6 +290,7 @@ function search(scenario: Scenario) {
         source: CHAT,
         since: at(since),
         releasedAt: released === undefined ? null : at(released),
+        waitedMs: (state.tick - Math.max(since, released ?? since)) * 1_000,
         long: isLong(state, name),
       };
     });

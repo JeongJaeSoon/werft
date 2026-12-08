@@ -106,11 +106,10 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   // session's it was asked for. A session that gave its slot back for room
   // just now takes a slot nobody holds, but no running turn is stopped for a
   // launch that likely waits for the same room again. Its wait is counted
-  // from its place in line, as the line orders it.
+  // from its place in line, as the line orders it, on the storage clock its
+  // place in line was written on.
   const waitedEnough = (waits: WaitingSession) =>
-    now.getTime() -
-      Math.max(waits.since.getTime(), waits.releasedAt?.getTime() ?? 0) >
-    facts.askAfterWaitMs;
+    waits.waitedMs > facts.askAfterWaitMs;
   let left = facts.waiting.filter(
     (waits) =>
       !served.has(waits.sessionId) &&

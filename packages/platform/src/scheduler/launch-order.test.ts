@@ -60,6 +60,7 @@ function line() {
       source: extra.source ?? CHAT,
       since: at(sinceS),
       releasedAt: extra.releasedS === undefined ? null : at(extra.releasedS),
+      waitedMs: 0,
       long: extra.long ?? false,
       ...(extra.carriesYield ? { carriesYield: true } : {}),
       ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),

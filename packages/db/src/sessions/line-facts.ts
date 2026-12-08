@@ -255,6 +255,7 @@ export async function readLineFacts(
     source_key: QueueSourceKey;
     line_since: Date | string;
     released_at: Date | string | null;
+    waited_ms: number | string;
     returned_for_room: boolean | null;
     long_work: boolean;
     carries_yield: boolean;
@@ -263,6 +264,8 @@ export async function readLineFacts(
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
+        extract(epoch from ${DB_NOW} - GREATEST(line_since, released_at))
+          * 1000 AS waited_ms,
         returned_for_room, long_work, carries_yield, gave_slot_by_yield,
         line_rank
       FROM (
@@ -292,6 +295,7 @@ export async function readLineFacts(
       source: row.source_key,
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
+      waitedMs: Number(row.waited_ms),
       long: row.long_work === true,
       returnedForRoom: row.returned_for_room === true,
       ...(row.carries_yield === true ? { carriesYield: true } : {}),

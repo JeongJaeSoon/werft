@@ -76,6 +76,11 @@ export type WaitingSession = {
   since: Date;
   /** When the session last gave a slot back; null when it never held one. */
   releasedAt: Date | null;
+  /**
+   * How long it has waited from the later of `since` and `releasedAt`, on
+   * the storage clock.
+   */
+  waitedMs: number;
   /** Its last turn ran the long-turn time, within the window. */
   long: boolean;
   /**
@@ -260,6 +265,7 @@ export function planLaunches(input: {
       source: vacate.source,
       since: vacate.at,
       releasedAt: vacate.at,
+      waitedMs: 0,
       long: vacate.long,
       order: lineOrderOf(vacate),
       line: vacate.at,

@@ -52,6 +52,7 @@ const waits = (who: string, waitedS: number, long = false): WaitingSession => ({
   source: CHAT,
   since: at(NOW_S - waitedS),
   releasedAt: null,
+  waitedMs: waitedS * 1_000,
   long,
 });
 
@@ -226,26 +227,21 @@ describe("yieldsWanted", () => {
     ]);
   });
 
-  test("a short session asks no turn until it waited past ten seconds; its wait counts from its place in line", () => {
+  test("a short session asks no turn until it waited past ten seconds on the storage clock, wherever the scheduler's clock stands", () => {
     const mine = turn("agent:me", AFTER_S);
-    const facts = (since: Date, releasedAt: Date | null = null) =>
+    const facts = (waitedMs: number, skewMs = 0) =>
       pass({
         owners: [runs("agent:me", 2), runs("agent:new", 0)],
-        waiting: [{ ...waits("agent:new", 0), since, releasedAt }],
+        waiting: [{ ...waits("agent:new", 0), waitedMs }],
         turns: [mine],
+        now: at(NOW_S + skewMs / 1_000),
       });
-    const nowMs = at(NOW_S).getTime();
-    const ago = (ms: number) => new Date(nowMs - ms);
     expect(SEAT_RULES.yieldAskAfterWaitMs).toBe(10_000);
-    expect(yieldsWanted(facts(ago(9_999)))).toEqual(NOTHING);
-    expect(yieldsWanted(facts(ago(10_000)))).toEqual(NOTHING);
-    expect(yieldsWanted(facts(ago(10_001))).ask).toEqual([mine.sessionId]);
-    // In line an hour, but it gave a slot back five seconds ago: its place
-    // is from then.
-    expect(yieldsWanted(facts(ago(3_600_000), ago(5_000)))).toEqual(NOTHING);
-    expect(yieldsWanted(facts(ago(3_600_000), ago(10_001))).ask).toEqual([
-      mine.sessionId,
-    ]);
+    for (const skewMs of [-5_000, 0, 5_000]) {
+      expect(yieldsWanted(facts(9_999, skewMs))).toEqual(NOTHING);
+      expect(yieldsWanted(facts(10_000, skewMs))).toEqual(NOTHING);
+      expect(yieldsWanted(facts(10_001, skewMs)).ask).toEqual([mine.sessionId]);
+    }
   });
 
   test("a turn is asked only once it ran past long work's turn time", () => {
