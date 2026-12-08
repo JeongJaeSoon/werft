@@ -15,7 +15,11 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresChannelMemberStore } from "./slack-channel-members.ts";
+import {
+  createPostgresChannelMemberStore,
+  purgeExpiredSlackChannelMembers,
+  SLACK_MEMBER_READ_SPAN_MS,
+} from "./slack-channel-members.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
@@ -59,7 +63,7 @@ async function linkedUser(
   return userId;
 }
 
-test("a channel of 20,000 people is kept whole and answers who is in it", async () => {
+async function installedAgent() {
   const workspaceId = randomUUID();
   await db
     .insert(workspaces)
@@ -94,6 +98,11 @@ test("a channel of 20,000 people is kept whole and answers who is in it", async 
   });
   // Read times are milliseconds: one in the verify's millisecond is refused.
   await Bun.sleep(2);
+  return { workspaceId, agentId, key, installationId };
+}
+
+test("a channel of 20,000 people is kept whole and answers who is in it", async () => {
+  const { workspaceId, agentId, key, installationId } = await installedAgent();
   const member = await linkedUser(workspaceId, key.teamId, "U0MEMBER");
   const stranger = await linkedUser(workspaceId, key.teamId, "U0STRANGER");
   const store = createPostgresChannelMemberStore(db);
@@ -105,7 +114,7 @@ test("a channel of 20,000 people is kept whole and answers who is in it", async 
   const read = await store.cached(installationId, "G0CROWD");
   expect(
     await store.remember(installationId, "G0CROWD", memberIds, read.checkedAt),
-  ).toBe(true);
+  ).toBe("kept");
 
   const [row] = await db
     .select({
@@ -125,4 +134,86 @@ test("a channel of 20,000 people is kept whole and answers who is in it", async 
   };
   expect(await answer(member)).toBe("member");
   expect(await answer(stranger)).toBe("not_member");
+});
+
+// A read that began `ms` ago, on an install verified long before it.
+async function readBegun(installationId: string, ms: number) {
+  await db.execute(sql`
+    UPDATE slack_installations
+    SET verified_at = verified_at - make_interval(secs => ${SLACK_MEMBER_READ_SPAN_MS / 1000 + 600})
+    WHERE id = ${installationId}`);
+  const read = await createPostgresChannelMemberStore(db).cached(
+    installationId,
+    "G0HUGE",
+  );
+  return new Date(read.checkedAt.getTime() - ms);
+}
+
+test("a read longer than the TTL is kept as of its end and answers a TTL from then", async () => {
+  const { installationId } = await installedAgent();
+  const store = createPostgresChannelMemberStore(db);
+  const began = await readBegun(installationId, 330_000);
+
+  expect(
+    await store.remember(installationId, "G0HUGE", ["U0MEMBER"], began),
+  ).toBe("kept");
+  const read = await store.cached(installationId, "G0HUGE");
+  expect(read.memberIds).toEqual(["U0MEMBER"]);
+  expect(read.fetchedAt?.getTime()).toBeGreaterThan(began.getTime() + 300_000);
+});
+
+test("a void while a long read ran keeps its list out, also after the purge", async () => {
+  const { installationId } = await installedAgent();
+  const store = createPostgresChannelMemberStore(db);
+  const began = await readBegun(installationId, 600_000);
+  await store.forget(installationId, "G0HUGE");
+  // The void came 200 s after the read began, older than the TTL by now.
+  await db.execute(sql`
+    UPDATE ${slackChannelMemberCache}
+    SET invalidated_at = ${new Date(began.getTime() + 200_000).toISOString()}::timestamptz
+    WHERE installation_id = ${installationId}`);
+  expect(
+    await purgeExpiredSlackChannelMembers(db, { limit: 100, dryRun: false }),
+  ).toBe(0);
+
+  expect(
+    await store.remember(installationId, "G0HUGE", ["U0MEMBER"], began),
+  ).toBe("overtaken");
+  expect((await store.cached(installationId, "G0HUGE")).memberIds).toBeNull();
+});
+
+test("a read longer than the read span is stale and not kept", async () => {
+  const { installationId } = await installedAgent();
+  const store = createPostgresChannelMemberStore(db);
+  const began = await readBegun(
+    installationId,
+    SLACK_MEMBER_READ_SPAN_MS + 60_000,
+  );
+
+  expect(
+    await store.remember(installationId, "G0HUGE", ["U0MEMBER"], began),
+  ).toBe("stale");
+  expect((await store.cached(installationId, "G0HUGE")).memberIds).toBeNull();
+});
+
+test("a void lands at or after the list it voids, so a list written late is voided too", async () => {
+  const { installationId } = await installedAgent();
+  const store = createPostgresChannelMemberStore(db);
+  const read = await store.cached(installationId, "G0HUGE");
+  expect(
+    await store.remember(
+      installationId,
+      "G0HUGE",
+      ["U0MEMBER"],
+      read.checkedAt,
+    ),
+  ).toBe("kept");
+  // As if the list's write had finished while the void waited on its row.
+  await db.execute(sql`
+    UPDATE ${slackChannelMemberCache}
+    SET fetched_at = statement_timestamp() + make_interval(secs => 1)
+    WHERE installation_id = ${installationId}`);
+
+  await store.forget(installationId, "G0HUGE");
+  expect((await store.cached(installationId, "G0HUGE")).memberIds).toBeNull();
 });

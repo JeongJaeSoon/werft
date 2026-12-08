@@ -6075,7 +6075,7 @@ export const slackChannelMemberCache = pgTable(
     installationId: uuid("installation_id").notNull(),
     channelId: text("channel_id").notNull(),
     memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
-    /** When the read that wrote `member_ids` began; null after a void alone. */
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
   },

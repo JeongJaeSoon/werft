@@ -87,7 +87,7 @@ function setup(
     },
     async remember(installationId, channelId, memberIds) {
       kept.set(`${installationId}/${channelId}`, [...memberIds]);
-      return true;
+      return "kept" as const;
     },
     async forget() {},
   };

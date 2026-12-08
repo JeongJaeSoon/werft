@@ -26,8 +26,12 @@ const STRANGER = "019a0000-0000-7000-8000-0000000000a2";
 const UNLINKED = "019a0000-0000-7000-8000-0000000000a3";
 const APP_ID = "A0MEMBERS1";
 
-// The table's rules, in memory: a list answers within the TTL unless a void
-// came at or after its read began; a write older than a void is dropped.
+// The voids' lifetime in the table (SLACK_MEMBER_READ_SPAN_MS in db).
+const READ_SPAN_MS = 60 * 60_000;
+
+// The table's rules, in memory: a list is stored as of when its read ended
+// and answers a TTL from then, unless a void came at or after its read
+// began; a read that began before a void, or past the read span, is dropped.
 function memoryStore(clock: () => number) {
   const rows = new Map<
     string,
@@ -61,23 +65,25 @@ function memoryStore(clock: () => number) {
     },
     async remember(installationId, channelId, memberIds, checkedAt) {
       const at = checkedAt.getTime();
-      if (at <= clock() - SLACK_MEMBER_CACHE_TTL_MS) return false;
+      if (at <= clock() - READ_SPAN_MS) return "stale";
       const row = rows.get(key(installationId, channelId));
-      if (row?.voidedAt != null && row.voidedAt >= at) return false;
-      // As the table: a newer read already kept wins.
-      if (row?.fetchedAt != null && row.fetchedAt >= at) return false;
+      if (row?.voidedAt != null && row.voidedAt >= at) return "overtaken";
+      // As the table: a list kept after this read began wins.
+      if (row?.fetchedAt != null && row.fetchedAt >= at) return "overtaken";
       rows.set(key(installationId, channelId), {
         memberIds: [...memberIds],
-        fetchedAt: at,
+        fetchedAt: clock(),
         voidedAt: row?.voidedAt ?? null,
       });
-      return true;
+      return "kept";
     },
     async forget(installationId, channelId) {
+      const fetchedAt =
+        rows.get(key(installationId, channelId))?.fetchedAt ?? null;
       rows.set(key(installationId, channelId), {
         memberIds: [],
-        fetchedAt: rows.get(key(installationId, channelId))?.fetchedAt ?? null,
-        voidedAt: clock(),
+        fetchedAt,
+        voidedAt: Math.max(clock(), fetchedAt ?? 0),
       });
     },
   };
@@ -964,5 +970,157 @@ describe("Slack channel member reads that race or fail", () => {
     expect(await of("C0HELD1024")).toBe("unconfirmed");
     expect(await of("C0HELD0")).toBe("pending");
     await t.members.idle();
+  });
+});
+
+// A channel read page by page while the clock moves `pageMs` a page; the
+// first member is U0MEMBER, the rest made up.
+function paced(
+  people: number,
+  pageMs: number,
+  onPage?: (from: number) => Promise<void>,
+) {
+  let now = Date.parse("2026-11-23T10:00:00.000Z");
+  const memory = memoryStore(() => now);
+  const warnings: Record<string, unknown>[] = [];
+  let calls = 0;
+  const members = createSlackChannelMembers({
+    store: memory.store,
+    slack: {
+      async channelMembers(_token, input) {
+        calls += 1;
+        now += pageMs;
+        const from = input.cursor === null ? 0 : Number(input.cursor);
+        await onPage?.(from);
+        const to = Math.min(from + 200, people);
+        return {
+          memberIds: Array.from({ length: to - from }, (_, i) =>
+            from + i === 0 ? "U0MEMBER" : `U0P${from + i}`,
+          ),
+          nextCursor: to < people ? String(to) : null,
+        };
+      },
+    },
+    botToken: async () => fakeSlackValue("xoxb"),
+    logger: { warn: (_message, fields) => warnings.push(fields ?? {}) },
+    now: () => now,
+  });
+  const question = (userId: string) => ({
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    channelId: "G0HUGE",
+    userId,
+  });
+  return {
+    members,
+    memory,
+    warnings,
+    question,
+    calls: () => calls,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+describe("Slack channel member reads longer than the TTL", () => {
+  for (const [people, pages] of [
+    [220_000, 1_100],
+    [190_000, 950],
+  ] as const) {
+    test(`${people} people read at 300 ms a page are kept and answer the next question`, async () => {
+      const t = paced(people, 300);
+      const of = (userId: string) =>
+        t.members.cachedMembership(t.question(userId));
+
+      expect(await of(MEMBER)).toBe("pending");
+      await t.members.idle();
+      expect(await of(MEMBER)).toBe("member");
+      expect(await of(STRANGER)).toBe("not_member");
+      await t.members.idle();
+      expect(t.calls()).toBe(pages);
+      expect(t.warnings).toEqual([]);
+      const [kept] = [...t.memory.rows.values()];
+      expect(kept?.memberIds.length).toBe(people);
+    });
+  }
+
+  test("a void while a long read runs still keeps its list out, with no hold", async () => {
+    const t = paced(220_000, 300, async (from) => {
+      if (from === 100_000) await t.memory.store.forget(INSTALL, "G0HUGE");
+    });
+    const of = () => t.members.cachedMembership(t.question(MEMBER));
+
+    expect(await of()).toBe("pending");
+    await t.members.idle();
+    expect(
+      (await t.memory.store.cached(INSTALL, "G0HUGE")).memberIds,
+    ).toBeNull();
+    expect(t.warnings).toEqual([
+      expect.objectContaining({ reason: "overtaken", channel_id: "G0HUGE" }),
+    ]);
+    // The void's own read follows it; a question does not wait on a hold.
+    expect(await of()).toBe("pending");
+    await t.members.idle();
+  });
+
+  test("a read longer than a void is kept is dropped, logged with its pages and time, and held", async () => {
+    const t = paced(220_000, 4_000);
+    const of = () => t.members.cachedMembership(t.question(MEMBER));
+
+    expect(await of()).toBe("pending");
+    await t.members.idle();
+    expect(t.memory.rows.size).toBe(0);
+    expect(t.warnings).toEqual([
+      {
+        event: "slack.member_check.stale_read",
+        workspace_id: WORKSPACE,
+        agent_id: AGENT,
+        channel_id: "G0HUGE",
+        pages: 1_100,
+        elapsed_ms: 4_400_000,
+      },
+      expect.objectContaining({
+        event: "slack.member_check.unconfirmed",
+        reason: "stale_read",
+      }),
+    ]);
+    expect(await of()).toBe("unconfirmed");
+    expect(t.calls()).toBe(1_100);
+    t.advance(60_000);
+    expect(await of()).toBe("pending");
+    await t.members.idle();
+  });
+});
+
+describe("Slack channel member reads of one channel at once", () => {
+  test("many questions about one large channel at once read Slack once, background read included", async () => {
+    const t = paced(20_000, 300);
+    const answers = await Promise.all([
+      t.members.membership(t.question(MEMBER)),
+      t.members.answerMembership(t.question(MEMBER)),
+      t.members.isMember(t.question(STRANGER)),
+      t.members.cachedMembership(t.question(MEMBER)),
+      t.members.membership(t.question(STRANGER)),
+    ]);
+    await t.members.idle();
+
+    expect(answers).toEqual([
+      "member",
+      "member",
+      false,
+      "pending",
+      "not_member",
+    ]);
+    expect(t.calls()).toBe(100);
+    expect(t.warnings).toEqual([]);
+  });
+
+  test("a read after the shared one settles reads Slack again", async () => {
+    const t = paced(20_000, 300);
+    expect(await t.members.membership(t.question(MEMBER))).toBe("member");
+    t.advance(SLACK_MEMBER_CACHE_TTL_MS);
+    expect(await t.members.membership(t.question(MEMBER))).toBe("member");
+    expect(t.calls()).toBe(200);
   });
 });

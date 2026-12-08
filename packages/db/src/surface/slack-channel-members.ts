@@ -10,7 +10,15 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+/**
+ * How long a void is kept, and so how long a read from Slack may take and
+ * still be kept: a read that began within it can see every void since.
+ * Longer than reading a channel of a million people at Slack's pace.
+ */
+export const SLACK_MEMBER_READ_SPAN_MS = 60 * 60_000;
+
 const TTL = sql`make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})`;
+const READ_SPAN = sql`make_interval(secs => ${SLACK_MEMBER_READ_SPAN_MS / 1000})`;
 const cache = slackChannelMemberCache;
 
 export function createPostgresChannelMemberStore(
@@ -90,43 +98,56 @@ export function createPostgresChannelMemberStore(
     },
 
     async remember(installationId, channelId, memberIds, checkedAt) {
-      // A void at or after the read's start wins, and so does a newer read;
-      // a read older than the TTL is stale on arrival, which also covers a
-      // void the purge has already removed. FOR SHARE queues behind a revoke
-      // (FOR NO KEY UPDATE, then its delete of the lists) and re-reads the
-      // install after it; a read that began before the install's latest
-      // verification belongs to the install that was revoked.
+      // A void at or after the read's start wins, and so does a list kept
+      // after it began; the list is stored as of now, when the read ended.
+      // A read that began before the voids still kept is stale: one the
+      // purge removed may have come. FOR SHARE queues behind a revoke (FOR
+      // NO KEY UPDATE, then its delete of the lists) and re-reads the install
+      // after it; a read that began before the install's latest verification
+      // belongs to the install that was revoked.
       const at = checkedAt.toISOString();
-      const kept = await db.execute(sql`
-        WITH install AS (
-          SELECT id FROM ${slackInstallations}
-          WHERE id = ${installationId}
-            AND status = 'verified'
-            AND verified_at < ${at}::timestamptz
-          FOR SHARE
-        )
-        INSERT INTO ${cache} (installation_id, channel_id, member_ids, fetched_at)
-        SELECT install.id, ${channelId},
-          ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(memberIds)}::jsonb)),
-          ${at}::timestamptz
-        FROM install
-        WHERE ${at}::timestamptz > statement_timestamp() - ${TTL}
-        ON CONFLICT (installation_id, channel_id) DO UPDATE
-          SET member_ids = EXCLUDED.member_ids, fetched_at = EXCLUDED.fetched_at
-          WHERE (${cache.invalidatedAt} IS NULL OR ${cache.invalidatedAt} < EXCLUDED.fetched_at)
-            -- Strict: of two reads in one millisecond, the later reply is
-            -- refused rather than allowed to overwrite a newer list.
-            AND (${cache.fetchedAt} IS NULL OR ${cache.fetchedAt} < EXCLUDED.fetched_at)
-        RETURNING installation_id`);
-      return rowsOf(kept).length === 1;
+      const [result] = rowsOf<{ fresh: boolean; kept: boolean }>(
+        await db.execute(sql`
+          WITH install AS (
+            SELECT id FROM ${slackInstallations}
+            WHERE id = ${installationId}
+              AND status = 'verified'
+              AND verified_at < ${at}::timestamptz
+            FOR SHARE
+          ),
+          span AS (
+            SELECT ${at}::timestamptz > statement_timestamp() - ${READ_SPAN} AS fresh
+          ),
+          kept AS (
+            INSERT INTO ${cache} (installation_id, channel_id, member_ids, fetched_at)
+            SELECT install.id, ${channelId},
+              ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(memberIds)}::jsonb)),
+              statement_timestamp()
+            FROM install, span
+            WHERE span.fresh
+            ON CONFLICT (installation_id, channel_id) DO UPDATE
+              SET member_ids = EXCLUDED.member_ids, fetched_at = EXCLUDED.fetched_at
+              WHERE (${cache.invalidatedAt} IS NULL OR ${cache.invalidatedAt} < ${at}::timestamptz)
+                -- Strict: of two reads that began in one millisecond, the
+                -- later reply is refused rather than overwriting a newer list.
+                AND (${cache.fetchedAt} IS NULL OR ${cache.fetchedAt} < ${at}::timestamptz)
+            RETURNING installation_id
+          )
+          SELECT span.fresh, EXISTS (SELECT 1 FROM kept) AS kept FROM span`),
+      );
+      if (!result) throw new Error("remember returned no row");
+      return result.kept ? "kept" : result.fresh ? "overtaken" : "stale";
     },
 
     async forget(installationId, channelId) {
+      // Never before the list it voids: a list written while this waited
+      // on its row is voided too.
       await db.execute(sql`
         INSERT INTO ${cache} (installation_id, channel_id, invalidated_at)
         VALUES (${installationId}, ${channelId}, statement_timestamp())
         ON CONFLICT (installation_id, channel_id) DO UPDATE
-          SET member_ids = '{}', invalidated_at = statement_timestamp()`);
+          SET member_ids = '{}',
+            invalidated_at = greatest(statement_timestamp(), ${cache.fetchedAt})`);
     },
   };
 }
@@ -139,14 +160,18 @@ export async function forgetInstallationMembers(
   await tx.delete(cache).where(eq(cache.installationId, installationId));
 }
 
-/** Member lists and voids past the TTL: no read uses them any more. */
+/**
+ * Member lists past the TTL whose void, if any, is past the read span: no
+ * question uses the list, and no read still going can be refused by the void.
+ */
 export async function purgeExpiredSlackChannelMembers(
   db: Database,
   input: { limit: number; dryRun: boolean },
 ): Promise<number> {
   const expired = sql`
     SELECT installation_id, channel_id FROM ${cache}
-    WHERE greatest(fetched_at, invalidated_at) < statement_timestamp() - ${TTL}
+    WHERE (fetched_at IS NULL OR fetched_at < statement_timestamp() - ${TTL})
+      AND (invalidated_at IS NULL OR invalidated_at < statement_timestamp() - ${READ_SPAN})
     ORDER BY greatest(fetched_at, invalidated_at)
     LIMIT ${input.limit}`;
   const result = await db.execute(

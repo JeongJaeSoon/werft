@@ -28,7 +28,10 @@ export async function readChannelMemberPages(
   slack: SlackChannelMemberApi,
   botToken: string,
   channelId: string,
-): Promise<{ memberIds: ReadonlySet<string> } | { stalledAfterPages: number }> {
+): Promise<
+  | { memberIds: ReadonlySet<string>; pages: number }
+  | { stalledAfterPages: number }
+> {
   const members = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
@@ -46,7 +49,7 @@ export async function readChannelMemberPages(
       cursors.add(cursor);
     }
   } while (cursor !== null);
-  return { memberIds: members };
+  return { memberIds: members, pages };
 }
 
 /** Why a member check answered false without knowing; logged, never shown. */
@@ -58,6 +61,7 @@ export type SlackMemberCheckUnconfirmed =
   | "slack_unanswered"
   | "slack_cursor_stalled"
   | "overtaken"
+  | "stale_read"
   | "failed";
 
 /** A Slack account asked about directly, in a given install of the agent. */
@@ -162,14 +166,36 @@ export function createSlackChannelMembers(deps: {
     });
   };
 
+  const keyOf = (ref: SlackChannelRef) =>
+    `${ref.installationId}/${ref.channelId}`;
+  type ListRead = ReadonlySet<string> | SlackMemberCheckUnconfirmed;
+  const lists = new Map<string, Promise<ListRead>>();
+
+  // A channel already being read is not read again: the question waits on
+  // that read, which the store keeps only if no void came since it began.
+  function sharedList(
+    ref: SlackChannelRef,
+    checkedAt: Date,
+  ): Promise<ListRead> {
+    const key = keyOf(ref);
+    const running = lists.get(key);
+    if (running !== undefined) return running;
+    const read = readList(ref, checkedAt).finally(() => {
+      if (lists.get(key) === read) lists.delete(key);
+    });
+    lists.set(key, read);
+    return read;
+  }
+
   // The whole list from Slack, kept for a read that began at `checkedAt`;
   // or why it is not known.
   async function readList(
     ref: SlackChannelRef,
     checkedAt: Date,
-  ): Promise<ReadonlySet<string> | SlackMemberCheckUnconfirmed> {
+  ): Promise<ListRead> {
     const botToken = await deps.botToken(ref.workspaceId, ref.agentId);
     if (botToken === null) return "no_bot_token";
+    const began = now();
     const read = await readChannelMemberPages(
       deps.slack,
       botToken,
@@ -186,19 +212,27 @@ export function createSlackChannelMembers(deps: {
       return "slack_cursor_stalled";
     }
     const members = read.memberIds;
-    // A list the store refused was overtaken (a member event, a revoke):
-    // it answers nothing, and the next question reads again.
-    if (
-      !(await deps.store.remember(
-        ref.installationId,
-        ref.channelId,
-        [...members],
-        checkedAt,
-      ))
-    ) {
-      return "overtaken";
+    // A list the store refused answers nothing. Overtaken (a member event,
+    // a revoke) is read again behind it; a read too long to be kept is
+    // held like any other failure.
+    const kept = await deps.store.remember(
+      ref.installationId,
+      ref.channelId,
+      [...members],
+      checkedAt,
+    );
+    if (kept === "stale") {
+      deps.logger.warn("Slack channel member read took too long to keep", {
+        event: "slack.member_check.stale_read",
+        workspace_id: ref.workspaceId,
+        agent_id: ref.agentId,
+        channel_id: ref.channelId,
+        pages: read.pages,
+        elapsed_ms: now() - began,
+      });
+      return "stale_read";
     }
-    return members;
+    return kept === "overtaken" ? "overtaken" : members;
   }
 
   // The person's account in the agent's live install; a store that failed
@@ -259,7 +293,7 @@ export function createSlackChannelMembers(deps: {
       if (read.memberIds !== null) {
         return of(read.memberIds.includes(input.slackUserId));
       }
-      const list = await readList(input, read.checkedAt);
+      const list = await sharedList(input, read.checkedAt);
       if (list === "overtaken") {
         // A newer read was kept first, and its list answers; a void leaves
         // none, and the person stays out.
@@ -291,8 +325,6 @@ export function createSlackChannelMembers(deps: {
   const failedUntil = new Map<string, number>();
   const waiting: (() => void)[] = [];
   let reading = 0;
-  const keyOf = (ref: SlackChannelRef) =>
-    `${ref.installationId}/${ref.channelId}`;
   async function slot(): Promise<void> {
     if (reading < FILLS_AT_ONCE) {
       reading += 1;
@@ -332,10 +364,11 @@ export function createSlackChannelMembers(deps: {
       await slot();
       try {
         const read = await deps.store.cached(ref.installationId, ref.channelId);
-        const list = await readList(ref, read.checkedAt);
+        const list = await sharedList(ref, read.checkedAt);
         if (typeof list === "string") {
           warnUnconfirmed(ref, list);
-          // Overtaken is a newer void, whose own read follows: no failure.
+          // Overtaken is a void or a newer list, whose own read follows or
+          // was kept: no failure. A stale read has none behind it.
           if (list !== "overtaken") hold(key);
         } else {
           failedUntil.delete(key);

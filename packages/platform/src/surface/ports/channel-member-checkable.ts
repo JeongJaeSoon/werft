@@ -74,17 +74,19 @@ export interface ChannelMemberStore {
    */
   cached(installationId: string, channelId: string): Promise<ChannelMemberRead>;
   /**
-   * Stores a list Slack answered for a read that began at `checkedAt`;
-   * true when kept. Dropped, and then the list must not answer either, when
-   * the channel was voided since, the install was revoked or verified again
-   * since, or the read outlived the TTL.
+   * Stores a list Slack answered for a read that began at `checkedAt`, as
+   * read when it ends, so it answers a full TTL from then. Dropped, and then
+   * the list must not answer either: `overtaken` when the channel was voided
+   * since, a list was kept since, or the install was revoked or verified
+   * again since; `stale` when the read took longer than a void is kept, so
+   * one may have come and gone.
    */
   remember(
     installationId: string,
     channelId: string,
     memberIds: readonly string[],
     checkedAt: Date,
-  ): Promise<boolean>;
+  ): Promise<"kept" | "overtaken" | "stale">;
   /** Voids the channel's list: someone joined or left it. */
   forget(installationId: string, channelId: string): Promise<void>;
 }
