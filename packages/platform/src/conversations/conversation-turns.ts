@@ -409,11 +409,8 @@ export type MentionTurnStart =
  */
 export type UnsolicitedTurnRequest = {
   judgmentId: ConversationJudgmentId;
-  /** A reply's turn, or a batch of channel posts'. */
-  priorityClass: Extract<
-    ConversationTurnPriorityClass,
-    "engaged" | "overheard"
-  >;
+  /** `called`: By The Way's; else a reply's or a batch's. */
+  priorityClass: ConversationTurnPriorityClass;
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
@@ -522,7 +519,11 @@ export function createUnsolicitedTurnSpeaker(deps: {
           : await deps.start({
               judgmentId: spoken.judgmentId,
               priorityClass:
-                spoken.grade === "buffer_m1" ? "overheard" : "engaged",
+                spoken.btw === true
+                  ? "called"
+                  : spoken.grade === "buffer_m1"
+                    ? "overheard"
+                    : "engaged",
               workspaceId: spoken.workspaceId,
               agentId: spoken.agentId,
               conversationId: spoken.conversationId,
@@ -937,8 +938,7 @@ export async function endMentionTurns(deps: {
   requeueWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /**
    * Sets the thread's status: false when the thread shows none (the app is
-   * gone, or Slack shows none there); throws when Slack may not have taken
-   * it.
+   * gone, or Slack shows none there); throws when Slack may not have taken it.
    */
   setStatus(
     turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,

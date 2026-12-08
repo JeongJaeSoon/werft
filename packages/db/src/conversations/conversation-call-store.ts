@@ -895,15 +895,17 @@ export function createPostgresConversationCalls(
                 AND agent_id = ${input.agentId}::uuid
                 -- A post a session's turn took already is the session's to
                 -- answer: of a bound thread, only a reply of work done that
-                -- none took (v1-b/U1 B), or one of work going on that none
-                -- took and whose work closed while it waited (94S-2506),
-                -- never one of work still going on. A session that takes the
-                -- post after this turn is not barred here: work done
-                -- (closing, closed) takes no turn, and the receive path
-                -- sends no answered hold to the work.
+                -- none took (v1-b/U1 B), one of work going on that none
+                -- took and whose work closed while it waited (94S-2506), or
+                -- one of work going on that none took and that only asks
+                -- (By The Way), never another of work still going on. A session that takes
+                -- the post after this turn is refused by the answered
+                -- judgment (takeSlackTurnInput), and the receive path sends
+                -- no answered hold to the work.
                 AND (grade IN ('buffer_m1', 'm1_engaged')
                   OR (grade = 'm1' AND ${untaken})
-                  OR (grade = 'm1_to_task' AND ${untaken} AND ${workClosed}))
+                  OR (grade = 'm1_to_task' AND ${untaken}
+                    AND (task_reply_kind = 'btw' OR ${workClosed})))
                 AND decision = 'speak' AND target_ts IS NOT NULL
                 AND turn_id IS NULL AND answer IS NULL
                 -- One unasked turn a reply: the same post held again (a

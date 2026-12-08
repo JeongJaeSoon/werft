@@ -14,12 +14,12 @@ import { sessionWorkClosed } from "./session-work.ts";
 /**
  * Whether a buffered row (alias `i`) is held for a reply's judgment, not
  * for a batch: a thread the agent took part in with no session (`m1_engaged`).
- * A function declaration, so a module this one's imports load first can
- * call it before this one has run.
+ * `inputId` is the row's id column. A function declaration, so a module this
+ * one's imports load first can call it before this one has run.
  */
-export function heldForReply(): SQL {
+export function heldForReply(inputId: SQL = sql`i.id`): SQL {
   return sql`EXISTS (
-  SELECT 1 FROM conversation_judgments j WHERE j.input_id = i.id)`;
+  SELECT 1 FROM conversation_judgments j WHERE j.input_id = ${inputId})`;
 }
 
 /**

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   M1_PROMPT_VERSION,
 } from "@werft-ai/contracts";
 import {
@@ -179,7 +178,6 @@ integration("M1 judgment records", () => {
           buffered: { body, slackUserId: "U0PERSON" },
           ...(judgment === undefined ? {} : { judgment }),
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
     const { rows } = await pool.query<{ id: ConversationInputId }>(
@@ -1242,6 +1240,38 @@ integration("M1 judgment records", () => {
         ["voided", "voided_by_edit"],
       ]);
       expect(JSON.stringify(rows)).not.toContain("after");
+    });
+
+    test("voided again, the posts the judgment had no room for keep their rows", async () => {
+      const place = await channel();
+      const { batch, held } = await batchOver(place, [
+        ["1350.000001", "roomless"],
+        ["1350.000002", "before"],
+      ]);
+      const [roomless, judged] = held;
+      if (!roomless || !judged) throw new Error("two");
+      await marks().markEdited(mark(place, "1350.000002"), "after");
+      const first = await store().recordBatch(
+        batch,
+        judgedRecord(batch.id, ["1350.000002"]),
+        [judged],
+      );
+      if (first.outcome !== "voided") throw new Error("not voided");
+      await marks().markEdited(
+        { ...mark(place, "1350.000002"), at: new Date(Date.now() + 1000) },
+        "after again",
+      );
+      expect(
+        await store().recordBatch(
+          batch,
+          judgedRecord(`${batch.id}-rejudge`, ["1350.000002"]),
+          first.remaining,
+          { final: true, readAt: first.readAt, left: [roomless.inputId] },
+        ),
+      ).toMatchObject({ outcome: "voided", remaining: [] });
+      expect(await bodiesOf(place)).toEqual([
+        { slack_ts: "1350.000001", body: "roomless" },
+      ]);
     });
 
     test("an edit before the batch closed is not a change: its new text was read", async () => {

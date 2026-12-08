@@ -6,7 +6,6 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   DEFAULT_SURFACE_CEILING,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -176,7 +175,6 @@ async function post(): Promise<string> {
         ts,
         buffered: { slackUserId: "U0PERSON", body: "chatter" },
       },
-      JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     ),
   );
   return held.outcome;

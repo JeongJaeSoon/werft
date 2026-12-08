@@ -804,13 +804,14 @@ export function createUnsolicitedConversationTurns(deps: {
             priorityClass: request.priorityClass,
             // No one asked: the agent's own turn.
             requester: { kind: "agent", id: request.agentId },
-            // A person's reply in a thread the agent is in waits for a
-            // runtime as a mention does.
+            // A person's reply in a thread the agent is in, and a By The Way
+            // question in a thread of work going on, wait for a runtime as a
+            // mention does.
             takeBy: new Date(
               at.getTime() +
-                (request.priorityClass === "engaged"
-                  ? PERSON_TURN_TAKE_MS
-                  : OPERATOR_TURN_TAKE_MS),
+                (request.priorityClass === "overheard"
+                  ? OPERATOR_TURN_TAKE_MS
+                  : PERSON_TURN_TAKE_MS),
             ),
             now: at,
             // Nobody waits on an overheard post: an answer to it is worth

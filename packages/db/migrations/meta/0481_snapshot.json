@@ -1,6 +1,6 @@
 {
-  "id": "501beead-711c-4062-9a2d-3a93d6b10177",
-  "prevId": "0cce6183-8a2f-43bf-9927-d7919241db0c",
+  "id": "bd459e22-77a0-4a55-ab14-9a0376466aa8",
+  "prevId": "501beead-711c-4062-9a2d-3a93d6b10177",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6908,6 +6908,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "task_reply_kind": {
+          "name": "task_reply_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "turn_id": {
           "name": "turn_id",
           "type": "uuid",
@@ -7138,6 +7144,10 @@
         "conversation_judgments_answer_check": {
           "name": "conversation_judgments_answer_check",
           "value": "(\"conversation_judgments\".\"target_ts\" IS NULL OR (\"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak' AND \"conversation_judgments\".\"target_ts\" = ANY(\"conversation_judgments\".\"refs\")) IS TRUE) AND (\"conversation_judgments\".\"turn_id\" IS NULL OR \"conversation_judgments\".\"target_ts\" IS NOT NULL) AND (\"conversation_judgments\".\"answer\" IS NULL OR (\"conversation_judgments\".\"target_ts\" IS NOT NULL AND \"conversation_judgments\".\"answer\" IN ('replied','no_reply','no_decision','budget_refused','source_deleted','channel_stopped','not_started')))"
+        },
+        "conversation_judgments_task_reply_kind_check": {
+          "name": "conversation_judgments_task_reply_kind_check",
+          "value": "\"conversation_judgments\".\"task_reply_kind\" IS NULL OR (\"conversation_judgments\".\"task_reply_kind\" IN ('btw','tell') AND \"conversation_judgments\".\"grade\" = 'm1_to_task' AND \"conversation_judgments\".\"outcome\" = 'judged' AND \"conversation_judgments\".\"decision\" = 'speak')"
         }
       },
       "isRLSEnabled": false
