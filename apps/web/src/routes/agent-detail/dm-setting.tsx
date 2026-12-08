@@ -45,22 +45,25 @@ export function DmSetting({
     },
   });
   const title = t("agent.conversations.dm.title");
+  // Off only when the server says so: an older server that leaves it out
+  // still answers one-to-one conversations.
+  const on = agent.dm_enabled !== false;
+  const value = (
+    <Text as="span" variant="sub">
+      {t(on ? "agent.conversations.dm.on" : "agent.conversations.dm.off")}
+    </Text>
+  );
   return (
     <RowList variant="joined" aria-label={title}>
       <SettingRow
         title={title}
         description={t("agent.conversations.dm.hint")}
-        status={
-          <Text as="span" variant="sub">
-            {t(
-              agent.dm_enabled
-                ? "agent.conversations.dm.on"
-                : "agent.conversations.dm.off",
-            )}
-          </Text>
-        }
+        // The status column hides below sm; without the switch the value
+        // has to stay in the text column.
+        status={manages ? value : null}
         meta={
           <>
+            {manages ? null : value}
             {save.error ? (
               <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
             ) : null}
@@ -76,7 +79,7 @@ export function DmSetting({
           manages ? (
             <Switch
               aria-label={title}
-              checked={agent.dm_enabled}
+              checked={on}
               aria-disabled={save.isPending || undefined}
               onCheckedChange={(next) => {
                 if (!save.isPending) save.mutate(next);

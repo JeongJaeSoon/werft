@@ -697,7 +697,10 @@ describe("대화 탭의 개인 대화 설정", () => {
       [`GET ${TURNS}`]: empty,
     });
     const row = await setting();
-    await waitFor(() => expect(row.textContent).toContain("켜짐"));
+    const value = await within(row).findByText("켜짐");
+    // Below sm the status column is display:none; with no switch to read,
+    // the value must sit outside it.
+    expect(value.closest(".hidden") === null).toBe(true);
     expect(
       await screen.findByText(
         "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
@@ -709,6 +712,97 @@ describe("대화 탭의 개인 대화 설정", () => {
     );
     expect(row.querySelector("[role=switch]") === null).toBe(true);
     expect(api.calls.filter((c) => c.path === DM)).toEqual([]);
+  });
+
+  test("a save whose agent cannot be read back claims nothing until a read shows the saved value", async () => {
+    const server = agentServer();
+    const read = server.routes[`GET /v1/agents/${AGENT_ID}`];
+    let failNext = false;
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`GET /v1/agents/${AGENT_ID}`]: () => {
+        if (!failNext) return read();
+        failNext = false;
+        return apiError(500, "INTERNAL", "down");
+      },
+      [`PUT ${DM}`]: (request: Request) => {
+        failNext = true;
+        return server.routes[`PUT ${DM}`](request);
+      },
+    });
+    const row = await setting();
+    const user = await setupUser();
+    await user.click(
+      await within(row).findByRole("switch", { name: "개인 대화" }),
+    );
+    // The old switch never stands beside a saved notice.
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+    const reread = await setting();
+    await waitFor(() =>
+      expect(
+        within(reread)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    expect(reread.textContent).toContain("꺼짐");
+  });
+
+  test("an older server that leaves the setting out reads as on", async () => {
+    const server = agentServer();
+    renderAt(
+      TAB,
+      {
+        ...server.routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TURNS}`]: empty,
+        [`GET /v1/agents/${AGENT_ID}`]: () => {
+          const { dm_enabled: _, ...agent } = server.detail().agent;
+          return json(200, { ...server.detail(), agent });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const row = await setting();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+  });
+
+  test("a second press while a save is in flight sends nothing more", async () => {
+    const server = agentServer();
+    const sent: unknown[] = [];
+    let answer = () => {};
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: async (request: Request) => {
+        sent.push(await request.clone().json());
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return server.routes[`PUT ${DM}`](request);
+      },
+    });
+    const row = await setting();
+    const user = await setupUser();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    await user.click(toggle);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
+    answer();
+    expect(
+      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+    ).toBeDefined();
+    expect(sent).toEqual([{ dm_enabled: false }]);
   });
 
   test("a save the server refuses keeps the setting and says why", async () => {

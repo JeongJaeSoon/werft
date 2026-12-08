@@ -443,6 +443,26 @@ describe("Slack management", () => {
     expect(within(list).queryByText("#C123")).toBeNull();
   });
 
+  test("reads one-to-one conversations as on when an older server leaves the setting out", async () => {
+    const server = agentServer();
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}`]: () => {
+          const { dm_enabled: _, ...agent } = server.detail().agent;
+          return json(200, { ...server.detail(), agent });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const status = await screen.findByRole("region", { name: "Slack" });
+    expect(
+      await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
+    ).toBeDefined();
+  });
+
   test("reads home and one-to-one conversations in the status row and jumps to a section from the side list", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),

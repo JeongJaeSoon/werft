@@ -103,7 +103,7 @@ export function SlackHeader({
             >
               {t("agent.conversations.dm.title")}{" "}
               {t(
-                dmEnabled
+                dmEnabled !== false
                   ? "agent.conversations.dm.on"
                   : "agent.conversations.dm.off",
               )}
