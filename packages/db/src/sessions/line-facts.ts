@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts/queue-keys";
 import {
   type LongWorkTimes,
+  lineOrderOf,
   type OwnerFacts,
   SEAT_RULES,
   type SessionBudget,
@@ -102,9 +103,11 @@ const lastLaunch = alias(workerLaunches, "last_launch");
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns was carried from a turn that ended `slot_yielded`
  * and was long work as it stopped (it ran `turnSec`). A person who stops
- * that turn ends it. Not while its last launch is
- * marked for giving its slot back for room (`gaveSlotBackForRoom`): it is
- * in line as any other session meanwhile.
+ * that turn ends it. Any queued turn of it counts,
+ * not its first alone: a person's turn queued before the yield runs ahead of
+ * the carried one, and the session is still one coming back. Not while its
+ * last launch is marked for giving its slot back for room
+ * (`gaveSlotBackForRoom`): it is in line as any other session meanwhile.
  */
 function carriesYieldedTurn(
   sessionId: AnyPgColumn,
@@ -205,6 +208,22 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
 }
 
 /**
+ * `lineOrderOf` of a line entry's `long_work` and `carries_yield`, written
+ * out as its truth table: the sessions a read keeps are the ones
+ * `planLaunches` picks first, by the same answer.
+ */
+const LINE_ORDER = sql.raw(
+  `CASE ${[true, false]
+    .flatMap((long) =>
+      [true, false].map(
+        (carriesYield) =>
+          `WHEN long_work = ${long} AND carries_yield = ${carriesYield} THEN ${lineOrderOf({ long, carriesYield })}`,
+      ),
+    )
+    .join(" ")} END`,
+);
+
+/**
  * What the line is ordered by, read and not judged: the order is
  * `planLaunches`'s. `eligible` is the condition on `unassigned_sessions` ⋈
  * `sessions` that says which sessions may launch at all.
@@ -226,8 +245,8 @@ export async function readLineFacts(
   const { limit, excluding } = input;
   const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
-  // tell that there are more: short work first, as `planLaunches` takes it,
-  // so long work ahead of it in line does not keep it unread.
+  // tell that there are more: in `planLaunches`'s order, so work it takes
+  // later, ahead in line, does not keep work it takes first unread.
   const waitingRows = rowsOf<{
     session_id: string;
     owner_key: QueueOwnerKey;
@@ -247,7 +266,7 @@ export async function readLineFacts(
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
-          ORDER BY (long_work OR carries_yield),
+          ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
         ) AS line_rank
         FROM (${lineEntries(

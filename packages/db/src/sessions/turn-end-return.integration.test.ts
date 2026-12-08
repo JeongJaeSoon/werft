@@ -1212,7 +1212,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(given.yieldsRequested).toEqual([]);
   }, 120_000);
 
-  test("every slot taken: long work in line asks no turn to yield; a long turn that yields for a short session gives the slot to it, and the next slot free goes to long work in the line's order, the long work that waited longer first", async () => {
+  test("every slot taken: long work in line asks no turn to yield; a long turn that yields for a short session gives the slot to it, and the next slot free goes to the turn that yielded, ahead of the long work that waited longer", async () => {
     const s = await staged();
     const longTurns: Awaited<ReturnType<typeof s.attached>>[] = [];
     for (let index = 0; index < 7; index += 1) {
@@ -1254,7 +1254,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(given.yieldsRequested).toEqual([]);
 
     // No slot is free until the short session's worker goes; then it goes
-    // to the long work first in line, and the turn that yielded waits on.
+    // to the turn that yielded, and the long work first in line waits on.
     const [launch] = await s.db
       .select({ executionId: workerLaunches.executionId })
       .from(workerLaunches)
@@ -1269,8 +1269,12 @@ function turnEndReturn(open: () => Promise<Opened>) {
       .delete(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, person));
     const back = await s.pass(10, YIELD);
-    expect(s.backend.launched).toEqual([person, held]);
+    expect(s.backend.launched).toEqual([person, yielder.sessionId]);
     expect(back.yieldsRequested).toEqual([]);
+    const left = await s.store.inspectDemand({ limit: 20 });
+    expect(left.waiting.map((waits): string => waits.sessionId)).toEqual([
+      held,
+    ]);
   }, 120_000);
 
   test("two slots, one held by a long turn: a turn that yielded waits while a short session in line takes the free slot, and once no short session waits it comes back to the free slot on the next pass", async () => {
