@@ -41,7 +41,11 @@ export {
   turnOutOnTopicSince,
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
-export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
+export {
+  lockedTurnReadDeleted,
+  markTurnGaveUp,
+  turnThreads,
+} from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,

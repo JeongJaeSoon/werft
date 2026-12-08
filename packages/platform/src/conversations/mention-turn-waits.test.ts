@@ -10,12 +10,14 @@ import {
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import {
   endMentionTurns,
-  MENTION_TURN_ATTEMPTS,
-  MENTION_TURN_PLACE_RETRY_MS,
-  type MentionTurnAttempt,
   type MentionTurnDue,
   type WebInputTurnDue,
 } from "./conversation-turns.ts";
+import {
+  MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_PLACE_RETRY_MS,
+  type MentionTurnAttempt,
+} from "./mention-turn-retry-store.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 const quiet = { info: () => {}, warn: () => {} };

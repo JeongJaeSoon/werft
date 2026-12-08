@@ -35,6 +35,7 @@ import {
   countedTries,
   inputTexts,
   keptTurnRequest,
+  markTurnGaveUp,
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
@@ -325,9 +326,7 @@ export function createPostgresMentionTurnRetries(
     },
 
     async gaveUp(turnId) {
-      await db.execute(sql`
-        UPDATE conversation_turns SET end_reason = 'gave_up_after_retries'
-        WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
+      await markTurnGaveUp(db, turnId);
     },
 
     async unaskedRequestOf(turnId) {

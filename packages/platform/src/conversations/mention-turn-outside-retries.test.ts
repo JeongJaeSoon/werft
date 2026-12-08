@@ -12,13 +12,15 @@ import { assertProperty, fc } from "@werft-ai/testkit/property";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import {
   endMentionTurns,
+  type MentionTurnDue,
+  type UnaskedTurnRetryStart,
+} from "./conversation-turns.ts";
+import {
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
-  type MentionTurnDue,
-  type UnaskedTurnRetryStart,
-} from "./conversation-turns.ts";
+} from "./mention-turn-retry-store.ts";
 import { leaseOrder } from "./turn-lease-order.ts";
 
 const quiet = { info: () => {}, warn: () => {} };
