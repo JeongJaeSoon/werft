@@ -50,10 +50,7 @@ export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
 export * from "./access-control/credential-bindings.ts";
-export {
-  createPostgresEnvVariableStore,
-  purgeExpiredEnvStart,
-} from "./access-control/env-variables.ts";
+export { createPostgresEnvVariableStore } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/invites.ts";
@@ -167,14 +164,17 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export * from "./sessions/database-server-addresses.ts";
 export {
-  deleteAttemptEgressDenials,
+  createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
   type EgressDenialOutcome,
   type EgressDenialReport,
+  expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
+export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
+export * from "./sessions/execution-seats.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";

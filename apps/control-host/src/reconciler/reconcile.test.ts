@@ -77,6 +77,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return 7;
       },
+      expireEgressDenials: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 12 });
+        return 9;
+      },
       deleteExpiredWebSessions: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return 6;
@@ -142,6 +146,7 @@ describe("reconciler run", () => {
     expect(result.reminded).toEqual(["session-r"]);
     expect(result.decisionsExpired).toBe(5);
     expect(result.toolAuditsExpired).toBe(7);
+    expect(result.egressDenialsExpired).toBe(9);
     expect(result.webSessionsDeleted).toBe(6);
     expect(result.envStartsPurged).toBe(4);
     expect(result.slackInboundPayloadsPurged).toBe(8);
@@ -225,6 +230,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Expired tool call audits deleted",
         fields: { dry_run: false, deleted_count: 7 },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Expired egress denials deleted",
+        fields: { dry_run: false, deleted_count: 9 },
       }),
       expect.objectContaining({
         level: "info",
@@ -373,6 +383,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
+      expireEgressDenials: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return 0;
+      },
       deleteExpiredWebSessions: async ({ dryRun }) => {
         seen.push(dryRun);
         return 0;
@@ -422,6 +436,7 @@ describe("reconciler run", () => {
     });
 
     expect(seen).toEqual([
+      true,
       true,
       true,
       true,
@@ -498,6 +513,7 @@ describe("reconciler run", () => {
         announceInputReturns: async () => [],
         expireDecisions: async () => 0,
         expireToolAudits: async () => 0,
+        expireEgressDenials: async () => 0,
         deleteExpiredWebSessions: async () => 0,
         purgeExpiredEnvStart: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
@@ -566,6 +582,7 @@ describe("reconciler run", () => {
       },
       expireDecisions: async () => 0,
       expireToolAudits: async () => 0,
+      expireEgressDenials: async () => 0,
       deleteExpiredWebSessions: async () => 0,
       purgeExpiredEnvStart: async () => 0,
       purgeFailedSlackInboundPayloads: async () => 0,
@@ -626,6 +643,7 @@ describe("reconciler run", () => {
     const announceInputReturns = async () => [];
     const expireDecisions = async () => 0;
     const expireToolAudits = async () => 0;
+    const expireEgressDenials = async () => 0;
     const deleteExpiredWebSessions = async () => 0;
     const purgeExpiredEnvStart = async () => 0;
     const purgeFailedSlackInboundPayloads = async () => 0;
@@ -676,6 +694,7 @@ describe("reconciler run", () => {
           announceInputReturns,
           expireDecisions,
           expireToolAudits,
+          expireEgressDenials,
           deleteExpiredWebSessions,
           purgeExpiredEnvStart,
           purgeFailedSlackInboundPayloads,
@@ -706,6 +725,7 @@ describe("reconciler run", () => {
         announceInputReturns,
         expireDecisions,
         expireToolAudits,
+        expireEgressDenials,
         deleteExpiredWebSessions,
         purgeExpiredEnvStart,
         purgeFailedSlackInboundPayloads,
@@ -734,6 +754,7 @@ describe("reconciler run", () => {
         announceInputReturns,
         expireDecisions,
         expireToolAudits,
+        expireEgressDenials,
         deleteExpiredWebSessions,
         purgeExpiredEnvStart,
         purgeFailedSlackInboundPayloads,

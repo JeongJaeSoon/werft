@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
+import type { RuntimeKind } from "@werft-ai/contracts";
 import { type ClaimCatalog, HEARTBEAT_STATES } from "@werft-ai/platform";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import { sessions } from "./schema.ts";
-import {
-  ATTEMPT_PHASE_ORDER,
-  runnableCondition,
-  runsHere,
-} from "./sessions/worker-unit-of-work.ts";
+import { ATTEMPT_PHASE_ORDER } from "./sessions/heartbeat.ts";
+import { runnableCondition, runsHere } from "./sessions/worker-unit-of-work.ts";
 import { sessionPinColumns } from "./testing/spec-pins.ts";
 
 // The claim picks candidates with runnableCondition in SQL and re-checks the
 // locked row with runsHere in JS; a row one accepts and the other refuses is
 // either never claimed or claimed against the catalog.
 
+// A kind the database can hold that this build does not run.
+const OTHER_KIND = "other_runtime" as string as RuntimeKind;
 const REPO_A = {
   repositoryId: "repo-a",
   url: "https://example.invalid/a.git",
@@ -45,7 +45,7 @@ function rows(): Row[] {
   const pins: Row[] = [{ model: null }, { model: "model-a" }];
   for (const conn of ["conn-a", "conn-b", "conn-z"]) {
     for (const model of ["model-a", "model-b", "model-z"]) {
-      for (const kind of ["claude_agent_sdk", "pi_coding_agent"] as const) {
+      for (const kind of ["claude_agent_sdk", OTHER_KIND] as const) {
         for (const version of ["1.0.0", "9.9.9"]) {
           pins.push(
             sessionPinColumns(model, {
@@ -151,19 +151,19 @@ describe("runnable judgement", () => {
       "the version under another kind",
       {
         ...RUNNABLE,
-        runtimeVersions: [{ kind: "pi_coding_agent", version: "1.0.0" }],
+        runtimeVersions: [{ kind: OTHER_KIND, version: "1.0.0" }],
       },
       6,
     ],
     ["no runtime", { ...RUNNABLE, runtimeVersions: [] }, 0],
     [
       "an installed kind at any version",
-      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: ["pi_coding_agent"] },
+      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: [OTHER_KIND] },
       12,
     ],
     [
       "a listed pair of a kind not installed",
-      { ...RUNNABLE, runtimeKinds: ["pi_coding_agent"] },
+      { ...RUNNABLE, runtimeKinds: [OTHER_KIND] },
       0,
     ],
     [

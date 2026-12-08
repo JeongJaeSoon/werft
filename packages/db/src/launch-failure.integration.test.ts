@@ -54,6 +54,7 @@ class PartlyBrokenBackend implements ExecutionBackend {
     await intent.issueBootstrapNonce();
     const providerRef = `ctr-${intent.executionId}`;
     this.running.set(intent.executionId, {
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef,

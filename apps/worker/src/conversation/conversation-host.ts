@@ -1,9 +1,8 @@
 import { writeFile } from "node:fs/promises";
-import {
-  CONVERSATION_RUNTIME_TURN_CONCURRENCY,
-  type ConversationRuntimeTurn,
-  type ConversationTopicId,
-  type ConversationTurnResult,
+import type {
+  ConversationRuntimeTurn,
+  ConversationTopicId,
+  ConversationTurnResult,
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
@@ -35,15 +34,13 @@ export type ConversationHostDeps = {
   retryMs?: number;
   /** The wait before ending on a poll refused for good. */
   exitDelayMs?: number;
-  /** How many turns run at once. */
-  concurrency?: number;
   now?: () => number;
 };
 
 /**
  * The conversation runtime's loop: take a turn, run it in its topic's
- * session, report it. Turns of different topics run at once, up to the
- * runtime's concurrency, and a topic's turns one after another; while as
+ * session, report it. Turns of different topics run at once, as many as its
+ * sessions have room for, and a topic's turns one after another; while as
  * many run as may, no turn is asked for. Between polls, sessions whose topic
  * has been idle for its lifetime are dropped, and at stop all are.
  */
@@ -71,8 +68,9 @@ export class ConversationHost {
   async run(): Promise<void> {
     const { source, logger, sessions } = this.deps;
     const retryMs = this.deps.retryMs ?? 2_000;
-    const concurrency =
-      this.deps.concurrency ?? CONVERSATION_RUNTIME_TURN_CONCURRENCY;
+    // Never more turns than sessions: a new topic would find no idle one to
+    // drop for room.
+    const concurrency = sessions.room;
     let refused: WorkerGatewayRequestError | undefined;
     // The turns taken and not yet reported.
     const serving = new Set<Promise<void>>();

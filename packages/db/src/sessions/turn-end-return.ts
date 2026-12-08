@@ -35,7 +35,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
-import { awaitingLaunch, readLineFacts, sessionRanLong } from "./line-facts.ts";
+import { awaitingLaunch, readLineFacts, workRanLong } from "./line-facts.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 /**
@@ -146,10 +146,7 @@ export async function handsSlotBack(
     source: input.turn.queueSource ?? queueSourceKeySchema.parse("chat"),
   };
   const inLine = awaitingLaunch(tx, input.budget);
-  const longWork = {
-    turnSec: seats.longTurnSec,
-    sessionSec: seats.longSessionSec,
-  };
+  const longWork = { turnSec: seats.longTurnSec };
   const judged = async (): Promise<boolean> => {
     const [someone] = await tx
       .select({ sessionId: unassignedSessions.sessionId })
@@ -198,7 +195,7 @@ export async function handsSlotBack(
             ${workerLaunches.slotReservedAt}
           ) FILTER (WHERE ${isMine}))) * 1000)::float8 AS held_ms,
           ${DB_NOW_EPOCH_MS} AS now_ms,
-          ${sessionRanLong(session.id, longWork)} AS mine_long
+          ${workRanLong(session.id, longWork)} AS mine_long
         FROM ${workerLaunches}
         WHERE ${workerLaunches.slotReleasedAt} IS NULL
       `),
@@ -211,7 +208,6 @@ export async function handsSlotBack(
     const settings = {
       slotLimit: seats.slotLimit,
       ownerSharePercent: seats.ownerSharePercent,
-      longSharePercent: seats.longSharePercent,
       heldMs,
       holdMs,
     };
@@ -229,11 +225,10 @@ export async function handsSlotBack(
       ...settings,
       free,
       returning: seat.coming_back,
-      longRunning: line.longRunning,
-      longHeld: line.longHeld,
       owners: line.owners,
       waiting: line.waiting,
-      // As the line reads its slot: the turn it would run is its first.
+      // Long as the line will read the session once it waits there; a turn
+      // a person sent next is short work all the same.
       session: {
         ...mine,
         long: seat.mine_long === true && !input.turn.sentByPerson,

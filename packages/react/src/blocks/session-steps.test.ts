@@ -8,6 +8,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
 } from "@werft-ai/contracts";
+import { sessionsEn, sessionsJa, sessionsKo } from "../messages/sessions.ts";
 import type { SessionEventFrame } from "../sessions.ts";
 import {
   readSessionSteps,
@@ -373,6 +374,47 @@ describe("readSessionSteps", () => {
     ]);
     expect(steps.focus).toBe(0);
     expect(steps.current).toBe(false);
+  });
+
+  test("a turn that stopped because it ran long reads as gone on, not as stopped or failed, and the turn that carries it on is the current one", () => {
+    const steps = read({
+      session: { current_turn_id: "2", status: "running" },
+      turns: [
+        turn("1", "interrupted", {
+          ended_at: AT,
+          terminal_reason: "ran_long",
+        }),
+        turn("2", "running"),
+      ],
+    });
+    expect(steps.steps.map((step) => step.state)).toEqual([
+      "went_on",
+      "running",
+    ]);
+    expect(steps.focus).toBe(1);
+    expect(sessionsKo["session.steps.state.went_on"]).toBe(
+      "시간이 길어 이어 감",
+    );
+    expect(sessionsEn["session.steps.state.went_on"]).toBe(
+      "Carried on after a long run",
+    );
+    expect(sessionsJa["session.steps.state.went_on"]).toBe("長時間のため継続");
+  });
+
+  test("a turn stopped to give its slot up, or by a person, still reads as stopped", () => {
+    const steps = read({
+      turns: [
+        turn("1", "interrupted", {
+          ended_at: AT,
+          terminal_reason: "slot_yielded",
+        }),
+        turn("2", "interrupted", { ended_at: AT }),
+      ],
+    });
+    expect(steps.steps.map((step) => step.state)).toEqual([
+      "stopped",
+      "stopped",
+    ]);
   });
 
   test("a session resting on finished work focuses nothing", () => {

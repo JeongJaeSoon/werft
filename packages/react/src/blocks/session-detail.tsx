@@ -59,6 +59,7 @@ import {
   useRecheckSessionReads,
   useRetryFailedReadsOnStatus,
   useSession,
+  useSessionEgressDenials,
   useSessionEvents,
   useSessionOutcomes,
   useSessionShare,
@@ -194,6 +195,11 @@ export function SessionDetail({
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
+  // Only those who may read them ask: each read is kept in the audit log.
+  const egressDenials = useSessionEgressDenials(
+    id,
+    detail?.egress_denials_readable === true,
+  );
   const share = useSessionShare(id, readable);
   const shareFailure = useKeptFailure(share, id);
   useRetryFailedReadsOnStatus(id, detail?.status);
@@ -355,6 +361,7 @@ export function SessionDetail({
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
+            egressDenials={egressDenials}
             agentName={detail.agent?.name}
             working={working}
             after={

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as schema from "@werft-ai/db";
 import {
   executions,
+  recordedExecutionSeats,
   sessions,
   turns,
   unassignedSessions,
@@ -282,6 +283,11 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
     const first = await main(environment());
     expect(first.launched).toHaveLength(10);
     expect(first.failedLaunches).toEqual([]);
+    // What the API runs its line by.
+    expect(await recordedExecutionSeats(db)).toEqual({
+      seats: 10,
+      basis: "configured",
+    });
 
     const second = await main(environment());
     expect(second.launched).toEqual([]);

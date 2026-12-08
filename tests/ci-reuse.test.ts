@@ -413,6 +413,104 @@ describe("ci-reuse.sh", () => {
     }
   });
 
+  describe("a PR plan that narrowed the domains", () => {
+    // The PR run of ["api","db"]: its changes job records the choice, and it
+    // has only those domains' jobs (no docker, so no workspace-quota).
+    const narrowedJobs = (
+      tree = sha.tree,
+      planned: string | null = '["db","api"]',
+    ) => [
+      {
+        name: "changes",
+        conclusion: "success",
+        steps: [
+          { name: `Tested tree ${tree}`, conclusion: "success" },
+          ...(planned === null
+            ? []
+            : [{ name: `Planned domains ${planned}`, conclusion: "success" }]),
+        ],
+      },
+      ...fullJobs().filter(
+        (j) =>
+          j.name !== "changes" &&
+          j.name !== "workspace-quota" &&
+          (!j.name.startsWith("integration (") ||
+            ["integration (db)", "integration (api)"].includes(j.name)),
+      ),
+    ];
+    const narrowed = (jobs: Job[]) =>
+      answer({ pulls: pr(), runs: runs(), jobs: { jobs } });
+
+    test("same tree, same choice: reused on the chosen domains", () => {
+      narrowed(narrowedJobs());
+      const r = run({ SELECTED_DOMAINS: '["api","db"]' });
+      expect(r.code).toBe(0);
+      expect(r.outputs.reused).toBe("https://github.invalid/runs/11");
+      expect(r.why).toContain('domains=["api","db"]');
+    });
+
+    test("same tree, another choice: runs everything", () => {
+      narrowed(narrowedJobs());
+      refused(
+        run({ SELECTED_DOMAINS: '["db","api","worker"]' }),
+        "did not run and pass: integration (sessions)",
+      );
+      // A chosen domain that did not pass is no evidence either.
+      narrowed(
+        narrowedJobs().map((j) =>
+          j.name === "integration (api)"
+            ? job(j.name, "Tests of this domain", "skipped")
+            : j,
+        ),
+      );
+      refused(
+        run({ SELECTED_DOMAINS: '["api","db"]' }),
+        "did not run and pass: integration (api)",
+      );
+    });
+
+    test("another tree: runs everything", () => {
+      narrowed(narrowedJobs(sha.siblingTree));
+      refused(
+        run({ SELECTED_DOMAINS: '["api","db"]' }),
+        `tested tree ${sha.siblingTree?.slice(0, 12)}`,
+      );
+    });
+
+    test("no record of the choice, or none from this push: runs everything", () => {
+      for (const [planned, selected] of [
+        [null, '["api","db"]'],
+        ["", '["api","db"]'],
+        ["db,api", '["api","db"]'],
+        // A release or changelog commit, or a push whose diff chose nothing.
+        ['["db","api"]', ""],
+      ] as const) {
+        narrowed(narrowedJobs(sha.tree, planned));
+        refused(
+          run({ SELECTED_DOMAINS: selected }),
+          "did not run and pass: integration (sessions)",
+        );
+      }
+    });
+
+    test("a web-only choice keeps every planned domain", () => {
+      narrowed(narrowedJobs(sha.tree, '["surface"]'));
+      refused(
+        run({ SELECTED_DOMAINS: '["surface"]' }),
+        "did not run and pass: integration (sessions)",
+      );
+    });
+
+    test("a malformed choice is an error", () => {
+      hit();
+      for (const selected of ["[]", "{}", "db", "[1]"]) {
+        const r = run({ SELECTED_DOMAINS: selected });
+        expect(r.code).toBe(2);
+        expect(r.why).toContain("SELECTED_DOMAINS is not a JSON array");
+      }
+    });
+  });
+
   test("a push of more than one commit runs everything", () => {
     hit();
     refused(run({ BEFORE_SHA: `${"0".repeat(39)}1` }), "more than one commit");

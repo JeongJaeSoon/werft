@@ -30,7 +30,7 @@ export const executionLimitsKo = {
   "limits.wait.hint":
     "세션이 권한을 묻거나 질문을 하면 사람이 답할 때까지 기다립니다.",
   "limits.wait.detail":
-    "이 시간 안에 답이 없으면 요청을 닫습니다. 기다리는 시간도 턴 시간에 들어가므로, 턴 시간 상한보다 오래 기다리지는 않습니다.",
+    "이 시간 안에 답이 없으면 요청을 닫습니다. 턴 시간은 이 기다림을 끝내지 않습니다.",
   "limits.wait.label": "응답 대기 시간 (초)",
   "limits.wait.unit": "초",
   "limits.wait.value": "{value}초",
@@ -40,8 +40,10 @@ export const executionLimitsKo = {
   "limits.wait.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.wait.saved": "응답 대기 시간을 저장했습니다.",
   "limits.turn.title": "턴 시간",
-  "limits.turn.hint": "턴 하나가 승인 대기를 포함해 돌 수 있는 시간입니다.",
-  "limits.turn.detail": "넘으면 그 턴을 멈춥니다.",
+  "limits.turn.hint":
+    "턴 하나가 이만큼 돌면 멈췄다가 새 턴으로 이어 갑니다. 사람의 답을 기다리는 턴은 이 시간으로 끝나지 않습니다.",
+  "limits.turn.detail":
+    "넘으면 하던 도구 호출을 마친 뒤 다음 도구 호출 앞에서 멈추고, 같은 작업자가 새 턴으로 이어 갑니다. 실패로 끝내지 않습니다.",
   "limits.turn.label": "턴 시간 상한 (초)",
   "limits.turn.unit": "초",
   "limits.turn.value": "{value}초",
@@ -131,25 +133,11 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음에 끝나는 턴부터 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.hold.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
   "limits.hold.saved": "자리 지키는 시간을 저장했습니다.",
-  "limits.longShare.title": "긴 일 칸",
-  "limits.longShare.hint":
-    "긴 일에 새로 내주는 실행 자리의 비율입니다. 긴 일이 이만큼 자리를 쥐고 있으면 새로 뜨는 것은 짧은 일뿐입니다. 칸은 아무리 작아도 한 자리입니다.",
-  "limits.longShare.detail":
-    "이미 도는 긴 턴은 끊지 않습니다. 칸에 막힌 긴 일은 뒤의 짧은 일을 막지 않고, 긴 세션이 턴을 끝내고 자리를 내놓을 때 그 자리를 받습니다.",
-  "limits.longShare.label": "긴 일 칸 (%)",
-  "limits.longShare.unit": "%",
-  "limits.longShare.value": "{value}%",
-  "limits.longShare.refused":
-    "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
-  "limits.longShare.applies":
-    "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
-  "limits.longShare.invalid": "1부터 {max}까지의 정수(%)를 적으세요.",
-  "limits.longShare.saved": "긴 일 칸을 저장했습니다.",
   "limits.longTurn.title": "긴 턴 시간",
   "limits.longTurn.hint":
-    "턴 하나가 이만큼 열려 있으면 그 자리를 긴 일로 셉니다.",
+    "최근 24시간 안에 마지막으로 끝난 턴이 이만큼 돌았으면 그 세션을 긴 일로 봅니다. 턴이 끝날 때도, 줄에서 기다릴 때도 같습니다. 턴 양보는 이보다 오래 돈 턴에만 요청합니다.",
   "limits.longTurn.detail":
-    "긴 일로 세어도 그 턴은 끊지 않습니다. 긴 일 칸이 얼마나 찼는지만 바뀝니다.",
+    "긴 일로 보아도 그 턴은 끊지 않습니다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 섭니다. 사람이 직접 보낸 다음 턴은 짧은 일입니다.",
   "limits.longTurn.label": "긴 턴 시간 (초)",
   "limits.longTurn.unit": "초",
   "limits.longTurn.value": "{value}초",
@@ -159,23 +147,9 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.longTurn.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.longTurn.saved": "긴 턴 시간을 저장했습니다.",
-  "limits.longSession.title": "긴 세션 시간",
-  "limits.longSession.hint":
-    "최근 24시간에 세션의 턴이 돈 시간을 더해 이만큼이 되면 그 세션을 긴 일로 셉니다.",
-  "limits.longSession.detail":
-    "긴 세션의 다음 턴은 긴 일 칸에 자리가 있을 때 뜨고, 칸이 차 있으면 기다립니다.",
-  "limits.longSession.label": "긴 세션 시간 (초)",
-  "limits.longSession.unit": "초",
-  "limits.longSession.value": "{value}초",
-  "limits.longSession.refused":
-    "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
-  "limits.longSession.applies":
-    "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
-  "limits.longSession.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
-  "limits.longSession.saved": "긴 세션 시간을 저장했습니다.",
   "limits.yield.title": "턴 양보",
   "limits.yield.hint":
-    "실행 자리가 모두 찼을 때, 오래 돈 턴이 기다리는 다른 주인의 세션에 자리를 내주게 합니다. 자리가 남으면 어느 턴에도 요청하지 않습니다.",
+    "실행 자리가 모두 찼고 다른 주인의 짧은 일이 10초 넘게 기다리면, 긴 턴 시간보다 오래 돈 턴이 그 세션에 자리를 내주게 합니다. 자리가 남으면 어느 턴에도 요청하지 않습니다.",
   "limits.yield.detail":
     "요청받은 턴은 도중에 끊기지 않습니다. 보내던 모델 요청을 마치고 다음 도구를 부르기 전에 멈춘 뒤, 자리가 나면 사람 없이 새 턴으로 저장한 곳에서 이어 갑니다. 이어 가는 턴은 새 턴이라 턴 시간 상한을 처음부터 다시 셉니다. 도구를 부르지 않는 턴, 백그라운드 작업이 있는 턴, 체크포인트를 남길 수 없는 턴은 멈추지 않습니다.",
   "limits.yield.label": "오래 돈 턴에 양보 요청",
@@ -185,18 +159,6 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.yieldAfter.title": "양보 기준 시간",
-  "limits.yieldAfter.hint":
-    "턴이 이만큼 돈 뒤에야 양보를 요청합니다. 자리 지키는 시간보다 짧게 적어도 자리 지키는 시간이 지난 뒤에 요청합니다.",
-  "limits.yieldAfter.detail": "턴 양보가 꺼져 있으면 쓰지 않습니다.",
-  "limits.yieldAfter.label": "양보 기준 시간 (초)",
-  "limits.yieldAfter.unit": "초",
-  "limits.yieldAfter.value": "{value}초",
-  "limits.yieldAfter.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
-  "limits.yieldAfter.applies":
-    "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
-  "limits.yieldAfter.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
-  "limits.yieldAfter.saved": "양보 기준 시간을 저장했습니다.",
   "limits.conversationSlots.title": "대화 칸",
   "limits.conversationSlots.hint":
     "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
@@ -211,6 +173,14 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음에 칸을 내줄 때부터 적용됩니다. 도는 턴과 판단은 끊지 않습니다.",
   "limits.conversationSlots.invalid": "2부터 {max}까지의 정수를 적으세요.",
   "limits.conversationSlots.saved": "대화 칸을 저장했습니다.",
+  "limits.conversationSlots.turns":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개까지 함께 돌립니다.",
+  "limits.conversationSlots.turnsOver":
+    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개까지 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
+  "limits.conversationSlots.turnsUnknown":
+    "대화 런타임이 대화 턴을 몇 개까지 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
+  "limits.conversationSlots.turnsReportedAt":
+    "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
   "limits.storage.detail": "넘으면 새 메시지를 받지 않습니다.",
@@ -333,7 +303,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.hint":
       "When a session asks for a permission or a question, it waits for a person to answer.",
     "limits.wait.detail":
-      "With no answer within this long, the request closes. The wait counts toward the turn's time, so it never outlasts the turn time limit.",
+      "With no answer within this long, the request closes. The turn time does not end this wait.",
     "limits.wait.label": "Wait for an answer (seconds)",
     "limits.wait.unit": "seconds",
     "limits.wait.value": "{value} seconds",
@@ -343,8 +313,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.invalid": "Enter a whole number of seconds from 1 to {max}.",
     "limits.wait.saved": "Saved the wait for an answer.",
     "limits.turn.title": "Turn time",
-    "limits.turn.hint": "How long one turn may run, approvals included.",
-    "limits.turn.detail": "Past it, the turn is stopped.",
+    "limits.turn.hint":
+      "A turn that runs this long pauses and goes on in a new turn. A turn waiting on a person's answer does not end at this time.",
+    "limits.turn.detail":
+      "Past it, the turn finishes the tool call under way, stops before its next tool call, and the same worker carries it on in a new turn. It does not end failed.",
     "limits.turn.label": "Turn time limit (seconds)",
     "limits.turn.unit": "seconds",
     "limits.turn.value": "{value} seconds",
@@ -435,25 +407,11 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next turn that ends. No worker is restarted.",
     "limits.hold.invalid": "Enter a whole number of seconds from 0 to {max}.",
     "limits.hold.saved": "Saved the slot hold time.",
-    "limits.longShare.title": "Long work share",
-    "limits.longShare.hint":
-      "The part of the execution slots long work is newly given. While long work holds this many, only short work starts. The share is never under one slot.",
-    "limits.longShare.detail":
-      "A long turn already running is not cut. Long work the share holds back does not hold up short work behind it, and takes the slot a long session gives up at the end of a turn.",
-    "limits.longShare.label": "Long work share (%)",
-    "limits.longShare.unit": "%",
-    "limits.longShare.value": "{value}%",
-    "limits.longShare.refused":
-      "no worker is started and no new turn is handed to a worker.",
-    "limits.longShare.applies":
-      "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
-    "limits.longShare.invalid": "Enter a whole number from 1 to {max}.",
-    "limits.longShare.saved": "Saved the long work share.",
     "limits.longTurn.title": "Long turn time",
     "limits.longTurn.hint":
-      "A turn open this long makes its slot count as long work.",
+      "When the last turn that ended in the last 24 hours ran this long, its session counts as long work, at a turn's end and while it waits in line alike. Turn yield asks only turns that ran longer than this.",
     "limits.longTurn.detail":
-      "Counted as long work, the turn is still not cut. Only how full the long work share is changes.",
+      "Counted as long work, the turn is still not cut. Long work waits only behind short work that is waiting. A next turn a person sent is short work.",
     "limits.longTurn.label": "Long turn time (seconds)",
     "limits.longTurn.unit": "seconds",
     "limits.longTurn.value": "{value} seconds",
@@ -464,24 +422,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longTurn.invalid":
       "Enter a whole number of seconds from 1 to {max}.",
     "limits.longTurn.saved": "Saved the long turn time.",
-    "limits.longSession.title": "Long session time",
-    "limits.longSession.hint":
-      "A session whose turns ran this long in total over the last 24 hours counts as long work.",
-    "limits.longSession.detail":
-      "A long session's next turn starts while the long work share has room, and waits while it is full.",
-    "limits.longSession.label": "Long session time (seconds)",
-    "limits.longSession.unit": "seconds",
-    "limits.longSession.value": "{value} seconds",
-    "limits.longSession.refused":
-      "no worker is started and no new turn is handed to a worker.",
-    "limits.longSession.applies":
-      "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
-    "limits.longSession.invalid":
-      "Enter a whole number of seconds from 1 to {max}.",
-    "limits.longSession.saved": "Saved the long session time.",
     "limits.yield.title": "Turn yield",
     "limits.yield.hint":
-      "While every execution slot is taken, a turn that has run long gives its slot to a waiting session of another owner. With slots to spare, no turn is asked.",
+      "While every execution slot is taken and short work of another owner has waited more than 10 seconds, a turn that ran longer than the long turn time gives its slot to that session. With slots to spare, no turn is asked.",
     "limits.yield.detail":
       "A turn that is asked is not cut mid-request. It finishes the model request in flight, stops before its next tool call, and once a slot is free goes on from its checkpoint in a new turn, without a person. The turn that goes on is a new turn, so the turn time limit counts from the start again. A turn with no tool calls, one with background tasks, or one whose checkpoint cannot be taken is not stopped.",
     "limits.yield.label": "Ask turns that ran long to yield",
@@ -491,19 +434,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.yieldAfter.title": "Yield time",
-    "limits.yieldAfter.hint":
-      "A turn is asked to yield only once it has run this long. A value under the slot hold time still waits for the slot hold time.",
-    "limits.yieldAfter.detail": "Not used while turn yield is off.",
-    "limits.yieldAfter.label": "Yield time (seconds)",
-    "limits.yieldAfter.unit": "seconds",
-    "limits.yieldAfter.value": "{value} seconds",
-    "limits.yieldAfter.refused": "no turn that ran long is asked to yield.",
-    "limits.yieldAfter.applies":
-      "A save applies within 10 seconds. No worker is restarted.",
-    "limits.yieldAfter.invalid":
-      "Enter a whole number of seconds from 60 to {max}.",
-    "limits.yieldAfter.saved": "Saved the yield time.",
     "limits.conversationSlots.title": "Conversation slots",
     "limits.conversationSlots.hint":
       "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
@@ -518,6 +448,14 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next time a slot is given out. A running turn or judgment is not cut.",
     "limits.conversationSlots.invalid": "Enter a whole number from 2 to {max}.",
     "limits.conversationSlots.saved": "Saved the conversation slots.",
+    "limits.conversationSlots.turns":
+      "The conversation runtime runs up to {turns} conversation turns at once, as its memory allows.",
+    "limits.conversationSlots.turnsOver":
+      "The conversation runtime runs up to {turns} conversation turns at once, as its memory allows. Slots past that are used by judgments alone. To run more turns, give the runtime more memory.",
+    "limits.conversationSlots.turnsUnknown":
+      "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
+    "limits.conversationSlots.turnsReportedAt":
+      "As the runtime last said when it came for a turn at {at}.",
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
     "limits.storage.detail": "Past that, no new message is taken.",
@@ -640,7 +578,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.hint":
       "セッションが権限を求めたり質問したりすると、人が答えるまで待ちます。",
     "limits.wait.detail":
-      "この時間内に答えがなければリクエストを閉じます。待ち時間もターンの時間に含まれるため、ターン時間の上限より長くは待ちません。",
+      "この時間内に答えがなければリクエストを閉じます。ターンの時間はこの待機を終わらせません。",
     "limits.wait.label": "応答の待ち時間 (秒)",
     "limits.wait.unit": "秒",
     "limits.wait.value": "{value} 秒",
@@ -650,8 +588,10 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.wait.invalid": "1 から {max} までの整数 (秒) を入力してください。",
     "limits.wait.saved": "応答の待ち時間を保存しました。",
     "limits.turn.title": "ターンの時間",
-    "limits.turn.hint": "1 つのターンが承認待ちを含めて動ける時間です。",
-    "limits.turn.detail": "超えるとそのターンを止めます。",
+    "limits.turn.hint":
+      "1 つのターンがこの時間だけ動くと、いったん止まって新しいターンで続けます。人の回答を待っているターンはこの時間では終わりません。",
+    "limits.turn.detail":
+      "超えると、実行中のツール呼び出しを終えたあと次のツール呼び出しの前で止まり、同じ worker が新しいターンで続けます。失敗では終わりません。",
     "limits.turn.label": "ターンの時間上限 (秒)",
     "limits.turn.unit": "秒",
     "limits.turn.value": "{value} 秒",
@@ -744,25 +684,11 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると 10 秒以内に、次に終わるターンから適用されます。worker を起動し直しません。",
     "limits.hold.invalid": "0 から {max} までの整数 (秒) を入力してください。",
     "limits.hold.saved": "枠を保つ時間を保存しました。",
-    "limits.longShare.title": "長い仕事の枠",
-    "limits.longShare.hint":
-      "長い仕事に新しく渡す実行枠の割合です。長い仕事がこれだけ枠を使っているあいだは、新しく起動するのは短い仕事だけです。枠は最低でも 1 枠です。",
-    "limits.longShare.detail":
-      "すでに動いている長いターンは止めません。枠で待たされた長い仕事は後ろの短い仕事を止めず、長いセッションがターンの終わりに枠を手放したときにその枠を受け取ります。",
-    "limits.longShare.label": "長い仕事の枠 (%)",
-    "limits.longShare.unit": "%",
-    "limits.longShare.value": "{value}%",
-    "limits.longShare.refused":
-      "新しい worker を起動せず、worker に新しいターンを渡しません。",
-    "limits.longShare.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
-    "limits.longShare.invalid": "1 から {max} までの整数を入力してください。",
-    "limits.longShare.saved": "長い仕事の枠を保存しました。",
     "limits.longTurn.title": "長いターンの時間",
     "limits.longTurn.hint":
-      "ターンがこれだけ開いていると、その枠を長い仕事として数えます。",
+      "直近 24 時間に最後に終わったターンがこれだけ動いたら、そのセッションを長い仕事として扱います。ターンが終わるときも、列で待つときも同じです。ターンの譲りは、これより長く動いたターンにだけ求めます。",
     "limits.longTurn.detail":
-      "長い仕事として数えても、そのターンは止めません。長い仕事の枠の埋まり具合だけが変わります。",
+      "長い仕事として扱っても、そのターンは止めません。長い仕事は、待っている短い仕事があるときだけその後ろに並びます。人が自分で送った次のターンは短い仕事です。",
     "limits.longTurn.label": "長いターンの時間 (秒)",
     "limits.longTurn.unit": "秒",
     "limits.longTurn.value": "{value} 秒",
@@ -773,24 +699,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longTurn.invalid":
       "1 から {max} までの整数 (秒) を入力してください。",
     "limits.longTurn.saved": "長いターンの時間を保存しました。",
-    "limits.longSession.title": "長いセッションの時間",
-    "limits.longSession.hint":
-      "直近 24 時間にセッションのターンが動いた時間の合計がこれに達すると、そのセッションを長い仕事として数えます。",
-    "limits.longSession.detail":
-      "長いセッションの次のターンは、長い仕事の枠に空きがあれば起動し、埋まっていれば待ちます。",
-    "limits.longSession.label": "長いセッションの時間 (秒)",
-    "limits.longSession.unit": "秒",
-    "limits.longSession.value": "{value} 秒",
-    "limits.longSession.refused":
-      "新しい worker を起動せず、worker に新しいターンを渡しません。",
-    "limits.longSession.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
-    "limits.longSession.invalid":
-      "1 から {max} までの整数 (秒) を入力してください。",
-    "limits.longSession.saved": "長いセッションの時間を保存しました。",
     "limits.yield.title": "ターンの譲り",
     "limits.yield.hint":
-      "実行枠がすべて埋まっているとき、長く動いたターンが、待っている他の所有者のセッションに枠を譲ります。枠が余っていれば、どのターンにも求めません。",
+      "実行枠がすべて埋まり、他の所有者の短い仕事が 10 秒を超えて待っているとき、長いターンの時間より長く動いたターンがそのセッションに枠を譲ります。枠が余っていれば、どのターンにも求めません。",
     "limits.yield.detail":
       "求められたターンは途中で切られません。送信中のモデル呼び出しを終え、次のツールを呼ぶ前に止まり、枠が空くと人の操作なしに新しいターンとして保存したところから続けます。続きのターンは新しいターンなので、ターンの時間上限は最初から数え直します。ツールを呼ばないターン、バックグラウンドの作業があるターン、チェックポイントを取れないターンは止めません。",
     "limits.yield.label": "長く動いたターンに譲りを求める",
@@ -800,19 +711,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.yieldAfter.title": "譲りの基準時間",
-    "limits.yieldAfter.hint":
-      "ターンがこれだけ動いた後にだけ譲りを求めます。枠を保つ時間より短くしても、枠を保つ時間が過ぎてから求めます。",
-    "limits.yieldAfter.detail": "ターンの譲りがオフのあいだは使いません。",
-    "limits.yieldAfter.label": "譲りの基準時間 (秒)",
-    "limits.yieldAfter.unit": "秒",
-    "limits.yieldAfter.value": "{value} 秒",
-    "limits.yieldAfter.refused": "長く動いたターンに譲りを求めません。",
-    "limits.yieldAfter.applies":
-      "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
-    "limits.yieldAfter.invalid":
-      "60 から {max} までの整数 (秒) を入力してください。",
-    "limits.yieldAfter.saved": "譲りの基準時間を保存しました。",
     "limits.conversationSlots.title": "会話の枠",
     "limits.conversationSlots.hint":
       "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",
@@ -828,6 +726,14 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.conversationSlots.invalid":
       "2 から {max} までの整数を入力してください。",
     "limits.conversationSlots.saved": "会話の枠を保存しました。",
+    "limits.conversationSlots.turns":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件まで同時に動かします。",
+    "limits.conversationSlots.turnsOver":
+      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件まで同時に動かします。それを超える枠は判断だけが使います。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
+    "limits.conversationSlots.turnsUnknown":
+      "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
+    "limits.conversationSlots.turnsReportedAt":
+      "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
       "このインストール全体で保管する入力メッセージの合計です。",
