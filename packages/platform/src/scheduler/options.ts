@@ -77,6 +77,15 @@ export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
  */
 export const DEFAULT_IDLE_STOPS_PER_PASS = 10;
 
+/**
+ * How many pass intervals a pass goes on launching for, from its first
+ * launch, before it leaves the rest of the line to the next pass. While a
+ * pass launches, no exited worker's slot comes back and no kill is carried
+ * out, so a long line must not keep one pass at it; two intervals is what a
+ * pass may take without anyone noticing it was not one.
+ */
+export const LAUNCH_PASS_INTERVALS = 2;
+
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
 
@@ -170,6 +179,14 @@ export type SchedulerOptions = {
   launchRetryCapMs?: number;
   logger: SchedulerLogger;
   now?: () => Date;
+  /**
+   * The interval the caller runs passes at. With it, a pass that has been
+   * launching for `LAUNCH_PASS_INTERVALS` of it reserves nothing more and
+   * says `moreToLaunch`; the caller then runs the next pass at once, which
+   * reclaims and kills before it goes on down the line. Left out, a pass
+   * launches until the line or the free slots run out.
+   */
+  passIntervalMs?: number;
   /**
    * The line the operator reads when the egress proxy turned a worker's claim
    * away; the composition root adds where its deployment documents the fix.
@@ -266,6 +283,12 @@ export type SchedulerRunSummary = {
   /** Sessions passed over: no listed image runs their engine. */
   waitingForEngine: string[];
   launched: ExecutionRef[];
+  /**
+   * true when the pass stopped launching at its time (`passIntervalMs`) with
+   * slots still free and sessions still in line. Not a fault and not in the
+   * exit code: the next pass, run at once, goes on with them.
+   */
+  moreToLaunch: boolean;
   /**
    * Launches left alone this pass because their last failed attempt still
    * holds the next one back. Each keeps its slot while it waits; the exit

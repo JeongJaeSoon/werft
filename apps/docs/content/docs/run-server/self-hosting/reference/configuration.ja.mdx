@@ -238,7 +238,7 @@ worker は次も env から読みますが、scheduler が渡さないため運�
 
 | scheduler 設定 | 既定値 | 制約 |
 | --- | --- | --- |
-| `SCHEDULER_INTERVAL_SEC` | 5 | pass 終了後の待機 |
+| `SCHEDULER_INTERVAL_SEC` | 5 | pass 終了後の待機。1 回の pass は最初の実行を起動してからこの値の 2 倍（既定 10 秒）の間だけ新しい実行を起動します。残りの列は待機なしで始まる次の pass が続けて起動します |
 | `SCHEDULER_PASS_TIMEOUT_SEC` | 180 | Docker stop+request timeout より大きいこと。Kubernetes は 150 秒超 |
 | `SCHEDULER_MAX_CONSECUTIVE_FAILURES` | 3 | 連続失敗後に loop 終了 |
 | `SCHEDULER_HEALTH_STALE_SEC` | 200 | interval+timeout より大きいこと |

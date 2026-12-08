@@ -94,6 +94,7 @@ class RunningBackend implements ExecutionBackend {
 
   runs(executionId: string, sessionId: string) {
     this.running.set(executionId, {
+      current: true,
       executionId,
       generation: 1,
       providerRef: `ctr-${executionId}`,
@@ -117,6 +118,7 @@ class RunningBackend implements ExecutionBackend {
     }
     const providerRef = `ctr-${intent.executionId}`;
     this.running.set(intent.executionId, {
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef,
