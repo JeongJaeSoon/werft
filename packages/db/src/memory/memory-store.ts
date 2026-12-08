@@ -30,7 +30,7 @@ import {
   type MemoryTurnRef,
   type MemoryUnreadFile,
   memoryFileMove,
-  memoryFolderOverLimit,
+  memoryFolderFull,
   memoryHarvestRefusal,
   mergeMemoryLines,
   mergeSources,
@@ -578,12 +578,8 @@ async function harvestIn(
       return { result: { path: file.path, outcome: "unchanged" } };
     }
     if (move.current === "written") {
-      const limit = memoryFolderOverLimit(
-        [...byPath.values()],
-        doc,
-        bodyBytes(body),
-      );
-      if (limit !== null) return refuse(db, file.path, body, limit);
+      const full = memoryFolderFull([...byPath.values()], doc, bodyBytes(body));
+      if (full !== null) return refuse(db, file.path, body, full);
     }
     // The turn's sources and the file's before it: what is in it came from both.
     const before = sourceSetOf(doc?.sources ?? null);
@@ -1017,7 +1013,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = memoryFolderOverLimit(rows, doc, bodyBytes(target.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
         await tx.insert(memoryRevisions).values({
@@ -1073,7 +1069,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = memoryFolderOverLimit(rows, doc, bodyBytes(held.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         await tx
           .update(memoryRevisions)
