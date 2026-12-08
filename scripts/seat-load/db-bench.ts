@@ -24,7 +24,12 @@ import type { SessionCatalog, WorkerPrincipal } from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSchedulerStore } from "../../packages/db/src/index.ts";
+import { createLogger } from "@werft-ai/observability";
+import {
+  CommitNoticeSender,
+  createPostgresSchedulerStore,
+  sendNoticesAfterCommit,
+} from "../../packages/db/src/index.ts";
 import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "../../packages/db/src/testing/decision-model.ts";
@@ -91,7 +96,15 @@ async function pool<T>(
 
 const database = await createTempDatabase({ adminUrl, prefix: "seatbench" });
 const connections = new Pool({ connectionString: database.url, max: 24 });
-const db = drizzle(connections, { schema });
+// As the api and the scheduler send them: after commit, on a connection of
+// their own, never inside the transaction.
+const notices = new CommitNoticeSender(
+  database.url,
+  createLogger({ level: "error" }),
+  "bench-notify",
+);
+void notices.start();
+const db = sendNoticesAfterCommit(drizzle(connections, { schema }), notices);
 try {
   await insertDecisionModel(db);
   const gateway = testWorkerGateway(db, CATALOG, {
@@ -438,5 +451,6 @@ try {
   );
 } finally {
   await connections.end();
+  await notices.close();
   await database.drop();
 }

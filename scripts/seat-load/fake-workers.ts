@@ -36,11 +36,16 @@
  * The result JSON, beyond the counters and route latencies:
  *   - pass_phases: per pass, the reconcile (scan_ms) and the fill (fill_ms);
  *     passes_timed_out with --pass-timeout-sec, and the longest run of them.
- *   - db.pool_waits.{api,scheduler}_checkout_ms: time to get a connection
- *     from the pool, n checkouts and the p50/p95 of a uniform sample.
+ *   - db.pool_waits.{api,heartbeat,scheduler}_checkout_ms: time to get a
+ *     connection from the pool, n checkouts and the p50/p95 of a uniform
+ *     sample. `--api-pool` counts the api's heartbeat connections too.
  *   - db.lock_waits.top_waiting_statements: the top 8 waiting statements,
  *     each with its commonest blockers (state: opening words).
  *   - proxy.rss_by_open_links: proxy RSS by bands of open worker links.
+ *   - proxy.refused_503_by_path: the proxy's own 503s (plain text, not the
+ *     gateway's envelope) for heartbeat, pending_control, finalize, and the
+ *     other routes. A fake worker makes no model or tool calls, so "other"
+ *     is the claim, next-input and release.
  * A summary with no samples is { status: "no_data", note: "값 없음" }.
  *
  * What it leaves out, by design: worker events, checkpoints (every turn ends
@@ -50,10 +55,13 @@ import { writeFile } from "node:fs/promises";
 import { cpus, totalmem } from "node:os";
 import type { WorkerScope } from "@werft-ai/contracts";
 import {
+  CommitNoticeSender,
   createPostgresSchedulerStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
+  sendNoticesAfterCommit,
 } from "@werft-ai/db";
+import { HEARTBEAT_LOCK_TIMEOUT_MS } from "@werft-ai/db/pool";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   fixtureRelease,
@@ -82,6 +90,7 @@ import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../../apps/control-host/src/api/app.ts";
+import { HEARTBEAT_CONNECTIONS } from "../../apps/control-host/src/api/pool.ts";
 import { registerWorkerRoutes } from "../../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session-notifier.ts";
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
@@ -91,12 +100,14 @@ import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
   countLockWaits,
   dist,
+  isProxyRefusal,
   LeaseClock,
   type LockWait,
   lockWaitTable,
   type PassMarks,
   passPhases,
   phaseSummary,
+  proxy503ByPath,
   Reservoir,
   replyKind,
   rssByConnections,
@@ -216,6 +227,7 @@ const passes: {
   launched: number;
   at: number;
   timedOut: boolean;
+  cut: boolean;
   phases: ReturnType<typeof passPhases>;
 }[] = [];
 const launchTimes: number[] = [];
@@ -433,6 +445,7 @@ class FakeWorker {
       record(path, performance.now() - t);
       bump(`${path} ${reply.status}`);
       if (reply.status === 503) counters.proxy_503 += 1;
+      if (isProxyRefusal(reply)) bump(`proxy503 ${path}`);
       // A proxy refusal says why in a line of plain text; an API error is
       // its error envelope. Both name a cause, never a credential.
       if (reply.status >= 500)
@@ -839,7 +852,24 @@ if (ROLE === "proxy") {
 
 // -------------------------------------------------------------------- run
 const database = await createTempDatabase({ adminUrl, prefix: "fakeworkers" });
-const apiPool = new Pool({ connectionString: database.url, max: API_POOL });
+// As apps/control-host/src/api/databases.ts: --api-pool is the api's whole
+// count, heartbeats on HEARTBEAT_CONNECTIONS of it, and every commit's
+// notices sent after it on a connection of the role's own.
+const apiPool = new Pool({
+  connectionString: database.url,
+  max: API_POOL - HEARTBEAT_CONNECTIONS,
+});
+const beatPool = new Pool({
+  connectionString: database.url,
+  max: HEARTBEAT_CONNECTIONS,
+  options: `-c lock_timeout=${HEARTBEAT_LOCK_TIMEOUT_MS}`,
+});
+const apiNotices = new CommitNoticeSender(database.url, silent, "api-notify");
+const schedulerNotices = new CommitNoticeSender(
+  database.url,
+  silent,
+  "scheduler-notify",
+);
 const schedulerPool = new Pool({ connectionString: database.url, max: 4 });
 const benchPool = new Pool({ connectionString: database.url, max: 8 });
 // Time from asking a pool for a connection to holding one: pg-pool's query
@@ -862,12 +892,25 @@ const timeCheckouts = (pool: Pool, into: Reservoir) => {
   }) as typeof pool.connect;
 };
 const apiWaits = new Reservoir();
+const beatWaits = new Reservoir();
 const schedulerWaits = new Reservoir();
 timeCheckouts(apiPool, apiWaits);
+timeCheckouts(beatPool, beatWaits);
 timeCheckouts(schedulerPool, schedulerWaits);
-const apiDb = drizzle(apiPool, { schema });
-const schedulerDb = drizzle(schedulerPool, { schema });
-const benchDb = drizzle(benchPool, { schema });
+const apiDb = sendNoticesAfterCommit(drizzle(apiPool, { schema }), apiNotices);
+const beatDb = sendNoticesAfterCommit(
+  drizzle(beatPool, { schema }),
+  apiNotices,
+);
+const schedulerDb = sendNoticesAfterCommit(
+  drizzle(schedulerPool, { schema }),
+  schedulerNotices,
+);
+// Opens sessions as the public API would, so its notices leave as the api's.
+const benchDb = sendNoticesAfterCommit(
+  drizzle(benchPool, { schema }),
+  apiNotices,
+);
 const notifier = new PostgresSessionNotifier(database.url, silent);
 let proxy: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -877,8 +920,10 @@ try {
   await insertDecisionModel(benchDb);
   const releaseId = await fixtureRelease(benchDb);
   void notifier.start();
+  void apiNotices.start();
+  void schedulerNotices.start();
   const gateway = createWorkerGateway({
-    work: createPostgresWorkerUnitOfWork(apiDb),
+    work: createPostgresWorkerUnitOfWork(apiDb, { heartbeatDb: beatDb }),
     pending: createPostgresWorkerPendingStore(apiDb),
     catalog: CATALOG,
     wakeup: notifier,
@@ -1146,6 +1191,7 @@ try {
   const poolWaits = {
     api_max: 0,
     api_samples_waiting: 0,
+    heartbeat_max: 0,
     scheduler_max: 0,
     samples: 0,
   };
@@ -1160,6 +1206,10 @@ try {
         poolWaits.samples += 1;
         poolWaits.api_max = Math.max(poolWaits.api_max, apiPool.waitingCount);
         if (apiPool.waitingCount > 0) poolWaits.api_samples_waiting += 1;
+        poolWaits.heartbeat_max = Math.max(
+          poolWaits.heartbeat_max,
+          beatPool.waitingCount,
+        );
         poolWaits.scheduler_max = Math.max(
           poolWaits.scheduler_max,
           schedulerPool.waitingCount,
@@ -1221,8 +1271,9 @@ try {
       PASS_TIMEOUT_SEC > 0
         ? AbortSignal.timeout(PASS_TIMEOUT_SEC * 1000)
         : undefined;
+    let cut = false;
     try {
-      await runScheduler({
+      const summary = await runScheduler({
         backend,
         image: WORKER_IMAGE,
         logger: silent,
@@ -1234,6 +1285,7 @@ try {
         store,
         ...(stop === undefined ? {} : { stop }),
       });
+      cut = summary.moreToLaunch;
     } catch (error) {
       if (stop?.aborted !== true) log("pass", String(error).slice(0, 300));
     }
@@ -1245,6 +1297,7 @@ try {
       launched: counters.launches - before,
       at: (t - startedAt) / 1000,
       timedOut,
+      cut,
       phases: passPhases(marks),
     });
     marks = null;
@@ -1333,6 +1386,8 @@ try {
     ),
     passes: passes.length,
     passes_timed_out: passes.filter((p) => p.timedOut).length,
+    // Stopped launching at twice the pass interval (moreToLaunch).
+    passes_cut_at_pass_time: passes.filter((p) => p.cut).length,
     passes_timed_out_in_row_max: timedOutInRowMax,
     launch_per_sec: {
       overall: Number((counters.launches / DURATION).toFixed(2)),
@@ -1350,6 +1405,13 @@ try {
       worker_loop_lag_ms: dist(workerLag),
     },
     proxy: {
+      refused_503_by_path: proxy503ByPath(
+        new Map(
+          [...finalStatuses.entries()]
+            .filter(([key]) => key.startsWith("proxy503 "))
+            .map(([key, n]) => [key.slice("proxy503 ".length), n]),
+        ),
+      ),
       open_links_max: Math.max(0, ...proxyRss.map((s) => s.connections)),
       rss_by_open_links: rssByConnections(proxyRss),
     },
@@ -1369,6 +1431,7 @@ try {
       pool_waits: {
         ...poolWaits,
         api_checkout_ms: waitSummary(apiWaits),
+        heartbeat_checkout_ms: waitSummary(beatWaits),
         scheduler_checkout_ms: waitSummary(schedulerWaits),
       },
       lock_waits: {
@@ -1403,6 +1466,12 @@ try {
   proxy?.kill();
   server?.stop(true);
   await notifier.close();
-  await Promise.all([apiPool.end(), schedulerPool.end(), benchPool.end()]);
+  await Promise.all([
+    apiPool.end(),
+    beatPool.end(),
+    schedulerPool.end(),
+    benchPool.end(),
+  ]);
+  await Promise.all([apiNotices.close(), schedulerNotices.close()]);
   await database.drop();
 }
