@@ -436,6 +436,21 @@
           }
         }
       },
+      "ListSessionEgressDenialsQuery": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
       "ListDmTopicsQuery": {
         "type": "object",
         "properties": {
@@ -6877,6 +6892,10 @@
           "durability": {
             "$ref": "#/components/schemas/SessionDurability"
           },
+          "egress_denials_readable": {
+            "description": "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+            "type": "boolean"
+          },
           "worker_runtime": {
             "description": "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
             "type": "object",
@@ -13300,6 +13319,68 @@
         },
         "required": [
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "ListSessionEgressDenialsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "turn_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "host": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 253
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "turn_id",
+                "host",
+                "port",
+                "created_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
         ],
         "additionalProperties": false
       },
@@ -25973,6 +26054,7 @@
                 "usage.people_read",
                 "judgment.read",
                 "conversation_turn.read",
+                "egress_denial.read",
                 "installation.settings.manage",
                 "achievement_rule.manage",
                 "achievement.review",
@@ -26044,6 +26126,14 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "execution_seats_basis": {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "default",
+                  "computed"
+                ]
               },
               "queued_input_limit_per_session": {
                 "type": "integer",
@@ -72295,6 +72385,7 @@
                     "usage.people_read",
                     "judgment.read",
                     "conversation_turn.read",
+                    "egress_denial.read",
                     "installation.settings.manage"
                   ]
                 },
@@ -84389,6 +84480,265 @@
           },
           "403": {
             "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/egress-denials": {
+      "get": {
+        "operationId": "listSessionEgressDenials",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Read the destinations the egress proxy refused the session",
+        "description": "Each host and port the egress proxy refused the session's engine because it is not on the allow list, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused; `turn_id` is null for a refusal outside a turn. Only the host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next_cursor` of the page before; omit it for the first page.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many items a page holds at most.",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the session's refused destinations.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "turn_id": "2",
+                      "host": "api.example.com",
+                      "port": 443,
+                      "created_at": "2026-12-08T09:12:44.000Z"
+                    }
+                  ],
+                  "next_cursor": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListSessionEgressDenialsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -140001,7 +140351,7 @@
           "Limits & receipts"
         ],
         "summary": "Installation limits and installation-wide usage",
-        "description": "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -140046,6 +140396,7 @@
                   "refreshed_at": "2026-10-11T08:15:43Z",
                   "limits": {
                     "execution_slot_limit": 4,
+                    "execution_seats_basis": "configured",
                     "queued_input_limit_per_session": 20,
                     "storage_limit_bytes": 1073741824,
                     "max_turn_seconds": 3600,

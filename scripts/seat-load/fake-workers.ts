@@ -756,6 +756,7 @@ class MemoryBackend implements ExecutionBackend {
   }
   async listManaged() {
     return [...this.live.entries()].map(([key, { intent, exited }]) => ({
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: key,
@@ -1404,6 +1405,9 @@ try {
         backend,
         image: WORKER_IMAGE,
         logger: silent,
+        // The scheduler role's default interval, so a pass stops launching
+        // where the product's does; the loop below runs the next at once.
+        passIntervalMs: 5_000,
         resources: RESOURCES,
         slotLimit: SLOTS,
         store,

@@ -59,6 +59,7 @@ class RecordingBackend implements ExecutionBackend {
       this.launched.push(intent.sessionId);
     }
     this.running.set(intent.executionId, {
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef,

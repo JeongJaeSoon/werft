@@ -76,7 +76,7 @@ beforeAll(async () => {
           authorization,
           reader: createPostgresUsageReader(db),
           limits: {
-            executionSlotLimit: 10,
+            executionSeats: { seats: 10, basis: "configured" },
             queuedInputLimitPerSession: 20,
             storageLimitBytes: 1_073_741_824,
             maxTurnSeconds: 3600,

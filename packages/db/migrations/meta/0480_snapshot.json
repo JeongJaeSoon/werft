@@ -1,6 +1,6 @@
 {
-  "id": "ce0ec7a3-8723-4baf-931f-1358e03481ec",
-  "prevId": "ecf9a2c2-fd01-48df-95d4-5e778bcf75fb",
+  "id": "501beead-711c-4062-9a2d-3a93d6b10177",
+  "prevId": "0cce6183-8a2f-43bf-9927-d7919241db0c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8754,7 +8754,44 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "egress_denials_created_at_idx": {
+          "name": "egress_denials_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_denials_session_idx": {
+          "name": "egress_denials_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "egress_denials_session_id_sessions_id_fk": {
           "name": "egress_denials_session_id_sessions_id_fk",
@@ -9290,6 +9327,76 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.execution_seats": {
+      "name": "execution_seats",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "seats": {
+          "name": "seats",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "basis": {
+          "name": "basis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "memory_bytes": {
+          "name": "memory_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cpus": {
+          "name": "cpus",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seat_memory_bytes": {
+          "name": "seat_memory_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "execution_seats_single_row_check": {
+          "name": "execution_seats_single_row_check",
+          "value": "\"execution_seats\".\"id\""
+        },
+        "execution_seats_seats_check": {
+          "name": "execution_seats_seats_check",
+          "value": "\"execution_seats\".\"seats\" >= 0"
+        },
+        "execution_seats_basis_check": {
+          "name": "execution_seats_basis_check",
+          "value": "\"execution_seats\".\"basis\" IN ('configured', 'default', 'computed')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.executions": {

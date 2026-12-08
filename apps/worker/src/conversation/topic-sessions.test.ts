@@ -13,6 +13,7 @@ import type {
   RuntimeEvent,
   RuntimeHostDeps,
   RuntimeModule,
+  RuntimeStart,
 } from "@werft-ai/runtime-core";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
@@ -32,9 +33,10 @@ const topic = () => crypto.randomUUID() as ConversationTopicId;
 
 /**
  * An engine module whose every run answers each input it is sent with
- * `reply(input)`, or ends the turn in error when that is null; it counts
- * starts and closes, and keeps what each run was sent and the process
- * observer it was started under. Each run's `ready` waits on `ready()`.
+ * `reply(input)` and stays quiet by its decision tool, or ends the turn in
+ * error when that is null; it counts starts and closes, and keeps what each
+ * run was sent and the process observer it was started under. Each run's
+ * `ready` waits on `ready()`.
  */
 function engine(
   reply: (text: string) => string | null = () => "ok",
@@ -50,12 +52,20 @@ function engine(
       withNeutralFields: (event: unknown) => event,
     },
     createRuntime: (deps: RuntimeHostDeps) => ({
-      start: () => {
+      start: (start: RuntimeStart) => {
         observers.push(deps.processObserver);
         const record = { sent: [] as string[], closed: false };
         runs.push(record);
         const waiting: ((event: RuntimeEvent[]) => void)[] = [];
         const queued: RuntimeEvent[][] = [];
+        const quiet = start.bundle.localToolServers?.[0]?.tools.find(
+          (tool) => tool.name === "no_reply",
+        );
+        const push = (events: RuntimeEvent[]) => {
+          const next = waiting.shift();
+          if (next) next(events);
+          else queued.push(events);
+        };
         return {
           ready: async () => {
             await ready();
@@ -64,19 +74,18 @@ function engine(
           send: ({ message }: { message: string }) => {
             record.sent.push(message);
             const answer = reply(message);
-            const events: RuntimeEvent[] =
-              answer === null
-                ? [ended(true)]
-                : [
-                    {
-                      type: "public",
-                      event: { event: "assistant", data: { text: answer } },
-                    } as RuntimeEvent,
-                    ended(false),
-                  ];
-            const next = waiting.shift();
-            if (next) next(events);
-            else queued.push(events);
+            if (answer === null) return push([ended(true)]);
+            void quiet
+              ?.call(new AbortController().signal, { reason: answer })
+              .then(() =>
+                push([
+                  {
+                    type: "public",
+                    event: { event: "assistant", data: { text: answer } },
+                  } as RuntimeEvent,
+                  ended(false),
+                ]),
+              );
           },
           async *events() {
             for (;;) {
@@ -364,7 +373,11 @@ describe("the runtime's sessions", () => {
     const second = await runner.run(turnOf(t, "two", "keep"), live);
     await Promise.all(sweeps);
 
-    expect(second).toEqual({ outcome: "completed", text: "ok" });
+    expect(second).toEqual({
+      outcome: "completed",
+      text: "ok",
+      decision: { tool: "no_reply", reason: "ok" },
+    });
     expect(sweeps).toHaveLength(1);
     expect(e.runs.map((run) => [run.sent, run.closed])).toEqual([
       [["context: one", "two"], false],

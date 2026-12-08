@@ -16,7 +16,7 @@ import {
   SEAT_RULES,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -536,6 +536,93 @@ describe("PostgresSchedulerStore", () => {
       .from(executions)
       .where(eq(executions.id, intent.executionId));
     expect(again).toEqual({ providerRef: "ctr-abc", state: "unknown" });
+  });
+
+  test("recordStillRunning moves the observation time of the listed launches still recorded running, and of no other row", async () => {
+    for (const executionId of ["exec-a", "exec-b", "exec-c", "exec-d"]) {
+      await seedLaunch(executionId, await insertUnassigned(), "local_docker");
+    }
+    // A kill went out to it after the listing that called it running.
+    await db
+      .update(executions)
+      .set({ observedState: "terminating" })
+      .where(eq(executions.id, "exec-b"));
+    const at = new Date("2026-09-22T00:01:00Z");
+
+    await store.recordStillRunning(
+      [
+        { executionId: "exec-a", generation: 1 },
+        { executionId: "exec-b", generation: 1 },
+        // Another generation than the row's, and a row that does not exist.
+        { executionId: "exec-c", generation: 9 },
+        { executionId: "exec-gone", generation: 1 },
+      ],
+      at,
+    );
+    await store.recordStillRunning([], new Date("2026-09-22T00:02:00Z"));
+
+    expect(
+      await db
+        .select({
+          id: executions.id,
+          observedAt: executions.observedAt,
+          observedState: executions.observedState,
+          providerRef: executions.providerRef,
+        })
+        .from(executions)
+        .orderBy(asc(executions.id)),
+    ).toEqual([
+      {
+        id: "exec-a",
+        observedAt: at,
+        observedState: "running",
+        providerRef: null,
+      },
+      {
+        id: "exec-b",
+        observedAt: null,
+        observedState: "terminating",
+        providerRef: null,
+      },
+      {
+        id: "exec-c",
+        observedAt: null,
+        observedState: "running",
+        providerRef: null,
+      },
+      // Not listed.
+      {
+        id: "exec-d",
+        observedAt: null,
+        observedState: "running",
+        providerRef: null,
+      },
+    ]);
+  });
+
+  test("listKillRequests names the open launches of the backend that were asked to go", async () => {
+    await seedLaunch("exec-a", await insertUnassigned(), "local_docker");
+    await seedLaunch("exec-b", await insertUnassigned(), "local_docker");
+    await seedLaunch("exec-c", await insertUnassigned(), "kubernetes");
+    await seedLaunch("exec-d", await insertUnassigned(), "local_docker");
+    expect(await store.listKillRequests("local_docker")).toEqual([]);
+
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(inArray(executions.id, ["exec-a", "exec-c", "exec-d"]));
+    // Confirmed gone already: its slot is back, and nothing is left to kill.
+    await db
+      .update(workerLaunches)
+      .set({ slotReleasedAt: NOW })
+      .where(eq(workerLaunches.executionId, "exec-d"));
+
+    expect(await store.listKillRequests("local_docker")).toEqual([
+      { executionId: "exec-a", generation: 1 },
+    ]);
+    expect(await store.listKillRequests("kubernetes")).toEqual([
+      { executionId: "exec-c", generation: 1 },
+    ]);
   });
 
   test("reserveLaunch refuses once open launches reach the slot limit", async () => {

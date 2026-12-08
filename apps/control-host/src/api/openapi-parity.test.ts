@@ -23,6 +23,7 @@ import type {
   CredentialBindingService,
   DirectMessageReadService,
   DmSettingsService,
+  EgressDenialReadService,
   EnvVariableService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -125,6 +126,7 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -216,6 +218,7 @@ function apiApp() {
         service: {} as SlackChannelSearchService,
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
+      registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);

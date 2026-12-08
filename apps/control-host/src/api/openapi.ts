@@ -199,6 +199,8 @@ import {
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
+  listSessionEgressDenialsQuerySchema,
+  listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
@@ -503,6 +505,7 @@ const requestComponents = {
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
+  ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -677,6 +680,7 @@ const responseComponents = {
   GitHubLinkCallbackResponse: githubLinkCallbackResponseSchema,
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
+  ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
@@ -4118,6 +4122,7 @@ export const API_ROUTE_DECLARATIONS = [
           "usage.people_read",
           "judgment.read",
           "conversation_turn.read",
+          "egress_denial.read",
           "installation.settings.manage",
         ],
       },
@@ -5392,6 +5397,34 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/egress-denials",
+    operationId: "listSessionEgressDenials",
+    tag: "Sessions",
+    summary: "Read the destinations the egress proxy refused the session",
+    description:
+      "Each host and port the egress proxy refused the session's engine because it is not on the allow list, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused; `turn_id` is null for a refusal outside a turn. Only the host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
+    auth: "session",
+    query: "ListSessionEgressDenialsQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionEgressDenialsResponse",
+      description: "A page of the session's refused destinations.",
+      example: {
+        items: [
+          {
+            turn_id: "2",
+            host: "api.example.com",
+            port: 443,
+            created_at: "2026-12-08T09:12:44.000Z",
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "get",
@@ -10313,7 +10346,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {
@@ -10325,6 +10358,7 @@ export const API_ROUTE_DECLARATIONS = [
         refreshed_at: "2026-10-11T08:15:43Z",
         limits: {
           execution_slot_limit: 4,
+          execution_seats_basis: "configured",
           queued_input_limit_per_session: 20,
           storage_limit_bytes: 1073741824,
           max_turn_seconds: 3600,

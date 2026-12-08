@@ -239,7 +239,7 @@ Workers also read the following env settings, but scheduler does not forward the
 
 | Scheduler setting | Default | Constraint |
 | --- | --- | --- |
-| `SCHEDULER_INTERVAL_SEC` | 5 | Wait after pass |
+| `SCHEDULER_INTERVAL_SEC` | 5 | Wait after pass. A pass launches new executions for twice this value (10 seconds by default) from its first launch. The next pass starts without the wait and launches the rest of the line |
 | `SCHEDULER_PASS_TIMEOUT_SEC` | 180 | Above Docker stop+request timeout; Kubernetes above 150 seconds |
 | `SCHEDULER_MAX_CONSECUTIVE_FAILURES` | 3 | Loop exits after consecutive failures |
 | `SCHEDULER_HEALTH_STALE_SEC` | 200 | Above interval+timeout |

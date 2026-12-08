@@ -89,7 +89,9 @@ describe("schedulerConfigFromEnv", () => {
     });
     // The turn time and the retries are the console's now; the env values
     // are only carried in by migrate.
-    expect(config.limits).toEqual({ executionSlotLimit: 10 });
+    expect(config.limits).toEqual({
+      executionSeats: { seats: 10, basis: "configured" },
+    });
     expect(config.resources.workerLimits).toBeUndefined();
     const docker = dockerOf(config);
     expect(docker.gatewayUrl).toBe(base.WORKER_GATEWAY_URL);
@@ -293,6 +295,22 @@ describe("schedulerConfigFromEnv", () => {
       },
       slotLimit: 3,
     });
+    expect(config.limits.executionSeats).toEqual({
+      seats: 3,
+      basis: "configured",
+    });
+  });
+
+  test("runs 10 slots by default when no slot count is set", () => {
+    const config = schedulerConfigFromEnv({
+      ...base,
+      EXECUTION_SLOT_LIMIT: undefined,
+    });
+    expect(config.slotLimit).toBe(10);
+    expect(config.limits.executionSeats).toEqual({
+      seats: 10,
+      basis: "default",
+    });
   });
 
   test("a blank DATABASE_URL does not hide QUEUE_DATABASE_URL", () => {
@@ -328,9 +346,6 @@ describe("schedulerConfigFromEnv", () => {
     expect(() =>
       schedulerConfigFromEnv({ ...base, EXECUTION_SLOT_LIMIT: "-1" }),
     ).toThrow("EXECUTION_SLOT_LIMIT");
-    expect(() =>
-      schedulerConfigFromEnv({ ...base, EXECUTION_SLOT_LIMIT: undefined }),
-    ).toThrow("EXECUTION_SLOT_LIMIT is required");
     // Migrate's to carry in; a value no rule accepts stops no scheduler.
     expect(() =>
       schedulerConfigFromEnv({

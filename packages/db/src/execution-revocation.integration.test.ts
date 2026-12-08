@@ -304,7 +304,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       message: "second input",
     });
     if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-    // A refusal on record, which the revocation takes with the tokens.
+    // A refusal on record, which outlives the revocation of the tokens.
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
       [claimed.attempt_id],
@@ -330,7 +330,9 @@ integration("execution Grant revocation on PostgreSQL", () => {
       // refusal report token.
       revokedCredentials: 6,
     });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([
+      { host: "example.com", port: 443 },
+    ]);
 
     const after = await sessionRow(session.session_id);
     expect(after.authRevision).toBe(before.authRevision + 1);

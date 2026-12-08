@@ -32,6 +32,7 @@ export type ReconcilerRun = {
   inputReturns: AnnouncedInputReturn[];
   decisionsExpired: number;
   toolAuditsExpired: number;
+  egressDenialsExpired: number;
   webSessionsDeleted: number;
   // Sessions whose copied variable values this pass dropped.
   envStartsPurged: number;
@@ -140,6 +141,11 @@ export async function runReconciler(input: {
   }): Promise<AnnouncedInputReturn[]>;
   expireDecisions(options: { dryRun: boolean; limit: number }): Promise<number>;
   expireToolAudits(options: {
+    dryRun: boolean;
+    limit: number;
+  }): Promise<number>;
+  // Egress refusals, by the tool call audits' retention.
+  expireEgressDenials(options: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
@@ -297,6 +303,14 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     deleted_count: toolAuditsExpired,
   });
+  const egressDenialsExpired = await input.expireEgressDenials({
+    dryRun,
+    limit,
+  });
+  input.logger.info("Expired egress denials deleted", {
+    dry_run: dryRun,
+    deleted_count: egressDenialsExpired,
+  });
   const webSessionsDeleted = await input.deleteExpiredWebSessions({
     dryRun,
     limit,
@@ -423,6 +437,7 @@ export async function runReconciler(input: {
     inputReturns,
     decisionsExpired,
     toolAuditsExpired,
+    egressDenialsExpired,
     webSessionsDeleted,
     envStartsPurged,
     slackInboundPayloadsPurged,

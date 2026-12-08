@@ -186,7 +186,7 @@ function wired() {
     repository: null,
   };
   const pending = {
-    hasUndelivered: async () => false,
+    pendingControlDue: async () => true,
     pendingControlAtomic: async () => ({
       outcome: "ok",
       control: null,
@@ -200,11 +200,13 @@ function wired() {
         ...binding,
         binding: "attached-only",
       }),
+      // The beat's statement reads the same pending rows (heartbeat.ts).
       heartbeatAtomic: async () => ({
         outcome: "ok",
         leaseExpiresAt: new Date("2026-09-22T00:01:00Z"),
         leaseRemainingMs: 60_000,
         authRevision: 0,
+        controlPending: (await store.pending(SESSION)).length > 0,
       }),
       claimAtomic: async () => ({
         outcome: "claimed",

@@ -137,7 +137,7 @@
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "select ceil(extract(epoch FROM \"last_occurred_at\") * 1000)::text from \"session_event_archives\" where \"session_event_archives\".\"session_id\" = $1 order by \"session_event_archives\".\"from_id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "channelSessionPlaces": [
     "SELECT DISTINCT l.workspace_id, l.agent_id, l.installation_id, i.team_id, l.channel_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id JOIN slack_installations i ON i.id = l.installation_id WHERE l.session_id IS NOT NULL AND b.surface_kind IN ('public_channel', 'private_channel') AND l.workspace_id = $1::uuid ORDER BY l.workspace_id, l.agent_id, l.channel_id, l.installation_id"
@@ -153,7 +153,7 @@
   ],
   "narrowLinkedSession": [
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL, clock_timestamp(), 1 FROM sessions s WHERE s.workspace_id IS NOT NULL AND s.id IN (SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.id = $1::uuid AND b.surface_kind = 'private_channel') ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope NOT IN ('private', 'private_channel') RETURNING session_id",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "lockStopScope": [
     "SELECT pg_advisory_xact_lock(hashtextextended( 'emergency_stop:' || $1 || ':' || (SELECT coalesce(i.team_id, i.id::text) FROM slack_installations i WHERE i.id = $2::uuid) || ':' || $3, 0))",
@@ -176,11 +176,11 @@
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "select ceil(extract(epoch FROM \"last_occurred_at\") * 1000)::text from \"session_event_archives\" where \"session_event_archives\".\"session_id\" = $1 order by \"session_event_archives\".\"from_id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "update \"sessions\" set \"input_announced\" = $1 where \"sessions\".\"id\" = $2",
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
     "SELECT ct.id::text AS id FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id WHERE ct.workspace_id = $1::uuid AND ct.agent_id = $2::uuid AND c.channel_id = $3 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = $4::uuid) AND (ct.state = 'running' OR EXISTS ( SELECT 1 FROM conversation_turn_queue q WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased'))) ORDER BY ct.id",
     "UPDATE conversation_turn_queue q SET outcome = $1::jsonb, turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id WHERE q.turn_id = ct.id AND q.state = 'ended' AND (q.turn_ciphertext IS NOT NULL OR false) AND ct.origin = 'm2' AND ct.state = 'no_decision' AND ct.slack_installation_id IS NOT NULL AND ct.workspace_id = $2::uuid AND ct.agent_id = $3::uuid AND c.channel_id = $4 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = $5::uuid) RETURNING q.turn_id::text AS id, (false OR EXISTS (SELECT 1 FROM conversation_engagements e WHERE e.conversation_turn_id = q.turn_id AND e.kind = 'mention')) AS held",
@@ -196,7 +196,7 @@
     "select \"execution_id\" from \"sessions\" where \"sessions\".\"id\" = $1 limit $2",
     "select \"id\", \"claude_session_id\", \"owner_id\", \"title\", \"title_source\", \"repository_mode\", \"repo_url\", \"branch\", \"status\", \"admission_state\", \"revision\", \"lease_epoch\", \"execution_generation\", \"auth_revision\", \"execution_id\", \"model\", \"unmetered\", \"repository_id\", \"attached_repository_ids\", \"checkpoint_revision\", \"checkpoint_committed_at\", \"first_worker_image\", \"runtime_engine\", \"runtime_sdk_version\", \"runtime_cli_version\", \"runtime_profile_sha256\", \"checkpoint_pending_reason\", \"checkpoint_pending_attempt_id\", \"checkpoint_fallback_revision\", \"checkpoint_restore_attempt_id\", \"context_reset_turn_sequence\", \"context_reset_checkpoint_revision\", \"last_transcript_persisted_at\", \"workspace_reclaim_id\", \"workspace_reclaim_workspace_id\", \"workspace_reclaim_claimed_at\", \"workspace_reclaimed_at\", \"workspace_retained_until\", \"dormant_since\", \"checkpoint_collection_settled_at\", \"pod_id\", \"pinned\", \"last_turn_at\", \"created_at\", \"updated_at\", \"workspace_id\", \"created_by_user_id\", \"created_by_api_key_id\", \"channel\", \"parent_conversation_id\", \"takeover_required_at\", \"agent_release_id\", \"preview\", \"runtime_spec\", \"spec_source\", \"spec_source_digest\", \"spec_digest\", \"platform_prompt\", \"cost_usd\", \"provider_tokens\", \"input_announced\", \"execution_revoked_at\", \"execution_revoked_reason\", \"source_deleted_at\", \"restore_attempt_id\", \"restore_failure_count\", \"restore_retry_at\", \"restore_failure_reason\", \"partition\", \"pause_reason\", \"paused_at\", \"permission_wait_override\", \"github_policy_source\", \"usage_basis\", \"usage_team_id\", \"requester_kind\", \"requester_id\", \"caller_limit\", \"caller_limit_digest\", \"github_policy_start\", \"mcp_start\", \"workspace_mcp_start\", \"engine_settings_start\", \"env_start\", \"extensions\", \"legacy_runtime_configs\", \"personal_subjects\", \"task_request\", \"task_interpretation\", \"task_closing\", \"task_closed_reason\" from \"sessions\" where \"sessions\".\"id\" = $1 limit $2 for update",
     "update \"turns\" set \"status\" = $1, \"ended_at\" = $2, \"terminal_reason\" = $3 where (\"turns\".\"session_id\" = $4 and \"turns\".\"status\" = $5) returning \"id\", \"sequence\"",
-    "SELECT pg_notify($1, $2)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "delete from \"queue_messages\" where \"queue_messages\".\"turn_id\" in ($1)",
     "delete from \"permission_grants\" where \"permission_grants\".\"turn_id\" in ($1)",
     "select \"turn_id\", \"parked_turn_id\" from \"turn_continuations\" where \"turn_continuations\".\"turn_id\" in ($1)",
@@ -212,11 +212,11 @@
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "select ceil(extract(epoch FROM \"last_occurred_at\") * 1000)::text from \"session_event_archives\" where \"session_event_archives\".\"session_id\" = $1 order by \"session_event_archives\".\"from_id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "update \"sessions\" set \"input_announced\" = $1 where \"sessions\".\"id\" = $2",
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "markCutTurnsTold": [
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, session_link_id, body, dedupe_key, status, error_code, sources_turn) SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id, l.installation_id, 'failure_notice', l.channel_id, l.thread_id, l.session_id, l.id, '{\"text\":\"\"}'::jsonb, 'failure:' || l.id || ':' || t.sequence, 'failed', $1, t.sequence FROM session_links l JOIN turns t ON t.session_id = l.session_id JOIN slack_installations i ON i.id = l.installation_id JOIN slack_apps a ON a.app_id = i.app_id WHERE l.session_id = $2::uuid AND t.status = 'failed' AND t.terminal_reason = $3 ON CONFLICT (dedupe_key) DO NOTHING"
@@ -355,7 +355,8 @@
     "SELECT 1 FROM conversation_turn_permits WHERE turn_id IN ($1::uuid) ORDER BY turn_id FOR UPDATE",
     "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp() WHERE id IN ($1::uuid) AND state = 'running' RETURNING id::text AS id",
     "UPDATE conversation_turn_permits SET expires_at = LEAST(expires_at, clock_timestamp()) WHERE turn_id IN ($1::uuid)",
-    "UPDATE conversation_turn_queue SET state = 'ended', outcome = $1::jsonb, ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL WHERE turn_id IN ($2::uuid) AND state = 'queued' RETURNING pg_notify('conversation_turn_queue', turn_id::text)"
+    "UPDATE conversation_turn_queue SET state = 'ended', outcome = $1::jsonb, ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL WHERE turn_id IN ($2::uuid) AND state = 'queued' RETURNING turn_id::text AS id",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "stopChannelWork (work under way)": [
     "SELECT s.id::text AS id FROM sessions s WHERE s.workspace_id = $1::uuid AND s.admission_state NOT IN ('closing', 'closed') AND ( s.id IN ( SELECT l.session_id FROM session_links l WHERE l.installation_id IN ($2::uuid) AND l.channel_id = $3 AND l.agent_id = $4::uuid AND l.session_id IS NOT NULL) OR s.id IN ( SELECT (r.result ->> 'session_id')::uuid FROM session_links l JOIN idempotency_keys k ON k.principal = l.workspace_id::text AND k.operation = $5 AND k.resource = $6 AND k.key = l.id::text JOIN receipts r ON r.id = k.receipt_id WHERE l.installation_id IN ($7::uuid) AND l.channel_id = $8 AND l.agent_id = $9::uuid AND l.session_id IS NULL AND r.result ->> 'session_id' IS NOT NULL) OR s.parent_conversation_id IN ( SELECT c.id FROM conversations c WHERE c.workspace_id = $10::uuid AND c.agent_id = $11::uuid AND c.channel_id = $12 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = $13::uuid)) ) ORDER BY s.id",
@@ -377,11 +378,11 @@
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "select ceil(extract(epoch FROM \"last_occurred_at\") * 1000)::text from \"session_event_archives\" where \"session_event_archives\".\"session_id\" = $1 order by \"session_event_archives\".\"from_id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "update \"sessions\" set \"input_announced\" = $1 where \"sessions\".\"id\" = $2",
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
     "SELECT ct.id::text AS id FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id WHERE ct.workspace_id = $1::uuid AND ct.agent_id = $2::uuid AND c.channel_id = $3 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = $4::uuid) AND (ct.state = 'running' OR EXISTS ( SELECT 1 FROM conversation_turn_queue q WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased'))) ORDER BY ct.id",
     "SELECT 1 FROM conversation_turn_permits WHERE turn_id IN ($1::uuid) ORDER BY turn_id FOR UPDATE",
@@ -395,7 +396,7 @@
   ],
   "enqueueEmergencyStopNotice": [
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at) SELECT $1::uuid, $2::uuid, $3::uuid, a.id, i.id, 'emergency_stop_notice', $4, '', $5::jsonb, $6, clock_timestamp() FROM slack_installations i JOIN slack_apps a ON a.app_id = i.app_id WHERE i.id = $7::uuid ON CONFLICT (dedupe_key) DO NOTHING",
-    "SELECT pg_notify($1, $2)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "readChannelScopePlan": [
     "SELECT s.id AS session_id, s.owner_id, s.workspace_id, coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id, (SELECT count(*) FROM turns t WHERE t.session_id = s.id AND t.requester_kind = 'api_key') AS key_turns FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY s.id",
@@ -408,7 +409,7 @@
     "UPDATE sessions SET parent_conversation_id = $1::uuid WHERE id = $2::uuid AND parent_conversation_id IS NULL",
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) VALUES ($1::uuid, $2, $3::uuid, $4, NULL, clock_timestamp(), 1) ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope = $5 RETURNING session_id",
     "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, default, default, default, $7)",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "moveChannelSessionScope (to public_channel)": [
     "SELECT id FROM sessions WHERE id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY id FOR UPDATE",
@@ -416,11 +417,11 @@
     "SELECT id FROM conversations WHERE agent_id = $1::uuid AND kind = 'channel' AND team_id = $2 AND channel_id = $3",
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) VALUES ($1::uuid, $2, $3::uuid, $4, NULL, clock_timestamp(), 1) ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope = $5 RETURNING session_id",
     "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, default, default, default, $7)",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "narrowLinkedSession (no share row)": [
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL, clock_timestamp(), 1 FROM sessions s WHERE s.workspace_id IS NOT NULL AND s.id IN (SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.id = $1::uuid AND b.surface_kind = 'private_channel') ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope NOT IN ('private', 'private_channel') RETURNING session_id",
-    "SELECT pg_notify('session_events', $1)"
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "sessionLinks.attachSession (private channel)": [
     "select \"installation_id\", \"channel_id\" from \"session_links\" where \"session_links\".\"id\" = $1",
@@ -429,7 +430,7 @@
     "update \"session_links\" set \"session_id\" = $1 where (\"session_links\".\"id\" = $2 and \"session_links\".\"session_id\" is null) returning \"id\"",
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, session_link_id, body, dedupe_key, status, error_code, sources_turn) SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id, l.installation_id, 'failure_notice', l.channel_id, l.thread_id, l.session_id, l.id, '{\"text\":\"\"}'::jsonb, 'failure:' || l.id || ':' || t.sequence, 'failed', $1, t.sequence FROM session_links l JOIN turns t ON t.session_id = l.session_id JOIN slack_installations i ON i.id = l.installation_id JOIN slack_apps a ON a.app_id = i.app_id WHERE l.session_id = $2::uuid AND t.status = 'failed' AND t.terminal_reason = $3 ON CONFLICT (dedupe_key) DO NOTHING",
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL, clock_timestamp(), 1 FROM sessions s WHERE s.workspace_id IS NOT NULL AND s.id IN (SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.id = $1::uuid AND b.surface_kind = 'private_channel') ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope NOT IN ('private', 'private_channel') RETURNING session_id",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "select \"id\", \"workspace_id\", \"installation_id\", \"surface_binding_id\", \"surface_ref\", \"channel_id\", \"thread_id\", \"opened_by_ts\", \"agent_id\", \"release_id\", \"session_id\", \"created_by\", \"revoked_at\" from \"session_links\" where \"session_links\".\"id\" = $1 limit $2"
   ],
   "sessionLinks.attachSession (private channel, no share row)": [
@@ -439,7 +440,7 @@
     "update \"session_links\" set \"session_id\" = $1 where (\"session_links\".\"id\" = $2 and \"session_links\".\"session_id\" is null) returning \"id\"",
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, session_id, session_link_id, body, dedupe_key, status, error_code, sources_turn) SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id, l.installation_id, 'failure_notice', l.channel_id, l.thread_id, l.session_id, l.id, '{\"text\":\"\"}'::jsonb, 'failure:' || l.id || ':' || t.sequence, 'failed', $1, t.sequence FROM session_links l JOIN turns t ON t.session_id = l.session_id JOIN slack_installations i ON i.id = l.installation_id JOIN slack_apps a ON a.app_id = i.app_id WHERE l.session_id = $2::uuid AND t.status = 'failed' AND t.terminal_reason = $3 ON CONFLICT (dedupe_key) DO NOTHING",
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL, clock_timestamp(), 1 FROM sessions s WHERE s.workspace_id IS NOT NULL AND s.id IN (SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.id = $1::uuid AND b.surface_kind = 'private_channel') ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope NOT IN ('private', 'private_channel') RETURNING session_id",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "select \"id\", \"workspace_id\", \"installation_id\", \"surface_binding_id\", \"surface_ref\", \"channel_id\", \"thread_id\", \"opened_by_ts\", \"agent_id\", \"release_id\", \"session_id\", \"created_by\", \"revoked_at\" from \"session_links\" where \"session_links\".\"id\" = $1 limit $2"
   ],
   "controls.resumeAtomic (a stopped channel's thread)": [
@@ -477,7 +478,7 @@
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "select ceil(extract(epoch FROM \"last_occurred_at\") * 1000)::text from \"session_event_archives\" where \"session_event_archives\".\"session_id\" = $1 order by \"session_event_archives\".\"from_id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "update \"sessions\" set \"input_announced\" = $1 where \"sessions\".\"id\" = $2",
     "update \"turns\" set \"status\" = $1, \"ended_at\" = $2, \"terminal_reason\" = $3 where (\"turns\".\"session_id\" = $4 and \"turns\".\"status\" = $5) returning \"id\", \"sequence\"",
     "update \"pending_requests\" set \"resolved_at\" = coalesce(\"pending_requests\".\"resolved_at\", $1), \"settled_at\" = $2, \"settled_outcome\" = $3 where (\"pending_requests\".\"session_id\" = $4 and \"pending_requests\".\"parked_at\" is not null and (\"pending_requests\".\"settled_at\" is null or \"pending_requests\".\"settled_outcome\" = $5)) returning \"answer_receipt_id\"",
@@ -486,7 +487,7 @@
     "delete from \"memory_dropped_paths\" where \"memory_dropped_paths\".\"session_id\" = $1",
     "select ceil(extract(epoch FROM coalesce(\"occurred_at\", \"created_at\")) * 1000)::text from \"events\" where \"events\".\"session_id\" = $1 order by \"events\".\"id\" desc limit $2",
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, clock_timestamp(), clock_timestamp(), $7, $8)",
     "insert into \"idempotency_keys\" (\"principal\", \"operation\", \"resource\", \"key\", \"payload_hash\", \"receipt_id\", \"created_at\") values ($1, $2, $3, $4, $5, $6, default)"
   ],
@@ -496,7 +497,7 @@
     "select \"cancelled\", \"running_turn_id\" from \"session_stops\" where (\"session_stops\".\"session_id\" = $1 and \"session_stops\".\"idempotency_key\" = $2) limit $3",
     "select (extract(epoch from clock_timestamp()) * 1000)::text from (SELECT 1) AS one",
     "update \"turns\" set \"status\" = $1, \"ended_at\" = $2, \"terminal_reason\" = $3 where (\"turns\".\"session_id\" = $4 and \"turns\".\"status\" = $5 and NOT EXISTS (SELECT 1 FROM \"turn_continuations\" c WHERE c.turn_id = \"turns\".\"id\")) returning \"id\", \"sequence\"",
-    "SELECT pg_notify($1, $2)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "delete from \"queue_messages\" where \"queue_messages\".\"turn_id\" in ($1)",
     "update \"receipts\" set \"status\" = $1, \"error\" = $2, \"updated_at\" = $3 where (\"receipts\".\"operation\" in ($4, $5) and \"receipts\".\"status\" = $6 and \"receipts\".\"target_ref\"->>'session_id' = $7 and \"receipts\".\"target_ref\"->>'turn_id' in ($8))",
     "select \"sequence\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"status\" in ($2, $3)) order by \"turns\".\"sequence\" desc limit $4",
@@ -584,8 +585,8 @@
     "insert into \"queue_messages\" (\"id\", \"session_id\", \"turn_id\", \"kind\", \"payload\", \"visible_at\", \"claimed_by\", \"claim_token\", \"created_at\") values (default, $1, $2, $3, $4, default, default, default, default) returning \"id\"",
     "select \"id\", \"partition\", \"pod_id\", \"dormant_since\" from \"sessions\" where \"sessions\".\"id\" = $1 limit $2 for update",
     "insert into \"unassigned_sessions\" (\"session_id\", \"signaled_at\", \"partition\") values ($1, default, $2) on conflict (\"session_id\") do nothing",
-    "SELECT pg_notify($1, $2)",
-    "SELECT pg_notify('session_events', $1)",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
+    "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "select \"queue_messages\".\"id\", \"queue_messages\".\"session_id\", \"queue_messages\".\"turn_id\", \"queue_messages\".\"kind\", \"queue_messages\".\"payload\", \"queue_messages\".\"visible_at\", \"queue_messages\".\"claimed_by\", \"queue_messages\".\"claim_token\", \"queue_messages\".\"created_at\" from \"queue_messages\" inner join \"turns\" on \"turns\".\"id\" = \"queue_messages\".\"turn_id\" where (\"queue_messages\".\"session_id\" = $1 and \"turns\".\"status\" = $2 and \"turns\".\"sequence\" > $3) order by \"turns\".\"sequence\" asc, \"queue_messages\".\"id\" asc",
     "insert into \"permission_grants\" (\"request_id\", \"session_id\", \"turn_id\", \"attempt_id\", \"consumed_at\") values ($1, $2, $3, default, default)"
   ],
