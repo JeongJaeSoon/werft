@@ -25,6 +25,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
+  isStopRequest,
   type SurfaceBindingLookup,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
@@ -33,7 +34,7 @@ import {
   SLACK_PERSON_RESET_SUBTYPES,
   slackConversationKey,
 } from "./slack-inbox.ts";
-import { mentionsBot } from "./slack-mention.ts";
+import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -269,6 +270,8 @@ type Classified =
   | {
       status: "received" | "processed";
       redact?: { botUserId: string; mention: boolean };
+      /** A stop word alone, its mention of the agent aside. */
+      stopWord?: true;
     };
 
 const PENDING_EVENT_FIELDS = [
@@ -710,7 +713,13 @@ export function createSlackEventsService(deps: {
         }
       }
     }
-    return { status: "received" };
+    // A bot's is no stop: it keeps its place in its thread.
+    return (event.type === "message" || event.type === "app_mention") &&
+      event.bot_id === undefined &&
+      typeof event.text === "string" &&
+      isStopRequest(withoutBotMention(event.text, resolved.botUserId))
+      ? { status: "received", stopWord: true }
+      : { status: "received" };
   }
 
   /**
@@ -811,6 +820,9 @@ export function createSlackEventsService(deps: {
                 app.slackAppId,
                 envelope.event,
               ),
+              ...("stopWord" in classified && classified.stopWord
+                ? { stopWord: true }
+                : {}),
             };
     // Before the record: a match that throws leaves the event to Slack's
     // retry, which a recorded event would answer as a duplicate.

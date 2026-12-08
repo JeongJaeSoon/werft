@@ -7,6 +7,7 @@ import {
 import type {
   BoundReplyStore,
   SurfaceInboundFence,
+  TaskReply,
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -26,6 +27,7 @@ import {
   fromSessions,
   lastTurnOf,
   sessionAdmission,
+  stopKeyedAfter,
   stoppedWork,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -111,6 +113,22 @@ async function btwRoute(
     ? session
     : "answering";
 }
+
+/**
+ * The Slack ts of the latest stop word of the reply's channel written after
+ * it whose stop of the session ran: the stop cancelled the input queued then,
+ * which the reply, waiting on its By The Way turn, would have been. Null for
+ * none.
+ */
+const stoppedAfter = (
+  tx: Database,
+  reply: Pick<TaskReply, "sessionId" | "stopKeyPrefix" | "ts">,
+) =>
+  stopKeyedAfter(tx, {
+    sessionId: reply.sessionId,
+    keyPrefix: reply.stopKeyPrefix,
+    after: reply.ts,
+  });
 
 /**
  * Ends a waiting record unjudged and keeps it (alias `j`), so its post is
@@ -391,6 +409,15 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             reply.mentioned === true,
             session(held),
           );
+          if (
+            btw === "session" ||
+            (typeof btw === "object" && "edited" in btw)
+          ) {
+            const stopTs = await stoppedAfter(tx, reply);
+            if (stopTs !== null) {
+              return { stopped: { stopTs, heldInputId: held.id } };
+            }
+          }
           if (btw !== undefined) return btw;
           if (!kept(ended)) return session(held);
           await dropBufferedInputs(tx, [held.id]);

@@ -8,10 +8,12 @@ import {
   slackNoticeText,
   TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
   SurfaceOutboxDue,
+  SurfaceOutboxEntry,
   SurfaceOutboxWriter,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
@@ -27,7 +29,10 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type {
+  SlackNoticeSink,
+  SlackThreadNoticeRecord,
+} from "./slack-notice-sink.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
   sessionUrl,
@@ -239,6 +244,19 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
 export function createOutboxSlackNoticeSink(
   outbox: SurfaceOutboxWriter,
 ): SlackNoticeSink {
+  const threadEntry = async (notice: SlackThreadNoticeRecord) =>
+    slackThreadNoticeEntry(
+      notice,
+      notice.locale ??
+        (notice.readerSlackUserId === undefined
+          ? null
+          : await outbox.readerLocale({
+              workspaceId: notice.workspaceId,
+              teamId: notice.teamId,
+              surfaceUserId: notice.readerSlackUserId,
+            })) ??
+        DEFAULT_USER_LOCALE,
+    );
   return {
     async record(notice) {
       const locale =
@@ -271,47 +289,47 @@ export function createOutboxSlackNoticeSink(
         dedupeKey: `notice:${notice.onceKey}`,
       });
     },
-    // Posted like a turn that could not go on: in the thread, for everyone
-    // there, in its reader's language when the line names one. The kind
-    // is the thread notice's, a stop's line too: nothing counts a failure
-    // by kind, only by how the send went.
     async recordInThread(notice) {
-      const locale =
-        notice.locale ??
-        (notice.readerSlackUserId === undefined
-          ? null
-          : await outbox.readerLocale({
-              workspaceId: notice.workspaceId,
-              teamId: notice.teamId,
-              surfaceUserId: notice.readerSlackUserId,
-            })) ??
-        DEFAULT_USER_LOCALE;
-      const { message: _message, count: _count, ...link } = notice.notice;
-      await outbox.enqueue({
-        workspaceId: notice.workspaceId,
-        agentId: notice.agentId,
-        appId: notice.slackAppId,
-        installationId: notice.installationId,
-        kind: "failure_notice",
-        channelId: notice.channelId,
-        threadTs: notice.threadTs,
-        surfaceUserId: null,
-        sessionId: notice.sessionId,
-        sessionLinkId: notice.sessionLinkId,
-        body: {
-          text: slackNoticeText(locale, notice.notice),
-          locale,
-          ...link,
-          ...(notice.held === undefined
-            ? {}
-            : {
-                held_from_ts: notice.held.fromTs,
-                held_turns: notice.held.turns,
-              }),
-        },
-        dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
-      });
+      await outbox.enqueue(await threadEntry(notice));
     },
+    threadEntry,
+  };
+}
+
+/**
+ * A thread line's outbox row, posted like a turn that could not go on: in
+ * the thread, for everyone there, in `locale`. The kind is the thread
+ * notice's, a stop's line too: nothing counts a failure by kind, only by
+ * how the send went.
+ */
+export function slackThreadNoticeEntry(
+  notice: SlackThreadNoticeRecord,
+  locale: UserLocale,
+): SurfaceOutboxEntry {
+  const { message: _message, count: _count, ...link } = notice.notice;
+  return {
+    workspaceId: notice.workspaceId,
+    agentId: notice.agentId,
+    appId: notice.slackAppId,
+    installationId: notice.installationId,
+    kind: "failure_notice",
+    channelId: notice.channelId,
+    threadTs: notice.threadTs,
+    surfaceUserId: null,
+    sessionId: notice.sessionId,
+    sessionLinkId: notice.sessionLinkId,
+    body: {
+      text: slackNoticeText(locale, notice.notice),
+      locale,
+      ...link,
+      ...(notice.held === undefined
+        ? {}
+        : {
+            held_from_ts: notice.held.fromTs,
+            held_turns: notice.held.turns,
+          }),
+    },
+    dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
   };
 }
 

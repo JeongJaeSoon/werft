@@ -2724,6 +2724,13 @@
       "when": 1796728818417,
       "tag": "0483_conversation_turn_end_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 484,
+      "version": "7",
+      "when": 1796731268748,
+      "tag": "0484_btw_stop_word",
+      "breakpoints": true
     }
   ]
 }
