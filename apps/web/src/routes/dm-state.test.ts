@@ -1,0 +1,175 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DM_NOT_STARTED_REASON_VALUES,
+  DM_TURN_END_REASON_VALUES,
+  type DmTurn,
+  dmTurnSchema,
+} from "@werft-ai/contracts";
+import { ko } from "../i18n/ko.ts";
+import {
+  dmOn,
+  END_REASON,
+  NOT_STARTED,
+  outcomeOf,
+  QUEUED_NOTICE_MS,
+  queuedLineDueIn,
+  refetchWhileOpen,
+  topicStatus,
+  waitLine,
+} from "./dm-state.ts";
+
+const AT = "2026-12-09T05:00:00.000Z";
+const T0 = Date.parse(AT);
+
+function turn(over: Partial<DmTurn> = {}): DmTurn {
+  return dmTurnSchema.parse({
+    id: crypto.randomUUID(),
+    attempt: 1,
+    state: "ended",
+    waiting: null,
+    started_at: AT,
+    ended_at: AT,
+    decision: "reply",
+    end_reason: "decided",
+    answer: "답",
+    ...over,
+  });
+}
+
+const waiting = (over: Partial<DmTurn> = {}) =>
+  turn({
+    state: "waiting",
+    waiting: { since: AT, reason: "queued" },
+    ended_at: null,
+    decision: null,
+    end_reason: null,
+    answer: null,
+    ...over,
+  });
+
+describe("웹 DM 상태 읽기", () => {
+  test("개인 대화는 서버가 false라고 할 때만 꺼짐이고, 칸이 없으면 켜짐이다", () => {
+    expect(dmOn({ dm_enabled: true })).toBe(true);
+    expect(dmOn({ dm_enabled: false })).toBe(false);
+    expect(dmOn({})).toBe(true);
+    expect(dmOn(undefined)).toBe(true);
+  });
+
+  test("열린 턴이 있을 때만 다시 읽는다", () => {
+    expect(refetchWhileOpen(true)).toBe(3_000);
+    expect(refetchWhileOpen(false)).toBe(false);
+  });
+
+  test("주제 상태는 마지막 턴으로 정한다", () => {
+    const last = (t: DmTurn) => ({
+      state: t.state,
+      decision: t.decision,
+      end_reason: t.end_reason,
+    });
+    expect(topicStatus({ open: true, last_turn: last(waiting()) })).toBe(
+      "answering",
+    );
+    expect(topicStatus({ open: false, last_turn: null })).toBe("none");
+    expect(topicStatus({ open: false, last_turn: last(turn()) })).toBe(
+      "answered",
+    );
+    expect(
+      topicStatus({
+        open: false,
+        last_turn: last(turn({ decision: "no_reply", answer: null })),
+      }),
+    ).toBe("noReply");
+    for (const decision of ["route_to_task", "spawn_task"] as const) {
+      expect(
+        topicStatus({
+          open: false,
+          last_turn: last(turn({ decision, answer: null })),
+        }),
+      ).toBe("handedToTask");
+    }
+    expect(
+      topicStatus({
+        open: false,
+        last_turn: last(
+          turn({ decision: null, end_reason: "dm_turned_off", answer: null }),
+        ),
+      }),
+    ).toBe("dmTurnedOff");
+    expect(
+      topicStatus({
+        open: false,
+        last_turn: last(
+          turn({ decision: null, end_reason: "not_taken", answer: null }),
+        ),
+      }),
+    ).toBe("failed");
+  });
+
+  test("끝난 까닭과 처리되지 않은 까닭은 값마다 있는 문구 키를 하나씩 가진다", () => {
+    for (const reason of DM_TURN_END_REASON_VALUES) {
+      if (reason === "decided") continue;
+      expect(Object.hasOwn(ko, END_REASON[reason])).toBe(true);
+    }
+    for (const reason of DM_NOT_STARTED_REASON_VALUES) {
+      expect(Object.hasOwn(ko, NOT_STARTED[reason])).toBe(true);
+    }
+    const keys = Object.values(END_REASON);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test("앞 시도가 실패했어도 마지막 시도가 답했으면 실패로 보이지 않는다", () => {
+    const failedFirst = turn({
+      decision: null,
+      end_reason: "not_taken",
+      answer: null,
+    });
+    expect(
+      outcomeOf({
+        turns: [failedFirst, turn({ attempt: 2 })],
+        not_started: null,
+      }),
+    ).toEqual({ kind: "reply", answer: "답" });
+    expect(
+      outcomeOf({
+        turns: [failedFirst, waiting({ attempt: 2 })],
+        not_started: null,
+      }),
+    ).toEqual({ kind: "answering", retrying: true, waitingSince: AT });
+    expect(outcomeOf({ turns: [failedFirst], not_started: null })).toEqual({
+      kind: "ended",
+      reason: "not_taken",
+    });
+  });
+
+  test("턴이 없는 글은 처리되지 않은 까닭을 보인다", () => {
+    expect(outcomeOf({ turns: [], not_started: { reason: "dm_off" } })).toEqual(
+      { kind: "notStarted", reason: "dm_off" },
+    );
+    expect(outcomeOf({ turns: [], not_started: null })).toEqual({
+      kind: "none",
+    });
+  });
+
+  test("줄에서 10초를 넘게 기다리면 앞선 요청 줄이 나온다", () => {
+    const outcome = outcomeOf({ turns: [waiting()], not_started: null });
+    if (outcome.kind !== "answering") throw new Error(outcome.kind);
+    expect(waitLine(outcome, T0 + QUEUED_NOTICE_MS - 1)).toBeNull();
+    expect(waitLine(outcome, T0 + QUEUED_NOTICE_MS)).toBe("dm.wait.queued");
+    expect(queuedLineDueIn(outcome, T0 + 4_000)).toBe(6_000);
+    expect(queuedLineDueIn(outcome, T0 + QUEUED_NOTICE_MS)).toBeNull();
+    const running = outcomeOf({
+      turns: [
+        turn({
+          state: "running",
+          ended_at: null,
+          decision: null,
+          end_reason: null,
+          answer: null,
+        }),
+      ],
+      not_started: null,
+    });
+    if (running.kind !== "answering") throw new Error(running.kind);
+    expect(waitLine(running, T0 + 60_000)).toBeNull();
+  });
+});

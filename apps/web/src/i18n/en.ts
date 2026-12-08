@@ -10,6 +10,7 @@ import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
 import { commonEn } from "./common.ts";
+import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
@@ -422,6 +423,7 @@ export const en: Record<MessageKey, string> = {
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
+  ...dmEn,
   ...executionLimitsEn,
   ...auditLogEn,
   ...outputsEn,
