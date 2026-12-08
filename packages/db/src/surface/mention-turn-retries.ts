@@ -146,6 +146,7 @@ export function createPostgresMentionTurnRetries(
         unknown_price_too: boolean;
         stopped: boolean;
         engaged: boolean;
+        engaged_reply: boolean;
         queued: boolean;
         rollout: string;
       }>(
@@ -180,6 +181,8 @@ export function createPostgresMentionTurnRetries(
                   AND o.created_at >= t.ended_at)) AS stopped,
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id AND e.kind = 'mention') AS engaged,
+            EXISTS (SELECT 1 FROM conversation_judgments j
+              WHERE j.turn_id = t.id AND j.grade = 'm1_engaged') AS engaged_reply,
             coalesce(q.state = 'queued', false) AS queued,
             (SELECT a.conversation_rollout FROM agents a
               WHERE a.id = t.agent_id) AS rollout
@@ -205,9 +208,13 @@ export function createPostgresMentionTurnRetries(
       // says nothing, the channel on again or not; nor does a last line of
       // a try whose mention another pass moved to the next try, nor a
       // waiting line of one out of its queue since: its answer may be next.
+      // A person's reply the agent chose to answer is told its budget's
+      // refusal as a mention is; an overheard post's turn, nothing.
       if (
         turn.stopped ||
-        (line !== "retrying" && !turn.engaged) ||
+        (line !== "retrying" &&
+          !turn.engaged &&
+          !(line === "budget" && turn.engaged_reply)) ||
         (line === "waiting" && !turn.queued) ||
         // Never queued as the rollout went down: its lowering's to tell.
         (line === "unfinished" && turn.rollout !== "on")

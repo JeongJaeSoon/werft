@@ -104,6 +104,8 @@ const turn = (requester: object) => ({
   state: "decided",
   limit: null,
   refusal: null,
+  end_reason: null,
+  end_detail: null,
   requester,
   decision: "no_reply",
   models: [],

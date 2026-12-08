@@ -5,6 +5,7 @@ import {
 } from "../domain/budget.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   conversationInputIdSchema,
@@ -112,6 +113,17 @@ export const conversationTurnItemSchema = z
      * a call of its account (with none, its agent) this month.
      */
     refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
+    /**
+     * Why a `no_decision` turn ended: its runtime's report, the queue's own
+     * end, or a call its permit refused. Null for any other turn, and for one
+     * that ended before this was kept.
+     */
+    end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
+    /** The engine's own word for an `end_reason`; never a message body. */
+    end_detail: z
+      .string()
+      .regex(/^[a-z0-9_]{1,64}$/)
+      .nullable(),
     requester: conversationTurnRequesterSchema,
     decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
     /** Its provider calls' models, first used first; no released call's. */

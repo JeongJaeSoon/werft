@@ -1,13 +1,11 @@
-import {
-  SLACK_CHANNEL_MEMBER_LIMIT,
-  SLACK_MEMBER_CACHE_TTL_MS,
-} from "@werft-ai/contracts";
+import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
   type AnswerMembership,
   agentForSlackEvent,
   type ChannelMemberCheckable,
   type ChannelMemberQuestion,
+  type ChannelMemberRead,
   type ChannelMemberStore,
   type ChannelMembership,
   type SurfaceCardSettleStore,
@@ -16,16 +14,44 @@ import { z } from "zod";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
 import { lifecycleChannelOf } from "./slack-channel-lifecycle.ts";
 import {
-  SLACK_CHANNEL_PAGE_SIZE,
   SlackApiError,
   type SlackChannelMemberApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
-const PAGE_LIMIT = Math.ceil(
-  SLACK_CHANNEL_MEMBER_LIMIT / SLACK_CHANNEL_PAGE_SIZE,
-);
+/**
+ * Every member of a channel, page after page. A cursor this read already
+ * followed, or a page that names another cursor yet adds no one, means Slack
+ * is not moving forward: the read ends there with the pages it took.
+ */
+export async function readChannelMemberPages(
+  slack: SlackChannelMemberApi,
+  botToken: string,
+  channelId: string,
+): Promise<
+  | { memberIds: ReadonlySet<string>; pages: number }
+  | { stalledAfterPages: number }
+> {
+  const members = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const answer = await slack.channelMembers(botToken, { channelId, cursor });
+    pages += 1;
+    const before = members.size;
+    for (const id of answer.memberIds) members.add(id);
+    cursor = answer.nextCursor;
+    if (cursor !== null) {
+      if (members.size === before || cursors.has(cursor)) {
+        return { stalledAfterPages: pages };
+      }
+      cursors.add(cursor);
+    }
+  } while (cursor !== null);
+  return { memberIds: members, pages };
+}
 
 /** Why a member check answered false without knowing; logged, never shown. */
 export type SlackMemberCheckUnconfirmed =
@@ -34,8 +60,9 @@ export type SlackMemberCheckUnconfirmed =
   | "rate_limited"
   | "slack_error"
   | "slack_unanswered"
-  | "too_many_members"
+  | "slack_cursor_stalled"
   | "overtaken"
+  | "stale_read"
   | "failed";
 
 /** A Slack account asked about directly, in a given install of the agent. */
@@ -44,12 +71,11 @@ export type SlackMemberQuestion = Omit<ChannelMemberQuestion, "userId"> & {
   slackUserId: string;
 };
 
-// What waiting does not change: the person, the install or the channel
-// stays as it is until someone sets it up again.
+// What waiting does not change: the person or the install stays as it is
+// until someone sets it up again.
 const LASTING: ReadonlySet<SlackMemberCheckUnconfirmed> = new Set([
   "no_slack_link",
   "no_bot_token",
-  "too_many_members",
 ]);
 
 type MembershipRead = "member" | "not_member" | SlackMemberCheckUnconfirmed;
@@ -141,40 +167,79 @@ export function createSlackChannelMembers(deps: {
     });
   };
 
+  const keyOf = (ref: SlackChannelRef) =>
+    `${ref.installationId}/${ref.channelId}`;
+  type ListRead = ReadonlySet<string> | SlackMemberCheckUnconfirmed;
+  const lists = new Map<string, { checkedAt: Date; read: Promise<ListRead> }>();
+
+  // A channel already being read is not read again: the question waits on
+  // that read. One that began before the channel's latest void will be
+  // refused, so a question after the void starts a read of its own.
+  function sharedList(
+    ref: SlackChannelRef,
+    cached: Pick<ChannelMemberRead, "checkedAt" | "voidedAt">,
+  ): Promise<ListRead> {
+    const key = keyOf(ref);
+    const running = lists.get(key);
+    if (
+      running !== undefined &&
+      (cached.voidedAt === null || cached.voidedAt < running.checkedAt)
+    ) {
+      return running.read;
+    }
+    const read = readList(ref, cached.checkedAt).finally(() => {
+      if (lists.get(key)?.read === read) lists.delete(key);
+    });
+    lists.set(key, { checkedAt: cached.checkedAt, read });
+    return read;
+  }
+
   // The whole list from Slack, kept for a read that began at `checkedAt`;
   // or why it is not known.
   async function readList(
     ref: SlackChannelRef,
     checkedAt: Date,
-  ): Promise<ReadonlySet<string> | SlackMemberCheckUnconfirmed> {
+  ): Promise<ListRead> {
     const botToken = await deps.botToken(ref.workspaceId, ref.agentId);
     if (botToken === null) return "no_bot_token";
-    const members = new Set<string>();
-    let cursor: string | null = null;
-    for (let page = 0; ; page += 1) {
-      if (page === PAGE_LIMIT) return "too_many_members";
-      const answer = await deps.slack.channelMembers(botToken, {
-        channelId: ref.channelId,
-        cursor,
+    const began = now();
+    const read = await readChannelMemberPages(
+      deps.slack,
+      botToken,
+      ref.channelId,
+    );
+    if ("stalledAfterPages" in read) {
+      deps.logger.warn("Slack channel member pages stopped moving", {
+        event: "slack.member_check.cursor_stalled",
+        workspace_id: ref.workspaceId,
+        agent_id: ref.agentId,
+        channel_id: ref.channelId,
+        pages: read.stalledAfterPages,
       });
-      for (const id of answer.memberIds) members.add(id);
-      if (members.size > SLACK_CHANNEL_MEMBER_LIMIT) return "too_many_members";
-      cursor = answer.nextCursor;
-      if (cursor === null) break;
+      return "slack_cursor_stalled";
     }
-    // A list the store refused was overtaken (a member event, a revoke):
-    // it answers nothing, and the next question reads again.
-    if (
-      !(await deps.store.remember(
-        ref.installationId,
-        ref.channelId,
-        [...members],
-        checkedAt,
-      ))
-    ) {
-      return "overtaken";
+    const members = read.memberIds;
+    // A list the store refused answers nothing. Overtaken (a member event,
+    // a revoke) is read again behind it; a read too long to be kept is
+    // held like any other failure.
+    const kept = await deps.store.remember(
+      ref.installationId,
+      ref.channelId,
+      [...members],
+      checkedAt,
+    );
+    if (kept === "stale") {
+      deps.logger.warn("Slack channel member read took too long to keep", {
+        event: "slack.member_check.stale_read",
+        workspace_id: ref.workspaceId,
+        agent_id: ref.agentId,
+        channel_id: ref.channelId,
+        pages: read.pages,
+        elapsed_ms: now() - began,
+      });
+      return "stale_read";
     }
-    return members;
+    return kept === "overtaken" ? "overtaken" : members;
   }
 
   // The person's account in the agent's live install; a store that failed
@@ -235,7 +300,7 @@ export function createSlackChannelMembers(deps: {
       if (read.memberIds !== null) {
         return of(read.memberIds.includes(input.slackUserId));
       }
-      const list = await readList(input, read.checkedAt);
+      const list = await sharedList(input, read);
       if (list === "overtaken") {
         // A newer read was kept first, and its list answers; a void leaves
         // none, and the person stays out.
@@ -267,8 +332,6 @@ export function createSlackChannelMembers(deps: {
   const failedUntil = new Map<string, number>();
   const waiting: (() => void)[] = [];
   let reading = 0;
-  const keyOf = (ref: SlackChannelRef) =>
-    `${ref.installationId}/${ref.channelId}`;
   async function slot(): Promise<void> {
     if (reading < FILLS_AT_ONCE) {
       reading += 1;
@@ -308,10 +371,11 @@ export function createSlackChannelMembers(deps: {
       await slot();
       try {
         const read = await deps.store.cached(ref.installationId, ref.channelId);
-        const list = await readList(ref, read.checkedAt);
+        const list = await sharedList(ref, read);
         if (typeof list === "string") {
           warnUnconfirmed(ref, list);
-          // Overtaken is a newer void, whose own read follows: no failure.
+          // Overtaken is a void or a newer list, whose own read follows or
+          // was kept: no failure. A stale read has none behind it.
           if (list !== "overtaken") hold(key);
         } else {
           failedUntil.delete(key);

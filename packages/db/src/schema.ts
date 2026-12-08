@@ -49,6 +49,7 @@ import {
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   CONVERSATION_TURN_ORIGIN_VALUES,
@@ -72,6 +73,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
   type ConversationTurnDecision,
+  type ConversationTurnEndReason,
   type ConversationTurnId,
   type ConversationTurnLimit,
   type ConversationTurnLimitSide,
@@ -165,7 +167,6 @@ import {
   type SessionOutcomeType,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
-  SLACK_CHANNEL_MEMBER_LIMIT,
   SLACK_CHANNEL_NAME_MAX,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
@@ -2521,13 +2522,12 @@ export const sessionEventArchives = pgTable(
 /**
  * One row per tool call, projected from the tool_use and tool_result events by
  * the reconciler (`projectToolCalls`), paired as the run tree pairs them. A
- * read of the usage API never parses events.
- *
- * No foreign keys: a key on session_id would take KEY SHARE on the session
- * row, which a worker append holds FOR UPDATE, so each projection batch and
- * the appends of its sessions would wait on each other. Nothing deletes
- * sessions; event rows leave only once archived, their content kept in the
- * object a `session_event_archives` row names.
+ * read of the usage API never parses events. No foreign keys: a key on
+ * session_id would take KEY SHARE on the session row, which a worker append
+ * holds FOR UPDATE, so each projection batch and the appends of its sessions
+ * would wait on each other. Nothing deletes sessions; event rows leave only
+ * once archived, their content kept in the object a `session_event_archives`
+ * row names.
  */
 export const toolCalls = pgTable(
   "tool_calls",
@@ -3891,12 +3891,11 @@ export const providerUsage = pgTable(
 
 // A provider call the egress proxy opened before calling upstream and that no
 // usage report has settled yet. A report for the exchange deletes the row in
-// its own transaction. Observation only: no limit reads it yet.
-//
-// No foreign keys: an insert would take KEY SHARE on the session and attempt
-// rows, which the fence and the model cut lock in different orders, so an
-// open could join a deadlock. The open reads the pair instead; nothing
-// deletes sessions or attempts.
+// its own transaction. Observation only: no limit reads it yet. No foreign
+// keys: an insert would take KEY SHARE on the session and attempt rows, which
+// the fence and the model cut lock in different orders, so an open could join a
+// deadlock. The open reads the pair instead; nothing deletes sessions or
+// attempts.
 export const providerExchanges = pgTable(
   "provider_exchanges",
   {
@@ -4679,14 +4678,13 @@ export const workerImageRefusals = pgTable(
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
-// worker's own calls, `provider` and `repository` the egress proxy's
-// credential routes, `object_store` its object store route, and `mcp` the
-// remote MCP route of a session whose agent release names a server (only
-// then is one issued), and `packages` its package registry route.
-// `egress_report` opens nothing: the engine's proxy variables carry it so the
-// forward proxy can say which attempt it turned away (`egress_denials`). All
-// of them are issued, extended and revoked
-// together, and a token only ever works for its own purpose.
+// worker's own calls, `provider` and `repository` the egress proxy's credential
+// routes, `object_store` its object store route, and `mcp` the remote MCP route
+// of a session whose agent release names a server (only then is one issued),
+// and `packages` its package registry route. `egress_report` opens nothing: the
+// engine's proxy variables carry it so the forward proxy can say which attempt
+// it turned away (`egress_denials`). All of them are issued, extended and
+// revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -6077,7 +6075,7 @@ export const slackChannelMemberCache = pgTable(
     installationId: uuid("installation_id").notNull(),
     channelId: text("channel_id").notNull(),
     memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
-    /** When the read that wrote `member_ids` began; null after a void alone. */
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
   },
@@ -6091,10 +6089,6 @@ export const slackChannelMemberCache = pgTable(
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
     }).onDelete("cascade"),
-    check(
-      "slack_channel_member_cache_size_check",
-      sql`cardinality(${table.memberIds}) <= ${sql.raw(String(SLACK_CHANNEL_MEMBER_LIMIT))}`,
-    ),
     check(
       "slack_channel_member_cache_time_check",
       sql`${table.fetchedAt} IS NOT NULL OR ${table.invalidatedAt} IS NOT NULL`,
@@ -6363,6 +6357,8 @@ export const conversationTurns = pgTable(
     // The limit that ended a turn without a decision, and who held it there.
     limitReached: text("limit_reached").$type<ConversationTurnLimit>(),
     limitReachedBy: text("limit_reached_by").$type<ConversationTurnLimitSide>(),
+    endReason: text("end_reason").$type<ConversationTurnEndReason>(),
+    endDetail: text("end_detail"),
     // A mention's turn: when its Slack thread was set back from
     // "processing", or found a newer turn there that holds it.
     slackStatusResetAt: timestamp("slack_status_reset_at", {
@@ -6448,6 +6444,10 @@ export const conversationTurns = pgTable(
     check(
       "conversation_turns_limit_check",
       sql`(${table.limitReached} IS NULL) = (${table.limitReachedBy} IS NULL) AND (${table.limitReached} IS NULL OR (${table.state} = 'no_decision' AND ${table.limitReached} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_VALUES))}) AND ${table.limitReachedBy} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_SIDE_VALUES))})))`,
+    ),
+    check(
+      "conversation_turns_end_reason_check",
+      sql`(${table.endReason} IS NULL OR (${table.state} = 'no_decision' AND ${table.endReason} IN (${sql.raw(sqlList(CONVERSATION_TURN_END_REASON_VALUES))}))) AND (${table.endDetail} IS NULL OR (${table.endReason} IS NOT NULL AND ${table.endDetail} ~ '^[a-z0-9_]{1,64}$'))`,
     ),
     // A web input's row is its text and nothing else; a runtime's turn has
     // no input text, a decision once decided, an answer only with one, and
