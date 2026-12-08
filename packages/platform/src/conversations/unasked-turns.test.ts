@@ -496,7 +496,12 @@ describe("createUnsolicitedTurnSpeaker", () => {
 });
 
 describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
-  function endingsOf(due: MentionTurnDue[], state: "decided" | "no_decision") {
+  function endingsOf(
+    due: MentionTurnDue[],
+    state: "decided" | "no_decision",
+    refusal: "budget" | "concurrency" | null = null,
+    told: "enqueued" | "duplicate" | "no_thread" | "silent" = "silent",
+  ) {
     const calls: string[] = [];
     const log = (name: string) => async (turnId: ConversationTurnId) => {
       calls.push(`${name} ${turnId}`);
@@ -531,14 +536,17 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         reactions: { react: log("react") },
         tasks: { spawn: log("spawn"), route: log("route") },
         calls: {
-          endTurn: async () => ({ ended: "recorded", state, refusal: null }),
+          endTurn: async () => ({ ended: "recorded", state, refusal }),
         },
         retries: {
           attemptOf: async (turnId) => {
             calls.push(`attemptOf ${turnId}`);
             return null;
           },
-          tell: async () => "silent",
+          tell: async (turnId, line) => {
+            calls.push(`tell ${line} ${turnId}`);
+            return told;
+          },
           letGo: async () => {},
           waitedPast: async () => [],
         },
@@ -604,6 +612,50 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
       });
     });
   }
+
+  test("a budget's refusal with no decision is told once, as a mention's is; the store says whether to whom", async () => {
+    for (const [told, counted] of [
+      ["enqueued", 1],
+      // An overheard post's turn, or one another pass told.
+      ["silent", 0],
+      ["duplicate", 0],
+    ] as const) {
+      const turn = dueOf(true);
+      const { run, calls } = endingsOf([turn], "no_decision", "budget", told);
+      const result = await run();
+      expect(calls).toEqual([
+        `reply ${turn.turnId}`,
+        `tell budget ${turn.turnId}`,
+        `answer ${turn.turnId}`,
+        `confirmReset ${turn.turnId}`,
+      ]);
+      expect(result).toMatchObject({
+        replied: 1,
+        unasked: 1,
+        budgetRefused: counted,
+        gaveUp: 0,
+        retried: 0,
+        reacted: 0,
+      });
+    }
+  });
+
+  test("no other end of an unasked turn is told: a place refused, or a decision", async () => {
+    for (const [state, refusal] of [
+      ["no_decision", "concurrency"],
+      ["decided", "budget"],
+    ] as const) {
+      const turn = dueOf(true);
+      const { run, calls } = endingsOf([turn], state, refusal, "enqueued");
+      const result = await run();
+      expect(calls).toEqual([
+        `reply ${turn.turnId}`,
+        `answer ${turn.turnId}`,
+        `confirmReset ${turn.turnId}`,
+      ]);
+      expect(result.budgetRefused).toBe(0);
+    }
+  });
 
   test("a mention's turn beside it still gets its 👀, its effects, and its status", async () => {
     const mention = dueOf(false);

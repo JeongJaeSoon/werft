@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CONVERSATION_TURN_LEASE_MS,
@@ -12,7 +12,9 @@ import {
   conversationJudgmentIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  DEFAULT_USER_LOCALE,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
@@ -21,6 +23,7 @@ import {
   type M1Record,
   type M1Spoken,
   runReplyJudgments,
+  SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -32,6 +35,7 @@ import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
 } from "../surface/m1-judgments.ts";
+import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -888,6 +892,76 @@ describe("the endings pass and an unasked turn", () => {
     const statuses = createPostgresMentionTurnStatuses(db);
     const claimed = await statuses.claimThreads(10, 60_000);
     expect(claimed.map((row) => row.thread.threadTs)).toEqual(["100.000001"]);
+  });
+});
+
+describe("an unasked turn the budget refused, told in its thread", () => {
+  /** An unasked turn of a `grade` judgment, ended with no decision on `refusal`. */
+  async function refused(
+    grade: "m1_engaged" | "buffer_m1",
+    refusal: "budget" | "concurrency" = "budget",
+  ) {
+    const at = await place();
+    await client.query(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+         redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'creating', $4, 'https://example.test')`,
+      [randomUUID(), WORKSPACE, AGENT, APP],
+    );
+    const { turnId, issued } = issue(
+      at,
+      await spoke(at, "100.000001", ["100.000001"], grade),
+    );
+    expect((await issued).outcome).toBe("issued");
+    await client.query(
+      "UPDATE conversation_turn_permits SET refusal = $2 WHERE turn_id = $1",
+      [turnId, refusal],
+    );
+    expect(
+      await endedConversationTurn(db, {
+        turnId,
+        end: { state: "no_decision" },
+      }),
+    ).toBe(true);
+    return turnId;
+  }
+  const retries = () =>
+    createPostgresMentionTurnRetries(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+  const lines = async () =>
+    (
+      await client.query<{ text: string; thread_ts: string }>(
+        "SELECT body->>'text' AS text, thread_ts FROM slack_outbox",
+      )
+    ).rows;
+
+  test("a person's reply (m1_engaged) is told its team's budget line once, in the post's thread", async () => {
+    const turnId = await refused("m1_engaged");
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    // Another pass on the same turn: the turn's one line, not a second.
+    expect(await retries().tell(turnId, "budget")).toBe("duplicate");
+    expect(await lines()).toEqual([
+      {
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("an overheard post's turn (buffer_m1) stays quiet", async () => {
+    const turnId = await refused("buffer_m1");
+    expect(await retries().tell(turnId, "budget")).toBe("silent");
+    expect(await lines()).toEqual([]);
+  });
+
+  test("a reply's turn is told no other last line: it holds no mention", async () => {
+    const turnId = await refused("m1_engaged", "concurrency");
+    for (const line of ["failed", "too_large", "expired"] as const) {
+      expect(await retries().tell(turnId, line)).toBe("silent");
+    }
+    expect(await lines()).toEqual([]);
   });
 });
 
