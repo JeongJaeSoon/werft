@@ -1,7 +1,8 @@
 /**
  * The control plane under N workers with no worker container: the real
- * scheduler pass, the real worker routes over HTTP, the real egress proxy
- * in front of them and one throwaway PostgreSQL, in this process; the fake
+ * scheduler pass, the real worker routes over HTTP and one throwaway
+ * PostgreSQL in this process, the real egress proxy in front of them in a
+ * child process; the fake
  * workers in `--worker-procs` child processes (one per 200 sessions by
  * default), whose event loops it reports. Each fake
  * worker holds `--conns` keep-alive connections of its own to the proxy and
@@ -23,7 +24,24 @@
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/fake-workers.ts --out <file> \
  *     [--sessions 100] [--slots N] [--turns 3] [--turn-sec 60] [--duration 300] \
  *     [--conns 2] [--api-pool 10] [--proxy-connections 256] [--backend fake|kubernetes] \
- *     [--worker-procs N] [--idle-sec 120]
+ *     [--worker-procs N] [--idle-sec 120] [--pass-timeout-sec 0]
+ *
+ * A fake worker sends again what a real one sends again: the claim every
+ * second until its claim timeout, next-input and finalize (same key) every
+ * half second until ownership is lost, and keeps its own lease clock: with
+ * no beat accepted for the lease less its safety margin it gives the lease
+ * up and leaves, counted as `heartbeat_gap_over_20s`. The proxy runs in a
+ * process of its own.
+ *
+ * The result JSON, beyond the counters and route latencies:
+ *   - pass_phases: per pass, the reconcile (scan_ms) and the fill (fill_ms);
+ *     passes_timed_out with --pass-timeout-sec, and the longest run of them.
+ *   - db.pool_waits.{api,scheduler}_checkout_ms: time to get a connection
+ *     from the pool, n checkouts and the p50/p95 of a uniform sample.
+ *   - db.lock_waits.top_waiting_statements: the top 8 waiting statements,
+ *     each with its commonest blockers (state: opening words).
+ *   - proxy.rss_by_open_links: proxy RSS by bands of open worker links.
+ * A summary with no samples is { status: "no_data", note: "값 없음" }.
  *
  * What it leaves out, by design: worker events, checkpoints (every turn ends
  * with none) and the engine's own model calls through the credential route.
@@ -70,6 +88,21 @@ import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
+import {
+  countLockWaits,
+  dist,
+  LeaseClock,
+  type LockWait,
+  lockWaitTable,
+  type PassMarks,
+  passPhases,
+  phaseSummary,
+  Reservoir,
+  replyKind,
+  rssByConnections,
+  sendUntilSettled,
+  waitSummary,
+} from "./worker-metrics.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2)
@@ -93,6 +126,9 @@ const CONNS = Math.max(1, Number(args.get("--conns") ?? 2));
 const API_POOL = Number(args.get("--api-pool") ?? 10);
 const PROXY_CONNECTIONS = Number(args.get("--proxy-connections") ?? 256);
 const IDLE_SEC = Number(args.get("--idle-sec") ?? 120);
+// The pass loop's own (values.yaml scheduler pass timeout) when set: a pass
+// past it is stopped, as the product kills its pass process.
+const PASS_TIMEOUT_SEC = Number(args.get("--pass-timeout-sec") ?? 0);
 const BACKEND = args.get("--backend") ?? "fake";
 if (ROLE === "run" && BACKEND === "kubernetes") {
   const refusal = await scaleClusterRefusal(process.env);
@@ -106,6 +142,11 @@ const WORKER_PROCS = Number(
 );
 const HEARTBEAT_MS = 2_000;
 const POLL_MS = 1_000;
+// apps/worker/src/worker-host.ts CLAIM_RETRY_MS, GATEWAY_RETRY_MS, and the
+// claim's WORKER_CLAIM_TIMEOUT_SEC default in apps/worker/src/config.ts.
+const CLAIM_RETRY_MS = 1_000;
+const GATEWAY_RETRY_MS = 500;
+const CLAIM_TIMEOUT_MS = 60_000;
 const NEXT_INPUT_WAIT_MS = 20_000;
 const API_HOST = "api.werft-scale.invalid";
 // A digest reference, which the Kubernetes backend requires; nothing pulls it.
@@ -147,11 +188,20 @@ const counters = {
   heartbeat_failed: 0,
   heartbeat_late_over_4s: 0,
   connection_errors: 0,
+  link_opens: 0,
   claims: 0,
   claim_failed: 0,
+  claim_retries: 0,
+  next_input_retries: 0,
   turns_finalized: 0,
   finalize_failed: 0,
+  finalize_retries: 0,
+  release_failed: 0,
+  release_retries: 0,
   lease_lost: 0,
+  // The worker gave its lease up: no beat it sent in the last lease less
+  // the safety margin (20 s by default) was accepted.
+  heartbeat_gap_over_20s: 0,
   sessions_opened: 0,
   sessions_closed: 0,
   launches: 0,
@@ -161,7 +211,13 @@ const counters = {
 };
 const startDelays: number[] = [];
 const launchDelays: number[] = [];
-const passes: { ms: number; launched: number; at: number }[] = [];
+const passes: {
+  ms: number;
+  launched: number;
+  at: number;
+  timedOut: boolean;
+  phases: ReturnType<typeof passPhases>;
+}[] = [];
 const launchTimes: number[] = [];
 const bump = (key: string) => statuses.set(key, (statuses.get(key) ?? 0) + 1);
 const record = (route: string, ms: number) => {
@@ -169,20 +225,6 @@ const record = (route: string, ms: number) => {
   list.push(ms);
   latencies.set(route, list);
 };
-const q = (values: number[], p: number) => {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const v =
-    sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
-  return v === undefined ? null : Number(v.toFixed(1));
-};
-const dist = (values: number[]) => ({
-  n: values.length,
-  p50: q(values, 0.5),
-  p95: q(values, 0.95),
-  p99: q(values, 0.99),
-  max: values.length ? Number(Math.max(...values).toFixed(1)) : null,
-});
 // How late a 100 ms timer fires: a busy event loop delays every reply.
 const loopLag: number[] = [];
 let lagLast = performance.now();
@@ -210,6 +252,10 @@ class Link {
     private readonly apiPort: number,
   ) {}
 
+  get connected() {
+    return this.socket !== null;
+  }
+
   close() {
     this.socket?.end();
     this.socket = null;
@@ -222,6 +268,7 @@ class Link {
   }
 
   private async open() {
+    counters.link_opens += 1;
     this.buffer = "";
     this.socket = await Bun.connect({
       hostname: "127.0.0.1",
@@ -306,6 +353,7 @@ type FromWorkers =
   | { type: "ready" }
   | { type: "claimed" | "finalized" | "done"; sessionId: string }
   | { type: "exited"; key: string }
+  | { type: "links"; open: number }
   | {
       type: "snapshot";
       counters: typeof counters;
@@ -327,6 +375,10 @@ let stopping = false;
 
 class FakeWorker {
   stopped = false;
+  // Ownership is gone (refused as lost, or the lease given up): nothing
+  // more is sent, not even the release.
+  private lost = false;
+  private lease = new LeaseClock(0, 0);
   private readonly links: Link[];
   private turnsLeft: number;
   constructor(
@@ -351,6 +403,22 @@ class FakeWorker {
   stop() {
     this.stopped = true;
     for (const link of this.links) link.close();
+  }
+
+  openLinks() {
+    return this.links.filter((link) => link.connected).length;
+  }
+
+  private leaseLeft() {
+    return this.lease.left(performance.now());
+  }
+
+  private loseOwnership(gaveUp: boolean) {
+    if (this.lost || this.stopped) return;
+    this.lost = true;
+    if (gaveUp) counters.heartbeat_gap_over_20s += 1;
+    else counters.lease_lost += 1;
+    this.stop();
   }
 
   private async call(
@@ -379,19 +447,36 @@ class FakeWorker {
 
   async run() {
     const { executionId, generation, sessionId, nonce } = this.launch;
-    let claimed: Record<string, unknown>;
-    try {
-      const reply = await this.call(0, "/bootstrap-claim", nonce, {
-        execution_id: executionId,
-        execution_generation: generation,
-        credential: { kind: "launch_nonce", nonce },
-      });
-      if (reply.status !== 200) throw new Error(`claim ${reply.status}`);
-      claimed = JSON.parse(reply.body);
-    } catch {
+    // worker-host.ts `claim`: a retryable failure is sent again a second
+    // later until the claim timeout, then the worker leaves.
+    const claimBy = performance.now() + CLAIM_TIMEOUT_MS;
+    let claimSentAt = 0;
+    const claim = await sendUntilSettled(
+      () => {
+        claimSentAt = performance.now();
+        return this.call(0, "/bootstrap-claim", nonce, {
+          execution_id: executionId,
+          execution_generation: generation,
+          credential: { kind: "launch_nonce", nonce },
+        });
+      },
+      {
+        intervalMs: CLAIM_RETRY_MS,
+        giveUp: () => this.stopped || performance.now() >= claimBy,
+        onRetry: () => {
+          counters.claim_retries += 1;
+        },
+      },
+    );
+    if (claim.kind !== "ok") {
       counters.claim_failed += 1;
       return this.stop();
     }
+    const claimed: Record<string, unknown> = JSON.parse(claim.reply.body);
+    this.lease = new LeaseClock(
+      claimSentAt,
+      Number(claimed.lease_remaining_ms ?? DEFAULT_LEASE_TTL_MS),
+    );
     counters.claims += 1;
     this.hooks.claimed(sessionId);
     const token = String(claimed.session_credential);
@@ -404,50 +489,63 @@ class FakeWorker {
       auth_revision: Number(claimed.auth_revision),
     };
     let lastBeat = performance.now();
+    // apps/worker/src/heartbeat.ts: the lease runs from when the accepted
+    // beat went out, and is given up the safety margin before it ends,
+    // whether or not a beat is still waiting for its answer.
     const beats = (async () => {
       while (!this.stopped) {
-        await Bun.sleep(HEARTBEAT_MS);
+        await Bun.sleep(Math.min(HEARTBEAT_MS, this.leaseLeft()));
         if (this.stopped) break;
-        try {
-          const reply = await this.call(1, "/heartbeat", token, {
-            ...scope,
-            attempt_state: "running",
-          });
-          if (reply.status !== 200) {
-            counters.heartbeat_failed += 1;
-            if (reply.status === 409 || reply.status === 401) {
-              counters.lease_lost += 1;
-              return this.stop();
+        if (this.leaseLeft() <= 0) return this.loseOwnership(true);
+        const sentAt = performance.now();
+        const answered = this.call(1, "/heartbeat", token, {
+          ...scope,
+          attempt_state: "running",
+        }).then(
+          (reply) => {
+            if (this.stopped) return;
+            if (reply.status !== 200) {
+              counters.heartbeat_failed += 1;
+              if (replyKind(reply) === "lost") this.loseOwnership(false);
+              return;
             }
-            continue;
-          }
-          const now = performance.now();
-          if (now - lastBeat > 2 * HEARTBEAT_MS)
-            counters.heartbeat_late_over_4s += 1;
-          lastBeat = now;
-        } catch {
-          if (!this.stopped) counters.heartbeat_failed += 1;
-        }
+            this.lease.renew(
+              sentAt,
+              Number(JSON.parse(reply.body).lease_remaining_ms),
+            );
+            const now = performance.now();
+            if (now - lastBeat > 2 * HEARTBEAT_MS)
+              counters.heartbeat_late_over_4s += 1;
+            lastBeat = now;
+          },
+          () => {
+            if (!this.stopped) counters.heartbeat_failed += 1;
+          },
+        );
+        await Promise.race([answered, Bun.sleep(this.leaseLeft())]);
       }
     })();
     let idleSince = performance.now();
     while (!this.stopped && !stopping) {
-      let next: Record<string, unknown>;
-      try {
-        const reply = await this.call(0, "/next-input", token, {
-          ...scope,
-          turn_id: null,
-          wait_ms: NEXT_INPUT_WAIT_MS,
-        });
-        if (reply.status !== 200) {
-          if (reply.status === 409 || reply.status === 401)
-            counters.lease_lost += 1;
-          break;
-        }
-        next = JSON.parse(reply.body);
-      } catch {
-        break;
-      }
+      // worker-host.ts next-input poll: `withRetry` every half second.
+      const asked = await sendUntilSettled(
+        () =>
+          this.call(0, "/next-input", token, {
+            ...scope,
+            turn_id: null,
+            wait_ms: NEXT_INPUT_WAIT_MS,
+          }),
+        {
+          intervalMs: GATEWAY_RETRY_MS,
+          giveUp: () => this.stopped || stopping,
+          onRetry: () => {
+            counters.next_input_retries += 1;
+          },
+        },
+      );
+      if (asked.kind === "lost") this.loseOwnership(false);
+      if (asked.kind !== "ok") break;
+      const next: Record<string, unknown> = JSON.parse(asked.reply.body);
       if (next.draining === true) break;
       const input = next.input as { turn_id: string } | null;
       if (input === null) {
@@ -475,25 +573,37 @@ class FakeWorker {
       turning = false;
       await polls;
       if (this.stopped) break;
-      try {
-        const reply = await this.call(0, "/finalize", token, {
-          ...turnScope,
-          finalize_key: crypto.randomUUID(),
-          final_source_sequence: 0,
-          terminal: {
-            status: "completed",
-            reason: null,
-            result: { text: "done" },
-            usage: null,
+      // worker-host.ts finalize: `withRetry` every half second with the same
+      // key until ownership is lost or the worker abandons the turn.
+      const finalizeKey = `${scope.attempt_id}:${input.turn_id}`;
+      const finalized = await sendUntilSettled(
+        () =>
+          this.call(0, "/finalize", token, {
+            ...turnScope,
+            finalize_key: finalizeKey,
+            final_source_sequence: 0,
+            terminal: {
+              status: "completed",
+              reason: null,
+              result: { text: "done" },
+              usage: null,
+            },
+            checkpoint: null,
+          }),
+        {
+          intervalMs: GATEWAY_RETRY_MS,
+          giveUp: () => this.stopped,
+          onRetry: () => {
+            counters.finalize_retries += 1;
           },
-          checkpoint: null,
-        });
-        if (reply.status !== 200) throw new Error(`finalize ${reply.status}`);
-        counters.turns_finalized += 1;
-      } catch {
+        },
+      );
+      if (finalized.kind !== "ok") {
         counters.finalize_failed += 1;
+        if (finalized.kind === "lost") this.loseOwnership(false);
         break;
       }
+      counters.turns_finalized += 1;
       idleSince = performance.now();
       this.turnsLeft -= 1;
       this.hooks.finalized(sessionId);
@@ -504,11 +614,26 @@ class FakeWorker {
         break;
       }
     }
-    if (!this.stopped) {
-      await this.call(0, "/release", token, {
-        ...scope,
-        reason: "fake worker done",
-      }).catch(() => undefined);
+    // The real worker sends its release once, within its stop grace
+    // (worker-host.ts `release`); here it is sent again half a second apart
+    // until the lease runs out, so a slot is not left to lease expiry
+    // because of one refused answer.
+    if (!this.stopped && !this.lost) {
+      const released = await sendUntilSettled(
+        () =>
+          this.call(0, "/release", token, {
+            ...scope,
+            reason: "fake worker done",
+          }),
+        {
+          intervalMs: GATEWAY_RETRY_MS,
+          giveUp: () => this.stopped || this.leaseLeft() <= 0,
+          onRetry: () => {
+            counters.release_retries += 1;
+          },
+        },
+      );
+      if (released.kind !== "ok") counters.release_failed += 1;
     }
     this.stop();
     await beats;
@@ -669,7 +794,45 @@ if (ROLE === "workers") {
       setTimeout(() => process.exit(0), 200);
     }
   });
+  // Open links to the proxy, paired in the run with the proxy's RSS.
+  setInterval(() => {
+    let open = 0;
+    for (const worker of live.values()) open += worker.openLinks();
+    send({ type: "links", open });
+  }, 1000);
   send({ type: "ready" });
+  await new Promise(() => {});
+}
+
+// ---------------------------------------------------------- proxy process
+// The proxy runs apart, as its own container does, so its RSS is its own.
+type FromProxy =
+  | { type: "listening"; port: number }
+  | { type: "rss"; bytes: number };
+if (ROLE === "proxy") {
+  const apiPort = Number(args.get("--api-port"));
+  const send = (message: FromProxy) => process.send?.(message);
+  const proxy = await startEgressProxy({
+    hostname: "127.0.0.1",
+    port: 0,
+    logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
+    policy: { allow: [], allowPrivate: [{ host: API_HOST, port: apiPort }] },
+    // Every fake worker dials from 127.0.0.1; a real one has an address of
+    // its own, so the per-client count would only measure this harness.
+    maxConnectionsPerClient: Number.MAX_SAFE_INTEGER,
+    maxConnections: PROXY_CONNECTIONS,
+    selfAddresses: () => [],
+    resolve: async (host) => (host === API_HOST ? ["127.0.0.1"] : []),
+  });
+  setInterval(
+    () => send({ type: "rss", bytes: process.memoryUsage().rss }),
+    1000,
+  );
+  process.on("message", () => {
+    proxy.stop();
+    process.exit(0);
+  });
+  send({ type: "listening", port: proxy.port });
   await new Promise(() => {});
 }
 
@@ -678,11 +841,34 @@ const database = await createTempDatabase({ adminUrl, prefix: "fakeworkers" });
 const apiPool = new Pool({ connectionString: database.url, max: API_POOL });
 const schedulerPool = new Pool({ connectionString: database.url, max: 4 });
 const benchPool = new Pool({ connectionString: database.url, max: 8 });
+// Time from asking a pool for a connection to holding one: pg-pool's query
+// goes through connect too, with a callback.
+const timeCheckouts = (pool: Pool, into: Reservoir) => {
+  const connect = pool.connect.bind(pool) as (
+    callback?: (...result: unknown[]) => void,
+  ) => unknown;
+  pool.connect = ((callback?: (...result: unknown[]) => void) => {
+    const t = performance.now();
+    if (typeof callback === "function")
+      return connect((...result) => {
+        into.add(performance.now() - t);
+        callback(...result);
+      });
+    return (connect() as Promise<unknown>).then((client) => {
+      into.add(performance.now() - t);
+      return client;
+    });
+  }) as typeof pool.connect;
+};
+const apiWaits = new Reservoir();
+const schedulerWaits = new Reservoir();
+timeCheckouts(apiPool, apiWaits);
+timeCheckouts(schedulerPool, schedulerWaits);
 const apiDb = drizzle(apiPool, { schema });
 const schedulerDb = drizzle(schedulerPool, { schema });
 const benchDb = drizzle(benchPool, { schema });
 const notifier = new PostgresSessionNotifier(database.url, silent);
-let proxy: { port: number; stop(): void } | undefined;
+let proxy: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 let onChild = (_message: FromWorkers) => {};
@@ -718,19 +904,33 @@ try {
       }),
   });
   const apiPort = Number(server.port);
-  proxy = await startEgressProxy({
-    hostname: "127.0.0.1",
-    port: 0,
-    logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
-    policy: { allow: [], allowPrivate: [{ host: API_HOST, port: apiPort }] },
-    // Every fake worker dials from 127.0.0.1; a real one has an address of
-    // its own, so the per-client count would only measure this harness.
-    maxConnectionsPerClient: Number.MAX_SAFE_INTEGER,
-    maxConnections: PROXY_CONNECTIONS,
-    selfAddresses: () => [],
-    resolve: async (host) => (host === API_HOST ? ["127.0.0.1"] : []),
+  // Each second: the proxy's RSS, against the links the workers last said
+  // they hold open.
+  const openLinks = new Map<number, number>();
+  const proxyRss: { connections: number; rssBytes: number }[] = [];
+  let proxyPort = 0;
+  proxy = Bun.spawn({
+    cmd: [
+      process.execPath,
+      import.meta.path,
+      ...["--role", "proxy", "--api-port", String(apiPort)],
+      ...["--proxy-connections", String(PROXY_CONNECTIONS)],
+    ],
+    stdio: ["ignore", "inherit", "inherit"],
+    ipc: (message: FromProxy) => {
+      if (message.type === "listening") proxyPort = message.port;
+      else if (!stopping)
+        proxyRss.push({
+          connections: [...openLinks.values()].reduce((a, b) => a + b, 0),
+          rssBytes: message.bytes,
+        });
+    },
   });
-  const proxyPort = proxy.port;
+  const proxyBy = performance.now() + 30_000;
+  while (proxyPort === 0) {
+    if (performance.now() > proxyBy) throw new Error("proxy did not start");
+    await Bun.sleep(50);
+  }
   let ready = 0;
   for (let i = 0; i < WORKER_PROCS; i += 1)
     children.push(
@@ -745,6 +945,7 @@ try {
         stdio: ["ignore", "inherit", "inherit"],
         ipc: (message: FromWorkers) => {
           if (message.type === "ready") ready += 1;
+          else if (message.type === "links") openLinks.set(i, message.open);
           else onChild(message);
         },
       }),
@@ -916,9 +1117,28 @@ try {
     };
   }
   const backend = launching(inner, start);
-  const store = createPostgresSchedulerStore(schedulerDb, {
+  const plainStore = createPostgresSchedulerStore(schedulerDb, {
     connectForLock: () => schedulerPool.connect(),
     sessionBudget: { costUsd: Number.POSITIVE_INFINITY, tokens: null },
+  });
+  // The running pass's phase marks, read off the store calls it makes (see
+  // PassMarks).
+  let marks: PassMarks | null = null;
+  const store = new Proxy(plainStore, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      return (...callArgs: unknown[]) => {
+        const now = performance.now();
+        if (marks && key === "markOverdueTerminations") marks.scanEnd ??= now;
+        if (marks && key === "inspectDemand") {
+          const { limit } = callArgs[0] as { limit: number };
+          if (limit > 0) marks.fillStart ??= now;
+          else if (marks.fillStart !== undefined) marks.fillEnd ??= now;
+        }
+        return value.apply(target, callArgs);
+      };
+    },
   });
 
   // DB pool waits and lock waits, every 50 ms.
@@ -930,7 +1150,7 @@ try {
   };
   let lockMax = 0;
   let lockSamples = 0;
-  const lockWaiters = new Map<string, number>();
+  const lockWaiters = new Map<string, Map<string, number>>();
   let sampling = true;
   const sampler = (async () => {
     const client = await benchPool.connect();
@@ -943,20 +1163,32 @@ try {
           poolWaits.scheduler_max,
           schedulerPool.waitingCount,
         );
-        // The statement's opening words only: its text has placeholders, and
-        // the values are not read.
+        // The statements' opening words only: their text has placeholders,
+        // and the values are not read. The blocker is the first backend
+        // pg_blocking_pids names, with its state: an idle-in-transaction
+        // blocker shows its last statement.
         const r = await client.query(
-          `select wait_event, regexp_replace(left(query, 90), '\\s+', ' ', 'g') q
-           from pg_stat_activity
-           where datname = current_database() and wait_event_type = 'Lock'`,
+          `select a.wait_event,
+             regexp_replace(left(a.query, 90), '\\s+', ' ', 'g') q,
+             (select b.state || ': ' ||
+                regexp_replace(left(b.query, 90), '\\s+', ' ', 'g')
+              from pg_stat_activity b
+              where b.pid = (pg_blocking_pids(a.pid))[1]) blocker
+           from pg_stat_activity a
+           where a.datname = current_database() and a.wait_event_type = 'Lock'`,
         );
         const n = r.rows.length;
         lockMax = Math.max(lockMax, n);
         if (n > 0) lockSamples += 1;
-        for (const row of r.rows) {
-          const key = `${row.wait_event}: ${row.q}`;
-          lockWaiters.set(key, (lockWaiters.get(key) ?? 0) + 1);
-        }
+        countLockWaits(
+          lockWaiters,
+          r.rows.map(
+            (row): LockWait => ({
+              statement: `${row.wait_event}: ${row.q}`,
+              blocker: row.blocker ?? null,
+            }),
+          ),
+        );
         await Bun.sleep(50);
       }
     } finally {
@@ -978,9 +1210,16 @@ try {
   const podWatch = watchPods();
   const startedAt = performance.now();
   const until = startedAt + DURATION * 1000;
+  let timedOutInRow = 0;
+  let timedOutInRowMax = 0;
   while (performance.now() < until) {
     const before = counters.launches;
     const t = performance.now();
+    marks = { start: t };
+    const stop =
+      PASS_TIMEOUT_SEC > 0
+        ? AbortSignal.timeout(PASS_TIMEOUT_SEC * 1000)
+        : undefined;
     try {
       await runScheduler({
         backend,
@@ -989,15 +1228,22 @@ try {
         resources: RESOURCES,
         slotLimit: SLOTS,
         store,
+        ...(stop === undefined ? {} : { stop }),
       });
     } catch (error) {
-      log("pass", String(error).slice(0, 300));
+      if (stop?.aborted !== true) log("pass", String(error).slice(0, 300));
     }
+    const timedOut = stop?.aborted === true;
+    timedOutInRow = timedOut ? timedOutInRow + 1 : 0;
+    timedOutInRowMax = Math.max(timedOutInRowMax, timedOutInRow);
     passes.push({
       ms: performance.now() - t,
       launched: counters.launches - before,
       at: (t - startedAt) / 1000,
+      timedOut,
+      phases: passPhases(marks),
     });
+    marks = null;
     await Bun.sleep(counters.launches > before ? 0 : 1000);
   }
   stopping = true;
@@ -1070,13 +1316,20 @@ try {
       proxy_connections: PROXY_CONNECTIONS,
       idle_sec: IDLE_SEC,
       worker_procs: WORKER_PROCS,
+      pass_timeout_sec: PASS_TIMEOUT_SEC,
     },
     counters: finalCounters,
     pass_ms: dist(passes.map((p) => p.ms)),
     pass_ms_after_first_minute: dist(
       passes.filter((p) => p.at >= 60).map((p) => p.ms),
     ),
+    pass_phases: phaseSummary(passes.map((p) => p.phases)),
+    pass_phases_after_first_minute: phaseSummary(
+      passes.filter((p) => p.at >= 60).map((p) => p.phases),
+    ),
     passes: passes.length,
+    passes_timed_out: passes.filter((p) => p.timedOut).length,
+    passes_timed_out_in_row_max: timedOutInRowMax,
     launch_per_sec: {
       overall: Number((counters.launches / DURATION).toFixed(2)),
       peak_10s: Math.max(0, ...perWindow.map((w) => w.per_sec)),
@@ -1092,6 +1345,10 @@ try {
       control_plane_loop_lag_ms: dist(loopLag),
       worker_loop_lag_ms: dist(workerLag),
     },
+    proxy: {
+      open_links_max: Math.max(0, ...proxyRss.map((s) => s.connections)),
+      rss_by_open_links: rssByConnections(proxyRss),
+    },
     ...(BACKEND === "kubernetes"
       ? {
           kubernetes: {
@@ -1105,14 +1362,15 @@ try {
         }
       : {}),
     db: {
-      pool_waits: poolWaits,
+      pool_waits: {
+        ...poolWaits,
+        api_checkout_ms: waitSummary(apiWaits),
+        scheduler_checkout_ms: waitSummary(schedulerWaits),
+      },
       lock_waits: {
         max_backends: lockMax,
         samples_with_wait: lockSamples,
-        top_waiting_statements: [...lockWaiters.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 8)
-          .map(([statement, samples]) => ({ statement, samples })),
+        top_waiting_statements: lockWaitTable(lockWaiters),
       },
       turns_by_status: Object.fromEntries(
         counts.rows.map((r) => [r.status, r.n]),
@@ -1130,6 +1388,7 @@ try {
       start_p95: result.start_delay_ms.p95,
       proxy_503: finalCounters.proxy_503,
       heartbeat_failed: finalCounters.heartbeat_failed,
+      heartbeat_gap_over_20s: finalCounters.heartbeat_gap_over_20s,
       api_pool_max_waiting: poolWaits.api_max,
     }),
   );
@@ -1137,7 +1396,7 @@ try {
   stopping = true;
   clearInterval(lagTimer);
   for (const child of children) child.kill();
-  proxy?.stop();
+  proxy?.kill();
   server?.stop(true);
   await notifier.close();
   await Promise.all([apiPool.end(), schedulerPool.end(), benchPool.end()]);
