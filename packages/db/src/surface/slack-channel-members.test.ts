@@ -179,7 +179,10 @@ test("a void while a long read ran keeps its list out, also after the purge", as
   expect(
     await store.remember(installationId, "G0HUGE", ["U0MEMBER"], began),
   ).toBe("overtaken");
-  expect((await store.cached(installationId, "G0HUGE")).memberIds).toBeNull();
+  const after = await store.cached(installationId, "G0HUGE");
+  expect(after.memberIds).toBeNull();
+  // A question now can tell the read begun before the void will be refused.
+  expect(after.voidedAt?.getTime()).toBe(began.getTime() + 200_000);
 });
 
 test("a read longer than the read span is stale and not kept", async () => {

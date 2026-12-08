@@ -61,6 +61,7 @@ function memoryStore(clock: () => number) {
         memberIds: fresh ? row.memberIds : null,
         checkedAt: new Date(now),
         fetchedAt: fresh ? new Date(row.fetchedAt as number) : null,
+        voidedAt: row?.voidedAt == null ? null : new Date(row.voidedAt),
       };
     },
     async remember(installationId, channelId, memberIds, checkedAt) {
@@ -1114,6 +1115,23 @@ describe("Slack channel member reads of one channel at once", () => {
     ]);
     expect(t.calls()).toBe(100);
     expect(t.warnings).toEqual([]);
+  });
+
+  test("a question 1 ms after a void does not wait on the read begun before it: a member who just joined is one", async () => {
+    let after: Promise<string> | undefined;
+    const t = paced(20_000, 300, async (from) => {
+      if (from !== 10_000 || after !== undefined) return;
+      await t.memory.store.forget(INSTALL, "G0HUGE");
+      t.advance(1);
+      after = t.members.membership(t.question(MEMBER));
+    });
+
+    expect(await t.members.membership(t.question(MEMBER))).toBe("unconfirmed");
+    expect(await after).toBe("member");
+    expect(t.calls()).toBe(200);
+    expect(t.warnings).toEqual([
+      expect.objectContaining({ reason: "overtaken", channel_id: "G0HUGE" }),
+    ]);
   });
 
   test("a read after the shared one settles reads Slack again", async () => {

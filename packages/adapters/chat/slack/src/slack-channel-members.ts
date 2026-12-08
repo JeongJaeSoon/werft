@@ -5,6 +5,7 @@ import {
   agentForSlackEvent,
   type ChannelMemberCheckable,
   type ChannelMemberQuestion,
+  type ChannelMemberRead,
   type ChannelMemberStore,
   type ChannelMembership,
   type SurfaceCardSettleStore,
@@ -169,21 +170,27 @@ export function createSlackChannelMembers(deps: {
   const keyOf = (ref: SlackChannelRef) =>
     `${ref.installationId}/${ref.channelId}`;
   type ListRead = ReadonlySet<string> | SlackMemberCheckUnconfirmed;
-  const lists = new Map<string, Promise<ListRead>>();
+  const lists = new Map<string, { checkedAt: Date; read: Promise<ListRead> }>();
 
   // A channel already being read is not read again: the question waits on
-  // that read, which the store keeps only if no void came since it began.
+  // that read. One that began before the channel's latest void will be
+  // refused, so a question after the void starts a read of its own.
   function sharedList(
     ref: SlackChannelRef,
-    checkedAt: Date,
+    cached: Pick<ChannelMemberRead, "checkedAt" | "voidedAt">,
   ): Promise<ListRead> {
     const key = keyOf(ref);
     const running = lists.get(key);
-    if (running !== undefined) return running;
-    const read = readList(ref, checkedAt).finally(() => {
-      if (lists.get(key) === read) lists.delete(key);
+    if (
+      running !== undefined &&
+      (cached.voidedAt === null || cached.voidedAt < running.checkedAt)
+    ) {
+      return running.read;
+    }
+    const read = readList(ref, cached.checkedAt).finally(() => {
+      if (lists.get(key)?.read === read) lists.delete(key);
     });
-    lists.set(key, read);
+    lists.set(key, { checkedAt: cached.checkedAt, read });
     return read;
   }
 
@@ -293,7 +300,7 @@ export function createSlackChannelMembers(deps: {
       if (read.memberIds !== null) {
         return of(read.memberIds.includes(input.slackUserId));
       }
-      const list = await sharedList(input, read.checkedAt);
+      const list = await sharedList(input, read);
       if (list === "overtaken") {
         // A newer read was kept first, and its list answers; a void leaves
         // none, and the person stays out.
@@ -364,7 +371,7 @@ export function createSlackChannelMembers(deps: {
       await slot();
       try {
         const read = await deps.store.cached(ref.installationId, ref.channelId);
-        const list = await sharedList(ref, read.checkedAt);
+        const list = await sharedList(ref, read);
         if (typeof list === "string") {
           warnUnconfirmed(ref, list);
           // Overtaken is a void or a newer list, whose own read follows or

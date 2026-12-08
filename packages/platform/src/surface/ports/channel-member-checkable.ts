@@ -52,6 +52,8 @@ export type ChannelMemberRead = {
   checkedAt: Date;
   /** When the list `memberIds` holds was read from Slack; null with none. */
   fetchedAt: Date | null;
+  /** The channel's latest void still kept, whether a list answers or not. */
+  voidedAt: Date | null;
 };
 
 /**
