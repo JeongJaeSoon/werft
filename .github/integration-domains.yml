@@ -323,6 +323,7 @@ domains:
       - tests/limits-gateway-neutral.
       - tests/baseline-ratchet.
       - tests/comment-tags.
+      - tests/commit-notice-roles.
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/module-load.

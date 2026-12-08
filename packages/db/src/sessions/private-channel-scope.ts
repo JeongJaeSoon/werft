@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SessionShareScope } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -46,7 +47,7 @@ export async function narrowSessionToChannel(
   );
   // Open streams re-read on this wakeup and end if they no longer see it.
   if (narrowed.length > 0) {
-    await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);
+    await notifyAfterCommit(tx, "session_events", sessionId);
   }
 }
 
@@ -159,8 +160,6 @@ export async function moveSessionShare(
     );
   }
   // Open streams re-read on this wakeup and end if they no longer see it.
-  await tx.execute(
-    sql`SELECT pg_notify('session_events', ${session.sessionId})`,
-  );
+  await notifyAfterCommit(tx, "session_events", session.sessionId);
   return true;
 }
