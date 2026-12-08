@@ -60,7 +60,8 @@ export const DM_TURN_WAIT_REASON_VALUES = ["queued"] as const;
  * one of its bounds (`model_call_limit`, `tool_call_limit`, `time_limit`);
  * no runtime took it in time (`not_taken`); the runtime that took it went
  * silent (`lease_expired`); an admin's stop or the rollout's lowering
- * (`stopped`); or any other failure (`failed`).
+ * (`stopped`); the agent's one-to-one conversations turned off before it
+ * started (`dm_turned_off`); or any other failure (`failed`).
  */
 export const DM_TURN_END_REASON_VALUES = [
   "decided",
@@ -70,6 +71,7 @@ export const DM_TURN_END_REASON_VALUES = [
   "not_taken",
   "lease_expired",
   "stopped",
+  "dm_turned_off",
   "failed",
 ] as const;
 export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];

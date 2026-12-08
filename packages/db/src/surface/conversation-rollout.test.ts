@@ -1133,8 +1133,11 @@ describe("the agent's one-to-one conversations", () => {
     return { conversation: dm.id, topic: await threadTopic(threadTs, dm.id) };
   };
   /** A DM try that ended with no decision and keeps its input to be tried again. */
-  const waitingTry = async (at: { conversation: string; topic: string }) => {
-    const id = await slackTurn("none", "slack", at);
+  const waitingTry = async (
+    at: { conversation: string; topic: string },
+    from: "slack" | "web" = "slack",
+  ) => {
+    const id = await slackTurn("none", from, at);
     await client.query(
       "UPDATE conversation_turns SET state = 'no_decision', ended_at = now() WHERE id = $1",
       [id],
@@ -1218,7 +1221,7 @@ describe("the agent's one-to-one conversations", () => {
     ]);
   });
 
-  test("off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", async () => {
+  test("off ends the DM turns not started and the tries waiting, a web input's as a Slack message's, tells each DM thread once, and leaves the leased DM turns and the channel's turns", async () => {
     const first = await dmThread("400.000000");
     const queued = await slackTurn("queued", "slack", first);
     const unqueued = await slackTurn("none", "slack", first);
@@ -1226,34 +1229,43 @@ describe("the agent's one-to-one conversations", () => {
     const second = await dmThread("500.000000");
     const waiting = await waitingTry(second);
     const channel = await slackTurn("queued");
+    const webChannel = await slackTurn("queued", "web");
     const web = await slackTurn("queued", "web", first);
+    const webUnqueued = await slackTurn("none", "web", first);
+    const webLeased = await slackTurn("leased", "web", first);
+    const webWaiting = await waitingTry(first, "web");
     expect(await setDm(false)).toMatchObject({ outcome: "saved" });
     expect(await settingNow()).toBe(false);
-    for (const id of [queued, unqueued]) {
+    for (const id of [queued, unqueued, web, webUnqueued]) {
       expect(await turnNow(id)).toMatchObject({
         state: "no_decision",
         permit_open: false,
       });
+      expect(await endReasonOf(id)).toBe("dm_turned_off");
     }
-    expect(await turnNow(queued)).toMatchObject({
-      queue: "ended",
-      outcome: { outcome: "failed", reason: "dm_turned_off" },
-      sealed: false,
-    });
-    expect(await endReasonOf(queued)).toBe("dm_turned_off");
-    expect(await endReasonOf(unqueued)).toBe("dm_turned_off");
-    expect(await turnNow(waiting)).toMatchObject({
-      state: "no_decision",
-      queue: "ended",
-      outcome: { outcome: "failed", reason: "dm_turned_off" },
-      sealed: false,
-    });
-    expect(await turnNow(leased)).toMatchObject({
-      state: "running",
-      queue: "leased",
-      permit_open: true,
-    });
-    for (const id of [channel, web]) {
+    for (const id of [queued, web]) {
+      expect(await turnNow(id)).toMatchObject({
+        queue: "ended",
+        outcome: { outcome: "failed", reason: "dm_turned_off" },
+        sealed: false,
+      });
+    }
+    for (const id of [waiting, webWaiting]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "no_decision",
+        queue: "ended",
+        outcome: { outcome: "failed", reason: "dm_turned_off" },
+        sealed: false,
+      });
+    }
+    for (const id of [leased, webLeased]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "running",
+        queue: "leased",
+        permit_open: true,
+      });
+    }
+    for (const id of [channel, webChannel]) {
       expect(await turnNow(id)).toMatchObject({
         state: "running",
         queue: "queued",
@@ -1290,7 +1302,8 @@ describe("the agent's one-to-one conversations", () => {
       {
         dm_enabled_before: true,
         dm_enabled_after: false,
-        cancelled_turns: 3,
+        // A web turn has no Slack thread to tell, so is no untold one.
+        cancelled_turns: 6,
         untold_threads: 0,
       },
     ]);

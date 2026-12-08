@@ -33,6 +33,7 @@ type TurnRow = {
   ended_at: Date | string | null;
   state: ConversationTurnState;
   decision: ConversationTurnDecision | null;
+  end_reason: string | null;
   limit_reached: DmTurnEndReason | null;
   refusal: DmTurnEndReason | null;
   input_id: ConversationInputId | null;
@@ -45,7 +46,7 @@ type TurnRow = {
 // One conversation turn `ct` that ran (never a web input's holder row), with
 // its queue entry, which names the input it answers and which try it was.
 const TURN_COLUMNS = sql`ct.id, ct.created_at, ct.ended_at, ct.state,
-  ct.decision, ct.limit_reached,
+  ct.decision, ct.end_reason, ct.limit_reached,
   -- An older image keeps no refused_by: its budget refusal was the account's.
   (SELECT COALESCE(p.refused_by, 'budget') FROM conversation_turn_permits p
     WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -68,6 +69,7 @@ const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
   lease_expired: "lease_expired",
   emergency_stopped: "stopped",
   rollout_lowered: "stopped",
+  dm_turned_off: "dm_turned_off",
 };
 
 function endReasonOf(row: TurnRow): DmTurnEndReason | null {
@@ -86,6 +88,10 @@ function endReasonOf(row: TurnRow): DmTurnEndReason | null {
   const outcome = row.outcome as { outcome?: unknown; reason?: unknown } | null;
   if (outcome?.outcome === "failed" && typeof outcome.reason === "string") {
     return QUEUE_FAILURES[outcome.reason] ?? "failed";
+  }
+  // Ended before it was queued, the queue never holding it.
+  if (row.queue_state === null && row.end_reason === "dm_turned_off") {
+    return "dm_turned_off";
   }
   return "failed";
 }
@@ -148,6 +154,7 @@ function lastTurnOf(row: TopicRow): DmTopicItem["last_turn"] {
     ended_at: row.last_ended_at,
     state: row.last_state,
     decision: row.last_decision,
+    end_reason: row.last_end_reason,
     limit_reached: row.last_limit_reached,
     refusal: row.last_refusal,
     input_id: row.last_input_id,
@@ -250,7 +257,7 @@ export function createPostgresDirectMessageReadStore(
                   AND ct.state = 'running') AS open,
               lt.id AS last_id, lt.created_at AS last_created_at,
               lt.ended_at AS last_ended_at, lt.state AS last_state,
-              lt.decision AS last_decision,
+              lt.decision AS last_decision, lt.end_reason AS last_end_reason,
               lt.limit_reached AS last_limit_reached,
               lt.refusal AS last_refusal, lt.input_id AS last_input_id,
               lt.attempt AS last_attempt, lt.queue_state AS last_queue_state,

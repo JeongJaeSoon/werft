@@ -15,6 +15,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  permitted,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
@@ -273,13 +274,18 @@ export function createDirectMessageReadService(
     ): Promise<ListDmTopicsResponse> {
       const grant = await ownGrant(caller, agentId);
       if (grant === null) {
-        // No DM yet: the list still says whether the first one may be sent.
+        // No DM yet: the list still says whether the first one may be sent,
+        // to one who may see the agent; to anyone else it is the answer for
+        // an agent that does not exist.
+        const sees = await permitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
         return {
           items: [],
           next_cursor: null,
-          dm_enabled: dmEnabledOf(
-            await deps.agents.get(caller.ownerId, agentId),
-          ),
+          dm_enabled:
+            sees && dmEnabledOf(await deps.agents.get(caller.ownerId, agentId)),
         };
       }
       return reads.topics(grant, caller.ownerId, agentId, query);

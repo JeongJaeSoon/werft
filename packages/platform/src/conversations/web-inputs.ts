@@ -248,14 +248,6 @@ export function createWebInputService(deps: {
       return { outcome: "refused", reason: "not_member" };
     }
     const place = input.place;
-    // Read without a lock: a turn-off after this is caught where the turn is
-    // written. An agent gone is the turn start's to refuse.
-    if (place.kind === "dm") {
-      const record = await deps.agents.get(input.workspaceId, input.agentId);
-      if (record !== null && !record.agent.dm_enabled) {
-        return { outcome: "refused", reason: "dm_off" };
-      }
-    }
     const conversation = await deps.conversations.findOrCreateConversation(
       place.kind === "channel"
         ? {
@@ -276,6 +268,16 @@ export function createWebInputService(deps: {
       input.grant.conversationId.toLowerCase() !== conversation.id.toLowerCase()
     ) {
       return { outcome: "refused", reason: "not_allowed" };
+    }
+    // After the grant's conversation is matched, so one granted another
+    // conversation learns nothing of this agent. Read without a lock: a
+    // turn-off after this is caught where the turn is written. An agent gone
+    // is the turn start's to refuse.
+    if (place.kind === "dm") {
+      const record = await deps.agents.get(input.workspaceId, input.agentId);
+      if (record !== null && !record.agent.dm_enabled) {
+        return { outcome: "refused", reason: "dm_off" };
+      }
     }
     const taken = await deps.inputs.takeWebInput({
       workspaceId: input.workspaceId,

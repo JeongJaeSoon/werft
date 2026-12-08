@@ -125,8 +125,13 @@ function world(
     /** What the topic's row says of it; a DM's unless given. */
     dm?: boolean;
     answer?: (ts: string) => ThreadPostText;
+    /** The agents there are, each with its one-to-one setting; none unless given. */
+    agents?: Record<string, boolean>;
+    /** The people in each agent's managing team; none unless given. */
+    inside?: readonly string[];
   } = {},
 ) {
+  const agentRows = options.agents ?? {};
   const dms: Dm[] = [];
   const dmOf = (agentId: string, person: string) => {
     const dm: Dm = {
@@ -231,14 +236,18 @@ function world(
       }),
     },
     agents: {
-      async agentOf() {
-        return null;
+      async agentOf(workspaceId, resource) {
+        return workspaceId === WORKSPACE &&
+          resource.kind === "agent" &&
+          resource.id in agentRows
+          ? resource.id
+          : null;
       },
       async isAdmin(_workspaceId, _agentId, userId) {
         return userId === USERS.agent_admin;
       },
-      async isInside() {
-        return false;
+      async isInside(_workspaceId, _agentId, userId) {
+        return options.inside?.includes(userId) ?? false;
       },
       async usageOf(_workspaceId, agentId, who) {
         const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
@@ -258,7 +267,14 @@ function world(
     authorization,
     store,
     postTexts: slack.postTexts,
-    agents: { get: async () => null },
+    agents: {
+      get: async (workspaceId: string, agentId: string) => {
+        const dmEnabled = agentRows[agentId];
+        return workspaceId !== WORKSPACE || dmEnabled === undefined
+          ? null
+          : ({ agent: { dm_enabled: dmEnabled } } as AgentRecord);
+      },
+    },
     catalog: { connections: {} },
     runtimeKinds: [],
   });
@@ -721,22 +737,31 @@ describe("whether a new DM message may be sent", () => {
           query,
         ),
       ).toEqual({ items: [], next_cursor: null, dm_enabled: dmEnabled });
-      // No DM yet: no decision is asked, as there is nothing to read.
-      const none = createDirectMessageReadService({
-        store: { ...store, dmConversation: async () => null },
-        postTexts: slackFake().postTexts,
-        agents,
-        catalog: { connections: {} },
-        runtimeKinds: [],
-        authorization: undefined as never,
+      expect(agentsAsked).toEqual([AGENT]);
+      // No DM yet: one of the agent's managing team may see it.
+      const { service } = world(undefined, {
+        agents: { [AGENT]: dmEnabled },
+        inside: [USERS.member],
       });
-      expect(await none.listTopics(caller("member"), AGENT, query)).toEqual({
+      expect(await service.listTopics(caller("member"), AGENT, query)).toEqual({
         items: [],
         next_cursor: null,
         dm_enabled: dmEnabled,
       });
-      expect(agentsAsked).toEqual([AGENT, AGENT]);
     }
+  });
+
+  test("to one outside its managing team, an agent with one-to-one conversations on lists as one that does not exist, byte for byte", async () => {
+    const missing = randomUUID();
+    const { service } = world(undefined, { agents: { [AGENT]: true } });
+    const hidden = await service.listTopics(caller("member"), AGENT, query);
+    const none = await service.listTopics(caller("member"), missing, query);
+    expect(JSON.stringify(hidden)).toBe(JSON.stringify(none));
+    expect(hidden).toEqual({ items: [], next_cursor: null, dm_enabled: false });
+    // A workspace admin sees every agent.
+    expect(
+      (await service.listTopics(caller("admin"), AGENT, query)).dm_enabled,
+    ).toBe(true);
   });
 });
 

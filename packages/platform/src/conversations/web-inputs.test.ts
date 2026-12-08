@@ -404,7 +404,7 @@ describe("web input receipt", () => {
     expect(takes).toEqual([]);
   });
 
-  test("a DM to an agent whose one-to-one conversations are off is refused before it is kept: no conversation, no input, no turn", async () => {
+  test("a DM to an agent whose one-to-one conversations are off is refused before it is kept: only the granted conversation found, no input, no turn", async () => {
     const { service, keys, takes, starts, agentReads } = harness({
       dmEnabled: false,
     });
@@ -413,7 +413,9 @@ describe("web input receipt", () => {
       reason: "dm_off",
     });
     expect(agentReads).toEqual(["a1"]);
-    expect(keys).toEqual([]);
+    expect(keys).toEqual([
+      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: person },
+    ]);
     expect(takes).toEqual([]);
     expect(starts).toEqual([]);
   });
@@ -437,7 +439,16 @@ describe("web input receipt", () => {
     expect(gone.takes).toHaveLength(1);
   });
 
-  test("the one-to-one setting is read after the decision and membership, a refusal of either reading no agent", async () => {
+  test("the one-to-one setting is read after the decision, membership and the grant's conversation, a refusal of any reading no agent", async () => {
+    const elsewhere = harness({ dmEnabled: false });
+    expect(
+      await elsewhere.service.receive(
+        dmInput({
+          grant: { ...allow, conversationId: "c2" as ConversationId },
+        }),
+      ),
+    ).toEqual({ outcome: "refused", reason: "not_allowed" });
+    expect(elsewhere.agentReads).toEqual([]);
     const notMember = harness({ dmEnabled: false, member: false });
     expect(await notMember.service.receive(dmInput())).toEqual({
       outcome: "refused",
