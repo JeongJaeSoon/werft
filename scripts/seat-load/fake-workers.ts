@@ -23,7 +23,7 @@
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/fake-workers.ts --out <file> \
  *     [--sessions 100] [--slots N] [--turns 3] [--turn-sec 60] [--duration 300] \
- *     [--conns 2] [--api-pool 10] [--proxy-connections 256] [--backend fake|kubernetes] \
+ *     [--conns 2] [--proxy-connections 256] [--backend fake|kubernetes] \
  *     [--worker-procs N] [--idle-sec 120] [--pass-timeout-sec 0]
  *
  * A fake worker sends again what a real one sends again: the claim every
@@ -33,12 +33,18 @@
  * up and leaves, counted as `heartbeat_gap_over_20s`. The proxy runs in a
  * process of its own.
  *
+ * The databases are the product's own: the api's pools and commit notices
+ * from apps/control-host/src/api (createApiPool, apiDatabases), and each
+ * scheduler pass on a pool of its own as the scheduler role opens it
+ * (withRoleDatabase). So the api has DEFAULT_POOL_MAX connections, heartbeats
+ * on HEARTBEAT_CONNECTIONS of them; `--api-pool` takes only that number.
+ *
  * The result JSON, beyond the counters and route latencies:
  *   - pass_phases: per pass, the reconcile (scan_ms) and the fill (fill_ms);
  *     passes_timed_out with --pass-timeout-sec, and the longest run of them.
  *   - db.pool_waits.{api,heartbeat,scheduler}_checkout_ms: time to get a
  *     connection from the pool, n checkouts and the p50/p95 of a uniform
- *     sample. `--api-pool` counts the api's heartbeat connections too.
+ *     sample; the scheduler's over all its passes' pools.
  *   - db.lock_waits.top_waiting_statements: the top 8 waiting statements,
  *     each with its commonest blockers (state: opening words).
  *   - proxy.rss_by_open_links: proxy RSS by bands of open worker links.
@@ -55,13 +61,11 @@ import { writeFile } from "node:fs/promises";
 import { cpus, totalmem } from "node:os";
 import type { WorkerScope } from "@werft-ai/contracts";
 import {
-  CommitNoticeSender,
   createPostgresSchedulerStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
-  sendNoticesAfterCommit,
 } from "@werft-ai/db";
-import { HEARTBEAT_LOCK_TIMEOUT_MS } from "@werft-ai/db/pool";
+import { DEFAULT_POOL_MAX, SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   fixtureRelease,
@@ -87,14 +91,14 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../../apps/control-host/src/api/app.ts";
-import { HEARTBEAT_CONNECTIONS } from "../../apps/control-host/src/api/pool.ts";
+import { apiDatabases } from "../../apps/control-host/src/api/databases.ts";
+import { createApiPool } from "../../apps/control-host/src/api/pool.ts";
 import { registerWorkerRoutes } from "../../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session-notifier.ts";
+import { withRoleDatabase } from "../../apps/control-host/src/job-database.ts";
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
-import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
@@ -134,7 +138,9 @@ const TURNS = Number(args.get("--turns") ?? 3);
 const TURN_SEC = Number(args.get("--turn-sec") ?? 60);
 const DURATION = Number(args.get("--duration") ?? 300);
 const CONNS = Math.max(1, Number(args.get("--conns") ?? 2));
-const API_POOL = Number(args.get("--api-pool") ?? 10);
+const API_POOL = DEFAULT_POOL_MAX;
+if (Number(args.get("--api-pool") ?? API_POOL) !== API_POOL)
+  throw new Error(`--api-pool is the product's ${API_POOL}`);
 const PROXY_CONNECTIONS = Number(args.get("--proxy-connections") ?? 256);
 const IDLE_SEC = Number(args.get("--idle-sec") ?? 120);
 // The pass loop's own (values.yaml scheduler pass timeout) when set: a pass
@@ -852,25 +858,11 @@ if (ROLE === "proxy") {
 
 // -------------------------------------------------------------------- run
 const database = await createTempDatabase({ adminUrl, prefix: "fakeworkers" });
-// As apps/control-host/src/api/databases.ts: --api-pool is the api's whole
-// count, heartbeats on HEARTBEAT_CONNECTIONS of it, and every commit's
-// notices sent after it on a connection of the role's own.
-const apiPool = new Pool({
-  connectionString: database.url,
-  max: API_POOL - HEARTBEAT_CONNECTIONS,
-});
-const beatPool = new Pool({
-  connectionString: database.url,
-  max: HEARTBEAT_CONNECTIONS,
-  options: `-c lock_timeout=${HEARTBEAT_LOCK_TIMEOUT_MS}`,
-});
-const apiNotices = new CommitNoticeSender(database.url, silent, "api-notify");
-const schedulerNotices = new CommitNoticeSender(
-  database.url,
-  silent,
-  "scheduler-notify",
-);
-const schedulerPool = new Pool({ connectionString: database.url, max: 4 });
+const apiPool = createApiPool(database.url, silent);
+const databases = apiDatabases(database.url, silent, apiPool);
+const beatPool = databases.heartbeatDb.$client;
+// The running pass's own pool, for the pool-wait sampler.
+let schedulerPool: Pool | undefined;
 const benchPool = new Pool({ connectionString: database.url, max: 8 });
 // Time from asking a pool for a connection to holding one: pg-pool's query
 // goes through connect too, with a callback.
@@ -896,21 +888,9 @@ const beatWaits = new Reservoir();
 const schedulerWaits = new Reservoir();
 timeCheckouts(apiPool, apiWaits);
 timeCheckouts(beatPool, beatWaits);
-timeCheckouts(schedulerPool, schedulerWaits);
-const apiDb = sendNoticesAfterCommit(drizzle(apiPool, { schema }), apiNotices);
-const beatDb = sendNoticesAfterCommit(
-  drizzle(beatPool, { schema }),
-  apiNotices,
-);
-const schedulerDb = sendNoticesAfterCommit(
-  drizzle(schedulerPool, { schema }),
-  schedulerNotices,
-);
+const apiDb = databases.db;
 // Opens sessions as the public API would, so its notices leave as the api's.
-const benchDb = sendNoticesAfterCommit(
-  drizzle(benchPool, { schema }),
-  apiNotices,
-);
+const benchDb = databases.open(benchPool);
 const notifier = new PostgresSessionNotifier(database.url, silent);
 let proxy: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -920,10 +900,11 @@ try {
   await insertDecisionModel(benchDb);
   const releaseId = await fixtureRelease(benchDb);
   void notifier.start();
-  void apiNotices.start();
-  void schedulerNotices.start();
   const gateway = createWorkerGateway({
-    work: createPostgresWorkerUnitOfWork(apiDb, { heartbeatDb: beatDb }),
+    work: createPostgresWorkerUnitOfWork(apiDb, {
+      logger: silent,
+      heartbeatDb: databases.heartbeatDb,
+    }),
     pending: createPostgresWorkerPendingStore(apiDb),
     catalog: CATALOG,
     wakeup: notifier,
@@ -1163,29 +1144,37 @@ try {
     };
   }
   const backend = launching(inner, start);
-  const plainStore = createPostgresSchedulerStore(schedulerDb, {
-    connectForLock: () => schedulerPool.connect(),
-    sessionBudget: { costUsd: Number.POSITIVE_INFINITY, tokens: null },
-  });
   // The running pass's phase marks, read off the store calls it makes (see
   // PassMarks).
   let marks: PassMarks | null = null;
-  const store = new Proxy(plainStore, {
-    get(target, key) {
-      const value = Reflect.get(target, key);
-      if (typeof value !== "function") return value;
-      return (...callArgs: unknown[]) => {
-        const now = performance.now();
-        if (marks && key === "markOverdueTerminations") marks.scanEnd ??= now;
-        if (marks && key === "inspectDemand") {
-          const { limit } = callArgs[0] as { limit: number };
-          if (limit > 0) marks.fillStart ??= now;
-          else if (marks.fillStart !== undefined) marks.fillEnd ??= now;
-        }
-        return value.apply(target, callArgs);
-      };
-    },
-  });
+  const passStore = (
+    db: Parameters<typeof createPostgresSchedulerStore>[0],
+    pool: Pool,
+  ) =>
+    new Proxy(
+      createPostgresSchedulerStore(db, {
+        connectForLock: () => pool.connect(),
+        logger: silent,
+        sessionBudget: { costUsd: Number.POSITIVE_INFINITY, tokens: null },
+      }),
+      {
+        get(target, key) {
+          const value = Reflect.get(target, key);
+          if (typeof value !== "function") return value;
+          return (...callArgs: unknown[]) => {
+            const now = performance.now();
+            if (marks && key === "markOverdueTerminations")
+              marks.scanEnd ??= now;
+            if (marks && key === "inspectDemand") {
+              const { limit } = callArgs[0] as { limit: number };
+              if (limit > 0) marks.fillStart ??= now;
+              else if (marks.fillStart !== undefined) marks.fillEnd ??= now;
+            }
+            return value.apply(target, callArgs);
+          };
+        },
+      },
+    );
 
   // DB pool waits and lock waits, every 50 ms.
   const poolWaits = {
@@ -1212,7 +1201,7 @@ try {
         );
         poolWaits.scheduler_max = Math.max(
           poolWaits.scheduler_max,
-          schedulerPool.waitingCount,
+          schedulerPool?.waitingCount ?? 0,
         );
         // The statements' opening words only: their text has placeholders,
         // and the values are not read. The blocker is the first backend
@@ -1273,18 +1262,29 @@ try {
         : undefined;
     let cut = false;
     try {
-      const summary = await runScheduler({
-        backend,
-        image: WORKER_IMAGE,
-        logger: silent,
-        // The scheduler role's default interval, so a pass stops launching
-        // where the product's does; the loop below runs the next at once.
-        passIntervalMs: 5_000,
-        resources: RESOURCES,
-        slotLimit: SLOTS,
-        store,
-        ...(stop === undefined ? {} : { stop }),
-      });
+      const summary = await withRoleDatabase(
+        "scheduler",
+        database.url,
+        silent,
+        ({ db, pool }) => {
+          timeCheckouts(pool, schedulerWaits);
+          schedulerPool = pool;
+          return runScheduler({
+            backend,
+            image: WORKER_IMAGE,
+            logger: silent,
+            // The scheduler role's default interval, so a pass stops
+            // launching where the product's does; the loop below runs the
+            // next at once.
+            passIntervalMs: 5_000,
+            resources: RESOURCES,
+            slotLimit: SLOTS,
+            store: passStore(db, pool),
+            ...(stop === undefined ? {} : { stop }),
+          });
+        },
+        { max: SEQUENTIAL_ROLE_POOL_MAX },
+      );
       cut = summary.moreToLaunch;
     } catch (error) {
       if (stop?.aborted !== true) log("pass", String(error).slice(0, 300));
@@ -1466,12 +1466,7 @@ try {
   proxy?.kill();
   server?.stop(true);
   await notifier.close();
-  await Promise.all([
-    apiPool.end(),
-    beatPool.end(),
-    schedulerPool.end(),
-    benchPool.end(),
-  ]);
-  await Promise.all([apiNotices.close(), schedulerNotices.close()]);
+  await Promise.all([apiPool.end(), beatPool.end(), benchPool.end()]);
+  await databases.notices.close();
   await database.drop();
 }

@@ -20,17 +20,12 @@
  */
 import { writeFile } from "node:fs/promises";
 import type { WorkerScope } from "@werft-ai/contracts";
+import { createLogger } from "@werft-ai/observability";
 import type { SessionCatalog, WorkerPrincipal } from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createLogger } from "@werft-ai/observability";
-import {
-  CommitNoticeSender,
-  createPostgresSchedulerStore,
-  sendNoticesAfterCommit,
-} from "../../packages/db/src/index.ts";
-import * as schema from "../../packages/db/src/schema.ts";
+import { apiDatabases } from "../../apps/control-host/src/api/databases.ts";
+import { createPostgresSchedulerStore } from "../../packages/db/src/index.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "../../packages/db/src/testing/decision-model.ts";
 import { testWorkerGateway } from "../../packages/db/src/testing/gateway.ts";
@@ -96,15 +91,13 @@ async function pool<T>(
 
 const database = await createTempDatabase({ adminUrl, prefix: "seatbench" });
 const connections = new Pool({ connectionString: database.url, max: 24 });
-// As the api and the scheduler send them: after commit, on a connection of
-// their own, never inside the transaction.
-const notices = new CommitNoticeSender(
+// The api's database: notices after commit, on a connection of its own.
+const databases = apiDatabases(
   database.url,
   createLogger({ level: "error" }),
-  "bench-notify",
+  connections,
 );
-void notices.start();
-const db = sendNoticesAfterCommit(drizzle(connections, { schema }), notices);
+const { db } = databases;
 try {
   await insertDecisionModel(db);
   const gateway = testWorkerGateway(db, CATALOG, {
@@ -450,7 +443,7 @@ try {
     )}\n`,
   );
 } finally {
-  await connections.end();
-  await notices.close();
+  await Promise.all([connections.end(), databases.heartbeatDb.$client.end()]);
+  await databases.notices.close();
   await database.drop();
 }
