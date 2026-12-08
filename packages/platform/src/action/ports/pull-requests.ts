@@ -9,7 +9,16 @@ import type {
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import { GITHUB_SETTINGS_UNSUPPORTED } from "../../github/ports/github-settings.ts";
+
+/** What an older image answered for a release with GitHub settings. */
+export const GITHUB_SETTINGS_UNSUPPORTED: {
+  code: ApiErrorCode;
+  message: string;
+} = {
+  code: "GITHUB_REFUSED",
+  message:
+    "The session's release has GitHub settings this server cannot apply yet",
+};
 
 /** What every refused pull request operation answers, and its receipt records. */
 export const PULL_REQUEST_REFUSAL_ERRORS: Record<
