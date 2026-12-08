@@ -998,6 +998,20 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([]);
   });
 
+  test("a By The Way turn (m1_to_task) stays quiet: its reply goes back to the work", async () => {
+    const turnId = await refused("m1_engaged");
+    // Made a By The Way verdict after its turn, which needs no work here.
+    await client.query(
+      `UPDATE conversation_judgments SET grade = 'm1_to_task',
+         rule_decision = 'reply', rule_reason = 'default_reply',
+         task_reply_kind = 'btw'
+       WHERE turn_id = $1`,
+      [turnId],
+    );
+    expect(await retries().tell(turnId, "budget")).toBe("silent");
+    expect(await lines()).toEqual([]);
+  });
+
   test("a reply's turn is told no other last line: it holds no mention", async () => {
     const turnId = await refused("m1_engaged", "concurrency");
     for (const line of ["failed", "too_large", "expired"] as const) {
