@@ -188,7 +188,7 @@ export const slackJa = {
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントが DM とメンションにどう反応するかです。",
+  "slack.basicHint": "このエージェントがメンションにどう反応するかです。",
   "slack.rolloutSection": "会話スイッチ",
   "slack.rollout": "会話の方式",
   "slack.rolloutHint":

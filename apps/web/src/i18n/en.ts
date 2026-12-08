@@ -187,7 +187,7 @@ export const slackEn = {
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "How this agent answers direct messages and mentions.",
+  "slack.basicHint": "How this agent answers mentions.",
   "slack.rolloutSection": "Conversation switch",
   "slack.rollout": "Conversation mode",
   "slack.rolloutHint":

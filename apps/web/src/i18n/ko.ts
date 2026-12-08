@@ -193,7 +193,7 @@ export const slackKo = {
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
-  "slack.basicHint": "이 에이전트가 DM과 멘션에 반응하는 방식입니다.",
+  "slack.basicHint": "이 에이전트가 멘션에 반응하는 방식입니다.",
   "slack.rolloutSection": "대화 스위치",
   "slack.rollout": "대화 방식",
   "slack.rolloutHint":
