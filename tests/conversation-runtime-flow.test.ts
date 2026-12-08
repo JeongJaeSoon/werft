@@ -456,6 +456,73 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(results.filter((block) => block.is_error === true)).toHaveLength(2);
   }, 120_000);
 
+  test("a By The Way turn's model calls read_task_progress and gets its thread's task back as data; an older control host's refusal reads as a read that did not arrive", async () => {
+    const script = [
+      toolReply("mcp__conversation__read_task_progress", {}, "toolu_progress"),
+      textReply("read"),
+      textReply(" again"),
+      toolReply("mcp__conversation__read_task_progress", {}, "toolu_old_api"),
+      textReply("read"),
+      textReply(" again"),
+    ];
+    const s = await stack(() => script.shift() ?? textReply("spent"));
+    const progress = {
+      read: "task_progress",
+      task: { task_id: crypto.randomUUID(), status: "running" },
+      events: [{ kind: "said", text: "Tests are running." }],
+    };
+    s.tools.answer = () => ({
+      outcome: "read",
+      text: JSON.stringify(progress),
+    });
+    const btw = (text: string) => ({
+      ...s.turn(crypto.randomUUID(), text),
+      decision_tools: ["reply" as const, "no_reply" as const],
+    });
+
+    const read = await s.runner.run(btw("how far is it?"), s.live);
+    s.tools.answer = () => {
+      throw new Error("400 from an older control host");
+    };
+    const old = await s.runner.run(btw("how far now?"), s.live);
+
+    expect([read, old]).toEqual([
+      { outcome: "completed", text: "read again" },
+      { outcome: "completed", text: "read again" },
+    ]);
+    expect(s.tools.calls.map(({ tool }) => tool)).toEqual([
+      "read_task_progress",
+      "read_task_progress",
+    ]);
+    const results = s.provider.requests
+      .flatMap(
+        (request) =>
+          request.body.messages as {
+            content: unknown;
+          }[],
+      )
+      .flatMap((message) =>
+        Array.isArray(message.content) ? message.content : [],
+      )
+      .filter((block: { type?: unknown }) => block.type === "tool_result") as {
+      tool_use_id: string;
+      content: unknown;
+      is_error?: boolean;
+    }[];
+    const answered = results.find(
+      (block) => block.tool_use_id === "toolu_progress",
+    );
+    expect(answered?.is_error ?? false).toBe(false);
+    expect(JSON.stringify(answered?.content)).toContain(
+      JSON.stringify(JSON.stringify(progress)).slice(1, -1),
+    );
+    expect(
+      JSON.stringify(
+        results.find((block) => block.tool_use_id === "toolu_old_api")?.content,
+      ),
+    ).toContain("The read did not arrive; go on without it.");
+  }, 120_000);
+
   test("the model's decision tool call is the turn's decision; an agent requester's turn cannot make one it was not given", async () => {
     const script = [
       toolReply(
