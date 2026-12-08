@@ -124,6 +124,7 @@ class PinnedRoomBackend implements ExecutionBackend {
 
   async listManaged() {
     return [...this.pods.values()].map((intent) => ({
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: keyOf(intent),

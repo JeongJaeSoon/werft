@@ -628,6 +628,18 @@ export interface SchedulerStore {
     observation: ExecutionObservation,
   ): Promise<void>;
   /**
+   * `recordObservation` for every launch a listing showed still running, in
+   * one write: `observedAt` moves on each row last recorded `running`, and a
+   * row that has left that state since is left as it is. A row another
+   * transaction holds is not waited on; the next pass records it.
+   */
+  recordStillRunning(refs: ExecutionRef[], observedAt: Date): Promise<void>;
+  /**
+   * The open launches of `backend` asked to go (`desiredState` terminated),
+   * as the rows stand now: `desiredStateOf` for all of them in one read.
+   */
+  listKillRequests(backend: ExecutionBackendKind): Promise<ExecutionRef[]>;
+  /**
    * Keeps a worker's own word that it gave its lease up
    * (`WORKER_LEASE_LOST_END_REASON`) on the launch's attempts, before the
    * exited resource that said so is removed: the exit's settle reads it from

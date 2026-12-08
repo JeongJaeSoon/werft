@@ -698,9 +698,23 @@ class MemoryStore implements SchedulerStore {
     return "requested";
   }
 
+  /** Each read of one row's kill intent, by execution id, in order. */
+  readonly desiredStateReads: string[] = [];
+
   async desiredStateOf(ref: ExecutionRef) {
+    this.desiredStateReads.push(ref.executionId);
     const row = this.executions.get(ref.executionId);
     return row && row.generation === ref.generation ? row.desiredState : null;
+  }
+
+  /** Runs as the kill requests are read, after the pass's listing. */
+  duringKillRequests: (() => void) | null = null;
+
+  async listKillRequests(backend: ActiveExecution["backend"]) {
+    this.duringKillRequests?.();
+    return this.live()
+      .filter((e) => e.backend === backend && e.desiredState === "terminated")
+      .map(({ executionId, generation }) => ({ executionId, generation }));
   }
 
   /** Terminate receipts as the store would hold them: created_at only. */
@@ -756,15 +770,35 @@ class MemoryStore implements SchedulerStore {
     });
   }
 
+  /** Each write of one row's observation, by execution id, in order. */
+  readonly observationWrites: string[] = [];
+
   async recordObservation(
     ref: ExecutionRef,
     observation: ExecutionObservation,
   ) {
+    this.observationWrites.push(ref.executionId);
     const row = this.executions.get(ref.executionId);
     if (!row) throw new Error(`unknown execution ${ref.executionId}`);
     row.observedState = observation.state;
     row.observedAt = observation.observedAt;
     row.providerRef = observation.providerRef;
+  }
+
+  /** The execution ids of each write of launches still running, in order. */
+  readonly stillRunningWrites: string[][] = [];
+
+  async recordStillRunning(refs: ExecutionRef[], observedAt: Date) {
+    this.stillRunningWrites.push(refs.map((ref) => ref.executionId));
+    for (const ref of refs) {
+      const row = this.executions.get(ref.executionId);
+      if (
+        row?.generation === ref.generation &&
+        row.observedState === "running"
+      ) {
+        row.observedAt = observedAt;
+      }
+    }
   }
 
   /** Sessions whose workspace must survive; everything else is reclaimable. */
@@ -1064,7 +1098,11 @@ class FakeBackend implements ExecutionBackend {
     }
   }
 
+  /** Every inspect asked for, by name, in order. */
+  readonly inspectCalls: string[] = [];
+
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
+    this.inspectCalls.push(nameOf(ref));
     // The one place a pass is demonstrably out on the network, and so the
     // place a test can make the rows move underneath it.
     this.duringInspect?.(ref);
@@ -1090,13 +1128,7 @@ class FakeBackend implements ExecutionBackend {
       launchSpec: container.launchSpec ?? null,
       observedAt: new Date(),
       providerRef: this.providerRefOf(nameOf(ref), container),
-      state: container.exited
-        ? "terminated"
-        : container.removing
-          ? "terminating"
-          : container.started === false
-            ? "pending"
-            : "running",
+      state: this.stateOf(container),
       ...(container.workerLimits === undefined
         ? {}
         : { workerLimits: container.workerLimits }),
@@ -1111,14 +1143,41 @@ class FakeBackend implements ExecutionBackend {
     };
   }
 
+  /** How many listings were asked for; a pass asks one for each of its two steps. */
+  listCalls = 0;
+  /** The next listing throws, and the one after answers again. */
+  failNextList = false;
+  /** Listed a second time under the same name, as no real provider should. */
+  listedTwice = new Set<string>();
+
   async listManaged(): Promise<ManagedExecution[]> {
-    return [...this.containers.entries()].map(([name, c]) => ({
-      executionId: name.split("#")[0] ?? name,
-      generation: c.generation,
-      providerRef: this.providerRefOf(name, c),
-      sessionId: c.sessionId,
-      state: c.exited ? "terminated" : "running",
-    }));
+    this.listCalls += 1;
+    if (this.failNextList) {
+      this.failNextList = false;
+      throw new Error("daemon unreachable");
+    }
+    return [...this.containers.entries()].flatMap(([name, c]) => {
+      const listed: ManagedExecution = {
+        current: !this.staleFor.has(name),
+        executionId: name.split("#")[0] ?? name,
+        generation: c.generation,
+        providerRef: this.providerRefOf(name, c),
+        sessionId: c.sessionId,
+        state: this.stateOf(c),
+      };
+      return this.listedTwice.has(name) ? [listed, listed] : [listed];
+    });
+  }
+
+  /** One state for a listing and an inspect, as one provider reports it. */
+  private stateOf(container: Container): ManagedExecution["state"] {
+    return container.exited
+      ? "terminated"
+      : container.removing
+        ? "terminating"
+        : container.started === false
+          ? "pending"
+          : "running";
   }
 
   /** Hand-seeded containers have no id; they are named like before. */
@@ -1209,6 +1268,7 @@ function harness(
     idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
     longWork?: () => Promise<LongWorkSettings>;
+    now?: () => Date;
     olderImages?: { image: string; runtime: ImageRuntime }[];
     ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
@@ -1240,6 +1300,7 @@ function harness(
         ? {}
         : { workspaceTtls: options.workspaceTtls }),
       ...(options.stop === undefined ? {} : { stop: options.stop }),
+      ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.imageRuntime === undefined
         ? {}
         : { imageRuntime: options.imageRuntime }),
@@ -5250,6 +5311,294 @@ describe("runScheduler launch failures", () => {
     await expect(
       runScheduler({ ...base, launchRetryCapMs: Number.NaN }),
     ).rejects.toThrow("launchRetryCapMs");
+  });
+});
+
+describe("a pass over launches still running", () => {
+  const LIMITS = { maxTurnSeconds: 600, providerMaxRetries: 2 };
+  const ref = (executionId: string) => ({ executionId, generation: 1 });
+
+  /**
+   * Three launches a worker claimed, each last recorded running on the very
+   * container the provider still lists.
+   */
+  function threeRunning(
+    options: Parameters<typeof harness>[1] = {},
+    overrides: Partial<Launch> = {},
+  ) {
+    const h = harness(10, options);
+    const rows = ["exec-1", "exec-2", "exec-3"].map((executionId) => {
+      const row = h.store.seedActive({
+        claimed: true,
+        executionId,
+        observedState: "running",
+        providerRef: `ctr-${executionId}`,
+        ...overrides,
+      });
+      h.backend.containers.set(`${executionId}#1`, {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      return row;
+    });
+    return { ...h, rows };
+  }
+
+  test("is told from one listing and one read of the kill requests, and recorded in one write", async () => {
+    const at = new Date("2026-12-08T03:00:00.000Z");
+    const { backend, rows, run, store } = threeRunning({ now: () => at });
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual([]);
+    expect(store.desiredStateReads).toEqual([]);
+    expect(store.observationWrites).toEqual([]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-2", "exec-3"]]);
+    expect(rows.map((row) => row.observedAt?.toISOString())).toEqual([
+      "2026-12-08T03:00:00.000Z",
+      "2026-12-08T03:00:00.000Z",
+      "2026-12-08T03:00:00.000Z",
+    ]);
+    // One listing for this step, one for the resources nobody owns.
+    expect(backend.listCalls).toBe(2);
+    expect(summary.activeBefore).toBe(3);
+    expect(summary.activeAfter).toBe(3);
+    expect(summary.terminatedObserved).toEqual([]);
+    expect(backend.terminateCalls).toEqual([]);
+  });
+
+  test("a pass with no launch open asks the provider for no listing of its own", async () => {
+    const { backend, run, store } = harness();
+    await run();
+    // Only the one for the resources nobody owns.
+    expect(backend.listCalls).toBe(1);
+    expect(store.stillRunningWrites).toEqual([]);
+  });
+
+  test("one that ends after the listing is left as it is, and the next pass finds it gone", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    // After the listing answered and before the pass ends.
+    store.duringKillRequests = () => {
+      backend.containers.delete("exec-2#1");
+    };
+
+    const listedAlive = await run();
+    expect(backend.inspectCalls).toEqual([]);
+    expect(listedAlive.terminatedObserved).toEqual([]);
+    expect(rows[1]?.slotReleased).toBe(false);
+
+    store.duringKillRequests = null;
+    const next = await run();
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(next.terminatedObserved).toEqual([ref("exec-2")]);
+    expect(store.confirmedGone).toEqual(["exec-2"]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([
+      ["exec-1", "exec-2", "exec-3"],
+      ["exec-1", "exec-3"],
+    ]);
+  });
+
+  test("one the listing shows exited is inspected, reclaimed pinned to what was inspected, and its slot handed back", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    const container = backend.containers.get("exec-2#1");
+    if (!container) throw new Error("no container");
+    container.exited = true;
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(backend.terminateCalls).toEqual([ref("exec-2")]);
+    expect(backend.terminateOptions).toEqual([{ providerRef: "ctr-exec-2" }]);
+    expect(summary.terminatedObserved).toEqual([ref("exec-2")]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("a terminate that commits while the pass is out for the listing is carried out in that pass, after an inspect", async () => {
+    const { backend, rows, run, store } = threeRunning();
+    store.duringKillRequests = () => {
+      const row = rows[1];
+      if (row) row.desiredState = "terminated";
+    };
+
+    const summary = await run();
+
+    expect(summary.killed).toEqual([ref("exec-2")]);
+    // The kill reads the worker's last word before it removes the resource.
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(backend.terminateCalls).toEqual([ref("exec-2")]);
+    expect(store.desiredStateReads).toEqual(["exec-2"]);
+    expect(rows[1]?.slotReleased).toBe(true);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one built under an older isolation contract is inspected before it is torn down", async () => {
+    const { backend, run, store } = threeRunning();
+    backend.staleFor.add("exec-2#1");
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    // Pinned to the container that was inspected, not to the name.
+    expect(backend.terminateOptions).toEqual([
+      { providerRef: "ctr-exec-2", waitForExit: false },
+    ]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one started with other worker limits is inspected before it is torn down", async () => {
+    const { backend, rows, run, store } = threeRunning(
+      { resources: { ...RESOURCES, workerLimits: LIMITS } },
+      { resources: { ...RESOURCES, workerLimits: LIMITS } },
+    );
+    const row = rows[1];
+    if (!row) throw new Error("no row");
+    row.resources = {
+      ...RESOURCES,
+      workerLimits: { maxTurnSeconds: 300, providerMaxRetries: 2 },
+    };
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("one on a retracted worker image is inspected before it is torn down", async () => {
+    const runtime: ImageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const { backend, rows, run, store } = threeRunning({
+      imageRuntime: runtime,
+      retractedImages: [
+        {
+          image: "worker:previous",
+          runtime: { ...runtime, sdkVersion: "0.3.270" },
+        },
+      ],
+    });
+    const row = rows[1];
+    if (!row) throw new Error("no row");
+    // As the backend pinned the retracted reference when it was reserved.
+    row.image = "sha256:worker:previous";
+    const order: string[] = [];
+    backend.duringInspect = (inspected) =>
+      order.push(`inspect ${nameOf(inspected)}`);
+    backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+
+    const summary = await run();
+
+    expect(summary.replaced).toEqual([ref("exec-2")]);
+    expect(order).toEqual(["inspect exec-2#1", "terminate exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test.each([
+    [
+      "its limits are on the resource alone",
+      (row: Launch) => {
+        row.resources = null;
+      },
+    ],
+    [
+      "no worker claimed it",
+      (row: Launch) => {
+        row.claimed = false;
+      },
+    ],
+    [
+      "it was never recorded running",
+      (row: Launch) => {
+        row.observedState = "pending";
+      },
+    ],
+    [
+      "the row names another resource than the one listed",
+      (row: Launch) => {
+        row.providerRef = "ctr-exec-2-before";
+      },
+    ],
+    [
+      "it waited for room and no pass has seen it find some",
+      (row: Launch) => {
+        row.capacityWaitSince = new Date(0);
+      },
+    ],
+  ])(
+    "one is inspected, not taken at the listing's word, when %s",
+    async (_why, change) => {
+      const { backend, rows, run, store } = threeRunning(
+        { resources: { ...RESOURCES, workerLimits: LIMITS } },
+        { resources: { ...RESOURCES, workerLimits: LIMITS } },
+      );
+      const row = rows[1];
+      if (!row) throw new Error("no row");
+      change(row);
+
+      const summary = await run();
+
+      expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+      expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+      // Found running under the current contract: recorded, nothing removed.
+      expect(store.observationWrites).toEqual(["exec-2"]);
+      expect(row.observedState).toBe("running");
+      expect(row.providerRef).toBe("ctr-exec-2");
+      expect(backend.terminateCalls).toEqual([]);
+      expect(summary.terminatedObserved).toEqual([]);
+    },
+  );
+
+  test("one the provider lists twice is inspected", async () => {
+    const { backend, run, store } = threeRunning();
+    backend.listedTwice.add("exec-2#1");
+
+    await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-2#1"]);
+    expect(store.stillRunningWrites).toEqual([["exec-1", "exec-3"]]);
+  });
+
+  test("a listing that fails leaves every launch to its own inspect, and says so", async () => {
+    const { backend, records, run, store } = threeRunning();
+    backend.failNextList = true;
+
+    const summary = await run();
+
+    expect(backend.inspectCalls).toEqual(["exec-1#1", "exec-2#1", "exec-3#1"]);
+    expect(store.stillRunningWrites).toEqual([]);
+    expect(store.observationWrites).toEqual(["exec-1", "exec-2", "exec-3"]);
+    expect(summary.reconcileFailed).toEqual([]);
+    expect(
+      records.filter(
+        (r) =>
+          r.message === "Listing execution resources failed; each is inspected",
+      ),
+    ).toEqual([
+      {
+        fields: { error: "daemon unreachable" },
+        level: "warn",
+        message: "Listing execution resources failed; each is inspected",
+      },
+    ]);
   });
 });
 

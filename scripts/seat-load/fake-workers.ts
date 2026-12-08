@@ -734,6 +734,7 @@ class MemoryBackend implements ExecutionBackend {
   }
   async listManaged() {
     return [...this.live.entries()].map(([key, { intent, exited }]) => ({
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: key,
