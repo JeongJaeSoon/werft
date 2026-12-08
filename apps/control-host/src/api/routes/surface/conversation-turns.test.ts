@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { listConversationTurnsResponseSchema } from "@werft-ai/contracts";
+import {
+  listConversationTurnsResponseSchema,
+  readConversationTurnResponseSchema,
+} from "@werft-ai/contracts";
 import {
   type ConversationTurnListService,
   InvalidCursorError,
@@ -26,6 +29,8 @@ const PAGE = listConversationTurnsResponseSchema.parse({
       state: "running" as const,
       limit: null,
       refusal: null,
+      end_reason: null,
+      end_detail: null,
       requester: { kind: "slack_user" as const },
       decision: null,
       models: [],
@@ -35,18 +40,30 @@ const PAGE = listConversationTurnsResponseSchema.parse({
       unpriced_calls: 1,
       slack_thread: null,
       thread_task_session_id: null,
+      place: "dm" as const,
+      decision_reason: null,
+      read_tools: ["read_turns"],
+      withheld: true,
     },
   ],
   next_cursor: "eyJ4IjoxfQ",
 });
 
 type List = ConversationTurnListService["listConversationTurns"];
+type Read = ConversationTurnListService["readConversationTurn"];
 
-function app(listConversationTurns: List) {
+const unused: Read = async () => {
+  throw new Error("not read here");
+};
+
+function app(listConversationTurns: List, readConversationTurn = unused) {
   return createApiApp({
     authMode: "none",
     registerRoutes: (router) =>
-      registerConversationTurnRoutes(router, { listConversationTurns }),
+      registerConversationTurnRoutes(router, {
+        listConversationTurns,
+        readConversationTurn,
+      }),
   });
 }
 
@@ -149,3 +166,61 @@ describe("GET /v1/agents/{id}/conversation-turns", () => {
     }
   });
 });
+
+describe("GET /v1/agents/{id}/conversation-turns/{turn_id}", () => {
+  const TURN = "019a0000-0000-7000-8000-0000000000c1";
+  const [first] = PAGE.items;
+  if (first === undefined) throw new Error("no sample turn");
+  const READ = readConversationTurnResponseSchema.parse({
+    turn: { ...first, place: "channel", withheld: false },
+    messages: [
+      {
+        id: "019a0000-0000-7000-8000-0000000000e1",
+        source: "slack",
+        sent_at: "2026-11-24T00:00:00.000Z",
+        body: null,
+        body_state: "deleted",
+        slack: {
+          ts: "1763942400.000100",
+          url: "https://slack.com/archives/C0123456/p1763942400000100",
+        },
+      },
+    ],
+    answer: { body: "<b>답</b>", body_state: null },
+  });
+
+  test("answers the service's turn for the agent and turn given", async () => {
+    const asked: [string, string][] = [];
+    const response = await app(unusedList, async (_caller, agentId, turnId) => {
+      asked.push([agentId, turnId]);
+      return READ;
+    }).request(`${path}/${TURN}`, { headers: owner });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(READ);
+    expect(asked).toEqual([[AGENT, TURN]]);
+  });
+
+  test("refuses a turn id that is no UUID before the service, and keeps its refusals", async () => {
+    let called = false;
+    const bad = await app(unusedList, async () => {
+      called = true;
+      return READ;
+    }).request(`${path}/not-a-uuid`, { headers: owner });
+    expect(bad.status).toBe(404);
+    expect(called).toBe(false);
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await app(unusedList, async () => {
+        throw new SessionServiceError(code, "refused");
+      }).request(`${path}/${TURN}`, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+async function unusedList(): Promise<Awaited<ReturnType<List>>> {
+  throw new Error("not listed here");
+}

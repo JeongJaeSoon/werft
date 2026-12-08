@@ -1,0 +1,217 @@
+import { z } from "zod";
+import { CONVERSATION_CALL_REFUSED_BY_VALUES } from "../domain/budget.ts";
+import {
+  CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
+  CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_LIMIT_VALUES,
+  conversationInputIdSchema,
+  conversationTopicIdSchema,
+} from "../domain/conversation.ts";
+import {
+  agentIdSchema,
+  pageSchema,
+  paginationQuerySchema,
+  timestampSchema,
+} from "../shared/ids.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+
+// A person's own DM with an agent, as the web reads it back: the topics, each
+// topic's messages and the turns that answered them. Werft's rows only; what a
+// person wrote in Slack is not stored, so it comes with no body here.
+
+const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,20}$/);
+const slackLinkSchema = z.object({ url: z.string().url() }).strict();
+
+/** Where a message was written. */
+export const DM_MESSAGE_SOURCE_VALUES = ["web", "slack"] as const;
+
+/**
+ * Why a message comes with no body. `not_loaded`: Slack's text is not read
+ * for this answer; a Slack message's preview in the topic list is always so,
+ * and in a topic's read a Slack message the thread's read did not get to
+ * (a smaller `limit` or a `cursor` asks of fewer at once).
+ * `unavailable`: a web message whose kept text is gone, in the topic list's
+ * preview and a topic's read alike, or a Slack message a topic's read could
+ * not read from Slack. `loading`: a topic's read did not wait out a slow
+ * Slack; reading the topic again brings it. `deleted`: gone from Slack.
+ */
+export const DM_BODY_STATE_VALUES = [
+  "not_loaded",
+  "loading",
+  "unavailable",
+  "deleted",
+] as const;
+
+/** A web message's Slack mirror: the input's own states, and `posted` once Slack placed it. */
+export const DM_MIRROR_VALUES = [
+  ...CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
+  "posted",
+] as const;
+
+/** `waiting` in the queue, `running` on a runtime, `ended` with its record written or its queue entry closed. */
+export const DM_TURN_STATE_VALUES = ["waiting", "running", "ended"] as const;
+
+/** Why a turn still waits; `queued`: behind other turns for a runtime. */
+export const DM_TURN_WAIT_REASON_VALUES = ["queued"] as const;
+
+/**
+ * How a turn ended: `decided` (see its decision); `deleted`, a message it read
+ * was deleted first; a refused provider call (`budget`, `unknown_price_tokens`);
+ * one of its bounds (`model_call_limit`, `tool_call_limit`, `time_limit`);
+ * no runtime took it in time (`not_taken`); the runtime that took it went
+ * silent (`lease_expired`); an admin's stop or the rollout's lowering
+ * (`stopped`); the agent's one-to-one conversations turned off before it
+ * started (`dm_turned_off`); or any other failure (`failed`).
+ */
+export const DM_TURN_END_REASON_VALUES = [
+  "decided",
+  "deleted",
+  ...CONVERSATION_CALL_REFUSED_BY_VALUES,
+  ...CONVERSATION_TURN_LIMIT_VALUES,
+  "not_taken",
+  "lease_expired",
+  "stopped",
+  "dm_turned_off",
+  "failed",
+] as const;
+export type DmTurnEndReason = (typeof DM_TURN_END_REASON_VALUES)[number];
+
+/**
+ * Why a web message no turn answered was not started, read from the agent as
+ * it is now and the message's text, since the refusal itself is not kept: the
+ * first that a web input's turn start would refuse it for, in that start's
+ * order. `dm_off`: the agent's one-to-one conversations are off. `too_long`:
+ * its text is past a turn's input. `can_start`: nothing stops it now, so
+ * sending it again under its client message id starts it.
+ */
+export const DM_NOT_STARTED_REASON_VALUES = [
+  "agent_deleted",
+  "agent_archived",
+  "agent_paused",
+  "dm_off",
+  "rollout_not_on",
+  "no_active_release",
+  "connection_unavailable",
+  "too_long",
+  "can_start",
+] as const;
+export type DmNotStartedReason = (typeof DM_NOT_STARTED_REASON_VALUES)[number];
+
+/** Characters of a web message's first line a topic's preview keeps. */
+export const DM_TOPIC_PREVIEW_CHARS = 200;
+
+export const dmTurnSchema = z
+  .object({
+    id: conversationTurnIdSchema,
+    /** Its try at the message, from 1; null for a turn queued before tries were kept. */
+    attempt: z.number().int().positive().nullable(),
+    state: z.enum(DM_TURN_STATE_VALUES),
+    waiting: z
+      .object({
+        since: timestampSchema,
+        reason: z.enum(DM_TURN_WAIT_REASON_VALUES),
+      })
+      .strict()
+      .nullable(),
+    started_at: timestampSchema,
+    ended_at: timestampSchema.nullable(),
+    decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
+    end_reason: z.enum(DM_TURN_END_REASON_VALUES).nullable(),
+    /** A `reply` decision's text. */
+    answer: z.string().nullable(),
+  })
+  .strict();
+
+export const dmMessageSchema = z
+  .object({
+    /** The input it is; null for a turn queued before inputs were kept. */
+    id: conversationInputIdSchema.nullable(),
+    source: z.enum(DM_MESSAGE_SOURCE_VALUES),
+    sent_at: timestampSchema,
+    body: z.string().nullable(),
+    /** Null exactly when `body` is there. */
+    body_state: z.enum(DM_BODY_STATE_VALUES).nullable(),
+    /** Its place in Slack; a web message's once its mirror is posted. */
+    slack: z
+      .object({ ts: slackTsSchema, url: z.string().url() })
+      .strict()
+      .nullable(),
+    /** A web message's alone. */
+    mirror: z.enum(DM_MIRROR_VALUES).nullable(),
+    /** A web message no turn answered: why. Null otherwise. */
+    not_started: z
+      .object({ reason: z.enum(DM_NOT_STARTED_REASON_VALUES) })
+      .strict()
+      .nullable(),
+    /** Its tries, first first. */
+    turns: z.array(dmTurnSchema),
+  })
+  .strict();
+
+/** Some turn of it waits or runs: the web reads it again until none does. */
+const openSchema = z.boolean();
+
+export const dmTopicItemSchema = z
+  .object({
+    id: conversationTopicIdSchema,
+    started_at: timestampSchema,
+    last_activity_at: timestampSchema,
+    first_message: z
+      .object({
+        source: z.enum(DM_MESSAGE_SOURCE_VALUES),
+        /** A web message's first line, cut to DM_TOPIC_PREVIEW_CHARS. */
+        preview: z.string().nullable(),
+        body_state: z.enum(DM_BODY_STATE_VALUES).nullable(),
+      })
+      .strict()
+      .nullable(),
+    open: openSchema,
+    last_turn: z
+      .object({
+        state: z.enum(DM_TURN_STATE_VALUES),
+        decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
+        end_reason: z.enum(DM_TURN_END_REASON_VALUES).nullable(),
+      })
+      .strict()
+      .nullable(),
+    slack_thread: slackLinkSchema.nullable(),
+  })
+  .strict();
+
+/** The agent's one-to-one conversations are on: a new message may be sent. */
+const dmEnabledSchema = z.boolean();
+
+export const listDmTopicsQuerySchema = paginationQuerySchema;
+export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)
+  .extend({ dm_enabled: dmEnabledSchema })
+  .strict();
+
+export const dmTopicParamsSchema = z.object({
+  id: agentIdSchema,
+  topic_id: conversationTopicIdSchema,
+});
+export const readDmTopicQuerySchema = paginationQuerySchema;
+export const readDmTopicResponseSchema = z
+  .object({
+    topic: z
+      .object({
+        id: conversationTopicIdSchema,
+        started_at: timestampSchema,
+        open: openSchema,
+        slack_thread: slackLinkSchema.nullable(),
+      })
+      .strict(),
+    /** Oldest first; `next_cursor` reads the ones before. */
+    messages: z.array(dmMessageSchema),
+    next_cursor: z.string().min(1).nullable(),
+    dm_enabled: dmEnabledSchema,
+  })
+  .strict();
+
+export type DmTurn = z.infer<typeof dmTurnSchema>;
+export type DmMessage = z.infer<typeof dmMessageSchema>;
+export type DmTopicItem = z.infer<typeof dmTopicItemSchema>;
+export type ListDmTopicsQuery = z.infer<typeof listDmTopicsQuerySchema>;
+export type ListDmTopicsResponse = z.infer<typeof listDmTopicsResponseSchema>;
+export type ReadDmTopicQuery = z.infer<typeof readDmTopicQuerySchema>;
+export type ReadDmTopicResponse = z.infer<typeof readDmTopicResponseSchema>;

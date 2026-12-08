@@ -52,6 +52,19 @@ export async function insertWebInputTurn(
   return id;
 }
 
+/**
+ * Writes on a try ended with no decision that its input's tries were given up
+ * with it, over the reason it ended for.
+ */
+export async function markTurnGaveUp(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turns SET end_reason = 'gave_up_after_retries'
+    WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
+}
+
 const BEGUN_REQUESTER_KINDS: readonly string[] = [
   "user",
   "slack_user",

@@ -493,6 +493,7 @@ integration("channel summaries (0325)", () => {
         outcome: "written",
         lineIds: [],
         skipped: [a.id],
+        deleted: [a.id],
       });
     } finally {
       deleting.release();
@@ -709,6 +710,7 @@ integration("channel summaries (0325)", () => {
         version: 3,
         lineIds: [],
         skipped: [a.id],
+        deleted: [],
       });
     });
 
@@ -746,6 +748,7 @@ integration("channel summaries (0325)", () => {
         version,
         lineIds: [],
         skipped: [a.id],
+        deleted: [],
       });
       // One that read line B is the edited text's, and stays.
       expect(await write(edited)).toMatchObject({

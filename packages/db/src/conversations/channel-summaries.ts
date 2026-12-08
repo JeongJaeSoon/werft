@@ -504,16 +504,22 @@ export async function appendChannelSummaryLines(
     const sources = resolved[i] as ResolvedSource[];
     return sources.some(marked) ? [] : [{ text: line.text, sources }];
   });
-  const skipped = [
-    ...new Set(
-      resolved
-        .flat()
-        .filter(marked)
-        .map((source) => source.inputId),
-    ),
+  const idsOf = (sources: ResolvedSource[]) => [
+    ...new Set(sources.map((source) => source.inputId)),
   ];
+  const markedSources = resolved.flat().filter(marked);
+  const skipped = idsOf(markedSources);
+  const deletedIds = idsOf(
+    markedSources.filter((source) => deleted.has(source.ts)),
+  );
   if (kept.length === 0) {
-    return { outcome: "written", version, lineIds: [], skipped };
+    return {
+      outcome: "written",
+      version,
+      lineIds: [],
+      skipped,
+      deleted: deletedIds,
+    };
   }
   const next = version + 1;
   const lineIds: ChannelSummaryLineId[] = [];
@@ -539,7 +545,13 @@ export async function appendChannelSummaryLines(
     lineIds.push(id);
   }
   await setVersion(tx, place, next);
-  return { outcome: "written", version: next, lineIds, skipped };
+  return {
+    outcome: "written",
+    version: next,
+    lineIds,
+    skipped,
+    deleted: deletedIds,
+  };
 }
 
 export type ChannelSummaryHistoryPrune = {
@@ -616,7 +628,13 @@ export async function foldChannelSummaryLines(
   });
   await copySources(tx, id, lineIds);
   await setVersion(tx, place, next);
-  return { outcome: "written", version: next, lineIds: [id], skipped: [] };
+  return {
+    outcome: "written",
+    version: next,
+    lineIds: [id],
+    skipped: [],
+    deleted: [],
+  };
 }
 
 /**
@@ -980,7 +998,13 @@ export function createPostgresChannelSummaryStore(
           lineIds.push(id);
         }
         await setVersion(tx, place, next);
-        return { outcome: "written", version: next, lineIds, skipped: [] };
+        return {
+          outcome: "written",
+          version: next,
+          lineIds,
+          skipped: [],
+          deleted: [],
+        };
       });
     },
 

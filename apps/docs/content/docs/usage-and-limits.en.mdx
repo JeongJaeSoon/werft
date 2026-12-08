@@ -9,6 +9,7 @@ Two limits cap what models cost in money and tokens, and one screen shows what w
 | --- | --- | --- |
 | Team monthly budget limit | **Members** → **Teams** tab → the team's name → **Monthly budget limit** (`/members/teams/<team id>`) | Admins. The team's own members cannot read it |
 | Execution limits | **Workspace settings** in the sidebar → **Execution limits** (`/settings/workspace/limits`) | Admins |
+| Execution queue | **Usage & limits** in the sidebar → **Overview** (`/operations`) | Only admins who read whole-installation usage. Members do not get this card |
 | Usage | **Usage & limits** in the sidebar → **Usage** (`/operations/usage`) | Members see their own usage; admins see the whole installation too |
 | The limits in force | **Usage & limits** → **Limits** (`/operations/limits`) | Admins see the installation's; members see those on their own sessions |
 
@@ -41,6 +42,7 @@ The **Execution limits** apply to every workspace of this installation. They use
 | Paused sessions' workspaces | How long a paused session keeps its workspace, from when it paused. |
 | Workspace size | What to do when a worker's workspace outgrows its quota. |
 | Session event archive | Moves the events of long-idle sessions out of the database into archive objects in the object store. |
+| Give-way threshold | When one person, one agent or one API key runs more than this share (%, 1–100) of the execution slots, it gives way first when slots run short. While another owner running less than the threshold waits, the one running more hands a slot over at the end of its turn without waiting out the slot hold time. Nobody's work is refused; it only sets the order. The threshold is never under one slot. A save applies within 10 seconds, from the next turn in line; a running turn is not cut off. |
 
 **Session cost** and **Session tokens** are the ones tied to budgets.
 
@@ -50,6 +52,17 @@ The **Execution limits** apply to every workspace of this installation. They use
 - A session on a connection that declared no billing (`billing: none`) has no cost limit, only the token limit ([Model connections](/run-server/self-hosting/model-connections)).
 
 There is no monthly cost limit per member. The **Limits** tab says so too: "No monthly cost limit per member".
+
+## Execution queue
+
+The **Execution queue · last hour** card on **Usage & limits** → **Overview** counts, for the whole installation, only the turns that ran in the last hour. Only admins who read whole-installation usage see it; members do not get this card.
+
+| Figure | What it is |
+| --- | --- |
+| Turns finished | Turns that started running and finished in the last hour |
+| Wait time p95 | From joining the line to starting to run; 95% of turns started within this |
+
+With no turn run in the last hour, both figures show **Not measurable** and the line under them reads "No turn ran in the last hour". **Execution queue over time**, below, charts the sessions waiting for a slot and the concurrent slots, recorded each minute over the last 24 hours. **Show as an hourly table** reads the same values as a table by time. A minute the scheduler did not run is left blank. How the line is ordered when it is long is in **Give-way threshold** above and in [Capacity](/run-server/self-hosting/capacity).
 
 ## Usage
 

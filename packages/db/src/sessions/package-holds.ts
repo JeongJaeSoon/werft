@@ -6,9 +6,9 @@ import {
   packagesEnabledOfRelease,
 } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { creatorOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
+import { creatorOf } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 const DAY_MS = 86_400_000;

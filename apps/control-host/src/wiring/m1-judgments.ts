@@ -18,6 +18,7 @@ import {
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
+import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
 
 type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];
@@ -100,6 +101,8 @@ export function wireM1JudgmentRunner(deps: Deps) {
     }),
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     slots: deps.slots,
+    // Read at startup: a value not read stops the api.
+    diskBytes: judgmentBufferDiskBytesFromEnv(process.env),
     logger: deps.logger,
   });
 }

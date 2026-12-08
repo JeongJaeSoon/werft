@@ -12,6 +12,7 @@ import {
   Button,
   FieldError,
   FieldLabel,
+  formatTimestamp,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -77,10 +78,7 @@ export type NumberLimit = {
     | "tokens"
     | "share"
     | "hold"
-    | "longShare"
     | "longTurn"
-    | "longSession"
-    | "yieldAfter"
     | "conversationSlots"
     | "storage"
     | "checkpoint"
@@ -171,37 +169,10 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     whole: true,
   },
   {
-    key: "queue_long_share_percent",
-    name: "longShare",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 100,
-    whole: true,
-  },
-  {
     key: "queue_long_turn_sec",
     name: "longTurn",
     env: undefined,
     min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "queue_long_session_sec",
-    name: "longSession",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 86_400,
-    whole: true,
-  },
-  {
-    key: "turn_yield_after_sec",
-    name: "yieldAfter",
-    env: undefined,
-    min: 60,
     aboveMin: false,
     max: 604_800,
     whole: true,
@@ -310,9 +281,9 @@ export function ExecutionLimitsScreen() {
 }
 
 const ROWS: readonly Row[] = [
-  // The yield switch sits right above the time it goes by.
+  // The yield switch sits right below the turn time it goes by.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
-    limit.name === "yieldAfter" ? ["yield", limit.name] : [limit.name],
+    limit.name === "longTurn" ? [limit.name, "yield"] : [limit.name],
   ),
   "enforce",
   "archive",
@@ -555,7 +526,23 @@ function Limits({
       <div>
         {answeredOf(config).map((limit) => (
           <Fragment key={limit.key}>
-            {limit.name === "yieldAfter" ? (
+            <NumberRow
+              limit={limit}
+              entry={config[limit.key]}
+              typed={drafts[limit.key] ?? `${config[limit.key].value}`}
+              {...(limit.key === "conversation_slots"
+                ? {
+                    turnsAtOnce: config.conversation_turns_at_once ?? null,
+                    turnsReportedAt:
+                      config.conversation_turns_reported_at ?? null,
+                  }
+                : {})}
+              error={errors[limit.name]}
+              controlRef={controlOf(limit.name)}
+              onChange={(text) => change({ [limit.key]: text } as Drafts)}
+            />
+            {limit.name === "longTurn" &&
+            config.turn_yield_enabled !== undefined ? (
               <YieldRow
                 entry={config.turn_yield_enabled}
                 enabled={
@@ -566,14 +553,6 @@ function Limits({
                 onChange={(value) => change({ turn_yield_enabled: value })}
               />
             ) : null}
-            <NumberRow
-              limit={limit}
-              entry={config[limit.key]}
-              typed={drafts[limit.key] ?? `${config[limit.key].value}`}
-              error={errors[limit.name]}
-              controlRef={controlOf(limit.name)}
-              onChange={(text) => change({ [limit.key]: text } as Drafts)}
-            />
           </Fragment>
         ))}
         <EnforceRow
@@ -633,6 +612,8 @@ function NumberRow({
   limit,
   entry,
   typed,
+  turnsAtOnce,
+  turnsReportedAt,
   error,
   controlRef,
   onChange,
@@ -640,6 +621,10 @@ function NumberRow({
   readonly limit: NumberLimit;
   readonly entry: InstallationConfig[NumberKey];
   readonly typed: string;
+  /** The conversation slots' row only: null while the runtime has not said. */
+  readonly turnsAtOnce?: number | null;
+  /** When the runtime last said it; null when it never asked. */
+  readonly turnsReportedAt?: string | null;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLInputElement>;
   readonly onChange: (text: string) => void;
@@ -655,6 +640,25 @@ function NumberRow({
             maximumFractionDigits: 20,
           }).format(value),
         });
+  // Slots past what the runtime runs at once go to judgments alone.
+  const turnsLines = (turns: number | null, slots: number) =>
+    turns === null
+      ? [t("limits.conversationSlots.turnsUnknown")]
+      : [
+          t(
+            slots > turns
+              ? "limits.conversationSlots.turnsOver"
+              : "limits.conversationSlots.turns",
+            { turns: new Intl.NumberFormat(locale).format(turns) },
+          ),
+          ...(turnsReportedAt == null
+            ? []
+            : [
+                t("limits.conversationSlots.turnsReportedAt", {
+                  at: formatTimestamp(turnsReportedAt, locale),
+                }),
+              ]),
+        ];
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -704,6 +708,12 @@ function NumberRow({
         id={`${id}-notes`}
         lines={[
           t(`limits.${name}.detail`),
+          ...(turnsAtOnce === undefined
+            ? []
+            : turnsLines(
+                turnsAtOnce,
+                limitValueOf(limit, typed) ?? entry.value,
+              )),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"

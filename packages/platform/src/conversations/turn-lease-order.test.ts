@@ -163,6 +163,22 @@ describe("the order a lease tries waiting turns in", () => {
     expect(ids(waiting)).toEqual(given);
   });
 
+  test("a By The Way question, the agent's turn queued as called, and a person's mention wait in the order queued, whichever came first", () => {
+    const btw = (seq: number) =>
+      candidate("btw", "called", leaseRequester("agent", "G"), seq);
+    const mention = (seq: number) =>
+      candidate("mention", "called", leaseRequester("user", "U"), seq);
+
+    expect(ids(leaseOrder([mention(2), btw(1)], new Map()))).toEqual([
+      "btw",
+      "mention",
+    ]);
+    expect(ids(leaseOrder([btw(2), mention(1)], new Map()))).toEqual([
+      "mention",
+      "btw",
+    ]);
+  });
+
   test("a requester is named by kind and id together", () => {
     expect(leaseRequester("user", "U1")).toBe("user:U1");
     expect(leaseRequester("agent", "U1")).toBe("agent:U1");
@@ -173,8 +189,8 @@ describe("the installation's slots", () => {
   // Eight slots: what may take one, by how many are taken.
   type Row = { name: string; work: SlotWork; total: number; free: boolean };
   const turn = { kind: "turn" } as const;
-  const judgment = (calledWaiting: number) =>
-    ({ kind: "judgment", calledWaiting }) as const;
+  const judgment = (waitingAhead: number) =>
+    ({ kind: "judgment", waitingAhead }) as const;
   const ROWS: Row[] = [
     // Every slot taken: nothing.
     { name: "full, turn", work: turn, total: 8, free: false },
@@ -183,7 +199,7 @@ describe("the installation's slots", () => {
     { name: "last slot, turn", work: turn, total: 7, free: true },
     { name: "last slot, judgment", work: judgment(0), total: 7, free: true },
     { name: "none taken, turn", work: turn, total: 0, free: true },
-    // A judgment leaves the free slots to the called turns waiting for them.
+    // A judgment leaves the free slots to the called and engaged turns waiting.
     {
       name: "judgment, room past the waiting",
       work: judgment(2),

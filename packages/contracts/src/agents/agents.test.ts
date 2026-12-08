@@ -545,6 +545,7 @@ describe("agent, version and release", () => {
       activation_revision: -1,
       auto_model_migration: false,
       packages_enabled: false,
+      dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,
       ownerless_since: null,
@@ -1045,6 +1046,7 @@ describe("agent list summary", () => {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
     ownerless_since: null,
@@ -1071,7 +1073,7 @@ describe("agent list summary", () => {
     parked_wait_count: 0,
     slack_action: "home_unset" as const,
     pending_channel_count: 0,
-    engine: "pi_coding_agent" as const,
+    engine: "other_runtime",
     channels: ["slack" as const, "github" as const],
   };
 

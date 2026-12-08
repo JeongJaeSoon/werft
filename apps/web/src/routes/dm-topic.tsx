@@ -1,0 +1,320 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { isApiError, unwrap } from "@werft-ai/client";
+import type { DmMessage, ReadDmTopicResponse } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import { Markdown } from "@werft-ai/react/components";
+import {
+  Button,
+  ChatList,
+  ChatMessage,
+  EmptyState,
+  formatTimestamp,
+  Link,
+  Skeleton,
+  StatusDot,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
+import { useEffect, useState } from "react";
+import { scopedKey } from "../api/queries.ts";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import {
+  dmOn,
+  endedKey,
+  mirrorLine,
+  missingBody,
+  notStartedKey,
+  type Outcome,
+  outcomeOf,
+  queuedLineDueIn,
+  refetchWhileOpen,
+  TOPIC_STATUS,
+  waitLine,
+} from "./dm-state.ts";
+
+/**
+ * One topic of the caller's own DM: each message, then its answer or why
+ * there is none. Read again while a turn of it waits or runs.
+ */
+export function DmTopicPane({
+  agentId,
+  topicId,
+  agentName,
+}: {
+  readonly agentId: string;
+  readonly topicId: string;
+  /** Null until the agent list is read. */
+  readonly agentName: string | null;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const topic = useInfiniteQuery({
+    queryKey: scopedKey(client, "dm-topic", agentId, topicId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/agents/{id}/dm/topics/{topic_id}", {
+          params: {
+            path: { id: agentId, topic_id: topicId },
+            query: pageParam ? { cursor: pageParam } : {},
+          },
+        }),
+      ) as Promise<ReadDmTopicResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: (query) =>
+      refetchWhileOpen(
+        query.state.data?.pages[0]?.topic.open ?? false,
+        query.state.error,
+      ),
+  });
+  if (topic.isPending) {
+    return <Skeleton lines={4} label={t("status.loading.title")} />;
+  }
+  const data = topic.data;
+  if (data === undefined) {
+    // Another person's topic, another agent's, or none: the API says 404 alike.
+    if (isApiError(topic.error, "NOT_FOUND")) {
+      return (
+        <div data-status="not-found" className="flex flex-col gap-1">
+          <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
+          <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+        </div>
+      );
+    }
+    return (
+      <LoadFailure error={topic.error} onRetry={() => void topic.refetch()} />
+    );
+  }
+  // Pages come newest first; each page is oldest first.
+  const messages = [...data.pages].reverse().flatMap((page) => page.messages);
+  const on = dmOn(data.pages[0]);
+  const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {topic.isError ? (
+        <LoadFailure
+          error={topic.error}
+          kept
+          stale={t("dm.messages.stale")}
+          onRetry={() => void topic.refetch()}
+        />
+      ) : null}
+      {thread ? (
+        <Text as="p" variant="meta" className="self-end">
+          <Link
+            href={thread}
+            target="_blank"
+            newTabLabel={t("dm.newTab")}
+            underline="always"
+            data-slot="dm-thread"
+          >
+            {t("dm.slackLink")}
+          </Link>
+        </Text>
+      ) : null}
+      {topic.hasNextPage ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-center"
+          disabled={topic.isFetchingNextPage}
+          onClick={() => void topic.fetchNextPage()}
+        >
+          {t("dm.messages.earlier")}
+        </Button>
+      ) : null}
+      {messages.length === 0 ? (
+        <EmptyState size="sm" title={t("dm.topic.noMessage")} />
+      ) : (
+        <Messages
+          messages={messages}
+          agentName={agentName ?? t("dm.messages.agent")}
+        />
+      )}
+      {on ? null : (
+        <Text
+          variant="sub"
+          data-dm="off"
+          className="rounded-card bg-secondary px-3 py-2"
+        >
+          {t("dm.composerOff")}
+        </Text>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Now, taken at each render: a message that arrives later is measured from
+ * this moment, not from when the topic opened. Renders again when the
+ * queued line falls due so it shows without a new answer.
+ */
+function useNowFor(outcomes: readonly Outcome[]): number {
+  const [, rerender] = useState(0);
+  const now = Date.now();
+  const dueIns = outcomes
+    .map((outcome) => queuedLineDueIn(outcome, now))
+    .filter((due): due is number => due !== null);
+  const next = dueIns.length === 0 ? null : Math.min(...dueIns);
+  useEffect(() => {
+    if (next === null) return;
+    const id = setTimeout(() => rerender((n) => n + 1), next + 50);
+    return () => clearTimeout(id);
+  }, [next]);
+  return now;
+}
+
+function Messages({
+  messages,
+  agentName,
+}: {
+  readonly messages: readonly DmMessage[];
+  readonly agentName: string;
+}) {
+  const { t, locale } = useI18n();
+  const outcomes = messages.map(outcomeOf);
+  const now = useNowFor(outcomes);
+  const time = (iso: string) => (
+    <time dateTime={iso}>{formatTimestamp(iso, locale)}</time>
+  );
+  // Each answer's tables get their own name: one name for all fails landmark-unique.
+  let replies = 0;
+  return (
+    <ChatList aria-label={t("dm.messages.title")}>
+      {messages.flatMap((message, index) => {
+        const outcome = outcomes[index] as Outcome;
+        const key = message.id ?? `${message.sent_at}-${index}`;
+        const answer = message.turns.at(-1);
+        const items = [
+          <li key={`m-${key}`}>
+            <ChatMessage
+              side="self"
+              author={t(
+                message.source === "web"
+                  ? "dm.messages.meWeb"
+                  : "dm.messages.meSlack",
+              )}
+              time={time(message.sent_at)}
+              footer={<MessageFooter message={message} />}
+            >
+              {message.body === null ? (
+                <span className="italic">{t(missingBody(message))}</span>
+              ) : (
+                <div dir="auto">{message.body}</div>
+              )}
+            </ChatMessage>
+          </li>,
+        ];
+        if (outcome.kind === "reply") {
+          replies += 1;
+          items.push(
+            <li key={`a-${key}`}>
+              <ChatMessage
+                side="other"
+                author={agentName}
+                time={answer?.ended_at ? time(answer.ended_at) : undefined}
+              >
+                {outcome.answer === null ? (
+                  <span className="italic">{t("dm.answer.unavailable")}</span>
+                ) : (
+                  <div dir="auto">
+                    <Markdown
+                      text={outcome.answer}
+                      tableLabel={t("dm.answer.table", { n: replies })}
+                      newTabLabel={t("dm.newTab")}
+                    />
+                  </div>
+                )}
+              </ChatMessage>
+            </li>,
+          );
+        } else {
+          items.push(
+            <li key={`n-${key}`}>
+              <OutcomeNote outcome={outcome} now={now} />
+            </li>,
+          );
+        }
+        return items;
+      })}
+    </ChatList>
+  );
+}
+
+function OutcomeNote({
+  outcome,
+  now,
+}: {
+  readonly outcome: Exclude<Outcome, { kind: "reply" }>;
+  readonly now: number;
+}) {
+  const { t } = useI18n();
+  if (outcome.kind === "none") return null;
+  if (outcome.kind === "answering") {
+    const line = waitLine(outcome, now);
+    return (
+      <output
+        data-outcome="answering"
+        className="flex flex-col gap-1 text-control"
+      >
+        <StatusText status={TOPIC_STATUS.answering.dot}>
+          {t(TOPIC_STATUS.answering.label)}
+        </StatusText>
+        {line ? (
+          <Text as="span" variant="meta">
+            {t(line)}
+          </Text>
+        ) : null}
+      </output>
+    );
+  }
+  const [key, failed]: [MessageKey, boolean] =
+    outcome.kind === "noReply"
+      ? ["dm.noReply", false]
+      : outcome.kind === "handedToTask"
+        ? ["dm.handedToTask", false]
+        : outcome.kind === "notStarted"
+          ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
+          : [endedKey(outcome.reason), outcome.reason !== "dm_turned_off"];
+  return (
+    // The words say it failed; the dot only repeats it.
+    <Text
+      as="p"
+      variant="meta"
+      data-outcome={outcome.kind}
+      data-failed={failed || undefined}
+      className="flex items-baseline gap-2"
+    >
+      {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
+      <span>{t(key)}</span>
+    </Text>
+  );
+}
+
+function MessageFooter({ message }: { readonly message: DmMessage }) {
+  const { t } = useI18n();
+  const mirror = mirrorLine(message);
+  const slackUrl = message.slack?.url ?? null;
+  if (mirror === null && slackUrl === null) return null;
+  return (
+    <Text
+      as="span"
+      variant="meta"
+      className="flex flex-wrap items-center justify-end gap-x-3"
+    >
+      {mirror ? <span data-mirror={message.mirror}>{t(mirror)}</span> : null}
+      {slackUrl ? (
+        <Link
+          href={slackUrl}
+          target="_blank"
+          newTabLabel={t("dm.newTab")}
+          underline="always"
+        >
+          {t("dm.slackLink")}
+        </Link>
+      ) : null}
+    </Text>
+  );
+}

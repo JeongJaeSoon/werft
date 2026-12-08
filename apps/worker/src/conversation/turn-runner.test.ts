@@ -22,7 +22,10 @@ import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import {
   CONVERSATION_BUILTIN_TOOLS,
+  CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
+  DECISION_ASKED_AGAIN,
+  turnTools,
 } from "./turn-runner.ts";
 
 const TOKEN = ["wec", "one-call-token"].join("_");
@@ -226,7 +229,7 @@ describe("a conversation turn that carries the agent's memory folder", () => {
         ],
       },
     });
-    const { module, seen } = scripted([said("ok"), ended()]);
+    const { module, seen } = scripted([said("ok"), ended(), ended()]);
     const home = join(root, carried.scope.topic_id, "home");
     try {
       await runnerOf(module).run(carried, live());
@@ -242,15 +245,20 @@ describe("a conversation turn that carries the agent's memory folder", () => {
       openMemoryFolder(home);
     }
 
-    const without = scripted([said("ok"), ended()]);
+    const without = scripted([said("ok"), ended(), ended()]);
     await runnerOf(without.module).run(turn, live());
     expect(without.seen.start?.config).not.toHaveProperty("memoryDirectory");
   });
 });
 
 describe("createConversationTurnRunner", () => {
-  test("starts the engine in the topic's own directory with the four read tools and, for a turn the server gave none, reply and no_reply alone, every built-in one denied, the call limit and its session's key for the relay", async () => {
-    const { module, seen } = scripted([said("hel"), said("lo"), ended()]);
+  test("starts the engine in the topic's own directory with the five read tools and, for a turn the server gave none, reply and no_reply alone, every built-in one denied, the call limit and its session's key for the relay", async () => {
+    const { module, seen } = scripted([
+      said("hel"),
+      said("lo"),
+      ended(),
+      ended(),
+    ]);
 
     expect(await runnerOf(module).run(turn, live())).toEqual({
       outcome: "completed",
@@ -263,6 +271,7 @@ describe("createConversationTurnRunner", () => {
       providerMaxRetries: 0,
       // Where its session sees the engine exit, before the directory goes.
       processObserver: expect.any(EngineProcesses),
+      precheckTool: expect.any(Function),
     });
     expect(seen.start?.config).toEqual({
       mode: "new",
@@ -277,6 +286,7 @@ describe("createConversationTurnRunner", () => {
         "mcp__conversation__read_channel_summary",
         "mcp__conversation__read_turns",
         "mcp__conversation__list_open_tasks",
+        "mcp__conversation__read_task_progress",
         "mcp__conversation__reply",
         "mcp__conversation__no_reply",
       ],
@@ -298,10 +308,11 @@ describe("createConversationTurnRunner", () => {
     // The turn's permit rode on the key while it ran, and is gone after.
     expect(relay.held).toEqual([TOKEN]);
     expect(relay.permits.get("session-1")).toBeNull();
-    // Nothing of a work session rides along: no instructions file, MCP server or transcript mirror.
+    // Nothing of a work session rides along: no instructions file, MCP server
+    // or transcript mirror. The platform's own word to a conversation turn does.
     const { localToolServers, ...bundle } = seen.start?.bundle ?? {};
     expect(bundle).toEqual({
-      instructions: [],
+      instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
       repoInstructions: null,
       mcpServers: [],
     });
@@ -319,6 +330,7 @@ describe("createConversationTurnRunner", () => {
           "read_channel_summary",
           "read_turns",
           "list_open_tasks",
+          "read_task_progress",
           "reply",
           "no_reply",
         ],
@@ -326,8 +338,10 @@ describe("createConversationTurnRunner", () => {
     ]);
     expect(seen.start?.bindings.transcript).toBeUndefined();
     // A new session starts from the assembled context, and outlives its turn.
+    // An end with no decision is asked once more for one, under a new id.
     expect(seen.sent).toEqual([
       { message: "assembled: hello", uuid: turn.fresh_input.id },
+      { message: DECISION_ASKED_AGAIN, uuid: expect.any(String) },
     ]);
     expect(seen.closed).toBe(0);
   });
@@ -437,6 +451,7 @@ describe("createConversationTurnRunner", () => {
       ),
       said("done"),
       ended(),
+      ended(),
     ]);
     expect(await runnerOf(module).run(turn, live())).toEqual({
       outcome: "completed",
@@ -504,6 +519,8 @@ describe("a conversation turn's decision tools", () => {
               await local?.call(new AbortController().signal, input);
               yield said("done");
               yield ended();
+              // Reached only when the turn is asked again for its decision.
+              yield ended();
             },
           });
         },
@@ -519,6 +536,7 @@ describe("a conversation turn's decision tools", () => {
     "read_channel_summary",
     "read_turns",
     "list_open_tasks",
+    "read_task_progress",
   ]);
 
   test("a turn is given the decision tools the server chose, and ends with the one the control host accepted", async () => {
@@ -540,7 +558,7 @@ describe("a conversation turn's decision tools", () => {
       text: "done",
       decision: { tool: "reply", body: "Here it is.", reason: "asked" },
     });
-    // The golden list: the four reads and the four decisions, nothing else.
+    // The golden list: the five reads and the four decisions, nothing else.
     expect(seen.start?.config.tools).toEqual([...READS, ...named(ALL)]);
     expect(
       seen.start?.bundle.localToolServers?.[0]?.tools.map((each) => each.name),
@@ -549,6 +567,7 @@ describe("a conversation turn's decision tools", () => {
       "read_channel_summary",
       "read_turns",
       "list_open_tasks",
+      "read_task_progress",
       ...ALL,
     ]);
     expect(tools.decisions).toEqual([
@@ -557,6 +576,10 @@ describe("a conversation turn's decision tools", () => {
         leaseId: turn.lease_id,
         decision: { tool: "reply", body: "Here it is.", reason: "asked" },
       },
+    ]);
+    // Decided at its first end: not asked again.
+    expect(seen.sent).toEqual([
+      { message: "assembled: hello", uuid: turn.fresh_input.id },
     ]);
   });
 
@@ -606,5 +629,158 @@ describe("a conversation turn's decision tools", () => {
       outcome: "completed",
       text: "done",
     });
+  });
+});
+
+describe("a conversation turn that ends with no decision", () => {
+  type Engine = {
+    call(tool: string, input: Record<string, unknown>): Promise<unknown>;
+    precheck(tool: string): Promise<string | null>;
+  };
+  /**
+   * A runtime whose engine plays `script`: what follows a yielded end runs
+   * only once the runner has read it, as the engine answering what it sent.
+   */
+  function playing(script: (engine: Engine) => AsyncGenerator<RuntimeEvent>) {
+    const { module, seen } = scripted([]);
+    const created = module.createRuntime;
+    let engine: Engine | undefined;
+    (module as { createRuntime: unknown }).createRuntime = (
+      deps: RuntimeHostDeps,
+    ) => {
+      const runtime = created(deps);
+      return {
+        start: (start: RuntimeStart) => {
+          const run = runtime.start(start);
+          const own: Engine = {
+            call: async (tool, input) => {
+              const local = start.bundle.localToolServers?.[0]?.tools.find(
+                (each) => each.name === tool,
+              );
+              return local?.call(new AbortController().signal, input);
+            },
+            precheck: (tool) =>
+              deps.precheckTool?.(`mcp__conversation__${tool}`, {}) ??
+              Promise.resolve(null),
+          };
+          engine = own;
+          return Object.assign(run, { events: () => script(own) });
+        },
+      };
+    };
+    return { module, seen, engine: () => engine };
+  }
+  const runnerWith = (module: RuntimeModule) => {
+    const tools = fakeConversationTools();
+    relay = fakePermitRelay();
+    const runner = createConversationTurnRunner({
+      runtime: module,
+      sessions: new TopicSessions(new TopicDirectories(root), relay),
+      relay,
+      tools,
+    });
+    return { runner, tools };
+  };
+
+  test("is asked once more in the same session, for its decision alone, and the reply it then makes is the turn's", async () => {
+    const checks: Record<string, string | null> = {};
+    const { module, seen, engine } = playing(async function* (engine) {
+      checks.firstRead = await engine.precheck("read_thread");
+      yield said("It is green.");
+      yield ended();
+      checks.askedRead = await engine.precheck("read_thread");
+      checks.askedReply = await engine.precheck("reply");
+      await engine.call("reply", { body: "It is green.", reason: "asked" });
+      yield ended();
+    });
+    const { runner, tools } = runnerWith(module);
+
+    expect(await runner.run(turn, live())).toEqual({
+      outcome: "completed",
+      text: "It is green.",
+      decision: { tool: "reply", body: "It is green.", reason: "asked" },
+    });
+    expect(seen.sent).toEqual([
+      { message: "assembled: hello", uuid: turn.fresh_input.id },
+      {
+        message:
+          "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.",
+        uuid: expect.any(String),
+      },
+    ]);
+    expect((seen.sent[1] as { uuid: string }).uuid).not.toBe(
+      turn.fresh_input.id,
+    );
+    // Asked again, the engine may call a decision tool and nothing else.
+    expect(checks).toEqual({
+      firstRead: null,
+      askedRead: "Only a decision tool can be called now.",
+      askedReply: null,
+    });
+    expect(await engine()?.precheck("read_thread")).toBeNull();
+    expect(tools.decisions).toEqual([
+      {
+        turnId: turn.turn_id,
+        leaseId: turn.lease_id,
+        decision: { tool: "reply", body: "It is green.", reason: "asked" },
+      },
+    ]);
+    // The same engine, still the topic's.
+    expect(seen.closed).toBe(0);
+    expect(seen.aborted).toBe(0);
+  });
+
+  test("asked again and still undecided, ends with no decision as before, and is not asked a third time", async () => {
+    const { module, seen } = playing(async function* (engine) {
+      yield said("hmm");
+      yield ended();
+      yield ended();
+      await engine.call("reply", { body: "late", reason: "asked" });
+      yield ended();
+    });
+    const { runner, tools } = runnerWith(module);
+
+    expect(await runner.run(turn, live())).toEqual({
+      outcome: "completed",
+      text: "hmm",
+    });
+    expect(seen.sent).toHaveLength(2);
+    expect(tools.decisions).toEqual([]);
+  });
+});
+
+describe("a By The Way turn's engine tools", () => {
+  // The agent's own turn: the server gives it reply and no_reply alone.
+  const btw: ConversationRuntimeTurn = {
+    ...turn,
+    decision_tools: ["reply", "no_reply"],
+  };
+
+  test("reads its thread's task, and every tool it has is the conversation server's", () => {
+    expect(turnTools(btw)).toEqual([
+      "mcp__conversation__read_thread",
+      "mcp__conversation__read_channel_summary",
+      "mcp__conversation__read_turns",
+      "mcp__conversation__list_open_tasks",
+      "mcp__conversation__read_task_progress",
+      "mcp__conversation__reply",
+      "mcp__conversation__no_reply",
+    ]);
+  });
+
+  test("is given no tool that writes a file", () => {
+    const tools = turnTools(btw);
+    for (const write of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+      expect(tools).not.toContain(write);
+    }
+    expect(CONVERSATION_BUILTIN_TOOLS).toEqual([]);
+  });
+
+  test("is given no tool that runs a command", () => {
+    const tools = turnTools(btw);
+    for (const run of ["Bash", "BashOutput", "KillShell", "Task"]) {
+      expect(tools).not.toContain(run);
+    }
+    expect(CONVERSATION_BUILTIN_TOOLS).toEqual([]);
   });
 });

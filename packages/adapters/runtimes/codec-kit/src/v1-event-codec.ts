@@ -71,6 +71,8 @@ function toolResultFields(data: Record<string, unknown>) {
         ? data.is_error
         : null,
     text: resultText(data.content),
+    // The adapter's mark, not the engine's: the call never ran.
+    ...(data.not_run === true ? { not_run: true as const } : {}),
   };
   return { tool_result: result };
 }

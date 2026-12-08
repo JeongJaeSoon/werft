@@ -9,7 +9,6 @@ import { createPostgresWorkspaceMcpEgressStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { attempts, receipts, sessions } from "./schema.ts";
-import { turnOutsideWrites } from "./sessions/index.ts";
 import type { TestWorker } from "./testing/gateway.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -18,7 +17,7 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
 // What a turn wrote outside, read from the records left before each call
 // went out (Kiel scale review 3.3): a GitHub write tool's record under the
 // attempt's fence, refused once the attempt is fenced out (R37), and the
-// per-turn read over it and the workspace MCP call records.
+// workspace MCP call records.
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -102,36 +101,6 @@ async function callReceipts(session: Running) {
         eq(receipts.operation, "call_mcp"),
       ),
     );
-}
-
-/** A workspace MCP call record as the egress writes it. */
-async function workspaceCall(
-  session: Running,
-  fields: {
-    turnId: string | null;
-    status?: "accepted" | "failed";
-    tool: string;
-  },
-) {
-  const id = crypto.randomUUID();
-  await db.insert(receipts).values({
-    id,
-    ownerId: session.ownerId,
-    operation: "call_mcp",
-    targetRef: {
-      session_id: session.sessionId,
-      turn_id: fields.turnId,
-      request_id: null,
-    },
-    status: fields.status ?? "accepted",
-    result: {
-      attempt_id: session.attemptId,
-      server_id: "tracker",
-      tool: fields.tool,
-    },
-    actor: ACTOR,
-  });
-  return id;
 }
 
 describe("a GitHub write tool's record before the call", () => {
@@ -227,86 +196,5 @@ describe("a workspace MCP call's record", () => {
       }),
     ).toBe("fenced");
     expect(await callReceipts(session)).toEqual([]);
-  });
-});
-
-describe("what a turn wrote outside", () => {
-  test("lists the turn's recorded calls in order, GitHub and workspace MCP alike", async () => {
-    const session = await running();
-    const turn = String(session.turnId);
-    const github = await record(session, "submit_review");
-    if (github.outcome !== "recorded") throw new Error(github.outcome);
-    const tracker = await workspaceCall(session, {
-      turnId: turn,
-      tool: "create",
-    });
-    // Refused before it went out: not a write.
-    await workspaceCall(session, {
-      turnId: turn,
-      status: "failed",
-      tool: "create",
-    });
-    // Another turn's.
-    await workspaceCall(session, {
-      turnId: String(session.turnId + 1),
-      tool: "create",
-    });
-    const read = await turnOutsideWrites(db, {
-      sessionId: session.sessionId,
-      turnId: session.turnId,
-    });
-    expect(read).toEqual({
-      writes: [
-        {
-          receiptId: github.receiptId,
-          server: "github",
-          tool: "submit_review",
-        },
-        { receiptId: tracker, server: "tracker", tool: "create" },
-      ],
-      unattributed: 0,
-    });
-  });
-
-  test("a turn with no recorded call wrote nothing", async () => {
-    const session = await running();
-    expect(
-      await turnOutsideWrites(db, {
-        sessionId: session.sessionId,
-        turnId: session.turnId,
-      }),
-    ).toEqual({ writes: [], unattributed: 0 });
-  });
-
-  test("a call the turn's attempt made with no turn running is counted as not known", async () => {
-    const session = await running();
-    await workspaceCall(session, { turnId: null, tool: "create" });
-    expect(
-      await turnOutsideWrites(db, {
-        sessionId: session.sessionId,
-        turnId: session.turnId,
-      }),
-    ).toEqual({ writes: [], unattributed: 1 });
-  });
-
-  test("another session's records are not the turn's, and a turn that does not exist is null", async () => {
-    const session = await running();
-    const other = await running();
-    await workspaceCall(
-      { ...other, ownerId: session.ownerId },
-      { turnId: String(session.turnId), tool: "create" },
-    );
-    expect(
-      await turnOutsideWrites(db, {
-        sessionId: session.sessionId,
-        turnId: session.turnId,
-      }),
-    ).toEqual({ writes: [], unattributed: 0 });
-    expect(
-      await turnOutsideWrites(db, {
-        sessionId: session.sessionId,
-        turnId: session.turnId + 5,
-      }),
-    ).toBeNull();
   });
 });

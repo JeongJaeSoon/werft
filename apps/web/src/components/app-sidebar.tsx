@@ -18,6 +18,7 @@ import {
   Link as LinkIcon,
   LogOut,
   type LucideIcon,
+  MessagesSquare,
   Monitor,
   MonitorSmartphone,
   Moon,
@@ -51,6 +52,7 @@ type NavPath =
   | "/"
   | "/sessions"
   | "/agents"
+  | "/dm"
   | "/operations"
   | "/achievements"
   | "/members"
@@ -179,6 +181,7 @@ export function useNavGroups(): readonly NavGroup[] {
         { to: "/", label: "nav.home", icon: House },
         { to: "/sessions", label: "nav.sessions", icon: ListIcon },
         { to: "/agents", label: "nav.agents", icon: Bot },
+        { to: "/dm", label: "nav.dm", icon: MessagesSquare },
       ],
     },
     { label: "shell.group.workspace", items: workspace },

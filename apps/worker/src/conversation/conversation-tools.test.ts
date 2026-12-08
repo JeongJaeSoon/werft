@@ -51,7 +51,7 @@ const callOf = (
 };
 
 describe("ConversationTools", () => {
-  test("gives each session the four read tools and the decision tools it was started with, in a fixed order, and nothing else", () => {
+  test("gives each session the five read tools and the decision tools it was started with, in a fixed order, and nothing else", () => {
     const { t } = tools(() => ({ outcome: "read", text: "{}" }));
     const server = t.server("key-1", ALL);
     expect(server.name).toBe("conversation");
@@ -60,6 +60,7 @@ describe("ConversationTools", () => {
       "read_channel_summary",
       "read_turns",
       "list_open_tasks",
+      "read_task_progress",
       "reply",
       "route_to_task",
       "spawn_task",
@@ -72,6 +73,7 @@ describe("ConversationTools", () => {
       "read_channel_summary",
       "read_turns",
       "list_open_tasks",
+      "read_task_progress",
       "reply",
       "no_reply",
     ]);
@@ -80,7 +82,7 @@ describe("ConversationTools", () => {
     // The read tools take nothing; each decision tool its own input.
     expect(
       server.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 1, 1, 1, 1]);
+    ).toEqual([0, 0, 0, 0, 0, 1, 1, 1, 1]);
   });
 
   test("each decision tool's schema names what the contract's decision takes, and nothing more", () => {

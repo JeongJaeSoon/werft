@@ -228,6 +228,26 @@ describe("WorkerHost approval-wait checkpoints", () => {
     await end();
   });
 
+  test("a capture past the deadline is told it was given up, so its uploads stop waiting", async () => {
+    const run = checkpointingRun();
+    let given: AbortSignal | undefined;
+    const { gateway, worker } = host(
+      run,
+      (_preparation, context) => {
+        given = context.abandoned;
+        return new Promise(() => {});
+      },
+      20,
+    );
+    const { end } = await waiting(run, gateway, worker);
+
+    expect(gateway.registrations[0]?.checkpoint_failure).toBe(
+      "capture_timed_out",
+    );
+    expect(given?.aborted).toBe(true);
+    await end();
+  });
+
   test("registers saying so when the capture takes no checkpoint", async () => {
     const run = checkpointingRun();
     const { gateway, worker } = host(run, async () => null);

@@ -3,10 +3,9 @@ import {
   type SlackInboundDropReason,
 } from "@werft-ai/contracts";
 import type {
-  BufferedInputReceipt,
-  InboundInputReceipt,
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
+  SurfaceInboundReceipt,
 } from "@werft-ai/platform";
 
 /**
@@ -44,7 +43,7 @@ export function slackConversationKey(
 export type SlackInboundHandler = (
   event: SurfaceInboundClaim,
   // biome-ignore lint/suspicious/noConfusingVoidType: most handlers take no input and return nothing.
-) => Promise<InboundInputReceipt | BufferedInputReceipt | void>;
+) => Promise<SurfaceInboundReceipt | void>;
 
 /**
  * Thrown by a handler to take the event up again `retryInMs` later, the claim
@@ -52,10 +51,14 @@ export type SlackInboundHandler = (
  * going on waits for its judgment. Its thread steps aside meanwhile, and the
  * channel's events of no thread (a member, a rename, an archive) wait behind
  * it; the channel's other threads go on, unless such an event heads the
- * channel's line.
+ * channel's line. `answering`: it waits for a By The Way reply's unasked turn
+ * to end, which a stop word behind it does not wait for.
  */
 export class SlackInboundDeferred extends Error {
-  constructor(readonly retryInMs: number) {
+  constructor(
+    readonly retryInMs: number,
+    readonly answering = false,
+  ) {
     super(`Slack event deferred for ${retryInMs} ms`);
   }
 }
@@ -144,7 +147,7 @@ export async function drainSlackInbox(deps: {
       return;
     }
     let failure: { error: unknown } | undefined;
-    let input: InboundInputReceipt | BufferedInputReceipt | undefined;
+    let input: SurfaceInboundReceipt | undefined;
     try {
       input = (await deps.handler(event)) ?? undefined;
     } catch (error) {
@@ -152,7 +155,10 @@ export async function drainSlackInbox(deps: {
     }
     if (failure?.error instanceof SlackInboundDeferred) {
       if (
-        await deps.inbox.defer(event, { retryInMs: failure.error.retryInMs })
+        await deps.inbox.defer(event, {
+          retryInMs: failure.error.retryInMs,
+          ...(failure.error.answering ? { answering: true } : {}),
+        })
       ) {
         drain.deferred += 1;
       } else lost();

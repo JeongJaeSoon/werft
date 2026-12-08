@@ -36,6 +36,12 @@ export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
  */
 export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 
+/**
+ * The reason a DM turn not started yet ends with when its agent's one-to-one
+ * conversations are turned off: it is not tried again.
+ */
+export const DM_TURNED_OFF_REASON = "dm_turned_off";
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
@@ -88,6 +94,18 @@ export const TURN_SLOT_YIELDED_REASON = "slot_yielded";
 export const BOUNDARY_STOP_TURN_REASONS = {
   yield: TURN_SLOT_YIELDED_REASON,
 } as const satisfies Record<BoundaryStopReason, string>;
+
+/**
+ * The terminal reason of a turn its own worker stopped between two model
+ * requests because it had run the turn time the worker was started with
+ * (`WORKER_MAX_TURN_SEC`). The platform asked for none of it: nothing is
+ * written to the turn's ask and no control carries it. Always an
+ * `interrupted` turn, and one that ran: a turn queued in the same
+ * transaction carries it on, in the same worker. The stop keeps the slot;
+ * the turn that carries on, once a checkpoint covers its session, may hand
+ * it to a session waiting in line as it starts. Nothing failed.
+ */
+export const TURN_RAN_LONG_REASON = "ran_long";
 
 /**
  * `details.reason_code` of the egress authorizer's refusal of an attempt's

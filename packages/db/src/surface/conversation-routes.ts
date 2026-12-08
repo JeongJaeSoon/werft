@@ -16,6 +16,7 @@ import type {
   SecretKey,
   StoredSourceSet,
 } from "@werft-ai/platform";
+import { asWerftNotice } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import {
@@ -519,11 +520,11 @@ export function createPostgresConversationRoutes(
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: {
+          body: asWerftNotice({
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
             ...(post.link === undefined ? {} : { link_url: post.link }),
-          },
+          }),
           dedupeKey: post.dedupeKey,
           // The turn's whole set: a delete of any of it stops the line.
           sources: route.sources,

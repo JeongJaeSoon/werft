@@ -1,7 +1,7 @@
 import { z } from "zod";
 
+import { catalogRepositoryIdSchema } from "../github/github-repository.ts";
 import { opaqueIdSchema, receiptIdSchema } from "../shared/index.ts";
-import { catalogRepositoryIdSchema } from "./github-repository.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // What a caller may do through an agent: rules stored per caller

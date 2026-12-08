@@ -1,17 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
+import type { EgressDenialReadStore } from "@werft-ai/platform";
+import { and, asc, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { pastAuditRetention } from "../access-control/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
 import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  sql,
-} from "drizzle-orm";
-
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,6 +17,7 @@ import {
   turns,
   workerCredentials,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 
 /**
@@ -138,46 +135,83 @@ export function recordEgressDenial(
 }
 
 /**
- * With the attempt's credentials, on every path that revokes them: the rows
- * serve the attempt that holds them.
+ * Refusals past their workspace's audit retention, by the rule the tool call
+ * audits follow (expireByAuditRetention): a refusal is a record of what the
+ * session tried, kept as long as the record of what it was allowed to do.
+ * Unlike those tables the apps' role may delete these rows itself, so no
+ * migration function stands in between.
  */
-export async function deleteAttemptEgressDenials(
-  tx: Database,
-  attemptId: string,
-): Promise<void> {
-  await tx.delete(egressDenials).where(eq(egressDenials.attemptId, attemptId));
+export async function expireEgressDenials(
+  db: Database,
+  input: { limit: number; dryRun: boolean },
+): Promise<number> {
+  const expired = sql`
+    SELECT d.id FROM ${egressDenials} d
+    JOIN ${sessions} s ON s.id = d.session_id
+    WHERE ${pastAuditRetention(sql`d.created_at`, sql`s.workspace_id`)}
+    ORDER BY d.created_at
+    LIMIT ${input.limit}`;
+  const result = await db.execute<{ id: string }>(
+    input.dryRun
+      ? expired
+      : sql`DELETE FROM ${egressDenials} WHERE id IN (${expired} FOR UPDATE OF d SKIP LOCKED) RETURNING id`,
+  );
+  return rowsOf<{ id: string }>(result).length;
 }
 
-/**
- * Rows an ended attempt still holds. Every end path of this code takes them,
- * but a control-host from before them (a rolling upgrade, a rollback) ends
- * attempts and revokes their tokens without, and a later pass sees the
- * attempt ended and skips it.
- */
-export async function deleteEndedAttemptEgressDenials(
+export function createPostgresEgressDenialRead(
   db: Database,
-): Promise<void> {
-  await db.delete(egressDenials).where(
-    exists(
-      db
-        .select({ id: attempts.id })
-        .from(attempts)
+): EgressDenialReadStore {
+  return {
+    async sessionAgent(sessionId) {
+      const [row] = await db
+        .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .limit(1);
+      return row?.agentId ?? null;
+    },
+
+    async listOfSession({ sessionId, cursor: after, limit }) {
+      const cursor = after ? decodeCreatedAtCursor(after) : null;
+      const rows = await db
+        .select({
+          id: egressDenials.id,
+          sequence: turns.sequence,
+          host: egressDenials.host,
+          port: egressDenials.port,
+          createdAt: egressDenials.createdAt,
+          cursorAt: sql<string>`${egressDenials.createdAt}::text`,
+        })
+        .from(egressDenials)
+        .leftJoin(turns, eq(turns.id, egressDenials.turnId))
         .where(
           and(
-            eq(attempts.id, egressDenials.attemptId),
-            inArray(attempts.state, ENDED_ATTEMPT_STATES),
+            eq(egressDenials.sessionId, sessionId),
+            cursor
+              ? sql`(${egressDenials.createdAt}, ${egressDenials.id}) > (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
+              : undefined,
           ),
-        ),
-    ),
-  );
-}
-
-/** An operator's revocation takes every attempt's tokens of the session. */
-export async function deleteSessionEgressDenials(
-  tx: Database,
-  sessionId: string,
-): Promise<void> {
-  await tx.delete(egressDenials).where(eq(egressDenials.sessionId, sessionId));
+        )
+        .orderBy(asc(egressDenials.createdAt), asc(egressDenials.id))
+        .limit(limit + 1)
+        .catch(rethrowCursorCastError);
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        items: page.map((row) => ({
+          turn_id: row.sequence === null ? null : String(row.sequence),
+          host: row.host,
+          port: row.port,
+          created_at: row.createdAt.toISOString(),
+        })),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCreatedAtCursor({ created_at: last.cursorAt, id: last.id })
+            : null,
+      };
+    },
+  };
 }
 
 // Read by tests only.

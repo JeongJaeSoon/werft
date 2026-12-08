@@ -205,7 +205,16 @@ export async function openInterruptFor(
   tx: Database,
   input: { sessionId: string; attemptId: string },
 ) {
-  const [row] = await tx
+  const [row] = await openInterruptQuery(tx, input);
+  return row ?? null;
+}
+
+/** openInterruptFor's read, unrun: a lock-free poll asks it under EXISTS. */
+export function openInterruptQuery(
+  tx: Database,
+  input: { sessionId: string; attemptId: string },
+) {
+  return tx
     .select({
       controlId: controlIntents.id,
       turnSequence: turns.sequence,
@@ -213,19 +222,24 @@ export async function openInterruptFor(
     })
     .from(controlIntents)
     .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
-    .where(
-      and(
-        eq(controlIntents.sessionId, input.sessionId),
-        eq(controlIntents.attemptId, input.attemptId),
-        eq(controlIntents.kind, INTERRUPT),
-        isNull(controlIntents.settledAt),
-        eq(turns.attemptId, input.attemptId),
-        inArray(turns.status, OPEN_TURN_STATUSES),
-      ),
-    )
+    .where(openInterruptWhere(input))
     .orderBy(asc(controlIntents.issuedAt), asc(controlIntents.id))
     .limit(1);
-  return row ?? null;
+}
+
+/** openInterruptFor's conditions, on control_intents joined to its turn. */
+export function openInterruptWhere(input: {
+  sessionId: string;
+  attemptId: string;
+}) {
+  return and(
+    eq(controlIntents.sessionId, input.sessionId),
+    eq(controlIntents.attemptId, input.attemptId),
+    eq(controlIntents.kind, INTERRUPT),
+    isNull(controlIntents.settledAt),
+    eq(turns.attemptId, input.attemptId),
+    inArray(turns.status, OPEN_TURN_STATUSES),
+  );
 }
 
 /** Whether a person asked the turn to stop at all, settled or not. */

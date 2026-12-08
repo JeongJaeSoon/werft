@@ -77,8 +77,8 @@ function harness(options: {
   /** Called at each poll, before the script's next step. */
   onPoll?: (poll: number) => void;
   exitDelayMs?: number;
-  /** How many turns run at once; the runtime's own when left out. */
-  concurrency?: number;
+  /** How many engines the sessions have room for, and so turns run at once. */
+  room?: number;
 }) {
   const lines: string[] = [];
   const reports: Array<{ turnId: string; result: ConversationTurnResult }> = [];
@@ -89,6 +89,7 @@ function harness(options: {
     fakePermitRelay(),
     {
       now: () => clock,
+      ...(options.room === undefined ? {} : { room: options.room }),
     },
   );
   let attempts = 0;
@@ -140,9 +141,6 @@ function harness(options: {
     ...(options.exitDelayMs === undefined
       ? {}
       : { exitDelayMs: options.exitDelayMs }),
-    ...(options.concurrency === undefined
-      ? {}
-      : { concurrency: options.concurrency }),
   });
   return {
     host,
@@ -181,7 +179,7 @@ const interruptedAt = (stop: AbortSignal) =>
 describe("ConversationHost", () => {
   test("takes each turn in order, runs it, reports it, and drops its topic's directory", async () => {
     const [first, second] = [turnOf(), turnOf()];
-    const h = harness({ script: [first, null, second], concurrency: 1 });
+    const h = harness({ script: [first, null, second], room: 1 });
 
     await h.host.run();
 
@@ -217,7 +215,7 @@ describe("ConversationHost", () => {
     h = harness({
       script: [turnOf(), null, null],
       // One at a time: the turn has ended by the poll after it.
-      concurrency: 1,
+      room: 1,
       onPoll: (poll) => {
         if (poll === 2) h?.tick(9 * 60_000);
         if (poll === 3) {
@@ -481,7 +479,7 @@ describe("ConversationHost", () => {
     const h = harness({
       script: [running, never],
       // With room for one, the stop comes before another is asked for.
-      concurrency: 1,
+      room: 1,
       run: (_turn, stop) =>
         new Promise((resolve) => {
           stop.addEventListener("abort", () =>
@@ -572,7 +570,7 @@ describe("ConversationHost", () => {
     });
     const h = harness({
       script: [first, second, third],
-      concurrency: 2,
+      room: 2,
       run: async (turn, stop) => {
         started.push(turn.turn_id);
         if (turn.turn_id === first.turn_id) await firstEnds;

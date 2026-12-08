@@ -7,7 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act } from "react";
-import { sessionsKo } from "../../messages/sessions.ts";
+import { sessionsEn, sessionsJa, sessionsKo } from "../../messages/sessions.ts";
 import type { SessionRowMessages } from "./session-row.tsx";
 import type { SessionWaitLabel } from "./session-status-label.tsx";
 import type { TimelineEntry, TimelineMessages } from "./timeline.tsx";
@@ -861,7 +861,35 @@ describe("a session whose worker waits for room", () => {
     const returned = row("waiting_after_slot_return");
     expect(status(returned)).toContain("자리를 넘겨주고 다시 기다리는 중");
     returned.unmount();
-    expect(status(row("waiting_for_slot"))).toContain("차례를 기다리는 중");
+    expect(status(row("waiting_for_slot"))).toContain(
+      "작업 자리를 기다리는 중",
+    );
+  });
+
+  test("a full work-slot line and a server with no room read as different waits in each language", () => {
+    const words = (
+      messages: Record<keyof typeof sessionsKo, string>,
+      reason: SessionWaitReason,
+    ) => {
+      const key = sessionWaitMessage(reason);
+      return key && messages[key];
+    };
+    expect(words(sessionsKo, "waiting_for_slot")).toBe(
+      "작업 자리를 기다리는 중",
+    );
+    expect(words(sessionsEn, "waiting_for_slot")).toBe(
+      "Waiting for a work slot",
+    );
+    expect(words(sessionsJa, "waiting_for_slot")).toBe("作業枠を待っています");
+    expect(words(sessionsKo, "waiting_for_capacity")).toBe(
+      "서버에 빈 곳을 기다리는 중",
+    );
+    expect(words(sessionsEn, "waiting_for_capacity")).toBe(
+      "Waiting for free server capacity",
+    );
+    expect(words(sessionsJa, "waiting_for_capacity")).toBe(
+      "サーバーの空きを待っています",
+    );
   });
 
   test("a wait reason the page does not know reads as its status", () => {

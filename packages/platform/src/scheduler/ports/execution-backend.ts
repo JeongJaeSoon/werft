@@ -181,6 +181,13 @@ export type ManagedExecution = ExecutionRef & {
   providerRef: string;
   sessionId: string | null;
   state: ExecutionState;
+  /**
+   * Built under the isolation contract this host promises now, as far as the
+   * listing shows. False for an older or a newer one, and whenever the
+   * listing cannot tell: the scheduler then inspects the resource, as it
+   * does before it removes or rebuilds anything.
+   */
+  current: boolean;
 };
 
 export type ExecutionBackendCapabilities = {
@@ -413,7 +420,8 @@ export class LaunchSpecMismatchError extends Error {
 
 /**
  * The provider has no room for the launch's resource right now, because a
- * ceiling it was configured with is reached, and it built nothing. Not a
+ * ceiling it was configured with is reached or it ran out of something a
+ * worker that ends gives back, and it built nothing. Not a
  * failure: the launch keeps its slot, nothing is counted or backed off, and
  * a later pass tries again once something on the host has given room back.
  */

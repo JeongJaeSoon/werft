@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationCallId,
   conversationCallKeySchema,
   conversationIdSchema,
 } from "@werft-ai/contracts";
@@ -8,6 +9,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresConversationCalls,
   createPostgresWorkerUnitOfWork,
+  createProviderLine,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
@@ -18,13 +20,18 @@ import {
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import {
   createEgressAuthorizer,
+  EGRESS_ASK_AGAIN_HEADER,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_EXCHANGE_ID_HEADER,
+  EGRESS_FEATURES_HEADER,
+  EGRESS_LINE_CALLER_WAITS,
+  EGRESS_LINE_CALLER_WAITS_HEADER,
+  EGRESS_PROVIDER_LINE_HEADER,
   EGRESS_USAGE_PATH,
 } from "./egress-authorizer.ts";
 
@@ -36,6 +43,7 @@ const MODEL = "claude-haiku-4-5";
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let authorize: (request: Request) => Promise<Response>;
+let calls: ReturnType<typeof createConversationCalls>;
 let issue: ReturnType<typeof createConversationCalls>["issue"];
 let agentId: string;
 let conversationId: string;
@@ -74,9 +82,11 @@ beforeEach(async () => {
       leaseTtlMs: 60_000,
     },
   });
+  calls = createConversationCalls({ store, catalog });
   authorize = createEgressAuthorizer({
     gateway,
     logger: createLogger({ sinks: [] }),
+    askProviderLine: createProviderLine(db as never).askProviderLine,
     recordThrottle: (throttle) => {
       const kept = schema.recordProviderThrottle(db, throttle);
       keeping.push(kept);
@@ -84,7 +94,7 @@ beforeEach(async () => {
     },
     token: BEARER,
   });
-  issue = createConversationCalls({ store, catalog }).issue;
+  issue = calls.issue;
   const teamId = crypto.randomUUID();
   agentId = crypto.randomUUID();
   await db.insert(schema.memberTeams).values({
@@ -132,15 +142,21 @@ function post(
   );
 }
 
-async function issued() {
+async function issued(
+  callClass: "m1" | "summary" = "m1",
+  topicId: string | null = null,
+) {
+  const callKey = conversationCallKeySchema.parse(
+    `${crypto.randomUUID()}:${callClass}`,
+  );
   const result = await issue({
     workspaceId: WORKSPACE,
     agentId,
     conversationId: conversationIdSchema.parse(conversationId),
-    topicId: null,
-    callClass: "m1",
+    topicId: topicId as never,
+    callClass,
     releaseId: null,
-    callKey: conversationCallKeySchema.parse(`${crypto.randomUUID()}:m1`),
+    callKey,
     attempt: 1,
     root: { kind: "user", userId: crypto.randomUUID() },
     connectionId,
@@ -149,7 +165,7 @@ async function issued() {
     maxRequestBytes: 2_048,
   });
   if (result.outcome !== "issued") throw new Error(result.outcome);
-  return result;
+  return { ...result, callKey };
 }
 
 const providerAsk = (token: string, exchangeId?: string) =>
@@ -158,6 +174,68 @@ const providerAsk = (token: string, exchangeId?: string) =>
     { token, purpose: "provider" },
     exchangeId === undefined ? {} : { [EGRESS_EXCHANGE_ID_HEADER]: exchangeId },
   );
+
+/**
+ * A Messages call's grant question from a proxy that asks the line, and
+ * says its caller waits unless `callerWaits` is false (a proxy from before).
+ */
+const lineAsk = (token: string, exchangeId: string, callerWaits = true) =>
+  post(
+    EGRESS_AUTHORIZER_PATH,
+    { token, purpose: "provider" },
+    {
+      [EGRESS_EXCHANGE_ID_HEADER]: exchangeId,
+      [EGRESS_PROVIDER_LINE_HEADER]: "1",
+      ...(callerWaits
+        ? {
+            [EGRESS_FEATURES_HEADER]: `registered-upstream,${EGRESS_LINE_CALLER_WAITS}`,
+          }
+        : {}),
+    },
+  );
+
+/** The provider answered a call on the connection and model 429. */
+async function heldBack() {
+  const other = await issued();
+  await schema.recordProviderThrottle(db as never, {
+    call: { conversationCallId: other.callId },
+    model: MODEL,
+    retryAfterSeconds: 30,
+  });
+  await calls.giveUp(other.callId);
+}
+
+/** A thread of the conversation's channel. */
+async function topic() {
+  const id = crypto.randomUUID();
+  await db.insert(schema.conversationTopics).values({
+    id,
+    workspaceId: WORKSPACE,
+    agentId,
+    conversationId,
+    conversationKind: "channel",
+    slackTeamId: "T0CALLS",
+    slackChannelId: "C0CALLS",
+    slackThreadTs: "1700000000.000100",
+  });
+  return id;
+}
+
+const stateOf = async (callId: ConversationCallId) =>
+  (
+    await db
+      .select({ state: schema.conversationCalls.state })
+      .from(schema.conversationCalls)
+      .where(eq(schema.conversationCalls.id, callId))
+  )[0]?.state;
+
+const line = () =>
+  db
+    .select({
+      key: schema.providerCallLine.lineKey,
+      grade: schema.providerCallLine.grade,
+    })
+    .from(schema.providerCallLine);
 
 const usage = {
   model: MODEL,
@@ -275,4 +353,66 @@ test("a usage report for no such call is 404", async () => {
     usage,
   });
   expect(reported.status).toBe(404);
+});
+
+test("a judgment call and a summary call wait in the second grade before their tokens are bound, and the wait says their caller waits", async () => {
+  await heldBack();
+  for (const callClass of ["m1", "summary"] as const) {
+    const call = await issued(callClass);
+    const waiting = await lineAsk(call.token, crypto.randomUUID());
+    expect(waiting.status).toBe(503);
+    expect(waiting.headers.get(EGRESS_LINE_CALLER_WAITS_HEADER)).toBe("1");
+    expect(waiting.headers.get(EGRESS_ASK_AGAIN_HEADER)).not.toBeNull();
+    expect(await waiting.json()).toMatchObject({
+      retryable: true,
+      details: { reason_code: "provider_line_second" },
+    });
+    expect(await stateOf(call.callId)).toBe("reserved");
+    expect(await line()).toContainEqual({
+      key: `call:${call.callKey}`,
+      grade: "second",
+    });
+  }
+});
+
+test("a judgment call the line lets go is granted with no grade on its grant, since its token cannot be asked again", async () => {
+  await heldBack();
+  const call = await issued();
+  const exchange = crypto.randomUUID();
+  expect((await lineAsk(call.token, exchange)).status).toBe(503);
+  await db.update(schema.providerThrottles).set({
+    throttledUntil: sql`clock_timestamp() - interval '1 minute'`,
+    lastOutAt: sql`clock_timestamp() - interval '1 minute'`,
+    probeOutAt: sql`clock_timestamp() - interval '1 minute'`,
+  });
+  const granted = await lineAsk(call.token, exchange);
+  expect(granted.status).toBe(200);
+  const grant = (await granted.json()) as Record<string, unknown>;
+  expect(grant.conversation_call_id).toBe(call.callId);
+  expect(grant).not.toHaveProperty("provider_line");
+  expect(await stateOf(call.callId)).toBe("in_flight");
+});
+
+test("a proxy that does not say its caller waits is answered for a judgment call as before: no line, a grant while the provider holds calls back", async () => {
+  await heldBack();
+  const call = await issued();
+  const granted = await lineAsk(call.token, crypto.randomUUID(), false);
+  expect(granted.status).toBe(200);
+  expect(await granted.json()).not.toHaveProperty("provider_line");
+  expect(await line()).toEqual([]);
+});
+
+test("a judgment call told to wait holds its topic only until its caller gives it up: a call of the topic then goes", async () => {
+  await heldBack();
+  const topicId = await topic();
+  const judgment = await issued("m1", topicId);
+  expect((await lineAsk(judgment.token, crypto.randomUUID())).status).toBe(503);
+  // Reserved, it still holds the topic's one call place, which a person's
+  // turn of the topic waits for (topicCallInProgress).
+  await expect(issued("summary", topicId)).rejects.toThrow(
+    "concurrency_limited",
+  );
+  // The executor gives up a call the proxy answered with an error.
+  expect((await calls.giveUp(judgment.callId)).outcome).toBe("released");
+  expect((await issued("summary", topicId)).outcome).toBe("issued");
 });

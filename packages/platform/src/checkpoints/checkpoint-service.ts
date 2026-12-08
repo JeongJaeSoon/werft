@@ -29,7 +29,6 @@ import {
   DEFAULT_MAX_MANIFEST_OBJECTS,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   MAX_WORKSPACE_BUNDLE_CHAIN,
-  runtimeFor,
   storedOutputs,
   TRANSCRIPT_LIMITS,
   transcriptGenerationOf,
@@ -40,6 +39,9 @@ import {
 } from "@werft-ai/runtime-core";
 import { readSetting, type Setting } from "../limits/index.ts";
 import { createCooldown, createGate } from "./bundle-throttle.ts";
+import { checkpointOutputs } from "./checkpoint-outputs.ts";
+import { checkpointPushSource } from "./checkpoint-push-source.ts";
+import { checkpointRestore } from "./checkpoint-restore.ts";
 import {
   chainOf,
   checkpointWorkspaceBytes,
@@ -514,7 +516,7 @@ type VerifiedRefs = {
  * latest mirror suffix or the branch head — silently produces a session that
  * never existed.
  */
-export function createCheckpointService(deps: CheckpointServiceDependencies) {
+function createCheckpointCore(deps: CheckpointServiceDependencies) {
   const { codecs, objects, store } = deps;
   const maxBundleBytes =
     deps.maxWorkspaceBundleBytes ?? DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES;
@@ -1798,25 +1800,6 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     }
   }
 
-  async function committedOutputs(
-    sessionId: string,
-  ): Promise<SessionOutputsResult> {
-    const pointer = await store.readPointer(sessionId);
-    if (pointer === null) return { status: "none" };
-    const manifest = await committedManifest(pointer);
-    if (manifest === undefined) {
-      return {
-        status: "unavailable",
-        reason: `the manifest of checkpoint revision ${pointer.revision} is missing, damaged or unreadable`,
-      };
-    }
-    return {
-      status: "ready",
-      revision: pointer.revision,
-      outputs: manifest.outputs ?? [],
-    };
-  }
-
   /**
    * Holds every version a verified checkpoint names that is not held yet.
    * The ones finalize skipped as the pointer's are not among them: a
@@ -1894,55 +1877,73 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     return { verdict: "verified", manifest: judged.manifest };
   }
 
-  /**
-   * The verified manifest as a plan, once the runtime asking can resume it.
-   * `protect` runs only when the plan is about to be handed out.
-   */
-  async function restoreFrom(
-    manifest: CheckpointManifest,
-    checkpoint: CheckpointPointer,
-    { runtime, alternates }: RestoreRuntime,
-    protect: () => Promise<void> | undefined,
-    fallback?: RestoreFallback,
-  ): Promise<RestorePlanResult> {
-    const codec = own(codecs, manifest.engine);
-    if (codec === undefined) {
-      return {
-        status: "unavailable",
-        code: "CHECKPOINT_UNAVAILABLE",
-        reason: `no codec for checkpoint engine: ${manifest.engine}`,
-      };
-    }
-    const compatibility = codec.validateCompatibility(
-      manifest,
-      runtimeFor(manifest, runtime, alternates),
-    );
-    // Judged on the newest intact revision only. Walking further back past
-    // an incompatible one would make how much history a session loses
-    // depend on which runtime happens to ask.
-    if (compatibility.status === "incompatible") {
-      return {
-        status: "incompatible",
-        code: "INCOMPATIBLE_CHECKPOINT",
-        mismatches: compatibility.mismatches,
-        ...(fallback === undefined
-          ? {}
-          : { fallback: { ...fallback, revision: checkpoint.revision } }),
-      };
-    }
-    await protect();
-    const plan = planOf(
-      manifest,
-      checkpoint.manifestRef,
-      checkpoint.manifestSha256,
-      pinnedVersion(checkpoint.manifestVersion),
-    );
-    return {
-      status: "ready",
-      plan: fallback === undefined ? plan : { ...plan, fallback },
-    };
-  }
+  // The module's own helpers ride along, so the parts in other files call
+  // them by the same names.
+  return {
+    badArtifact,
+    checkpointRefOf,
+    digestObject,
+    noop,
+    pinnedVersions,
+    verifiedBody,
+    writeFully,
+    badWorkspaceBundle,
+    bundleCooldownKey,
+    bundleGate,
+    bundlePresent,
+    bundles,
+    codecs,
+    committedChain,
+    committedManifest,
+    committedReads,
+    cooling,
+    deps,
+    holdAll,
+    judgeEarlier,
+    judgeManifest,
+    maxBundleBytes,
+    maxManifestBytes,
+    maxManifestObjects,
+    maxRestoreFallbacks,
+    objects,
+    pinnedVersion,
+    prerequisitesOf,
+    protection,
+    publishId,
+    readAndVerifyBundle,
+    rememberedVerdicts,
+    spoolRoot,
+    store,
+    strayTranscriptPart,
+    transcriptLimits,
+    unbuiltChain,
+    unchanged,
+    validateManifest,
+    verifiedRefs,
+    verifyAttemptManifest,
+    withSharedReads,
+    workspaceOverLimit,
+  };
+}
 
+/** What the checkpoint service's parts share: its settings and judgements. */
+export type CheckpointCore = ReturnType<typeof createCheckpointCore>;
+
+export function createCheckpointService(deps: CheckpointServiceDependencies) {
+  const core = createCheckpointCore(deps);
+  const {
+    committedManifest,
+    committedReads,
+    judgeManifest,
+    protection,
+    publishId,
+    rememberedVerdicts,
+    store,
+    validateManifest,
+    verifiedRefs,
+    verifyAttemptManifest,
+    withSharedReads,
+  } = core;
   return {
     /**
      * Answers a checkpoint trigger: the runtime's own verdict decides whether
@@ -2110,278 +2111,9 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       );
     },
 
-    /**
-     * The commit a push of the session's latest checkpoint would carry. Only
-     * the pointer's own checkpoint counts: a push never falls back to an
-     * older revision the way a restore may.
-     */
-    async readPushSource(sessionId: string): Promise<PushSourceResult> {
-      const pointer = await store.readPointer(sessionId);
-      if (pointer === null) return { status: "none" };
-      const verdict = await judgeManifest({
-        checkpoint: checkpointRefOf(pointer),
-        sessionId,
-        verified: await verifiedRefs(sessionId),
-      });
-      if (verdict.status !== "verified") {
-        return { status: "unavailable", reason: verdict.reason };
-      }
-      return {
-        status: "ready",
-        revision: pointer.revision,
-        gitCommit: verdict.manifest.workspace.gitCommit,
-        sources: [...(verdict.manifest.workspace.sources ?? [])],
-        ...(verdict.manifest.attribution === undefined
-          ? {}
-          : { mismatches: [...verdict.manifest.attribution.mismatches] }),
-      };
-    },
-
-    /**
-     * The commit a push of one pinned revision carries, judged in full as
-     * `spoolPushBundles` judges it (the same earlier-revision path). The
-     * pointer may have moved on since; only the revision asked for counts.
-     */
-    async readPushSourceAt(
-      sessionId: string,
-      revision: number,
-    ): Promise<PushSourceResult> {
-      const [row] = await store.listCheckpoints(sessionId, {
-        belowRevision: revision + 1,
-        limit: 1,
-      });
-      if (row?.revision !== revision) return { status: "none" };
-      const judged = await judgeEarlier(row, sessionId);
-      if (judged.verdict !== "verified") {
-        return { status: "unavailable", reason: judged.reason };
-      }
-      return {
-        status: "ready",
-        revision,
-        gitCommit: judged.manifest.workspace.gitCommit,
-        sources: [...(judged.manifest.workspace.sources ?? [])],
-        ...(judged.manifest.attribution === undefined
-          ? {}
-          : { mismatches: [...judged.manifest.attribution.mismatches] }),
-      };
-    },
-
-    /**
-     * The `out/` files the pointer's own checkpoint lists. Finalize verified
-     * and held every stored one before the pointer could name it, so only
-     * the manifest is read again here, by its pinned version and digest.
-     */
-    readOutputs: committedOutputs,
-
-    /**
-     * One stored output of the pointer's checkpoint, matched by its exact
-     * manifest path: the key and version come from the manifest, never from
-     * `path`.
-     */
-    async openOutput(
-      sessionId: string,
-      path: string,
-    ): Promise<SessionOutputBodyResult> {
-      const listed = await committedOutputs(sessionId);
-      if (listed.status === "none") return { status: "missing" };
-      if (listed.status === "unavailable") return listed;
-      const output = storedOutputs(listed.outputs).find(
-        (candidate) => candidate.path === path,
-      );
-      if (output === undefined) return { status: "missing" };
-      const chunks = await objects.stream(
-        output.key,
-        pinnedVersion(output.version),
-      );
-      if (chunks === undefined) {
-        return {
-          status: "unavailable",
-          reason: `output ${output.key} is not stored`,
-        };
-      }
-      return { status: "ready", output, body: verifiedBody(chunks, output) };
-    },
-
-    /**
-     * Writes the bundle chain of a pinned revision into `directory`, for the
-     * platform's push of that revision's commit. The revision is judged again
-     * in full, as a restore of an earlier revision is, and must still carry
-     * `gitCommit`; each file is then hashed against its manifest digest as it
-     * is written. The caller owns `directory` and removes it.
-     */
-    async spoolPushBundles(input: {
-      directory: string;
-      gitCommit: string;
-      revision: number;
-      sessionId: string;
-    }): Promise<PushBundlesResult> {
-      const unavailable = (reason: string): PushBundlesResult => ({
-        status: "unavailable",
-        reason,
-      });
-      const [row] = await store.listCheckpoints(input.sessionId, {
-        belowRevision: input.revision + 1,
-        limit: 1,
-      });
-      if (row?.revision !== input.revision) {
-        return unavailable(`no checkpoint row for revision ${input.revision}`);
-      }
-      const judged = await judgeEarlier(row, input.sessionId);
-      if (judged.verdict !== "verified") return unavailable(judged.reason);
-      const { workspace } = judged.manifest;
-      if (
-        workspace.gitCommit !== input.gitCommit &&
-        !(workspace.sources ?? []).some(
-          (source) => source.commit === input.gitCommit,
-        )
-      ) {
-        return unavailable(
-          `revision ${input.revision} carries ${workspace.gitCommit}, not ${input.gitCommit}`,
-        );
-      }
-      const files: string[] = [];
-      let left = maxBundleBytes;
-      for (const [index, link] of chainOf(workspace).entries()) {
-        const path = join(input.directory, `push-${index}.bundle`);
-        const file = await open(path, "wx", 0o600);
-        let body: Awaited<ReturnType<typeof digestObject>>;
-        try {
-          body = await digestObject(
-            objects,
-            link.key,
-            link.version,
-            left,
-            (chunk) => writeFully(file, chunk),
-          );
-        } finally {
-          await file.close();
-        }
-        if (body === undefined || body.status === "over") {
-          return unavailable(`workspace bundle ${link.key} could not be read`);
-        }
-        if (body.sha256 !== link.sha256) {
-          return unavailable(
-            `workspace bundle ${link.key} hashes to ${body.sha256}, not ${link.sha256}`,
-          );
-        }
-        left -= body.bytes;
-        files.push(path);
-      }
-      return { status: "ready", files };
-    },
-
-    /**
-     * What a new execution must download before it may start the engine. A
-     * session with no pointer is a new session, not a broken one; a pointer
-     * whose manifest cannot be read or replayed is reported rather than
-     * approximated, so the worker fails its claim instead of quietly starting
-     * a fresh conversation.
-     */
-    /**
-     * When the pointer's own checkpoint no longer verifies — its manifest or
-     * an object it names was deleted or damaged after the commit — the
-     * committed revisions below it are tried newest first, up to
-     * `maxRestoreFallbacks` of them, and the first that verifies in full is
-     * restored instead. The plan then says so (`fallback`), because resuming
-     * from an older generation loses whatever the newer ones recorded.
-     *
-     * Only a verdict falls back. A store that throws is an outage, not a
-     * missing object: the error goes to the caller as retryable, so a
-     * restore never settles for an older checkpoint because S3 blinked.
-     */
-    async getRestorePlan(input: {
-      runtime: RuntimeFingerprint;
-      /** Profile digests of the configs the session ran before its model moved. */
-      alternateProfileSha256s?: readonly string[];
-      sessionId: string;
-      /** As for requestCheckpoint: the caller's fenced snapshot, when it has one. */
-      pointer?: CheckpointPointer | null;
-    }): Promise<RestorePlanResult> {
-      const pointer: CheckpointPointer | null =
-        input.pointer === undefined
-          ? await store.readPointer(input.sessionId)
-          : input.pointer;
-      if (pointer === null) return { status: "none" };
-      const asked: RestoreRuntime = {
-        runtime: input.runtime,
-        alternates: input.alternateProfileSha256s ?? [],
-      };
-      const pinned = pinnedVersions();
-      const verdict = await judgeManifest({
-        pinned,
-        checkpoint: checkpointRefOf(pointer),
-        sessionId: input.sessionId,
-        // These are the objects finalize already hashed on the way in, and the
-        // worker hashes them again as it downloads them. Re-reading the whole
-        // transcript here would only add a round trip between the two.
-        verified: await verifiedRefs(input.sessionId),
-      });
-      if (verdict.status === "verified") {
-        // A no-op for a checkpoint a locked finalize committed. Any other was
-        // just hashed version by version above, since `verifiedRefs` trusts
-        // none of it, and is held before any worker is told to download it.
-        // The pointer keeps saying it was not, so the next restore hashes it
-        // again: restore does not write the pointer.
-        return restoreFrom(verdict.manifest, pointer, asked, () =>
-          protection === "locked" ? holdAll(pinned.unheld()) : undefined,
-        );
-      }
-      const unavailable = (reason: string): RestorePlanResult => ({
-        status: "unavailable",
-        code: "CHECKPOINT_UNAVAILABLE",
-        reason,
-      });
-      if (!("damaged" in verdict) || maxRestoreFallbacks === 0) {
-        return unavailable(verdict.reason);
-      }
-      const skipped: RestoreFallbackSkip[] = [
-        { revision: pointer.revision, reason: verdict.reason },
-      ];
-      // The walk follows the state each checkpoint was built on, not the
-      // revision numbers: after a fallback the next checkpoint's parent is the
-      // revision restored, and the ones skipped then belong to a history the
-      // session abandoned, however healthy they look later.
-      let tried = 0;
-      for (
-        let parent = parentOf(pointer);
-        parent !== null && tried < maxRestoreFallbacks;
-        tried += 1
-      ) {
-        const [candidate] = await store.listCheckpoints(input.sessionId, {
-          belowRevision: parent + 1,
-          limit: 1,
-        });
-        if (candidate?.revision !== parent) {
-          throw new Error(
-            `Session ${input.sessionId} has no checkpoint row for revision ${parent}, which a later one was built on`,
-          );
-        }
-        const judged = await judgeEarlier(candidate, input.sessionId);
-        switch (judged.verdict) {
-          case "damaged":
-            skipped.push({
-              revision: candidate.revision,
-              reason: judged.reason,
-            });
-            parent = parentOf(candidate);
-            continue;
-          case "refused":
-            return unavailable(
-              `${verdict.reason}; earlier revision ${candidate.revision} is refused, and a refusal is not damage to walk past: ${judged.reason}`,
-            );
-          default:
-            return restoreFrom(judged.manifest, candidate, asked, noop, {
-              pointerRevision: pointer.revision,
-              skipped,
-            });
-        }
-      }
-      return unavailable(
-        tried === 0
-          ? verdict.reason
-          : `${verdict.reason}; none of the ${tried} earlier revisions tried verified either`,
-      );
-    },
+    ...checkpointPushSource(core),
+    ...checkpointOutputs(core),
+    ...checkpointRestore(core),
   };
 }
 
@@ -2389,7 +2121,7 @@ function noop() {
   return undefined;
 }
 
-type RestoreRuntime = {
+export type RestoreRuntime = {
   runtime: RuntimeFingerprint;
   alternates: readonly string[];
 };
@@ -2453,62 +2185,6 @@ function checkpointRefOf(checkpoint: CheckpointPointer): CheckpointRef {
 }
 
 export type CheckpointService = ReturnType<typeof createCheckpointService>;
-
-function planOf(
-  manifest: CheckpointManifest,
-  manifestRef: string,
-  manifestSha256: string,
-  manifestVersion: string | undefined,
-): RestorePlan {
-  const artifacts: RestoreArtifact[] = [
-    {
-      kind: "transcript_root",
-      label: "",
-      objects: manifest.transcripts.root.parts,
-    },
-    ...Object.entries(manifest.transcripts.subagents)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([subpath, revision]): RestoreArtifact => {
-        return {
-          kind: "transcript_subagent",
-          label: subpath,
-          objects: revision.parts,
-        };
-      }),
-  ];
-  // Before the untracked files: they are restored on top of the checkout, and
-  // an ordered download list is the only thing telling a worker so.
-  artifacts.push({
-    kind: "workspace_bundle",
-    label: "",
-    objects: chainOf(manifest.workspace),
-  });
-  if (manifest.workspace.untracked.length > 0) {
-    artifacts.push({
-      kind: "workspace_untracked",
-      label: "",
-      objects: manifest.workspace.untracked,
-    });
-  }
-  return {
-    artifacts,
-    cwd: manifest.cwd,
-    engine: manifest.engine,
-    gitCommit: manifest.workspace.gitCommit,
-    manifestRef,
-    manifestSha256,
-    ...(manifestVersion === undefined ? {} : { manifestVersion }),
-    objectKeys: [
-      ...new Set(
-        artifacts.flatMap((artifact) =>
-          artifact.objects.map((object) => object.key),
-        ),
-      ),
-    ],
-    resume: manifest.resume,
-    revision: manifest.revision,
-  };
-}
 
 /**
  * Reads one object through once, hashing it as it arrives and handing each

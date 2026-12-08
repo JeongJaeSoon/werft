@@ -27,6 +27,7 @@ export function SlackPanel({
         name={agent.name}
         active={agent.active_release_id !== null}
         activeRelease={activeRelease}
+        dmEnabled={agent.dm_enabled}
       />
     </Suspense>
   );
