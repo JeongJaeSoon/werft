@@ -205,7 +205,16 @@ export async function openInterruptFor(
   tx: Database,
   input: { sessionId: string; attemptId: string },
 ) {
-  const [row] = await tx
+  const [row] = await openInterruptQuery(tx, input);
+  return row ?? null;
+}
+
+/** openInterruptFor's read, unrun: a lock-free poll asks it under EXISTS. */
+export function openInterruptQuery(
+  tx: Database,
+  input: { sessionId: string; attemptId: string },
+) {
+  return tx
     .select({
       controlId: controlIntents.id,
       turnSequence: turns.sequence,
@@ -225,7 +234,6 @@ export async function openInterruptFor(
     )
     .orderBy(asc(controlIntents.issuedAt), asc(controlIntents.id))
     .limit(1);
-  return row ?? null;
 }
 
 /** Whether a person asked the turn to stop at all, settled or not. */

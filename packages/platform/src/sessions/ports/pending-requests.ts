@@ -355,6 +355,9 @@ export interface WorkerPendingStore {
   pendingControlAtomic(
     input: PendingControlInput,
   ): Promise<PendingControlResult>;
+  // Read without a lock: whether pendingControlAtomic would hand anything
+  // over or refuse the fence. True sends the poll to the fenced read.
+  pendingControlDue(input: PendingControlInput): Promise<boolean>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
   requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(
