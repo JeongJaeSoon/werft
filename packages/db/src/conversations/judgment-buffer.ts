@@ -243,6 +243,26 @@ export function dropBufferedInputs(
   );
 }
 
+/**
+ * Removes the buffered rows named, as dropBufferedInputs does, adding every
+ * one to its channel's unjudged tally. Returns how many went.
+ */
+export async function dropUnjudgedInputs(
+  tx: Database,
+  ids: readonly string[],
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const gone = await dropBufferedRows(
+    tx,
+    sql`i.id IN (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`,
+  );
+  await tallyUnjudged(tx, gone, true);
+  return gone.length;
+}
+
 /** Removes every agent's buffered row of a message Slack deleted. */
 export function dropBufferedMessage(
   tx: Database,

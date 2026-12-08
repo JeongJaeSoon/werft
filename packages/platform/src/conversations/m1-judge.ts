@@ -27,7 +27,7 @@ import type {
 } from "./conversation-call-executor.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
-import type { SourceKey } from "./source-sets.ts";
+import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 
 /** The answer is one small JSON object, with at most one summary sentence. */
 export const M1_MAX_TOKENS = 400;
@@ -626,16 +626,25 @@ export function createM1Judge(deps: Deps) {
     async catchUp(subject: M1Subject): Promise<M1CatchUp> {
       if (!(await deps.gate(subject))) return { outcome: "closed" };
       const release = await deps.release(subject);
-      if (release.outcome !== "ready") return { outcome: "not_caught_up" };
+      if (release.outcome !== "ready") {
+        return { outcome: "not_caught_up", reason: release.outcome };
+      }
       const system = catchUpSystem(release.instructions);
+      // Its line keeps every source it read: a line past the limit could not
+      // be written, so what it reads is cut to fit and the rest waits.
       const fitted = await deps.context.assemble(subject, {
         instructions: system,
         current: subject.posts,
+        sourceLimit: SOURCE_SET_LIMIT,
       });
-      if (fitted.outcome !== "fitted") return { outcome: "not_caught_up" };
+      if (fitted.outcome !== "fitted") {
+        return { outcome: "not_caught_up", reason: fitted.outcome };
+      }
       const byInput = postsByInput(subject);
       const read = postsOf(byInput, fitted.current);
-      if (read.length === 0) return { outcome: "not_caught_up" };
+      if (read.length === 0 || fitted.sources.overflow) {
+        return { outcome: "not_caught_up", reason: "no_post_fits" };
+      }
       const callKey = conversationCallKeySchema.parse(
         `${subject.key}-catchup:summary`,
       );
@@ -664,7 +673,9 @@ export function createM1Judge(deps: Deps) {
           `Catch-up call ${callKey} not issued: ${result.outcome}`,
         );
       }
-      if (result.outcome !== "answered") return { outcome: "not_caught_up" };
+      if (result.outcome !== "answered") {
+        return { outcome: "not_caught_up", reason: result.outcome };
+      }
       return {
         outcome: "caught_up",
         read,
@@ -678,13 +689,14 @@ export function createM1Judge(deps: Deps) {
 /** What a catch-up came to. `closed`: the switch went down; nothing is done. */
 export type M1CatchUp =
   | { outcome: "closed" }
-  | { outcome: "not_caught_up" }
+  | { outcome: "not_caught_up"; reason: string }
   | {
       outcome: "caught_up";
-      /** The posts put in the call: read, so gone from the buffer next. */
+      /** The posts put in the call. */
       read: M1Post[];
-      /** Posts the context had no room for: to a later catch-up. */
+      /** Posts the context or the source limit had no room for: to a later catch-up. */
       left: M1Post[];
+      /** Null only when the model found nothing worth keeping. */
       summary: M1SummaryDraft | null;
     };
 

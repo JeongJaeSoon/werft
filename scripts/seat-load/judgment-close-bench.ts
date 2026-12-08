@@ -164,7 +164,8 @@ try {
   const batches = createPostgresJudgmentBatchStore(benchDb);
   const times: number[] = [];
   let closedCount = 0;
-  // closeNext looks twice: past-their-time channels first, then the rest.
+  // closeNext looks twice: fresh channels to judge first, then the channels
+  // behind, to catch up.
   const looks: { look: string; sql: string; plan: unknown }[] = [];
   for (let i = 0; i < CLOSES; i += 1) {
     const t = performance.now();
@@ -176,7 +177,7 @@ try {
     }
     if (i > 0) continue;
     // Explained with all but one channel still waiting.
-    for (const [n, look] of ["stale", "channels"].entries()) {
+    for (const [n, look] of ["fresh", "behind"].entries()) {
       const query = captured[n];
       if (!query) continue;
       const r = await benchPool.query(

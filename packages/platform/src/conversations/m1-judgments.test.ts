@@ -82,6 +82,7 @@ const judgeOf = (
   ) => Promise<M1Judgment>,
   caughtUp: (subject: M1Subject) => Promise<M1CatchUp> = async () => ({
     outcome: "not_caught_up",
+    reason: "no_active_release",
   }),
 ): M1Judge & {
   subjects: M1Subject[];
@@ -160,14 +161,18 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const lines: { text: string; expectedVersion: number }[] = [];
   const order: ("line" | "record")[] = [];
   const dropped: (readonly string[])[] = [];
+  const unjudged: (readonly string[])[] = [];
+  const kept: (readonly string[])[] = [];
   const store: Pick<
     M1JudgmentStore,
     "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropCaughtUp: async (_batch, posts) => {
+    dropCaughtUp: async (_batch, posts, options) => {
       dropped.push(posts);
+      if (options?.unjudged === true) unjudged.push(posts);
+      return posts.length;
     },
     writeSummaryLine: async (_batch, line) => {
       lines.push({ text: line.text, expectedVersion: line.expectedVersion });
@@ -183,6 +188,7 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
     },
     recordBatch: async (_batch, record, judged, options = {}) => {
       order.push("record");
+      kept.push(options.left ?? []);
       recorded.push({
         record,
         judged: judged.map((post) => post.inputId),
@@ -198,7 +204,7 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
       );
     },
   };
-  return { recorded, lines, order, dropped, store };
+  return { recorded, lines, order, dropped, unjudged, kept, store };
 }
 
 const judgedQuiet = (subject: M1Subject): M1Judgment => ({
@@ -367,8 +373,9 @@ describe("createM1BatchJudge", () => {
     },
   );
 
-  test("a judgment that lost its wait is not judged again: its voided result is final, and nothing is left to a later batch", async () => {
+  test("a judgment that lost its wait is not judged again: its voided result is final, and only what the context had no room for is left to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
+    const roomless = batch.inputs[1]?.inputId;
     const judge = judgeOf(async (subject, options) => {
       await options?.wait?.resume(new Date(0));
       return {
@@ -399,7 +406,7 @@ describe("createM1BatchJudge", () => {
     }).judge(batch);
     expect(judge.subjects).toHaveLength(1);
     expect(recorded.map((each) => each.final)).toEqual([true]);
-    expect(result).toEqual({ modelCalled: true, left: [] });
+    expect(result).toEqual({ modelCalled: true, left: [roomless] });
   });
 
   test("no record (gate closed) writes nothing", async () => {
@@ -456,7 +463,10 @@ describe("createM1BatchJudge's catch-up", () => {
         async () => {
           throw new Error("no judgment");
         },
-        async () => ({ outcome }),
+        async (): Promise<M1CatchUp> =>
+          outcome === "closed"
+            ? { outcome }
+            : { outcome, reason: "no_active_release" },
       );
       const { recorded, lines, dropped, store } = batchStore();
       const result = await createM1BatchJudge({ judge, store }).catchUp(
@@ -744,24 +754,22 @@ describe("createM1BatchJudge at check spot ② (a1/J6)", () => {
     expect(recorded[1]?.readAt).toBe("t1");
   });
 
-  test("voided again: nothing is left to a later batch", async () => {
+  test("voided again: what the context had no room for is not removed with what it judged, but goes to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
     const [one, two] = batch.inputs;
     if (!one || !two) throw new Error("two");
+    // The older post has no room in the call, the first time and again.
     const judge = judgeOf(async (subject) => ({
       ...judgedQuiet(subject),
-      left: subject.posts.filter((post) => post.ts === "1.2"),
+      left: subject.posts.filter((post) => post.ts === "1.1"),
     }));
-    const { store } = batchStore([
+    const { store, kept, recorded } = batchStore([
       {
         outcome: "voided",
         reason: "voided_by_edit",
-        remaining: [one, two].map(({ inputId, ts }) => ({
-          inputId,
-          ts,
-          body: "edited",
-          editMark: "m1",
-        })),
+        remaining: [
+          { inputId: two.inputId, ts: "1.2", body: "edited", editMark: "m1" },
+        ],
         readAt: "t1",
       },
       {
@@ -773,7 +781,9 @@ describe("createM1BatchJudge at check spot ② (a1/J6)", () => {
     ]);
     const result = await createM1BatchJudge({ judge, store }).judge(batch);
     expect(judge.subjects).toHaveLength(2);
-    expect(result).toEqual({ modelCalled: true, left: [] });
+    expect(recorded[1]?.final).toBe(true);
+    expect(kept[1]).toEqual([one.inputId]);
+    expect(result).toEqual({ modelCalled: true, left: [one.inputId] });
   });
 
   test("the gate closed at the write: nothing judged again", async () => {
@@ -1214,7 +1224,7 @@ describe("createM1JudgmentRunner", () => {
           return { outcome: "catch_up", batch };
         },
       },
-      store: { ...store, dropCaughtUp: async () => {} },
+      store: { ...store, dropCaughtUp: async () => 0 },
       judge,
       logger: quietLogger,
       slots: async () => 1,

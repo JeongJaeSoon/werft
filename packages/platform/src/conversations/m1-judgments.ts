@@ -134,23 +134,30 @@ export interface M1JudgmentStore {
   /**
    * Writes a batch's record and removes the buffered messages it judged;
    * `closed`, writing and removing nothing, when the gate has closed.
-   * `final`: the judgment again, whose voiding removes what it judged.
+   * `final`: the judgment again, whose voiding removes the batch's buffered
+   * posts but those in `left`, which the context had no room for.
    */
   recordBatch(
     batch: JudgmentBatch,
     record: M1Record,
     judged: readonly M1ReadPost[],
-    options?: { final?: boolean; readAt?: string },
+    options?: {
+      final?: boolean;
+      readAt?: string;
+      left?: readonly ConversationInputId[];
+    },
   ): Promise<M1BatchWrite>;
   /**
    * Removes the buffered posts of a catch-up batch its call read, once its
    * line is written; none when the gate has closed. It writes no record: a
-   * catch-up judges nothing.
+   * catch-up judges nothing. `unjudged`: they go with no line, so they are
+   * added to the channel's unjudged tally. Returns how many went.
    */
   dropCaughtUp(
     batch: JudgmentBatch,
     posts: readonly ConversationInputId[],
-  ): Promise<void>;
+    options?: { unjudged?: boolean },
+  ): Promise<number>;
   /**
    * Gives up the replies that waited past the buffer's time or whose judge
    * died, then takes the oldest waiting one with the other replies waiting
@@ -533,6 +540,7 @@ export function createM1BatchJudge(deps: {
           {
             // One that lost its wait holds no slot to be judged again with.
             final: rejudge || wait.lost,
+            left: ids(left),
             ...(readAt === undefined ? {} : { readAt }),
           },
         );
@@ -541,10 +549,11 @@ export function createM1BatchJudge(deps: {
         }
         if (written.outcome !== "voided") break;
         logVoided(deps.logger, record, written.reason);
-        // Voided again: the store dropped what the batch still held.
+        // Voided again: the store dropped what it judged; what the context
+        // had no room for goes to the next batch.
         if (rejudge || wait.lost) {
           if (lineWritten) await fold(batch);
-          return { modelCalled, left: [] };
+          return { modelCalled, left: ids(left) };
         }
         if (written.remaining.length === 0) break;
         readAt = written.readAt;
@@ -564,8 +573,12 @@ export function createM1BatchJudge(deps: {
       if (lineWritten) await fold(batch);
       return { modelCalled, left: ids(left) };
     },
-    // Its posts stay in the batch unless the call read them, for the next
-    // catch-up. It makes no M1 call, so `modelCalled` is false.
+    // Its posts stay in the batch unless the call read them and its line is
+    // in the summary, or it found nothing worth keeping: one not written
+    // (copied, invalid, lost) leaves them for the next catch-up, which reads
+    // them again. A channel
+    // gone takes them, counted unjudged. It makes no M1 call, so
+    // `modelCalled` is false.
     async catchUp(batch) {
       const caught = await deps.judge.catchUp(subjectOfBatch(batch));
       if (caught.outcome !== "caught_up") {
@@ -573,22 +586,35 @@ export function createM1BatchJudge(deps: {
           deps.logger?.info?.("Overheard catch-up not made", {
             batch_id: batch.id,
             post_count: batch.inputs.length,
+            reason: caught.reason,
           });
         }
         return { modelCalled: false, left: [] };
       }
       const line =
         caught.summary === null
-          ? null
+          ? "nothing_to_keep"
           : await writeM1SummaryLine(deps.store, batch, caught.summary);
-      // The gate closed under the line: nothing more is done.
-      if (line !== null || caught.summary === null) {
-        await deps.store.dropCaughtUp(batch, ids(caught.read));
+      let dropped = 0;
+      // `skipped`: a message it read was deleted or edited since, which takes
+      // a written line away alike.
+      if (
+        line === "nothing_to_keep" ||
+        line === "written" ||
+        line === "skipped"
+      ) {
+        dropped = await deps.store.dropCaughtUp(batch, ids(caught.read));
+      } else if (line === "channel_gone") {
+        dropped = await deps.store.dropCaughtUp(batch, ids(caught.read), {
+          unjudged: true,
+        });
       }
+      // null: the gate closed under the line, and nothing more is done.
       deps.logger?.info?.("Overheard catch-up", {
         batch_id: batch.id,
         read_count: caught.read.length,
         left_count: caught.left.length,
+        dropped_count: dropped,
         summary: line,
       });
       if (line === "written") await fold(batch);

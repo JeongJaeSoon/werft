@@ -85,7 +85,10 @@ const judgeWith = (
     left: [],
     modelCalled: true,
   }),
-  catchUp: async () => ({ outcome: "not_caught_up" }),
+  catchUp: async () => ({
+    outcome: "not_caught_up",
+    reason: "no_active_release",
+  }),
 });
 
 function speakerOf(fail = false) {
@@ -109,7 +112,7 @@ function storeOf(writes: M1BatchWrite[] = []) {
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropCaughtUp: async () => {},
+    dropCaughtUp: async () => 0,
     writeSummaryLine: async () => {
       throw new Error("no line is written here");
     },

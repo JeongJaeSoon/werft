@@ -457,7 +457,10 @@ describe("a catch-up", () => {
     async (result) => {
       const { judge, runs } = judgeWith([result]);
       const caught = await judge.catchUp(subjectOf(post("a", "1.1")));
-      expect(caught).toEqual({ outcome: "not_caught_up" });
+      expect(caught).toEqual({
+        outcome: "not_caught_up",
+        reason: result.outcome,
+      });
       expect(runs).toHaveLength(1);
     },
   );

@@ -1813,5 +1813,36 @@ describe("judgment batches", () => {
       expect(await heldTs()).toEqual([judging]);
       expect(await tally()).toEqual({ rateLimited: 0, unjudged: 2 });
     });
+
+    test("a catch-up's posts removed with no line, as their channel went, are counted unjudged; removed under a line, none is", async () => {
+      const batches = createPostgresJudgmentBatchStore(db);
+      const store = createPostgresM1JudgmentStore(db);
+      const catchUpAt = async (ms: number) => {
+        const closed = await batches.closeNext({ now: at(ms) });
+        if (closed?.outcome !== "catch_up") throw new Error("no catch-up");
+        return closed.batch;
+      };
+      const idsOf = (batch: JudgmentBatch) =>
+        batch.inputs.map((input) => input.inputId);
+
+      await post(0);
+      await post(1 * SEC);
+      const read = await catchUpAt(OVERHEARD_FRESH_MS + 2 * SEC);
+      expect(await store.dropCaughtUp(read, idsOf(read))).toBe(2);
+      await batches.finish(read.id, { modelCalled: false, left: [] });
+      expect(await heldTs()).toEqual([]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+
+      await post(10 * MIN);
+      const gone = await post(10 * MIN + 1 * SEC);
+      const unread = await catchUpAt(10 * MIN + OVERHEARD_FRESH_MS + 2 * SEC);
+      const [first] = idsOf(unread);
+      if (first === undefined) throw new Error("no post");
+      expect(
+        await store.dropCaughtUp(unread, [first], { unjudged: true }),
+      ).toBe(1);
+      expect(await heldTs()).toEqual([gone]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 1 });
+    });
   });
 });

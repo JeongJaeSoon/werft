@@ -30,6 +30,7 @@ import {
   createChannelSummaryFoldStore,
   dropBufferedInputs,
   dropTopicIfEmpty,
+  dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
@@ -474,10 +475,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    async dropCaughtUp(batch, posts) {
-      if (posts.length === 0) return;
-      await db.transaction(async (tx) => {
-        if (!(await gateOpenIn(tx, batch, true))) return;
+    async dropCaughtUp(batch, posts, options = {}) {
+      if (posts.length === 0) return 0;
+      return db.transaction(async (tx) => {
+        if (!(await gateOpenIn(tx, batch, true))) return 0;
         // Only rows the batch still holds: one moved since is not its own.
         const held = rowsOf<{ id: string }>(
           await tx.execute(sql`
@@ -488,7 +489,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 sql`, `,
               )})`),
         );
-        await dropBufferedInputs(
+        const drop =
+          options.unjudged === true ? dropUnjudgedInputs : dropBufferedInputs;
+        return drop(
           tx,
           held.map((row) => row.id),
         );
@@ -587,7 +590,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             };
           }
           // Judged once more and voided again: the batch's buffered rows go,
-          // those the judgment again had no room for too, so no third call.
+          // so no third call, but those it had no room for, for a later batch.
+          const roomless = new Set<string>(options.left ?? []);
           const held = rowsOf<{ id: string }>(
             await tx.execute(sql`
               SELECT id FROM conversation_inputs
@@ -596,7 +600,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           );
           await dropBufferedInputs(
             tx,
-            held.map((row) => row.id),
+            held.flatMap((row) => (roomless.has(row.id) ? [] : [row.id])),
           );
           return {
             outcome: "voided",
