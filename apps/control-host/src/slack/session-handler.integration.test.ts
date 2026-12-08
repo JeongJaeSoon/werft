@@ -448,7 +448,13 @@ let eventCounter = 0;
 async function deliver(
   fixture: Fixture,
   event: Record<string, unknown>,
-  options: { teamId?: string; thread?: boolean; eventId?: string } = {},
+  options: {
+    teamId?: string;
+    thread?: boolean;
+    eventId?: string;
+    // As intake reads a stop word; left out, as an older image wrote it.
+    stopWord?: true;
+  } = {},
 ) {
   eventCounter += 1;
   const eventId = options.eventId ?? `Ev${eventCounter}`;
@@ -470,6 +476,7 @@ async function deliver(
       options.thread === false
         ? null
         : slackConversationKey(fixture.slackAppId, event),
+    ...(options.stopWord ? { stopWord: true } : {}),
   });
 }
 
@@ -11539,7 +11546,7 @@ describe.each(ENGINES)(
         | "closed" = "active",
     ) {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
-      const { handle, notices } = handler();
+      const { handle, notices, threadNotices } = handler();
       await deliver(fixture, mention(THREAD));
       expect(await drain(handle)).toMatchObject({ processed: 1 });
       const [session] = await sessionsOf(fixture);
@@ -11549,7 +11556,7 @@ describe.each(ENGINES)(
         .set({ status, admissionState: admission })
         .where(eq(sessions.id, session.id));
       await rollout(fixture, "on");
-      return { fixture, handle, notices, sessionId: session.id };
+      return { fixture, handle, notices, threadNotices, sessionId: session.id };
     }
     const reply = (text = "and the next step") =>
       message(REPLY, { thread_ts: THREAD, text });
@@ -13342,6 +13349,208 @@ describe.each(ENGINES)(
         ]);
       });
 
+      const STOP = "100.000400";
+      const stopWord = (ts = STOP) =>
+        message(ts, { thread_ts: THREAD, text: "stop" });
+      const t = slackInboundEvents;
+      /**
+       * The reply looked at again with its turn made: it waits for the turn's
+       * end. Put an hour off, its mark with it, so no look of the test's
+       * comes due before the stop word.
+       */
+      const waitsForAnswer = async (
+        handle: ReturnType<typeof handler>["handle"],
+      ) => {
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const marked = await db
+          .update(t)
+          .set({
+            nextAttemptAt: sql`${t.nextAttemptAt} + interval '1 hour'`,
+            answerWaitUntil: sql`${t.answerWaitUntil} + interval '1 hour'`,
+          })
+          .where(
+            and(
+              eq(t.status, "received"),
+              sql`${t.answerWaitUntil} = ${t.nextAttemptAt}`,
+            ),
+          )
+          .returning({ id: t.id });
+        expect(marked).toHaveLength(1);
+      };
+      const turnStates = (sessionId: string) =>
+        db
+          .select({
+            sequence: turns.sequence,
+            status: turns.status,
+            terminalReason: turns.terminalReason,
+          })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+          .orderBy(asc(turns.sequence));
+      const replyRow = async () =>
+        (
+          await db
+            .select({ status: t.status })
+            .from(t)
+            .where(sql`${t.payload} -> 'event' ->> 'ts' = ${REPLY}`)
+        ).map((row) => row.status);
+      const threadLines = () =>
+        db
+          .select({
+            dedupeKey: schema.slackOutbox.dedupeKey,
+            text: sql<string>`${schema.slackOutbox.body} ->> 'text'`,
+          })
+          .from(schema.slackOutbox)
+          .where(eq(schema.slackOutbox.kind, "failure_notice"));
+      const admissionOf = async (sessionId: string) =>
+        (
+          await db
+            .select({ admission: sessions.admissionState })
+            .from(sessions)
+            .where(eq(sessions.id, sessionId))
+        )[0]?.admission;
+      const CANCELLED_FIRST = [
+        { sequence: 1, status: "cancelled", terminalReason: "stop_requested" },
+      ];
+
+      test("By The Way: a stop word written while a reply waits for its unasked turn's end is taken at once, not behind the reply", async () => {
+        const { fixture, handle, threadNotices, sessionId } =
+          await btwTurnMade(false);
+        await waitsForAnswer(handle);
+        await deliver(fixture, stopWord(), { stopWord: true });
+        expect(await drain(handle)).toMatchObject({
+          processed: 1,
+          deferred: 0,
+          failed: 0,
+        });
+        expect(await turnStates(sessionId)).toEqual(CANCELLED_FIRST);
+        expect(threadNotices).toMatchObject([
+          { notice: { message: "sessionStoppedQueued", count: 1 } },
+        ]);
+        expect(await admissionOf(sessionId)).toBe("active");
+        // The reply still waits for its turn.
+        expect(await replyRow()).toEqual(["received"]);
+      });
+
+      test("By The Way: a stop word written while a reply waits for M1's judgment waits behind it, as before", async () => {
+        const { fixture, handle, threadNotices, sessionId } =
+          await workThread("queued");
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await db
+          .update(t)
+          .set({ nextAttemptAt: sql`${t.nextAttemptAt} + interval '1 hour'` })
+          .where(eq(t.status, "received"));
+        await deliver(fixture, stopWord(), { stopWord: true });
+        expect(await drain(handle)).toMatchObject({
+          processed: 0,
+          deferred: 0,
+        });
+        expect(await turnStates(sessionId)).toEqual([
+          { sequence: 1, status: "queued", terminalReason: null },
+        ]);
+        expect(threadNotices).toEqual([]);
+      });
+
+      test("By The Way: a stop word an older image recorded (no stop word mark) waits behind a reply waiting for its turn's end, as before", async () => {
+        const { fixture, handle, threadNotices, sessionId } =
+          await btwTurnMade(false);
+        await waitsForAnswer(handle);
+        await deliver(fixture, stopWord());
+        expect(await drain(handle)).toMatchObject({
+          processed: 0,
+          deferred: 0,
+        });
+        expect(await turnStates(sessionId)).toEqual([
+          { sequence: 1, status: "queued", terminalReason: null },
+        ]);
+        expect(threadNotices).toEqual([]);
+      });
+
+      test("By The Way: a reply written before a stop word the stop went ahead of, whose turn did not answer it, is cancelled as the stop's queued input: no turn, its held row gone, one line, the session active", async () => {
+        const { fixture, handle, sessionId } = await btwTurnMade(false);
+        await waitsForAnswer(handle);
+        await deliver(fixture, stopWord(), { stopWord: true });
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        await answerUnasked("budget_refused");
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await turnStates(sessionId)).toEqual(CANCELLED_FIRST);
+        expect(await replyInput()).toEqual([]);
+        expect(await threadLines()).toEqual([
+          {
+            dedupeKey: expect.stringMatching(/:stop:100\.000400:100\.000200$/),
+            text: "Stopped the task as you asked. 1 waiting messages were not processed either. Write in this thread again to carry on.",
+          },
+        ]);
+        expect(await admissionOf(sessionId)).toBe("active");
+      });
+
+      test("By The Way: a reply cancelled by a later stop that two passes handle has its held row let go and its line said once", async () => {
+        const { fixture, handle, sessionId } = await btwTurnMade(false);
+        await waitsForAnswer(handle);
+        await deliver(fixture, stopWord(), { stopWord: true });
+        await drain(handle);
+        await answerUnasked("budget_refused");
+        await due();
+        // The first pass's lease runs out before it completes; a second
+        // pass takes the row and completes it, then the first one's
+        // completion comes.
+        const store = createPostgresSlackInboundEventStore(db);
+        let late: (() => Promise<boolean>) | undefined;
+        const slow: SurfaceInboundEventStore = {
+          ...store,
+          async complete(fence, input) {
+            if (late !== undefined) return store.complete(fence, input);
+            late = () => store.complete(fence, input);
+            await db
+              .update(t)
+              .set({ leaseExpiresAt: sql`now()` })
+              .where(eq(t.id, fence.id));
+            return false;
+          },
+        };
+        expect(await drain(handle, slow)).toMatchObject({
+          claimed: 2,
+          lost: 1,
+          processed: 1,
+        });
+        expect(await late?.()).toBe(false);
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await replyInput()).toEqual([]);
+        expect(await threadLines()).toHaveLength(1);
+        // Ended, its payload cleared with it.
+        expect(await replyRow()).toEqual([]);
+        expect(await inboxStatuses()).not.toContain("received");
+      });
+
+      test("By The Way: a reply written after the stop word is the work's next turn when its turn does not answer it, as before", async () => {
+        const { fixture, handle, threadNotices, sessionId } =
+          await workThread("queued");
+        await deliver(fixture, stopWord("100.000150"), { stopWord: true });
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(threadNotices).toHaveLength(1);
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const { speaker, outcomes } = issuing();
+        await judgeReplies("btw", speaker);
+        expect(outcomes).toEqual(["issued"]);
+        await answerUnasked("budget_refused");
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+        expect(await turnStates(sessionId)).toEqual([
+          ...CANCELLED_FIRST,
+          { sequence: 2, status: "queued", terminalReason: null },
+        ]);
+        expect(await threadLines()).toEqual([]);
+      });
+
       test("By The Way: work open, a reply that only asks whose turn found it deleted (source_deleted): it goes on to the work, which takes no deleted post", async () => {
         const { fixture, handle, sessionId } = await btwTurnMade(false);
         await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
@@ -13807,6 +14016,7 @@ describe.each(ENGINES)(
             rule: { decision: "reply", reason: "default_reply" },
             waitMs: 30_000,
             sessionId: randomUUID(),
+            stopKeyPrefix: `slack-stop:${TEAM}:${CHANNEL}:`,
           });
         expect(await look()).toBe("session");
         // As a retry after the work's append failed looks again.
@@ -13852,6 +14062,7 @@ describe.each(ENGINES)(
             rule: { decision: "reply", reason: "default_reply" },
             waitMs: 30_000,
             sessionId: randomUUID(),
+            stopKeyPrefix: `slack-stop:${TEAM}:${CHANNEL}:`,
           }),
         ).toBe("session");
         expect(await replyInput()).toEqual([
