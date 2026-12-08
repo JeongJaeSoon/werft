@@ -245,17 +245,27 @@ services:
     # Every worker's only way out: one that dies comes back as the same
     # container, still on the worker networks it was on.
     restart: unless-stopped
-    # Memory budget, as an upper bound rather than a measurement:
-    #   512 MiB of credential route request bodies
-    #     (DEFAULT_MAX_BODY_BYTES_IN_FLIGHT, apps/egress-proxy/src/credential.ts)
+    # The proxy solves its request body rooms from this memory at start
+    # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
+    # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB):
+    #   (object store request bodies on the credential routes + model calls'
+    #     + every other credential route's, shared 4:4:1; at 5120 MiB that is
+    #     512 + 492 + 123 = 1127 MiB, each room at least its largest single
+    #     body: 512, 32 and 32 MiB)
+    #   x 2.02, the most RSS per body byte held of four runs: 1024 MiB of
+    #     bodies held took the proxy's RSS from 56 to 1711-2126 MiB, 1.62 to
+    #     2.02 times (VmRSS in /proc, oven/bun:1.3.14 on Linux) = 2277 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
     #   + 2048 MiB of forward proxy queues (256 connections x 2 x 4 MiB,
-    #     apps/egress-proxy/src/proxy.ts; a queue passes its cap by at most
-    #     the one read that crossed it)
-    #   + 256 MiB for Bun itself = 2880 MiB, under 3072 MiB
-    # Change it with those caps: a limit under their sum hands the choice of
-    # which exchange fails to the OOM killer.
-    mem_limit: 3072m
+    #     apps/egress-proxy/src/proxy.ts; on Bun 1.3.14 one read event can
+    #     push a queue tens of MiB past 4 MiB, 83 MiB at the peak seen on
+    #     macOS, but the excess does not keep growing)
+    #   + 256 MiB for Bun itself = 4645 MiB, the sum while queues stay at
+    #     their set sizes, 475 MiB under 5120 MiB for queues past them
+    # At 4050 MiB and under, the rooms held at their largest single body
+    # take the sum past the memory and the proxy logs a warning at start.
+    # EGRESS_BODY_ROOM_*_MIB set a room by hand.
+    mem_limit: 5120m
 
   # `apps` profile: the sessions API and the scheduler.
   # `docker compose --profile apps up -d --build`.
@@ -520,7 +530,8 @@ services:
       - /conversation:uid=1000,gid=1000,mode=0700
       - /workspace:ro,size=4k
     restart: unless-stopped
-    # Up to 8 live topic engines (~215 MiB each) beside the loop, as the chart's.
+    # Read by the runtime as its cgroup's memory limit, as the chart's: it runs
+    # (limit - 512 MiB) / 250 MiB turns at once, 8 here. Raise it for more.
     mem_limit: 2560m
 
   # The control host's scheduler role: the same pass loop as the

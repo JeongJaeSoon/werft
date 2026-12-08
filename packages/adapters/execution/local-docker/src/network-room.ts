@@ -1,6 +1,35 @@
 import { type ExecutionRef, ExecutionRoomError } from "@werft-ai/platform";
 import { LABELS } from "./backend.ts";
-import type { DockerClient } from "./docker-client.ts";
+import { DockerApiError, type DockerClient } from "./docker-client.ts";
+
+/**
+ * The daemon's words for a network create that found every predefined
+ * address pool taken: its allocator before Docker 27 says the first
+ * (NotFound, 404), from 27 on the second (InvalidParameter, 400). The status
+ * moved between versions and means other refusals too, so the words decide.
+ */
+const ADDRESS_POOLS_USED_UP = [
+  "could not find an available, non-overlapping IPv4 address pool among the defaults",
+  "all predefined address pools have been fully subnetted",
+];
+
+/**
+ * A network create refused because the daemon has no address left to give,
+ * as room to wait for: nothing was built, and a worker network that goes
+ * gives its subnet back. Any other refusal is not this, and null.
+ */
+export function addressPoolRoomError(
+  ref: ExecutionRef,
+  error: unknown,
+): ExecutionRoomError | null {
+  if (!(error instanceof DockerApiError)) return null;
+  const words = ADDRESS_POOLS_USED_UP.find((w) => error.body.includes(w));
+  if (words === undefined) return null;
+  return new ExecutionRoomError(
+    ref,
+    `the Docker daemon has no network address left for a new worker network (${words})`,
+  );
+}
 
 /**
  * Refuses a launch whose network does not exist yet while the daemon holds

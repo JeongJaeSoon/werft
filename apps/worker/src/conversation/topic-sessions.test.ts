@@ -3,9 +3,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CONVERSATION_RUNTIME_TURN_CONCURRENCY,
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
-  CONVERSATION_TOPIC_SESSION_LIMIT,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
   conversationRuntimeTurnSchema,
@@ -36,9 +34,12 @@ const topic = () => crypto.randomUUID() as ConversationTopicId;
  * An engine module whose every run answers each input it is sent with
  * `reply(input)`, or ends the turn in error when that is null; it counts
  * starts and closes, and keeps what each run was sent and the process
- * observer it was started under.
+ * observer it was started under. Each run's `ready` waits on `ready()`.
  */
-function engine(reply: (text: string) => string | null = () => "ok") {
+function engine(
+  reply: (text: string) => string | null = () => "ok",
+  ready: () => Promise<void> = async () => {},
+) {
   const runs: { sent: string[]; closed: boolean }[] = [];
   const observers: RuntimeHostDeps["processObserver"][] = [];
   const module = {
@@ -56,7 +57,10 @@ function engine(reply: (text: string) => string | null = () => "ok") {
         const waiting: ((event: RuntimeEvent[]) => void)[] = [];
         const queued: RuntimeEvent[][] = [];
         return {
-          ready: async () => ({}),
+          ready: async () => {
+            await ready();
+            return {};
+          },
           send: ({ message }: { message: string }) => {
             record.sent.push(message);
             const answer = reply(message);
@@ -137,13 +141,19 @@ function turnOf(
   });
 }
 
-function setup(options: { maxBytes?: number; limit?: number } = {}) {
+function setup(
+  options: {
+    maxBytes?: number;
+    room?: number;
+    ready?: () => Promise<void>;
+  } = {},
+) {
   let clock = 0;
-  const e = engine();
+  const e = engine(undefined, options.ready);
   const relay = fakePermitRelay();
   const sessions = new TopicSessions(new TopicDirectories(root), relay, {
     now: () => clock,
-    ...(options.limit === undefined ? {} : { limit: options.limit }),
+    ...(options.room === undefined ? {} : { room: options.room }),
   });
   const runner = createConversationTurnRunner({
     runtime: e.module,
@@ -288,12 +298,9 @@ describe("a topic's session", () => {
 });
 
 describe("the runtime's sessions", () => {
-  test(`hold ${CONVERSATION_TOPIC_SESSION_LIMIT} at most: one more drops the one idle longest`, async () => {
+  test("hold 8 at most when no memory bound is read: one more drops the one idle longest", async () => {
     const s = setup();
-    const topics = Array.from(
-      { length: CONVERSATION_TOPIC_SESSION_LIMIT },
-      topic,
-    );
+    const topics = Array.from({ length: 8 }, topic);
     for (const t of topics) {
       await s.run(turnOf(t, "hi"));
       s.tick(1_000);
@@ -304,25 +311,15 @@ describe("the runtime's sessions", () => {
     const extra = topic();
     await s.run(turnOf(extra, "hi"));
 
-    expect(s.sessions.size).toBe(CONVERSATION_TOPIC_SESSION_LIMIT);
+    expect(s.sessions.size).toBe(8);
     expect(s.runs.map((run) => run.closed)).toEqual([
       false,
       true,
-      ...Array(CONVERSATION_TOPIC_SESSION_LIMIT - 1).fill(false),
+      ...Array(7).fill(false),
     ]);
     expect(
       await stat(join(root, topics[1] as string)).catch(() => null),
     ).toBeNull();
-  });
-
-  test("run 8 turns at once, no more than the sessions the runtime keeps", () => {
-    expect(CONVERSATION_RUNTIME_TURN_CONCURRENCY).toBe(8);
-    expect(CONVERSATION_TOPIC_SESSION_LIMIT).toBe(8);
-    // Every running turn holds a session: more turns than sessions would
-    // leave one with no idle session to drop for room.
-    expect(CONVERSATION_RUNTIME_TURN_CONCURRENCY).toBeLessThanOrEqual(
-      CONVERSATION_TOPIC_SESSION_LIMIT,
-    );
   });
 
   test("a held topic's session is left by a sweep though its idle time is up, and dropped by the next sweep once released", async () => {
@@ -376,7 +373,7 @@ describe("the runtime's sessions", () => {
   });
 
   test("room for one more is made of the idle sessions alone: a held one stays, though it has been idle longest", async () => {
-    const s = setup({ limit: 2 });
+    const s = setup({ room: 2 });
     const [heldLongest, idle, extra] = [topic(), topic(), topic()];
     await s.run(turnOf(heldLongest, "hi"));
     s.tick(1_000);
@@ -391,14 +388,36 @@ describe("the runtime's sessions", () => {
     expect((await readdir(root)).sort()).toEqual([heldLongest, extra].sort());
   });
 
-  test("turns of more topics than the limit, all held at once, each get a session: none is dropped under its turn", async () => {
-    const s = setup({ limit: 2 });
+  test("turns of more topics than the room, all held at once, each get a session: none is dropped under its turn", async () => {
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    let arrived = () => {};
+    const s = setup({
+      room: 2,
+      ready: () => {
+        arrived();
+        return gate;
+      },
+    });
     const topics = [topic(), topic(), topic()];
-    for (const t of topics) s.sessions.hold(t);
+    const turns = [];
+    // One topic at a time, each once the turn before runs in its session:
+    // file I/O never decides the order, and no turn ends before all run.
+    for (const t of topics) {
+      const here = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      turns.push(s.run(turnOf(t, "hi")));
+      await here;
+    }
+    // The third was opened past the room while the other two were held.
+    expect(s.sessions.size).toBe(3);
+    expect(s.runs.map((run) => run.closed)).toEqual([false, false, false]);
 
-    const results = await Promise.all(
-      topics.map((t) => s.run(turnOf(t, "hi"))),
-    );
+    go();
+    const results = await Promise.all(turns);
 
     expect(results.map((result) => result.outcome)).toEqual([
       "completed",
@@ -408,8 +427,8 @@ describe("the runtime's sessions", () => {
     expect(s.runs.map((run) => run.closed)).toEqual([false, false, false]);
   });
 
-  test("turns of as many topics as the limit, opened at once, leave no more sessions than the limit", async () => {
-    const s = setup({ limit: 2 });
+  test("turns of as many topics as the room, opened at once, leave no more sessions than the room", async () => {
+    const s = setup({ room: 2 });
     const before = [topic(), topic()];
     for (const t of before) await s.run(turnOf(t, "hi"));
     s.tick(1_000);
@@ -454,7 +473,7 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
  * Sessions whose engines exit when the test says, with what happened to them
  * in order: no process is signalled, and no clock decides.
  */
-function held(options: { limit?: number } = {}) {
+function held(options: { room?: number } = {}) {
   const log: string[] = [];
   let clock = 0;
   const answers: ((exited: boolean) => void)[] = [];
@@ -482,7 +501,7 @@ function held(options: { limit?: number } = {}) {
   const sessions = new TopicSessions(new Logged(root), relay, {
     engines: () => engines,
     now: () => clock,
-    ...(options.limit === undefined ? {} : { limit: options.limit }),
+    ...(options.room === undefined ? {} : { room: options.room }),
   });
   const run = {
     events: () => (async function* () {})(),
@@ -720,8 +739,8 @@ describe("a dropped session's directory", () => {
     expect(await readdir(root)).toEqual([fresh]);
   });
 
-  test("a session dropped at the limit whose engine's exit is not seen does not fail the topic being opened, nor cost it a second wait", async () => {
-    const s = held({ limit: 2 });
+  test("a session dropped for room whose engine's exit is not seen does not fail the topic being opened, nor cost it a second wait", async () => {
+    const s = held({ room: 2 });
     const [first, second, third] = [topic(), topic(), topic()];
     await s.sessions.open(first, () => s.run);
     s.tick(1);

@@ -247,6 +247,19 @@ const TABLE: [
     { kind: "agent", id: AGENT_B },
     "oxxxx",
   ],
+  ["그 에이전트의 막은 주소 읽기", "egress_denial.read", onAgentA, "oxoxx"],
+  [
+    "모든 에이전트의 막은 주소 읽기",
+    "egress_denial.read",
+    onWorkspace,
+    "oxxxx",
+  ],
+  [
+    "다른 에이전트의 막은 주소 (에이전트 admin)",
+    "egress_denial.read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
   ["에이전트 보관", "agent.manage", onAgentA, "oxoxx"],
   [
     "성과 구분·type·규칙·판정 설정 읽기",

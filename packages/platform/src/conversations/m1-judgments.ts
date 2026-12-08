@@ -30,7 +30,6 @@ import {
   type M1Subject,
   type M1SummaryDraft,
   type M1Wait,
-  m1NotCalled,
   summaryTextFits,
 } from "./m1-judge.ts";
 import type {
@@ -51,8 +50,6 @@ export type M1Place = {
 export type ClaimedReplyJudgment = {
   id: ConversationJudgmentId;
   subject: M1Subject;
-  /** Past the channel's M1 cap (counted for `m1_engaged` alone): no call. */
-  rateLimited: boolean;
   /** Held in the buffer with its text: no session's turn took the reply. */
   held?: boolean;
   /** As JudgmentBatch's: when the claim's channel marks were done. */
@@ -597,14 +594,6 @@ export function createM1BatchJudge(deps: {
       if (line === "written") await fold(batch);
       return { modelCalled: false, left: ids(caught.left) };
     },
-    async rateLimited(batch) {
-      const subject = subjectOfBatch(batch);
-      await deps.store.recordBatch(
-        batch,
-        m1NotCalled(subject, "rate_limited", batch.releaseId),
-        [],
-      );
-    },
   };
 }
 
@@ -722,9 +711,7 @@ async function judgeReply(
         }
       : {};
   {
-    let record = claimed.rateLimited
-      ? m1NotCalled(claimed.subject, "rate_limited", null)
-      : await judge(claimed, false);
+    let record = await judge(claimed, false);
     const [post] = claimed.subject.posts;
     let written = await deps.store.finishReply(claimed.id, record, {
       ...(post === undefined
@@ -879,7 +866,6 @@ export function createM1JudgmentRunner(deps: {
   const noBatches = (): JudgmentBatchRun => ({
     judged: 0,
     caughtUp: 0,
-    rateLimited: 0,
     failed: 0,
   });
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
@@ -1030,7 +1016,6 @@ export function createM1JudgmentRunner(deps: {
     if (
       run.batches.judged +
         run.batches.caughtUp +
-        run.batches.rateLimited +
         run.batches.failed +
         run.replies.judged +
         run.replies.voided >

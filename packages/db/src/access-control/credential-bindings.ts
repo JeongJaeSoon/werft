@@ -11,6 +11,7 @@ import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { agentExists, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { RELEASE_CARD_REFS, SESSION_REFS } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -23,7 +24,6 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { holdsRight, lockedRole } from "./api-keys.ts";
-import { RELEASE_CARD_REFS, SESSION_REFS } from "./release-card-refs.ts";
 
 // Bindings made from the web or the API. Lock order follows the
 // key store: the actor's membership, the agent, then the credential name.

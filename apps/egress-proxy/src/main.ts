@@ -5,7 +5,10 @@ import { createDenialReporter } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createPackageHoldReporter } from "./package-hold-report.ts";
 import { startEgressProxy } from "./proxy.ts";
+import { bodyRoomsAtStart, containerMemoryMib } from "./request-bodies.ts";
 import { sourceDigest } from "./source.ts";
+
+const MIB = 1024 * 1024;
 
 /**
  * The only container on the worker network with a route off it. Workers
@@ -45,7 +48,17 @@ export async function main(
     );
     return forward;
   }
+  const rooms = bodyRoomsAtStart(
+    containerMemoryMib(),
+    config.bodyRoomMib,
+    logger,
+  );
   const credential = startCredentialProxy({
+    bodyRooms: {
+      stored: rooms.stored * MIB,
+      called: rooms.called * MIB,
+      other: rooms.other * MIB,
+    },
     authorizer: {
       url: config.credential.authorizerUrl,
       token: config.credential.authorizerToken,

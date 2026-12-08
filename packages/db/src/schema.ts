@@ -87,6 +87,8 @@ import {
   ENV_VARIABLE_NAME_PATTERN,
   ENV_VARIABLE_VALUE_MAX_BYTES,
   type EngagementKind,
+  EXECUTION_SEATS_BASIS_VALUES,
+  type ExecutionSeatsBasis,
   GITHUB_APP_ROLE_VALUES,
   GITHUB_POLICY_SOURCE_VALUES,
   GITHUB_PULL_REQUEST_OUTCOME_STATE_VALUES,
@@ -1908,11 +1910,10 @@ export const sessions = pgTable(
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" })
       .notNull()
       .default(0),
-    // Every token of those same calls (input, cache writes and reads,
-    // output), whatever they cost. A provider_usage insert trigger
-    // (migration 0127) adds them, so every API build counts them. Compared
-    // against SESSION_TOKEN_LIMIT wherever cost_usd is compared against its
-    // limit.
+    // Every token of those same calls (input, cache writes and reads, output),
+    // whatever they cost. A provider_usage insert trigger (migration 0127)
+    // adds them, so every API build counts them. Compared against
+    // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
       .default(0),
@@ -3865,6 +3866,8 @@ export const providerUsage = pgTable(
     // says `unknown`): a metered session calls no model after it. False in
     // every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
+    // The answer's head, in ms from its request's going; null before it.
+    firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -4114,9 +4117,8 @@ export const budgetAccounts = pgTable(
 // count twice. unknown_at marks a reserved row whose call was used and not
 // reported within its lease: still held. Older images ignore the column and
 // settle or release the row as reserved. An operator resolves such a row,
-// or the reconciler once its call can no longer run (resolution
-// `estimated`): settled_* is then what it charged, and resolution says which
-// way.
+// or the reconciler once its call can no longer run (resolution `estimated`):
+// settled_* is then what it charged, and resolution says which way.
 export const budgetReservations = pgTable(
   "budget_reservations",
   {
@@ -4615,6 +4617,31 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   executionSlotLimit: integer("execution_slot_limit").notNull(),
 });
 
+// The slot count each scheduler pass writes and the API reads, and why. One
+// row (id always true); machine columns are null unless it came from them.
+export const executionSeats = pgTable(
+  "execution_seats",
+  {
+    id: boolean().primaryKey().default(true),
+    seats: integer().notNull(),
+    basis: text().$type<ExecutionSeatsBasis>().notNull(),
+    memoryBytes: bigint("memory_bytes", { mode: "number" }),
+    cpus: integer(),
+    seatMemoryBytes: bigint("seat_memory_bytes", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check("execution_seats_single_row_check", sql`${table.id}`),
+    check("execution_seats_seats_check", sql`${table.seats} >= 0`),
+    check(
+      "execution_seats_basis_check",
+      sql`${table.basis} IN (${sqlLiterals(EXECUTION_SEATS_BASIS_VALUES)})`,
+    ),
+  ],
+);
+
 // A pinned worker image whose worker claimed under another combination than
 // its launch assumed: the configured runtime is wrong for it. The scheduler
 // launches nothing on the image under that assumption again; correcting
@@ -4697,12 +4724,10 @@ export const workerCredentials = pgTable(
   ],
 );
 
-// A destination the forward proxy refused for an attempt's engine, as the
-// proxy reported it with the attempt's `egress_report` token. One row per
-// turn and host:port (a refusal outside a turn has no turn), at most
-// EGRESS_DENIALS_PER_ATTEMPT per attempt. Only the host and port are kept:
-// the proxy never sees a path inside a tunnel and does not report one
-// outside it. The rows go when the attempt's credentials are revoked.
+// A destination the forward proxy refused an attempt's engine, reported with
+// its `egress_report` token: host and port only (no path seen in a tunnel),
+// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
+// at most, kept past the attempt for audit retention (expireEgressDenials).
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -4725,6 +4750,8 @@ export const egressDenials = pgTable(
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    index("egress_denials_created_at_idx").on(table.createdAt),
+    index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
 );
 
@@ -6596,6 +6623,27 @@ export const conversationTurnSessions = pgTable(
       columns: [table.sessionId],
       foreignColumns: [sessions.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * What the conversation runtime last said asking any API process for a turn:
+ * one row (id always true), overwritten as its id changes with each start.
+ */
+export const conversationRuntimeReports = pgTable(
+  "conversation_runtime_reports",
+  {
+    id: boolean().primaryKey().default(true),
+    /** Null when the runtime is older than saying it. */
+    turnsAtOnce: integer("turns_at_once"),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("conversation_runtime_reports_single_row_check", sql`${table.id}`),
+    check(
+      "conversation_runtime_reports_turns_at_once_check",
+      sql`${table.turnsAtOnce} >= 1`,
+    ),
   ],
 );
 

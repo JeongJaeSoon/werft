@@ -52,8 +52,6 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
     }
 );
 
-export type ContextFragmentKind = ContextFragment["kind"];
-
 /** What a source read for one conversation. */
 export type ContextRead = {
   fragments: ContextFragment[];

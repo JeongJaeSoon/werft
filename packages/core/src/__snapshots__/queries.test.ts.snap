@@ -212,6 +212,15 @@ exports[`query keys 1`] = `
     "sessions",
     "id-1",
   ],
+  "sessionEgressDenials": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "egress-denials",
+  ],
   "sessionGithubWork": [
     {
       "actor": "user:u-1",
@@ -866,6 +875,35 @@ exports[`query options and the request each query makes 1`] = `
         "pending-requests",
       ],
       "refetchInterval": 5000,
+      "retry": false,
+    },
+  },
+  "sessionEgressDenialsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/egress-denials",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+            "query": {
+              "limit": 100,
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "egress-denials",
+      ],
       "retry": false,
     },
   },

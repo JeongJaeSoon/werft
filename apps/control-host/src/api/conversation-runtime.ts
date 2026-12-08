@@ -276,7 +276,9 @@ export function createOperatorConversationTurns(deps: {
       }
       let turn: ConversationTurnOutcome | null;
       try {
-        const takeBy = new Date(now().getTime() + OPERATOR_TURN_TAKE_MS);
+        // One clock read: the queue keeps takeBy - now as the turn's wait.
+        const at = now();
+        const takeBy = new Date(at.getTime() + OPERATOR_TURN_TAKE_MS);
         // An operator's input is its own: in no conversation_inputs row,
         // and tried once.
         const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
@@ -314,7 +316,7 @@ export function createOperatorConversationTurns(deps: {
               id: `${request.operator.user}@${request.operator.host}`,
             },
             takeBy,
-            now: now(),
+            now: at,
           },
         );
         // Ended between its permit and the queue (a stop): it never runs.

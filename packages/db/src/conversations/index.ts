@@ -20,10 +20,7 @@ export {
   threadTopicInputs,
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";
-export {
-  engagedJudgmentsInWindow,
-  m1ChannelCap,
-} from "./conversation-judgments.ts";
+export { engagedJudgmentsInWindow } from "./conversation-judgments.ts";
 export { judgmentSlotFree } from "./conversation-slots.ts";
 export {
   channelConversationIdOf,

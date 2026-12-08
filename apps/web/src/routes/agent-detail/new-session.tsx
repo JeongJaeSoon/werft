@@ -13,10 +13,6 @@ import {
   sessionsQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import {
-  RUNTIME_KIND_VALUES,
-  RUNTIME_KINDS_WITH_SKILLS,
-} from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import { guidanceFor } from "@werft-ai/react/components";
 import {
@@ -94,21 +90,6 @@ export function unreadableActiveRelease(detail: AgentDetail): string | null {
   const listed =
     detail.unreadable_releases?.some((row) => row.id === id) ?? false;
   return detail.active_release === null || listed ? id : null;
-}
-
-/**
- * Whether the release runs an engine that takes no skills, by the runtime its
- * snapshot pins, which is what the server judges a session's skills by. A
- * snapshot without a runtime is one the server does not judge either.
- */
-export function takesNoSkills(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): boolean {
-  const runtime = release?.runtime_config_snapshot.runtime as
-    | { kind?: unknown }
-    | undefined;
-  const kind = RUNTIME_KIND_VALUES.find((known) => known === runtime?.kind);
-  return kind !== undefined && !RUNTIME_KINDS_WITH_SKILLS.includes(kind);
 }
 
 export interface NewSessionStart {

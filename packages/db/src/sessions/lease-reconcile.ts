@@ -23,10 +23,6 @@ import {
   workerCredentials,
   workerLaunches,
 } from "../schema.ts";
-import {
-  deleteAttemptEgressDenials,
-  deleteEndedAttemptEgressDenials,
-} from "./egress-denials.ts";
 import { attemptHolds, attemptHoldsConditions } from "./fence.ts";
 
 export type ReconciledLease = {
@@ -160,9 +156,6 @@ export async function reconcileExpiredLeases(
             isNull(workerCredentials.revokedAt),
           ),
         );
-      // confirmExecutionGoneAtomic skips an attempt already lost, so its
-      // refusals go here, with its tokens.
-      await deleteAttemptEgressDenials(tx, attempt.id);
       if (owns) {
         await fenceAndRequestKill(tx, {
           sessionId: session.id,
@@ -175,7 +168,6 @@ export async function reconcileExpiredLeases(
     });
     if (outcome) reconciled.push(outcome);
   }
-  if (!dryRun) await deleteEndedAttemptEgressDenials(db);
   return reconciled;
 }
 

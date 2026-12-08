@@ -236,13 +236,6 @@ export const slackKo = {
   "slack.reportSaved":
     "보고 방식을 저장했습니다. 따로 고르지 않은 진행 중인 작업에도 바로 쓰입니다.",
   "slack.reportFailed": "{channel}의 보고 방식을 저장하지 못했습니다. {reason}",
-  "slack.capColumn": "시간당 판단",
-  "slack.capOf": "{channel} 시간당 판단 상한",
-  "slack.capRange": "1에서 {max} 사이의 정수로 정하세요.",
-  "slack.capSaved":
-    "시간당 판단 상한을 저장했습니다. 다음 묶음부터 적용됩니다.",
-  "slack.capFailed":
-    "{channel}의 시간당 판단 상한을 저장하지 못했습니다. {reason}",
   "slack.judgments": "판단 기록",
   "slack.judgments.hint":
     "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다. 비공개 채널의 기록과 숫자도 보입니다.",

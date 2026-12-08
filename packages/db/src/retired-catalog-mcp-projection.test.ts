@@ -11,10 +11,10 @@ import {
 } from "./access-control/agent-caller-limits.ts";
 import { lockUnboundRefs } from "./access-control/credential-bindings.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
-import { retiredCatalogServerOfSession } from "./github/mcp-egress.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
+import { retiredCatalogServerOfSession } from "./sessions/mcp-egress.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import {
