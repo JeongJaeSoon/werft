@@ -13365,7 +13365,10 @@ describe.each(ENGINES)(
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         await deliver(
           fixture,
-          message(BEHIND, { thread_ts: THREAD, text: "where is the task now?" }),
+          message(BEHIND, {
+            thread_ts: THREAD,
+            text: "where is the task now?",
+          }),
         );
         await due();
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
