@@ -362,11 +362,16 @@ describe("a nextInput waiting on an idle session", () => {
 
   test("a draining beat is answered without waiting for its notification", async () => {
     const idle = await idleSession();
-    // A database that takes the beat and never answers the notification.
+    // A database that takes the beat, one statement, and never answers the
+    // notification that follows it.
+    let statements = 0;
     const stalled = new Proxy(db, {
       get: (target, key, receiver) =>
         key === "execute"
-          ? () => new Promise(() => {})
+          ? (...args: Parameters<typeof db.execute>) =>
+              statements++ === 0
+                ? target.execute(...args)
+                : new Promise(() => {})
           : Reflect.get(target, key, receiver),
     });
     const beat = await createPostgresWorkerUnitOfWork(stalled).heartbeatAtomic({

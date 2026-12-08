@@ -77,12 +77,13 @@ const BUDGET = { costUsd: 1_000, tokens: null };
 const HOLD_S = SEAT_RULES.slotHoldSec;
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };
 const NO_LOGS = { error: () => {}, info: () => {}, warn: () => {} };
-const YIELD_S = SEAT_RULES.turnYieldAfterSec;
-const YIELD: TurnYieldSettings = {
-  enabled: true,
-  afterSec: YIELD_S,
-  holdSec: HOLD_S,
-};
+/** A turn is asked once it ran past long work's turn time. */
+const YIELD_S = SEAT_RULES.longTurnSec;
+const YIELD: TurnYieldSettings = { enabled: true, holdSec: HOLD_S };
+/** Half an hour: a turn that ran it is long work by far. */
+const RAN_LONG_S = 1_800;
+/** A second past the wait after which a short session asks a yield. */
+const ASK_S = SEAT_RULES.yieldAskAfterWaitMs / 1_000 + 1;
 const NO_YIELD: TurnYieldSettings = { ...YIELD, enabled: false };
 
 /** A provider that already runs what the test launched, and records the rest. */
@@ -250,8 +251,12 @@ function stage({ db, connectForLock }: Opened) {
     return { ...worker, caller: principal };
   }
 
-  /** A session in line with its first turn queued, for `waitedS` seconds. */
-  async function inLine(who: string, waitedS = 1) {
+  /**
+   * A session in line with its first turn queued, for `waitedS` seconds: by
+   * default a second past the wait after which a short session asks a turn
+   * to yield.
+   */
+  async function inLine(who: string, waitedS = ASK_S) {
     const { sessionId } = await newPartitionedSession(db, "turn-end");
     await ownedBy(sessionId, who);
     await db
@@ -268,7 +273,6 @@ function stage({ db, connectForLock }: Opened) {
     ownerSharePercent: SEAT_RULES.ownerSharePercent,
     slotHoldSec: SEAT_RULES.slotHoldSec,
     longTurnSec: SEAT_RULES.longTurnSec,
-    longSessionSec: SEAT_RULES.longSessionSec,
   });
 
   /** The worker asks for its next turn, its slot judged with `seats`. */
@@ -282,12 +286,12 @@ function stage({ db, connectForLock }: Opened) {
       worker.scope,
     );
 
-  /** The session's finished turns ran past the long-session time today. */
+  /** The session's finished turns ran long, the last ended just now. */
   async function ranLong(sessionId: string) {
     await db
       .update(turns)
       .set({
-        startedAt: sql`clock_timestamp() - ${SEAT_RULES.longSessionSec + 60} * interval '1 second'`,
+        startedAt: sql`clock_timestamp() - ${RAN_LONG_S + 60} * interval '1 second'`,
         endedAt: sql`clock_timestamp() - interval '30 seconds'`,
       })
       .where(
@@ -430,7 +434,7 @@ function stage({ db, connectForLock }: Opened) {
 }
 
 /**
- * A session in line whose turns ran past the long-session time today. Its
+ * A session in line whose last turn ran past the long-turn time today. Its
  * slot came back before the hold time, so no rule against trading a slot
  * to and fro keeps it out.
  */
@@ -782,7 +786,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
       return answer.draining === true;
     };
 
-    test("a turn that ran six minutes, in a session that ran under thirty in the day: long work, it hands its slot to the short session in line", async () => {
+    test("a turn that ran six minutes: long work, it hands its slot to the short session in line", async () => {
       expect(await handsBack(360)).toBe(true);
     }, 60_000);
 
@@ -904,45 +908,6 @@ function turnEndReturn(open: () => Promise<Opened>) {
       expect(s.backend.launched.map(name)).toEqual(["Q"]);
     }, 120_000);
   });
-
-  test("a session whose turns ran exactly the long-session time is long work in line, and one a second short is not", async () => {
-    const s = await staged();
-
-    /** A waiting session whose one finished turn ran `seconds`, to the ms. */
-    const ranExactly = async (who: string, seconds: number) => {
-      const worker = await s.attached(who, { ended: true });
-      const endedAt = new Date(Date.now() - 60_000);
-      await s.db
-        .update(turns)
-        .set({
-          startedAt: new Date(endedAt.getTime() - seconds * 1_000),
-          endedAt,
-        })
-        .where(
-          and(
-            eq(turns.sessionId, worker.sessionId),
-            eq(turns.status, "completed"),
-          ),
-        );
-      await s.gone(worker);
-      return worker.sessionId;
-    };
-    const exact = await ranExactly("agent:e", SEAT_RULES.longSessionSec);
-    const short = await ranExactly("agent:f", SEAT_RULES.longSessionSec - 1);
-    // A turn this long is long work on its own: the long-turn time is set
-    // past it, so only the session's time decides.
-    const longWork = {
-      turnSec: SEAT_RULES.longSessionSec + 1,
-      sessionSec: SEAT_RULES.longSessionSec,
-    };
-    const read = new Map<string, boolean>(
-      (await s.store.inspectDemand({ limit: 10, longWork })).waiting.map(
-        (w) => [w.sessionId, w.long],
-      ),
-    );
-    expect(read.get(exact)).toBe(true);
-    expect(read.get(short)).toBe(false);
-  }, 60_000);
 
   const stopped = (worker: { sessionId: string }) => ({
     terminal: {
@@ -1168,11 +1133,11 @@ function turnEndReturn(open: () => Promise<Opened>) {
       const open = await s.attached(`agent:l${index}`, { ended: false });
       await s.openLong(open.sessionId);
     }
-    // Three turns ran the long-session time and stopped to give a slot up.
+    // Three turns ran past the long-turn time and stopped to give a slot up.
     const yielded: string[] = [];
     for (let index = 0; index < 3; index += 1) {
       const a = await s.attached(`agent:y${index}`, { ended: false });
-      await s.ranFor(a.sessionId, SEAT_RULES.longSessionSec + 60);
+      await s.ranFor(a.sessionId, RAN_LONG_S + 60);
       await s.gateway.finalize(a.principal, {
         ...a.scope,
         turn_id: "1",
@@ -1216,7 +1181,13 @@ function turnEndReturn(open: () => Promise<Opened>) {
       await s.attached(`agent:s${index}`, { ended: false });
     }
     const longWork = await longInLine(s, "agent:z");
-    const short = await s.inLine("agent:q", 0);
+    await s.db
+      .update(turns)
+      .set({
+        queueSince: sql`clock_timestamp() - ${HOLD_S + 10} * interval '1 second'`,
+      })
+      .where(and(eq(turns.sessionId, longWork), eq(turns.status, "queued")));
+    const short = await s.inLine("agent:q");
     const line = await s.store.inspectDemand({ limit: 20 });
     // The long work is first in line.
     const inLineFrom = (sessionId: string) => {
@@ -1317,7 +1288,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
     const holds = await s.attached("agent:a", { ended: false });
     await s.openLong(holds.sessionId);
     const yielder = await s.attached("agent:a", { ended: false });
-    await s.ranFor(yielder.sessionId, SEAT_RULES.longSessionSec + 60);
+    await s.ranFor(yielder.sessionId, RAN_LONG_S + 60);
     await s.gateway.finalize(yielder.principal, {
       ...yielder.scope,
       turn_id: "1",
@@ -1403,7 +1374,7 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect(entrustedSeats(await read(), new Date())).toBe(0);
   }, 120_000);
 
-  test("a turn that ran the long-turn time and yielded, in a session that ran under the long-session time: carried on as long work, it waits behind a short session that came after it", async () => {
+  test("a turn that ran the long-turn time and yielded: carried on as long work, it waits behind a short session that came after it", async () => {
     const s = await staged();
     const open = await s.attached("agent:y", { ended: false });
     await s.ranFor(open.sessionId, SEAT_RULES.longTurnSec + 60);

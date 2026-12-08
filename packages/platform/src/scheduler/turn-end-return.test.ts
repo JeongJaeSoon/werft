@@ -47,6 +47,7 @@ const waits = (who: string, waitedS: number, long = false): WaitingSession => ({
   source: CHAT,
   since: at(NOW_S - waitedS),
   releasedAt: null,
+  waitedMs: waitedS * 1_000,
   long,
 });
 

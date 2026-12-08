@@ -1,6 +1,7 @@
 import {
   parseSessionId,
   TURN_SLOT_YIELDED_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type {
@@ -72,47 +73,28 @@ export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
 }
 
 /**
- * Whether the session's turns ran `sessionSec` in the window: from
- * `started_at` to `ended_at`, an unfinished turn up to now, each cut at the
- * window's start.
- */
-export function sessionRanLong(
-  sessionId: AnyPgColumn | string,
-  times: LongWorkTimes,
-): SQL<boolean> {
-  const since = sql`${DB_NOW} - ${SEAT_RULES.longSessionWindowSec}::double precision * interval '1 second'`;
-  const until = sql`COALESCE(${turns.endedAt}, ${DB_NOW})`;
-  return sql<boolean>`(
-    SELECT COALESCE(sum(extract(epoch FROM
-      ${until} - GREATEST(${turns.startedAt}, ${since}))), 0)
-    FROM ${turns}
-    WHERE ${turns.sessionId} = ${sessionId}
-      AND ${turns.startedAt} IS NOT NULL
-      AND (${turns.endedAt} IS NOT NULL
-        OR ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])})
-      AND ${until} > ${since}
-  ) >= ${times.sessionSec}::double precision`;
-}
-
-/**
- * Whether the session's work is long: the session ran long
- * (`sessionRanLong`), or its last turn that ran ran `turnSec`. A turn's end
- * and the line read this one condition, so a slot given back as long work
- * is not taken again by its session as short work.
+ * Whether the session's work is long: its last turn that ran ran `turnSec`,
+ * and ended within the window. A turn that timed out before its engine had
+ * any input ran nothing, so the turn before it tells. A turn's end and the
+ * line read this one condition, so a slot given back as long work is not
+ * taken again by its session as short work.
  */
 export function workRanLong(
   sessionId: AnyPgColumn | string,
   times: LongWorkTimes,
 ): SQL<boolean> {
-  return sql<boolean>`(${sessionRanLong(sessionId, times)} OR COALESCE((
+  return sql<boolean>`COALESCE((
     SELECT ${turns.endedAt} - ${turns.startedAt}
-      >= ${times.turnSec}::double precision * interval '1 second'
+        >= ${times.turnSec}::double precision * interval '1 second'
+      AND ${turns.endedAt} > ${DB_NOW}
+        - ${SEAT_RULES.longWorkWindowSec}::double precision * interval '1 second'
     FROM ${turns}
     WHERE ${turns.sessionId} = ${sessionId}
       AND ${turns.startedAt} IS NOT NULL
       AND ${turns.endedAt} IS NOT NULL
+      AND ${turns.terminalReason} IS DISTINCT FROM ${TURN_TIMEOUT_BEFORE_INPUT_REASON}
     ORDER BY ${turns.sequence} DESC
-    LIMIT 1), false))`;
+    LIMIT 1), false)`;
 }
 
 const lastLaunch = alias(workerLaunches, "last_launch");
@@ -120,8 +102,8 @@ const lastLaunch = alias(workerLaunches, "last_launch");
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns was carried from a turn that ended `slot_yielded`
- * and was long work as it stopped (it ran `turnSec`, or the session ran
- * long). A person who stops that turn ends it. Any queued turn of it counts,
+ * and was long work as it stopped (it ran `turnSec`). A person who stops
+ * that turn ends it. Any queued turn of it counts,
  * not its first alone: a person's turn queued before the yield runs ahead of
  * the carried one, and the session is still one coming back. Not while its
  * last launch is marked for giving its slot back for room
@@ -145,9 +127,8 @@ function carriesYieldedTurn(
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
       AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
-      AND (yielded_turn.ended_at - yielded_turn.started_at
-          >= ${times.turnSec}::double precision * interval '1 second'
-        OR ${sessionRanLong(sessionId, times)})
+      AND yielded_turn.ended_at - yielded_turn.started_at
+        >= ${times.turnSec}::double precision * interval '1 second'
   )`;
 }
 
@@ -181,7 +162,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
- * again at its end.
+ * again at its end. A session coming back to carry a yielded turn on stands
+ * with the sessions coming back even when its first queued turn is a
+ * person's.
  */
 export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
@@ -262,10 +245,7 @@ export async function readLineFacts(
   truncated: boolean;
 }> {
   const { limit, excluding } = input;
-  const longWork = input.longWork ?? {
-    turnSec: SEAT_RULES.longTurnSec,
-    sessionSec: SEAT_RULES.longSessionSec,
-  };
+  const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more: in `planLaunches`'s order, so work it takes
   // later, ahead in line, does not keep work it takes first unread.
@@ -275,6 +255,7 @@ export async function readLineFacts(
     source_key: QueueSourceKey;
     line_since: Date | string;
     released_at: Date | string | null;
+    waited_ms: number | string;
     returned_for_room: boolean | null;
     long_work: boolean;
     carries_yield: boolean;
@@ -283,6 +264,8 @@ export async function readLineFacts(
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
+        extract(epoch from ${DB_NOW} - GREATEST(line_since, released_at))
+          * 1000 AS waited_ms,
         returned_for_room, long_work, carries_yield, gave_slot_by_yield,
         line_rank
       FROM (
@@ -312,6 +295,7 @@ export async function readLineFacts(
       source: row.source_key,
       since: new Date(row.line_since),
       releasedAt: date(row.released_at),
+      waitedMs: Number(row.waited_ms),
       long: row.long_work === true,
       returnedForRoom: row.returned_for_room === true,
       ...(row.carries_yield === true ? { carriesYield: true } : {}),
