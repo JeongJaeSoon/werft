@@ -79,11 +79,19 @@ const SPEAK = {
 const judgeWith = (
   verdict: M1Record["verdict"],
   target: string | null,
+  taskReplyKind?: M1Record["taskReplyKind"],
 ): M1Judge => ({
   judge: async (subject) => ({
-    record: recordOf(subject, verdict, target),
+    record: {
+      ...recordOf(subject, verdict, target),
+      ...(taskReplyKind === undefined ? {} : { taskReplyKind }),
+    },
     left: [],
     modelCalled: true,
+  }),
+  catchUp: async () => ({
+    outcome: "not_caught_up",
+    reason: "no_active_release",
   }),
 });
 
@@ -104,11 +112,11 @@ function storeOf(writes: M1BatchWrite[] = []) {
   const ids: ConversationJudgmentId[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropWaitedOut: async () => {},
+    dropCaughtUp: async () => 0,
     writeSummaryLine: async () => {
       throw new Error("no line is written here");
     },
@@ -156,6 +164,29 @@ describe("a batch that spoke (v1-b/U1)", () => {
         ],
       },
     ]);
+  });
+
+  test("a judgment that answers speak past three minutes of the post's receipt makes no turn; its record is written", async () => {
+    const batch = batchOf("1.1");
+    const post = batch.inputs[0];
+    if (post === undefined) throw new Error("one");
+    const received = post.receivedAt.getTime();
+    for (const [late, turns] of [
+      [3 * 60_000, 1],
+      [3 * 60_000 + 1, 0],
+    ] as const) {
+      const { spoken, speaker } = speakerOf();
+      const { store, ids } = storeOf();
+      await createM1BatchJudge({
+        judge: judgeWith(SPEAK, "1.1"),
+        store,
+        speaker,
+        logger: quiet,
+        clock: () => received + late,
+      }).judge(batch);
+      expect(ids).toHaveLength(1);
+      expect(spoken).toHaveLength(turns);
+    }
   });
 
   test("a quiet record or an invalid target makes no turn", async () => {
@@ -271,6 +302,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
   const run = async (
     claims: ClaimedReplyJudgment[],
     closed: ReadonlySet<string> = new Set(),
+    taskReplyKind?: M1Record["taskReplyKind"],
   ) => {
     const { spoken, speaker } = speakerOf();
     await runReplyJudgments({
@@ -281,7 +313,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
         waiting: async () => {},
         waited: async () => true,
       },
-      judge: judgeWith(SPEAK, "1.5"),
+      judge: judgeWith(SPEAK, "1.5", taskReplyKind),
       speaker,
       logger: quiet,
       deadline: Number.POSITIVE_INFINITY,
@@ -327,6 +359,27 @@ describe("a reply that spoke (v1-b/U1)", () => {
         (each) => each.judgmentId,
       ),
     ).toEqual([closedSince.id]);
+  });
+
+  test("By The Way: a reply held for its work going on that only asks is answered in its thread, as a question a person waits on", async () => {
+    const claim = claimOf("m1_to_task", true, true);
+    const spoken = await run([claim], new Set(), "btw");
+    expect(spoken.map((each) => [each.judgmentId, each.btw])).toEqual([
+      [claim.id, true],
+    ]);
+  });
+
+  test("a reply held for its work going on that tells it something, or says nothing of what it asks, makes no turn: the work answers it", async () => {
+    expect(
+      await run([claimOf("m1_to_task", true, true)], new Set(), "tell"),
+    ).toEqual([]);
+    expect(await run([claimOf("m1_to_task", true, true)])).toEqual([]);
+  });
+
+  test("By The Way: a reply that only asks, but its session took it, makes no turn here", async () => {
+    expect(
+      await run([claimOf("m1_to_task", true, false)], new Set(), "btw"),
+    ).toEqual([]);
   });
 
   test("a bound thread's reply its session took, a task's, or one with no topic makes no turn here", async () => {
@@ -435,6 +488,17 @@ describe("createUnsolicitedTurnSpeaker", () => {
     expect(requests.map((request) => request.priorityClass)).toEqual([
       "overheard",
       "engaged",
+      "engaged",
+    ]);
+  });
+
+  test("a By The Way question asked in a thread of work going on is queued as called, as a mention", async () => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const { speaker, requests } = speakerWith({ outcome: "queued", turnId });
+    await speaker.speak({ ...spokenOf(), grade: "m1_to_task", btw: true });
+    await speaker.speak({ ...spokenOf(), grade: "m1_to_task" });
+    expect(requests.map((request) => request.priorityClass)).toEqual([
+      "called",
       "engaged",
     ]);
   });

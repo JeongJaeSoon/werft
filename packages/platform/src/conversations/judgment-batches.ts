@@ -18,9 +18,24 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
 /**
  * How long after it was posted an overheard post is still worth an answer:
  * nobody waits on it, and one said later comes after the talk has moved on.
- * The agent's unasked turn of it not handed out by then is dropped unrun.
+ * A judgment that ends later makes no unasked turn of it, and the turn not
+ * handed out by then is dropped unrun. The post itself is never dropped for
+ * its age: past this it is read into the channel's summary by a catch-up.
  */
 export const OVERHEARD_FRESH_MS = 3 * 60_000;
+/**
+ * How long the posts of a batch that ended without reading them (its judge
+ * died or threw, its call failed or was not made, or a catch-up's was not)
+ * wait before a catch-up takes them again: they are not asked for in a loop.
+ */
+export const CATCH_UP_AGAIN_MS = 60_000;
+/**
+ * The bytes of overheard text the buffer may hold on the database's disk
+ * when the installation sets none (JUDGMENT_BUFFER_DISK_MB). Past half of
+ * it every channel is caught up, fresh posts too; past all of it the oldest
+ * posts are removed unread, counted, so the database never fills.
+ */
+export const JUDGMENT_BUFFER_DISK_BYTES_DEFAULT = 1024 * 1024 * 1024;
 
 /**
  * The window a channel's judgments are counted in, for which channel goes
@@ -70,8 +85,12 @@ export type JudgmentBatchChannel = Pick<
   "agentId" | "teamId" | "channelId"
 >;
 
-/** To judge: the channel's one judging batch until it ends. */
-export type ClosedJudgmentBatch = { outcome: "judging"; batch: JudgmentBatch };
+export type ClosedJudgmentBatch =
+  // To judge: the channel's one judging batch until it ends.
+  | { outcome: "judging"; batch: JudgmentBatch }
+  // To catch up (M1Judge.catchUp), as the channel's one judging batch: posts
+  // past OVERHEARD_FRESH_MS, or any once the buffer passes half its disk.
+  | { outcome: "catch_up"; batch: JudgmentBatch };
 
 /** What a judgment did, as the judge reports it. */
 export type JudgmentBatchResult = {
@@ -79,7 +98,8 @@ export type JudgmentBatchResult = {
   modelCalled: boolean;
   /**
    * Messages the judgment left out (the context's size): to the next batch.
-   * A judgment that took none of its batch fails it instead.
+   * A judgment that took none of its batch fails it instead. The batch's
+   * other messages not judged since stay in it, for a catch-up.
    */
   left: readonly ConversationInputId[];
   /**
@@ -97,30 +117,43 @@ export interface JudgmentBatchStore {
    * (a call in progress or of unknown end) is not closed to judge, nor one
    * the installation's `slots` have no room for (`slotFree`); unset, slots
    * are not counted. `now` unset: the database clock. `skip`: channels not
-   * to close.
+   * to close. `diskBytes`: the bytes of overheard text the buffer may hold
+   * (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset), past half of which every
+   * channel is caught up.
    */
   closeNext(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
     slots?: number;
+    diskBytes?: number;
   }): Promise<ClosedJudgmentBatch | null>;
-  /** "late" when the batch had already been ended as failed. */
+  /**
+   * "late" when the batch had already been ended as failed. A batch that
+   * read no model call of M1 (`modelCalled` false: a catch-up's is a summary
+   * call) is not counted in the channel's window.
+   */
   finish(
     id: JudgmentBatchId,
     result: JudgmentBatchResult,
     options?: { now?: Date },
   ): Promise<"finished" | "late">;
-  /** Ends a judging batch as failed; its messages wait for the buffer's end. */
+  /**
+   * Ends a judging batch as failed; its messages stay in it, for a catch-up
+   * CATCH_UP_AGAIN_MS on.
+   */
   fail(id: JudgmentBatchId, options?: { now?: Date }): Promise<void>;
 }
 
 /** M1's judge. */
 export interface JudgmentBatchJudge {
   judge(batch: JudgmentBatch): Promise<JudgmentBatchResult>;
+  /** A batch to catch up: read into the summary, no judgment whether to speak. */
+  catchUp(batch: JudgmentBatch): Promise<JudgmentBatchResult>;
 }
 
 export type JudgmentBatchRun = {
   judged: number;
+  caughtUp: number;
   failed: number;
 };
 
@@ -157,7 +190,10 @@ export async function judgeClosedBatch(
   const { batch } = closed;
   let result: JudgmentBatchResult;
   try {
-    result = await deps.judge.judge(batch);
+    result =
+      closed.outcome === "catch_up"
+        ? await deps.judge.catchUp(batch)
+        : await deps.judge.judge(batch);
   } catch (error) {
     run.failed += 1;
     await deps.store.fail(batch.id, at());
@@ -173,7 +209,7 @@ export async function judgeClosedBatch(
     batch.inputs.every((input) => left.has(input.inputId))
   ) {
     // Taking none of it, the next close would carry the same batch at
-    // once: failed, its messages expire unjudged.
+    // once: failed, its messages wait for a catch-up.
     run.failed += 1;
     await deps.store.fail(batch.id, at());
     deps.logger.warn("Judgment batch left out whole", {
@@ -189,7 +225,8 @@ export async function judgeClosedBatch(
     });
     return;
   }
-  run.judged += 1;
+  if (closed.outcome === "catch_up") run.caughtUp += 1;
+  else run.judged += 1;
   if (result.deferred === true) deferred.push(batchChannelOf(batch));
 }
 
@@ -201,7 +238,7 @@ export async function runJudgmentBatches(
   deps: BatchRunDeps & { deadline: number; clock?: () => number },
 ): Promise<JudgmentBatchRun> {
   const clock = deps.clock ?? Date.now;
-  const run: JudgmentBatchRun = { judged: 0, failed: 0 };
+  const run: JudgmentBatchRun = { judged: 0, caughtUp: 0, failed: 0 };
   const deferred: JudgmentBatchChannel[] = [];
   while (clock() < deps.deadline) {
     const closed = await deps.store.closeNext({

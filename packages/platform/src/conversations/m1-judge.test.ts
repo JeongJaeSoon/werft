@@ -22,6 +22,7 @@ import {
   OVERHEARD_FRESH_MS,
 } from "./judgment-batches.ts";
 import {
+  catchUpSystem,
   copiesMessage,
   createM1Judge,
   M1_ASK_AGAIN_LONGEST_MS,
@@ -32,6 +33,7 @@ import {
   type M1Wait,
   m1Data,
   m1System,
+  parseCatchUpAnswer,
   parseM1Answer,
 } from "./m1-judge.ts";
 
@@ -125,6 +127,7 @@ function judgeWith(
     // Unless a test gives its own, a wait that always gets back what it gave
     // and whose posts never go stale.
     judge: {
+      catchUp: judge.catchUp,
       judge: (
         subject: M1Subject,
         options: {
@@ -164,6 +167,15 @@ describe("parseM1Answer", () => {
     ]) {
       expect(parseM1Answer(text)).toBeNull();
     }
+  });
+
+  test("takes a kind of any word, which costs the answer nothing", () => {
+    expect(
+      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"btw"}'),
+    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "btw" });
+    expect(
+      parseM1Answer('{"decision":"speak","reason":"needs_agent","kind":"hmm"}'),
+    ).toEqual({ decision: "speak", reason: "needs_agent", kind: "hmm" });
   });
 });
 
@@ -405,6 +417,83 @@ describe("the summary line in the answer (a1/J8)", () => {
   });
 });
 
+describe("a catch-up", () => {
+  test("is one summary call over every post it fits, with no judgment asked, under a key of its own; it gives the line, the posts read and those left", async () => {
+    const posts = [post("first", "1.1"), post("second", "1.2")];
+    const subject = subjectOf(...posts);
+    const { judge, runs } = judgeWith(
+      [
+        {
+          outcome: "answered",
+          callId: callId(),
+          value: { summary: "people talked about the release" },
+        },
+      ],
+      { summaryVersion: 6 },
+    );
+    const caught = await judge.catchUp(subject);
+    expect(runs).toHaveLength(1);
+    const [run] = runs;
+    expect(run?.callClass).toBe("summary");
+    expect(String(run?.callKey)).toBe(`${subject.key}-catchup:summary`);
+    expect(run?.attempt).toBe(1);
+    expect(run?.system).toBe(catchUpSystem(""));
+    expect(run?.system).not.toContain('"decision"');
+    expect(run?.system).not.toContain("first");
+    expect(run?.messages[0]?.content).toContain("| [now] first");
+    expect(run?.messages[0]?.content).toContain("| [now] second");
+    if (caught.outcome !== "caught_up") throw new Error(caught.outcome);
+    expect(caught.read.map((each) => each.ts)).toEqual(["1.1", "1.2"]);
+    expect(caught.left).toEqual([]);
+    expect(caught.summary?.text).toBe("people talked about the release");
+    expect(caught.summary?.expectedVersion).toBe(6);
+  });
+
+  test.each([
+    [{ outcome: "timed_out", callId: callId(), retryable: true }],
+    [
+      {
+        outcome: "provider_error",
+        callId: callId(),
+        status: 429,
+        retryable: true,
+      },
+    ],
+    [{ outcome: "malformed", callId: callId() }],
+    [{ outcome: "refused" }],
+  ] as ConversationCallResult<unknown>[][])(
+    "any outcome but an answer is no catch-up, called once (%j)",
+    async (result) => {
+      const { judge, runs } = judgeWith([result]);
+      const caught = await judge.catchUp(subjectOf(post("a", "1.1")));
+      expect(caught).toEqual({
+        outcome: "not_caught_up",
+        reason: result.outcome,
+      });
+      expect(runs).toHaveLength(1);
+    },
+  );
+
+  test("a closed gate calls nothing", async () => {
+    const { judge, runs } = judgeWith([], { gate: () => false });
+    expect(await judge.catchUp(subjectOf(post("a", "1.1")))).toEqual({
+      outcome: "closed",
+    });
+    expect(runs).toEqual([]);
+  });
+
+  test("its answer is one object with one line or null, nothing else", () => {
+    expect(parseCatchUpAnswer('{"summary": "a line"}')).toEqual({
+      summary: "a line",
+    });
+    expect(parseCatchUpAnswer('{"summary": null}')).toEqual({ summary: null });
+    expect(parseCatchUpAnswer('{"summary": "a", "decision": "speak"}')).toBe(
+      null,
+    );
+    expect(parseCatchUpAnswer("a line")).toBe(null);
+  });
+});
+
 describe("the request", () => {
   test("keeps channel text out of the system prompt and inside the data block", () => {
     const hostile = post(
@@ -553,6 +642,66 @@ describe("createM1Judge", () => {
       reason: "needs_agent",
     });
     expect(judged.record?.target).toBe("1.1");
+  });
+
+  describe("a reply in a thread of work going on (m1_to_task)", () => {
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      grade: M1Subject["grade"] = "m1_to_task",
+    ) => {
+      const { judge, runs } = judgeWith([
+        { outcome: "answered", callId: callId(), value },
+      ]);
+      const judged = await judge.judge({
+        ...subjectOf(post("where is it now?", "1.1")),
+        grade,
+      });
+      return { record: judged.record, system: runs[0]?.system };
+    };
+
+    test("is asked what it asks; a speak that says btw records btw (By The Way)", async () => {
+      const { record, system } = await judgedWith({
+        decision: "speak",
+        reason: "needs_agent",
+        kind: "btw",
+      });
+      expect(record?.taskReplyKind).toBe("btw");
+      expect(system).toBe(m1System("", "m1_to_task"));
+      expect(system).toContain('"kind": "btw" or "tell" with "speak"');
+      expect(system).toContain('When you are not sure, "tell".');
+    });
+
+    test("a speak that says tell, says nothing, or says another word records tell", async () => {
+      for (const kind of ["tell", undefined, null, "maybe", "ask", "BTW"]) {
+        const { record } = await judgedWith({
+          decision: "speak",
+          reason: "needs_agent",
+          ...(kind === undefined ? {} : { kind }),
+        });
+        expect(record?.taskReplyKind).toBe("tell");
+      }
+    });
+
+    test("a quiet one, and a reply of any other grade, records no kind", async () => {
+      expect(
+        (
+          await judgedWith({
+            decision: "quiet",
+            reason: "unclear",
+            kind: "btw",
+          })
+        ).record?.taskReplyKind,
+      ).toBeUndefined();
+      for (const grade of ["m1", "m1_engaged"] as const) {
+        const { record, system } = await judgedWith(
+          { decision: "speak", reason: "needs_agent", kind: "btw" },
+          grade,
+        );
+        expect(record?.taskReplyKind).toBeUndefined();
+        expect(system).toBe(m1System(""));
+        expect(system).not.toContain('"kind"');
+      }
+    });
   });
 
   test("retries a retryable failure once, then records it failed", async () => {

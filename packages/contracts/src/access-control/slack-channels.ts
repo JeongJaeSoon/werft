@@ -111,9 +111,3 @@ export const SLACK_MEMBER_CACHE_TTL_MS = 5 * 60_000;
  * kept no longer than a member list.
  */
 export const SLACK_CHANNEL_INTERNAL_FRESH_MS = SLACK_MEMBER_CACHE_TTL_MS;
-
-/**
- * The most members a channel's list is read for: 50 pages of 200. A larger
- * channel cannot be checked, so nobody counts as its member.
- */
-export const SLACK_CHANNEL_MEMBER_LIMIT = 10_000;

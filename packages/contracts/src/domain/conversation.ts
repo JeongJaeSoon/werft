@@ -356,6 +356,16 @@ export type JudgmentGrade = (typeof JUDGMENT_GRADE_VALUES)[number];
 export const M1_DECISION_VALUES = ["speak", "quiet"] as const;
 export type M1Decision = (typeof M1_DECISION_VALUES)[number];
 
+/**
+ * What a reply in a thread of work going on (`m1_to_task`) that M1 spoke to
+ * asks: `btw` (By The Way), only something the agent answers from what it can
+ * read, which a conversation turn answers as it answers a mention; `tell`,
+ * something the work is to do or change, which goes to the work. Anything
+ * unsure is `tell`.
+ */
+export const TASK_REPLY_KIND_VALUES = ["btw", "tell"] as const;
+export type TaskReplyKind = (typeof TASK_REPLY_KIND_VALUES)[number];
+
 /** The reasons the model picks one of. */
 export const M1_MODEL_REASON_VALUES = [
   "not_for_agent",
@@ -488,7 +498,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 3;
+export const M1_PROMPT_VERSION = 4;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

@@ -167,7 +167,6 @@ import {
   type SessionOutcomeType,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
-  SLACK_CHANNEL_MEMBER_LIMIT,
   SLACK_CHANNEL_NAME_MAX,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
@@ -189,9 +188,11 @@ import {
   type SurfaceKind,
   type SurfaceMembershipState,
   TASK_CLOSED_REASONS,
+  TASK_REPLY_KIND_VALUES,
   type TaskClosedReason,
   type TaskClosing,
   type TaskInterpretation,
+  type TaskReplyKind,
   type TaskRequest,
   TEAM_MEMBER_ROLE_VALUES,
   TOOL_AUDIT_DECISION_VALUES,
@@ -2457,11 +2458,11 @@ export const events = pgTable(
 );
 
 /**
- * One archived chunk of a session's events: the rows with ids from `from_id`
- * through `through_id` now live only in the checkpoint bucket object at
- * `object_key`, version `version_id`, held, as one JSON line per row with the
- * events columns as stored (session-event-archives.ts). A session's chunks
- * never overlap and every event row left for it is past the last one.
+ * One archived chunk of a session's events: the rows with ids from
+ * `from_id` through `through_id` now live only in the checkpoint bucket
+ * object at `object_key`, version `version_id`, held, as one JSON line per row
+ * with the events columns as stored (session-event-archives.ts). A session's
+ * chunks never overlap and every event row left for it is past the last one.
  */
 export const sessionEventArchives = pgTable(
   "session_event_archives",
@@ -2517,13 +2518,12 @@ export const sessionEventArchives = pgTable(
 /**
  * One row per tool call, projected from the tool_use and tool_result events by
  * the reconciler (`projectToolCalls`), paired as the run tree pairs them. A
- * read of the usage API never parses events.
- *
- * No foreign keys: a key on session_id would take KEY SHARE on the session
- * row, which a worker append holds FOR UPDATE, so each projection batch and
- * the appends of its sessions would wait on each other. Nothing deletes
- * sessions; event rows leave only once archived, their content kept in the
- * object a `session_event_archives` row names.
+ * read of the usage API never parses events. No foreign keys: a key on
+ * session_id would take KEY SHARE on the session row, which a worker append
+ * holds FOR UPDATE, so each projection batch and the appends of its sessions
+ * would wait on each other. Nothing deletes sessions; event rows leave only
+ * once archived, their content kept in the object a `session_event_archives`
+ * row names.
  */
 export const toolCalls = pgTable(
   "tool_calls",
@@ -3885,14 +3885,13 @@ export const providerUsage = pgTable(
   ],
 );
 
-// A provider call the egress proxy opened before calling upstream and that
-// no usage report has settled yet. A report for the exchange deletes the row in
-// its own transaction. Observation only: no limit reads it yet.
-//
-// No foreign keys: an insert would take KEY SHARE on the session and attempt
-// rows, which the fence and the model cut lock in different orders, so an
-// open could join a deadlock. The open reads the pair instead; nothing
-// deletes sessions or attempts.
+// A provider call the egress proxy opened before calling upstream and that no
+// usage report has settled yet. A report for the exchange deletes the row in
+// its own transaction. Observation only: no limit reads it yet. No foreign
+// keys: an insert would take KEY SHARE on the session and attempt rows, which
+// the fence and the model cut lock in different orders, so an open could join a
+// deadlock. The open reads the pair instead; nothing deletes sessions or
+// attempts.
 export const providerExchanges = pgTable(
   "provider_exchanges",
   {
@@ -6072,7 +6071,7 @@ export const slackChannelMemberCache = pgTable(
     installationId: uuid("installation_id").notNull(),
     channelId: text("channel_id").notNull(),
     memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
-    /** When the read that wrote `member_ids` began; null after a void alone. */
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
   },
@@ -6086,10 +6085,6 @@ export const slackChannelMemberCache = pgTable(
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
     }).onDelete("cascade"),
-    check(
-      "slack_channel_member_cache_size_check",
-      sql`cardinality(${table.memberIds}) <= ${sql.raw(String(SLACK_CHANNEL_MEMBER_LIMIT))}`,
-    ),
     check(
       "slack_channel_member_cache_time_check",
       sql`${table.fetchedAt} IS NOT NULL OR ${table.invalidatedAt} IS NOT NULL`,
@@ -6793,8 +6788,8 @@ export const conversationInputs = pgTable(
       .notNull()
       .defaultNow(),
     /**
-     * Set on a buffered Slack message only: an unmentioned message held for
-     * the judgment, with no turn, and removed whole at this time.
+     * Set on a buffered (unmentioned) Slack message only, with no turn: a reply
+     * held for its judgment goes at this time, an overheard one once read.
      */
     bufferExpiresAt: timestamp("buffer_expires_at", { withTimezone: true }),
     /**
@@ -6927,7 +6922,7 @@ export const judgmentBatches = pgTable(
     releaseId: text("release_id").notNull(),
     /** `judging`, `judged`, `failed` or `rate_limited` (past the cap). */
     state: text().notNull(),
-    /** Set when judged: whether the judgment called the model. */
+    /** Set when judged: whether it called the model (a catch-up's: false). */
     modelCalled: boolean("model_called"),
     closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -7010,9 +7005,10 @@ export const conversationJudgments = pgTable(
     ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
     // What became of the summary line a batch's judgment gave; null: none.
     summary: text().$type<M1SummaryOutcome>(),
-    // The one message a `speak` answers, of refs; null otherwise,
-    // and on records written before it.
+    // The one message of refs a `speak` answers; null otherwise and before it.
     targetTs: text("target_ts"),
+    // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
+    taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
     // The agent's unasked turn made of it once the rollout was on: at most one.
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
@@ -7108,6 +7104,10 @@ export const conversationJudgments = pgTable(
     check(
       "conversation_judgments_answer_check",
       sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+    ),
+    check(
+      "conversation_judgments_task_reply_kind_check",
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
     ),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")

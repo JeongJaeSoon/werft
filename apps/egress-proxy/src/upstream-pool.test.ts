@@ -43,7 +43,7 @@ function startUpstream(
 }
 
 const ok = (path: string): string =>
-  `HTTP/1.1 200 OK\r\ncontent-length: ${path.length}\r\n\r\n${path}`;
+  `HTTP/1.1 200 OK\r\nconnection: keep-alive\r\ncontent-length: ${path.length}\r\n\r\n${path}`;
 
 describe("upstream connection reuse", () => {
   const stops: Array<() => void> = [];
@@ -104,6 +104,18 @@ describe("upstream connection reuse", () => {
     await Bun.sleep(100);
     expect(await get(proxy, upstream, "/two")).toBe("200 /two");
     expect(upstream.opened()).toBe(2);
+  });
+
+  test("an upstream that does not say keep-alive, as an API from before it said so, is dialled for every request", async () => {
+    const upstream = startUpstream(
+      (path) =>
+        `HTTP/1.1 200 OK\r\ncontent-length: ${path.length}\r\n\r\n${path}`,
+    );
+    const proxy = await proxyTo(upstream);
+    for (let i = 0; i < 5; i += 1) {
+      expect(await get(proxy, upstream, `/beat/${i}`)).toBe(`200 /beat/${i}`);
+    }
+    expect(upstream.opened()).toBe(5);
   });
 
   test("an answer that says connection: close leaves nothing to reuse", async () => {
