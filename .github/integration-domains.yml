@@ -103,6 +103,7 @@ domains:
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/ingest/
+      - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/

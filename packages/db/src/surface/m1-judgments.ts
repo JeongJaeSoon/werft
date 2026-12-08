@@ -30,7 +30,7 @@ import {
   createChannelSummaryFoldStore,
   dropBufferedInputs,
   dropTopicIfEmpty,
-  dropWaitedOutInputs,
+  dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
@@ -475,7 +475,28 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    dropWaitedOut: (batch, posts) => dropWaitedOutInputs(db, batch, posts),
+    async dropCaughtUp(batch, posts, options = {}) {
+      if (posts.length === 0) return 0;
+      return db.transaction(async (tx) => {
+        if (!(await gateOpenIn(tx, batch, true))) return 0;
+        // Only rows the batch still holds: one moved since is not its own.
+        const held = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT id FROM conversation_inputs
+            WHERE judgment_batch_id = ${batch.id}::uuid
+              AND id IN (${sql.join(
+                posts.map((post) => sql`${post}::uuid`),
+                sql`, `,
+              )})`),
+        );
+        const drop =
+          options.unjudged === true ? dropUnjudgedInputs : dropBufferedInputs;
+        return drop(
+          tx,
+          held.map((row) => row.id),
+        );
+      });
+    },
 
     async writeSummaryLine(batch, line) {
       try {
@@ -569,7 +590,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             };
           }
           // Judged once more and voided again: the batch's buffered rows go,
-          // those the judgment again had no room for too, so no third call.
+          // so no third call, but those it had no room for, for a later batch.
+          const roomless = new Set<string>(options.left ?? []);
           const held = rowsOf<{ id: string }>(
             await tx.execute(sql`
               SELECT id FROM conversation_inputs
@@ -578,7 +600,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           );
           await dropBufferedInputs(
             tx,
-            held.map((row) => row.id),
+            held.flatMap((row) => (roomless.has(row.id) ? [] : [row.id])),
           );
           return {
             outcome: "voided",

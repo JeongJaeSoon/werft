@@ -13,7 +13,13 @@ import {
   OVERHEARD_FRESH_MS,
   runJudgmentBatches,
 } from "./judgment-batches.ts";
-import type { M1Judge, M1Judgment, M1Record, M1Subject } from "./m1-judge.ts";
+import type {
+  M1CatchUp,
+  M1Judge,
+  M1Judgment,
+  M1Record,
+  M1Subject,
+} from "./m1-judge.ts";
 import {
   type ClaimedReplyJudgment,
   createM1BatchJudge,
@@ -74,16 +80,30 @@ const judgeOf = (
     subject: M1Subject,
     options: Parameters<M1Judge["judge"]>[1],
   ) => Promise<M1Judgment>,
-): M1Judge & { subjects: M1Subject[]; rejudged: boolean[] } => {
+  caughtUp: (subject: M1Subject) => Promise<M1CatchUp> = async () => ({
+    outcome: "not_caught_up",
+    reason: "no_active_release",
+  }),
+): M1Judge & {
+  subjects: M1Subject[];
+  rejudged: boolean[];
+  caughtUpSubjects: M1Subject[];
+} => {
   const subjects: M1Subject[] = [];
   const rejudged: boolean[] = [];
+  const caughtUpSubjects: M1Subject[] = [];
   return {
     subjects,
     rejudged,
+    caughtUpSubjects,
     judge: async (subject, options) => {
       subjects.push(subject);
       rejudged.push(options.rejudge === true);
       return answer(subject, options);
+    },
+    catchUp: async (subject) => {
+      caughtUpSubjects.push(subject);
+      return caughtUp(subject);
     },
   };
 };
@@ -141,14 +161,18 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const lines: { text: string; expectedVersion: number }[] = [];
   const order: ("line" | "record")[] = [];
   const dropped: (readonly string[])[] = [];
+  const unjudged: (readonly string[])[] = [];
+  const kept: (readonly string[])[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropWaitedOut: async (_batch, posts) => {
+    dropCaughtUp: async (_batch, posts, options) => {
       dropped.push(posts);
+      if (options?.unjudged === true) unjudged.push(posts);
+      return posts.length;
     },
     writeSummaryLine: async (_batch, line) => {
       lines.push({ text: line.text, expectedVersion: line.expectedVersion });
@@ -159,11 +183,13 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
           version: line.expectedVersion + 1,
           lineIds: [randomUUID() as never],
           skipped: [],
+          deleted: [],
         }
       );
     },
     recordBatch: async (_batch, record, judged, options = {}) => {
       order.push("record");
+      kept.push(options.left ?? []);
       recorded.push({
         record,
         judged: judged.map((post) => post.inputId),
@@ -179,7 +205,7 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
       );
     },
   };
-  return { recorded, lines, order, dropped, store };
+  return { recorded, lines, order, dropped, unjudged, kept, store };
 }
 
 const judgedQuiet = (subject: M1Subject): M1Judgment => ({
@@ -290,7 +316,7 @@ describe("createM1BatchJudge", () => {
     expect(answers).toEqual(["waiting", true]);
   });
 
-  test("a batch's judgment may wait till its newest post is three minutes old, the time a batch never closed is dropped at", async () => {
+  test("a batch's judgment may wait till its newest post is three minutes old, past which no answer to it is worth saying", async () => {
     const batch = batchOf("1.1", "1.2");
     const [older, newest] = batch.inputs;
     if (older === undefined || newest === undefined) throw new Error("two");
@@ -308,29 +334,60 @@ describe("createM1BatchJudge", () => {
     expect(tills).toEqual([newest.receivedAt.getTime() + OVERHEARD_FRESH_MS]);
   });
 
-  test("a judgment that waited its batch out, on the provider's limit or for a slot, records nothing: the posts it judged are dropped as crowded out, those it left go to a later batch, and it is not judged again", async () => {
+  test("a judgment that waited its batch out, on the provider's limit or for a slot, records and removes nothing: the posts it judged stay in the batch for a catch-up, those it left go to a later batch, and it is not judged again", async () => {
     const batch = batchOf("1.1", "1.2", "1.3");
-    const [first, second, third] = batch.inputs;
-    if (first === undefined || second === undefined || third === undefined) {
-      throw new Error("three");
-    }
+    const third = batch.inputs[2];
+    if (third === undefined) throw new Error("three");
     const judge = judgeWaitingOut(1);
     const { recorded, dropped, store } = batchStore();
     const result = await createM1BatchJudge({ judge, store }).judge(batch);
     expect(judge.subjects).toHaveLength(1);
     expect(recorded).toEqual([]);
-    expect(dropped).toEqual([[first.inputId, second.inputId]]);
+    expect(dropped).toEqual([]);
     expect(result).toEqual({ modelCalled: true, left: [third.inputId] });
   });
 
-  test("a judgment that lost its wait is not judged again: its voided result is final, and nothing is left to a later batch", async () => {
+  test.each([
+    ["failed", "provider_error"],
+    ["not_called", "budget_refused"],
+    ["not_called", "input_too_large"],
+  ] as const)(
+    "a judgment with no answer (%s, %s) is recorded and removes no post: they stay in the batch for a catch-up",
+    async (outcome, reason) => {
+      const batch = batchOf("1.1", "1.2");
+      const judge = judgeOf(async (subject) => ({
+        record: recordOf(subject, {
+          outcome,
+          decision: "quiet",
+          reason,
+        } as M1Record["verdict"]),
+        left: [],
+        modelCalled: outcome === "failed",
+      }));
+      const { recorded, store } = batchStore();
+      const result = await createM1BatchJudge({ judge, store }).judge(batch);
+      expect(judge.subjects).toHaveLength(1);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.record.verdict.reason).toBe(reason);
+      expect(recorded[0]?.judged).toEqual([]);
+      expect(result).toEqual({ modelCalled: outcome === "failed", left: [] });
+    },
+  );
+
+  test("a judgment that lost its wait is not judged again: its voided result is final, and only what the context had no room for is left to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
+    const roomless = batch.inputs[1]?.inputId;
+    if (roomless === undefined) throw new Error("two");
     const judge = judgeOf(async (subject, options) => {
       await options?.wait?.resume(new Date(0));
       return {
         record: recordOf(
           subject,
-          { outcome: "failed", decision: "quiet", reason: "provider_error" },
+          {
+            outcome: "judged",
+            decision: "quiet",
+            reason: "human_conversation",
+          },
           ["1.1"],
         ),
         left: subject.posts.slice(1),
@@ -351,7 +408,7 @@ describe("createM1BatchJudge", () => {
     }).judge(batch);
     expect(judge.subjects).toHaveLength(1);
     expect(recorded.map((each) => each.final)).toEqual([true]);
-    expect(result).toEqual({ modelCalled: true, left: [] });
+    expect(result).toEqual({ modelCalled: true, left: [roomless] });
   });
 
   test("no record (gate closed) writes nothing", async () => {
@@ -363,6 +420,65 @@ describe("createM1BatchJudge", () => {
     const { recorded, store } = batchStore();
     await createM1BatchJudge({ judge, store }).judge(batchOf("1.1"));
     expect(recorded).toEqual([]);
+  });
+});
+
+describe("createM1BatchJudge's catch-up", () => {
+  test("reads the batch into one summary line with no judgment and no record, removes the posts the call read, and leaves the rest to a later one", async () => {
+    const batch = batchOf("1.1", "1.2", "1.3");
+    const [first, second, third] = batch.inputs;
+    if (first === undefined || second === undefined || third === undefined) {
+      throw new Error("three");
+    }
+    const judge = judgeOf(
+      async () => {
+        throw new Error("no judgment");
+      },
+      async (subject) => ({
+        outcome: "caught_up",
+        read: subject.posts.slice(0, 2),
+        left: subject.posts.slice(2),
+        summary: {
+          text: "people talked about the release",
+          expectedVersion: 7,
+          sources: [],
+          messages: subject.posts.map((post) => post.body),
+        },
+      }),
+    );
+    const { recorded, lines, dropped, store } = batchStore();
+    const result = await createM1BatchJudge({ judge, store }).catchUp(batch);
+    expect(judge.subjects).toEqual([]);
+    expect(judge.caughtUpSubjects).toHaveLength(1);
+    expect(judge.caughtUpSubjects[0]?.posts).toHaveLength(3);
+    expect(lines).toEqual([
+      { text: "people talked about the release", expectedVersion: 7 },
+    ]);
+    expect(recorded).toEqual([]);
+    expect(dropped).toEqual([[first.inputId, second.inputId]]);
+    expect(result).toEqual({ modelCalled: false, left: [third.inputId] });
+  });
+
+  test("a catch-up not made, or whose gate closed, removes and records nothing: its posts stay in the batch for the next", async () => {
+    for (const outcome of ["not_caught_up", "closed"] as const) {
+      const judge = judgeOf(
+        async () => {
+          throw new Error("no judgment");
+        },
+        async (): Promise<M1CatchUp> =>
+          outcome === "closed"
+            ? { outcome }
+            : { outcome, reason: "no_active_release" },
+      );
+      const { recorded, lines, dropped, store } = batchStore();
+      const result = await createM1BatchJudge({ judge, store }).catchUp(
+        batchOf("1.1", "1.2"),
+      );
+      expect(lines).toEqual([]);
+      expect(recorded).toEqual([]);
+      expect(dropped).toEqual([]);
+      expect(result).toEqual({ modelCalled: false, left: [] });
+    }
   });
 });
 
@@ -396,6 +512,39 @@ describe("the summary line (a1/J8)", () => {
       { text: "someone asked where the deploy doc is", expectedVersion: 4 },
     ]);
     expect(recorded[0]?.record.summary).toBe("written");
+  });
+
+  test("a judgment past three minutes of its post's receipt still adds its line and its record, and makes no unasked turn", async () => {
+    const batch = batchOf("1.1");
+    const post = batch.inputs[0];
+    if (post === undefined) throw new Error("one");
+    const spoken: unknown[] = [];
+    const { recorded, lines, store } = batchStore();
+    await createM1BatchJudge({
+      judge: judgeOf(async (subject) => ({
+        record: {
+          ...recordOf(subject, {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          }),
+          target: "1.1",
+        },
+        left: [],
+        modelCalled: true,
+        summary: draftOf(subject, "someone asked where the deploy doc is"),
+      })),
+      store,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      clock: () => post.receivedAt.getTime() + OVERHEARD_FRESH_MS + 1,
+    }).judge(batch);
+    expect(lines).toEqual([
+      { text: "someone asked where the deploy doc is", expectedVersion: 4 },
+    ]);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.record.summary).toBe("written");
+    expect(recorded[0]?.judged).toEqual([post.inputId]);
+    expect(spoken).toEqual([]);
   });
 
   test("a lost compare writes again on the version it names, then gives up", async () => {
@@ -444,7 +593,15 @@ describe("the summary line (a1/J8)", () => {
   test("a source marked since it was read, or a closed gate, adds no line", async () => {
     const skipped = batchStore(
       [],
-      [{ outcome: "written", version: 4, lineIds: [], skipped: [] }],
+      [
+        {
+          outcome: "written",
+          version: 4,
+          lineIds: [],
+          skipped: [],
+          deleted: [],
+        },
+      ],
     );
     await createM1BatchJudge({
       judge: judgedWith("someone asked for a review"),
@@ -607,24 +764,22 @@ describe("createM1BatchJudge at check spot ② (a1/J6)", () => {
     expect(recorded[1]?.readAt).toBe("t1");
   });
 
-  test("voided again: nothing is left to a later batch", async () => {
+  test("voided again: what the context had no room for is not removed with what it judged, but goes to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
     const [one, two] = batch.inputs;
     if (!one || !two) throw new Error("two");
+    // The older post has no room in the call, the first time and again.
     const judge = judgeOf(async (subject) => ({
       ...judgedQuiet(subject),
-      left: subject.posts.filter((post) => post.ts === "1.2"),
+      left: subject.posts.filter((post) => post.ts === "1.1"),
     }));
-    const { store } = batchStore([
+    const { store, kept, recorded } = batchStore([
       {
         outcome: "voided",
         reason: "voided_by_edit",
-        remaining: [one, two].map(({ inputId, ts }) => ({
-          inputId,
-          ts,
-          body: "edited",
-          editMark: "m1",
-        })),
+        remaining: [
+          { inputId: two.inputId, ts: "1.2", body: "edited", editMark: "m1" },
+        ],
         readAt: "t1",
       },
       {
@@ -636,7 +791,9 @@ describe("createM1BatchJudge at check spot ② (a1/J6)", () => {
     ]);
     const result = await createM1BatchJudge({ judge, store }).judge(batch);
     expect(judge.subjects).toHaveLength(2);
-    expect(result).toEqual({ modelCalled: true, left: [] });
+    expect(recorded[1]?.final).toBe(true);
+    expect(kept[1]).toEqual([one.inputId]);
+    expect(result).toEqual({ modelCalled: true, left: [one.inputId] });
   });
 
   test("the gate closed at the write: nothing judged again", async () => {
@@ -683,6 +840,9 @@ describe("runJudgmentBatches with a deferred batch", () => {
               }
             : { modelCalled: true, left: [] };
         },
+        catchUp: async () => {
+          throw new Error("no catch-up");
+        },
       },
       logger: quietLogger,
       deadline: Number.POSITIVE_INFINITY,
@@ -692,7 +852,7 @@ describe("runJudgmentBatches with a deferred batch", () => {
     expect(asked).toEqual([[], skip, skip]);
     expect(failed).toEqual([]);
     expect(finished).toHaveLength(2);
-    expect(run).toEqual({ judged: 2, failed: 0 });
+    expect(run).toEqual({ judged: 2, caughtUp: 0, failed: 0 });
   });
 });
 
@@ -1048,6 +1208,45 @@ describe("createM1JudgmentRunner", () => {
     expect(now).toBeGreaterThanOrEqual(M1_RUN_BUDGET_MS);
   });
 
+  test("a catch-up batch is caught up, not judged, and counted apart; each close is given the installation's disk bytes", async () => {
+    const { store, batches } = storesOf([], []);
+    const batch = batchIn("C1");
+    const disks: (number | undefined)[] = [];
+    let given = false;
+    const judge = judgeOf(
+      async () => {
+        throw new Error("no judgment");
+      },
+      async (subject) => ({
+        outcome: "caught_up",
+        read: [...subject.posts],
+        left: [],
+        summary: null,
+      }),
+    );
+    const runner = createM1JudgmentRunner({
+      batches: {
+        ...batches,
+        closeNext: async (options) => {
+          disks.push(options?.diskBytes);
+          if (given) return null;
+          given = true;
+          return { outcome: "catch_up", batch };
+        },
+      },
+      store: { ...store, dropCaughtUp: async () => 0 },
+      judge,
+      logger: quietLogger,
+      slots: async () => 1,
+      diskBytes: 5 * 1024 * 1024,
+    });
+    const { batches: run } = await runner.runOnce();
+    expect(run).toEqual({ judged: 0, caughtUp: 1, failed: 0 });
+    expect(judge.subjects).toEqual([]);
+    expect(judge.caughtUpSubjects).toHaveLength(1);
+    expect(disks).toEqual([5 * 1024 * 1024, 5 * 1024 * 1024]);
+  });
+
   test("each pass reads the installation's slots again and asks both stores for a judgment under them", async () => {
     const { store, batches } = storesOf(
       [[replyIn("C1")], [replyIn("C2")]],
@@ -1364,7 +1563,7 @@ describe("createM1JudgmentRunner", () => {
       new Promise((resolve) => setTimeout(resolve, ms));
     /** What a pass a waiting judgment held on to is seen as, half a second on. */
     const held = () => settle(500).then(() => "held by the wait" as const);
-    const none = { judged: 0, failed: 0 };
+    const none = { judged: 0, caughtUp: 0, failed: 0 };
     const noReply = { judged: 0, dropped: 0, voided: 0 };
 
     /**

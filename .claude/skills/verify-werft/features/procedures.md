@@ -1395,14 +1395,12 @@ a0_sql "select outcome, reason from conversation_judgments where slack_channel_i
 ok=0; for i in $(seq 1 101); do a0_event "$AID" plain "$CAPPED" $((S + 1000 + i)) | grep -q '"ok":true' && ok=$((ok + 1)); done; echo "sent ok=$ok"
 a0_settle
 echo "buffered=$(a1_buffered "$CAPPED")"
-a0_sql "select dropped_count from judgment_buffer_overflows where slack_channel_id='$CAPPED'"
 a0_sql "select min(slack_ts) as oldest_kept, min(buffer_expires_at) as first_expiry, max(buffer_expires_at) as last_expiry from conversation_inputs where slack_channel_id='$CAPPED' and buffer_expires_at is not null"
 echo "first sent=$((1792800000 + S + 1001)).000001"
-ap_compose logs --no-log-prefix slack | grep '"Judgment buffer over limit"' | tail -1 | jq -c .fields
 a0_sql "select outcome, reason, cardinality(refs) as posts from conversation_judgments where slack_channel_id='$CAPPED' order by created_at"
 ```
 
-기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 버퍼는 상한 100에서 멈춘다: buffered=100, `dropped_count` 1, `oldest_kept`는 `first sent`의 다음 ts(가장 오래된 글이 빠졌다), 로그 `Judgment buffer over limit`의 `dropped_count` 1. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
+기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 개수로 빠지는 글 없이 모두 남는다: buffered=101, `oldest_kept`는 `first sent`와 같다. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
 
 ```sh
 # Actor: stack operator. first_expiry 60초쯤 전에 한 번, last_expiry가 지난 뒤 한 번 더.
