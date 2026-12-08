@@ -34,6 +34,16 @@ import type {
 } from "./conversation-tasks.ts";
 import { dataBlock } from "./m1-judge.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
+import {
+  MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_OUTSIDE_REASONS,
+  MENTION_TURN_OUTSIDE_RETRY,
+  MENTION_TURN_PLACE_RETRY_MS,
+  MENTION_TURN_RETRY_DELAYS_MS,
+  MENTION_TURN_WAIT_LINE_MS,
+  type MentionTurnRetryStore,
+} from "./mention-turn-retry-store.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import {
   type LeaseCandidate,
@@ -569,7 +579,8 @@ export type MentionTurnDue = {
   appId: string | null;
   /**
    * The agent's own turn of a judgment that spoke: its thread was never set to
-   * "processing", no 👀 marks it, and it is not tried again.
+   * "processing", no 👀 marks it, and it is not tried again but when its
+   * topic's place was refused to it.
    */
   unsolicited?: true;
 };
@@ -703,101 +714,12 @@ export interface ConversationReactionStore {
   react(turnId: ConversationTurnId): Promise<ConversationReactionEffect>;
 }
 
-/**
- * How many times a mention's turn is tried, the first included: one that ends
- * with no decision and nothing out of it is tried again with the same input
- * under the next attempt number, up to this.
- */
-export const MENTION_TURN_ATTEMPTS = 3;
-/**
- * How long after a try ended the next one is queued, by the attempt that
- * ended: the second at once, the third this long after the second.
- */
-export const MENTION_TURN_RETRY_DELAYS_MS = [0, 10_000] as const;
-/**
- * How long after a try ended its call still out is waited for: a topic takes
- * one call at a time, so a try again would be refused beside it. Past this
- * the try ends on the failure line.
- */
-export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
-/**
- * A try refused for want of a place (its topic's one call held by another)
- * is no try of the input: it is written again after this, uncounted, and
- * waits in the queue until the place is free. It never ends on the failure
- * line: nothing failed. So is a try that ended waiting on its provider,
- * whose next try stands where it stood in the provider's line.
- */
-export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
-/**
- * How long after a mention came in its try waits in its queue before its
- * thread is told, once for the mention, that it will be answered after what
- * came first. The try waits on however long that is while a runtime is there
- * (`PERSON_TURN_TAKE_MS` with none).
- */
-export const MENTION_TURN_WAIT_LINE_MS = 10_000;
-/**
- * How long the try of a person's post (a mention, a DM, a reply in a thread
- * the agent is in) waits in its queue with no runtime there to take it. While
- * one is, it waits for its place however long that is. A mention's try that
- * waits it out ends on the line to call again, with no try after it: the next
- * would wait as long.
- */
-export const PERSON_TURN_TAKE_MS = 30 * 60_000;
-
-/** Where a mention turn stands as a try of its input. */
-export type MentionTurnAttempt = {
-  inputId: ConversationInputId;
-  attempt: number;
-  /**
-   * The tries of its input that count, this one included: one refused for
-   * want of a place does not, nor one that ended waiting on its provider.
-   */
-  counted: number;
-  /**
-   * Whether it ended waiting on its provider: its call told to wait its turn
-   * in the provider's line, or answered 429 with a wait in seconds, and no
-   * call of it gone since. Waited out as a refused place is.
-   */
-  waitedOnProvider: boolean;
-  /**
-   * Whether a call of it was larger than all its provider gives its
-   * connection and model: no wait and no try again lets it through.
-   */
-  callTooLarge: boolean;
-  /** When its queue ended it; null while the queue has not. */
-  endedAt: Date | null;
-  /**
-   * Whether anything of it left the turn: a decision or a task's effect
-   * recorded, or a Slack row written for it (its 👀, answer or a thread
-   * line). Provider calls do not count: each try reserves its own.
-   */
-  wentOut: boolean;
-  /** Whether a call of it is still out, its report not in. */
-  callInFlight: boolean;
-  /**
-   * Whether its queue ended it untaken once it had waited a person's take
-   * time out (`PERSON_TURN_TAKE_MS`): no runtime was there all that while.
-   */
-  waitedOut: boolean;
+const outsideRetryGap = (outsideTries: number) => {
+  const { retryGaps } = MENTION_TURN_OUTSIDE_RETRY;
+  return (
+    retryGaps[Math.min(outsideTries, retryGaps.length) - 1] ?? retryGaps[0]
+  );
 };
-
-/**
- * A thread line of a mention's try: `waiting` once per input, as a try still
- * waits for its slot, unless `retrying` came first; `retrying` once per input, as it is tried again;
- * `failed` once its last try ended with no decision; `budget`, the account's
- * refusal, `too_large`, a call larger than all its provider gives, and
- * `expired`, no runtime there for its whole wait, each with no try again;
- * `unfinished` once a try its writer never queued ended, the person asked to
- * send it again.
- */
-export type MentionTurnLine =
-  | "waiting"
-  | "retrying"
-  | "failed"
-  | "budget"
-  | "too_large"
-  | "expired"
-  | "unfinished";
 
 /** A mention's input, as its next try is written from it. */
 export type MentionTurnRetryRequest = MentionTurnRequest & {
@@ -805,34 +727,6 @@ export type MentionTurnRetryRequest = MentionTurnRequest & {
   /** The attempt of the try it follows. */
   attempt: number;
 };
-
-export interface MentionTurnRetryStore {
-  /** Null for a turn its queue never held. */
-  attemptOf(turnId: ConversationTurnId): Promise<MentionTurnAttempt | null>;
-  /**
-   * Enqueues the line in the turn's topic thread: `no_thread` when there is
-   * no thread, or Slack app, to say it in; `silent` when the try is not
-   * one to speak for: an emergency stop ended it, or (for its last line)
-   * its mention is a next try's now, or it holds none (but a reply's budget).
-   */
-  tell(
-    turnId: ConversationTurnId,
-    line: MentionTurnLine,
-  ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
-  /**
-   * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
-   * after the mention came in (its first try was written), by `at`, oldest
-   * first: none whose input has its `waiting` or `retrying` line written, nor
-   * one of a thread whose other mention, told it waits, is still queued or out.
-   */
-  waitedPast(
-    waitMs: number,
-    limit: number,
-    at: Date,
-  ): Promise<ConversationTurnId[]>;
-  /** Lets go of the input the try kept for one after it. */
-  letGo(turnId: ConversationTurnId): Promise<void>;
-}
 
 /** Where a mention's next try is written from. */
 export interface MentionTurnRetryRequests {
@@ -845,6 +739,25 @@ export interface MentionTurnRetryRequests {
     turnId: ConversationTurnId,
   ): Promise<MentionTurnRetryRequest | "moved" | "off" | null>;
 }
+
+/** Where an unasked turn's next try is written from. */
+export interface UnaskedTurnRetryRequests {
+  /**
+   * The turn's request as its judgment made it, with the attempt it was
+   * queued under: null once its input is no longer kept, or for a turn of no
+   * judgment, or one queued as called (a By The Way question's).
+   */
+  unaskedRequestOf(
+    turnId: ConversationTurnId,
+  ): Promise<(UnsolicitedTurnRequest & { attempt: number }) | null>;
+}
+
+/** What starting an unasked turn's next try did. */
+export type UnaskedTurnRetryStart =
+  | UnsolicitedTurnStart
+  // No input kept to try again with, or not a turn placed again: a By The
+  // Way question's goes to its work instead.
+  | { outcome: "input_gone" };
 
 /** What starting a mention's next try did. */
 export type MentionTurnRetryStart =
@@ -862,6 +775,11 @@ export type MentionTurnEndings = {
   routed: number;
   /** Turns that put a 👀 on the message that called them. */
   reacted: number;
+  /**
+   * Unasked turns of a person's reply or an overheard post refused their
+   * topic's place, their next try queued in the same class, uncounted.
+   */
+  placedAgain: number;
   /** Mention tries still waiting for a slot whose thread was told so. */
   waiting: number;
   /** Mention turns tried again, their next try queued. */
@@ -937,6 +855,11 @@ export async function endMentionTurns(deps: {
   /** Queues once more a web input's try its writer never queued. */
   requeueWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /**
+   * Writes and queues the next try of an unasked turn its topic's place was
+   * refused to, in the class it was queued in, its judgment moved to it.
+   */
+  retryUnasked(turnId: ConversationTurnId): Promise<UnaskedTurnRetryStart>;
+  /**
    * Sets the thread's status: false when the thread shows none (the app is
    * gone, or Slack shows none there); throws when Slack may not have taken it.
    */
@@ -967,6 +890,7 @@ export async function endMentionTurns(deps: {
     spawned: 0,
     routed: 0,
     reacted: 0,
+    placedAgain: 0,
     waiting: 0,
     retried: 0,
     requeued: 0,
@@ -1011,7 +935,10 @@ export async function endMentionTurns(deps: {
     if (attempt === null) return "none";
     const giveUp = async (
       line: "failed" | "budget" | "too_large" | "expired",
+      triesUsed = false,
     ) => {
+      // Before its line: a pass that fails after it writes the same again.
+      if (triesUsed) await deps.retries.gaveUp(turnId);
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.
@@ -1036,8 +963,28 @@ export async function endMentionTurns(deps: {
     // for, uncounted, however long.
     const placeRefused =
       ended.refusal === "concurrency" || attempt.waitedOnProvider;
-    if (!placeRefused && attempt.counted >= MENTION_TURN_ATTEMPTS) {
-      return giveUp("failed");
+    // Ended outside the model: tried again by time, not by its tries.
+    const outside =
+      !placeRefused &&
+      "reason" in outcome &&
+      (MENTION_TURN_OUTSIDE_REASONS as readonly string[]).includes(
+        outcome.reason,
+      );
+    const delay = placeRefused
+      ? MENTION_TURN_PLACE_RETRY_MS
+      : outside
+        ? outsideRetryGap(attempt.outsideTries)
+        : (MENTION_TURN_RETRY_DELAYS_MS[attempt.counted - 1] ?? 0);
+    const nextAt = (attempt.endedAt ?? at).getTime() + delay;
+    if (
+      outside &&
+      nextAt - (attempt.firstTriedAt ?? at).getTime() - attempt.placeHeldMs >
+        MENTION_TURN_OUTSIDE_RETRY.giveUpAfterMs
+    ) {
+      return giveUp("failed", true);
+    }
+    if (!placeRefused && !outside && attempt.counted >= MENTION_TURN_ATTEMPTS) {
+      return giveUp("failed", true);
     }
     if (attempt.callInFlight) {
       if (
@@ -1049,15 +996,7 @@ export async function endMentionTurns(deps: {
       }
       return giveUp("failed");
     }
-    const delay = placeRefused
-      ? MENTION_TURN_PLACE_RETRY_MS
-      : (MENTION_TURN_RETRY_DELAYS_MS[attempt.counted - 1] ?? 0);
-    if (
-      attempt.endedAt !== null &&
-      at.getTime() < attempt.endedAt.getTime() + delay
-    ) {
-      return "wait";
-    }
+    if (attempt.endedAt !== null && at.getTime() < nextAt) return "wait";
     // Said once the next try's permit is written and the mention moved to
     // it, before it is queued: a try that cannot be issued never says it,
     // and the line comes before the next try can answer. A line that cannot
@@ -1099,6 +1038,43 @@ export async function endMentionTurns(deps: {
       return "none";
     }
     return giveUp("failed");
+  }
+
+  // An unasked turn refused its topic's place goes to its next try in the
+  // class it was queued in, uncounted, however often, with no line and no
+  // time to give up by: the try waits in its queue for the place. An
+  // overheard post too late for its answer ends there as one first tried.
+  async function placedAgain(
+    turnId: ConversationTurnId,
+    outcome: ConversationTurnOutcome | undefined,
+    at: Date,
+  ): Promise<"placed" | "wait" | "none"> {
+    if (
+      outcome === undefined ||
+      ("reason" in outcome &&
+        (outcome.reason === "emergency_stopped" ||
+          outcome.reason === "rollout_lowered" ||
+          outcome.reason === "dm_turned_off"))
+    ) {
+      return "none";
+    }
+    const attempt = await deps.retries.attemptOf(turnId);
+    if (attempt === null || attempt.wentOut) return "none";
+    if (
+      attempt.endedAt !== null &&
+      at.getTime() < attempt.endedAt.getTime() + MENTION_TURN_PLACE_RETRY_MS
+    ) {
+      return "wait";
+    }
+    const started = await deps.retryUnasked(turnId);
+    if (started.outcome !== "queued") return "none";
+    deps.logger.info("Unasked turn placed again", {
+      turn_id: turnId,
+      attempt: attempt.attempt + 1,
+    });
+    result.placedAgain += 1;
+    await deps.retries.letGo(turnId);
+    return "placed";
   }
 
   for (const turn of await deps.statuses.due(deps.limit, deps.claimMs, now())) {
@@ -1147,9 +1123,10 @@ export async function endMentionTurns(deps: {
           ? { turn_failure: outcome.reason }
           : {}),
       });
-      // An unasked turn answers or keeps quiet: no 👀, task, try again or
-      // status to set back, and no line at its end but a person's reply's
-      // budget refusal. Each step is keyed: run again, it adds nothing.
+      // An unasked turn answers or keeps quiet: no 👀, task or status to set
+      // back, no try again but for a place refused, and no line at its end
+      // but a person's reply's budget refusal. Each step is keyed: run
+      // again, it adds nothing.
       if (!("web" in turn) && turn.unsolicited === true) {
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
@@ -1157,6 +1134,15 @@ export async function endMentionTurns(deps: {
         if (ended.refusal === "budget" && ended.state === "no_decision") {
           const told = await deps.retries.tell(turn.turnId, "budget");
           if (told === "enqueued") result.budgetRefused += 1;
+        }
+        if (ended.refusal === "concurrency" && ended.state === "no_decision") {
+          const placed = await placedAgain(turn.turnId, outcome, at);
+          // Not due yet: the turn stays due, its judgment's end unwritten.
+          if (placed === "wait") continue;
+          if (placed === "placed") {
+            await deps.statuses.confirmReset(turn.turnId);
+            continue;
+          }
         }
         const stale =
           outcome !== undefined &&

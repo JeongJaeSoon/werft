@@ -163,8 +163,8 @@ export type ConversationTurnLimitSide =
  * (`not_taken`, `stale`, `lease_expired`, `emergency_stopped`,
  * `rollout_lowered`, `dm_turned_off`), its writer gone before it was queued
  * (`not_queued`), or a call its permit refused (`budget`, `concurrency`).
- * `gave_up_after_retries` is for the try that ends a mention's retries; no
- * writer sets it yet.
+ * `gave_up_after_retries` replaces that on the try whose tries were all used:
+ * the ending pass gave its input up.
  */
 export const CONVERSATION_TURN_END_REASON_VALUES = [
   "completed_no_decision",

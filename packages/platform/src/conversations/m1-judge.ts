@@ -26,7 +26,7 @@ import type {
   ConversationCallExecutor,
   ConversationCallResult,
 } from "./conversation-call-executor.ts";
-import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
+import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 

@@ -32,6 +32,8 @@ export {
   countedTries,
   keptTurnRequest,
   lockTurnTopic,
+  outsideTry,
+  placeRefusedTry,
   releaseKeptTurnRequest,
   tellSlotFreed,
   turnGoneUntaken,
@@ -39,7 +41,11 @@ export {
   turnOutOnTopicSince,
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
-export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
+export {
+  lockedTurnReadDeleted,
+  markTurnGaveUp,
+  turnThreads,
+} from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,

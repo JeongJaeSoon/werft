@@ -612,6 +612,7 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
             return told;
           },
           letGo: async () => {},
+          gaveUp: async () => {},
           waitedPast: async () => [],
         },
         answers: {
@@ -630,6 +631,10 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         },
         requeueWeb: async (turnId) => {
           calls.push(`requeueWeb ${turnId}`);
+          return { outcome: "rollout_off" };
+        },
+        retryUnasked: async (turnId) => {
+          calls.push(`retryUnasked ${turnId}`);
           return { outcome: "rollout_off" };
         },
         setStatus: async (turn) => {
@@ -714,6 +719,8 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
       const result = await run();
       expect(calls).toEqual([
         `reply ${turn.turnId}`,
+        // A place refused is looked at to be placed again: here, no try is.
+        ...(refusal === "concurrency" ? [`attemptOf ${turn.turnId}`] : []),
         `answer ${turn.turnId}`,
         `confirmReset ${turn.turnId}`,
       ]);

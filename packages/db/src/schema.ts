@@ -6684,10 +6684,10 @@ export const conversationTurnQueue = pgTable(
     requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
-    // A turn that decided a task with no effect yet, or a mention's try with
-    // no decision that may be tried again, keeps its sealed input, and only
-    // that, until the effect settles, the next try takes it or its retries are
-    // given up, or this passes.
+    // A turn that decided a task with no effect yet, or a Slack try with no
+    // decision, keeps its sealed input, and only that, until the effect
+    // settles, the next try takes it or its retries are given up, or this
+    // passes.
     inputKeptUntil: timestamp("input_kept_until", { withTimezone: true }),
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),

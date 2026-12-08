@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_SLOTS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationJudgmentId,
   type ConversationTopicId,
@@ -9,7 +10,9 @@ import {
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
+  conversationInputIdSchema,
   conversationJudgmentIdSchema,
+  conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   DEFAULT_USER_LOCALE,
@@ -17,12 +20,15 @@ import {
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
+  derivedSecretKey,
   hashConversationCallToken,
   type M1Judge,
   type M1Record,
   type M1Spoken,
+  PERSON_TURN_TAKE_MS,
   runReplyJudgments,
   SecretKey,
+  sealWithKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -43,6 +49,7 @@ import {
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
+import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
   holdBufferedInput,
@@ -198,6 +205,7 @@ function issue(
     sources?: string[];
     turnId?: ConversationTurnId;
     topicId?: ConversationTopicId;
+    retryOf?: ConversationTurnId;
   } = {},
 ) {
   const turnId =
@@ -217,6 +225,9 @@ function issue(
       teamId: TEAM,
       channelId: CHANNEL,
       sources: overrides.sources ?? ["100.000001", "100.000002"],
+      ...(overrides.retryOf === undefined
+        ? {}
+        : { retryOf: overrides.retryOf }),
       releaseId: null,
       connectionId: "conn-messages",
       path: "/v1/messages",
@@ -1450,4 +1461,280 @@ describe("a channel's buffer drops no overheard post by count", () => {
     expect((await later(10 * 60_000 + 1000)).expired).toBe(0);
     expect(await heldTs()).toHaveLength(150);
   });
+});
+
+describe("an unasked turn its topic's place was refused, tried again", () => {
+  const secret = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+  const retries = () => createPostgresMentionTurnRetries(db, secret);
+
+  /**
+   * An unasked turn of a `grade` judgment, queued in `priorityClass` with its
+   * input kept, ended with no decision on `refusal`.
+   */
+  async function refusedTry(
+    options: {
+      grade?: "m1_engaged" | "buffer_m1";
+      priorityClass?: "called" | "engaged" | "overheard";
+      refusal?: "concurrency" | "budget";
+      reason?: string;
+    } = {},
+  ) {
+    const at = await place();
+    const judgmentId = await spoke(
+      at,
+      "100.000001",
+      ["100.000001"],
+      options.grade ?? "m1_engaged",
+    );
+    const { turnId, issued } = issue(at, judgmentId, {
+      sources: ["100.000001"],
+    });
+    expect((await issued).outcome).toBe("issued");
+    await client.query(
+      "UPDATE conversation_turn_permits SET refusal = $2 WHERE turn_id = $1",
+      [turnId, options.refusal ?? "concurrency"],
+    );
+    expect(
+      await endedConversationTurn(db, {
+        turnId,
+        end: { state: "no_decision" },
+      }),
+    ).toBe(true);
+    const kept = sealWithKey(
+      derivedSecretKey(secret, "conversation-turn-queue"),
+      Buffer.from(`conversation_turn_queue|${turnId}`, "utf8"),
+      JSON.stringify({ input: { text: "can someone check the deploy?" } }),
+    );
+    const inputId = conversationInputIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+         topic_id, state, take_by, take_ms, priority_class, requester_kind,
+         requester_id, turn_nonce, turn_ciphertext, input_kept_until, outcome,
+         ended_at)
+       VALUES ($1, $2, 1, $3, 'ended', now(), 30000, $4, 'agent', $5, $6, $7,
+         now() + interval '1 hour', $8, now())`,
+      [
+        turnId,
+        inputId,
+        at.topicId,
+        options.priorityClass ?? "engaged",
+        AGENT,
+        kept.nonce,
+        kept.ciphertext,
+        JSON.stringify({
+          outcome: "failed",
+          reason: options.reason ?? "concurrency",
+        }),
+      ],
+    );
+    return { at, judgmentId, turnId, inputId };
+  }
+  const sourcesOf = async (turnId: ConversationTurnId) =>
+    (
+      await client.query<{ sources: unknown }>(
+        "SELECT sources FROM conversation_turns WHERE id = $1",
+        [turnId],
+      )
+    ).rows[0]?.sources;
+
+  test("its next try's request is its judgment's, in the class its try was queued in, from the input its try kept", async () => {
+    const { at, judgmentId, turnId, inputId } = await refusedTry({
+      priorityClass: "overheard",
+      grade: "buffer_m1",
+    });
+
+    expect(await retries().unaskedRequestOf(turnId)).toEqual({
+      judgmentId,
+      priorityClass: "overheard",
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: at.conversationId,
+      topicId: at.topicId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      target: { inputId, ts: "100.000001" },
+      text: "can someone check the deploy?",
+      sources: [],
+      attempt: 1,
+    });
+  });
+
+  test("a By The Way question's try (called), one whose judgment's end is written, or one with no input kept has none", async () => {
+    const called = await refusedTry({ priorityClass: "called" });
+    expect(await retries().unaskedRequestOf(called.turnId)).toBeNull();
+
+    await fresh();
+    const answered = await refusedTry();
+    await client.query(
+      "UPDATE conversation_judgments SET answer = 'no_decision' WHERE id = $1",
+      [answered.judgmentId],
+    );
+    expect(await retries().unaskedRequestOf(answered.turnId)).toBeNull();
+
+    await fresh();
+    const gone = await refusedTry();
+    await client.query(
+      `UPDATE conversation_turn_queue SET turn_nonce = NULL,
+         turn_ciphertext = NULL, input_kept_until = NULL
+       WHERE turn_id = $1`,
+      [gone.turnId],
+    );
+    expect(await retries().unaskedRequestOf(gone.turnId)).toBeNull();
+  });
+
+  test("its next try takes the judgment off it, its answer still open, and holds the posts it held; a second pass's try again is a duplicate", async () => {
+    const { at, judgmentId, turnId } = await refusedTry();
+    const again = issue(at, judgmentId, {
+      sources: [],
+      retryOf: turnId,
+    });
+
+    expect((await again.issued).outcome).toBe("issued");
+    expect(await judgmentOf(judgmentId)).toEqual({
+      turn_id: again.turnId,
+      answer: null,
+    });
+    expect(await sourcesOf(again.turnId)).toEqual(await sourcesOf(turnId));
+    const second = issue(at, judgmentId, { sources: [], retryOf: turnId });
+    expect((await second.issued).outcome).toBe("duplicate");
+    expect(await judgmentOf(judgmentId)).toEqual({
+      turn_id: again.turnId,
+      answer: null,
+    });
+  });
+
+  test("a try not refused its place, or one a stop ended, is followed by none", async () => {
+    const budget = await refusedTry({ refusal: "budget" });
+    const afterBudget = issue(budget.at, budget.judgmentId, {
+      retryOf: budget.turnId,
+    });
+    expect((await afterBudget.issued).outcome).toBe("duplicate");
+    expect((await judgmentOf(budget.judgmentId))?.turn_id).toBe(budget.turnId);
+
+    await fresh();
+    const stopped = await refusedTry({ reason: "emergency_stopped" });
+    const afterStop = issue(stopped.at, stopped.judgmentId, {
+      retryOf: stopped.turnId,
+    });
+    expect((await afterStop.issued).outcome).toBe("duplicate");
+    expect((await judgmentOf(stopped.judgmentId))?.turn_id).toBe(
+      stopped.turnId,
+    );
+  });
+
+  /** M1 judging a reply of the topic's thread now: its call holds the place. */
+  async function judgingOn(at: Place) {
+    const inputId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, body, buffer_expires_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, '100.000003', 'slack_user',
+        'U0POSTER', 'and another thing', now() + interval '10 minutes')`,
+      [inputId, WORKSPACE, AGENT, at.topicId, TEAM, CHANNEL],
+    );
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+        conversation_id, grade, slack_team_id, slack_channel_id, refs,
+        prompt_version, input_id, claimed_at, rule_decision, rule_reason)
+       VALUES ($1, $2, $3, $4, 'm1_engaged', $5, $6, ARRAY['100.000003'], 3,
+        $7, now(), 'none', 'stray_reply')`,
+      [id, WORKSPACE, AGENT, at.conversationId, TEAM, CHANNEL, inputId],
+    );
+    return id;
+  }
+
+  /** A `grade` turn refused its place while M1 judged a reply of its thread. */
+  async function answeredAfterJudgment(
+    grade: "m1_engaged" | "buffer_m1",
+    priorityClass: "engaged" | "overheard",
+  ) {
+    const { at, judgmentId, turnId } = await refusedTry({
+      grade,
+      priorityClass,
+    });
+    const judging = await judgingOn(at);
+    const request = await retries().unaskedRequestOf(turnId);
+    if (request === null) throw new Error("no next try to write");
+    const again = issue(at, judgmentId, { sources: [], retryOf: turnId });
+    expect((await again.issued).outcome).toBe("issued");
+    // Queued as the api queues a try again of it: its class, the next
+    // attempt, an input id of its own.
+    const queue = createPostgresConversationTurnQueue(db, secret);
+    const now = new Date();
+    const queued = await queue.enqueue(
+      {
+        turn_id: again.turnId,
+        scope: {
+          workspace_id: WORKSPACE,
+          agent_id: AGENT,
+          conversation_id: at.conversationId,
+          topic_id: at.topicId,
+        },
+        model: MODEL,
+        provider: {
+          kind: "anthropic",
+          endpoint: "https://api.anthropic.com",
+          auth: {
+            kind: "egress_token",
+            token: ["wec", randomUUID()].join("_"),
+          },
+        },
+        call: { max_tokens: 256 },
+        input: { id: randomUUID(), text: request.text },
+        fresh_input: { id: randomUUID(), text: request.text },
+      },
+      {
+        inputId: conversationInputIdSchema.parse(randomUUID()),
+        attempt: request.attempt + 1,
+        priorityClass: request.priorityClass,
+        requester: { kind: "agent", id: AGENT },
+        takeBy: new Date(now.getTime() + PERSON_TURN_TAKE_MS),
+        now,
+      },
+    );
+    expect(queued).toBe("queued");
+    const lease = () =>
+      queue.lease({
+        runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+        now: new Date(),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
+      });
+
+    expect(await lease()).toBeNull();
+    await client.query(
+      `UPDATE conversation_judgments SET outcome = 'judged',
+           decision = 'quiet', reason = 'human_conversation', judged_at = now()
+         WHERE id = $1`,
+      [judging],
+    );
+    const handed = await lease();
+    expect({
+      turnId: handed?.turn_id,
+      text: handed?.input.text,
+    }).toEqual({
+      turnId: again.turnId,
+      text: "can someone check the deploy?",
+    });
+    const { rows } = await client.query<{
+      priority_class: string;
+      attempt: number;
+    }>(
+      "SELECT priority_class, attempt FROM conversation_turn_queue WHERE turn_id = $1",
+      [again.turnId],
+    );
+    expect(rows).toEqual([{ priority_class: priorityClass, attempt: 2 }]);
+    expect(await judgmentOf(judgmentId)).toEqual({
+      turn_id: again.turnId,
+      answer: null,
+    });
+  }
+
+  test("a m1_engaged turn refused its place while M1 judged a reply of its thread is answered after that judgment: its next try queued in engaged, waiting while the judgment holds the place, handed out once it is over", () =>
+    answeredAfterJudgment("m1_engaged", "engaged"));
+
+  test("a buffer_m1 turn refused its place while M1 judged a reply of its thread is answered after that judgment: its next try queued in overheard, waiting while the judgment holds the place, handed out once it is over", () =>
+    answeredAfterJudgment("buffer_m1", "overheard"));
 });

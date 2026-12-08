@@ -465,6 +465,7 @@ export function createConversationCalls(deps: {
       teamId: string;
       channelId: string;
       sources: readonly string[];
+      retryOf?: ConversationTurnId;
       releaseId: string | null;
       connectionId: string;
       model: string;

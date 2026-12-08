@@ -16,7 +16,6 @@ import {
   type ConversationCallResult,
   createConversationCallExecutor,
 } from "./conversation-call-executor.ts";
-import { MENTION_TURN_RETRY_DELAYS_MS } from "./conversation-turns.ts";
 import {
   JUDGMENT_BATCH_DEADLINE_MS,
   OVERHEARD_FRESH_MS,
@@ -36,6 +35,7 @@ import {
   parseCatchUpAnswer,
   parseM1Answer,
 } from "./m1-judge.ts";
+import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 
 const callId = () => conversationCallIdSchema.parse(randomUUID());
 const ready: M1Release = {

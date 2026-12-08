@@ -24,6 +24,7 @@ import {
   type ConversationWebInputTurnIssue,
   chooseBudgetAccount,
   placeSource,
+  type StoredSourceSet,
   storedSourceSet,
   webInputTurnRefusal,
 } from "@werft-ai/platform";
@@ -768,7 +769,8 @@ export function createPostgresConversationCalls(
     },
 
     issueUnsolicitedTurnAtomic(input) {
-      const sources = storedSourceSet({
+      const { retryOf } = input;
+      const first = storedSourceSet({
         direct: input.sources.map((ts) =>
           placeSource({ teamId: input.teamId, channelId: input.channelId, ts }),
         ),
@@ -788,6 +790,24 @@ export function createPostgresConversationCalls(
           }
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // A try again answers what the try it follows held, and follows
+          // only one its topic's place was refused to whose end its queue
+          // still knows, not one a stop ended: else another pass moved on.
+          let sources = first;
+          if (retryOf !== undefined) {
+            const [followed] = rowsOf<{ sources: StoredSourceSet | null }>(
+              await tx.execute(sql`
+                SELECT t.sources FROM conversation_turns t
+                JOIN conversation_turn_queue q ON q.turn_id = t.id
+                JOIN conversation_turn_permits p ON p.turn_id = t.id
+                WHERE t.id = ${retryOf}::uuid AND t.state = 'no_decision'
+                  AND p.refusal = 'concurrency' AND q.state = 'ended'
+                  AND coalesce(q.outcome ->> 'reason', '') NOT IN
+                    ('emergency_stopped', 'rollout_lowered', 'dm_turned_off')`),
+            );
+            if (followed?.sources == null) return { outcome: "duplicate" };
+            sources = followed.sources;
+          }
           // The posts' mark locks first, as a mention's turn takes its own: a
           // delete under way refuses the turn, one after it finds it.
           const deleted = await lockedDeletedSource(tx, {
@@ -907,7 +927,10 @@ export function createPostgresConversationCalls(
                   OR (grade = 'm1_to_task' AND ${untaken}
                     AND (task_reply_kind = 'btw' OR ${workClosed})))
                 AND decision = 'speak' AND target_ts IS NOT NULL
-                AND turn_id IS NULL AND answer IS NULL
+                -- A try again moves the judgment off the try it follows,
+                -- once: a second pass finds it moved.
+                AND turn_id IS NOT DISTINCT FROM ${retryOf ?? null}::uuid
+                AND answer IS NULL
                 -- One unasked turn a reply: the same post held again (a
                 -- second event of it) is not answered twice. The post's
                 -- mark, locked above, orders two such issues.
