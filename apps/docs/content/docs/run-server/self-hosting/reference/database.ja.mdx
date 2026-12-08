@@ -31,6 +31,8 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 監査の行はこのroleでは削除できません。`receipts` の行を削除する経路はありません。`authz_decisions` と `tool_call_audits` は、保存期間を過ぎた行だけを、migrationが作る関数（`authz_decisions_expire`、`tool_call_audits_expire`）が削除します。reconcilerがその関数を呼びます。関数はワークスペースの監査記録の保存期間（`audit_retention_days`、既定は90日）に従いますが、30日以内の行は削除しません。この30日は関数の中にあり、アプリは下げられません。そのため、アプリを通ってDBに届いたSQLも30日以内の監査の行は削除できません。30日より古い行は、ワークスペースの保存期間を下げたSQLがその関数で削除できます。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、二つの表の `DELETE` が残ります。そのreleaseは行を直接削除するからです。新しいreleaseのmigrateが関数を作ったあとから取り消します。
 
+egress proxyがブロックした宛先（`egress_denials`）は監査の表ではなく、このroleで削除できますが、実行の試行が終わっても削除せず、同じ保存期間（`audit_retention_days`、30日の下限を含む）を過ぎた行だけをreconcilerが削除します。
+
 パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 
 `werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。

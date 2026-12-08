@@ -329,6 +329,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
+import { egressDenialRoutes } from "./egress-denial-routes.ts";
 import {
   createEgressDenialHandler,
   routeEgressDenials,
@@ -2461,6 +2462,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
+    egressDenialRoutes({ db, authorization })(router);
     conversationConsole(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);

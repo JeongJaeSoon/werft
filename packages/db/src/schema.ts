@@ -4724,12 +4724,10 @@ export const workerCredentials = pgTable(
   ],
 );
 
-// A destination the forward proxy refused for an attempt's engine, as the
-// proxy reported it with the attempt's `egress_report` token. One row per
-// turn and host:port (a refusal outside a turn has no turn), at most
-// EGRESS_DENIALS_PER_ATTEMPT per attempt. Only the host and port are kept:
-// the proxy never sees a path inside a tunnel and does not report one
-// outside it. The rows go when the attempt's credentials are revoked.
+// A destination the forward proxy refused an attempt's engine, reported with
+// its `egress_report` token: host and port only (no path seen in a tunnel),
+// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
+// at most, kept past the attempt for audit retention (expireEgressDenials).
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -4752,6 +4750,8 @@ export const egressDenials = pgTable(
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    index("egress_denials_created_at_idx").on(table.createdAt),
+    index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
 );
 
