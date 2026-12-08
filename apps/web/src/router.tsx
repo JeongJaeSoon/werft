@@ -33,6 +33,12 @@ import {
 } from "./routes/api-keys.tsx";
 import { AuditLogScreen } from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
+import {
+  DmAgentScreen,
+  DmScreen,
+  type DmSearch,
+  dmSearch,
+} from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
@@ -230,6 +236,20 @@ const session = createRoute({
   validateSearch: (search: Record<string, unknown>): SessionSearch =>
     sessionSearch(search),
   component: SessionDetailScreen,
+});
+
+const dm = createRoute({
+  getParentRoute: () => authed,
+  path: "/dm",
+  component: DmScreen,
+});
+
+const dmAgent = createRoute({
+  getParentRoute: () => authed,
+  path: "/dm/$agentId",
+  validateSearch: (search: Record<string, unknown>): DmSearch =>
+    dmSearch(search),
+  component: DmAgentScreen,
 });
 
 const linkedAccounts = createRoute({
@@ -524,6 +544,8 @@ const routeTree = root.addChildren([
     agent,
     sessions,
     session,
+    dm,
+    dmAgent,
     linkedAccounts,
     slackLink,
     githubLink,

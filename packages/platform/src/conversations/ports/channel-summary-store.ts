@@ -65,6 +65,8 @@ export type ChannelSummaryWriteResult =
       lineIds: ChannelSummaryLineId[];
       /** Inputs whose message is already marked deleted or edited: no line. */
       skipped: ConversationInputId[];
+      /** Of `skipped`, those whose message is deleted. */
+      deleted: ConversationInputId[];
     }
   // The summary is at another version than the writer read; read again.
   | { outcome: "conflict"; version: number }

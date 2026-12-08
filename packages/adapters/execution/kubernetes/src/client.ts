@@ -6,6 +6,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { BackendApiError, BackendTimeoutError } from "@werft-ai/platform";
 
 const SERVICE_ACCOUNT_DIR = "/var/run/secrets/kubernetes.io/serviceaccount";
 
@@ -27,27 +28,16 @@ export type FetchLike = (
 ) => Promise<Response>;
 
 /** The API server did not answer within the deadline. */
-export class KubernetesTimeoutError extends Error {
-  constructor(
-    readonly method: string,
-    readonly path: string,
-    readonly timeoutMs: number,
-  ) {
-    super(
-      `Kubernetes API ${method} ${path} did not answer within ${timeoutMs}ms`,
-    );
+export class KubernetesTimeoutError extends BackendTimeoutError {
+  constructor(method: string, path: string, timeoutMs: number) {
+    super("Kubernetes", method, path, timeoutMs);
     this.name = "KubernetesTimeoutError";
   }
 }
 
-export class KubernetesApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly method: string,
-    readonly path: string,
-    readonly body: string,
-  ) {
-    super(`Kubernetes API ${method} ${path} failed with ${status}: ${body}`);
+export class KubernetesApiError extends BackendApiError {
+  constructor(status: number, method: string, path: string, body: string) {
+    super("Kubernetes", status, method, path, body);
     this.name = "KubernetesApiError";
   }
 }

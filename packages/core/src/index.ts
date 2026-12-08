@@ -31,6 +31,7 @@ export {
   queryScopeOf,
   refetchWhilePending,
   scopedKey,
+  sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
   sessionQuery,

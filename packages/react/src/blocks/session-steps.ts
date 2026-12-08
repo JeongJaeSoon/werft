@@ -3,6 +3,7 @@ import {
   isCutOffTurnReason,
   type PendingRequest,
   type SessionDetail,
+  TURN_RAN_LONG_REASON,
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionEventFrame } from "../sessions.ts";
@@ -20,6 +21,8 @@ export type SessionStepState =
   | "failed"
   | "cut_off"
   | "stopped"
+  /** Stopped because it ran long; the next turn carries it on. Not a failure. */
+  | "went_on"
   | "unknown";
 
 export interface SessionStep {
@@ -97,6 +100,9 @@ function stateOf(
     case "failed":
       return isCutOffTurnReason(turn.terminal_reason) ? "cut_off" : "failed";
     case "interrupted":
+      return turn.terminal_reason === TURN_RAN_LONG_REASON
+        ? "went_on"
+        : "stopped";
     case "cancelled":
       return "stopped";
     default:

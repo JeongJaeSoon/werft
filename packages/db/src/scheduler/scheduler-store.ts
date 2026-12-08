@@ -50,6 +50,7 @@ import {
 } from "drizzle-orm";
 import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
 import { readPointerImageRuntime } from "../checkpoints/index.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { OPEN_TURN_STATUSES, UUID } from "../control-shared.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -74,7 +75,6 @@ import {
   idleWorkerCondition,
   keptWithoutClaim,
   launchRefusal,
-  longSlotLeft,
   readLineFacts,
   recordEvent,
   recordQueueSample,
@@ -186,8 +186,6 @@ export function createPostgresSchedulerStore(
           waiting: [],
           owners: [],
           truncated: false,
-          longRunning: 0,
-          longHeld: 0,
         };
       }
       const eligible = awaitingLaunch(db, await budgetNow());
@@ -214,10 +212,6 @@ export function createPostgresSchedulerStore(
           .from(workerLaunches)
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
-        const { long } = input;
-        if (long && !(await longSlotLeft(tx, long, budget, input.sessionId))) {
-          return null;
-        }
         const [session] = await tx
           .select({
             admissionState: sessions.admissionState,
@@ -759,9 +753,7 @@ export function createPostgresSchedulerStore(
         // A worker waiting in nextInput is told now, not at its next
         // interval; only the pass that first asks says so.
         if (session !== undefined && launch.drainRequestedAt === null) {
-          await tx.execute(
-            sql`SELECT pg_notify('session_events', ${session.id})`,
-          );
+          await notifyAfterCommit(tx, "session_events", session.id);
         }
         const open =
           session === undefined
@@ -902,9 +894,7 @@ export function createPostgresSchedulerStore(
           .set({ drainRequestedAt: DB_NOW })
           .where(eq(workerLaunches.executionId, ref.executionId));
         // As requestDrain: the idle worker's waiting poll reads it now.
-        await tx.execute(
-          sql`SELECT pg_notify('session_events', ${session.id})`,
-        );
+        await notifyAfterCommit(tx, "session_events", session.id);
         return "requested";
       });
     },
@@ -1283,6 +1273,54 @@ export function createPostgresSchedulerStore(
           and(
             eq(executions.id, ref.executionId),
             eq(executions.generation, ref.generation),
+          ),
+        );
+    },
+
+    async recordStillRunning(refs, observedAt) {
+      if (refs.length === 0) return;
+      // One parameter however many rows, so no pass meets the driver's
+      // parameter count.
+      const listed = JSON.stringify(
+        refs.map((ref) => ({
+          id: ref.executionId,
+          generation: ref.generation,
+        })),
+      );
+      // A worker's heartbeat and a kill hold their row to commit: waiting on
+      // one would hold every row locked so far against all the others.
+      const stillRunning = db
+        .select({ id: executions.id })
+        .from(executions)
+        .where(
+          and(
+            sql`(${executions.id}, ${executions.generation}) IN (SELECT r.id, r.generation FROM jsonb_to_recordset(${listed}::jsonb) AS r(id text, generation int))`,
+            eq(executions.observedState, "running"),
+          ),
+        )
+        .orderBy(asc(executions.id))
+        .for("no key update", { skipLocked: true });
+      await db
+        .update(executions)
+        .set({ observedAt })
+        .where(inArray(executions.id, stillRunning));
+    },
+
+    async listKillRequests(backend) {
+      // By the launch's generation, like `listActiveExecutions`: a row it
+      // names too many is inspected, never one too few.
+      return db
+        .select({
+          executionId: workerLaunches.executionId,
+          generation: workerLaunches.generation,
+        })
+        .from(workerLaunches)
+        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        .where(
+          and(
+            holdsSlot(),
+            eq(workerLaunches.backend, backend),
+            eq(executions.desiredState, "terminated"),
           ),
         );
     },

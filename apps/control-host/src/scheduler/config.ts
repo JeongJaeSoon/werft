@@ -123,7 +123,7 @@ export function schedulerConfigFromEnv(
       }),
     },
     // The workspace TTLs are the console's, read by each pass.
-    slotLimit: limits.executionSlotLimit,
+    slotLimit: limits.executionSeats.seats,
   };
 }
 

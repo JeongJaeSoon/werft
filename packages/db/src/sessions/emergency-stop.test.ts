@@ -32,6 +32,7 @@ import { createPostgresSurfaceBindingStore } from "../access-control/surface-bin
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { beginConversationTurn } from "../conversations/conversation-turns.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   CREATE_SESSION,
@@ -814,6 +815,62 @@ describe("what an emergency stop leaves the channel", () => {
     expect(await queue.outcome(turn.turn_id, now)).toEqual({
       outcome: "failed",
       reason: "emergency_stopped",
+    });
+  });
+
+  test("a conversation turn running in the channel ends with no decision, and keeps the stop as why", async () => {
+    const fixture = await conversationTurnQueueFixture(db);
+    const { scope } = await fixture.turn();
+    const begun = await beginConversationTurn(db, {
+      workspaceId: scope.workspace_id,
+      agentId: scope.agent_id,
+      conversationId: scope.conversation_id,
+      topicId: scope.topic_id,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      sources: null,
+      releaseId: null,
+      slackInstallationId: null,
+      engagement: null,
+    });
+    if (begun.outcome !== "begun") throw new Error(begun.outcome);
+    const [channel] = await db
+      .select({ teamId: schema.conversations.teamId })
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, scope.conversation_id));
+    if (!channel?.teamId) throw new Error("no channel conversation");
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: scope.workspace_id,
+      appId: "A0QUEUE",
+      teamId: channel.teamId,
+    });
+
+    await db.transaction((tx) =>
+      stopChannelWork(
+        tx as unknown as Database,
+        {
+          workspaceId: scope.workspace_id,
+          agentId: scope.agent_id,
+          installationId,
+          channelId: "C0QUEUE",
+          installationIds: [installationId],
+        },
+        { now: new Date(), attempt: 0 },
+      ),
+    );
+    const [row] = await db
+      .select({
+        state: conversationTurns.state,
+        endReason: conversationTurns.endReason,
+        endDetail: conversationTurns.endDetail,
+      })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.id, begun.turnId));
+    expect(row).toEqual({
+      state: "no_decision",
+      endReason: "emergency_stopped",
+      endDetail: null,
     });
   });
 

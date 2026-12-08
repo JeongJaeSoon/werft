@@ -7,6 +7,8 @@ export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
 export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
+export * from "./agents/dm-settings.ts";
+export * from "./agents/ports/dm-settings-store.ts";
 export * from "./agents/release-ids.ts";
 export * from "./agents/instructions-head.ts";
 export * from "./agents/release-instructions.ts";
@@ -95,6 +97,7 @@ export * from "./conversations/conversation-routes.ts";
 export * from "./conversations/conversation-tasks.ts";
 export * from "./conversations/thread-sessions.ts";
 export * from "./conversations/conversation-turns.ts";
+export * from "./conversations/mention-turn-retry-store.ts";
 export * from "./conversations/turn-lease-order.ts";
 export * from "./conversations/topic-session-checks.ts";
 export * from "./conversations/conversation-read-tools.ts";
@@ -105,11 +108,16 @@ export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-turn-list.ts";
-export * from "./access-control/memory-refusal-list.ts";
+export * from "./memory/memory-refusal-list.ts";
 export * from "./access-control/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
+export * from "./conversations/direct-message-reads.ts";
+export * from "./conversations/direct-message-writes.ts";
+export * from "./conversations/ports/direct-message-read-store.ts";
+export * from "./conversations/ports/thread-post-texts.ts";
+export * from "./conversations/thread-post-texts.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
@@ -180,6 +188,7 @@ export { messageOf } from "./scheduler/pass-context.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
 export { delay } from "./polling.ts";
+export * from "./scheduler/execution-backend-common.ts";
 export * from "./scheduler/execution-urls.ts";
 export * from "./scheduler/launch-order.ts";
 export * from "./scheduler/session-scheduler.ts";
@@ -211,6 +220,7 @@ export * from "./action/github/github-work-service.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
 export * from "./sessions/session-stop.ts";
+export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";
 export * from "./sessions/task-close.ts";
@@ -280,6 +290,10 @@ export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
+export {
+  needsAttention,
+  skillRepositoryView,
+} from "./extensions/skills/skill-repository-views.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {
   listSkillRepository,
@@ -292,6 +306,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

@@ -64,6 +64,22 @@ export async function wouldAllow(
   return decision?.outcome === "allow";
 }
 
+/**
+ * Whether the policy allows the action, the decision recorded as for
+ * requirePermitted: for a read that shows less, not nothing, when refused.
+ */
+export async function permitted(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  action: AuthorizationAction,
+  resource: Omit<AuthorizationResource, "owner_scope">,
+): Promise<boolean> {
+  const decision = await authorization
+    .authorize(requestOf(caller, action, resource))
+    .catch(refusedUnlessUndecided);
+  return decision?.outcome === "allow";
+}
+
 /** requirePermitted, for a caller that records which decision allowed it. */
 export async function requireAllowed(
   authorization: AuthorizationPolicy,

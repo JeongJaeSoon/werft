@@ -384,6 +384,88 @@ describe("worker limits pinned to the launch", () => {
   });
 });
 
+describe("listManaged", () => {
+  test("lists a Pod as current under this host's contract, and as not current under an older stamp", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+
+    expect(await backend.listManaged()).toEqual([
+      {
+        current: true,
+        executionId: "exec-1",
+        generation: 1,
+        providerRef: expect.any(String),
+        sessionId: intent.sessionId,
+        state: "running",
+      },
+    ]);
+
+    const annotations = api.objects.get(`${NS}/pods/${podName}`)?.metadata
+      .annotations as Record<string, string> | undefined;
+    if (annotations === undefined) throw new Error("no pod");
+    annotations[ANNOTATIONS.isolation] = "2:83f1edc3b6cd4f37";
+    expect((await backend.listManaged()).map((m) => m.current)).toEqual([
+      false,
+    ]);
+  });
+
+  test("resolves the proxy's name once for a listing, however many Pods it lists", async () => {
+    const asked: string[] = [];
+    const api = new FakeKubernetes();
+    const backend = new KubernetesBackend(
+      testConfig(NS, INSTALLATION),
+      api.asClient(),
+      async (host) => {
+        asked.push(host);
+        return [TEST_PROXY_ADDRESS];
+      },
+    );
+    await backend.ensureExecution(intentFor().intent);
+    await backend.ensureExecution(
+      intentFor({
+        executionId: "exec-2",
+        operationId: "op-2",
+        sessionId: crypto.randomUUID(),
+      }).intent,
+    );
+    asked.length = 0;
+
+    expect((await backend.listManaged()).map((m) => m.current)).toEqual([
+      true,
+      true,
+    ]);
+    expect(asked).toHaveLength(1);
+  });
+
+  test("a proxy name that stops resolving is judged by its last address; one never resolved lists no Pod as current", async () => {
+    const api = new FakeKubernetes();
+    let resolves = true;
+    const backend = new KubernetesBackend(
+      testConfig(NS, INSTALLATION),
+      api.asClient(),
+      async () => {
+        if (!resolves) throw new Error("ENOTFOUND");
+        return [TEST_PROXY_ADDRESS];
+      },
+    );
+    await backend.ensureExecution(intentFor().intent);
+    resolves = false;
+
+    expect((await backend.listManaged()).map((m) => m.current)).toEqual([true]);
+    // A host that has never resolved the name has no address to judge by.
+    const fresh = new KubernetesBackend(
+      testConfig(NS, INSTALLATION),
+      api.asClient(),
+      async () => {
+        throw new Error("ENOTFOUND");
+      },
+    );
+    expect((await fresh.listManaged()).map((m) => m.current)).toEqual([false]);
+  });
+});
+
 describe("egress proxy hand-off", () => {
   function withResolver(resolveHost: HostResolver) {
     const api = new FakeKubernetes();

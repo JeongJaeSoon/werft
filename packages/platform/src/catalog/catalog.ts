@@ -382,8 +382,7 @@ export type CatalogRepositoryView = Omit<CatalogRepository, "auth"> & {
 
 /**
  * The catalog without credential values: what creating a session and
- * appending to one read. A `SessionCatalog` is one; `sessionCatalogView`
- * builds one from the config for a process that holds no provider key.
+ * appending to one read. A `SessionCatalog` is one.
  */
 export type SessionCatalogView = {
   connections: Readonly<Record<string, CatalogConnectionView>>;
@@ -409,20 +408,6 @@ export type RuntimeAtVersion = {
 export type RuntimeVersions = {
   readonly accepted: ReadonlyArray<RuntimeAtVersion & { engine: string }>;
 };
-
-/**
- * The catalog without credential values, read from the config alone: no
- * reference is looked up, so it needs no key and fails on none.
- */
-export function sessionCatalogView(
-  config: SessionCatalogConfig,
-): Pick<SessionCatalogView, "repositories"> {
-  const repositories: Record<string, CatalogRepositoryView> = {};
-  for (const [id, repository] of Object.entries(config.repositories)) {
-    repositories[id] = repositoryView(repository);
-  }
-  return { repositories };
-}
 
 /** The repository without its credentials, keeping the console App's mark. */
 export function repositoryView(

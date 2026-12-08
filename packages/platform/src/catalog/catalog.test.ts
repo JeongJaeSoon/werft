@@ -16,7 +16,6 @@ import {
   describeConfigError,
   type JudgeProvider,
   sessionCatalogConfigSchema,
-  sessionCatalogView,
 } from "./catalog.ts";
 import { resolveProvider, resolveSessionCatalog } from "./credentials.ts";
 import {
@@ -645,15 +644,6 @@ describe("catalog config schema", () => {
     ).toBe(
       "sha256:6d80a70194ca682992937f948439afd6a7766be7580bcb54d82aa915746ca5f1",
     );
-  });
-});
-
-describe("the catalog view (94S-791)", () => {
-  test("holds no credential value and asks for none", () => {
-    const parsed = sessionCatalogConfigSchema.parse(config());
-    const view = sessionCatalogView(parsed);
-    expect(JSON.stringify(view)).not.toContain("resolved-key");
-    expect(view.repositories.app).not.toHaveProperty("auth");
   });
 });
 

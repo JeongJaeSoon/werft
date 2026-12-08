@@ -24,6 +24,7 @@ import {
   type ReceiptAcceptedResponse,
   type RecoveryDecisionResponse,
   type ResumeSessionResponse,
+  type SessionEgressDenial,
   type SessionEventPayload,
   type TerminateSessionResponse,
 } from "@werft-ai/contracts";
@@ -31,6 +32,7 @@ import {
   agentQuery,
   agentSessionListsFilter,
   pendingRequestsQuery,
+  sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
   sessionQuery,
@@ -101,6 +103,20 @@ export function useSessionTurns(id: string, enabled: boolean) {
   return useQuery({ ...sessionTurnsQuery(client, id), enabled });
 }
 
+/**
+ * The destinations the egress proxy refused the session. A viewer who is not
+ * the agent's or the workspace's admin is refused the read and sees none.
+ */
+export function useSessionEgressDenials(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return (
+    useQuery({ ...sessionEgressDenialsQuery(client, id), enabled }).data
+      ?.items ?? NO_DENIALS
+  );
+}
+
+const NO_DENIALS: readonly SessionEgressDenial[] = [];
+
 // One key per mutate call, kept across its retries: under a new key the
 // server would run a command it already took a second time. React Query
 // hands onMutate and every attempt of one call the same context object, and
@@ -120,7 +136,14 @@ const commandParams = (id: string, context: MutationFunctionContext) => ({
 });
 
 /** A part of a session's server state that an event or a command can make stale. */
-type SessionPart = "list" | "detail" | "pending" | "usage" | "turns" | "github";
+type SessionPart =
+  | "list"
+  | "detail"
+  | "pending"
+  | "usage"
+  | "turns"
+  | "github"
+  | "denials";
 
 function refreshSession(
   queryClient: QueryClient,
@@ -160,6 +183,11 @@ function refreshSession(
         break;
       case "github":
         void queryClient.invalidateQueries(sessionGithubWorkQuery(client, id));
+        break;
+      case "denials":
+        void queryClient.invalidateQueries(
+          sessionEgressDenialsQuery(client, id),
+        );
         break;
     }
   }
@@ -507,9 +535,11 @@ const EVENT_STALES: Partial<
   Record<SessionEventPayload["event"], readonly SessionPart[]>
 > = {
   question: ["detail", "pending"],
-  status: ["list", "detail", "pending", "usage", "turns", "github"],
-  result: ["detail", "usage", "github"],
-  error: ["detail"],
+  status: ["list", "detail", "pending", "usage", "turns", "github", "denials"],
+  // No event tells of a refused connection. Each read of them is kept in the
+  // audit log, so a turn's end reads them again, not each tool's result.
+  result: ["detail", "usage", "github", "denials"],
+  error: ["detail", "denials"],
 };
 
 export type EventStreamState = StreamState;

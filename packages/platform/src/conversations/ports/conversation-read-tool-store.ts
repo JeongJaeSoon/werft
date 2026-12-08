@@ -71,6 +71,14 @@ export type ConversationOpenTask = {
   createdAt: Date;
 };
 
+/** The task of a turn's own thread, as read_task_progress reads it. */
+export type ConversationThreadTask = ConversationOpenTask & {
+  /** The partition its events are read in. */
+  ownerId: string;
+  /** Its newest events are the ones after this cursor; undefined: all. */
+  eventsAfter: string | undefined;
+};
+
 /** A topic's turn and every source it held, its tools' reads with them. */
 export type ConversationTopicTurn = {
   turnId: ConversationTurnId;
@@ -147,6 +155,19 @@ export interface ConversationReadToolStore {
     limit: number;
   }): Promise<ConversationOpenTask[]>;
   /**
+   * The task of the turn's own topic thread, ended or not, that `viewer`
+   * sees as openTasks judges it: the session of the thread's link of the
+   * turn's install, agent and workspace, the open link first, else the
+   * newest. Null when the thread has none, that link is revoked, or the
+   * viewer does not see its session; `events` is how many newest events
+   * `eventsAfter` leaves.
+   */
+  threadTask(input: {
+    turn: ConversationToolTurn;
+    viewer: SessionViewer | null;
+    events: number;
+  }): Promise<ConversationThreadTask | null>;
+  /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.
    */
@@ -170,9 +191,15 @@ export type ConversationThreadRead =
       messages: ConversationThreadMessage[];
       /** Left out: a guest's, a stranger's, or one whose author was not confirmed. */
       withheld: number;
+      /** Set when the range goes on past this page: pass it as `cursor`. */
+      next?: string;
     }
   | { outcome: "external_shared" }
-  | { outcome: "rate_limited" }
+  | {
+      outcome: "rate_limited";
+      /** What the chat asked to wait; absent when it named no wait. */
+      retryAfterMs?: number;
+    }
   | { outcome: "unavailable" };
 
 /** Reads one Slack thread with the agent's bot token. */
@@ -182,5 +209,22 @@ export interface ConversationThreadReader {
     agentId: string;
     thread: SourcePlace;
     limit: number;
+    /** Only the posts from this ts on; the thread's first post comes too. */
+    oldest?: string;
+    /** Only the posts up to this ts, itself included. */
+    latest?: string;
+    /** A read's `next`, with the same range: the page after it. */
+    cursor?: string;
+    /**
+     * Werft's own rows hold the thread to be the app's one-to-one DM with a
+     * person, which no other organization shares: whether one does is not
+     * asked of the chat. Absent, it is asked.
+     */
+    dm?: boolean;
+    /**
+     * A later page of one request whose first page asked the channel's
+     * sharing a moment ago: not asked again. A read on its own asks it.
+     */
+    continued?: true;
   }): Promise<ConversationThreadRead>;
 }

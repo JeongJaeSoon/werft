@@ -36,11 +36,6 @@ export function sourceNamesFor(fullName: string): string[] {
   return [...new Set(names)].filter((one) => SOURCE_NAME.test(one));
 }
 
-/** A repository skill's workspace name: `<source>:<SKILL.md name>`. */
-export function skillNameOf(sourceName: string, skillName: string): string {
-  return `${sourceName}:${skillName}`;
-}
-
 /** One bundle a session pins, as the plugin names it gives the engine are told apart by. */
 export type ExtensionPluginPin = {
   /** The workspace name it is pinned by. */

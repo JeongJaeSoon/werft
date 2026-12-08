@@ -14,7 +14,6 @@ import {
   type ClaimedReplyJudgment,
   JUDGMENT_BATCH_DEADLINE_MS,
   type JudgmentAnswerStore,
-  M1_CHANNEL_WINDOW_MS,
   type M1JudgmentStore,
   type M1Place,
   type M1Record,
@@ -31,14 +30,12 @@ import {
   createChannelSummaryFoldStore,
   dropBufferedInputs,
   dropTopicIfEmpty,
-  dropWaitedOutInputs,
-  engagedJudgmentsInWindow,
+  dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
   judgmentSlotFree,
   lockedReadChanges,
   lockJudgingBatch,
   lockTurnTopic,
-  m1ChannelCap,
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
@@ -178,6 +175,10 @@ function verdictColumns(record: M1Record) {
     reason: record.verdict.reason,
     // What a speak answers; a record that kept quiet names none.
     target: record.verdict.decision === "speak" ? record.target : null,
+    taskReplyKind:
+      record.verdict.decision === "speak"
+        ? (record.taskReplyKind ?? null)
+        : null,
   };
 }
 
@@ -315,8 +316,8 @@ async function dropReply(
 }
 
 /**
- * Takes the lock the channel's batches are closed under, so a batch and a
- * reply never both count the window's last place.
+ * Takes the lock the channel's batches are closed under: an engaged reply's
+ * claim counts in the window a batch reads.
  */
 async function lockChannelWindow(
   tx: Database,
@@ -325,33 +326,6 @@ async function lockChannelWindow(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('judgment_batch'), hashtext(${`${row.agent_id}:${row.slack_team_id}:${row.slack_channel_id}`}::text))`,
   );
-}
-
-/** Whether the channel's judgments at `at` have reached M1's cap. */
-async function atCap(
-  db: Database,
-  row: Pick<WaitingRow, "agent_id" | "slack_team_id" | "slack_channel_id">,
-  at: SQL,
-): Promise<boolean> {
-  const [window] = rowsOf<{ full: boolean }>(
-    await db.execute(sql`
-      SELECT ((SELECT count(*) FROM judgment_batches b
-        WHERE b.agent_id = ${row.agent_id}::uuid
-          AND b.slack_team_id = ${row.slack_team_id}
-          AND b.slack_channel_id = ${row.slack_channel_id}
-          AND b.closed_at > ${at} - ${secs(M1_CHANNEL_WINDOW_MS)}
-          AND (b.state = 'judging' OR (b.state IN ('judged', 'failed') AND b.model_called IS NOT FALSE)))
-        + ${engagedJudgmentsInWindow({
-          agentId: sql`${row.agent_id}::uuid`,
-          teamId: sql`${row.slack_team_id}`,
-          channelId: sql`${row.slack_channel_id}`,
-          at,
-        })}) >= ${m1ChannelCap({
-          agentId: sql`${row.agent_id}::uuid`,
-          channelId: sql`${row.slack_channel_id}`,
-        })} AS full`),
-  );
-  return window?.full ?? false;
 }
 
 /** A summary write that found the channel deleted, to roll it back. */
@@ -505,7 +479,28 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       });
     },
 
-    dropWaitedOut: (batch, posts) => dropWaitedOutInputs(db, batch, posts),
+    async dropCaughtUp(batch, posts, options = {}) {
+      if (posts.length === 0) return 0;
+      return db.transaction(async (tx) => {
+        if (!(await gateOpenIn(tx, batch, true))) return 0;
+        // Only rows the batch still holds: one moved since is not its own.
+        const held = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT id FROM conversation_inputs
+            WHERE judgment_batch_id = ${batch.id}::uuid
+              AND id IN (${sql.join(
+                posts.map((post) => sql`${post}::uuid`),
+                sql`, `,
+              )})`),
+        );
+        const drop =
+          options.unjudged === true ? dropUnjudgedInputs : dropBufferedInputs;
+        return drop(
+          tx,
+          held.map((row) => row.id),
+        );
+      });
+    },
 
     async writeSummaryLine(batch, line) {
       try {
@@ -599,7 +594,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             };
           }
           // Judged once more and voided again: the batch's buffered rows go,
-          // those the judgment again had no room for too, so no third call.
+          // so no third call, but those it had no room for, for a later batch.
+          const roomless = new Set<string>(options.left ?? []);
           const held = rowsOf<{ id: string }>(
             await tx.execute(sql`
               SELECT id FROM conversation_inputs
@@ -608,7 +604,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           );
           await dropBufferedInputs(
             tx,
-            held.map((row) => row.id),
+            held.flatMap((row) => (roomless.has(row.id) ? [] : [row.id])),
           );
           return {
             outcome: "voided",
@@ -699,9 +695,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         AND ${replyFresh(at)}
         AND (j.waiting_until IS NULL OR j.waiting_until <= ${at})`;
       for (;;) {
-        // A thread's waiting replies taken together, each `m1_engaged` one
-        // held to the cap, in one transaction: claims of one channel count
-        // each other one at a time.
+        // A thread's waiting replies taken together in one transaction;
+        // every `m1_engaged` one is judged, however many the channel had in
+        // the hour.
         const taken = await db.transaction(async (tx) => {
           // The first waiting reply of its thread: one with an earlier reply
           // still open, taken or not, is that one's judge's to take. A
@@ -791,24 +787,21 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             }
             if (!(await judgmentSlotFree(tx, at, options.slots))) return null;
           }
-          const thread: { row: WaitingRow; rateLimited: boolean }[] = [];
-          for (const row of [head, ...rest]) {
-            let rateLimited = false;
-            if (row.grade === "m1_engaged") {
-              await lockChannelWindow(tx, row);
-              rateLimited = await atCap(tx, row, at);
-            }
+          const thread = [head, ...rest];
+          // A person's reply is judged whatever the channel's window holds;
+          // it only counts there, against the overheard batches.
+          for (const row of thread) {
+            if (row.grade === "m1_engaged") await lockChannelWindow(tx, row);
             await tx.execute(sql`
               UPDATE conversation_judgments
               SET claimed_at = ${at}, waiting_until = NULL
               WHERE id = ${row.id}::uuid`);
-            thread.push({ row, rateLimited });
           }
           return thread;
         });
         if (taken === null) return [];
         const claims: ClaimedReplyJudgment[] = [];
-        for (const { row, rateLimited } of taken) {
+        for (const row of taken) {
           const inputId = row.input_id;
           const ts = row.refs[0];
           const [post] =
@@ -866,7 +859,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           });
           const claimed: ClaimedReplyJudgment = {
             id: row.id,
-            rateLimited,
             held: row.held,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),
@@ -1168,7 +1160,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               decision = ${columns.decision}, reason = ${columns.reason},
               -- When it was written, not when its wait for locks began: a
               -- reply of work going on keeps a quiet only within its wait.
-              target_ts = ${columns.target}, judged_at = clock_timestamp()
+              target_ts = ${columns.target},
+              task_reply_kind = ${columns.taskReplyKind},
+              judged_at = clock_timestamp()
             WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
             RETURNING id`),
           );

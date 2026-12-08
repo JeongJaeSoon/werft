@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.8",
-  "commit": "ad07e3fe292c5f7e74ed9f0a6edd3d4aa4d8b5a2",
+  "release": "v0.6.10",
+  "commit": "084b918d768675b03334a932b996d04258a7d165",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -83,6 +83,10 @@
                   "const": true
                 },
                 "agent_memory": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "boundary_stop": {
                   "type": "boolean",
                   "const": true
                 }
@@ -1725,6 +1729,11 @@
                     "memory_access": {
                       "type": "string",
                       "enum": ["off", "read_only", "read_write"]
+                    },
+                    "stall_after_sec": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 604800
                     }
                   },
                   "required": [
@@ -4445,6 +4454,10 @@
                 "agent_memory": {
                   "type": "boolean",
                   "const": true
+                },
+                "boundary_stop": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "additionalProperties": false
@@ -4573,6 +4586,10 @@
                   }
                 ]
               }
+            },
+            "boundary_stop_declined": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -4603,7 +4620,7 @@
                     },
                     "kind": {
                       "type": "string",
-                      "enum": ["interrupt", "pause", "park"]
+                      "enum": ["interrupt", "pause", "park", "boundary_stop"]
                     },
                     "target_turn_id": {
                       "anyOf": [
@@ -4620,6 +4637,10 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": ["yield"]
                     }
                   },
                   "required": [
@@ -5413,6 +5434,7 @@
                 "INTERNAL_ERROR",
                 "REVISION_CONFLICT",
                 "IDEMPOTENCY_CONFLICT",
+                "MEMORY_REVISION_CURRENT",
                 "REQUEST_EXPIRED",
                 "REQUEST_STALE",
                 "NO_APPROVER",
@@ -5485,6 +5507,7 @@
                 "INSTALLATION_SUSPENDED",
                 "PENDING_REQUESTS_OPEN",
                 "PERMISSION_WAIT_ABOVE_LIMIT",
+                "MEMORY_ACCESS_ABOVE_CEILING",
                 "TEAM_MANAGES_AGENTS",
                 "VARIABLE_NAME_INVALID",
                 "VARIABLE_NAME_RESERVED",

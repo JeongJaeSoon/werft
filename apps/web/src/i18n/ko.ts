@@ -10,6 +10,7 @@ import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
 import { commonKo } from "./common.ts";
+import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
@@ -166,7 +167,6 @@ export const slackKo = {
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.channelConnected": "채널을 연결했습니다.",
-  "slack.dmSaved": "DM 받기 설정을 저장했습니다.",
   "slack.mentionOnlySavedOn": "@멘션했을 때만 반응합니다.",
   "slack.mentionOnlySavedOff": "멘션 없이도 반응합니다.",
   "slack.home": "홈 채널",
@@ -194,7 +194,7 @@ export const slackKo = {
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
-  "slack.basicHint": "이 에이전트가 DM과 멘션에 반응하는 방식입니다.",
+  "slack.basicHint": "이 에이전트가 멘션에 반응하는 방식입니다.",
   "slack.rolloutSection": "대화 스위치",
   "slack.rollout": "대화 방식",
   "slack.rolloutHint":
@@ -236,16 +236,12 @@ export const slackKo = {
   "slack.reportSaved":
     "보고 방식을 저장했습니다. 따로 고르지 않은 진행 중인 작업에도 바로 쓰입니다.",
   "slack.reportFailed": "{channel}의 보고 방식을 저장하지 못했습니다. {reason}",
-  "slack.capColumn": "시간당 판단",
-  "slack.capOf": "{channel} 시간당 판단 상한",
-  "slack.capRange": "1에서 {max} 사이의 정수로 정하세요.",
-  "slack.capSaved":
-    "시간당 판단 상한을 저장했습니다. 다음 묶음부터 적용됩니다.",
-  "slack.capFailed":
-    "{channel}의 시간당 판단 상한을 저장하지 못했습니다. {reason}",
   "slack.judgments": "판단 기록",
   "slack.judgments.hint":
-    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다(shadow: Slack에 글을 올리지 않습니다). 글 본문은 링크를 눌러 Slack에서 봅니다. 비공개 채널의 기록과 숫자도 보입니다.",
+    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다. 비공개 채널의 기록과 숫자도 보입니다.",
+  "slack.judgments.hintQuiet": "지금은 Slack에 글을 올리지 않습니다.",
+  "slack.judgments.hintOn":
+    "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
     "판단이 너무 잦거나 드물면 채널의 듣기 설정, 시간당 판단 상한, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다.",
   "slack.judgments.forbidden":
@@ -321,9 +317,6 @@ export const slackKo = {
   "slack.mentionOnlyHint":
     "켜면 @멘션했을 때만, 끄면 멘션 없이 채널에 쓴 글에도 반응합니다. 어느 쪽이든 이미 대화 중인 스레드의 답글에는 멘션 없이도 답합니다.",
   "slack.dm": "다이렉트 메시지",
-  "slack.dmSetting": "DM 받기",
-  "slack.dmHint":
-    "Slack 앱의 메시지 탭에서 1:1 대화를 받습니다. Slack 계정을 연동한 구성원만 쓸 수 있습니다.",
   "slack.public": "공개",
   "slack.private": "비공개",
   "slack.off": "꺼짐",
@@ -431,6 +424,7 @@ export const ko = {
   ...flowKo,
   ...linkedKo,
   ...loginSessionsKo,
+  ...dmKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,

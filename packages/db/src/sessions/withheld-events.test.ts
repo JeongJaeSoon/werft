@@ -144,6 +144,32 @@ describe("withheldEventPayload", () => {
     expect(withheldEventPayload(stored)).toEqual(served);
   });
 
+  test("a call that never ran is still served as not run, with its words left out", () => {
+    const stored: SessionEventPayload = {
+      event: "tool_result",
+      data: {
+        native: "Secret file",
+        tool_result: {
+          tool_call_id: "tu-3",
+          is_error: true,
+          text: "Secret reason",
+          not_run: true,
+        },
+      },
+    };
+    expect(withheldEventPayload(stored)).toEqual({
+      event: "tool_result",
+      data: {
+        tool_result: {
+          tool_call_id: "tu-3",
+          is_error: true,
+          text: "",
+          not_run: true,
+        },
+      },
+    });
+  });
+
   test("the platform's system events and an untitled status pass as they are", () => {
     const kept: SessionEventPayload[] = [
       { event: "status", data: { phase: "idle" } },

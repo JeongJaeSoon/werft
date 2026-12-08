@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   createM1JudgmentRunner,
   type M1Judge,
@@ -134,7 +131,6 @@ integration("the M1 judgment runner on PostgreSQL", () => {
           buffered: { body: `said at ${ts}`, slackUserId: "U0PERSON" },
           ...(judgment === undefined ? {} : { judgment }),
         },
-        JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
       ),
     );
   }

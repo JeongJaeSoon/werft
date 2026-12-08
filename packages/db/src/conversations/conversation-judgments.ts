@@ -5,10 +5,7 @@ import {
   type JudgmentRule,
   M1_PROMPT_VERSION,
 } from "@werft-ai/contracts";
-import {
-  M1_CHANNEL_WINDOW_MS,
-  M1_JUDGMENTS_PER_CHANNEL_WINDOW,
-} from "@werft-ai/platform";
+import { M1_CHANNEL_WINDOW_MS } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionAdmission } from "../sessions/index.ts";
@@ -17,12 +14,12 @@ import { sessionWorkClosed } from "./session-work.ts";
 /**
  * Whether a buffered row (alias `i`) is held for a reply's judgment, not
  * for a batch: a thread the agent took part in with no session (`m1_engaged`).
- * A function declaration, so a module this one's imports load first can
- * call it before this one has run.
+ * `inputId` is the row's id column. A function declaration, so a module this
+ * one's imports load first can call it before this one has run.
  */
-export function heldForReply(): SQL {
+export function heldForReply(inputId: SQL = sql`i.id`): SQL {
   return sql`EXISTS (
-  SELECT 1 FROM conversation_judgments j WHERE j.input_id = i.id)`;
+  SELECT 1 FROM conversation_judgments j WHERE j.input_id = ${inputId})`;
 }
 
 /**
@@ -55,18 +52,6 @@ export function engagedJudgmentsInWindow(channel: {
       AND j.grade = 'm1_engaged'
       AND j.claimed_at > ${channel.at} - make_interval(secs => ${M1_CHANNEL_WINDOW_MS / 1000})
       AND (j.outcome IS NULL OR j.attempts > 0))`;
-}
-
-/**
- * M1's cap of a channel: its live binding's, or the starting one when the
- * channel has none.
- */
-export function m1ChannelCap(channel: { agentId: SQL; channelId: SQL }): SQL {
-  return sql`COALESCE((SELECT sb.m1_judgments_per_hour FROM surface_bindings sb
-    WHERE sb.agent_id = ${channel.agentId} AND sb.surface = 'slack'
-      AND sb.external_surface_id = ${channel.channelId}
-      AND sb.revoked_at IS NULL
-    ORDER BY sb.created_at DESC LIMIT 1), ${M1_JUDGMENTS_PER_CHANNEL_WINDOW})`;
 }
 
 /**

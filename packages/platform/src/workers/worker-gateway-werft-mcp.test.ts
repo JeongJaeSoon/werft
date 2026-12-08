@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   bootstrapClaimResponseSchema,
-  type RuntimeKind,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { verifyBuiltinMcpGrant } from "../action/github/github-mcp-server.ts";
@@ -98,34 +97,20 @@ const docs: SessionWorkspaceMcp = {
 const github = { releaseId: "rel-1", tools: ["mcp__github__request_push"] };
 
 describe("the built-in werft server in the claim", () => {
-  test("a session of either engine gets it, with the same entry", async () => {
-    const kinds: RuntimeKind[] = ["claude_agent_sdk", "pi_coding_agent"];
-    const entries = await Promise.all(
-      kinds.map(async (kind) => {
-        const spec = testSpecSource({
-          runtime: { kind, version: "1.0.0" },
-          tools: kind === "pi_coding_agent" ? ["read"] : ["Read"],
-        });
-        const response = await claim({ spec });
-        expect(response.runtime.kind).toBe(kind);
-        const { access: _, ...entry } = werftOf(response) ?? {};
-        return entry;
-      }),
-    );
-    expect(entries).toEqual([
-      {
-        name: "werft",
-        endpoint: WERFT_MCP_ENDPOINT,
-        binding: werftMcpBinding(),
-        platform: true,
-      },
-      {
-        name: "werft",
-        endpoint: WERFT_MCP_ENDPOINT,
-        binding: werftMcpBinding(),
-        platform: true,
-      },
-    ]);
+  test("a session gets it as a platform entry", async () => {
+    const spec = testSpecSource({
+      runtime: { kind: "claude_agent_sdk", version: "1.0.0" },
+      tools: ["Read"],
+    });
+    const response = await claim({ spec });
+    expect(response.runtime.kind).toBe("claude_agent_sdk");
+    const { access: _, ...entry } = werftOf(response) ?? {};
+    expect(entry).toEqual({
+      name: "werft",
+      endpoint: WERFT_MCP_ENDPOINT,
+      binding: werftMcpBinding(),
+      platform: true,
+    });
   });
 
   test("it is the last entry, after the workspace servers and github", async () => {

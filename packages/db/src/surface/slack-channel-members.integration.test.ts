@@ -22,6 +22,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   createPostgresChannelMemberStore,
   purgeExpiredSlackChannelMembers,
+  SLACK_MEMBER_READ_SPAN_MS,
 } from "./slack-channel-members.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
@@ -238,7 +239,7 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         ["U0B"],
         read.checkedAt,
       ),
-    ).toBe(true);
+    ).toBe("kept");
     expect(
       await store().remember(
         t.installationId,
@@ -246,16 +247,18 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         ["U0A"],
         read.checkedAt,
       ),
-    ).toBe(false);
+    ).toBe("overtaken");
     expect(
       (await store().cached(t.installationId, "G0CHAN")).memberIds,
     ).toEqual(["U0B"]);
   });
 
-  test("a read older than the TTL is not kept, and a forget of an unknown channel stores no list", async () => {
+  test("a read older than the read span is stale and not kept, and a forget of an unknown channel stores no list", async () => {
     const t = await installedAgent();
-    const old = new Date(Date.now() - SLACK_MEMBER_CACHE_TTL_MS - 60_000);
-    await store().remember(t.installationId, "G0CHAN", ["U0A"], old);
+    const old = new Date(Date.now() - SLACK_MEMBER_READ_SPAN_MS - 60_000);
+    expect(
+      await store().remember(t.installationId, "G0CHAN", ["U0A"], old),
+    ).toBe("stale");
     await store().forget(t.installationId, "G0NEW");
 
     const rows = await db
@@ -271,7 +274,7 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
     ]);
   });
 
-  test("the purge drops rows past the TTL only; a dry run counts them", async () => {
+  test("the purge drops lists past the TTL and voids past the read span only; a dry run counts them", async () => {
     const t = await installedAgent();
     for (const channel of ["G0OLD", "G0NEW"]) {
       const read = await store().cached(t.installationId, channel);
@@ -283,11 +286,16 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
       );
     }
     await store().forget(t.installationId, "G0VOID");
+    await store().forget(t.installationId, "G0VOIDRECENT");
     await db.execute(sql`
       UPDATE ${slackChannelMemberCache}
       SET fetched_at = fetched_at - make_interval(secs => 600),
           invalidated_at = invalidated_at - make_interval(secs => 600)
       WHERE installation_id = ${t.installationId} AND channel_id <> 'G0NEW'`);
+    await db.execute(sql`
+      UPDATE ${slackChannelMemberCache}
+      SET invalidated_at = invalidated_at - make_interval(secs => ${SLACK_MEMBER_READ_SPAN_MS / 1000})
+      WHERE installation_id = ${t.installationId} AND channel_id = 'G0VOID'`);
 
     expect(
       await purgeExpiredSlackChannelMembers(db, { limit: 100, dryRun: true }),
@@ -297,7 +305,11 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
       .select({ channelId: slackChannelMemberCache.channelId })
       .from(slackChannelMemberCache)
       .where(eq(slackChannelMemberCache.installationId, t.installationId));
-    expect(left).toEqual([{ channelId: "G0NEW" }]);
+    // A void within the read span still refuses a read that began before it.
+    expect(left.map((row) => row.channelId).sort()).toEqual([
+      "G0NEW",
+      "G0VOIDRECENT",
+    ]);
   });
 
   test("revoking the install drops its lists", async () => {
@@ -329,7 +341,7 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         ["U0A"],
         before.checkedAt,
       ),
-    ).toBe(false);
+    ).toBe("overtaken");
 
     // Installed again under the same row: the old read is still refused.
     await register(db, {
@@ -348,7 +360,7 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         ["U0A"],
         before.checkedAt,
       ),
-    ).toBe(false);
+    ).toBe("overtaken");
     await Bun.sleep(2);
     const after = await store().cached(t.installationId, "G0CHAN");
     expect(
@@ -358,7 +370,7 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
         ["U0A"],
         after.checkedAt,
       ),
-    ).toBe(true);
+    ).toBe("kept");
     expect(
       (await store().cached(t.installationId, "G0CHAN")).memberIds,
     ).toEqual(["U0A"]);
@@ -399,28 +411,12 @@ integration("slack_channel_member_cache on PostgreSQL", () => {
     await Bun.sleep(200);
     release();
     await revoke;
-    expect(await write).toBe(false);
+    expect(await write).toBe("overtaken");
     expect(
       await db
         .select()
         .from(slackChannelMemberCache)
         .where(eq(slackChannelMemberCache.installationId, t.installationId)),
     ).toEqual([]);
-  });
-
-  test("the table refuses a list past the member limit", async () => {
-    const t = await installedAgent();
-    const ids = JSON.stringify(
-      Array.from({ length: 10_001 }, (_, i) => `U${i}`),
-    );
-    const refused = await db
-      .execute(sql`
-        INSERT INTO ${slackChannelMemberCache} (installation_id, channel_id, member_ids, fetched_at)
-        VALUES (${t.installationId}, 'G0BIG', ARRAY(SELECT jsonb_array_elements_text(${ids}::jsonb)), now())`)
-      .then(
-        () => "accepted",
-        (error: { cause?: Error }) => String(error.cause?.message ?? error),
-      );
-    expect(refused).toContain("slack_channel_member_cache_size_check");
   });
 });

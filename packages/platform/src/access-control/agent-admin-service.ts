@@ -39,7 +39,7 @@ const NO_LONGER_ADMIN = () =>
     { reason_code: "role" },
   );
 
-// Who administers an agent: people and teams, named by an owner, an admin or
+// Who administers an agent: people and teams, named by a workspace admin or
 // one of the agent's admins (`agent.admin.manage`).
 
 function adminsView(admins: AgentAdmins): AgentAdminsView {

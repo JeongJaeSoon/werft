@@ -44,7 +44,6 @@ import {
   skillsQuery,
   versionLabel,
 } from "../skills-data.ts";
-import { takesNoSkills } from "./new-session.tsx";
 
 type Mode = AttachMode;
 type AgentSkill = AgentSkillList["items"][number];
@@ -65,9 +64,6 @@ export function AgentSkills({
   const manages = useManagesAgent();
   const agentId = detail.agent.id;
   const attached = useQuery(agentSkillsQuery(client, agentId));
-  // The release that runs now: a draft on another engine says nothing until
-  // it is released, and its release is refused then.
-  const unsupported = takesNoSkills(detail.active_release);
   const refused = (error: ApiError) => {
     const known = skillRefusalKey(error);
     onOutcome({
@@ -122,11 +118,6 @@ export function AgentSkills({
     <Section title={title} description={t("agentSkills.description")}>
       <div className={SECTION_BODY}>
         {result}
-        {unsupported ? (
-          <Text variant="sub" data-skills="unsupported">
-            {t("agentSkills.engineUnsupported")}
-          </Text>
-        ) : null}
         {attached.data.items.length === 0 ? (
           <Text variant="sub">{t("agentSkills.empty")}</Text>
         ) : (
@@ -136,14 +127,13 @@ export function AgentSkills({
                 key={`${item.scope}:${item.name}`}
                 item={item}
                 removable={manages && item.scope === "agent"}
-                unsupported={unsupported}
                 busy={remove.isPending}
                 onRemove={() => remove.mutate(item.name)}
               />
             ))}
           </RowList>
         )}
-        {manages && !unsupported ? (
+        {manages ? (
           <AttachForm
             agentId={agentId}
             onOutcome={onOutcome}
@@ -172,13 +162,11 @@ const AVAILABILITY = {
 function SkillRow({
   item,
   removable,
-  unsupported,
   busy,
   onRemove,
 }: {
   readonly item: AgentSkill;
   readonly removable: boolean;
-  readonly unsupported: boolean;
   readonly busy: boolean;
   readonly onRemove: () => void;
 }) {
@@ -218,9 +206,6 @@ function SkillRow({
           </Badge>
           {unavailable ? (
             <Badge variant={unavailable.variant}>{t(unavailable.label)}</Badge>
-          ) : null}
-          {unsupported && leftOut ? (
-            <Badge variant="gray">{t("agentSkills.unsupported")}</Badge>
           ) : null}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">

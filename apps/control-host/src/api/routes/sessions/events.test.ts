@@ -20,7 +20,7 @@ import {
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
 import { createShutdown } from "../../shutdown.ts";
-import { registerEventRoutes } from "./events.ts";
+import { registerEventRoutes, SSE_KEEPALIVE_MS } from "./events.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/events.test.ts");
 
@@ -565,6 +565,23 @@ describe("GET /v1/sessions/{id}/events", () => {
     expect((await frames.next())?.comment).toBe("keepalive");
     expect(Date.now() - started).toBeGreaterThanOrEqual(35);
     expect((await frames.next())?.comment).toBe("keepalive");
+    await frames.cancel();
+  });
+
+  test("an event whose notice never arrives is sent at the next keepalive, 15 s by default", async () => {
+    expect(SSE_KEEPALIVE_MS).toBe(15_000);
+    const { app, store, wakeup } = harness({ keepaliveMs: 40 });
+    store.append(event(1));
+    const response = await open(app);
+    const frames = new FrameReader(response);
+    expect((await frames.next())?.id).toBe("ev_1");
+    // Committed with its notice lost (the sending connection was down, or
+    // the process died between the commit and the send): nothing wakes the
+    // stream, and the read every keepalive makes finds the event.
+    await wakeup.armed();
+    store.append(event(2));
+    expect((await frames.next())?.comment).toBe("keepalive");
+    expect((await frames.next())?.id).toBe("ev_2");
     await frames.cancel();
   });
 

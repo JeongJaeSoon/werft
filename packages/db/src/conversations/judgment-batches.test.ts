@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+  conversationCallKeySchema,
 } from "@werft-ai/contracts";
 import {
   createM1BatchJudge,
@@ -12,9 +12,11 @@ import {
   fitContext,
   type JudgmentBatch,
   type JudgmentBatchResult,
-  M1_JUDGMENTS_PER_CHANNEL_WINDOW,
+  type M1Judge,
+  type M1Spoken,
   OVERHEARD_FRESH_MS,
   runJudgmentBatches,
+  runReplyJudgments,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -27,11 +29,11 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { m1ChannelCap } from "./conversation-judgments.ts";
 import { slotsInUse } from "./conversation-slots.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
+  dropBufferedInputs,
   dropBufferedMessage,
   editBufferedMessage,
   holdBufferedInput,
@@ -162,7 +164,6 @@ async function postIn(
         ts,
         buffered: { body, slackUserId: "U0PERSON" },
       },
-      JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     ),
   );
   expect(held.outcome).toBe("held");
@@ -173,25 +174,50 @@ async function postIn(
   return ts;
 }
 
-/** A judge that records what it was given and answers as told. */
+/**
+ * A judge that records what it was given and answers as told, removing the
+ * posts it judged as a written record does: all but those `left`, unless it
+ * answered nothing (`unanswered`) or deferred them. Its catch-up reads every
+ * post of its batch, as one whose call answered removes them.
+ */
 function fakeJudge(
   answer: (batch: JudgmentBatch) => JudgmentBatchResult = () => ({
     modelCalled: true,
     left: [],
   }),
+  unanswered = false,
 ) {
   const judged: JudgmentBatch[] = [];
-  const rateLimited: JudgmentBatch[] = [];
+  const caughtUp: JudgmentBatch[] = [];
   return {
     judged,
-    rateLimited,
+    caughtUp,
     judge: {
       async judge(batch: JudgmentBatch) {
         judged.push(batch);
-        return answer(batch);
+        const result = answer(batch);
+        if (!unanswered && result.deferred !== true) {
+          const left = new Set(result.left);
+          await db.transaction((tx) =>
+            dropBufferedInputs(
+              tx,
+              batch.inputs
+                .map((input) => input.inputId)
+                .filter((id) => !left.has(id)),
+            ),
+          );
+        }
+        return result;
       },
-      async rateLimited(batch: JudgmentBatch) {
-        rateLimited.push(batch);
+      async catchUp(batch: JudgmentBatch) {
+        caughtUp.push(batch);
+        await db.transaction((tx) =>
+          dropBufferedInputs(
+            tx,
+            batch.inputs.map((input) => input.inputId),
+          ),
+        );
+        return { modelCalled: false, left: [] };
       },
     },
   };
@@ -332,79 +358,152 @@ describe("judgment batches", () => {
     expect(tsOf(next?.batch)).toEqual([later]);
   });
 
-  test("the 13th batch in an hour is not judged; its messages wait for room, counted once", async () => {
+  test("the 13th and the 20th batch in an hour are judged like the first", async () => {
     const judge = fakeJudge();
-    for (let n = 0; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
-      await post(n * 20 * SEC);
-      expect((await pass(judge.judge, n * 20 * SEC + 15 * SEC)).judged).toBe(1);
+    const posted: string[] = [];
+    for (let n = 0; n < 20; n++) {
+      posted.push(await post(n * 20 * SEC));
+      expect(await pass(judge.judge, n * 20 * SEC + 15 * SEC)).toEqual({
+        judged: 1,
+        caughtUp: 0,
+        failed: 0,
+      });
     }
-    const over = await post(240 * SEC);
-    expect(await pass(judge.judge, 255 * SEC)).toEqual({
-      judged: 0,
-      rateLimited: 1,
-      failed: 0,
-    });
-    expect(tsOf(judge.rateLimited[0])).toEqual([over]);
-    expect(judge.judged).toHaveLength(M1_JUDGMENTS_PER_CHANNEL_WINDOW);
-    expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
-    // Later passes neither judge nor count it again.
-    expect(await pass(judge.judge, 300 * SEC)).toEqual({
-      judged: 0,
-      rateLimited: 0,
-      failed: 0,
-    });
-    expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
-    expect(await heldTs()).toContain(over);
-    // The oldest batch leaves the window (moved back past the hour, since
-    // the message would expire long before the real one does).
-    await client.query(
-      "UPDATE judgment_batches SET closed_at = closed_at - interval '61 minutes' WHERE id = (SELECT id FROM judgment_batches ORDER BY closed_at LIMIT 1)",
+    expect(tsOf(judge.judged[12])).toEqual(posted.slice(12, 13));
+    expect(tsOf(judge.judged[19])).toEqual(posted.slice(19, 20));
+    expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+    const { rows } = await client.query<{ state: string; n: number }>(
+      "SELECT state, count(*)::int AS n FROM judgment_batches GROUP BY state",
     );
-    expect((await pass(judge.judge, 301 * SEC)).judged).toBe(1);
-    expect(tsOf(judge.judged.at(-1))).toEqual([over]);
-    expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
+    expect(rows).toEqual([{ state: "judged", n: 20 }]);
   });
 
-  test("a channel's own cap holds from its next batch; another channel keeps the starting 12", async () => {
-    const judge = fakeJudge();
-    for (let n = 0; n < 2; n++) {
-      await post(n * 20 * SEC);
-      expect((await pass(judge.judge, n * 20 * SEC + 15 * SEC)).judged).toBe(1);
+  test("the hour's judgments go on counting past 12: a channel judged 13 times goes after one judged 12", async () => {
+    const calm = await listenTo("C0CALM");
+    await judgedBefore(CHANNEL, 13);
+    await judgedBefore(calm.channelId, 12);
+    const busy = await post(5 * SEC);
+    const quiet = await postIn(calm, 0);
+    const store = createPostgresJudgmentBatchStore(db);
+
+    const first = await store.closeNext({ now: at(20 * SEC) });
+    expect(tsOf(first?.batch)).toEqual([quiet]);
+    if (first)
+      await store.finish(first.batch.id, { modelCalled: true, left: [] });
+    const second = await store.closeNext({ now: at(21 * SEC) });
+    expect(tsOf(second?.batch)).toEqual([busy]);
+  });
+
+  describe("a person's reply in a thread the agent is in", () => {
+    /** A reply held for its own judgment; returns its ts. */
+    async function reply(): Promise<string> {
+      const ts = `300.${String(++tsSeq).padStart(6, "0")}`;
+      const held = await db.transaction((tx) =>
+        holdBufferedInput(
+          tx,
+          { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+          {
+            topicId,
+            channelId: CHANNEL,
+            ts,
+            buffered: { body: "can you look at this?", slackUserId: "U0P" },
+            judgment: "m1_engaged",
+          },
+        ),
+      );
+      expect(held.outcome).toBe("held");
+      return ts;
     }
+
+    const speaks: Pick<M1Judge, "judge"> = {
+      judge: async (subject) => ({
+        record: {
+          verdict: {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          },
+          refs: subject.posts.map((each) => each.ts),
+          sources: { keys: [], overflow: false },
+          releaseId: null,
+          callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+          attempts: 1,
+          summary: null,
+          target: subject.posts[0]?.ts ?? null,
+        },
+        left: [],
+        modelCalled: true,
+      }),
+    };
+
+    async function judgeReplies() {
+      const spoken: M1Spoken[] = [];
+      const run = await runReplyJudgments({
+        store: createPostgresM1JudgmentStore(db),
+        judge: speaks,
+        speaker: { speak: async (each) => void spoken.push(each) },
+        logger: { warn: () => {}, info: () => {} },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { run, spoken: spoken.map((each) => each.target.ts) };
+    }
+
+    test("one that comes after the channel's 12 judgments in the hour is judged and answered", async () => {
+      await judgedBefore(CHANNEL, 12);
+      const ts = await reply();
+
+      expect(await judgeReplies()).toEqual({
+        run: { judged: 1, dropped: 0, voided: 0 },
+        spoken: [ts],
+      });
+      const { rows } = await client.query(
+        "SELECT grade, outcome, decision, reason FROM conversation_judgments",
+      );
+      expect(rows).toEqual([
+        {
+          grade: "m1_engaged",
+          outcome: "judged",
+          decision: "speak",
+          reason: "needs_agent",
+        },
+      ]);
+    });
+
+    test("it counts with the channel's batches: 2 batches and a reply judged go after another channel's 2 batches", async () => {
+      const calm = await listenTo("C0CALM");
+      await judgedBefore(CHANNEL, 2);
+      await judgedBefore(calm.channelId, 2);
+      await reply();
+      expect((await judgeReplies()).run.judged).toBe(1);
+      const busy = await post(5 * SEC);
+      const quiet = await postIn(calm, 0);
+      const store = createPostgresJudgmentBatchStore(db);
+
+      const first = await store.closeNext({ now: at(20 * SEC) });
+      expect(tsOf(first?.batch)).toEqual([quiet]);
+      if (first) {
+        await store.finish(first.batch.id, { modelCalled: true, left: [] });
+      }
+      const second = await store.closeNext({ now: at(21 * SEC) });
+      expect(tsOf(second?.batch)).toEqual([busy]);
+    });
+  });
+
+  test("a binding's m1_judgments_per_hour is kept but not read: a channel set to 1 has its second batch judged", async () => {
+    const judge = fakeJudge();
     await client.query(
-      "UPDATE surface_bindings SET m1_judgments_per_hour = 2 WHERE external_surface_id = $1",
+      "UPDATE surface_bindings SET m1_judgments_per_hour = 1 WHERE external_surface_id = $1",
       [CHANNEL],
     );
-    const over = await post(40 * SEC);
-    expect(await pass(judge.judge, 55 * SEC)).toEqual({
-      judged: 0,
-      rateLimited: 1,
+    const first = await post(0);
+    expect((await pass(judge.judge, 15 * SEC)).judged).toBe(1);
+    const second = await post(20 * SEC);
+    expect(await pass(judge.judge, 35 * SEC)).toEqual({
+      judged: 1,
+      caughtUp: 0,
       failed: 0,
     });
-    expect(tsOf(judge.rateLimited[0])).toEqual([over]);
-    // Raised again, the waiting message goes with the next batch.
-    await client.query(
-      "UPDATE surface_bindings SET m1_judgments_per_hour = 3 WHERE external_surface_id = $1",
-      [CHANNEL],
-    );
-    expect((await pass(judge.judge, 56 * SEC)).judged).toBe(1);
-    expect(tsOf(judge.judged.at(-1))).toEqual([over]);
-    await client.query(
-      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-        installation_id, external_surface_id, surface_kind, mode, listen,
-        ceiling_actions, ceiling_disclosure, status)
-       VALUES ($1, $2, $3, 'slack', $4, 'C0OTHER', 'public_channel', 'on',
-        'free', '{}', 'full', 'ready')`,
-      [randomUUID(), WORKSPACE, AGENT, randomUUID()],
-    );
-    const caps = await db.execute<{ other: number; unbound: number }>(
-      sql`SELECT ${m1ChannelCap({ agentId: sql`${AGENT}::uuid`, channelId: sql`'C0OTHER'` })} AS other,
-        ${m1ChannelCap({ agentId: sql`${AGENT}::uuid`, channelId: sql`'C0NONE'` })} AS unbound`,
-    );
-    expect((caps as unknown as { rows: unknown[] }).rows[0]).toEqual({
-      other: M1_JUDGMENTS_PER_CHANNEL_WINDOW,
-      unbound: M1_JUDGMENTS_PER_CHANNEL_WINDOW,
-    });
+    expect(judge.judged.map(tsOf)).toEqual([[first], [second]]);
   });
 
   test("a binding's cap stays within 1 to 60", async () => {
@@ -418,17 +517,25 @@ describe("judgment batches", () => {
     }
   });
 
-  test("a batch stopped before the model does not count against the cap", async () => {
-    const judge = fakeJudge(() => ({ modelCalled: false, left: [] }));
-    for (let n = 0; n <= M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
+  test("a batch stopped before the model is not counted: 3 of them go before another channel's 1 judged", async () => {
+    const calm = await listenTo("C0CALM");
+    const stopped = fakeJudge(() => ({ modelCalled: false, left: [] }));
+    for (let n = 0; n < 3; n++) {
       await post(n * 20 * SEC);
-      await pass(judge.judge, n * 20 * SEC + 15 * SEC);
+      await pass(stopped.judge, n * 20 * SEC + 15 * SEC);
     }
-    expect(judge.judged).toHaveLength(M1_JUDGMENTS_PER_CHANNEL_WINDOW + 1);
-    expect(judge.rateLimited).toHaveLength(0);
+    expect(stopped.judged).toHaveLength(3);
+    await judgedBefore(calm.channelId, 1);
+    const busy = await post(60 * SEC);
+    await postIn(calm, 55 * SEC);
+
+    const first = await createPostgresJudgmentBatchStore(db).closeNext({
+      now: at(80 * SEC),
+    });
+    expect(tsOf(first?.batch)).toEqual([busy]);
   });
 
-  test("a judgment that fails counts against the cap, and its messages expire unjudged", async () => {
+  test("a judgment that fails is counted, and its messages are caught up a minute after, not dropped", async () => {
     let failing = true;
     const judge = fakeJudge(() => {
       if (failing) throw new Error("judge down");
@@ -442,35 +549,31 @@ describe("judgment batches", () => {
           warned.push(message);
         },
       }),
-    ).toEqual({ judged: 0, rateLimited: 0, failed: 1 });
+    ).toEqual({ judged: 0, caughtUp: 0, failed: 1 });
     expect(warned).toEqual(["Judgment batch failed"]);
+    expect(await heldTs()).toEqual([failed]);
     failing = false;
-    // The failed one is the first of the 12: the 12th after it is past the cap.
-    for (let n = 1; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
-      await post(n * 20 * SEC);
-      expect((await pass(judge.judge, n * 20 * SEC + 15 * SEC)).judged).toBe(1);
-    }
-    await post(240 * SEC);
-    expect((await pass(judge.judge, 255 * SEC)).rateLimited).toBe(1);
-    // The failed batch was the judge's first; no later one carried its message.
+    // Counted: the channel goes after one not judged, though its post is newer.
+    const calm = await listenTo("C0CALM");
+    const busy = await post(20 * SEC);
+    const quiet = await postIn(calm, 15 * SEC);
+    expect((await pass(judge.judge, 40 * SEC)).judged).toBe(2);
+    expect(judge.judged.slice(1).map(tsOf)).toEqual([[quiet], [busy]]);
+    // The failed batch was the judge's first; no later judgment carried its
+    // message, the one catch-up did, a minute after it failed.
     expect(tsOf(judge.judged[0])).toEqual([failed]);
-    expect(judge.judged.slice(1).flatMap((batch) => tsOf(batch))).not.toContain(
-      failed,
-    );
-    expect(
-      await purgeJudgmentBuffer(db, {
-        limit: 100,
-        dryRun: false,
-        now: at(11 * MIN),
-      }),
-    ).toMatchObject({
-      expired: M1_JUDGMENTS_PER_CHANNEL_WINDOW + 1,
-      unjudged: 2,
+    expect((await pass(judge.judge, 74 * SEC)).caughtUp).toBe(0);
+    expect(await pass(judge.judge, 75 * SEC)).toEqual({
+      judged: 0,
+      caughtUp: 1,
+      failed: 0,
     });
-    expect(await tally()).toEqual({ rateLimited: 1, unjudged: 2 });
+    expect(judge.caughtUp.map((batch) => tsOf(batch))).toEqual([[failed]]);
+    expect(await heldTs()).not.toContain(failed);
+    expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
   });
 
-  test("channels past the cap with no room do not crowd out one that is due", async () => {
+  test("25 channels judged 12 times with messages an earlier release held back go after one judged less, then at once", async () => {
     const store = createPostgresJudgmentBatchStore(db);
     const conversations = createPostgresConversationStore(db);
     // More blocked channels than a close looks at in one call.
@@ -514,7 +617,7 @@ describe("judgment batches", () => {
             at(0).toISOString(),
           ],
         );
-      for (let k = 0; k < M1_JUDGMENTS_PER_CHANNEL_WINDOW; k++) {
+      for (let k = 0; k < 12; k++) {
         await batch("judged");
       }
       const limited = (await batch("rate_limited")).rows[0]?.id;
@@ -541,29 +644,47 @@ describe("judgment batches", () => {
     const closed = await store.closeNext({ now: at(30 * SEC) });
     expect(closed?.outcome).toBe("judging");
     expect(tsOf(closed?.batch)).toEqual([due]);
+    // Then a message an earlier release held back goes at once, judged.
+    if (closed) {
+      await store.finish(closed.batch.id, { modelCalled: true, left: [] });
+    }
+    const next = await store.closeNext({ now: at(31 * SEC) });
+    expect(next?.outcome).toBe("judging");
+    expect(tsOf(next?.batch)).toEqual(["300.000001"]);
   });
 
-  test("a batch a buffered message still points at is kept past the window", async () => {
-    const judge = fakeJudge();
-    await post(0);
-    await post(1 * SEC);
+  test("a batch a buffered message still points at is kept past the window, the message too, till a catch-up reads it", async () => {
+    const judge = fakeJudge(undefined, true);
+    const first = await post(0);
+    const second = await post(1 * SEC);
     await pass(judge.judge, 16 * SEC);
-    const purge = (limit: number) =>
+    const purge = () =>
       purgeJudgmentBuffer(db, {
-        limit,
+        limit: 100,
         dryRun: false,
         now: at(61 * MIN),
       });
-    expect(await purge(1)).toEqual({
-      expired: 1,
+    expect(await purge()).toEqual({
+      expired: 0,
       unjudged: 0,
       unlistened: 0,
+      diskDropped: 0,
+      diskRead: true,
       batches: 0,
     });
-    expect(await purge(1)).toEqual({
-      expired: 1,
+    expect(await heldTs()).toEqual([first, second]);
+    expect(await pass(judge.judge, 61 * MIN)).toEqual({
+      judged: 0,
+      caughtUp: 1,
+      failed: 0,
+    });
+    expect(tsOf(judge.caughtUp[0])).toEqual([first, second]);
+    expect(await purge()).toEqual({
+      expired: 0,
       unjudged: 0,
       unlistened: 0,
+      diskDropped: 0,
+      diskRead: true,
       batches: 1,
     });
   });
@@ -582,7 +703,7 @@ describe("judgment batches", () => {
     ).toBe("late");
   });
 
-  test("messages the judgment left out go to the next batch and stay buffered", async () => {
+  test("messages the judgment left out stay buffered and go to the next batch", async () => {
     let first = true;
     const judge = fakeJudge((batch) => {
       const oldest = batch.inputs[0];
@@ -597,7 +718,7 @@ describe("judgment batches", () => {
     expect((await pass(judge.judge, 16 * SEC)).judged).toBe(2);
     expect(tsOf(judge.judged[0])).toEqual([old, kept]);
     expect(tsOf(judge.judged[1])).toEqual([old]);
-    expect(await heldTs()).toEqual([old, kept]);
+    expect(await heldTs()).toEqual([]);
   });
 
   test("a message left out is released even when the one judged was deleted meanwhile", async () => {
@@ -627,7 +748,7 @@ describe("judgment batches", () => {
     expect(tsOf(next?.batch)).toEqual([old]);
   });
 
-  test("a batch the judgment left out whole is not closed again; it expires unjudged", async () => {
+  test("a batch the judgment left out whole is not judged again; a minute after, a catch-up reads it", async () => {
     const judge = fakeJudge((batch) => ({
       modelCalled: true,
       left: batch.inputs.map((input) => input.inputId),
@@ -640,21 +761,19 @@ describe("judgment batches", () => {
           warned.push(message);
         },
       }),
-    ).toEqual({ judged: 0, rateLimited: 0, failed: 1 });
+    ).toEqual({ judged: 0, caughtUp: 0, failed: 1 });
     expect(warned).toEqual(["Judgment batch left out whole"]);
     const states = await client.query("SELECT state FROM judgment_batches");
     expect(states.rows).toEqual([{ state: "failed" }]);
-    expect((await pass(judge.judge, 2 * MIN)).judged).toBe(0);
+    expect((await pass(judge.judge, 74 * SEC)).judged).toBe(0);
     expect(await heldTs()).toEqual([ts]);
-    expect(
-      (
-        await purgeJudgmentBuffer(db, {
-          limit: 100,
-          dryRun: false,
-          now: at(11 * MIN),
-        })
-      ).unjudged,
-    ).toBe(1);
+    expect(await pass(judge.judge, 75 * SEC)).toEqual({
+      judged: 0,
+      caughtUp: 1,
+      failed: 0,
+    });
+    expect(tsOf(judge.caughtUp[0])).toEqual([ts]);
+    expect(await heldTs()).toEqual([]);
   });
 
   describe("no batch while the channel is not judged", () => {
@@ -685,9 +804,9 @@ describe("judgment batches", () => {
         const judge = fakeJudge();
         await post(0);
         await client.query(change, params);
-        expect(await pass(judge.judge, 2 * MIN)).toEqual({
+        expect(await pass(judge.judge, 4 * MIN)).toEqual({
           judged: 0,
-          rateLimited: 0,
+          caughtUp: 0,
           failed: 0,
         });
         const batches = await client.query("SELECT 1 FROM judgment_batches");
@@ -696,11 +815,11 @@ describe("judgment batches", () => {
     }
   });
 
-  test("a batch carries an edit's new text and not a message deleted or expired before it closed", async () => {
+  test("a batch carries an edit's new text, not a message deleted before it closed, and one past its buffer time", async () => {
     const judge = fakeJudge();
     const edited = await post(0, "old text");
     const deleted = await post(1 * SEC);
-    const expired = await post(2 * SEC);
+    const overdue = await post(2 * SEC);
     const kept = await post(3 * SEC);
     const editedAt = new Date();
     await client.query(
@@ -727,42 +846,56 @@ describe("judgment batches", () => {
     );
     await client.query(
       "UPDATE conversation_inputs SET buffer_expires_at = $1 WHERE slack_ts = $2",
-      [at(10 * SEC).toISOString(), expired],
+      [at(10 * SEC).toISOString(), overdue],
     );
     await pass(judge.judge, 20 * SEC);
-    expect(tsOf(judge.judged[0])).toEqual([edited, kept]);
+    expect(tsOf(judge.judged[0])).toEqual([edited, overdue, kept]);
     expect(judge.judged[0]?.inputs[0]?.body).toBe("new text");
   });
 
-  test("messages past 10 minutes with no judgment go, counted unjudged; judged ones are not", async () => {
-    const judge = fakeJudge();
-    await post(0);
-    await pass(judge.judge, 15 * SEC);
-    const unjudged = await post(20 * SEC);
-    await client.query(
-      "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
-      [AGENT],
+  test("an overheard message no judgment took, and one its judgment holds, are both still held past 10 minutes and past an hour: the purge removes and counts none", async () => {
+    const store = createPostgresJudgmentBatchStore(db);
+    const judging = await post(0);
+    expect((await store.closeNext({ now: at(15 * SEC) }))?.outcome).toBe(
+      "judging",
     );
-    const later = at(11 * MIN);
-    expect(
-      await purgeJudgmentBuffer(db, { limit: 100, dryRun: true, now: later }),
-    ).toEqual({ expired: 2, unjudged: 1, unlistened: 0, batches: 0 });
-    expect(
-      await purgeJudgmentBuffer(db, { limit: 100, dryRun: false, now: later }),
-    ).toEqual({ expired: 2, unjudged: 1, unlistened: 0, batches: 0 });
-    expect(await heldTs()).toEqual([]);
-    expect(await tally()).toEqual({ rateLimited: 0, unjudged: 1 });
-    expect(unjudged).toBeDefined();
+    const unjudged = await post(20 * SEC);
+    const none = {
+      expired: 0,
+      unjudged: 0,
+      unlistened: 0,
+      diskDropped: 0,
+      diskRead: true,
+      batches: 0,
+    };
+    for (const ms of [10 * MIN + 5 * SEC, 61 * MIN]) {
+      for (const dryRun of [true, false]) {
+        expect(
+          await purgeJudgmentBuffer(db, { limit: 100, dryRun, now: at(ms) }),
+        ).toEqual(none);
+      }
+    }
+    expect(await heldTs()).toEqual([judging, unjudged]);
+    expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
   });
 
-  test("the 10 minutes stand: a message is held at 9 and gone at 10", async () => {
-    const ts = await post(0);
-    const purge = (ms: number) =>
-      purgeJudgmentBuffer(db, { limit: 100, dryRun: false, now: at(ms) });
-    expect((await purge(9 * MIN)).expired).toBe(0);
-    expect(await heldTs()).toEqual([ts]);
-    // Stamped by the database a moment after `base`.
-    expect((await purge(10 * MIN + 5 * SEC)).expired).toBe(1);
+  test("an overheard message past its buffer time goes once its channel is no longer heard", async () => {
+    await post(0);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+
+    expect(
+      (
+        await purgeJudgmentBuffer(db, {
+          limit: 100,
+          dryRun: false,
+          now: at(11 * MIN),
+        })
+      ).unlistened,
+    ).toBe(1);
+    expect(await heldTs()).toEqual([]);
   });
 
   test("ended batches go once past the cap's window, a judging one stays", async () => {
@@ -806,17 +939,26 @@ describe("judgment batches", () => {
         ],
       );
     };
-    /** A called turn of its own topic, waiting to be leased. */
-    const waitingCalled = async () => {
+    /** A turn of its own topic, waiting to be leased. */
+    const waiting = async (
+      priorityClass: "called" | "engaged" | "overheard",
+    ) => {
       await client.query(
         `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
            topic_id, state, take_by, take_ms, priority_class, requester_kind,
            requester_id, turn_nonce, turn_ciphertext)
-         VALUES ($1, $2, 1, $3, 'queued', $4, 30000, 'called', 'user',
-           'U0WAITS', '\\x00', '\\x00')`,
-        [randomUUID(), randomUUID(), randomUUID(), at(10 * MIN).toISOString()],
+         VALUES ($1, $2, 1, $3, 'queued', $4, 30000, $5, 'agent',
+           'agent-slot', '\\x00', '\\x00')`,
+        [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          at(10 * MIN).toISOString(),
+          priorityClass,
+        ],
       );
     };
+    const waitingCalled = () => waiting("called");
     const close = (ms: number, slots: number) =>
       createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), slots });
 
@@ -850,6 +992,24 @@ describe("judgment batches", () => {
       expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
     });
 
+    test("a batch leaves the last free slot to an engaged turn waiting, and closes once one is left over", async () => {
+      const ts = await post(0);
+      await leased("called");
+      await waiting("engaged");
+
+      expect(await close(15 * SEC, 2)).toBeNull();
+      expect(await heldTs()).toEqual([ts]);
+      expect(tsOf((await close(15 * SEC, 3))?.batch)).toEqual([ts]);
+    });
+
+    test("an overheard turn waiting keeps no slot from a batch", async () => {
+      const ts = await post(0);
+      await leased("called");
+      await waiting("overheard");
+
+      expect(tsOf((await close(15 * SEC, 2))?.batch)).toEqual([ts]);
+    });
+
     test("a judging batch is counted as a slot taken, until it ends", async () => {
       const inUse = (ms: number) =>
         db.transaction((tx) =>
@@ -869,32 +1029,47 @@ describe("judgment batches", () => {
       expect(await inUse(18 * SEC)).toEqual({ total: 0 });
     });
 
-    test("a batch past the channel's cap is still closed as rate limited with every slot taken: it judges nothing", async () => {
+    test("a channel's 13th batch in the hour still leaves the free slots to the called turns waiting, and closes once one is left over", async () => {
       const judge = fakeJudge();
-      for (let n = 0; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
+      for (let n = 0; n < 12; n++) {
         await post(n * 20 * SEC);
         await pass(judge.judge, n * 20 * SEC + 15 * SEC);
       }
-      for (let i = 0; i < 4; i += 1) await leased("called");
       const over = await post(240 * SEC);
+      await leased("called");
+      await waitingCalled();
 
-      const closed = await close(255 * SEC, 4);
-
-      expect(closed?.outcome).toBe("rate_limited");
+      expect(await close(255 * SEC, 2)).toBeNull();
+      expect(await heldTs()).toContain(over);
+      const closed = await close(255 * SEC, 3);
+      expect(closed?.outcome).toBe("judging");
       expect(tsOf(closed?.batch)).toEqual([over]);
     });
 
-    test("with every slot taken, a batch whose newest message is a second past 3 minutes goes unjudged, counted crowded out; one at 3 minutes waits on", async () => {
+    test("with every slot taken, a batch whose newest message is a second past 3 minutes waits buffered too, counted nowhere; with a slot free the one at 3 minutes is judged first, then the other caught up", async () => {
       const later = await listenTo("C0LATER");
-      await post(0);
-      await post(1 * SEC);
+      const first = await post(0);
+      const second = await post(1 * SEC);
       const waits = await postIn(later, 2 * SEC);
       for (let i = 0; i < 4; i += 1) await leased("called");
+      const now = 2 * SEC + OVERHEARD_FRESH_MS;
 
-      expect(await close(2 * SEC + OVERHEARD_FRESH_MS, 4)).toBeNull();
-      expect(await heldTs()).toEqual([waits]);
-      expect(await crowded()).toEqual({ [CHANNEL]: 2 });
+      expect(await close(now, 4)).toBeNull();
+      expect(await heldTs()).toEqual([first, second, waits]);
+      expect(await crowded()).toEqual({});
       expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+
+      const judged = await close(now, 5);
+      expect([judged?.outcome, tsOf(judged?.batch)]).toEqual([
+        "judging",
+        [waits],
+      ]);
+      // The judging batch holds the fifth.
+      const caught = await close(now, 6);
+      expect([caught?.outcome, tsOf(caught?.batch)]).toEqual([
+        "catch_up",
+        [first, second],
+      ]);
     });
 
     describe("a batch's judgment waiting on the provider's limit or in line for a slot", () => {
@@ -1010,9 +1185,9 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("429 after 429 till its newest post is three minutes old: the batch goes unjudged as one never closed in time does, its posts out of the buffer and counted crowded out, with no judgment recorded, failed or other", async () => {
-        await post(0);
-        await post(0);
+      test("429 after 429 till its newest post is three minutes old: the batch ends unjudged, its posts kept in the buffer for a catch-up a minute after, counted nowhere, with no judgment recorded, failed or other", async () => {
+        const first = await post(0);
+        const second = await post(0);
 
         const judged = await judgedAt15s([]);
 
@@ -1023,13 +1198,22 @@ describe("judgment batches", () => {
         );
         expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
         expect(judged.records).toEqual([]);
-        expect(await heldTs()).toEqual([]);
-        expect(await crowded()).toEqual({ [CHANNEL]: 2 });
+        expect(await heldTs()).toEqual([first, second]);
+        expect(await crowded()).toEqual({});
         expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
         expect(judged.batches).toEqual([
           { state: "judged", model_called: true },
         ]);
-        expect(judged.run).toEqual({ judged: 1, rateLimited: 0, failed: 0 });
+        expect(judged.run).toEqual({ judged: 1, caughtUp: 0, failed: 0 });
+        // The batch ended at the pass's 15 s.
+        const store = createPostgresJudgmentBatchStore(db);
+        expect(await store.closeNext({ now: at(74 * SEC) })).toBeNull();
+        const caught = await store.closeNext({ now: at(75 * SEC) });
+        // Received at once, they are in no set order.
+        expect([caught?.outcome, tsOf(caught?.batch)?.sort()]).toEqual([
+          "catch_up",
+          [first, second],
+        ]);
       }, 60_000);
 
       test("back from a 429 with every slot out to a turn, the batch waits in line past the 35 seconds that once ended it and is judged once a turn has ended, 50 seconds after its first call; the slots in use never pass two", async () => {
@@ -1058,8 +1242,8 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("back from a 429 with every slot out to a turn till its post is three minutes old, the batch that waited in line goes unjudged, counted crowded out: one call, no slot held, no judgment recorded", async () => {
-        await post(0);
+      test("back from a 429 with every slot out to a turn till its post is three minutes old, the batch that waited in line ends unjudged, its post kept, counted nowhere: one call, no slot held, no judgment recorded", async () => {
+        const ts = await post(0);
 
         const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
           if (nth !== 1) return;
@@ -1070,8 +1254,8 @@ describe("judgment batches", () => {
         expect(judged.calls).toEqual([15 * SEC]);
         expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
         expect(judged.records).toEqual([]);
-        expect(await heldTs()).toEqual([]);
-        expect(await crowded()).toEqual({ [CHANNEL]: 1 });
+        expect(await heldTs()).toEqual([ts]);
+        expect(await crowded()).toEqual({});
         expect(
           (await db.transaction((tx) => slotsInUse(tx, sql`now()`))).total,
         ).toBe(2);
@@ -1245,6 +1429,7 @@ describe("judgment batches", () => {
               awake -= 1;
             }
           },
+          catchUp: real.catchUp,
         };
         const polling = createM1JudgmentRunner({
           batches: createPostgresJudgmentBatchStore(db),
@@ -1332,12 +1517,12 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("with two slots and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no slot, and go unjudged at three minutes", async () => {
+      test("with two slots and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no slot, and end unjudged at three minutes, their posts kept", async () => {
         const other = await otherAgent();
         const second = await listenTo("C0SECOND");
         // The limited connection's two channels are taken first, the newest.
-        await post(-16 * SEC);
-        await postIn(second, -17 * SEC);
+        const mine = await post(-16 * SEC);
+        const secondTs = await postIn(second, -17 * SEC);
         await postIn(other, -18 * SEC);
         const scene = replica();
         let found = false;
@@ -1387,15 +1572,12 @@ describe("judgment batches", () => {
         expect(await records()).toEqual([
           { slack_channel_id: other.channelId, outcome: "judged", attempts: 1 },
         ]);
-        expect(await heldTs()).toEqual([]);
-        expect(await crowded()).toEqual({
-          [CHANNEL]: 1,
-          [second.channelId]: 1,
-        });
+        expect(await heldTs()).toEqual([mine, secondTs]);
+        expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("left in the waiting line with 429 after 429, out of any pass, the batch still goes unjudged once its post is three minutes old: five calls, its post out of the buffer and counted crowded out, no judgment recorded", async () => {
-        await post(-15 * SEC);
+      test("left in the waiting line with 429 after 429, out of any pass, the batch still ends unjudged once its post is three minutes old: five calls, its post kept in the buffer, counted nowhere, no judgment recorded", async () => {
+        const ts = await post(-15 * SEC);
         const scene = replica();
         let ended = false;
         try {
@@ -1413,8 +1595,8 @@ describe("judgment batches", () => {
           [0, 10, 30, 70, 150].map((seconds) => [LIMITED, seconds * SEC]),
         );
         expect(await records()).toEqual([]);
-        expect(await heldTs()).toEqual([]);
-        expect(await crowded()).toEqual({ [CHANNEL]: 1 });
+        expect(await heldTs()).toEqual([ts]);
+        expect(await crowded()).toEqual({});
       }, 60_000);
     });
   });
@@ -1459,35 +1641,208 @@ describe("judgment batches", () => {
       ]);
     });
 
-    test("a message past the channel's hourly judgments stays past 3 minutes; once the window has room it goes with its batch unjudged, counted crowded out", async () => {
+    test("a message an earlier release held back in a rate-limited batch, past 3 minutes, is caught up: not judged, not counted crowded out", async () => {
       const judge = fakeJudge();
-      for (let n = 0; n < M1_JUDGMENTS_PER_CHANNEL_WINDOW; n++) {
-        await post(n * 20 * SEC);
-        await pass(judge.judge, n * 20 * SEC + 15 * SEC);
-      }
-      const over = await post(240 * SEC);
-      expect((await pass(judge.judge, 255 * SEC)).rateLimited).toBe(1);
-      const late = 240 * SEC + OVERHEARD_FRESH_MS + 1 * SEC;
-
-      expect(await pass(judge.judge, late)).toEqual({
-        judged: 0,
-        rateLimited: 0,
-        failed: 0,
-      });
-      expect(await heldTs()).toContain(over);
-      expect(await crowded()).toEqual({ [CHANNEL]: 0 });
-
+      const over = await post(0);
+      const limited = randomUUID();
       await client.query(
-        "UPDATE judgment_batches SET closed_at = closed_at - interval '61 minutes' WHERE id = (SELECT id FROM judgment_batches ORDER BY closed_at LIMIT 1)",
+        `INSERT INTO judgment_batches (id, workspace_id, agent_id,
+          conversation_id, slack_team_id, slack_channel_id, release_id, state,
+          closed_at, ended_at)
+         SELECT $1, $2, $3, c.id, $4, $5, $6, 'rate_limited', $7, $7
+         FROM conversations c
+         WHERE c.agent_id = $3 AND c.kind = 'channel' AND c.channel_id = $5`,
+        [
+          limited,
+          WORKSPACE,
+          AGENT,
+          TEAM,
+          CHANNEL,
+          RELEASE,
+          at(15 * SEC).toISOString(),
+        ],
       );
-      expect(await pass(judge.judge, late)).toEqual({
+      await client.query(
+        "UPDATE conversation_inputs SET judgment_batch_id = $1 WHERE slack_ts = $2",
+        [limited, over],
+      );
+
+      expect(await pass(judge.judge, OVERHEARD_FRESH_MS + 1 * SEC)).toEqual({
         judged: 0,
-        rateLimited: 0,
+        caughtUp: 1,
         failed: 0,
       });
-      expect(await heldTs()).not.toContain(over);
-      expect(await crowded()).toEqual({ [CHANNEL]: 1 });
-      expect(await tally()).toEqual({ rateLimited: 1, unjudged: 0 });
+      expect(tsOf(judge.caughtUp[0])).toEqual([over]);
+      expect(judge.judged).toEqual([]);
+      expect(await heldTs()).toEqual([]);
+      expect(await crowded()).toEqual({});
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+    });
+  });
+
+  describe("a catch-up and the buffer's disk", () => {
+    const hundred = "x".repeat(100);
+
+    /** The database, its first statement failing: the size is not read. */
+    function sizeUnread(): Database {
+      let failed = false;
+      return new Proxy(db, {
+        get(target, key) {
+          const value = Reflect.get(target, key, target);
+          if (key === "execute" && !failed) {
+            failed = true;
+            return () => Promise.reject(new Error("statement timeout"));
+          }
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    }
+
+    test("a backlog past 3 minutes, posts that would have made five batches, is caught up in one batch, none judged", async () => {
+      const judge = fakeJudge();
+      const posted: string[] = [];
+      for (let n = 0; n < 5; n++) posted.push(await post(n * 20 * SEC));
+
+      expect(
+        await pass(judge.judge, 80 * SEC + OVERHEARD_FRESH_MS + 1 * SEC),
+      ).toEqual({ judged: 0, caughtUp: 1, failed: 0 });
+      expect(judge.caughtUp.map((batch) => tsOf(batch))).toEqual([posted]);
+      expect(judge.judged).toHaveLength(0);
+      expect(await heldTs()).toEqual([]);
+    });
+
+    test("past half the disk setting a channel's fresh posts are caught up at once, not judged; the half moves with the setting", async () => {
+      const store = createPostgresJudgmentBatchStore(db);
+      const first = await post(0, hundred);
+      const second = await post(1 * SEC, hundred);
+
+      expect(
+        await store.closeNext({ now: at(2 * SEC), diskBytes: 401 }),
+      ).toBeNull();
+      const caught = await store.closeNext({
+        now: at(2 * SEC),
+        diskBytes: 400,
+      });
+      expect([caught?.outcome, tsOf(caught?.batch)]).toEqual([
+        "catch_up",
+        [first, second],
+      ]);
+    });
+
+    test("past the whole disk setting the oldest overheard posts go unread till the buffer is back under, counted unjudged; the point moves with the setting", async () => {
+      await post(0, hundred);
+      const second = await post(1 * SEC, hundred);
+      const third = await post(2 * SEC, hundred);
+      const dry = async (diskBytes: number) =>
+        (
+          await purgeJudgmentBuffer(db, {
+            limit: 100,
+            dryRun: true,
+            now: at(3 * SEC),
+            diskBytes,
+          })
+        ).diskDropped;
+
+      expect([await dry(300), await dry(200), await dry(100)]).toEqual([
+        0, 1, 2,
+      ]);
+      expect(
+        await purgeJudgmentBuffer(db, {
+          limit: 100,
+          dryRun: false,
+          now: at(3 * SEC),
+          diskBytes: 200,
+        }),
+      ).toEqual({
+        expired: 0,
+        unjudged: 0,
+        unlistened: 0,
+        diskDropped: 1,
+        diskRead: true,
+        batches: 0,
+      });
+      expect(await heldTs()).toEqual([second, third]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 1 });
+    });
+
+    test("when the buffer's size cannot be read, no post goes for the disk", async () => {
+      const posted = [
+        await post(0, hundred),
+        await post(1 * SEC, hundred),
+        await post(2 * SEC, hundred),
+      ];
+
+      expect(
+        await purgeJudgmentBuffer(sizeUnread(), {
+          limit: 100,
+          dryRun: false,
+          now: at(3 * SEC),
+          diskBytes: 1,
+        }),
+      ).toEqual({
+        expired: 0,
+        unjudged: 0,
+        unlistened: 0,
+        diskDropped: 0,
+        diskRead: false,
+        batches: 0,
+      });
+      expect(await heldTs()).toEqual(posted);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+    });
+
+    test("past the whole disk setting the posts of a batch being judged stay", async () => {
+      const store = createPostgresJudgmentBatchStore(db);
+      const judging = await post(0, hundred);
+      expect((await store.closeNext({ now: at(15 * SEC) }))?.outcome).toBe(
+        "judging",
+      );
+      await post(16 * SEC, hundred);
+      await post(17 * SEC, hundred);
+
+      expect(
+        (
+          await purgeJudgmentBuffer(db, {
+            limit: 100,
+            dryRun: false,
+            now: at(18 * SEC),
+            diskBytes: 1,
+          })
+        ).diskDropped,
+      ).toBe(2);
+      expect(await heldTs()).toEqual([judging]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 2 });
+    });
+
+    test("a catch-up's posts removed with no line, as their channel went, are counted unjudged; removed under a line, none is", async () => {
+      const batches = createPostgresJudgmentBatchStore(db);
+      const store = createPostgresM1JudgmentStore(db);
+      const catchUpAt = async (ms: number) => {
+        const closed = await batches.closeNext({ now: at(ms) });
+        if (closed?.outcome !== "catch_up") throw new Error("no catch-up");
+        return closed.batch;
+      };
+      const idsOf = (batch: JudgmentBatch) =>
+        batch.inputs.map((input) => input.inputId);
+
+      await post(0);
+      await post(1 * SEC);
+      const read = await catchUpAt(OVERHEARD_FRESH_MS + 2 * SEC);
+      expect(await store.dropCaughtUp(read, idsOf(read))).toBe(2);
+      await batches.finish(read.id, { modelCalled: false, left: [] });
+      expect(await heldTs()).toEqual([]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+
+      await post(10 * MIN);
+      const gone = await post(10 * MIN + 1 * SEC);
+      const unread = await catchUpAt(10 * MIN + OVERHEARD_FRESH_MS + 2 * SEC);
+      const [first] = idsOf(unread);
+      if (first === undefined) throw new Error("no post");
+      expect(
+        await store.dropCaughtUp(unread, [first], { unjudged: true }),
+      ).toBe(1);
+      expect(await heldTs()).toEqual([gone]);
+      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 1 });
     });
   });
 });

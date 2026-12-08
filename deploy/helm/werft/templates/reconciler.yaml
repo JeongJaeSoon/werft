@@ -41,6 +41,8 @@ spec:
               value: {{ .Values.reconciler.healthStaleSec | quote }}
             - name: RECONCILER_BATCH_SIZE
               value: {{ .Values.reconciler.batchSize | quote }}
+            - name: JUDGMENT_BUFFER_DISK_MB
+              value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.reconciler.extraEnv | nindent 12 }}

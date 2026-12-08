@@ -182,6 +182,8 @@ export function describeExecutionBackendContract(
         await untilRunning(intent);
 
         expect(await backend().listManaged()).toContainEqual({
+          // Just built by this backend: on the contract it promises now.
+          current: true,
           executionId: intent.executionId,
           generation: 1,
           providerRef,

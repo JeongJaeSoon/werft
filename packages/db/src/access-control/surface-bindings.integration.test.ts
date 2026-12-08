@@ -317,7 +317,6 @@ integration("surface bindings on PostgreSQL", () => {
             ts,
             buffered: { body: "unmentioned", slackUserId: "U0PERSON" },
           },
-          100,
         ),
       );
       expect(held.outcome).toBe("held");

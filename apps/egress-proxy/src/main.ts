@@ -5,7 +5,14 @@ import { createDenialReporter } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createPackageHoldReporter } from "./package-hold-report.ts";
 import { startEgressProxy } from "./proxy.ts";
+import {
+  bodyRoomsAtStart,
+  containerMemoryMib,
+  queueRoomMibFor,
+} from "./request-bodies.ts";
 import { sourceDigest } from "./source.ts";
+
+const MIB = 1024 * 1024;
 
 /**
  * The only container on the worker network with a route off it. Workers
@@ -20,11 +27,31 @@ export async function main(
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel);
   const policy = { allow: config.allow, allowPrivate: config.allowPrivate };
+  if (config.gateway === null) {
+    logger.warn(
+      "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
+      {},
+    );
+  }
+  // The rooms first: what they take of the container's memory is what the
+  // forward proxy's queues are not given.
+  const memoryMib = containerMemoryMib();
+  const rooms =
+    config.credential === null
+      ? null
+      : bodyRoomsAtStart(memoryMib, config.bodyRoomMib, logger);
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
+  logger.info("Forward proxy queue room set from container memory", {
+    memoryMib,
+    queueRoomMib,
+  });
   const forward = await startEgressProxy({
+    ...(config.gateway === null ? {} : { gateway: config.gateway }),
     hostname: config.hostname,
     logger,
     policy,
     port: config.port,
+    queueRoomBytes: queueRoomMib * MIB,
     // Through the authorizer the credential routes ask: without one, a
     // refusal is answered and reported to nobody.
     ...(config.credential === null
@@ -38,14 +65,24 @@ export async function main(
         }),
     sourceDigest: sourceDigest(import.meta.dir),
   });
-  if (config.credential === null) {
+  if (config.credential === null || rooms === null) {
     logger.warn(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
       {},
     );
     return forward;
   }
+  const holds = createPackageHoldReporter({
+    authorizerUrl: config.credential.authorizerUrl,
+    token: config.credential.authorizerToken,
+    logger,
+  });
   const credential = startCredentialProxy({
+    bodyRooms: {
+      stored: rooms.stored * MIB,
+      called: rooms.called * MIB,
+      other: rooms.other * MIB,
+    },
     authorizer: {
       url: config.credential.authorizerUrl,
       token: config.credential.authorizerToken,
@@ -63,11 +100,7 @@ export async function main(
       allow: config.credential.packagesRedirect,
       allowPrivate: [],
     },
-    reportPackageHold: createPackageHoldReporter({
-      authorizerUrl: config.credential.authorizerUrl,
-      token: config.credential.authorizerToken,
-      logger,
-    }),
+    reportPackageHold: holds,
     port: config.credential.port,
   });
   // Every address of this proxy, for the API to hold off a private
@@ -86,6 +119,7 @@ export async function main(
       await reports.stop();
       credential.stop();
       forward.stop();
+      holds.stop();
     },
   };
 }

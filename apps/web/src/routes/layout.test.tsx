@@ -57,6 +57,7 @@ describe("app shell", () => {
       ["홈", "/"],
       ["세션", "/sessions"],
       ["에이전트", "/agents"],
+      ["대화", "/dm"],
     ],
     [
       ["사용량·한도", "/operations"],
@@ -113,7 +114,7 @@ describe("app shell", () => {
     expect(within(group).getAllByRole("link")).toHaveLength(4);
     // Plain line icons: no coloured tile behind them.
     expect(nav.querySelectorAll("[data-slot=icon-tile]")).toHaveLength(0);
-    expect(nav.querySelectorAll("a > svg")).toHaveLength(7);
+    expect(nav.querySelectorAll("a > svg")).toHaveLength(8);
     const user = await setupUser();
     await user.click(heading);
     expect(heading.getAttribute("aria-expanded")).toBe("false");
