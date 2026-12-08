@@ -14,6 +14,7 @@ import { turnRequester } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endCarriedEvent } from "../surface/index.ts";
 import { requestReplyJudgment } from "./conversation-judgments.ts";
+import { turnGoneUntaken } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 
@@ -223,11 +224,12 @@ async function takePost(
         WHERE j.input_id = conversation_inputs.id
           AND j.grade = 'm1_to_task')`);
   // A reply an unasked turn answered (its work closing, or By The Way, the
-  // reply only asking) is not the session's too, by the post, its held row gone since
-  // or not. An issue still writing
-  // its turn holds the post's mark, which this append's deleted-source check
-  // took before, so it is seen committed or not at all. The throw undoes this
-  // turn and the event is seen again, answered.
+  // reply only asking) is not the session's too, by the post, its held row
+  // gone since or not. An issue still writing its turn holds the post's mark,
+  // which this append's deleted-source check took before, so it is seen
+  // committed or not at all. The throw undoes this turn and the event is seen
+  // again, answered. A By The Way turn that ended with no reply, or that no
+  // runtime took and none can take now, leaves the post to the session.
   const answered = rowsOf<{ turn_id: string | null }>(
     await tx.execute(sql`
       SELECT j.turn_id FROM conversation_judgments j
@@ -235,7 +237,10 @@ async function takePost(
         AND j.slack_team_id = ${place.teamId}
         AND j.slack_channel_id = ${input.channelId}
         AND j.target_ts = ${ts}
-        AND j.grade = 'm1_to_task' AND j.turn_id IS NOT NULL`),
+        AND j.grade = 'm1_to_task' AND j.turn_id IS NOT NULL
+        AND NOT (j.task_reply_kind IS NOT DISTINCT FROM 'btw'
+          AND ((j.answer IS NOT NULL AND j.answer <> 'replied')
+            OR ${turnGoneUntaken(sql`j.turn_id`)}))`),
   );
   if (answered.some((row) => row.turn_id !== null)) {
     const why = `Slack post ${ts} was answered by an unasked turn; the session does not take it`;

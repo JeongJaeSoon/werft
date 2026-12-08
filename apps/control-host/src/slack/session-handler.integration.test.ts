@@ -38,6 +38,7 @@ import {
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationDecisionTools,
+  conversationInputIdSchema,
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
@@ -111,6 +112,7 @@ import {
   hashConversationCallToken,
   type M1Judge,
   type M1Speaker,
+  type M1Spoken,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
   MENTION_TURN_PLACE_RETRY_MS,
@@ -11724,6 +11726,79 @@ describe.each(ENGINES)(
         logger,
         deadline: Number.POSITIVE_INFINITY,
       });
+    const turnQueue = () => createPostgresConversationTurnQueue(db, key);
+    const RUNTIME = conversationRuntimeIdSchema.parse(randomUUID());
+    const leaseTurn = () =>
+      turnQueue().lease({
+        runtimeId: RUNTIME,
+        now: new Date(),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+        slots: CONVERSATION_SLOTS_DEFAULT,
+      });
+    /** The unasked turn the judgment made, queued as the api queues it. */
+    const queueUnaskedTurn = async () => {
+      const [made] = await db
+        .select({
+          id: schema.conversationTurns.id,
+          workspaceId: schema.conversationTurns.workspaceId,
+          agentId: schema.conversationTurns.agentId,
+          conversationId: schema.conversationTurns.conversationId,
+          topicId: schema.conversationTurns.topicId,
+        })
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.requesterKind, "agent"));
+      if (made?.topicId == null) throw new Error("no unasked turn was made");
+      const now = new Date();
+      await turnQueue().enqueue(
+        {
+          turn_id: made.id,
+          scope: {
+            workspace_id: made.workspaceId,
+            agent_id: made.agentId,
+            conversation_id: made.conversationId,
+            topic_id: made.topicId,
+          },
+          model: "claude-haiku-5",
+          provider: {
+            kind: "anthropic",
+            endpoint: "https://api.anthropic.com",
+            auth: {
+              kind: "egress_token",
+              token: ["wec", randomUUID()].join("_"),
+            },
+          },
+          call: { max_tokens: 256 },
+          input: { id: randomUUID(), text: "where is the task now?" },
+          fresh_input: { id: randomUUID(), text: "where is the task now?" },
+        },
+        {
+          inputId: conversationInputIdSchema.parse(randomUUID()),
+          attempt: 1,
+          priorityClass: "called",
+          requester: { kind: "agent", id: made.agentId },
+          takeBy: new Date(now.getTime() + PERSON_TURN_TAKE_MS),
+          now,
+        },
+      );
+      return made.id;
+    };
+    /** The unasked turn's end on its judgment, as the endings pass writes it. */
+    const answerUnasked = (answer: "replied" | "no_reply") =>
+      db.execute(sql`
+        UPDATE conversation_judgments SET answer = ${answer}
+        WHERE turn_id IS NOT NULL AND answer IS NULL`);
+    /** The unasked turn ended with no decision, as the endings pass ends it. */
+    const endUnaskedUndecided = async (turnId: ConversationTurnId) => {
+      await createPostgresConversationCalls(db).endTurnAtomic({ turnId });
+      expect(
+        await schema.createPostgresJudgmentAnswers(db).ended(turnId, false),
+      ).toBe(true);
+    };
+    /** The By The Way wait past since M1 judged the reply. */
+    const pastTheWait = () =>
+      db.execute(sql`
+        UPDATE conversation_judgments
+        SET judged_at = judged_at - interval '31 seconds'`);
 
     describe("work going on (m1_to_task)", () => {
       test("the reply waits for M1, its thread aside; its speak makes it the work's next turn", async () => {
@@ -13077,6 +13152,13 @@ describe.each(ENGINES)(
         expect((await judgeReplies("btw", speaker)).judged).toBe(1);
         expect(outcomes).toEqual(["issued"]);
         expect(await kindOf()).toEqual(["btw"]);
+        // Its turn made, not ended: the reply waits on it.
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        await answerUnasked("replied");
         await due();
         expect(await drain(handle)).toMatchObject({
           processed: 1,
@@ -13166,10 +13248,147 @@ describe.each(ENGINES)(
         const { speaker, outcomes } = issuing();
         await judgeReplies("btw", speaker);
         expect(outcomes).toEqual(["issued"]);
+        await answerUnasked("replied");
         await due();
         expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
         expect(await unaskedTurns()).toHaveLength(1);
+      });
+
+      /** A work thread's By The Way post, its unasked turn made: the reply's or the mention's. */
+      const btwTurnMade = async (mentioned: boolean) => {
+        const thread = await workThread("queued");
+        await deliver(
+          thread.fixture,
+          mentioned
+            ? mention(REPLY, {
+                thread_ts: THREAD,
+                text: `<@${BOT_USER}> where is the task now?`,
+              })
+            : reply("where is the task now?"),
+        );
+        expect(await drain(thread.handle)).toMatchObject({ deferred: 1 });
+        const { speaker, outcomes } = issuing();
+        await judgeReplies("btw", speaker);
+        expect(outcomes).toEqual(["issued"]);
+        return thread;
+      };
+
+      test("By The Way: work open, a reply that only asks whose turn a runtime took and then failed: it waits the turn out past the wait, then the work takes it", async () => {
+        const { handle, sessionId } = await btwTurnMade(false);
+        const turnId = await queueUnaskedTurn();
+        expect((await leaseTurn())?.turn_id).toBe(turnId);
+        // Taken in time: past the wait, the reply still waits for its end.
+        await pastTheWait();
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        await endUnaskedUndecided(turnId);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+      });
+
+      test("By The Way: work open, a reply that only asks whose turn no runtime took within the wait: the work takes it, and no runtime takes that turn after", async () => {
+        const { handle, sessionId } = await btwTurnMade(false);
+        const turnId = await queueUnaskedTurn();
+        // Within the wait it waits for a runtime.
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        await pastTheWait();
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+        // A runtime there late gets nothing: one post, one answer.
+        expect(await leaseTurn()).toBeNull();
+        expect(await turnQueue().outcome(turnId, new Date())).toEqual({
+          outcome: "failed",
+          reason: "stale",
+        });
+      });
+
+      test("By The Way: work open, a reply that only asks whose turn is written but not queued yet past the wait: it waits, as a runtime may still take that turn", async () => {
+        const { handle, sessionId } = await btwTurnMade(false);
+        await pastTheWait();
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      });
+
+      test("By The Way: work open, a mention that only asks whose turn chose not to reply (no_reply): the work takes it", async () => {
+        const { handle, sessionId } = await btwTurnMade(true);
+        await answerUnasked("no_reply");
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+      });
+
+      test("By The Way: work open, a reply that only asks whose turn chose not to reply (no_reply): the work never hears it", async () => {
+        const { handle, sessionId } = await btwTurnMade(false);
+        await answerUnasked("no_reply");
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      });
+
+      test("By The Way: work open, a mention that only asks whose turn ended with no decision (no_decision): the work takes it", async () => {
+        const { handle, sessionId } = await btwTurnMade(true);
+        const [made] = await unaskedTurns();
+        if (made === undefined) throw new Error("no unasked turn was made");
+        await endUnaskedUndecided(made.id);
+        expect(
+          await db
+            .select({ answer: schema.conversationJudgments.answer })
+            .from(schema.conversationJudgments),
+        ).toEqual([{ answer: "no_decision" }]);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1, failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+      });
+
+      test("By The Way: work open, a reply that only asks, the work taking it past the wait before its turn is written: that late turn is not made", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("where is the task now?"));
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        // Its speaker gets to it only after the work took the reply.
+        const late: M1Spoken[] = [];
+        await judgeReplies("btw", {
+          speak: async (spoken) => {
+            late.push(spoken);
+          },
+        });
+        await pastTheWait();
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "where is the task now?",
+        ]);
+        const { speaker, outcomes } = issuing();
+        for (const spoken of late) await speaker.speak(spoken);
+        expect(outcomes).toEqual(["duplicate"]);
+        expect(await unaskedTurns()).toEqual([]);
       });
 
       for (const said of ["tell", "speak", "quiet", "failed"] as const) {

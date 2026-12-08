@@ -137,10 +137,11 @@ In an agent whose conversation rollout is `on`, a DM turn can also open a new ta
 On an agent whose conversation rollout is `on`, a message in a channel thread bound to an open task (session), mentioned or not, first goes through the conversation layer's judgment (M1). If it only asks something (such as "how far along are you?") and does not tell or give the task anything, the agent answers it in that thread at once. The task never hears that message and keeps working.
 
 - When it is unclear whether the message only asks, it goes to the task. A message that tells or gives the task something goes to the task as before.
-- The turn that answers waits in line with mentions, and within that rank the message that came first goes first. A mention that comes in during the few seconds the judgment takes goes ahead of that question.
+- The turn that answers waits in line with mentions. Within that rank the one with fewer turns running goes first, and the turn that answers counts as the agent's own, so while another of the agent's questions is running, a person's mention goes ahead. A mention that comes in during the few seconds the judgment takes goes ahead of that question too.
 - The turn that answers only answers and opens no task. Its calls are charged to the agent's team budget. It answers anyone in that channel the agent listens to, even someone who cannot write to the task.
-- If no turn to answer is made within `SLACK_ROLE_TASK_REPLY_WAIT_SEC` (default 30 seconds) after the judgment, the message goes to the task.
-- A mention is never dropped, even when the judgment is to stay quiet: it goes to the task. A reply without a mention that the judgment keeps quiet on does not go to the task, as before.
+- If no turn to answer is made, or no runtime takes it, within `SLACK_ROLE_TASK_REPLY_WAIT_SEC` (default 30 seconds) after the judgment, the message goes to the task, and that turn never runs after. Once the turn has started, the message waits for it to end, and later messages in that thread wait too.
+- If the turn that answers ends without an answer (a failure, a time-out, a budget refusal), the message goes to the task. A message never gets two answers.
+- A mention always reaches one of the two: the turn that answers answers it, or it goes to the task. It goes to the task when the judgment is to stay quiet, and when the turn that answers chooses not to reply. A reply without a mention that the judgment keeps quiet on does not go to the task, as before, nor does one the turn that answers chooses not to reply to.
 - A mention in the thread of a stopped or paused session, of a closed task, or in a channel with listening off is not judged and is handled as before. A stop word (below) is not judged either.
 
 ## Stop a task

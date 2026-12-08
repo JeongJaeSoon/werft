@@ -801,9 +801,10 @@ export function createSlackSessionHandler(
           waitMs,
           sessionId,
         });
-        // Not held (a mark came first, the buffer's limit took it): it is
-        // its own turn, after this one.
+        // Not held (a mark came first, the buffer's limit took it), or a By
+        // The Way turn answers it: its own event, after this one.
         if (!(await deps.boundReplies.heldForWork(post))) break;
+        if (route === "answering") break;
         if (route === "waiting" && !pull) return "waiting" as const;
         taken.push({ ...reply, route });
       }
@@ -909,13 +910,12 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * What becomes of a person's unmentioned reply in a thread bound to work
-     * once the agent's rollout is on: `current_path` before then, or where the
-     * handling table leaves it to the work; for work done, the post held for an
-     * `m1` judgment whose speak alone answers it; for work going on, `session`
-     * once M1 spoke or could not judge it in time; null: nothing more. A reply
-     * still waiting for its judgment defers the event. A `mentioned` one is
-     * judged in work going on alone, and kept from it by an unasked turn alone.
+     * What becomes of a person's reply in a thread bound to work once the
+     * agent's rollout is on, a mention's in work going on alone: `current_path`
+     * before then, or where the handling table leaves it to the work; for work
+     * done, the post held for an `m1` judgment whose speak alone answers it;
+     * for work going on, `session` once M1 spoke or could not judge it in time,
+     * or its unasked turn did not answer it; null: nothing more. Waiting defers.
      */
     const boundReplyRoute = async (
       sessionId: string,
@@ -1114,7 +1114,7 @@ export function createSlackSessionHandler(
         sessionId,
         ...(mentioned ? { mentioned: true as const } : {}),
       });
-      if (route === "waiting") {
+      if (route === "waiting" || route === "answering") {
         // The replies that came while it waits are held to go with it.
         if (carried === undefined) {
           await repliesBehind(topicId, sessionId, waitMs, true);

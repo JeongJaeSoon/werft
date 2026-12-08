@@ -281,6 +281,73 @@ export async function releaseKeptTurnRequest(
 }
 
 /**
+ * Whether no runtime can take turn `turnId` (SQL) now, though none took it, in
+ * SQL: it was queued and ended untaken or is too late to hand out, or it ended
+ * before it was queued, which its enqueue then refuses.
+ */
+export const turnGoneUntaken = (turnId: SQL) => sql`(
+  NOT EXISTS (
+    SELECT 1 FROM conversation_turn_queue alive
+    WHERE alive.turn_id = ${turnId} AND (alive.lease_id IS NOT NULL
+      OR (alive.state = 'queued' AND (alive.usable_until IS NULL
+        OR alive.usable_until >= clock_timestamp()
+          + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond'))))
+  AND (EXISTS (
+      SELECT 1 FROM conversation_turn_queue gone
+      WHERE gone.turn_id = ${turnId})
+    OR EXISTS (
+      SELECT 1 FROM conversation_turns t
+      WHERE t.id = ${turnId} AND t.ended_at IS NOT NULL)))`;
+
+/**
+ * Keeps a turn its asker stopped waiting for from any runtime, if none took it
+ * yet: under the queue's lock and its topic's, a turn still queued and never
+ * handed out is made too late to hand out, so a lease passes it by and the
+ * queue ends it `stale`. `withdrawn`: no runtime takes it now
+ * (`turnGoneUntaken`); `taken`: a runtime took it, and its end answers;
+ * `pending`: written, but neither queued nor ended yet.
+ */
+export async function withdrawUntakenTurn(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<"withdrawn" | "taken" | "pending"> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,
+  );
+  const [turn] = await tx
+    .select({ topicId: conversationTurns.topicId })
+    .from(conversationTurns)
+    .where(eq(conversationTurns.id, turnId));
+  if (turn?.topicId == null) return "pending";
+  await lockTurnTopic(tx, turn.topicId);
+  const [row] = await tx
+    .select({ leaseId: queue.leaseId, state: queue.state })
+    .from(queue)
+    .where(eq(queue.turnId, turnId));
+  if (row === undefined) {
+    // An enqueue under the topic's lock refuses a turn that ended.
+    const [ended] = await tx
+      .select({ id: conversationTurns.id })
+      .from(conversationTurns)
+      .where(
+        and(
+          eq(conversationTurns.id, turnId),
+          isNotNull(conversationTurns.endedAt),
+        ),
+      );
+    return ended === undefined ? "pending" : "withdrawn";
+  }
+  if (row.leaseId !== null) return "taken";
+  if (row.state === "queued") {
+    await tx
+      .update(queue)
+      .set({ usableUntil: sql`clock_timestamp()` })
+      .where(and(eq(queue.turnId, turnId), eq(queue.state, "queued")));
+  }
+  return "withdrawn";
+}
+
+/**
  * The turn queue in the database: what is queued outlives a restart, and
  * every API process sees the same turns. A topic's turns change under that
  * topic's lock alone, so a turn is leased to one runtime once and a topic has

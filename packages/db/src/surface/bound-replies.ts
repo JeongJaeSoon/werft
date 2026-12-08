@@ -1,6 +1,7 @@
 import {
   type ConversationInputId,
   type ConversationJudgmentId,
+  type ConversationTurnId,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   receiptIdSchema,
 } from "@werft-ai/contracts";
@@ -18,6 +19,7 @@ import {
   postEngaged,
   sessionWorkClosed,
   threadWorkSession,
+  withdrawUntakenTurn,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -43,11 +45,16 @@ const atPost = (post: Post, alias: string) => {
     AND ${a}.slack_channel_id = ${post.channelId}`;
 };
 
-/** The unasked turn of the post held for its work, by the post: its held row may be gone. */
+/**
+ * The unasked turn of the post held for its work, by the post: its held row
+ * may be gone. A By The Way turn answers it only once it replied: until then
+ * the post waits on it, and one that did not reply leaves it to the work.
+ */
 const answeredOf = (post: Post): SQL => sql`
   SELECT 1 FROM conversation_judgments j
   WHERE ${atPost(post, "j")} AND j.grade = 'm1_to_task'
     AND j.target_ts = ${post.ts} AND j.turn_id IS NOT NULL
+    AND (j.task_reply_kind IS DISTINCT FROM 'btw' OR j.answer = 'replied')
   LIMIT 1`;
 
 /** The post's `m1_to_task` records still in the buffer's time (alias `j`). */
@@ -62,32 +69,49 @@ type Ended = {
 };
 
 /**
- * A By The Way verdict, the reply only asking (alias `j`): `turnless`, no
- * turn was made of it, nor said why not; `lapsed`, its wait has passed since
- * it was written. Else null.
+ * A By The Way verdict, the reply only asking (alias `j`): `turn`, the unasked
+ * turn made of it; `answer`, how that turn ended, or why none was made;
+ * `lapsed`, its wait has passed since it was written. Else null.
  */
 const btwOf = (waitMs: number) => sql`CASE
   WHEN j.outcome = 'judged' AND j.decision = 'speak'
     AND j.task_reply_kind = 'btw'
   THEN jsonb_build_object(
-    'turnless', j.turn_id IS NULL AND j.answer IS NULL,
+    'turn', j.turn_id, 'answer', j.answer,
     'lapsed', j.judged_at <= now() - ${secs(waitMs)}) END`;
 
-type Btw = { turnless: boolean; lapsed: boolean } | null;
+type Btw = {
+  turn: ConversationTurnId | null;
+  answer: string | null;
+  lapsed: boolean;
+} | null;
 
 /**
  * Where a By The Way reply goes: it waits for the unasked turn its verdict
- * makes, which answers it in place of the work, for no longer than the wait.
- * A turn not made, and one its speaker never got to make in time, leave it to
- * the work, as an unsure verdict would. Undefined: not By The Way.
+ * makes, which answers it in place of the work, then for that turn's end. A
+ * turn not made, or not taken by a runtime within the wait, leaves it to the
+ * work, as an unsure verdict would; the turn is then kept from any runtime, so
+ * the post never has two answers. So does a turn that ended with no reply: it
+ * failed, or chose not to reply to a mention. Undefined: not By The Way.
  */
-const btwRoute = (
+async function btwRoute(
+  tx: Database,
   btw: Btw,
+  mentioned: boolean,
   session: TaskReplyRoute,
-): TaskReplyRoute | undefined => {
+): Promise<TaskReplyRoute | undefined> {
   if (btw === null) return undefined;
-  return btw.turnless && !btw.lapsed ? "waiting" : session;
-};
+  if (btw.answer !== null) {
+    const answered =
+      btw.answer === "replied" || (btw.answer === "no_reply" && !mentioned);
+    return answered ? "quiet" : session;
+  }
+  if (btw.turn === null) return btw.lapsed ? session : "waiting";
+  if (!btw.lapsed) return "answering";
+  return (await withdrawUntakenTurn(tx, btw.turn)) === "withdrawn"
+    ? session
+    : "answering";
+}
 
 /**
  * Ends a waiting record unjudged and keeps it (alias `j`), so its post is
@@ -292,8 +316,8 @@ export function createPostgresBoundReplyStore(
         // one event never hold or give up its post at once; the work's
         // append after this is outside it.
         if (!(await claimHeld(tx, reply.fence))) return "waiting";
-        // An unasked turn answered it, the work closed when M1 spoke: one post,
-        // one answer, whatever the rollout is now.
+        // An unasked turn answered it, the work closed when M1 spoke or a By
+        // The Way turn replied: one post, one answer, whatever the rollout is now.
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
@@ -368,7 +392,12 @@ export function createPostgresBoundReplyStore(
             );
             if (ended === undefined) return session(held);
           }
-          const btw = btwRoute(ended.btw, session(held));
+          const btw = await btwRoute(
+            tx,
+            ended.btw,
+            reply.mentioned === true,
+            session(held),
+          );
           if (btw !== undefined) return btw;
           if (!kept(ended)) return session(held);
           await dropBufferedInputs(tx, [held.id]);
