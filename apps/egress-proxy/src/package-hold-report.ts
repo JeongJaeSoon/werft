@@ -26,8 +26,9 @@ const MAX_ATTEMPTS_COUNTED = 10_000;
 /**
  * Sends each hold to the authorizer, which keeps it as the session's
  * receipt, through a report line, so a burst or an absent authorizer delays
- * a receipt rather than losing it. The refusal is answered before and
- * whatever happens here.
+ * a receipt rather than losing it, unless the attempt's packages token has
+ * ended by the time it goes: the authorizer then takes it and keeps nothing.
+ * The refusal is answered before and whatever happens here.
  */
 export function createPackageHoldReporter(options: {
   authorizerUrl: string;
