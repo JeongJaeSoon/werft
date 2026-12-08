@@ -45,7 +45,7 @@ import {
   openBoundaryStopFor,
   openBoundaryStopQuery,
 } from "./boundary-stop.ts";
-import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
+import { drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
@@ -148,7 +148,7 @@ function questionEvent(
 // A parked request's answer is not for the attempt that asked, even one
 // still up between the park's finalize and its release: it goes to the turn
 // that resumes the park.
-function undelivered(fence: WorkerFence) {
+export function undelivered(fence: WorkerFence) {
   return and(
     eq(pendingRequests.sessionId, fence.sessionId),
     eq(pendingRequests.attemptId, fence.attemptId),
@@ -973,35 +973,6 @@ export function createPostgresWorkerPendingStore(
           pauseControlId: await openSystemPark(tx, session, now),
         };
       });
-    },
-
-    async hasUndelivered(fence: WorkerFence): Promise<boolean> {
-      const [row] = await db
-        .select({ one: sql<number>`1` })
-        .from(pendingRequests)
-        .where(undelivered(fence))
-        .limit(1);
-      if (row !== undefined) return true;
-      if (
-        (await openInterruptFor(db, {
-          sessionId: fence.sessionId,
-          attemptId: fence.attemptId,
-        })) !== null
-      ) {
-        return true;
-      }
-      if ((await openBoundaryStopFor(db, fence)) !== null) return true;
-      const [draining] = await db
-        .select({ one: sql<number>`1` })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.id, fence.sessionId),
-            inArray(sessions.admissionState, DRAINING_STATES),
-          ),
-        )
-        .limit(1);
-      return draining !== undefined;
     },
   };
 }

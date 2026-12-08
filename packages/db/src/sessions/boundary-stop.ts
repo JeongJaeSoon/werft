@@ -217,16 +217,21 @@ export function openBoundaryStopQuery(
       reason: turns.boundaryStopReason,
     })
     .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        eq(turns.attemptId, input.attemptId),
-        eq(turns.status, "running"),
-        isNotNull(turns.boundaryStopRequestedAt),
-        isNull(turns.boundaryStopDeclinedAt),
-      ),
-    )
+    .where(openBoundaryStopWhere(input))
     .limit(1);
+}
+
+/** openBoundaryStopFor's conditions on turns. */
+export function openBoundaryStopWhere(
+  input: Pick<WorkerFence, "sessionId" | "attemptId">,
+) {
+  return and(
+    eq(turns.sessionId, input.sessionId),
+    eq(turns.attemptId, input.attemptId),
+    eq(turns.status, "running"),
+    isNotNull(turns.boundaryStopRequestedAt),
+    isNull(turns.boundaryStopDeclinedAt),
+  );
 }
 
 /**
