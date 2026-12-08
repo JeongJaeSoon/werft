@@ -1166,13 +1166,6 @@ export function createWorkerGateway(deps: {
     }
   }
 
-  // A hint like hasUndelivered: a failed read waits for the next beat.
-  async function attachmentsWaiting(sessionId: string): Promise<boolean> {
-    if (deps.attachments === undefined) return false;
-    const rows = await deps.attachments.pending(sessionId).catch(() => []);
-    return rows.length > 0;
-  }
-
   // The pending attachments a worker of the session fetches next, at the
   // catalog's URL; one that left the catalog is settled failed rather than
   // handed out forever.
@@ -2192,9 +2185,12 @@ export function createWorkerGateway(deps: {
   }
 
   return {
-    async authenticate(token: string | null): Promise<WorkerPrincipal> {
+    async authenticate(
+      token: string | null,
+      lane?: "heartbeat",
+    ): Promise<WorkerPrincipal> {
       const principal = token
-        ? await work.resolveCredential(hashWorkerToken(token))
+        ? await work.resolveCredential(hashWorkerToken(token), lane)
         : null;
       if (!principal) {
         throw new WorkerGatewayError(
@@ -3333,14 +3329,7 @@ export function createWorkerGateway(deps: {
       return {
         lease_expires_at: result.leaseExpiresAt.toISOString(),
         lease_remaining_ms: result.leaseRemainingMs,
-        // A hint, read after the fenced write: the worker's pendingControl
-        // poll is what actually hands anything over. A failed read must not
-        // turn the lease already renewed into an error the worker reads as
-        // lost; the next beat reads it again.
-        control_pending:
-          ((await pending?.hasUndelivered(fence).catch(() => false)) ??
-            false) ||
-          (await attachmentsWaiting(fence.sessionId)),
+        control_pending: result.controlPending,
       };
     },
 
