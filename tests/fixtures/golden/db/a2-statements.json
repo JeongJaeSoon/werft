@@ -353,7 +353,7 @@
     "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
     "SELECT ct.id::text AS id FROM conversation_turns ct LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id WHERE ct.agent_id = $1::uuid AND ct.origin = 'm2' AND ct.requester_kind <> 'operator' AND ct.state = 'running' AND (q.turn_id IS NULL OR q.state = 'queued') ORDER BY ct.id",
     "SELECT 1 FROM conversation_turn_permits WHERE turn_id IN ($1::uuid) ORDER BY turn_id FOR UPDATE",
-    "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp() WHERE id IN ($1::uuid) AND state = 'running' RETURNING id::text AS id",
+    "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp(), end_reason = $1 WHERE id IN ($2::uuid) AND state = 'running' RETURNING id::text AS id",
     "UPDATE conversation_turn_permits SET expires_at = LEAST(expires_at, clock_timestamp()) WHERE turn_id IN ($1::uuid)",
     "UPDATE conversation_turn_queue SET state = 'ended', outcome = $1::jsonb, ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL WHERE turn_id IN ($2::uuid) AND state = 'queued' RETURNING turn_id::text AS id",
     "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
@@ -386,7 +386,7 @@
     "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
     "SELECT ct.id::text AS id FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id WHERE ct.workspace_id = $1::uuid AND ct.agent_id = $2::uuid AND c.channel_id = $3 AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = $4::uuid) AND (ct.state = 'running' OR EXISTS ( SELECT 1 FROM conversation_turn_queue q WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased'))) ORDER BY ct.id",
     "SELECT 1 FROM conversation_turn_permits WHERE turn_id IN ($1::uuid) ORDER BY turn_id FOR UPDATE",
-    "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp() WHERE id IN ($1::uuid) AND state = 'running' RETURNING id::text AS id",
+    "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp(), end_reason = $1 WHERE id IN ($2::uuid) AND state = 'running' RETURNING id::text AS id",
     "UPDATE conversation_turn_permits SET expires_at = LEAST(expires_at, clock_timestamp()) WHERE turn_id IN ($1::uuid)",
     "UPDATE conversation_calls SET expires_at = LEAST(expires_at, clock_timestamp()) WHERE conversation_turn_id IN ($1::uuid) AND state = 'in_flight'",
     "UPDATE conversation_turn_queue SET state = 'ended', outcome = $1::jsonb, ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL WHERE turn_id IN ($2::uuid) AND state IN ('queued', 'leased') RETURNING turn_id::text AS id",

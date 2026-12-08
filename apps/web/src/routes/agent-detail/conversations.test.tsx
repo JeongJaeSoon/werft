@@ -38,6 +38,8 @@ function turn(
     state: "decided",
     limit: null,
     refusal: null,
+    end_reason: null,
+    end_detail: null,
     requester: { kind: "slack_user" },
     decision: "reply",
     models: ["claude-sonnet-5"],
