@@ -261,6 +261,31 @@ jobs:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED}"
 
+  # A main push that a newer push can cancel (the main concurrency group above)
+  # holds its heavy jobs here first, so a run a burst of merges cancels soon
+  # spends this one runner rather than a dozen. The plan, static and
+  # baseline-ratchet jobs do not wait. Pull requests, manual runs, pushes that
+  # may carry a release commit and pushes that reuse their tree's PR run (little
+  # is left to hold) pass straight through. The skip is the step's, not the
+  # job's: a skipped job would skip every job behind it, reused unit parts too.
+  # A sleep, not an environment wait timer: that timer's minutes live in the
+  # repository settings, outside this file.
+  main-push-delay:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Wait for a newer push to cancel this run
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && !github.event.commits[1]
+          && !contains(github.event.head_commit.message, 'release')
+          && !contains(github.event.head_commit.message, 'changelog')
+          && needs.changes.outputs.reused == ''
+        env:
+          DELAY_MINUTES: 5
+        run: sleep "$((DELAY_MINUTES * 60))"
+
   # A main push that reuses the PR run of its tree skips it: ci-reuse.sh
   # counts that run's own static job among its proofs, and `check` accepts the
   # skip only with the reused run's URL.
@@ -341,7 +366,7 @@ jobs:
   # of surface, retaining policy tests without repeating surface files.
   check-part:
     name: check (${{ matrix.part }})
-    needs: changes
+    needs: [changes, main-push-delay]
     # A non-dispatch event has no `only`, so it reads as `all`.
     if: >-
       ((needs.changes.outputs.tests == 'true'
@@ -462,7 +487,7 @@ jobs:
   # and rejects missing or duplicate files and undeclared skips.
   integration-domain:
     name: integration (${{ matrix.name }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.tests == 'true'
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -709,7 +734,7 @@ jobs:
 
   # apps/docs: the Fumadocs site, a Next.js static export.
   docs:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.site == 'true'
       && github.event_name != 'push'
@@ -736,7 +761,7 @@ jobs:
 
   # The read-only console demo mode, built on the placeholder fixture.
   demo:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.demo == 'true'
       && contains(fromJSON('["all","demo"]'), github.event.inputs.only || 'all')
@@ -754,7 +779,7 @@ jobs:
   # must type-check with skipLibCheck off, build, and render a styled Button in
   # the runner's Chrome. Nothing is published.
   ui-pack:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.ui_pack == 'true'
       && contains(fromJSON('["all","ui-pack"]'), github.event.inputs.only || 'all')
@@ -789,7 +814,7 @@ jobs:
 
   # Preserve the release workflow's PR consumer check without publishing.
   sdk-pack-smoke:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.sdk_pack == 'true'
       && contains(fromJSON('["all","sdk-pack-smoke"]'), github.event.inputs.only || 'all')
@@ -856,7 +881,7 @@ jobs:
   # the other half of the contract: refusing to start rather than running
   # unbounded.
   workspace-quota:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.product == 'true'
@@ -944,7 +969,7 @@ jobs:
   # runs its suites (tests/e2e/run.sh --shard) on a runner and stack of its own.
   e2e:
     name: e2e (scenario ${{ matrix.shard }}/3)
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.product == 'true'
@@ -988,7 +1013,7 @@ jobs:
   # plan, and release-auto.sh conformance holds a release to its pass.
   conformance:
     name: conformance (${{ matrix.engine }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && needs.changes.outputs.conformance == 'true'
@@ -1028,7 +1053,7 @@ jobs:
   # `quickstart` check is `quickstart-gate`'s verdict on this job's result.
   quickstart:
     name: quickstart (${{ matrix.guide }})
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       !cancelled()
       && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
@@ -1105,7 +1130,7 @@ jobs:
 
   # Validate the chart against pinned Kubernetes and CRD schemas.
   helm-chart:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.helm == 'true'
       && contains(fromJSON('["all","helm-chart"]'), github.event.inputs.only || 'all')
@@ -1165,7 +1190,7 @@ jobs:
   # Check installation, worker lifecycle, NetworkPolicy and backend contracts
   # against kind using images from the CI mirror.
   k8s-smoke:
-    needs: changes
+    needs: [changes, main-push-delay]
     if: >-
       needs.changes.outputs.k8s == 'true'
       && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
@@ -1216,7 +1241,7 @@ jobs:
   # Non-blocking main/manual compatibility probe; failures are reported as issues.
   # It is absent on PRs, so it must not become a required check.
   agent-sdk-compat:
-    needs: [changes, static]
+    needs: [changes, static, main-push-delay]
     # The job writes issues; nothing else in this workflow may.
     permissions:
       contents: read

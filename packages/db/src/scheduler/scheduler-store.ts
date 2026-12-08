@@ -1277,6 +1277,54 @@ export function createPostgresSchedulerStore(
         );
     },
 
+    async recordStillRunning(refs, observedAt) {
+      if (refs.length === 0) return;
+      // One parameter however many rows, so no pass meets the driver's
+      // parameter count.
+      const listed = JSON.stringify(
+        refs.map((ref) => ({
+          id: ref.executionId,
+          generation: ref.generation,
+        })),
+      );
+      // A worker's heartbeat and a kill hold their row to commit: waiting on
+      // one would hold every row locked so far against all the others.
+      const stillRunning = db
+        .select({ id: executions.id })
+        .from(executions)
+        .where(
+          and(
+            sql`(${executions.id}, ${executions.generation}) IN (SELECT r.id, r.generation FROM jsonb_to_recordset(${listed}::jsonb) AS r(id text, generation int))`,
+            eq(executions.observedState, "running"),
+          ),
+        )
+        .orderBy(asc(executions.id))
+        .for("no key update", { skipLocked: true });
+      await db
+        .update(executions)
+        .set({ observedAt })
+        .where(inArray(executions.id, stillRunning));
+    },
+
+    async listKillRequests(backend) {
+      // By the launch's generation, like `listActiveExecutions`: a row it
+      // names too many is inspected, never one too few.
+      return db
+        .select({
+          executionId: workerLaunches.executionId,
+          generation: workerLaunches.generation,
+        })
+        .from(workerLaunches)
+        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        .where(
+          and(
+            holdsSlot(),
+            eq(workerLaunches.backend, backend),
+            eq(executions.desiredState, "terminated"),
+          ),
+        );
+    },
+
     async recordLeaseGivenUp(ref) {
       // Over the lease sweep's word as well: that the lease ran out says
       // less than that the worker gave it up, and the settle needs both.

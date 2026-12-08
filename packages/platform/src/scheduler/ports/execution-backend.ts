@@ -181,6 +181,13 @@ export type ManagedExecution = ExecutionRef & {
   providerRef: string;
   sessionId: string | null;
   state: ExecutionState;
+  /**
+   * Built under the isolation contract this host promises now, as far as the
+   * listing shows. False for an older or a newer one, and whenever the
+   * listing cannot tell: the scheduler then inspects the resource, as it
+   * does before it removes or rebuilds anything.
+   */
+  current: boolean;
 };
 
 export type ExecutionBackendCapabilities = {
