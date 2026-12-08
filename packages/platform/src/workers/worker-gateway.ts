@@ -212,10 +212,7 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import {
-  controlIntentOf,
-  pendingControlInputOf,
-} from "./pending-control-wire.ts";
+import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -3507,9 +3504,7 @@ export function createWorkerGateway(deps: {
       request: PendingControlRequest,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await requirePending().pendingControlAtomic(
-        pendingControlInputOf(fence, request),
-      );
+      const result = await pollPendingControl(requirePending(), fence, request);
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the

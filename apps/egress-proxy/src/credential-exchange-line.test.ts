@@ -463,7 +463,7 @@ describe("request body bytes in flight", () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port, {
-      maxBodyBytesInFlight: 100,
+      bodyRooms: { stored: 100, called: 100 },
       maxExchanges: 1,
     });
     up.hold();
@@ -483,7 +483,7 @@ describe("request body bytes in flight", () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port, {
-      maxBodyBytesInFlight: 100,
+      bodyRooms: { stored: 100, called: 100 },
       maxExchanges: 1,
     });
     up.hold();
@@ -519,7 +519,9 @@ describe("request body bytes in flight", () => {
         ? new Response("no", { status: 401 })
         : sessionGrant(up.port);
     });
-    const server = proxy(auth.url, up.port, { maxBodyBytesInFlight: 100 });
+    const server = proxy(auth.url, up.port, {
+      bodyRooms: { stored: 100, called: 100 },
+    });
     const signed = `AWS4-HMAC-SHA256 Credential=${tokenOf()}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`;
     const upload = (bytes: number) =>
       fetch(`http://127.0.0.1:${server.port}/object-store/bucket/key`, {
@@ -587,8 +589,7 @@ describe("request body bytes in flight", () => {
     const up = provider();
     const { auth, answer } = heldTools(up.port);
     const server = proxy(auth.url, up.port, {
-      maxBodyBytesInFlight: 100,
-      maxOtherBodyBytesInFlight: 100,
+      bodyRooms: { stored: 100, called: 100, other: 100 },
     });
     expect(rpc(100)).toHaveLength(100);
     // All the room of the routes that are no model call.
@@ -608,7 +609,10 @@ describe("request body bytes in flight", () => {
     const server = proxy(auth.url, up.port, {
       // Two model calls' 48 bytes fit; with the route's 32 MiB beside them
       // they would not.
-      maxBodyBytesInFlight: 32 * 1024 * 1024 + 60,
+      bodyRooms: {
+        stored: 32 * 1024 * 1024 + 60,
+        called: 32 * 1024 * 1024 + 60,
+      },
       maxExchanges: 1,
     });
     up.hold();
@@ -633,7 +637,7 @@ describe("request body bytes in flight", () => {
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port, {
       maxExchanges: 1,
-      maxOtherBodyBytesInFlight: 100,
+      bodyRooms: { other: 100 },
     });
     up.hold();
     const held = messages(server.port, tokenOf(), WIDE);
@@ -695,7 +699,7 @@ describe("request body bytes in flight", () => {
   test("a call sent after a 503 for its room's bytes, down the same kept connection, is answered as its own, however the refused body came", async () => {
     const up = provider();
     const { auth, answer } = heldTools(up.port);
-    const server = proxy(auth.url, up.port, { maxOtherBodyBytesInFlight: 100 });
+    const server = proxy(auth.url, up.port, { bodyRooms: { other: 100 } });
     // All the room of the routes that are no model call.
     const held = tool(server.port, rpc(100));
     await until(() => auth.asked.length === 1);

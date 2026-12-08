@@ -186,6 +186,7 @@ function wired() {
     repository: null,
   };
   const pending = {
+    pendingControlDue: async () => true,
     pendingControlAtomic: async () => ({
       outcome: "ok",
       control: null,

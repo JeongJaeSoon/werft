@@ -346,7 +346,6 @@ export type SeatSettings = {
 /** What makes work long. */
 export type LongWorkSettings = {
   longTurnSec: number;
-  longSessionSec: number;
 };
 export type NextInputInput = {
   fence: WorkerFence;

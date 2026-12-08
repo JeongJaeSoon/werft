@@ -461,7 +461,7 @@ describe("WorkerGateway", () => {
         };
       },
     };
-    const long = { longTurnSec: 60, longSessionSec: 600 };
+    const long = { longTurnSec: 60 };
     const seats = {
       slotLimit: 8,
       ownerSharePercent: 25,
@@ -474,7 +474,7 @@ describe("WorkerGateway", () => {
     await wired.instance.nextInput(principal, scope);
     // A save reaches the next turn's end.
     seats.slotHoldSec = 0;
-    seats.longSessionSec = 900;
+    seats.longTurnSec = 900;
     await wired.instance.nextInput(principal, scope);
     await gateway(handing).instance.nextInput(principal, scope);
     expect(seen).toEqual([
@@ -483,8 +483,7 @@ describe("WorkerGateway", () => {
         slotLimit: 8,
         ownerSharePercent: 25,
         slotHoldSec: 0,
-        ...long,
-        longSessionSec: 900,
+        longTurnSec: 900,
       },
       undefined,
     ]);

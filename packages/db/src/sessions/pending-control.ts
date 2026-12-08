@@ -33,15 +33,20 @@ import type { Database } from "../queries.ts";
 import {
   approvalCheckpoints,
   approvalCheckpointVoids,
+  attempts,
   pendingRequests,
   permissionGrants,
   receipts,
   sessions,
   turns,
 } from "../schema.ts";
-import { declineBoundaryStop, openBoundaryStopFor } from "./boundary-stop.ts";
+import {
+  declineBoundaryStop,
+  openBoundaryStopFor,
+  openBoundaryStopQuery,
+} from "./boundary-stop.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
-import { acquireFence, leaseHeld } from "./fence.ts";
+import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
@@ -61,7 +66,11 @@ import {
 } from "./timed-park.ts";
 import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
-import { openInterruptFor, turnInterruptPending } from "./turn-interrupts.ts";
+import {
+  openInterruptFor,
+  openInterruptQuery,
+  turnInterruptPending,
+} from "./turn-interrupts.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
   park: "the turn was parked before the answer reached the request",
@@ -755,6 +764,60 @@ export function createPostgresWorkerPendingStore(
           })),
         };
       });
+    },
+
+    async pendingControlDue(input: PendingControlInput): Promise<boolean> {
+      const { fence } = input;
+      // One statement, no lock, as nextInputPending reads its fence. It
+      // never answers the worker itself: whatever pendingControlAtomic would
+      // hand over, write or refuse sends the poll there, so a refused fence
+      // gets the refusal it always got, and a lease whose renewal is still
+      // to commit is judged after it under the lock.
+      const [row] = await db
+        .select({
+          session: {
+            leaseEpoch: sessions.leaseEpoch,
+            executionGeneration: sessions.executionGeneration,
+            authRevision: sessions.authRevision,
+            admissionState: sessions.admissionState,
+          },
+          attempt: {
+            leaseEpoch: attempts.leaseEpoch,
+            executionGeneration: attempts.executionGeneration,
+            authRevision: attempts.authRevision,
+            state: attempts.state,
+          },
+          leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
+          answerDue: sql<boolean>`EXISTS (${db
+            .select({ one: sql`1` })
+            .from(pendingRequests)
+            .where(
+              and(
+                undelivered(fence),
+                gt(pendingRequests.answerSequence, input.answersAfter),
+              ),
+            )})`,
+          interruptOpen: sql<boolean>`EXISTS (${openInterruptQuery(db, fence)})`,
+          stopOpen: sql<boolean>`EXISTS (${openBoundaryStopQuery(db, fence)})`,
+        })
+        .from(sessions)
+        .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+        .where(
+          and(
+            eq(sessions.id, fence.sessionId),
+            eq(attempts.id, fence.attemptId),
+          ),
+        )
+        .limit(1);
+      if (!row || fenceRejection(row, fence, row.leaseHeld)) return true;
+      return (
+        // The fence's first acceptance writes: it closes the claim replay.
+        row.attempt.state === "allocated" ||
+        drainOf(row.session.admissionState) !== undefined ||
+        row.answerDue ||
+        row.interruptOpen ||
+        row.stopOpen
+      );
     },
 
     /**

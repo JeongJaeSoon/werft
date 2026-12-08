@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -19,13 +19,12 @@ const ANY_SPEND: SessionBudget = {
   tokens: null,
 };
 
-/** Two slots; a turn or session is long past a minute. */
+/** Two slots; a turn is long past a minute. */
 const SEATS: SeatSettings = {
   slotLimit: 2,
   ownerSharePercent: 50,
   slotHoldSec: 0,
   longTurnSec: 60,
-  longSessionSec: 60,
 };
 
 let client: PGlite;
@@ -216,7 +215,20 @@ describe("a session's place in line", () => {
     await db
       .update(turns)
       .set({ startedAt: sql`clock_timestamp() - interval '2 minutes'` })
-      .where(inArray(turns.sessionId, [running.sessionId, long.sessionId]));
+      .where(eq(turns.sessionId, running.sessionId));
+    // Long work: its last turn ran two minutes, past the long-turn time.
+    await db
+      .update(turns)
+      .set({ sequence: 2 })
+      .where(eq(turns.sessionId, long.sessionId));
+    await db.insert(turns).values({
+      sessionId: long.sessionId,
+      sequence: 1,
+      message: "ran long",
+      status: "completed",
+      startedAt: sql`clock_timestamp() - interval '5 minutes'`,
+      endedAt: sql`clock_timestamp() - interval '3 minutes'`,
+    });
     const reader = createPostgresSessionReader(db, {
       line: async () => ({ budget: ANY_SPEND, seats: SEATS }),
     });
@@ -274,9 +286,8 @@ describe("a person's own message in a session that ran long", () => {
     ownerSharePercent: 50,
     slotHoldSec: 0,
     longTurnSec: 300,
-    longSessionSec: 1_800,
   };
-  const LONG_WORK = { turnSec: 300, sessionSec: 1_800 };
+  const LONG_WORK = { turnSec: 300 };
 
   /**
    * A session for `owner` whose first turn ran 2,000 seconds today and

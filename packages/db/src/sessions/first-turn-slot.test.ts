@@ -229,7 +229,6 @@ async function staged() {
           ownerSharePercent: SEAT_RULES.ownerSharePercent,
           slotHoldSec: SEAT_RULES.slotHoldSec,
           longTurnSec: SEAT_RULES.longTurnSec,
-          longSessionSec: SEAT_RULES.longSessionSec,
           ...over,
         },
       },

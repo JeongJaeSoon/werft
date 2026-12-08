@@ -157,8 +157,8 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2675,
-    "apps/egress-proxy/src/credential.ts": 4309,
+    "apps/control-host/src/api/server.ts": 2661,
+    "apps/egress-proxy/src/credential.ts": 4308,
     "apps/web/src/i18n/agents.ts": 1619,
     "apps/web/src/i18n/skills.ts": 1656,
     "apps/web/src/routes/achievement-rules.tsx": 1792,
@@ -176,14 +176,14 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/surface-bindings.ts": 1734,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
-    "packages/db/src/schema.ts": 9770,
+    "packages/db/src/schema.ts": 9797,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2656,
     "packages/db/src/sessions/worker-unit-of-work.ts": 5021,
     "packages/db/src/surface/slack-outbox.ts": 2951,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2377,
     "packages/platform/src/sessions/session-service.ts": 1941,
-    "packages/platform/src/workers/worker-gateway.ts": 4114,
+    "packages/platform/src/workers/worker-gateway.ts": 4109,
   },
 };
 
