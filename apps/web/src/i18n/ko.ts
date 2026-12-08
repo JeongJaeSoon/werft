@@ -10,6 +10,7 @@ import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
 import { commonKo } from "./common.ts";
+import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
@@ -423,6 +424,7 @@ export const ko = {
   ...flowKo,
   ...linkedKo,
   ...loginSessionsKo,
+  ...dmKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
