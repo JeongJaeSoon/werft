@@ -40,6 +40,7 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_channel_summary: "agent.conversations.tool.read_channel_summary",
   read_turns: "agent.conversations.tool.read_turns",
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
+  read_task_progress: "agent.conversations.tool.read_task_progress",
 };
 
 /** A read tool's name as people say it; one a later release added, as named. */

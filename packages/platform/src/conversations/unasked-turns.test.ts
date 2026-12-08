@@ -79,11 +79,19 @@ const SPEAK = {
 const judgeWith = (
   verdict: M1Record["verdict"],
   target: string | null,
+  taskReplyKind?: M1Record["taskReplyKind"],
 ): M1Judge => ({
   judge: async (subject) => ({
-    record: recordOf(subject, verdict, target),
+    record: {
+      ...recordOf(subject, verdict, target),
+      ...(taskReplyKind === undefined ? {} : { taskReplyKind }),
+    },
     left: [],
     modelCalled: true,
+  }),
+  catchUp: async () => ({
+    outcome: "not_caught_up",
+    reason: "no_active_release",
   }),
 });
 
@@ -104,11 +112,11 @@ function storeOf(writes: M1BatchWrite[] = []) {
   const ids: ConversationJudgmentId[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropWaitedOut"
+    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
   > = {
     waiting: async () => {},
     waited: async () => true,
-    dropWaitedOut: async () => {},
+    dropCaughtUp: async () => 0,
     writeSummaryLine: async () => {
       throw new Error("no line is written here");
     },
@@ -158,7 +166,30 @@ describe("a batch that spoke (v1-b/U1)", () => {
     ]);
   });
 
-  test("a quiet record, an invalid target, or a rate-limited batch makes no turn", async () => {
+  test("a judgment that answers speak past three minutes of the post's receipt makes no turn; its record is written", async () => {
+    const batch = batchOf("1.1");
+    const post = batch.inputs[0];
+    if (post === undefined) throw new Error("one");
+    const received = post.receivedAt.getTime();
+    for (const [late, turns] of [
+      [3 * 60_000, 1],
+      [3 * 60_000 + 1, 0],
+    ] as const) {
+      const { spoken, speaker } = speakerOf();
+      const { store, ids } = storeOf();
+      await createM1BatchJudge({
+        judge: judgeWith(SPEAK, "1.1"),
+        store,
+        speaker,
+        logger: quiet,
+        clock: () => received + late,
+      }).judge(batch);
+      expect(ids).toHaveLength(1);
+      expect(spoken).toHaveLength(turns);
+    }
+  });
+
+  test("a quiet record or an invalid target makes no turn", async () => {
     const { spoken, speaker } = speakerOf();
     for (const [verdict, target] of [
       [{ outcome: "judged", decision: "quiet", reason: "unclear" }, null],
@@ -175,11 +206,6 @@ describe("a batch that spoke (v1-b/U1)", () => {
         speaker,
       }).judge(batchOf("1.1"));
     }
-    await createM1BatchJudge({
-      judge: judgeWith(SPEAK, "1.1"),
-      store: storeOf().store,
-      speaker,
-    }).rateLimited(batchOf("1.1"));
     expect(spoken).toEqual([]);
   });
 
@@ -249,7 +275,6 @@ describe("a reply that spoke (v1-b/U1)", () => {
     const inputId = conversationInputIdSchema.parse(randomUUID());
     return {
       id: conversationJudgmentIdSchema.parse(randomUUID()),
-      rateLimited: false,
       freshTill: new Date("2026-12-07T00:02:00Z"),
       ...(held === undefined ? {} : { held }),
       subject: {
@@ -277,6 +302,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
   const run = async (
     claims: ClaimedReplyJudgment[],
     closed: ReadonlySet<string> = new Set(),
+    taskReplyKind?: M1Record["taskReplyKind"],
   ) => {
     const { spoken, speaker } = speakerOf();
     await runReplyJudgments({
@@ -287,7 +313,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
         waiting: async () => {},
         waited: async () => true,
       },
-      judge: judgeWith(SPEAK, "1.5"),
+      judge: judgeWith(SPEAK, "1.5", taskReplyKind),
       speaker,
       logger: quiet,
       deadline: Number.POSITIVE_INFINITY,
@@ -333,6 +359,27 @@ describe("a reply that spoke (v1-b/U1)", () => {
         (each) => each.judgmentId,
       ),
     ).toEqual([closedSince.id]);
+  });
+
+  test("By The Way: a reply held for its work going on that only asks is answered in its thread, as a question a person waits on", async () => {
+    const claim = claimOf("m1_to_task", true, true);
+    const spoken = await run([claim], new Set(), "btw");
+    expect(spoken.map((each) => [each.judgmentId, each.btw])).toEqual([
+      [claim.id, true],
+    ]);
+  });
+
+  test("a reply held for its work going on that tells it something, or says nothing of what it asks, makes no turn: the work answers it", async () => {
+    expect(
+      await run([claimOf("m1_to_task", true, true)], new Set(), "tell"),
+    ).toEqual([]);
+    expect(await run([claimOf("m1_to_task", true, true)])).toEqual([]);
+  });
+
+  test("By The Way: a reply that only asks, but its session took it, makes no turn here", async () => {
+    expect(
+      await run([claimOf("m1_to_task", true, false)], new Set(), "btw"),
+    ).toEqual([]);
   });
 
   test("a bound thread's reply its session took, a task's, or one with no topic makes no turn here", async () => {
@@ -445,6 +492,17 @@ describe("createUnsolicitedTurnSpeaker", () => {
     ]);
   });
 
+  test("a By The Way question asked in a thread of work going on is queued as called, as a mention", async () => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const { speaker, requests } = speakerWith({ outcome: "queued", turnId });
+    await speaker.speak({ ...spokenOf(), grade: "m1_to_task", btw: true });
+    await speaker.speak({ ...spokenOf(), grade: "m1_to_task" });
+    expect(requests.map((request) => request.priorityClass)).toEqual([
+      "called",
+      "engaged",
+    ]);
+  });
+
   test("starts the turn of the named post, in its thread, with its sources", async () => {
     const spoken = spokenOf();
     const turnId = conversationTurnIdSchema.parse(randomUUID());
@@ -502,7 +560,12 @@ describe("createUnsolicitedTurnSpeaker", () => {
 });
 
 describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
-  function endingsOf(due: MentionTurnDue[], state: "decided" | "no_decision") {
+  function endingsOf(
+    due: MentionTurnDue[],
+    state: "decided" | "no_decision",
+    refusal: "budget" | "concurrency" | null = null,
+    told: "enqueued" | "duplicate" | "no_thread" | "silent" = "silent",
+  ) {
     const calls: string[] = [];
     const log = (name: string) => async (turnId: ConversationTurnId) => {
       calls.push(`${name} ${turnId}`);
@@ -537,15 +600,19 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         reactions: { react: log("react") },
         tasks: { spawn: log("spawn"), route: log("route") },
         calls: {
-          endTurn: async () => ({ ended: "recorded", state, refusal: null }),
+          endTurn: async () => ({ ended: "recorded", state, refusal }),
         },
         retries: {
           attemptOf: async (turnId) => {
             calls.push(`attemptOf ${turnId}`);
             return null;
           },
-          tell: async () => "silent",
+          tell: async (turnId, line) => {
+            calls.push(`tell ${line} ${turnId}`);
+            return told;
+          },
           letGo: async () => {},
+          gaveUp: async () => {},
           waitedPast: async () => [],
         },
         answers: {
@@ -564,6 +631,10 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
         },
         requeueWeb: async (turnId) => {
           calls.push(`requeueWeb ${turnId}`);
+          return { outcome: "rollout_off" };
+        },
+        retryUnasked: async (turnId) => {
+          calls.push(`retryUnasked ${turnId}`);
           return { outcome: "rollout_off" };
         },
         setStatus: async (turn) => {
@@ -610,6 +681,52 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
       });
     });
   }
+
+  test("a budget's refusal with no decision is told once, as a mention's is; the store says whether to whom", async () => {
+    for (const [told, counted] of [
+      ["enqueued", 1],
+      // An overheard post's turn, or one another pass told.
+      ["silent", 0],
+      ["duplicate", 0],
+    ] as const) {
+      const turn = dueOf(true);
+      const { run, calls } = endingsOf([turn], "no_decision", "budget", told);
+      const result = await run();
+      expect(calls).toEqual([
+        `reply ${turn.turnId}`,
+        `tell budget ${turn.turnId}`,
+        `answer ${turn.turnId}`,
+        `confirmReset ${turn.turnId}`,
+      ]);
+      expect(result).toMatchObject({
+        replied: 1,
+        unasked: 1,
+        budgetRefused: counted,
+        gaveUp: 0,
+        retried: 0,
+        reacted: 0,
+      });
+    }
+  });
+
+  test("no other end of an unasked turn is told: a place refused, or a decision", async () => {
+    for (const [state, refusal] of [
+      ["no_decision", "concurrency"],
+      ["decided", "budget"],
+    ] as const) {
+      const turn = dueOf(true);
+      const { run, calls } = endingsOf([turn], state, refusal, "enqueued");
+      const result = await run();
+      expect(calls).toEqual([
+        `reply ${turn.turnId}`,
+        // A place refused is looked at to be placed again: here, no try is.
+        ...(refusal === "concurrency" ? [`attemptOf ${turn.turnId}`] : []),
+        `answer ${turn.turnId}`,
+        `confirmReset ${turn.turnId}`,
+      ]);
+      expect(result.budgetRefused).toBe(0);
+    }
+  });
 
   test("a mention's turn beside it still gets its 👀, its effects, and its status", async () => {
     const mention = dueOf(false);

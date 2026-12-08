@@ -36,6 +36,8 @@ import {
   PERSON_TURN_TAKE_MS,
   type SessionCatalog,
   storedRuntimeRuns,
+  type UnaskedTurnRetryRequests,
+  type UnaskedTurnRetryStart,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
   WEB_INPUT_TURN_DECISIONS,
@@ -276,7 +278,9 @@ export function createOperatorConversationTurns(deps: {
       }
       let turn: ConversationTurnOutcome | null;
       try {
-        const takeBy = new Date(now().getTime() + OPERATOR_TURN_TAKE_MS);
+        // One clock read: the queue keeps takeBy - now as the turn's wait.
+        const at = now();
+        const takeBy = new Date(at.getTime() + OPERATOR_TURN_TAKE_MS);
         // An operator's input is its own: in no conversation_inputs row,
         // and tried once.
         const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
@@ -314,7 +318,7 @@ export function createOperatorConversationTurns(deps: {
               id: `${request.operator.user}@${request.operator.host}`,
             },
             takeBy,
-            now: now(),
+            now: at,
           },
         );
         // Ended between its permit and the queue (a stop): it never runs.
@@ -720,121 +724,148 @@ export function createUnsolicitedConversationTurns(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
+  /** Where a try again reads its input; unset, nothing is tried again. */
+  retries?: UnaskedTurnRetryRequests;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
-  return {
-    async start(
-      request: UnsolicitedTurnRequest,
-    ): Promise<UnsolicitedTurnStart> {
-      if (request.text.length > CONVERSATION_TURN_TEXT_MAX) {
-        return { outcome: "too_long" };
-      }
-      const agent = await deps.agents.get(request.workspaceId, request.agentId);
-      if (agent === null) return { outcome: "unknown_agent" };
-      const release = agent.active_release;
-      if (release === null) return { outcome: "no_active_release" };
-      const connection = connectionOf(deps.catalog, release.connection_id);
-      const model = release.runtime_config_snapshot.model;
-      if (
-        connection === undefined ||
-        typeof model !== "string" ||
-        !turnRunsHere(release, deps.runtimeKinds)
-      ) {
+  // A try of the judgment's post: the first, or the next after `retryOf`
+  // under the next attempt, in the same class.
+  async function begin(
+    request: UnsolicitedTurnRequest,
+    tried: { attempt: number; retryOf?: ConversationTurnId },
+  ): Promise<UnsolicitedTurnStart> {
+    if (request.text.length > CONVERSATION_TURN_TEXT_MAX) {
+      return { outcome: "too_long" };
+    }
+    const agent = await deps.agents.get(request.workspaceId, request.agentId);
+    if (agent === null) return { outcome: "unknown_agent" };
+    const release = agent.active_release;
+    if (release === null) return { outcome: "no_active_release" };
+    const connection = connectionOf(deps.catalog, release.connection_id);
+    const model = release.runtime_config_snapshot.model;
+    if (
+      connection === undefined ||
+      typeof model !== "string" ||
+      !turnRunsHere(release, deps.runtimeKinds)
+    ) {
+      return { outcome: "connection_unavailable" };
+    }
+    const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+    const issued = await deps.calls.issueUnsolicitedTurn({
+      judgmentId: request.judgmentId,
+      workspaceId: request.workspaceId,
+      agentId: request.agentId,
+      conversationId: request.conversationId,
+      topicId: request.topicId,
+      turnId,
+      teamId: request.teamId,
+      channelId: request.channelId,
+      sources: request.sources,
+      ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
+      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      releaseId: release.id,
+      connectionId: release.connection_id,
+      model,
+      maxTokens: OPERATOR_TURN_MAX_TOKENS,
+      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+    });
+    switch (issued.outcome) {
+      case "issued":
+        break;
+      case "unavailable":
         return { outcome: "connection_unavailable" };
-      }
-      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-      const issued = await deps.calls.issueUnsolicitedTurn({
-        judgmentId: request.judgmentId,
-        workspaceId: request.workspaceId,
-        agentId: request.agentId,
-        conversationId: request.conversationId,
-        topicId: request.topicId,
-        turnId,
-        teamId: request.teamId,
-        channelId: request.channelId,
-        sources: request.sources,
-        ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
-        releaseId: release.id,
-        connectionId: release.connection_id,
-        model,
-        maxTokens: OPERATOR_TURN_MAX_TOKENS,
-        maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
-      });
-      switch (issued.outcome) {
-        case "issued":
-          break;
-        case "unavailable":
-          return { outcome: "connection_unavailable" };
-        case "no_binding":
-          return { outcome: "channel_stopped" };
-        default:
-          return { outcome: issued.outcome };
-      }
-      let queued: "queued" | "duplicate" | "ended";
-      try {
-        const at = now();
-        queued = await deps.queue.enqueue(
-          {
-            turn_id: turnId,
-            scope: {
-              workspace_id: request.workspaceId,
-              agent_id: request.agentId,
-              conversation_id: request.conversationId,
-              topic_id: request.topicId,
-            },
-            model,
-            provider: {
-              kind: connection.provider.kind,
-              endpoint: connection.provider.endpoint,
-              auth: { kind: "egress_token", token: issued.token },
-            },
-            call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
-            input: { id: request.target.inputId, text: request.text },
-            fresh_input: { id: crypto.randomUUID(), text: request.text },
-            decision_tools: [
-              ...conversationDecisionTools("agent", issued.place),
-            ],
+      case "no_binding":
+        return { outcome: "channel_stopped" };
+      default:
+        return { outcome: issued.outcome };
+    }
+    let queued: "queued" | "duplicate" | "ended";
+    try {
+      const at = now();
+      queued = await deps.queue.enqueue(
+        {
+          turn_id: turnId,
+          scope: {
+            workspace_id: request.workspaceId,
+            agent_id: request.agentId,
+            conversation_id: request.conversationId,
+            topic_id: request.topicId,
           },
-          {
-            inputId: request.target.inputId,
-            attempt: 1,
-            priorityClass: request.priorityClass,
-            // No one asked: the agent's own turn.
-            requester: { kind: "agent", id: request.agentId },
-            // A person's reply in a thread the agent is in waits for a
-            // runtime as a mention does.
-            takeBy: new Date(
-              at.getTime() +
-                (request.priorityClass === "engaged"
-                  ? PERSON_TURN_TAKE_MS
-                  : OPERATOR_TURN_TAKE_MS),
-            ),
-            now: at,
-            // Nobody waits on an overheard post: an answer to it is worth
-            // saying only while the talk is still there. A reply in a
-            // thread the agent is in waits for its place as a mention does.
-            ...(request.priorityClass === "overheard"
-              ? {
-                  leaseBy: new Date(
-                    Math.floor(Number(request.target.ts) * 1000) +
-                      OVERHEARD_FRESH_MS,
-                  ),
-                }
-              : {}),
+          model,
+          provider: {
+            kind: connection.provider.kind,
+            endpoint: connection.provider.endpoint,
+            auth: { kind: "egress_token", token: issued.token },
           },
-        );
-        // The post's turn was queued before: this permit is never used.
-        if (queued === "duplicate") await deps.calls.endTurn(turnId);
-      } catch (error) {
-        await deps.calls.endTurn(turnId).catch(() => undefined);
-        await deps.statuses.releaseReset(turnId).catch(() => undefined);
-        throw error;
-      }
+          call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+          // The engine skips a message whose id it has seen: each try's
+          // is its own, the first's the post's.
+          input: {
+            id:
+              tried.attempt === 1
+                ? request.target.inputId
+                : crypto.randomUUID(),
+            text: request.text,
+          },
+          fresh_input: { id: crypto.randomUUID(), text: request.text },
+          decision_tools: [...conversationDecisionTools("agent", issued.place)],
+        },
+        {
+          inputId: request.target.inputId,
+          attempt: tried.attempt,
+          priorityClass: request.priorityClass,
+          // No one asked: the agent's own turn.
+          requester: { kind: "agent", id: request.agentId },
+          // A person's reply in a thread the agent is in, and a By The Way
+          // question in a thread of work going on, wait for a runtime as a
+          // mention does.
+          takeBy: new Date(
+            at.getTime() +
+              (request.priorityClass === "overheard"
+                ? OPERATOR_TURN_TAKE_MS
+                : PERSON_TURN_TAKE_MS),
+          ),
+          now: at,
+          // Nobody waits on an overheard post: an answer to it is worth
+          // saying only while the talk is still there. A reply in a
+          // thread the agent is in waits for its place as a mention does.
+          ...(request.priorityClass === "overheard"
+            ? {
+                leaseBy: new Date(
+                  Math.floor(Number(request.target.ts) * 1000) +
+                    OVERHEARD_FRESH_MS,
+                ),
+              }
+            : {}),
+        },
+      );
+      // The post's turn was queued before: this permit is never used.
+      if (queued === "duplicate") await deps.calls.endTurn(turnId);
+    } catch (error) {
+      await deps.calls.endTurn(turnId).catch(() => undefined);
       await deps.statuses.releaseReset(turnId).catch(() => undefined);
-      if (queued === "ended") return { outcome: "channel_stopped" };
-      if (queued === "duplicate") return { outcome: "duplicate" };
-      return { outcome: "queued", turnId };
+      throw error;
+    }
+    await deps.statuses.releaseReset(turnId).catch(() => undefined);
+    if (queued === "ended") return { outcome: "channel_stopped" };
+    if (queued === "duplicate") return { outcome: "duplicate" };
+    return { outcome: "queued", turnId };
+  }
+  return {
+    start: (request: UnsolicitedTurnRequest) => begin(request, { attempt: 1 }),
+    /**
+     * The next try of an unasked turn its topic's place was refused to: the
+     * same post under the next attempt, in the class it was queued in, a
+     * permit of its own, the release and connection the agent has now.
+     */
+    async retry(turnId: ConversationTurnId): Promise<UnaskedTurnRetryStart> {
+      const request = await deps.retries?.unaskedRequestOf(turnId);
+      if (request === undefined || request === null) {
+        return { outcome: "input_gone" };
+      }
+      const { attempt, ...first } = request;
+      return begin(first, { attempt: attempt + 1, retryOf: turnId });
     },
   };
 }

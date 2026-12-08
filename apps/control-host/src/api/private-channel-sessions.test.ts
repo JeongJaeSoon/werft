@@ -340,7 +340,7 @@ describe("slackOfAgents", () => {
       });
     });
 
-    test("more than 10,000 members is too_many_members, after following every cursor", async () => {
+    test("20,000 members are read whole, following every cursor", async () => {
       let pages = 0;
       const ids = (page: number) =>
         Array.from({ length: 1000 }, (_, n) => `U${page * 1000 + n}`);
@@ -350,13 +350,33 @@ describe("slackOfAgents", () => {
         return Response.json({
           ok: true,
           members: ids(page),
-          response_metadata: { next_cursor: `c${page}` },
+          response_metadata: { next_cursor: page === 19 ? "" : `c${page}` },
         });
       }) as unknown as typeof fetch;
-      expect(await readable(many).memberIds(place)).toEqual({
-        unconfirmed: "too_many_members",
+      const read = await readable(many).memberIds(place);
+      expect(pages).toBe(20);
+      expect("memberIds" in read && read.memberIds.length).toBe(20_000);
+      expect("memberIds" in read && read.memberIds.includes("U19999")).toBe(
+        true,
+      );
+    });
+
+    test("a cursor already followed ends the read as slack_cursor_stalled with its pages", async () => {
+      let pages = 0;
+      const looping = (async () => {
+        const page = pages;
+        pages += 1;
+        return Response.json({
+          ok: true,
+          members: [`U${page}`],
+          response_metadata: { next_cursor: page === 2 ? "c0" : `c${page}` },
+        });
+      }) as unknown as typeof fetch;
+      expect(await readable(looping).memberIds(place)).toEqual({
+        unconfirmed: "slack_cursor_stalled",
+        pages: 3,
       });
-      expect(pages).toBe(11);
+      expect(pages).toBe(3);
     });
 
     test("any other error leaves only its name", async () => {

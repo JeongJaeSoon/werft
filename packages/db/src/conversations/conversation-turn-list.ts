@@ -52,6 +52,8 @@ type PageRow = {
   limit_reached: NonNullable<ConversationTurnItem["limit"]>["reached"] | null;
   limit_reached_by: NonNullable<ConversationTurnItem["limit"]>["by"] | null;
   refusal: ConversationTurnItem["refusal"];
+  end_reason: ConversationTurnItem["end_reason"];
+  end_detail: string | null;
   requester_kind: string;
   requester_id: string;
   decision: ConversationTurnItem["decision"];
@@ -92,6 +94,7 @@ const turnRows = (where: SQL, tail: SQL) => sql`
       FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id AND p.refusal = 'budget'
         AND ct.state = 'no_decision') AS refusal,
+    ct.end_reason, ct.end_detail,
     ct.requester_kind, ct.requester_id, ct.decision, ct.decision_reason,
     (SELECT p.read_tools FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS read_tools,
@@ -158,6 +161,8 @@ function storedOf(row: PageRow): StoredConversationTurn {
           ? null
           : { reached: row.limit_reached, by: row.limit_reached_by },
       refusal: row.refusal,
+      end_reason: row.end_reason,
+      end_detail: row.end_detail,
       requester: requesterOf(row),
       decision: row.decision,
       models: row.models ?? [],

@@ -182,6 +182,8 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
       state: "decided",
       limit: null,
       refusal: null,
+      end_reason: null,
+      end_detail: null,
       requester: { kind: "user", user_id: USERS.self },
       decision: "reply",
       models: ["claude-haiku-4-5"],

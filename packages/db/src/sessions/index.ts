@@ -23,11 +23,7 @@ export {
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { secretOwnerWorkspace } from "./installation-settings.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
-export {
-  awaitingLaunch,
-  longSlotLeft,
-  readLineFacts,
-} from "./line-facts.ts";
+export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
 export { creatorOf, runningTurnId } from "./mcp-egress.ts";
 export {
@@ -112,7 +108,11 @@ export {
   sessionAlias,
   sourcesColumn,
 } from "./session-fragments.ts";
-export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
+export {
+  newestEventsCursor,
+  sessionMadeUnderKey,
+  turnOfOrigin,
+} from "./session-lookups.ts";
 export {
   adoptParent,
   holdSessionNowait,
@@ -157,12 +157,18 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
+export { stopKeyedAfter } from "./stop-control.ts";
 export {
   lastTurnOf,
   type StoppedWork,
   stoppedWork,
 } from "./stopped-work.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
+export {
+  markAwaitingTakeover,
+  releaseAwaitingTakeover,
+  takeOverSession,
+} from "./takeover-marks.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";

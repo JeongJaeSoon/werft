@@ -50,7 +50,7 @@ import {
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
-import { assertNetworkRoom } from "./network-room.ts";
+import { addressPoolRoomError, assertNetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -688,7 +688,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const existing = await this.client.inspectContainer(name);
       if (existing) {
-        const verdict = contractVerdictOf(existing, this.config);
+        const verdict = contractVerdictOf(existing.Config.Labels, this.config);
         try {
           if (verdict === "newer") {
             throw new IsolationContractError(
@@ -758,10 +758,9 @@ export class LocalDockerBackend implements ExecutionBackend {
       const { Id } = created;
       return outcomeUnknownOnTimeout(intent, async () => {
         // The volume was checked before the create; a prune in between would
-        // have had Docker silently conjure an unlabelled, unbounded one for
-        // the mount. Nothing has run in the container yet, so this is the
-        // last moment the container can still be thrown away instead of
-        // bounded.
+        // have had Docker silently conjure an unlabelled, unbounded one for the
+        // mount. Nothing has run in the container yet, so this is the last
+        // moment the container can still be thrown away instead of bounded.
         await this.assertWorkspaceStillBounded(name, intent.sessionId, volume);
         await this.startOrDiscard(Id);
         const started = await this.client.inspectContainer(name);
@@ -789,7 +788,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     // installation, other generation, other execution) must never be
     // reported as this execution's healthy resource.
     this.assertOwned(ref, container);
-    const verdict = contractVerdictOf(container, this.config);
+    const verdict = contractVerdictOf(container.Config.Labels, this.config);
     if (verdict === "newer") {
       // Neither healthy nor ours to replace. Throwing leaves the row live and
       // the pass non-zero, which is the only honest answer.
@@ -875,6 +874,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       const generation = Number(labels[LABELS.generation]);
       if (!executionId || !Number.isInteger(generation)) continue;
       managed.push({
+        current: contractVerdictOf(labels, this.config) === "current",
         executionId,
         generation,
         providerRef: container.Id,
@@ -1071,7 +1071,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         ? `is named for ${container.Name}, which is not this installation's worker for it`
         : strangers.length > 0
           ? `has members other than its worker and the egress proxy (${strangers.join(", ")})`
-          : joined || contractVerdictOf(container, this.config) === "current"
+          : joined || contractVerdictOf(labels, this.config) === "current"
             ? onlyOnProblem(container, network)
             : null);
     if (problem !== null) {
@@ -1213,7 +1213,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       containerNameFor(intent, this.config.installationId),
     );
     if (existing === null) return null;
-    if (contractVerdictOf(existing, this.config) === "newer") {
+    if (contractVerdictOf(existing.Config.Labels, this.config) === "newer") {
       throw new IsolationContractError(
         intent,
         existing.Config.Labels?.[LABELS.isolation] ?? "<none>",
@@ -1282,7 +1282,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         // Lost a create race; the winner is judged below like any network
         // that was already there.
         if (!(error instanceof DockerApiError) || error.status !== 409) {
-          throw error;
+          throw addressPoolRoomError(intent, error) ?? error;
         }
       }
       network = await this.client.inspectNetwork(name);
@@ -1975,11 +1975,11 @@ function workerLimitsOfContainer(
 }
 
 function contractVerdictOf(
-  container: ContainerInspect,
+  labels: Record<string, string> | null | undefined,
   config: LocalDockerBackendConfig,
 ): "current" | "newer" | "stale" {
   return isolationVerdictOf(
-    container.Config.Labels?.[LABELS.isolation],
+    labels?.[LABELS.isolation],
     ISOLATION_CONTRACT,
     isolationStampFor(config),
   );

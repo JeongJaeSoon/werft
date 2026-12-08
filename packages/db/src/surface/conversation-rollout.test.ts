@@ -6,7 +6,6 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   DEFAULT_SURFACE_CEILING,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -176,7 +175,6 @@ async function post(): Promise<string> {
         ts,
         buffered: { slackUserId: "U0PERSON", body: "chatter" },
       },
-      JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     ),
   );
   return held.outcome;
@@ -533,6 +531,14 @@ async function turnNow(id: string) {
   return rows[0];
 }
 
+async function endReasonOf(id: string) {
+  const { rows } = await client.query<{ end_reason: string | null }>(
+    "SELECT end_reason FROM conversation_turns WHERE id = $1",
+    [id],
+  );
+  return rows[0]?.end_reason;
+}
+
 // docs/architecture/state-machines.md, 4. rollout 스위치: what leaving on cancels.
 describe("lowering from on", () => {
   test("a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", async () => {
@@ -566,6 +572,9 @@ describe("lowering from on", () => {
       outcome: "failed",
       reason: "rollout_lowered",
     });
+    // Kept on the turn, as the queue's line goes once its time is up.
+    expect(await endReasonOf(unqueued)).toBe("rollout_lowered");
+    expect(await endReasonOf(queued)).toBe("rollout_lowered");
   });
 
   test("a turn ended before the change is left as it ended", async () => {
@@ -587,6 +596,7 @@ describe("lowering from on", () => {
       outcome: "failed",
       reason: "not_taken",
     });
+    expect(await endReasonOf(id)).toBeNull();
   });
 });
 
@@ -1230,6 +1240,8 @@ describe("the agent's one-to-one conversations", () => {
       outcome: { outcome: "failed", reason: "dm_turned_off" },
       sealed: false,
     });
+    expect(await endReasonOf(queued)).toBe("dm_turned_off");
+    expect(await endReasonOf(unqueued)).toBe("dm_turned_off");
     expect(await turnNow(waiting)).toMatchObject({
       state: "no_decision",
       queue: "ended",

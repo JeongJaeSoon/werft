@@ -20,6 +20,7 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import { renameAtomic } from "../agents/rename-control.ts";
+import { sendNoticesAs } from "../commit-notices.ts";
 import {
   BindingMoved,
   type ControlStageMeasure,
@@ -492,7 +493,9 @@ export function createPostgresSessionControl(
         if (options.connect) {
           client = await measure("pool_checkout_ms", options.connect);
         }
-        const transactionDb = client ? drizzle(client, { schema }) : db;
+        const transactionDb = client
+          ? sendNoticesAs(drizzle(client, { schema }), db)
+          : db;
         for (let attempt = 1; ; attempt += 1) {
           attempts = attempt;
           const transactionStarted = performance.now();

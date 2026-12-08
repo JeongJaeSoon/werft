@@ -1340,7 +1340,7 @@ ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn | 
 a1_effects
 ```
 
-기대: 멘션 뒤 `a1_effects`는 `outbox_but_notices` 2(멘션의 답), sessions 1, turns 1, `slack_posts` 4이고, 대화 턴 뒤에도 그대로다(a1의 결정은 기록뿐이다). 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"done","decision":{"tool":"reply",…}},"recorded":"decided"}` exit=0. 원장은 provider 호출마다 한 줄씩 두 줄이다: `m2`·`key`·요청자 비어 있음·`call_key` `operator-<turn id>:m2`·`attempt` 1과 2·`settled`. 예약도 두 줄이고 줄마다 따로 정산된다: `key`·`settled`·`reserved` 102400·`settled_tokens` 5·`owner_kind` `team`. 턴 줄은 `m2`·`decided`·`operator`·`reply`·`asked directly`·`a1 reply body`, `limit_reached` 비어 있음, `took`은 1초 안쪽. 허가 줄은 `calls` 2·`tool_calls` 1·`thread_reads` 0·`refusal` 비어 있음·`ended` t로, 상한(모델 호출 8, 도구 호출 12, 2분) 안이다. 두 요청의 `tools`는 정확히 `mcp__conversation__`의 여덟이다: `list_open_tasks`, `no_reply`, `read_channel_summary`, `read_thread`, `read_turns`, `reply`, `route_to_task`, `spawn_task`. 고정된 목록은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 읽기 도구 넷과 결정 도구 넷이다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 2분 상한에 걸리는 턴은 P-A1-ADMIN이 낸다. 그 밖의 상한과 결정 도구의 경우들은 P-CONVERSATION-RUNTIME에 있다.
+기대: 멘션 뒤 `a1_effects`는 `outbox_but_notices` 2(멘션의 답), sessions 1, turns 1, `slack_posts` 4이고, 대화 턴 뒤에도 그대로다(a1의 결정은 기록뿐이다). 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"done","decision":{"tool":"reply",…}},"recorded":"decided"}` exit=0. 원장은 provider 호출마다 한 줄씩 두 줄이다: `m2`·`key`·요청자 비어 있음·`call_key` `operator-<turn id>:m2`·`attempt` 1과 2·`settled`. 예약도 두 줄이고 줄마다 따로 정산된다: `key`·`settled`·`reserved` 102400·`settled_tokens` 5·`owner_kind` `team`. 턴 줄은 `m2`·`decided`·`operator`·`reply`·`asked directly`·`a1 reply body`, `limit_reached` 비어 있음, `took`은 1초 안쪽. 허가 줄은 `calls` 2·`tool_calls` 1·`thread_reads` 0·`refusal` 비어 있음·`ended` t로, 상한(모델 호출 8, 도구 호출 12, 2분) 안이다. 두 요청의 `tools`는 정확히 `mcp__conversation__`의 아홉이다: `list_open_tasks`, `no_reply`, `read_channel_summary`, `read_task_progress`, `read_thread`, `read_turns`, `reply`, `route_to_task`, `spawn_task`. 고정된 목록은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 읽기 도구 다섯과 결정 도구 넷이다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 2분 상한에 걸리는 턴은 P-A1-ADMIN이 낸다. 그 밖의 상한과 결정 도구의 경우들은 P-CONVERSATION-RUNTIME에 있다.
 
 ## P-A1-CONTEXT — 맥락 조립, 요약 줄 삭제(조건 5)
 
@@ -1395,14 +1395,12 @@ a0_sql "select outcome, reason from conversation_judgments where slack_channel_i
 ok=0; for i in $(seq 1 101); do a0_event "$AID" plain "$CAPPED" $((S + 1000 + i)) | grep -q '"ok":true' && ok=$((ok + 1)); done; echo "sent ok=$ok"
 a0_settle
 echo "buffered=$(a1_buffered "$CAPPED")"
-a0_sql "select dropped_count from judgment_buffer_overflows where slack_channel_id='$CAPPED'"
 a0_sql "select min(slack_ts) as oldest_kept, min(buffer_expires_at) as first_expiry, max(buffer_expires_at) as last_expiry from conversation_inputs where slack_channel_id='$CAPPED' and buffer_expires_at is not null"
 echo "first sent=$((1792800000 + S + 1001)).000001"
-ap_compose logs --no-log-prefix slack | grep '"Judgment buffer over limit"' | tail -1 | jq -c .fields
 a0_sql "select outcome, reason, cardinality(refs) as posts from conversation_judgments where slack_channel_id='$CAPPED' order by created_at"
 ```
 
-기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 버퍼는 상한 100에서 멈춘다: buffered=100, `dropped_count` 1, `oldest_kept`는 `first sent`의 다음 ts(가장 오래된 글이 빠졌다), 로그 `Judgment buffer over limit`의 `dropped_count` 1. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
+기대: 첫 글은 `judged`·`out_of_scope`. `sent ok=101`(아니면 빠진 seq를 다시 보낸다). 글 101개를 보내면 개수로 빠지는 글 없이 모두 남는다: buffered=101, `oldest_kept`는 `first sent`와 같다. 글을 보내는 동안에도 첫 글 60초 뒤에 묶음이 닫히지만 시간당 상한을 넘겨서 `not_called`·`rate_limited`로 기록되고(`posts`는 그때까지 온 글 수) 글은 버퍼에 남는다. `first_expiry`·`last_expiry`는 글을 받은 시각 + 10분이다. 이 두 시각을 적어 둔다.
 
 ```sh
 # Actor: stack operator. first_expiry 60초쯤 전에 한 번, last_expiry가 지난 뒤 한 번 더.

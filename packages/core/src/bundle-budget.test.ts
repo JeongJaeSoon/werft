@@ -155,12 +155,27 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./schemas, at 172,107, fits. A conversation turn's place, reason, read
   // tools and withheld flag and the turn's own read (its messages' body
   // states and answer) put ./schemas at 172,273 (113 over) and ./forms at
-  // 169,272 (56 over), so each takes 128 bytes more. A turn read's Slack
-  // message whose record is gone (its place alone) puts ./schemas 23 bytes
-  // over the 172,281 before it (16 over), so it takes 128 bytes more; ./forms,
-  // at 169,315, fits.
-  "./schemas": 168 * 1024 + 384,
-  "./forms": 165 * 1024 + 384,
+  // 169,272 (56 over), so each takes 128 bytes more. The conversation
+  // runtime's turns at once, told with its poll and shown in the
+  // installation settings, put ./schemas 24 bytes over main's 172,281 (17
+  // over its budget), so it takes 128 bytes more; ./forms fits. A tool
+  // result's mark for a call that never ran (`not_run`) with its reader,
+  // and the reason and event of a turn that went on after a long run, put
+  // ./forms 45 bytes over main's 169,336 (37 over its budget), so it takes
+  // 128 bytes more; ./schemas, at 172,350, fits. A session's refused egress
+  // destinations (their read, its page, the read action and whether a
+  // detail's reader may read them) put ./schemas at 172,455 (39 over) and
+  // ./forms at 169,494 (22 over), so each takes 128 bytes more. Why a
+  // conversation turn ended with no decision (its reason values and the
+  // turn item's end_reason and end_detail) put ./schemas 130 bytes over
+  // main's 172,487 (73 over its budget) and ./forms 131 bytes over main's
+  // 169,515 (46 over its budget), so each takes 128 bytes more. A turn
+  // read's Slack message whose record is gone (its place alone) and the two
+  // session wait notices set right put ./schemas 47 bytes over main's
+  // 172,628 (3 over its budget), so it takes 128 bytes more; ./forms, at
+  // 169,660, fits.
+  "./schemas": 168 * 1024 + 768,
+  "./forms": 165 * 1024 + 768,
 };
 
 test("every entry has a budget", () => {

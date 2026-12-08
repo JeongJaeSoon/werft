@@ -399,6 +399,7 @@ export const MANAGEMENT_ROLES: Partial<
   "usage.people_read": ["admin"],
   "judgment.read": ["admin"],
   "conversation_turn.read": ["admin"],
+  "egress_denial.read": ["admin"],
   "installation.settings.manage": ["admin"],
   "achievement_rule.manage": ["admin"],
   "achievement.review": ["admin"],
@@ -429,6 +430,7 @@ export const AGENT_ADMIN_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
   "usage.people_read",
   "judgment.read",
   "conversation_turn.read",
+  "egress_denial.read",
   "achievement.review",
 ]);
 

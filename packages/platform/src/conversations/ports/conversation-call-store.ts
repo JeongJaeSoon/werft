@@ -11,6 +11,7 @@ import type {
   ConversationKind,
   ConversationTopicId,
   ConversationTurnCallRefusal,
+  ConversationTurnEndReason,
   ConversationTurnId,
   ConversationTurnLimit,
   ConversationTurnLimitSide,
@@ -135,7 +136,8 @@ export interface ConversationCallStore {
    * Ends a turn's permit, and a running turn without a decision, and
    * says what its last refused call was refused for. `limitReached` says,
    * from that refusal and whether a read tool call was refused past the
-   * turn's count, which limit ended the turn, kept on its row.
+   * turn's count, which limit ended the turn, kept on its row. `endedFor`
+   * says, from that refusal, why it ended, kept on its row in the same write.
    */
   endTurnAtomic(input: {
     turnId: ConversationTurnId;
@@ -143,6 +145,9 @@ export interface ConversationCallStore {
       refusal: ConversationTurnCallRefusal | null,
       toolCallRefused: boolean,
     ) => ConversationTurnLimitReached | null;
+    endedFor?: (
+      refusal: ConversationTurnCallRefusal | null,
+    ) => ConversationTurnEnd | null;
   }): Promise<{
     ended: "recorded" | "already_ended" | "gone";
     /** The turn's state after this, as recorded now or before; null when gone. */
@@ -381,6 +386,11 @@ export type ConversationUnsolicitedTurnInput = Omit<
   channelId: string;
   /** Slack ts of the channel's posts whose text the turn holds. */
   sources: readonly string[];
+  /**
+   * The judgment's turn its topic's place was refused to: this is its next
+   * try, holding its sources, the judgment moved to it.
+   */
+  retryOf?: ConversationTurnId;
 };
 
 export type ConversationUnsolicitedTurnIssue =
@@ -414,6 +424,12 @@ export type ConversationTurnPermitIssue =
 export type ConversationTurnLimitReached = {
   limit: ConversationTurnLimit;
   by: ConversationTurnLimitSide;
+};
+
+/** Why a turn ended with no decision, and the engine's word for it. */
+export type ConversationTurnEnd = {
+  reason: ConversationTurnEndReason;
+  detail: string | null;
 };
 
 export type ConversationTurnCallAuthorization =

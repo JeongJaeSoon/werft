@@ -10,6 +10,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BudgetChoice,
   type BuiltinMcpGrant,
+  CONVERSATION_CALL_TOKEN_PREFIX,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   GITHUB_MCP_UPSTREAM_PATH,
   hashConversationCallToken,
@@ -84,6 +85,12 @@ export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
 export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
 // On the answer that tells such a call to wait: when to ask again.
 export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+// On that answer for a judgment's or a summary's one-call token: its caller
+// waits, not the proxy, which hands the wait on at once. Asked of a proxy
+// that says EGRESS_LINE_CALLER_WAITS among its features; one from before
+// would hold the call past what its caller waits.
+export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
 // On a conversation call's report of a 429: the proxy kept the answer from
 // the engine and asks the call again in its place.
 export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
@@ -96,6 +103,13 @@ export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
 // the provider's cache: the bytes of its text.
 export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
   "x-werft-uncached-request-bytes";
+// On a session call's usage report: how long its answer's head took from the
+// request's going, in ms. Digits that fit the column, or it is not kept.
+export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
+const firstHeaderMsOf = (headers: Headers) => {
+  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
+  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
+};
 /** The refusal of a call larger than all its provider gives in a minute. */
 export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
 const countOf = (header: string | null) =>
@@ -113,10 +127,14 @@ export function throttleSecondsOf(headers: Headers): number | null {
     ? Number(retryAfter)
     : null;
 }
-/** Whose model call asks the line: a session's attempt, or a turn's permit. */
+/**
+ * Whose model call asks the line: a session's attempt, a turn's permit, or
+ * a one-call conversation call.
+ */
 type ProviderLineAsker =
   | { sessionId: string; attemptId: string }
-  | { turnPermitTokenHash: Uint8Array };
+  | { turnPermitTokenHash: Uint8Array }
+  | { conversationCallTokenHash: Uint8Array };
 // A token, a purpose and, for the object store, one S3 request line and its
 // headers; anything bigger is not a request from the proxy.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -642,7 +660,10 @@ export function createEgressAuthorizer(deps: {
       if (status === null || status === "413") {
         deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
-      return answerWithin(() => recordUsage(report), { purpose: "usage" });
+      const firstHeaderMs = firstHeaderMsOf(request.headers);
+      return answerWithin(() => recordUsage(report, firstHeaderMs), {
+        purpose: "usage",
+      });
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;
@@ -771,6 +792,24 @@ export function createEgressAuthorizer(deps: {
       if (asked instanceof Response) return asked;
       line = asked;
     }
+    // A judgment's or a summary's call was reserved when it was issued: it
+    // waits with its caller, which gives back its place and its topic
+    // meanwhile. Its grade is not on its grant: its token is bound to one
+    // exchange, so the proxy could not ask it again after a 429; its
+    // caller's next attempt finds its place in the line instead.
+    if (
+      lineOf !== undefined &&
+      body.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX) &&
+      proxyKeepsTo(request, EGRESS_LINE_CALLER_WAITS)
+    ) {
+      const asked = await lineAsked(
+        { conversationCallTokenHash: hashConversationCallToken(body.token) },
+        lineOf,
+        request,
+        { [EGRESS_LINE_CALLER_WAITS_HEADER]: "1" },
+      );
+      if (asked instanceof Response) return asked;
+    }
     const called = await deps.gateway.authorizeMeteredCallEgress({
       token: body.token,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
@@ -882,6 +921,7 @@ export function createEgressAuthorizer(deps: {
     asker: ProviderLineAsker,
     exchangeId: string,
     request: Request,
+    waitHeaders: Record<string, string> = {},
   ): Promise<Response | ProviderCallGrade | undefined> {
     const answer = await deps
       .askProviderLine?.(
@@ -904,7 +944,7 @@ export function createEgressAuthorizer(deps: {
     return undecided(
       "The provider holds calls on this connection back; the call waits its turn",
       `provider_line_${answer.grade}`,
-      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs) },
+      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs), ...waitHeaders },
     );
   }
 
@@ -997,7 +1037,10 @@ export function createEgressAuthorizer(deps: {
       );
   }
 
-  async function recordUsage(report: z.infer<typeof usageReportSchema>) {
+  async function recordUsage(
+    report: z.infer<typeof usageReportSchema>,
+    firstHeaderMs: number | undefined,
+  ) {
     const { usage } = report;
     const counted = countedOf(usage);
     if ("conversation_call_id" in report) {
@@ -1033,6 +1076,7 @@ export function createEgressAuthorizer(deps: {
       sessionId: report.session_id,
       attemptId: report.attempt_id,
       usage: counted,
+      firstHeaderMs,
     });
     if (priced.pricedBy === "unknown") {
       deps.logger.warn("Provider usage has no known price", {
