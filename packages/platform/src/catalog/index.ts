@@ -3,6 +3,7 @@
 export {
   BILLING_NONE_ENDPOINT_MESSAGE,
   billingFitsEndpoint,
+  builtinMcpPath,
   type CatalogConnection,
   type CatalogConnectionView,
   CatalogCredentialError,
