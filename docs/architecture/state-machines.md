@@ -1700,6 +1700,22 @@ M1은 `speak`인 `m1_to_task` 답글이 By The Way(묻기만 하는 글, `btw`)�
 - 잠금 순서는 에이전트(share), 주제 scope, 입력(`FOR UPDATE`) 순이다. 에이전트의 rollout·상태는 처음 잡은 share 아래에서 다시 읽는다. 같은 입력의 두 시작은 입력 줄에서 줄을 선다. rollout 바꾸기와 웹 시작은 에이전트 줄에서 서로 기다리고 교착하지 않는다. 바꾸기가 먼저면 시작은 아무것도 쓰지 않고 `rollout_off`이고, 시작이 먼저면 바꾸기가 그 턴을 취소한다(`packages/db/src/conversations/web-input-turn-locks.integration.test.ts` "a start waits on a lowering that holds its agent's row, then writes nothing: rollout_off", "a lowering waits on a start that holds its agent's row, then cancels the turn it wrote: no deadlock").
 - DM의 긴급 정지는 웹 입력 턴을 막지 않는다. 긴급 정지는 Slack binding의 것이고 DM에는 binding이 없다. 이 갈래는 발급 함수 한 곳에 있다. 에이전트 `paused`는 막는다.
 
+#### 쓰기 route(`POST /v1/agents/{id}/dm/messages`)
+
+웹 콘솔의 글은 이 route로 받기에 들어온다. route의 서비스(`packages/platform/src/conversations/direct-message-writes.ts`)는 받기 앞에서 아래 순서로 거절한다. 대화 줄은 4까지 통과한 뒤에 찾거나 만든다. 그 대화에 `conversation.post`를 판정하고(허용과 거절 모두 기록), 그 판정을 grant로 받기에 넘긴다.
+
+| 순서 | 거절 | 답 | 남는 것 |
+| --- | --- | --- | --- |
+| 1 | 로그인한 사람이 아니다(API 키) | 403 `FORBIDDEN`. `conversation.post` 거절을 기록하고, 본문을 읽기 전이다 | 없음 |
+| 2 | 에이전트를 쓸 수 없다(사용 판정, 잠그지 않고 읽음) | 그 에이전트를 볼 수 있으면(`agent.read`) 403 `FORBIDDEN` `agent_private`, 볼 수 없으면 없는 에이전트와 같은 404 `NOT_FOUND`. 지금 DB 규칙에서는 에이전트 안쪽(관리자, 관리 팀)이면 쓸 수 있으므로 앞의 것은 생기지 않는다 | 대화 줄 없음 |
+| 3 | 에이전트가 없다 | 404 `NOT_FOUND` | 없음 |
+| 4 | 개인 대화가 꺼져 있다 | 409 `AGENT_NOT_RUNNABLE`, `details.reason_code` `dm_off`. 새 오류 코드를 만들지 않는다 | 대화 줄, 입력, 턴 모두 없음 |
+| 5 | 받기의 거절 | 같은 `client_message_id`에 다른 글은 409 `IDEMPOTENCY_CONFLICT`, 남의 주제는 404, 받기의 `dm_off`(대화가 이미 있고 그 사이에 꺼짐)는 4와 같은 409 | 입력 없음 |
+
+받은 글은 201로 답하고, 같은 요청이 다시 오면 같은 입력을 같은 201로 돌려준다. 턴이 시작되지 않았으면 그 까닭을 DM 읽기의 `not_started.reason`과 같은 낱말로 싣는다. 입력은 남는다. 시험: `apps/control-host/src/api/direct-message-writes.test.ts`의 "one-to-one conversations off: 409 AGENT_NOT_RUNNABLE dm_off, nothing kept, no conversation made, no turn; a DM made before keeps no input either", "one who sees the agent but may not use it is 403 agent_private, with no conversation row made", "an agent hidden from the caller answers exactly as one never there: 404, the same code, message and details, no conversation row", "the same client_message_id twice with the same body answers the same message and one turn; with another body 409 IDEMPOTENCY_CONFLICT, nothing kept", "an API key reaches no DM: refused before the body is read, the refusal recorded".
+
+Slack 거울 다시 보내기(`POST /v1/agents/{id}/dm/messages/{message_id}/mirror`)는 그 사람의 DM 대화가 있을 때만 그 대화에 `conversation.post`를 판정하고, 그 사람의 `unconfirmed` 입력만 `pending`으로 되돌린다. 대화를 만들지 않는다. `unconfirmed`가 아니면 409 `REVISION_CONFLICT` `not_unconfirmed`이다("a message not unconfirmed is 409 REVISION_CONFLICT not_unconfirmed and stays as it is", "another person's message is 404 to them, with or without a DM of their own, and no DM is made").
+
 ### 웹 입력 턴의 끝
 
 웹 DM 턴은 slack 역할이 돌아야 끝난다. 끝내는 것은 멘션 턴을 끝내는 slack 역할의 턴 끝내기 pass이고, `due`가 Slack 턴과 함께 웹 입력 턴(요청자가 사람, Slack 설치 없음, 출처 `m2`)을 읽는다. 두 갈래는 `UNION ALL`로 나뉘어 각자의 부분 인덱스를 걷는다. 웹 갈래의 인덱스 `conversation_turns_web_status_due_idx`는 아직 끝을 표시하지 않은 웹 턴만 담는다. slack 역할을 하나도 돌리지 않는 설치에서는 웹 턴이 큐에서 끝나도 permit 닫기, 답 넣기, 다음 시도가 일어나지 않는다.

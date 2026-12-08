@@ -49,6 +49,25 @@ export function threadTopicInputs(thread: {
 }
 
 /**
+ * A DM topic both made and placed before the person's live link in its team
+ * was placed for the Slack account they linked before: not their DM now.
+ * One made before the link and placed after it (by a mirror, which keeps
+ * created_at) is theirs; its thread's ts is when Slack placed it. On Slack's
+ * clock, so the link's time is cut to the second, as a fake ts is.
+ * `topic` is an alias of a placed conversation_topics row, read beside `i`
+ * and `c`.
+ */
+const linkedSince = (topic: SQL) => sql`EXISTS (
+  SELECT 1 FROM linked_accounts ll
+  WHERE ll.workspace_id = i.workspace_id
+    AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
+    AND ll.status = 'active'
+    AND ll.external_tenant = ${topic}.slack_team_id
+    AND floor(extract(epoch FROM ll.created_at)) <= GREATEST(
+      extract(epoch FROM ${topic}.created_at),
+      ${topic}.slack_thread_ts::numeric))`;
+
+/**
  * Web inputs owed a Slack mirror with no `input_mirror` row yet, oldest
  * first, and where each goes (the outbox store's `unmirroredInputs`).
  */
@@ -91,6 +110,9 @@ export async function unmirroredWebInputs(
             SELECT 1 AS rank, tp.slack_team_id AS team_id,
               tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
             WHERE tp.slack_thread_ts IS NOT NULL
+              -- A DM topic is the person's own thread only under the link
+              -- it was placed for, as rank 3 holds; else the ranks below.
+              AND (c.kind <> 'dm' OR ${linkedSince(sql`tp`)})
             UNION ALL
             SELECT 2, c.team_id, c.channel_id, ''
             WHERE c.kind = 'channel'
@@ -100,15 +122,7 @@ export async function unmirroredWebInputs(
              WHERE o.conversation_id = c.id AND o.agent_id = i.agent_id
                AND c.kind = 'dm' AND c.person_user_id::text = i.requester_id
                AND o.slack_channel_id IS NOT NULL
-               -- A topic older than the person's live link there was placed
-               -- for the Slack account they linked before: not their DM now.
-               AND EXISTS (
-                 SELECT 1 FROM linked_accounts ll
-                 WHERE ll.workspace_id = i.workspace_id
-                   AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
-                   AND ll.status = 'active'
-                   AND ll.external_tenant = o.slack_team_id
-                   AND ll.created_at <= o.created_at)
+               AND ${linkedSince(sql`o`)}
              ORDER BY o.created_at DESC, o.id
              LIMIT 1)
             UNION ALL

@@ -22,6 +22,7 @@ import type {
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
+  DirectMessageWriteService,
   DmSettingsService,
   EgressDenialReadService,
   EnvVariableService,
@@ -140,6 +141,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
@@ -221,6 +223,7 @@ function apiApp() {
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
+      registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);

@@ -899,6 +899,7 @@ const slackJudgments = createJudgmentReviewService({
 });
 const conversationConsole = conversationConsoleRoutes({
   db,
+  secretKey,
   authorization,
   agents: agentStore,
   catalog,
@@ -1434,8 +1435,7 @@ const settingsConsole = createSettingsConsoleService({
   },
 });
 // Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did. Both passes end on shutdown (wired below,
-// where it is made).
+// own lists hold it as they did. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
 void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),

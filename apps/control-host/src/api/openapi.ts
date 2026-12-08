@@ -107,6 +107,7 @@ import {
   discoverWorkspaceMcpServerResponseSchema,
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
+  dmMessageParamsSchema,
   dmTopicParamsSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
@@ -245,6 +246,8 @@ import {
   pauseSessionRequestSchema,
   pickAgentGitHubRepositoryRequestSchema,
   pickAgentGitHubRepositoryResponseSchema,
+  postDmMessageRequestSchema,
+  postDmMessageResponseSchema,
   postGitHubAppRequestSchema,
   postSessionAnswerInputSchema,
   postSessionAnswerResponseSchema,
@@ -328,6 +331,7 @@ import {
   requestBodyInvalidDetailsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
+  resendDmMirrorResponseSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionRequestSchema,
@@ -911,6 +915,9 @@ const responseComponents = {
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
+  PostDmMessageRequest: postDmMessageRequestSchema,
+  PostDmMessageResponse: postDmMessageResponseSchema,
+  ResendDmMirrorResponse: resendDmMirrorResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
@@ -7852,6 +7859,69 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/dm/messages",
+    operationId: "postDmMessage",
+    tag: "Agents",
+    summary: "Write to the agent in the caller's own DM",
+    description:
+      "Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` it answers the same message and starts no second turn; with another `body` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing; with another `topic_id` it answers the first message, in its own topic. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the caller's own budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
+    auth: "session",
+    body: "PostDmMessageRequest",
+    requestExample: {
+      topic_id: null,
+      client_message_id: "web-6f1c2a",
+      body: "How is the staging deploy configured?",
+    },
+    success: {
+      status: 201,
+      schema: "PostDmMessageResponse",
+      description:
+        "Taken, or the same message again for a `client_message_id` sent before with the same body.",
+      example: {
+        id: "019a0000-0000-7000-8000-0000000000e1",
+        topic_id: "019a0000-0000-7000-8000-0000000000d1",
+        seq: 1,
+        mirror: "not_target",
+        not_started: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["AGENT_NOT_RUNNABLE", "IDEMPOTENCY_CONFLICT"] },
+    errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is `dm_off`: the agent's one-to-one conversations are off.",
+      IDEMPOTENCY_CONFLICT:
+        "Here the key is `client_message_id`, sent before with another `body`.",
+      NOT_FOUND:
+        "The agent is not there or the caller may not see it, or `topic_id` is not a topic of the caller's DM with it.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/dm/messages/{message_id}/mirror",
+    operationId: "resendDmMirror",
+    tag: "Agents",
+    summary: "Send a DM message's unconfirmed Slack mirror again",
+    description:
+      "Sends the Slack mirror of the caller's own web message again when its `mirror` is `unconfirmed` (it may or may not be in Slack): the message stays the one it is, and its `mirror` is `pending` again. Nothing sends it again on its own. Its `mirror` not `unconfirmed` (Slack has it, or a send is on its way) answers 409 `REVISION_CONFLICT` with `details.reason_code` `not_unconfirmed` and sends nothing. A message that is not the caller's own in their DM with the agent answers 404, and no DM is made. Judged as writing to the DM: one who may no longer use the agent is refused. A signed-in person only; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 202,
+      schema: "ResendDmMirrorResponse",
+      description: "A new mirror is on its way.",
+      example: { mirror: "pending" },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the message's `mirror` is not `unconfirmed` (`details.reason_code: not_unconfirmed`).",
+    },
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/memory/refusals",
     operationId: "listMemoryHarvestRefusals",
@@ -8037,7 +8107,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn the agent's one-to-one conversations on or off",
     description:
-      "Saves on the agent whether people who may use it can talk with it one to one in Slack DMs; it makes no release, applies at once, and the agent's `dm_enabled` reads it. A new agent starts on. Turned off, a Slack DM to the agent starts no turn and its writer is told once a UTC day that the agent is not taking one-to-one conversations; the agent's DM turns not started yet (queued, or waiting to be tried again), a web message's as a Slack DM's, end unanswered as `dm_turned_off`, each of their Slack threads told the same line once and a web message's turn reading `end_reason` `dm_turned_off` in the DM reads; its channel turns go on; a turn a runtime took goes on to its answer, and open work goes on. Turned on, DMs written after it are taken; nothing ended comes back. Each of the agent's live Slack DM bindings takes the same `mode`. A change writes a `set_agent_dm_enabled` receipt with `dm_enabled_before`, `dm_enabled_after`, `cancelled_turns` and `untold_threads` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.",
+      "Saves on the agent whether people who may use it can talk with it one to one, in the web console's DMs and in Slack DMs alike; it makes no release, applies at once, and the agent's `dm_enabled` reads it. A new agent starts on. Turned off, a Slack DM to the agent starts no turn and its writer is told once a UTC day that the agent is not taking one-to-one conversations; the agent's DM turns not started yet (queued, or waiting to be tried again), a web message's as a Slack DM's, end unanswered as `dm_turned_off`, each of their Slack threads told the same line once and a web message's turn reading `end_reason` `dm_turned_off` in the DM reads; its channel turns go on; a turn a runtime took goes on to its answer, and open work goes on. Turned on, DMs written after it are taken; nothing ended comes back. Each of the agent's live Slack DM bindings takes the same `mode`. A change writes a `set_agent_dm_enabled` receipt with `dm_enabled_before`, `dm_enabled_after`, `cancelled_turns` and `untold_threads` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.",
     auth: "session",
     body: "AgentDmSettings",
     requestExample: { dm_enabled: false },
@@ -11086,6 +11156,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "mcp-servers/{id}": "The MCP server's id.",
   "members/{userId}": "The member's user id.",
   "members/{user_id}": "The member's user id.",
+  "messages/{message_id}":
+    "The message's `id`, as POST /v1/agents/{id}/dm/messages or a topic's read gives it.",
   "outputs/{path}":
     "The `path` the outputs list gives, percent-encoded as one segment (`out/report.md` is `out%2Freport.md`).",
   "pull-requests/{number}": "The pull request's number on its repository.",
@@ -11214,6 +11286,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return eraseMemoryRevisionParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/dm/messages/{message_id}/mirror") {
+    return dmMessageParamsSchema;
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;

@@ -216,3 +216,80 @@ describe("Slack rate-limiting the DM open", () => {
     ]);
   });
 });
+
+describe("Slack failing the DM open with no answer to go by", () => {
+  const failures = [
+    () =>
+      new SlackApiError("conversations.open", "http_503", false, {
+        httpStatus: 503,
+      }),
+    () =>
+      new SlackApiError("conversations.open", "unexpected_answer", false, {
+        httpStatus: 200,
+      }),
+    () => new SlackApiError("conversations.open", "fetch_failed", false),
+  ];
+  const opens = () => [
+    inputOf({ place: "open_dm", dmUserId: "U0ADA" }),
+    inputOf({ place: "open_dm", dmUserId: "U0BOB" }),
+  ];
+
+  test("a 5xx, an answer unread, or none: no open again for 10 s, then one, then none for 20 s, the message kept", async () => {
+    for (const failure of failures) {
+      const clock = { wait: { until: 0, streak: 0 }, now: 0 };
+      const timeline: [number, number][] = [];
+      for (const at of [0, 2_000, 4_000, 9_999, 10_000, 20_000, 29_999]) {
+        clock.now = at;
+        const t = pass(
+          opens(),
+          async () => {
+            throw failure();
+          },
+          undefined,
+          clock,
+        );
+        await t.run;
+        expect(t.dropped).toEqual([]);
+        timeline.push([at, t.opened.length]);
+      }
+      expect(timeline).toEqual([
+        [0, 1],
+        [2_000, 0],
+        [4_000, 0],
+        [9_999, 0],
+        [10_000, 1],
+        [20_000, 0],
+        [29_999, 0],
+      ]);
+      expect(clock.wait).toEqual({ until: 30_000, streak: 2 });
+    }
+  });
+
+  test("the wait doubles with each in a row up to 5 minutes, and an open that goes clears it", async () => {
+    for (const failure of failures) {
+      const clock = { wait: { until: 0, streak: 0 }, now: 0 };
+      const waits: number[] = [];
+      for (let round = 0; round < 7; round += 1) {
+        clock.now = clock.wait.until;
+        const t = pass(
+          opens(),
+          async () => {
+            throw failure();
+          },
+          undefined,
+          clock,
+        );
+        await t.run;
+        expect(t.opened).toHaveLength(1);
+        waits.push(clock.wait.until - clock.now);
+      }
+      expect(waits).toEqual([
+        10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
+      ]);
+      clock.now = clock.wait.until;
+      const back = pass(opens(), async () => "D0ADA", undefined, clock);
+      expect(await back.run).toBe(2);
+      expect(clock.wait.streak).toBe(0);
+    }
+  });
+});

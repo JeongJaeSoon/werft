@@ -30,6 +30,7 @@ describe("agent app manifest", () => {
       "channels:join",
       "groups:write",
       "reactions:write",
+      "im:write",
     ]);
   });
 

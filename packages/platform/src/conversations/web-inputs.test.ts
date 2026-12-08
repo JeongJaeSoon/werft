@@ -292,6 +292,20 @@ describe("web input receipt", () => {
     expect(takes).toEqual([]);
   });
 
+  test("a body the database would not keep as sent, a NUL or a lone surrogate in it, is refused before a conversation is found", async () => {
+    const { service, keys, takes } = harness({});
+    for (const body of ["a\u0000b", "a\ud800", "\udc00b", "\udc00\ud800"]) {
+      expect(await service.receive(dmInput({ body }))).toEqual({
+        outcome: "invalid",
+        field: "body",
+      });
+    }
+    expect([keys, takes]).toEqual([[], []]);
+    expect(await service.receive(dmInput({ body: "a😀" }))).toMatchObject({
+      outcome: "taken",
+    });
+  });
+
   test("a body longer than a turn's input is refused before it is taken", async () => {
     const { service, takes, keys, starts } = harness({});
     expect(

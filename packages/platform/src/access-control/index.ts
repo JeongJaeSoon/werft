@@ -7,6 +7,7 @@ export {
 } from "./caller-limit.ts";
 export { sentIfMatchOf } from "./env-variable-service.ts";
 export {
+  type AgentAuthority,
   type AuthorizationPolicy,
   type Caller,
   deciderKeyOf,

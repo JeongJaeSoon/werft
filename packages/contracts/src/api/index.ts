@@ -2,6 +2,7 @@ export * from "./achievements.ts";
 export * from "./agent-github.ts";
 export * from "./answer.ts";
 export * from "./control.ts";
+export * from "./direct-message-writes.ts";
 export * from "./direct-messages.ts";
 export * from "./dm-settings.ts";
 export * from "./egress-denials.ts";
