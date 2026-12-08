@@ -10,20 +10,17 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
-import {
-  callerFor,
-  createAuthorizationPolicy,
-} from "../access-control/policy.ts";
-import type { ConversationPlaceFacts } from "../access-control/ports/conversation-access.ts";
-import { SessionServiceError } from "../access-control/service-errors.ts";
 import type { AgentRecord } from "../agents/ports/agent-store.ts";
+import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
 import {
   type ConversationTurnListStore,
   createConversationTurnListService,
   type StoredConversationTurn,
   type StoredConversationTurnDetail,
 } from "./conversation-turn-list.ts";
-import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
+import { callerFor, createAuthorizationPolicy } from "./policy.ts";
+import type { ConversationPlaceFacts } from "./ports/conversation-access.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000021";
 const AGENT = "019a0000-0000-7000-8000-000000000022";

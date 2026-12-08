@@ -9,16 +9,15 @@ import {
   type ReadConversationTurnResponse,
   slackMessageUrl,
 } from "@werft-ai/contracts";
+import type { AgentStore } from "../agents/ports/agent-store.ts";
+import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import {
-  type AuthorizationPolicy,
-  type Caller,
-  NOT_FOUND,
   permitted,
   requirePermitted,
   wouldAllow,
-} from "../access-control/index.ts";
-import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { ThreadPostTexts } from "./ports/thread-post-texts.ts";
+} from "./require-permitted.ts";
+import { NOT_FOUND } from "./service-errors.ts";
 
 /** A listed turn as stored: its reason as written, whoever reads it. */
 export type StoredConversationTurn = {
