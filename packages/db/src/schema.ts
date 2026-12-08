@@ -1463,6 +1463,10 @@ export const slackInboundEvents = pgTable(
     attempts: integer().notNull().default(0),
     /** A failed attempt's backoff; unclaimable before it. */
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    /** A stop word alone, as intake read it; null from an older image. */
+    stopWord: boolean("stop_word"),
+    /** The next_attempt_at of a wait for a By The Way turn's end. */
+    answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
   },
   (table) => [
     // Per app: the event_id two apps of one team receive for one message is

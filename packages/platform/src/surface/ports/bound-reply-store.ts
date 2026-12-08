@@ -1,4 +1,5 @@
 import type {
+  ConversationInputId,
   ConversationTopicId,
   PAUSE_REASON_VALUES,
   ThreadReplyRule,
@@ -17,14 +18,17 @@ import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
  * reply's turn did not answer it (none made, none taken within the wait, or
  * one that ended with no reply); `quiet`, nowhere, as M1 kept quiet within it
  * or an unasked turn answered it. `edited`: the work's turn on the held text,
- * which an edit changed since the post.
+ * which an edit changed since the post. `stopped`: a By The Way reply the
+ * work would take, but a stop of the work written after it ran first: as the
+ * stop cancelled what was queued then, the work does not take it either.
  */
 export type TaskReplyRoute =
   | "waiting"
   | "answering"
   | "session"
   | "quiet"
-  | { edited: string };
+  | { edited: string }
+  | { stopped: { stopTs: string; heldInputId: ConversationInputId } };
 
 /** A reply in a thread whose work is going on, as the receive path read it. */
 export type TaskReply = ChannelConversationKey & {
@@ -40,6 +44,11 @@ export type TaskReply = ChannelConversationKey & {
   waitMs: number;
   /** The session whose work the receive path read the thread bound to. */
   sessionId: string;
+  /**
+   * The idempotency key of this channel's stop words up to their Slack ts:
+   * a stop of the session under one whose ts is after the reply's ran first.
+   */
+  stopKeyPrefix: string;
   /**
    * It mentions the agent: M1 keeping quiet does not keep it from the work,
    * nor does an unasked turn that chose not to reply, as only its answer does.

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, gt, sql } from "drizzle-orm";
 import {
+  dropBufferedInputs,
   holdBufferedInput,
   takeSlackTurnInput,
 } from "../conversations/index.ts";
@@ -72,6 +73,11 @@ const lane = (alias: string) =>
     END, ''))`,
   );
 
+// Row `r` waits out a backoff, unclaimed.
+const waiting = sql.raw(`((r.claim_token IS NULL OR r.lease_expires_at <= now())
+  AND r.next_attempt_at IS NOT NULL
+  AND r.next_attempt_at > now())`);
+
 export function createPostgresSlackInboundEventStore(
   db: Database,
   options: {
@@ -114,6 +120,10 @@ export function createPostgresSlackInboundEventStore(
             event.status === "dropped" || event.payload === null
               ? null
               : fromBot(event.payload),
+          stopWord:
+            event.status === "dropped" || event.payload === null
+              ? null
+              : (event.stopWord ?? null),
         })
         .onConflictDoNothing({ target: [t.appId, t.eventId] })
         .returning({ id: t.id });
@@ -174,20 +184,26 @@ export function createPostgresSlackInboundEventStore(
                         OVER (PARTITION BY s.lane) AS busy
                     FROM (
                       -- A row waiting out its backoff sets its thread aside
-                      -- from there on; the rest of its channel goes on.
-                      SELECT r.*, COALESCE(r.conversation_key IS NOT NULL AND bool_or(
-                        (r.claim_token IS NULL OR r.lease_expires_at <= now())
-                          AND r.next_attempt_at IS NOT NULL
-                          AND r.next_attempt_at > now()
-                      ) OVER (
-                        PARTITION BY r.lane, r.conversation_key ORDER BY ${order("r")}
-                        ROWS UNBOUNDED PRECEDING
-                      ), false) AS aside
+                      -- from there on; the rest of its channel goes on. A
+                      -- stop word behind nothing but replies waiting for
+                      -- their By The Way turn's end goes on too: the stop
+                      -- does not wait for an answer to a question.
+                      SELECT r.*, COALESCE(r.conversation_key IS NOT NULL AND CASE
+                        WHEN r.stop_word IS TRUE AND NOT ${waiting}
+                          AND COALESCE(bool_and(${waiting}
+                            AND COALESCE(r.next_attempt_at = r.answer_wait_until, false))
+                            OVER (thread ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), true)
+                        THEN false
+                        ELSE bool_or(${waiting}) OVER (thread ROWS UNBOUNDED PRECEDING)
+                      END, false) AS aside
                       FROM (
                         SELECT e.*, ${lane("e")} AS lane
                         FROM slack_inbound_events e
                         WHERE e.status = 'received'
                       ) r
+                      WINDOW thread AS (
+                        PARTITION BY r.lane, r.conversation_key ORDER BY ${order("r")}
+                      )
                     ) s
                   ) q
                   WHERE q.attempts < ${maxAttempts}
@@ -266,6 +282,21 @@ export function createPostgresSlackInboundEventStore(
           });
         if (row === undefined) return false;
         if (input === undefined) return true;
+        // With the row's end: a pass after this finds it ended, so the post
+        // is let go once and its line is said once.
+        if ("stopped" in input) {
+          await dropBufferedInputs(tx, [input.stopped.heldInputId]);
+          // Loaded when used: the outbox reads the sessions domain as it
+          // loads, and this module is on that domain's own load path.
+          const { createPostgresSlackOutboxStore } = await import(
+            "./slack-outbox.ts"
+          );
+          const told = await createPostgresSlackOutboxStore(tx).enqueue(
+            input.stopped.line,
+          );
+          if (told === "enqueued") await wakeSlack(tx, "outbox");
+          return true;
+        }
         // First, under the agent's lock: a judgment asked for while the gate
         // is closed writes nothing, and a reply held for it is not held.
         let received = input;
@@ -340,6 +371,7 @@ export function createPostgresSlackInboundEventStore(
         .set({
           status: sql`CASE WHEN ${spent} THEN 'failed' ELSE 'received' END`,
           nextAttemptAt: sql`CASE WHEN ${spent} THEN NULL ELSE now() + make_interval(secs => ${retryInMs / 1000}) END`,
+          answerWaitUntil: null,
           ...released,
         })
         .where(leaseHeld(fence))
@@ -386,11 +418,15 @@ export function createPostgresSlackInboundEventStore(
       }));
     },
 
-    async defer(fence, { retryInMs }) {
+    async defer(fence, { retryInMs, answering }) {
+      const due = sql`now() + make_interval(secs => ${retryInMs / 1000})`;
+      // The mark holds while it equals next_attempt_at: any other backoff,
+      // an older image's too, writes another next_attempt_at.
       const rows = await db
         .update(t)
         .set({
-          nextAttemptAt: sql`now() + make_interval(secs => ${retryInMs / 1000})`,
+          nextAttemptAt: due,
+          answerWaitUntil: answering === true ? due : null,
           // The claim that found it waiting is given back.
           attempts: sql`GREATEST(${t.attempts} - 1, 0)`,
           ...released,
