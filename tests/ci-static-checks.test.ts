@@ -1302,6 +1302,12 @@ test("a reused PR run passes the required gates only with its URL", () => {
   const unreused = { ...check, STATIC: "skipped" };
   expect(verdict("check", { ...unreused, REUSED: reused })).toBe(0);
   expect(verdict("check", { ...unreused, REUSED: "" })).not.toBe(0);
+  // Reuse never stands in for the ratchet: a push only passes its skip.
+  for (const state of ["success", "failure", "cancelled", ""]) {
+    expect(
+      verdict("check", { ...unreused, BASELINE: state, REUSED: reused }),
+    ).not.toBe(0);
+  }
   for (const state of ["failure", "cancelled", ""]) {
     expect(
       verdict("check", { ...check, STATIC: state, REUSED: reused }),
