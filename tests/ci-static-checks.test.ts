@@ -151,7 +151,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
   }
 });
 
-test("the baseline ratchet gates pull requests, and the static job reads only", () => {
+test("the baseline ratchet gates pull requests in a job of its own, and both jobs read only", () => {
   const job = workflow.jobs.static;
   for (const command of [
     "bun run typecheck",
@@ -168,23 +168,36 @@ test("the baseline ratchet gates pull requests, and the static job reads only", 
         : "!cancelled() && steps.install.outcome == 'success'",
     );
   }
+  expect(job?.permissions).toBeUndefined();
   // The baseline ratchet runs on pull requests against their base, and reads
-  // their labels for the one way past it.
-  const ratchet = job?.steps.filter(
-    (step) => step.run === "bun .github/scripts/baseline-ratchet.ts",
-  );
-  expect(ratchet).toHaveLength(1);
-  expect(ratchet?.[0]?.if).toBe(
-    "!cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request'",
-  );
-  expect(ratchet?.[0]?.env).toEqual({
+  // their labels for the one way past it. Only its own job runs it, so a
+  // re-run after the label repeats neither the typecheck nor the lint.
+  const command = "bun .github/scripts/baseline-ratchet.ts";
+  expect(
+    Object.entries(workflow.jobs)
+      .filter(([, { steps }]) => steps.some((step) => step.run === command))
+      .map(([id]) => id),
+  ).toEqual(["baseline-ratchet"]);
+  const ratchet = workflow.jobs["baseline-ratchet"];
+  // No need and no other condition: nothing skips it on a pull request.
+  expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
+  expect(ratchet?.needs).toBeUndefined();
+  expect(ratchet?.steps.map((step) => step.if)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  // The merge's two parents.
+  expect(ratchet?.steps[0]?.with).toEqual({ "fetch-depth": 2 });
+  expect(ratchet?.steps.at(-1)?.run).toBe(command);
+  expect(ratchet?.steps.at(-1)?.env).toEqual({
     HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
     PR_NUMBER: `\${{ github.event.pull_request.number }}`,
     GH_REPO: `\${{ github.repository }}`,
     GH_TOKEN: `\${{ github.token }}`,
   });
-  expect(ratchet?.[0]).not.toHaveProperty("continue-on-error");
-  expect(job?.permissions).toEqual({
+  expect(JSON.stringify(ratchet)).not.toContain("continue-on-error");
+  expect(ratchet?.permissions).toEqual({
     contents: "read",
     "pull-requests": "read",
   });
@@ -195,6 +208,7 @@ test("required check only accepts verified product or documentation results", ()
   expect(job?.needs).toEqual([
     "changes",
     "static",
+    "baseline-ratchet",
     "check-part",
     "integration-domain",
     "docs-checks",
@@ -214,6 +228,8 @@ test("required check only accepts verified product or documentation results", ()
   const product = {
     PLAN: "success",
     STATIC: "success",
+    BASELINE: "success",
+    EVENT: "pull_request",
     DOCS: "skipped",
     TESTS: "true",
     DOCS_ONLY: "false",
@@ -222,7 +238,20 @@ test("required check only accepts verified product or documentation results", ()
   expect(verdict("check", product)).toBe(0);
   for (const result of ["failure", "cancelled", "skipped", ""]) {
     expect(verdict("check", { ...product, RESULT: result })).not.toBe(0);
+    // On a pull request neither job may be anything but a success: a skip
+    // never reads as green.
+    for (const key of ["STATIC", "BASELINE"])
+      expect(verdict("check", { ...product, [key]: result })).not.toBe(0);
   }
+  // The ratchet has no pull request to read elsewhere: there it is skipped,
+  // and a result from it, or none, fails.
+  for (const event of ["push", "workflow_dispatch"]) {
+    const other = { ...product, EVENT: event };
+    expect(verdict("check", { ...other, BASELINE: "skipped" })).toBe(0);
+    for (const result of ["success", "failure", "cancelled", ""])
+      expect(verdict("check", { ...other, BASELINE: result })).not.toBe(0);
+  }
+  expect(verdict("check", { ...product, EVENT: "" })).not.toBe(0);
   const docs = {
     ...product,
     DOCS: "success",
@@ -231,7 +260,7 @@ test("required check only accepts verified product or documentation results", ()
     RESULT: "skipped",
   };
   expect(verdict("check", docs)).toBe(0);
-  for (const key of ["PLAN", "STATIC", "DOCS"]) {
+  for (const key of ["PLAN", "STATIC", "BASELINE", "DOCS"]) {
     for (const result of ["failure", "cancelled", "skipped", ""]) {
       expect(verdict("check", { ...docs, [key]: result })).not.toBe(0);
     }
@@ -1226,6 +1255,8 @@ test("a reused PR run passes the required gates only with its URL", () => {
   const check = {
     PLAN: "success",
     STATIC: "success",
+    BASELINE: "skipped",
+    EVENT: "push",
     RESULT: "skipped",
     DOCS: "skipped",
     TESTS: "false",
