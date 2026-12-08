@@ -21,10 +21,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
   dmOn,
-  END_REASON,
+  endedKey,
   mirrorLine,
   missingBody,
-  NOT_STARTED,
+  notStartedKey,
   type Outcome,
   outcomeOf,
   queuedLineDueIn,
@@ -63,12 +63,16 @@ export function DmTopicPane({
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) =>
-      refetchWhileOpen(query.state.data?.pages[0]?.topic.open ?? false),
+      refetchWhileOpen(
+        query.state.data?.pages[0]?.topic.open ?? false,
+        query.state.error,
+      ),
   });
   if (topic.isPending) {
     return <Skeleton lines={4} label={t("status.loading.title")} />;
   }
-  if (topic.isError) {
+  const data = topic.data;
+  if (data === undefined) {
     // Another person's topic, another agent's, or none: the API says 404 alike.
     if (isApiError(topic.error, "NOT_FOUND")) {
       return (
@@ -83,12 +87,32 @@ export function DmTopicPane({
     );
   }
   // Pages come newest first; each page is oldest first.
-  const messages = [...topic.data.pages]
-    .reverse()
-    .flatMap((page) => page.messages);
-  const on = dmOn(topic.data.pages[0]);
+  const messages = [...data.pages].reverse().flatMap((page) => page.messages);
+  const on = dmOn(data.pages[0]);
+  const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {topic.isError ? (
+        <LoadFailure
+          error={topic.error}
+          kept
+          stale={t("dm.messages.stale")}
+          onRetry={() => void topic.refetch()}
+        />
+      ) : null}
+      {thread ? (
+        <Text as="p" variant="meta" className="self-end">
+          <Link
+            href={thread}
+            target="_blank"
+            newTabLabel={t("dm.newTab")}
+            underline="always"
+            data-slot="dm-thread"
+          >
+            {t("dm.slackLink")}
+          </Link>
+        </Text>
+      ) : null}
       {topic.hasNextPage ? (
         <Button
           type="button"
@@ -122,16 +146,21 @@ export function DmTopicPane({
   );
 }
 
-/** Now, read again when the queued line falls due so it shows without a new answer. */
+/**
+ * Now, taken at each render: a message that arrives later is measured from
+ * this moment, not from when the topic opened. Renders again when the
+ * queued line falls due so it shows without a new answer.
+ */
 function useNowFor(outcomes: readonly Outcome[]): number {
-  const [now, setNow] = useState(Date.now);
+  const [, rerender] = useState(0);
+  const now = Date.now();
   const dueIns = outcomes
     .map((outcome) => queuedLineDueIn(outcome, now))
     .filter((due): due is number => due !== null);
   const next = dueIns.length === 0 ? null : Math.min(...dueIns);
   useEffect(() => {
     if (next === null) return;
-    const id = setTimeout(() => setNow(Date.now()), next + 50);
+    const id = setTimeout(() => rerender((n) => n + 1), next + 50);
     return () => clearTimeout(id);
   }, [next]);
   return now;
@@ -150,6 +179,8 @@ function Messages({
   const time = (iso: string) => (
     <time dateTime={iso}>{formatTimestamp(iso, locale)}</time>
   );
+  // Each answer's tables get their own name: one name for all fails landmark-unique.
+  let replies = 0;
   return (
     <ChatList aria-label={t("dm.messages.title")}>
       {messages.flatMap((message, index) => {
@@ -168,13 +199,16 @@ function Messages({
               time={time(message.sent_at)}
               footer={<MessageFooter message={message} />}
             >
-              {message.body ?? (
+              {message.body === null ? (
                 <span className="italic">{t(missingBody(message))}</span>
+              ) : (
+                <div dir="auto">{message.body}</div>
               )}
             </ChatMessage>
           </li>,
         ];
         if (outcome.kind === "reply") {
+          replies += 1;
           items.push(
             <li key={`a-${key}`}>
               <ChatMessage
@@ -185,11 +219,13 @@ function Messages({
                 {outcome.answer === null ? (
                   <span className="italic">{t("dm.answer.unavailable")}</span>
                 ) : (
-                  <Markdown
-                    text={outcome.answer}
-                    tableLabel={t("dm.answer.table")}
-                    newTabLabel={t("dm.newTab")}
-                  />
+                  <div dir="auto">
+                    <Markdown
+                      text={outcome.answer}
+                      tableLabel={t("dm.answer.table", { n: replies })}
+                      newTabLabel={t("dm.newTab")}
+                    />
+                  </div>
                 )}
               </ChatMessage>
             </li>,
@@ -240,8 +276,8 @@ function OutcomeNote({
       : outcome.kind === "handedToTask"
         ? ["dm.handedToTask", false]
         : outcome.kind === "notStarted"
-          ? [NOT_STARTED[outcome.reason], outcome.reason !== "can_start"]
-          : [END_REASON[outcome.reason], outcome.reason !== "dm_turned_off"];
+          ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
+          : [endedKey(outcome.reason), outcome.reason !== "dm_turned_off"];
   return (
     // The words say it failed; the dot only repeats it.
     <Text

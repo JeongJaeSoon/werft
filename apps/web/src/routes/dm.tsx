@@ -13,6 +13,7 @@ import {
   EmptyState,
   formatRelativeTime,
   Heading,
+  Link,
   Page,
   Skeleton,
   StatusText,
@@ -317,18 +318,28 @@ function TopicList({
         query.state.data?.pages.some((page) =>
           page.items.some((item) => item.open),
         ) ?? false,
+        query.state.error,
       ),
   });
   if (topics.isPending) return <Loading />;
-  if (topics.isError) {
+  const data = topics.data;
+  if (data === undefined) {
     return (
       <LoadFailure error={topics.error} onRetry={() => void topics.refetch()} />
     );
   }
-  const items = topics.data.pages.flatMap((page) => page.items);
-  const on = dmOn(topics.data.pages[0]);
+  const items = data.pages.flatMap((page) => page.items);
+  const on = dmOn(data.pages[0]);
   return (
     <>
+      {topics.isError ? (
+        <LoadFailure
+          error={topics.error}
+          kept
+          stale={t("dm.topics.stale")}
+          onRetry={() => void topics.refetch()}
+        />
+      ) : null}
       {on ? null : (
         <Text variant="sub" data-dm="off">
           {t("dm.topics.off")}
@@ -344,8 +355,9 @@ function TopicList({
           {items.map((item) => {
             const title = topicTitle(item.first_message);
             const status = TOPIC_STATUS[topicStatus(item)];
+            const titleId = `dm-topic-${item.id}`;
             return (
-              <li key={item.id} className="relative">
+              <li key={item.id} className="relative flex flex-col">
                 <RouterLink
                   to="/dm/$agentId"
                   params={{ agentId }}
@@ -354,6 +366,8 @@ function TopicList({
                   className={cn(ROW, "flex-col gap-1")}
                 >
                   <span
+                    id={titleId}
+                    dir="auto"
                     className={cn(
                       "w-full truncate",
                       "text" in title
@@ -378,6 +392,21 @@ function TopicList({
                     </Text>
                   </span>
                 </RouterLink>
+                {item.slack_thread ? (
+                  // Beside the row, not in it: a link inside a link is not
+                  // allowed. Described by the row's title to tell them apart.
+                  <Text as="span" variant="meta" className="self-end px-3">
+                    <Link
+                      href={item.slack_thread.url}
+                      target="_blank"
+                      newTabLabel={t("dm.newTab")}
+                      underline="always"
+                      aria-describedby={titleId}
+                    >
+                      {t("dm.slackLink")}
+                    </Link>
+                  </Text>
+                ) : null}
               </li>
             );
           })}

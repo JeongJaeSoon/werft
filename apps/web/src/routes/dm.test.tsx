@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentListItem,
   agentListItemSchema,
@@ -761,5 +761,380 @@ describe("웹 DM 화면", () => {
         .getByRole("link", { name: "에이전트 목록" })
         .getAttribute("href"),
     ).toBe("/dm");
+  });
+
+  test("새 서버가 보낸 모르는 끝난 까닭과 처리되지 않은 까닭은 일반 문구로 그리고 화면은 깨지지 않는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const raw = (over: Record<string, unknown>) => ({ ...message(), ...over });
+    const body = {
+      topic: { id, started_at: AT, open: false, slack_thread: null },
+      messages: [
+        raw({
+          turns: [{ ...ended("budget"), end_reason: "a_newer_reason" }],
+        }),
+        raw({ turns: [], not_started: { reason: "a_newer_reason" } }),
+      ],
+      next_cursor: null,
+      dm_enabled: true,
+    };
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: { [`${reviewer.id}/dm/topics/${id}`]: () => json(200, body) },
+      }),
+      "ko",
+      "warn",
+    );
+    const messages = await pane("글");
+    const chat = await within(messages).findByRole("list", { name: "글" });
+    const notes = [...chat.querySelectorAll<HTMLElement>("[data-outcome]")];
+    expect(
+      notes.map((note) => [note.textContent, note.dataset.failed]),
+    ).toEqual([
+      [dmKo["dm.ended.failed"], "true"],
+      [dmKo["dm.notStarted.unknown"], "true"],
+    ]);
+  });
+
+  test("화면을 연 뒤 들어온 대기 글도 기다린 지 10초에 앞선 요청 줄이 나온다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const opened = Date.now();
+    let since = "";
+    let reads = 0;
+    // A frozen clock, moved by hand: the minute the topic stays open is not waited out.
+    setSystemTime(new Date(opened));
+    try {
+      const { services } = renderAt(
+        `/dm/${reviewer.id}?topic=${id}`,
+        dmServer({
+          agents: [reviewer],
+          topics: { [reviewer.id]: () => json(200, topicList([])) },
+          reads: {
+            [`${reviewer.id}/dm/topics/${id}`]: () => {
+              reads += 1;
+              return json(
+                200,
+                reads === 1
+                  ? topicRead(id, [message()])
+                  : topicRead(
+                      id,
+                      [
+                        message(),
+                        message({
+                          body: "나중에 보낸 글",
+                          turns: [waitingTurn(since)],
+                        }),
+                      ],
+                      {
+                        topic: {
+                          id: id as never,
+                          started_at: AT,
+                          open: true,
+                          slack_thread: null,
+                        },
+                      },
+                    ),
+              );
+            },
+          },
+        }),
+      );
+      const messages = await pane("글");
+      await within(messages).findByText("설정 파일");
+      const arrived = opened + 60_000;
+      setSystemTime(new Date(arrived));
+      since = new Date(arrived - 9_800).toISOString();
+      await services.queryClient.refetchQueries({
+        predicate: (q) => q.queryKey.includes("dm-topic"),
+      });
+      await within(messages).findByText("나중에 보낸 글");
+      expect(within(messages).queryByText(dmKo["dm.wait.queued"])).toBeNull();
+      setSystemTime(new Date(arrived + 300));
+      expect(
+        await within(messages).findByText(
+          dmKo["dm.wait.queued"],
+          {},
+          { timeout: 2_000 },
+        ),
+      ).toBeDefined();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("다시 읽기가 실패해도 앞서 받은 글과 주제는 남고, 실패를 알리며 늦게 다시 읽는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let topicReads = 0;
+    let listReads = 0;
+    const openTopic = topicRead(id, [message({ turns: [waitingTurn(AT)] })], {
+      topic: {
+        id: id as never,
+        started_at: AT,
+        open: true,
+        slack_thread: null,
+      },
+    });
+    const { services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () => {
+            listReads += 1;
+            return listReads === 1
+              ? json(
+                  200,
+                  topicList([topicItem({ id: id as never, open: true })]),
+                )
+              : new Response(
+                  JSON.stringify({
+                    error: { code: "RATE_LIMITED", message: "slow down" },
+                  }),
+                  {
+                    status: 429,
+                    headers: {
+                      "content-type": "application/json",
+                      "retry-after": "60",
+                    },
+                  },
+                );
+          },
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () => {
+            topicReads += 1;
+            return topicReads === 1
+              ? json(200, openTopic)
+              : apiError(500, "INTERNAL", "boom");
+          },
+        },
+      }),
+    );
+    const messages = await pane("글");
+    const topics = await pane("주제");
+    await within(messages).findByText(dmKo["dm.status.answering"]);
+    await within(topics).findByText("배포 설정 질문");
+    await services.queryClient
+      .refetchQueries({ predicate: (q) => q.queryKey.includes(reviewer.id) })
+      .catch(() => {});
+    expect(
+      await within(messages).findByText(dmKo["dm.messages.stale"]),
+    ).toBeDefined();
+    expect(within(messages).getByText("스테이징 배포 설정은 어디서 읽나요?"));
+    expect(
+      within(messages).getByRole("button", { name: "다시 시도" }),
+    ).toBeDefined();
+    expect(
+      await within(topics).findByText(dmKo["dm.topics.stale"]),
+    ).toBeDefined();
+    expect(within(topics).getByText("배포 설정 질문")).toBeDefined();
+    const pace = (name: string) => {
+      const query = services.queryClient
+        .getQueryCache()
+        .findAll({ predicate: (q) => q.queryKey.includes(name) })[0];
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined) {
+        throw new Error(`${name} has no pace`);
+      }
+      return interval(query as never);
+    };
+    expect(pace("dm-topic")).toBe(30_000);
+    expect(pace("dm-topics")).toBe(60_000);
+  });
+
+  test("주제 목록은 열린 주제가 있을 때만 다시 읽는다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    let reads = 0;
+    const { services } = renderAt(
+      `/dm/${reviewer.id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () => {
+            reads += 1;
+            return json(
+              200,
+              topicList([
+                topicItem(),
+                topicItem({
+                  open: reads === 1,
+                  first_message: {
+                    source: "web",
+                    preview: "열린 주제",
+                    body_state: null,
+                  },
+                }),
+              ]),
+            );
+          },
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    await within(topics).findByText("열린 주제");
+    const pace = () => {
+      const query = services.queryClient
+        .getQueryCache()
+        .findAll({ predicate: (q) => q.queryKey.includes("dm-topics") })[0];
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined) {
+        throw new Error("the topic list has no pace");
+      }
+      return interval(query as never);
+    };
+    expect(pace()).toBe(3_000);
+    await services.queryClient.refetchQueries({
+      predicate: (q) => q.queryKey.includes("dm-topics"),
+    });
+    await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() => expect(pace()).toBe(false));
+  });
+
+  test("이전 글 보기는 앞 쪽의 글을 읽어 위에 붙인다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const path = `${reviewer.id}/dm/topics/${id}`;
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [path]: () =>
+            json(
+              200,
+              topicRead(id, [message({ sent_at: LATER, body: "최근 글" })], {
+                next_cursor: "older-1",
+              }),
+            ),
+          [`${path}?cursor=older-1`]: () =>
+            json(200, topicRead(id, [message({ body: "앞선 글" })])),
+        },
+      }),
+    );
+    const messages = await pane("글");
+    await within(messages).findByText("최근 글");
+    (
+      await within(messages).findByRole("button", { name: "이전 글 보기" })
+    ).click();
+    await within(messages).findByText("앞선 글");
+    expect(api.calls.some((call) => call.search === "?cursor=older-1")).toBe(
+      true,
+    );
+    const chat = within(messages).getByRole("list", { name: "글" });
+    const mine = within(chat)
+      .getAllByRole("article")
+      .filter((a) => a.dataset.side === "self")
+      .map((a) => a.textContent ?? "");
+    expect(mine[0]).toContain("앞선 글");
+    expect(mine[1]).toContain("최근 글");
+    expect(
+      within(messages).queryByRole("button", { name: "이전 글 보기" }),
+    ).toBeNull();
+  });
+
+  test("Slack 스레드가 있는 주제는 목록과 주제 위에 Slack에서 보기 링크가 있다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const url = "https://acme.slack.com/archives/D1/p1765256400000100";
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () =>
+            json(
+              200,
+              topicList([
+                topicItem({ id: id as never, slack_thread: { url } }),
+                topicItem({
+                  first_message: {
+                    source: "web",
+                    preview: "스레드 없는 주제",
+                    body_state: null,
+                  },
+                }),
+              ]),
+            ),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(id, [message()], {
+                topic: {
+                  id: id as never,
+                  started_at: AT,
+                  open: false,
+                  slack_thread: { url },
+                },
+              }),
+            ),
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    await within(topics).findByText("스레드 없는 주제");
+    const listLinks = within(topics).getAllByRole("link", {
+      name: /Slack에서 보기/,
+    });
+    expect(listLinks.map((link) => link.getAttribute("href"))).toEqual([url]);
+    const describedBy = listLinks[0]?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      "배포 설정 질문",
+    );
+    const messages = await pane("글");
+    await within(messages).findByText("설정 파일");
+    const thread = messages.querySelector('[data-slot="dm-thread"]');
+    expect(thread?.getAttribute("href")).toBe(url);
+  });
+
+  test("답마다 표 이름이 다르고, 글과 답과 주제 첫 줄은 글자 방향을 스스로 정한다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const table = "| 값 | 뜻 |\n| --- | --- |\n| a | b |";
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () =>
+            json(200, topicList([topicItem({ id: id as never })])),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(id, [
+                message({ turns: [turn({ answer: table })] }),
+                message({ body: "مرحبا", turns: [turn({ answer: table })] }),
+              ]),
+            ),
+        },
+      }),
+    );
+    const messages = await pane("글");
+    const chat = await within(messages).findByRole("list", { name: "글" });
+    await waitFor(() =>
+      expect(within(chat).getAllByRole("region")).toHaveLength(2),
+    );
+    expect(
+      within(chat)
+        .getAllByRole("region")
+        .map((region) => region.getAttribute("aria-label")),
+    ).toEqual(["1번째 답에 든 표", "2번째 답에 든 표"]);
+    expect(within(chat).getByText("مرحبا").getAttribute("dir")).toBe("auto");
+    expect(
+      within(chat).getAllByRole("table")[0]?.closest('[dir="auto"]'),
+    ).not.toBeNull();
+    const topics = await pane("주제");
+    expect(within(topics).getByText("배포 설정 질문").getAttribute("dir")).toBe(
+      "auto",
+    );
   });
 });

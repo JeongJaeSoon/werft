@@ -13,6 +13,8 @@ export const dmKo = {
   "dm.topics.off": "개인 대화가 꺼져 있습니다",
   "dm.topics.more": "주제 더 보기",
   "dm.topics.pick": "주제를 고르면 글이 보입니다.",
+  "dm.topics.stale":
+    "아래는 앞서 받은 주제 목록입니다. 지금과 다를 수 있습니다.",
   "dm.topic.noMessage": "글이 없는 주제",
   "dm.topic.fromSlack": "Slack에서 시작한 주제",
   "dm.topic.webUnavailable": "남아 있지 않은 글",
@@ -28,9 +30,10 @@ export const dmKo = {
   "dm.messages.meWeb": "나 (웹 콘솔)",
   "dm.messages.meSlack": "나 (Slack)",
   "dm.messages.agent": "에이전트",
+  "dm.messages.stale": "아래는 앞서 받은 글입니다. 지금과 다를 수 있습니다.",
   "dm.composerOff":
     "이 에이전트는 지금 개인 대화를 받지 않습니다. 지난 대화는 읽을 수 있습니다.",
-  "dm.answer.table": "답에 든 표",
+  "dm.answer.table": "{n}번째 답에 든 표",
   "dm.answer.unavailable": "남아 있지 않은 답입니다.",
   "dm.newTab": "(새 탭에서 열림)",
   "dm.slackLink": "Slack에서 보기",
@@ -60,6 +63,7 @@ export const dmKo = {
   "dm.notStarted.connection": "모델 연결을 쓸 수 없어 처리되지 않았습니다.",
   "dm.notStarted.tooLong": "글이 너무 길어 처리되지 않았습니다.",
   "dm.notStarted.canStart": "아직 처리되지 않았습니다.",
+  "dm.notStarted.unknown": "알 수 없는 까닭으로 처리되지 않았습니다.",
   "dm.body.loading": "Slack에서 쓴 글을 불러오는 중입니다.",
   "dm.body.deleted": "Slack에서 지워진 글입니다.",
   "dm.body.notLoaded": "Slack에서 쓴 글입니다. 이 화면에서는 읽지 않았습니다.",
@@ -91,6 +95,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.topics.off": "One-to-one conversations are off",
   "dm.topics.more": "More topics",
   "dm.topics.pick": "Choose a topic to see its messages.",
+  "dm.topics.stale":
+    "The topics below are from an earlier read and may have changed.",
   "dm.topic.noMessage": "Topic with no messages",
   "dm.topic.fromSlack": "Topic started in Slack",
   "dm.topic.webUnavailable": "Message no longer kept",
@@ -106,9 +112,11 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.messages.meWeb": "Me (web console)",
   "dm.messages.meSlack": "Me (Slack)",
   "dm.messages.agent": "Agent",
+  "dm.messages.stale":
+    "The messages below are from an earlier read and may have changed.",
   "dm.composerOff":
     "This agent is not taking one-to-one conversations right now. You can still read past conversations.",
-  "dm.answer.table": "Table in the answer",
+  "dm.answer.table": "Table in answer {n}",
   "dm.answer.unavailable": "This answer is no longer kept.",
   "dm.newTab": "(opens in a new tab)",
   "dm.slackLink": "View in Slack",
@@ -140,6 +148,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "Not handled: the model connection cannot be used.",
   "dm.notStarted.tooLong": "Not handled: the message is too long.",
   "dm.notStarted.canStart": "Not handled yet.",
+  "dm.notStarted.unknown": "Not handled, for a reason this page does not know.",
   "dm.body.loading": "Loading a message written in Slack.",
   "dm.body.deleted": "This message was deleted in Slack.",
   "dm.body.notLoaded": "A message written in Slack. This page did not read it.",
@@ -171,6 +180,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.topics.off": "1対1の会話はオフです",
   "dm.topics.more": "トピックをさらに表示",
   "dm.topics.pick": "トピックを選ぶとメッセージが表示されます。",
+  "dm.topics.stale":
+    "以下は先に受け取ったトピック一覧です。現在と異なる場合があります。",
   "dm.topic.noMessage": "メッセージのないトピック",
   "dm.topic.fromSlack": "Slackで始まったトピック",
   "dm.topic.webUnavailable": "残っていないメッセージ",
@@ -186,9 +197,11 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.messages.meWeb": "自分（Webコンソール）",
   "dm.messages.meSlack": "自分（Slack）",
   "dm.messages.agent": "エージェント",
+  "dm.messages.stale":
+    "以下は先に受け取ったメッセージです。現在と異なる場合があります。",
   "dm.composerOff":
     "このエージェントは現在、1対1の会話を受け付けていません。過去の会話は読めます。",
-  "dm.answer.table": "返答の表",
+  "dm.answer.table": "{n}番目の返答の表",
   "dm.answer.unavailable": "残っていない返答です。",
   "dm.newTab": "（新しいタブで開きます）",
   "dm.slackLink": "Slackで見る",
@@ -226,6 +239,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "モデル接続を使えないため、処理されませんでした。",
   "dm.notStarted.tooLong": "メッセージが長すぎるため、処理されませんでした。",
   "dm.notStarted.canStart": "まだ処理されていません。",
+  "dm.notStarted.unknown": "不明な理由で処理されませんでした。",
   "dm.body.loading": "Slackで書いたメッセージを読み込んでいます。",
   "dm.body.deleted": "Slackで削除されたメッセージです。",
   "dm.body.notLoaded":

@@ -1,3 +1,4 @@
+import { ApiError } from "@werft-ai/client";
 import type {
   DmMessage,
   DmNotStartedReason,
@@ -10,6 +11,9 @@ import type { MessageKey } from "../i18n/i18n.tsx";
 
 /** How often a topic, or the topic list, is read again while a turn waits or runs. */
 export const DM_REFETCH_MS = 3_000;
+
+/** The pace after a read again failed, unless the server asks for longer. */
+export const DM_FAILED_REFETCH_MS = 30_000;
 
 /** A turn waiting this long behind others gets the "earlier requests" line. */
 export const QUEUED_NOTICE_MS = 10_000;
@@ -24,9 +28,18 @@ export function dmOn(
   return answer?.dm_enabled !== false;
 }
 
-/** The pace to read again at: only while some turn waits or runs. */
-export function refetchWhileOpen(open: boolean): number | false {
-  return open ? DM_REFETCH_MS : false;
+/**
+ * The pace to read again at: only while some turn waits or runs, and slower
+ * after the last read failed, at least as long as its Retry-After.
+ */
+export function refetchWhileOpen(
+  open: boolean,
+  error: unknown = null,
+): number | false {
+  if (!open) return false;
+  if (error === null || error === undefined) return DM_REFETCH_MS;
+  const asked = error instanceof ApiError ? error.retryAfterMs : undefined;
+  return Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_REFETCH_MS);
 }
 
 export type TopicStatus =
@@ -97,6 +110,19 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   too_long: "dm.notStarted.tooLong",
   can_start: "dm.notStarted.canStart",
 };
+
+// A newer server may send a reason this page does not know yet.
+export function endedKey(reason: string): MessageKey {
+  return Object.hasOwn(END_REASON, reason)
+    ? END_REASON[reason as keyof typeof END_REASON]
+    : "dm.ended.failed";
+}
+
+export function notStartedKey(reason: string): MessageKey {
+  return Object.hasOwn(NOT_STARTED, reason)
+    ? NOT_STARTED[reason as DmNotStartedReason]
+    : "dm.notStarted.unknown";
+}
 
 /** What follows a message: its answer, a wait, or why there is none. */
 export type Outcome =

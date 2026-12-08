@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ApiError } from "@werft-ai/client";
 import {
   DM_NOT_STARTED_REASON_VALUES,
   DM_TURN_END_REASON_VALUES,
@@ -9,7 +10,9 @@ import { ko } from "../i18n/ko.ts";
 import {
   dmOn,
   END_REASON,
+  endedKey,
   NOT_STARTED,
+  notStartedKey,
   outcomeOf,
   QUEUED_NOTICE_MS,
   queuedLineDueIn,
@@ -58,6 +61,25 @@ describe("웹 DM 상태 읽기", () => {
   test("열린 턴이 있을 때만 다시 읽는다", () => {
     expect(refetchWhileOpen(true)).toBe(3_000);
     expect(refetchWhileOpen(false)).toBe(false);
+  });
+
+  test("다시 읽기가 실패하면 30초로 늦추고, Retry-After가 더 길면 그만큼 기다린다", () => {
+    const failed = (retryAfterMs?: number) =>
+      new ApiError(429, "RATE_LIMITED", "slow down", { retryAfterMs });
+    expect(refetchWhileOpen(true, new Error("network"))).toBe(30_000);
+    expect(refetchWhileOpen(true, failed())).toBe(30_000);
+    expect(refetchWhileOpen(true, failed(60_000))).toBe(60_000);
+    expect(refetchWhileOpen(true, failed(1_000))).toBe(3_000);
+    expect(refetchWhileOpen(false, failed(60_000))).toBe(false);
+  });
+
+  test("이 화면이 모르는 까닭은 일반 문구로 읽는다", () => {
+    expect(endedKey("budget")).toBe("dm.ended.budget");
+    expect(endedKey("a_newer_reason")).toBe("dm.ended.failed");
+    expect(endedKey("toString")).toBe("dm.ended.failed");
+    expect(notStartedKey("dm_off")).toBe("dm.notStarted.dmOff");
+    expect(notStartedKey("a_newer_reason")).toBe("dm.notStarted.unknown");
+    expect(notStartedKey("constructor")).toBe("dm.notStarted.unknown");
   });
 
   test("주제 상태는 마지막 턴으로 정한다", () => {
