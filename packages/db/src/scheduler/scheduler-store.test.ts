@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
+import {
+  queueOwnerKeySchema,
+  queueSourceKeySchema,
+} from "@werft-ai/contracts/queue-keys";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   launchNonceFingerprint,
@@ -2579,13 +2583,27 @@ describe("long work in line waits only behind short work: no count of long work 
     });
   }
 
+  /** Whose line a session's first queued turn is in, and for how long. */
+  type InLine = { owner?: string; waitedS?: number };
+  const queued = ({ owner, waitedS }: InLine) => ({
+    ...(owner === undefined
+      ? {}
+      : {
+          queueOwner: queueOwnerKeySchema.parse(owner),
+          queueSource: queueSourceKeySchema.parse("chat"),
+        }),
+    ...(waitedS === undefined ? {} : { queueSince: ago(waitedS) }),
+  });
+
   /**
    * A session in line whose first turn ran `ranS` and ended to give its slot
-   * up, and whose second turn carries it on.
+   * up, and whose last turn carries it on. With `personAhead`, a turn a
+   * person sent while the first ran is queued ahead of the carried one.
    */
   async function yieldedInLine(
     ranS: number,
     over: Partial<typeof sessions.$inferInsert> = {},
+    inLine: InLine & { personAhead?: boolean } = {},
   ) {
     const sessionId = await insertUnassigned(over);
     await db.insert(turns).values({
@@ -2597,18 +2615,29 @@ describe("long work in line waits only behind short work: no count of long work 
       startedAt: ago(ranS + 30),
       endedAt: ago(30),
     });
+    if (inLine.personAhead) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 2,
+        message: "from a person",
+        status: "queued",
+        sentByPerson: true,
+        ...queued(inLine),
+      });
+    }
     await db.insert(turns).values({
       sessionId,
-      sequence: 2,
+      sequence: inLine.personAhead ? 3 : 2,
       message: "carry on",
       status: "queued",
       requesterAuth: { carried_from: { turn: "1", reason: "boundary_stop" } },
+      ...queued(inLine),
     });
     return sessionId;
   }
 
   /** A session in line that ran long and gave no slot up. */
-  async function newLongInLine() {
+  async function newLongInLine(inLine: InLine = {}) {
     const sessionId = await insertUnassigned();
     await db.insert(turns).values({
       sessionId,
@@ -2623,9 +2652,35 @@ describe("long work in line waits only behind short work: no count of long work 
       sequence: 2,
       message: "next",
       status: "queued",
+      ...queued(inLine),
     });
     return sessionId;
   }
+
+  /** A session in line that never ran. */
+  async function shortInLine(inLine: InLine = {}) {
+    const sessionId = await insertUnassigned();
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "short",
+      status: "queued",
+      ...queued(inLine),
+    });
+    return sessionId;
+  }
+
+  /** The sessions the line read gives `planLaunches`, in the order it picks them. */
+  const pickedInOrder = async () => {
+    const line = await store.inspectDemand({ limit: 20 });
+    const plan = planLaunches({
+      seats: 20,
+      slotLimit: SLOTS,
+      owners: line.owners,
+      waiting: line.waiting,
+    });
+    return plan.launches.map((launch) => `${launch.sessionId}`);
+  };
 
   const reserve = (sessionId: string, slotLimit = SLOTS) =>
     store.reserveLaunch({
@@ -2802,16 +2857,73 @@ describe("long work in line waits only behind short work: no count of long work 
       expect(await planned()).toEqual([person]);
     });
 
-    test("only other long work is in line: the free slot is planned to one of the two, and the one reserved first holds it", async () => {
+    test("only new long work is in line, and it got in line first: the free slot is planned to the session coming back and reserved by it, and the long work is planned the slot after", async () => {
       await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
-      const fresh = await newLongInLine();
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const back = await yieldedInLine(
+        SEAT_RULES.longSessionSec,
+        {},
+        { waitedS: 10 },
+      );
 
-      expect(await planned()).toHaveLength(1);
-      expect((await planned(TWO)).sort()).toEqual([back, fresh].sort());
+      expect(await planned()).toEqual([back]);
+      expect(await planned(TWO)).toEqual([back, fresh]);
       expect(await reserve(back, TWO)).not.toBeNull();
       expect(await reserve(fresh, TWO)).toBeNull();
       expect(await slotsHeld()).toBe(2);
+    });
+  });
+
+  describe("the line is read in the order it is picked in: short work, sessions coming back, new long work", () => {
+    const ONE = "agent:one";
+
+    test("one owner's source holds new long work first in line, a session coming back and a short session last: read one at a time, the short session, then the one coming back, then the long work", async () => {
+      const fresh = await newLongInLine({ owner: ONE, waitedS: 600 });
+      const back = await yieldedInLine(
+        SEAT_RULES.longSessionSec,
+        {},
+        { owner: ONE, waitedS: 300 },
+      );
+      const short = await shortInLine({ owner: ONE, waitedS: 10 });
+
+      const read: string[] = [];
+      for (const expected of [short, back, fresh]) {
+        const line = await store.inspectDemand({ limit: 1, excluding: read });
+        expect(line.waiting.map((waits) => `${waits.sessionId}`)).toEqual([
+          expected,
+        ]);
+        expect(line.truncated).toBe(expected !== fresh);
+        read.push(expected);
+      }
+      expect(await pickedInOrder()).toEqual([short, back, fresh]);
+    });
+
+    test("no one else is in line: the session coming back is the one read and the one picked", async () => {
+      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+
+      const line = await store.inspectDemand({ limit: 1 });
+      expect(line.waiting.map((waits) => `${waits.sessionId}`)).toEqual([back]);
+      expect(line.truncated).toBe(false);
+      expect(await pickedInOrder()).toEqual([back]);
+      expect(await reserve(back)).not.toBeNull();
+    });
+
+    test("a person's turn was queued before the yield and runs ahead of the carried one: the session is still one coming back, behind a short session that came later and ahead of new long work that came first", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const back = await yieldedInLine(
+        SEAT_RULES.longSessionSec,
+        {},
+        { waitedS: 300, personAhead: true },
+      );
+      const short = await shortInLine({ waitedS: 10 });
+
+      const line = await store.inspectDemand({ limit: 20 });
+      const mine = line.waiting.find((waits) => waits.sessionId === back);
+      expect({ long: mine?.long, carriesYield: mine?.carriesYield }).toEqual({
+        long: false,
+        carriesYield: true,
+      });
+      expect(await pickedInOrder()).toEqual([short, back, fresh]);
     });
   });
 });

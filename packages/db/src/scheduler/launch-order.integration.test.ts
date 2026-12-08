@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
 import {
   queueOwnerKeySchema,
   queueSourceKeySchema,
@@ -337,7 +338,141 @@ function lineConditions(
   };
 }
 
+/**
+ * One owner's source holds new long work first in line, a session back to
+ * carry a yielded turn on, and a short session last. A slot more each pass:
+ * the passes launch the short session, the one coming back, then the long
+ * work, as `planLaunches` orders what the store reads. With the short
+ * session gone, a read of one keeps the session coming back.
+ */
+function returnOrder(
+  open: () => Promise<{ db: Database; store: SchedulerStore }>,
+) {
+  return async () => {
+    const { db, store } = await open();
+    const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000);
+    const queue = (waitedS: number) => ({
+      queueOwner: queueOwnerKeySchema.parse("agent:one"),
+      queueSource: queueSourceKeySchema.parse("chat"),
+      queueSince: ago(waitedS),
+    });
+    const names = new Map<string, string>();
+    const session = async (name: string) => {
+      const id = crypto.randomUUID();
+      names.set(id, name);
+      await db.insert(sessions).values({
+        id,
+        ownerId: "return-order",
+        repoUrl: "https://example.invalid/repo.git",
+        branch: `session/${id}`,
+      });
+      await db.insert(unassignedSessions).values({ sessionId: id });
+      return id;
+    };
+    const ran = { startedAt: ago(40 * 60), endedAt: ago(120) };
+
+    const long = await session("long");
+    await db.insert(turns).values([
+      {
+        sessionId: long,
+        sequence: 1,
+        message: "ran long",
+        status: "completed",
+        ...ran,
+      },
+      {
+        sessionId: long,
+        sequence: 2,
+        message: "next",
+        status: "queued",
+        ...queue(600),
+      },
+    ]);
+    const back = await session("back");
+    await db.insert(turns).values([
+      {
+        sessionId: back,
+        sequence: 1,
+        message: "yielded",
+        status: "interrupted",
+        terminalReason: TURN_SLOT_YIELDED_REASON,
+        ...ran,
+      },
+      {
+        sessionId: back,
+        sequence: 2,
+        message: "carry on",
+        status: "queued",
+        requesterAuth: { carried_from: { turn: "1", reason: "boundary_stop" } },
+        ...queue(300),
+      },
+    ]);
+    const short = await session("short");
+    await db.insert(turns).values({
+      sessionId: short,
+      sequence: 1,
+      message: "short",
+      status: "queued",
+      ...queue(10),
+    });
+
+    const backend = new RecordingBackend();
+    const pass = async (slotLimit: number) => {
+      const facts = await store.inspectDemand({ limit: slotLimit });
+      const { launches: planned } = planLaunches({
+        seats: slotLimit - facts.activeExecutionCount,
+        slotLimit,
+        owners: facts.owners,
+        waiting: facts.waiting,
+      });
+      const before = backend.launched.length;
+      await runScheduler({
+        backend,
+        image: "worker:test",
+        logger: NO_LOGS,
+        resources: RESOURCES,
+        slotLimit,
+        store,
+      });
+      const launched = backend.launched.slice(before);
+      expect(launched).toEqual(planned.map((p) => p.sessionId));
+      return launched.map((id) => names.get(id));
+    };
+
+    expect(await pass(1)).toEqual(["short"]);
+    const one = await store.inspectDemand({ limit: 1 });
+    expect(one.waiting.map((waits) => names.get(waits.sessionId))).toEqual([
+      "back",
+    ]);
+    expect(one.truncated).toBe(true);
+    expect(await pass(2)).toEqual(["back"]);
+    expect(await pass(3)).toEqual(["long"]);
+  };
+}
+
 describe("launch order on PGlite", () => {
+  test(
+    "a session back to carry a yielded turn on is launched after the short session and ahead of new long work that got in line first",
+    returnOrder(async () => {
+      const client = await migratedPGlite();
+      const db = drizzlePglite(client, { schema });
+      const store = createPostgresSchedulerStore(db, {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        connectForLock: async () => ({
+          query: async (text: string) => {
+            const result = await client.query<Record<string, unknown>>(text);
+            return { rows: result.rows };
+          },
+          release: () => undefined,
+          on: () => undefined,
+          off: () => undefined,
+        }),
+      });
+      return { db, store };
+    }),
+    30_000,
+  );
+
   test(
     "the line reads a waiting session's owner from its first queued turn and counts only launches that hold their slot",
     lineConditions(async () => {
@@ -399,6 +534,25 @@ integration("launch order on PostgreSQL", () => {
     const ownPool = new Pool({ connectionString: own.url, max: 4 });
     try {
       await lineConditions(async () => {
+        const db = drizzleNode(ownPool, { schema });
+        const store = createPostgresSchedulerStore(db, {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          connectForLock: () => ownPool.connect(),
+        });
+        return { db, store };
+      })();
+    } finally {
+      await ownPool.end();
+      await own.drop();
+    }
+  }, 60_000);
+
+  test("a session back to carry a yielded turn on is launched after the short session and ahead of new long work that got in line first (PostgreSQL)", async () => {
+    // A database of its own: the passes launch every session they find.
+    const own = await createTempDatabase({ prefix: "return_order_it" });
+    const ownPool = new Pool({ connectionString: own.url, max: 4 });
+    try {
+      await returnOrder(async () => {
         const db = drizzleNode(ownPool, { schema });
         const store = createPostgresSchedulerStore(db, {
           sessionBudget: { costUsd: 1_000, tokens: null },

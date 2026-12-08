@@ -12,6 +12,7 @@ import {
 import {
   entrustedSeats,
   type LaunchPlan,
+  lineOrderOf,
   type OwnerFacts,
   ownerThreshold,
   planLaunches,
@@ -365,10 +366,19 @@ describe("planLaunches", () => {
       expect(l.names(plan)).toEqual(["person", "idleLong", "busyLong"]);
     });
 
-    describe("a session carrying a yielded turn on is long work in line", () => {
+    describe("a session back to carry a yielded turn on waits behind short work and ahead of other long work", () => {
       const carried = { long: true, carriesYield: true };
 
-      test("no short session waits: it comes back into the free slot, however much long work runs", () => {
+      test("the line's order: short work 0, a session carrying a yielded turn on 1 whether or not it reads as long, other long work 2", () => {
+        expect(lineOrderOf({ long: false })).toBe(0);
+        expect(lineOrderOf({ long: false, carriesYield: false })).toBe(0);
+        expect(lineOrderOf({ long: false, carriesYield: true })).toBe(1);
+        expect(lineOrderOf({ long: true, carriesYield: true })).toBe(1);
+        expect(lineOrderOf({ long: true })).toBe(2);
+        expect(lineOrderOf({ long: true, carriesYield: false })).toBe(2);
+      });
+
+      test("no one else is in line: it comes back into the free slot, however much long work runs", () => {
         const l = line();
         const plan = planLaunches({
           seats: 1,
@@ -436,15 +446,48 @@ describe("planLaunches", () => {
         expect(l.names(plan)).toEqual(["person"]);
       });
 
-      test("with only other long work in line it goes by the line's order: first in line, it takes the free slot", () => {
+      test("only new long work is in line, first in line and its owner running fewer: it takes the one free slot, and the long work the slot after", () => {
+        const l = line();
+        const scene = {
+          slotLimit: SLOTS,
+          owners: [facts("agent:busy", 3), facts("agent:idle", 0)],
+          waiting: [
+            l.waiting("long", "agent:idle", 0, { long: true }),
+            l.waiting("back", "agent:busy", 500, carried),
+          ],
+        };
+        expect(l.names(planLaunches({ ...scene, seats: 1 }))).toEqual(["back"]);
+        expect(l.names(planLaunches({ ...scene, seats: 2 }))).toEqual([
+          "back",
+          "long",
+        ]);
+      });
+
+      test("a short session, two coming back and new long work, the long work first in line: the short session, the two coming back in the line's order, then the long work", () => {
+        const l = line();
+        const plan = planLaunches({
+          seats: SLOTS,
+          slotLimit: SLOTS,
+          owners: [],
+          waiting: [
+            l.waiting("long", "agent:l", 0, { long: true }),
+            l.waiting("back2", "agent:b2", 20, carried),
+            l.waiting("back1", "agent:b1", 10, carried),
+            l.waiting("short", "agent:s", 500),
+          ],
+        });
+        expect(l.names(plan)).toEqual(["short", "back1", "back2", "long"]);
+      });
+
+      test("one owner's source holds new long work first in line and a session coming back: the one coming back goes first", () => {
         const l = line();
         const plan = planLaunches({
           seats: 1,
           slotLimit: SLOTS,
           owners: [],
           waiting: [
-            l.waiting("long", "agent:b", 5, { long: true }),
-            l.waiting("back", "agent:a", 0, carried),
+            l.waiting("long", "agent:a", 0, { long: true }),
+            l.waiting("back", "agent:a", 500, carried),
           ],
         });
         expect(l.names(plan)).toEqual(["back"]);
@@ -505,7 +548,7 @@ describe("planLaunches", () => {
         ],
       });
 
-      test("the short session takes it, not the one that gave its slot back for room and is ahead in line; the slots after go by the line: that one, then long work first in line first", () => {
+      test("the short session takes it, not the one that gave its slot back for room and is ahead in line; the slots after go by the line: that one, then the two coming back, then new long work", () => {
         const l = line();
         const one = planLaunches({ ...scene(l), seats: 1, now: at(NOW_S) });
         expect(l.names(one)).toEqual(["short"]);
@@ -515,8 +558,8 @@ describe("planLaunches", () => {
           "short",
           "roomless",
           "back",
-          "z",
           "mine",
+          "z",
         ]);
       });
 
@@ -644,6 +687,38 @@ describe("planLaunches", () => {
         vacate: vacate(l, true),
       });
       expect(l.names(plan)).toEqual(["bLong"]);
+    });
+
+    test("a long session's slot goes to a session coming back, ahead of long work that waited longer and whose owner runs fewer", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        owners: [facts("agent:a", 2), facts("agent:b", 0), facts("agent:c", 3)],
+        waiting: [
+          l.waiting("bLong", "agent:b", 0, { long: true }),
+          l.waiting("cBack", "agent:c", 500, {
+            long: true,
+            carriesYield: true,
+          }),
+        ],
+        vacate: vacate(l, true),
+      });
+      expect(l.names(plan)).toEqual(["cBack"]);
+    });
+
+    test("a short session keeps its slot from a session coming back", () => {
+      const l = line();
+      const plan = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        owners: [facts("agent:a", 2), facts("agent:c", 0)],
+        waiting: [
+          l.waiting("cBack", "agent:c", 0, { long: true, carriesYield: true }),
+        ],
+        vacate: vacate(l, false),
+      });
+      expect(l.names(plan)).toEqual(["mine"]);
     });
 
     test("a long session's slot goes to a short session ahead of long work that waited longer", () => {
