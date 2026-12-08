@@ -54,10 +54,13 @@ export function SlackInstallCallback() {
   const { notify: show, toast } = useToast();
   // The page's own output already reads the outcome out.
   const notify = (text: string) => show(text, { silent: true });
+  // A channel waiting for `/invite` is not left over here: the Slack tab's
+  // channel list asks for it. No other warning is shown anywhere else.
   const unfinished = (result: CompleteSlackInstallResponse) =>
     result.warnings.some((warning) => warning.code === "reinstall_required")
       ? t("slack.state.reinstall")
-      : !result.finalized || result.warnings.length > 0
+      : !result.finalized ||
+          result.warnings.some((warning) => warning.code !== "awaiting_invite")
         ? t("slack.verifyNeeded")
         : null;
   const complete = useMutation({

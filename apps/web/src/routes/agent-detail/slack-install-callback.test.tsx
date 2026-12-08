@@ -317,9 +317,15 @@ describe("Slack install callback over the browser's history", () => {
     ]);
   });
 
-  test("an install with nothing left goes to the Slack tab and says so once", async () => {
-    const { posts } = openInBrowser(APPROVED, {
-      [COMPLETE]: () => json(200, completed()),
+  type Warning = ReturnType<typeof completed>["warnings"][number]["code"];
+  const VERIFY = "이벤트 등록 확인이 필요합니다";
+
+  function approve(finalized: boolean, warnings: readonly Warning[]) {
+    const result = completed();
+    result.finalized = finalized;
+    result.warnings = warnings.map((code) => ({ code }));
+    return openInBrowser(APPROVED, {
+      [COMPLETE]: () => json(200, result),
       [`GET /v1/agents/${AGENT_ID}/slack/app`]: () =>
         json(200, {
           slack_app: null,
@@ -330,6 +336,9 @@ describe("Slack install callback over the browser's history", () => {
         }),
       [`GET /v1/agents/${AGENT_ID}/identities`]: () => json(200, { items: [] }),
     });
+  }
+
+  async function landsOnSlackTab(posts: () => unknown[]) {
     await waitFor(() =>
       expect(document.querySelector("[data-slot=toast]")?.textContent).toBe(
         "Slack에 앱을 설치했습니다.",
@@ -338,6 +347,57 @@ describe("Slack install callback over the browser's history", () => {
     expect(window.location.pathname).toBe(`/agents/${AGENT_ID}`);
     expect(window.location.search).toBe("?tab=slack");
     expect(posts()).toHaveLength(1);
+  }
+
+  async function staysSaying(text: string, posts: () => unknown[]) {
+    await waitFor(() => expect(shown()).toContain(text));
+    expect(window.location.pathname).toBe(`/agents/${AGENT_ID}/slack/callback`);
+    expect(document.body.textContent).not.toContain(
+      "Slack에 앱을 설치했습니다.",
+    );
+    expect(posts()).toHaveLength(1);
+  }
+
+  test("an install with nothing left goes to the Slack tab and says so once", async () => {
+    await landsOnSlackTab(approve(true, []).posts);
+  });
+
+  test("an install whose channels only wait for an invite goes to the Slack tab as installed", async () => {
+    await landsOnSlackTab(
+      approve(true, ["awaiting_invite", "awaiting_invite"]).posts,
+    );
+  });
+
+  test("a channel the bot failed to join keeps the install on the callback page", async () => {
+    await staysSaying(
+      VERIFY,
+      approve(true, ["awaiting_invite", "join_failed"]).posts,
+    );
+  });
+
+  test("a channel Slack's settings refused keeps the install on the callback page", async () => {
+    await staysSaying(
+      VERIFY,
+      approve(true, ["awaiting_invite", "config_error"]).posts,
+    );
+  });
+
+  test("events left unregistered keep the install on the callback page, a waiting channel or not", async () => {
+    await staysSaying(
+      VERIFY,
+      approve(false, ["events_url_unset", "awaiting_invite"]).posts,
+    );
+  });
+
+  test("steps that did not finish keep the install on the callback page though only an invite is named", async () => {
+    await staysSaying(VERIFY, approve(false, ["awaiting_invite"]).posts);
+  });
+
+  test("a reinstall Slack asks for is said on the callback page, a waiting channel or not", async () => {
+    await staysSaying(
+      "재설치 필요",
+      approve(true, ["reinstall_required", "awaiting_invite"]).posts,
+    );
   });
 
   test("a state the server refuses says the link is spent and is not sent again", async () => {
@@ -367,16 +427,23 @@ describe("Slack install callback over the browser's history", () => {
     ]);
   });
 
-  for (const search of ["state=state1", "state=state1&code=abc&error=denied"])
-    test(`a redirect the server would refuse (${search}) says to start again and sends nothing`, async () => {
-      const { posts } = openInBrowser(
-        `/agents/${AGENT_ID}/slack/callback?${search}`,
-        { [COMPLETE]: () => json(200, completed()) },
-      );
-      await waitFor(() => expect(shown()).toBe(EXPIRED));
-      expect(window.location.search).toBe("");
-      expect(posts()).toEqual([]);
-    });
+  async function refusedUnsent(search: string) {
+    const { posts } = openInBrowser(
+      `/agents/${AGENT_ID}/slack/callback?${search}`,
+      { [COMPLETE]: () => json(200, completed()) },
+    );
+    await waitFor(() => expect(shown()).toBe(EXPIRED));
+    expect(window.location.search).toBe("");
+    expect(posts()).toEqual([]);
+  }
+
+  test("a redirect with neither a code nor an error says to start again and sends nothing", async () => {
+    await refusedUnsent("state=state1");
+  });
+
+  test("a redirect with both a code and an error says to start again and sends nothing", async () => {
+    await refusedUnsent("state=state1&code=abc&error=denied");
+  });
 
   test("a reload of the cleared address says to start again and does not send the spent state", async () => {
     const result = completed();
