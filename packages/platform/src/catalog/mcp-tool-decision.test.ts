@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { deniedMcpTools } from "./catalog.ts";
+import { deniedMcpTools } from "./bindings.ts";
 import {
   blockedWorkspaceMcpTools,
   mcpToolDenied,
