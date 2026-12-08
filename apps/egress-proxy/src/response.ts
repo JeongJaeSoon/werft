@@ -59,8 +59,8 @@ export type ResponseRewriter = {
   readonly closes: boolean;
   /**
    * The answer is complete and the upstream's connection can carry another
-   * request: an HTTP/1.1 head without `connection: close`, a framed body,
-   * and not a byte past it.
+   * request: an HTTP/1.1 head that says `connection: keep-alive`, a framed
+   * body, and not a byte past it.
    */
   readonly upstreamReusable: boolean;
 };
@@ -158,7 +158,7 @@ export function createResponseRewriter(
         // The status line passes as the upstream wrote it, and HTTP/1.0
         // without `keep-alive` — which the proxy strips — means close.
         const http11 = ascii(lines[0] ?? NOTHING).startsWith("HTTP/1.1 ");
-        upstreamKeeps = body !== null && http11 && !saysClose(lines);
+        upstreamKeeps = body !== null && http11 && saysKeepAlive(lines);
         closes = body === null || !http11 || !keepOpen();
         out.push(kept, closes ? CLOSE : CRLF, rest);
         buffer = NOTHING;
@@ -242,16 +242,20 @@ function withoutHopFields(lines: Uint8Array[]): Uint8Array | string {
   return join(kept);
 }
 
-function saysClose(lines: Uint8Array[]): boolean {
-  return lines.slice(1).some((line) => {
+/**
+ * The upstream said `connection: keep-alive`, and not `close` beside it.
+ * HTTP/1.1 keeps a connection by default, but a server that says nothing
+ * may be one that still answers on a kept connection while it shuts down:
+ * the API did, and what arrived there after its pool had closed was a 500.
+ */
+function saysKeepAlive(lines: Uint8Array[]): boolean {
+  const tokens = lines.slice(1).flatMap((line) => {
     const field = fieldOf(line);
-    return (
-      field?.name === "connection" &&
-      field.value.split(",").some((token) => {
-        return token.trim().toLowerCase() === "close";
-      })
-    );
+    return field?.name === "connection"
+      ? field.value.split(",").map((token) => token.trim().toLowerCase())
+      : [];
   });
+  return tokens.includes("keep-alive") && !tokens.includes("close");
 }
 
 /** The reason phrase reaches the client as it is, so it may not hide a line. */

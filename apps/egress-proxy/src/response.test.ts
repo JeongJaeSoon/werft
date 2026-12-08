@@ -27,6 +27,29 @@ function latin1(text: string): Uint8Array {
 }
 
 describe("response head rewriter", () => {
+  test.each([
+    ["HTTP/1.1", "Connection: keep-alive\r\n", true],
+    ["HTTP/1.1", "connection: X-Hop, Keep-Alive\r\n", true],
+    // An upstream that says nothing: HTTP/1.1 would keep it, the proxy does not.
+    ["HTTP/1.1", "", false],
+    ["HTTP/1.1", "Connection: close\r\n", false],
+    ["HTTP/1.1", "Connection: keep-alive, close\r\n", false],
+    ["HTTP/1.1", "Connection: keep-alive\r\nConnection: close\r\n", false],
+    ["HTTP/1.1", "Keep-Alive: timeout=5\r\n", false],
+    ["HTTP/1.0", "Connection: keep-alive\r\n", false],
+  ])(
+    "an upstream connection is reusable only when its HTTP/1.1 answer says keep-alive and not close",
+    (version, connection, reusable) => {
+      const rewriter = createResponseRewriter(MAX, { headOnly: false });
+      const result = rewriter.push(
+        latin1(`${version} 200 OK\r\n${connection}Content-Length: 2\r\n\r\nok`),
+      );
+      expect("error" in result).toBe(false);
+      expect(rewriter.complete).toBe(true);
+      expect(rewriter.upstreamReusable).toBe(reusable);
+    },
+  );
+
   test("the final head says close and loses every hop-by-hop field", () => {
     expect(
       rewrite(
