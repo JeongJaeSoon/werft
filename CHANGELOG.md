@@ -15,7 +15,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 ## v0.6.11
 
 - **깨지는 업그레이드 안내: 역할마다 DB 연결이 하나씩 늘어, 모두 켠 설치의 연결 합 최악이 95가 된다. 그런 설치는 올리기 전에 Postgres `max_connections`를 120 이상으로 올린다**(JeongJaeSoon/werft#3042). 기본 `max_connections` 100에서 superuser 몫 3을 빼면 여유가 2뿐이라, psql이나 운영자 CLI를 하나만 더 붙여도 연결이 거절될 수 있다.
-  - 늘 열려 있을 수 있는 연결은 Helm 기본값에서 48에서 53으로, Compose에서 34에서 38로 는다. 최악 합 95는 Helm 기본값 53, 대화 런타임 2, metrics 10, 겹친 job 30을 더한 값이다. 120은 95에 운영자 CLI 한 번(10), psql·모니터링 여유(5), superuser 몫(3)을 더한 113을 올린 값이다. 자세한 셈은 데이터베이스 참고 문서에 있다.
+  - 늘 열려 있을 수 있는 연결은 Helm 기본값에서 48에서 53으로, Compose에서 35에서 39로 는다(Compose의 scheduler가 따로 두는 `werft:inspected-addresses` 하나 포함). 최악 합 95는 Helm 기본값 53, 대화 런타임 2, metrics 10, 겹친 job 30을 더한 값이다. 120은 95에 운영자 CLI 한 번(10), psql·모니터링 여유(5), superuser 몫(3)을 더한 113을 올린 값이다. 자세한 셈은 데이터베이스 참고 문서에 있다.
   - 관리형 DB는 인스턴스 크기에 따라 `max_connections`가 100보다 작을 수 있으니 그 값과 견준다.
 - **운영자가 할 일: egress proxy에 worker gateway 주소(`WORKER_GATEWAY_URL`)를 준다. scheduler가 worker에게 주는 값과 같아야 한다**(JeongJaeSoon/werft#3043). proxy는 이 주소로 가는 요청(heartbeat, 제어 묻기, 턴 끝맺음)을 다른 일과 따로 줄 세운다.
   - Compose는 proxy에 scheduler와 같은 값을 넘긴다(기본 `http://api:3200`). chart는 scheduler가 받는 값을 proxy에도 넣는다(기본 `http://<fullname>-api-internal:3200`, `config.limits`나 `scheduler.extraEnv`로 바꾼 값을 따른다). 이 두 길로 띄운 설치는 할 일이 없다.
@@ -28,6 +28,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **운영자가 할 일: 동시에 여는 터널이 많은 설치는 egress 컨테이너 메모리 설정(`mem_limit`)이 터널 수에 맞는지 본다**(JeongJaeSoon/werft#3017). 터널 하나의 큐는 방향마다 4 MiB에서 읽기를 멈추지만, Bun 1.3.14에서는 읽기 이벤트 하나 안에서 그보다 더 들어올 수 있다. 시험에서 잰 터널 하나의 큐 정점은 82.9 MiB였다(macOS, 30초). 터널마다 4 MiB 둘에 읽기 한 번의 넘침(재현에서 80 MiB대)이 더해질 수 있고, 느린 상대가 들고 있는 동안은 터널끼리 합쳐진다.
 - **운영자가 할 일: 개인 대화(Slack DM) 받기가 설치 단위가 아니라 에이전트 단위 설정이 된다. 설치 둘 가운데 하나에서만 DM을 꺼 둔 에이전트는 올린 뒤 개인 대화가 모두 꺼진다**(JeongJaeSoon/werft#2978). 올린 뒤 그런 에이전트의 개인 대화 설정을 확인하고, 업그레이드하는 동안에는 DM 켜기·끄기를 바꾸지 않는다. 자세한 것은 아래 "운영자가 할 일"의 같은 항목에 있다.
 - **운영자가 할 일: 올리는 순서. api를 web과 conversation runtime보다 먼저, control-host를 worker보다 먼저 올리고, api와 scheduler는 함께 올린다**(JeongJaeSoon/werft#2973, JeongJaeSoon/werft#2978, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#3016, JeongJaeSoon/werft#3021). egress proxy와 api는 어느 순서로 올려도 된다(JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3049).
+  - 올리기 전에 도는 턴이 끝나기를 기다린다. 업그레이드는 도는 턴을 기다려 주지 않아, 끊긴 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 잇는 법은 `v0.6.10` 절의 첫 항목과 같다.
   - 새 web이 옛 api 앞에 있으면 대화 탭이 턴 목록을 읽지 못하고, 에이전트 화면이 `dm_enabled`를 읽지 못한다.
   - 새 conversation runtime은 옛 api에 거절되어 30초 뒤 끝나고 재시작을 되풀이한다. api가 올라올 때까지 대화 턴이 돌지 않는다.
   - 새 scheduler가 한 번 시작하기 전까지 api가 보여 주는 작업 자리 수는 10이다. api는 `EXECUTION_SLOT_LIMIT`를 더는 읽지 않으므로 api에만 이 값을 준 설치는 scheduler에도 준다.
@@ -37,10 +38,10 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - proxy 요청 본문 칸이 컨테이너 메모리에서 정해진다. 메모리가 약 4,050 MiB 아래면 시작 로그에 경고가 남는다(JeongJaeSoon/werft#3027).
   - conversation runtime은 `mem_limit`에서 함께 돌릴 턴 수를 셈한다((limit − 512 MiB) ÷ 250 MiB, 기본 `2560m`에서 8). 더 돌리려면 메모리를 올린다(JeongJaeSoon/werft#3009).
   - reconciler 주석만 바뀌었다. `Orphan session reconciliation completed` 로그에 건 monitor는 `Expired lease reconciliation completed`로 옮긴다(JeongJaeSoon/werft#2977).
-- **운영자가 할 일: migration `0474`부터 `0480`까지 7개가 돈다. 표를 다시 쓰지 않는다**(JeongJaeSoon/werft#2982, JeongJaeSoon/werft#2978, JeongJaeSoon/werft#2973, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3016, JeongJaeSoon/werft#3024). 옛 image는 새 표와 칸을 읽지 않으므로 되돌릴 때 지울 것은 없다. `lock_timeout`(30초)을 둔 migration은 그 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌린다.
+- **운영자가 할 일: migration `0474`부터 `0480`까지 7개가 돈다. 표를 다시 쓰지 않는다**(JeongJaeSoon/werft#2982, JeongJaeSoon/werft#2978, JeongJaeSoon/werft#2973, JeongJaeSoon/werft#3009, JeongJaeSoon/werft#2991, JeongJaeSoon/werft#3016, JeongJaeSoon/werft#3024). 옛 image는 새 표와 칸을 읽지 않으므로 되돌릴 때 지울 것은 없다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. `lock_timeout`(30초)을 둔 migration(`0474`, `0475`, `0476`, `0478`)은 그 안에 잠금을 얻지 못하면 실패하고, 그때는 migrate를 다시 돌린다. `0474`와 `0480`은 색인을 `CONCURRENTLY`로 만들고, 도중에 끊기면 migrate를 다시 돌려 남은 무효 색인을 지우고 다시 만든다.
   - `0474_web_turn_status_due`: `conversation_turns`에 nullable 칸 `requeued_at`을 더하고(`lock_timeout` 30초), 웹 DM 턴의 부분 색인을 transaction 없이 `CONCURRENTLY`로 만든다(JeongJaeSoon/werft#2982).
   - `0475_agent_dm_enabled`: `agents`에 상수 기본값 칸 `dm_enabled`를 더하고(`lock_timeout` 30초) DM binding에서 처음 값을 정한다(JeongJaeSoon/werft#2978).
-  - `0476_turn_permit_read_tools`: `conversation_turn_permits`에 nullable 칸 `read_tools`를 더한다(`lock_timeout` 30초). 옛 줄은 null로 남는다(JeongJaeSoon/werft#2973).
+  - `0476_turn_permit_read_tools`: `conversation_turn_permits`에 nullable 칸 `read_tools`를 더하고 기본값을 빈 목록(`SET DEFAULT '{}'`)으로 둔다(`lock_timeout` 30초). 옛 줄은 null로 남고, 기본값은 새 줄에만 들어간다. 행을 다시 쓰지 않는다(JeongJaeSoon/werft#2973).
   - `0477_conversation_runtime_reports`: runtime이 알린 동시 턴 수를 두는 한 행짜리 새 표다. `lock_timeout`은 없고 기존 표를 잠그지 않는다(JeongJaeSoon/werft#3009).
   - `0478_provider_usage_first_header`: `provider_usage`에 nullable 칸 `first_header_ms`를 더한다(`lock_timeout` 30초, JeongJaeSoon/werft#2991).
   - `0479_execution_seats`: scheduler가 적는 작업 자리 수를 두는 한 행짜리 새 표다. `lock_timeout`은 없고 기존 표를 잠그지 않는다(JeongJaeSoon/werft#3016).
@@ -119,7 +120,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 대화 칸(`conversation_slots`)이 모자라면 판단은 기다리는 부른 turn뿐 아니라 에이전트가 끼어 든 스레드에 사람이 단 답글의 turn에도 칸을 남긴다. 엿들은 글의 turn에는 남기지 않는다.
   - 롤링 업그레이드 중 옛 API가 남긴 `rate_limited` 묶음의 글은 새 API가 다음 묶음에 넣어 판단한다.
 - **역할마다 DB 연결이 하나 는다**(JeongJaeSoon/werft#3042). api, scheduler, reconciler, slack이 트랜잭션의 알림을 commit 뒤에 보내는 연결을 풀 밖에 하나씩 둔다(`werft:api-notify`, `werft:scheduler-notify` 등). 기본값 설치는 올릴 때 할 일이 없다. 연결 수가 빠듯한 DB는 `max_connections`와 견준다.
-  - Helm 기본값으로 늘 열려 있을 수 있는 연결이 48에서 53으로, Compose는 34에서 38로 는다. api replica 하나는 15, slack은 10이다.
+  - Helm 기본값으로 늘 열려 있을 수 있는 연결이 48에서 53으로, Compose는 35에서 39로 는다. api replica 하나는 15, slack은 10이다. Compose의 scheduler는 설치가 살피는 서비스의 주소를 읽는 연결(`werft:inspected-addresses`)을 하나 더 두어 8이다. 이 연결은 JeongJaeSoon/werft#2650부터 있었고, 앞선 판의 Compose 합 34는 이를 세지 않은 값이다.
   - 알림 전용 연결이 역할마다 하나 늘어, 모두 켠 최악 합(대화 런타임, metrics, 겹친 job 포함)이 90에서 95가 된다. 기본 `max_connections` 100에서 superuser 몫 3을 빼면 여유가 2개뿐이다. 이렇게 쓰는 설치는 `max_connections`를 120 이상으로 올린다.
   - 알림이 commit과 따로 나간다. commit 직후 프로세스가 죽으면 그 알림은 빠지고, 읽는 쪽이 주기로 다시 읽어 메운다. 웹의 세션 이벤트는 최대 15초, 쉬는 worker의 다음 입력은 최대 5초 늦을 수 있다.
 - **Slack에서 Werft 안내는 작은 회색 줄 하나로 보이고, "AI 에이전트" 꼬리줄이 붙지 않는다**(JeongJaeSoon/werft#2966). 올리는 것 말고 따로 할 일은 없다. 마이그레이션은 없다.
