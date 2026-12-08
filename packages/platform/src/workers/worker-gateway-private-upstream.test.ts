@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  ConnectionNetwork,
-  EgressUpstream,
-  SessionCatalog,
-} from "../catalog/catalog.ts";
+import type { ConnectionNetwork, SessionCatalog } from "../catalog/catalog.ts";
+import type { EgressUpstream } from "../catalog/egress-upstreams.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import {
   CONVERSATION_CALL_TOKEN_PREFIX,

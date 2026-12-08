@@ -9,6 +9,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresMemberStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   invites,
@@ -24,7 +25,6 @@ import { deletedBy } from "../soft-delete.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { memberManageAllow } from "../testing/member-manage-allow.ts";
 import { signInWithExternalIdentity } from "./identity.ts";
-import { createPostgresMemberStore } from "./members.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const ISSUER = "https://accounts.google.com";
