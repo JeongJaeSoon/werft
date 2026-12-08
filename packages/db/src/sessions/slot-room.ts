@@ -1,17 +1,19 @@
 import {
   type ExecutionBackend as ExecutionBackendKind,
   parseSessionId,
+  TURN_SLOT_YIELDED_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type {
-  PersonWait,
-  PersonWaits,
-  SchedulerStore,
-  SlotTurn,
+import {
+  type PersonWait,
+  type PersonWaits,
+  type SchedulerStore,
+  SEAT_RULES,
+  type SlotTurn,
 } from "@werft-ai/platform";
 import {
   and,
@@ -175,6 +177,28 @@ export function turnYieldStore(
       // By the database's clock against the turn's own start, as long work
       // is told.
       const ranSec = sql<number>`extract(epoch FROM ${DB_NOW} - ${turns.startedAt})`;
+      // A turn carried on from another is in line from when it was carried;
+      // its work was asked for when the first turn of the chain was.
+      const requestedAt = sql<Date | string>`(
+        WITH RECURSIVE chain(sequence, since, carried_from) AS (
+          SELECT ${turns.sequence}, ${turnQueueRead.since},
+            ${turns.requesterAuth} #>> '{carried_from,turn}'
+          UNION ALL
+          SELECT earlier.sequence,
+            COALESCE(earlier.queue_since, earlier.created_at),
+            earlier.requester_auth #>> '{carried_from,turn}'
+          FROM chain
+          JOIN ${turns} earlier
+            ON earlier.session_id = ${turns.sessionId}
+            AND earlier.sequence::text = chain.carried_from
+            AND earlier.sequence < chain.sequence
+        )
+        SELECT since FROM chain ORDER BY sequence LIMIT 1)`;
+      const yieldedRecently = sql<boolean>`EXISTS (
+        SELECT 1 FROM ${turns} yielded
+        WHERE yielded.session_id = ${turns.sessionId}
+          AND yielded.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+          AND yielded.ended_at > ${fromDbNow(-SEAT_RULES.yieldedRecentlyMs)})`;
       const rows = await db
         .select({
           executionId: workerLaunches.executionId,
@@ -185,6 +209,8 @@ export function turnYieldStore(
           source: sql<QueueSourceKey>`${turnQueueRead.source}`,
           ranSec,
           asked: sql<boolean>`${turns.boundaryStopReason} = 'yield'`,
+          requestedAt,
+          yieldedRecently,
         })
         .from(workerLaunches)
         .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
@@ -226,6 +252,8 @@ export function turnYieldStore(
           source: row.source,
           ranMs: Math.round(Number(row.ranSec) * 1_000),
           asked: row.asked === true,
+          requestedAt: new Date(row.requestedAt),
+          yieldedRecently: row.yieldedRecently === true,
         }));
     },
 

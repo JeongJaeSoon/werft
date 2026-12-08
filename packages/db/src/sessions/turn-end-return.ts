@@ -146,10 +146,7 @@ export async function handsSlotBack(
     source: input.turn.queueSource ?? queueSourceKeySchema.parse("chat"),
   };
   const inLine = awaitingLaunch(tx, input.budget);
-  const longWork = {
-    turnSec: seats.longTurnSec,
-    sessionSec: seats.longSessionSec,
-  };
+  const longWork = { turnSec: seats.longTurnSec };
   const judged = async (): Promise<boolean> => {
     const [someone] = await tx
       .select({ sessionId: unassignedSessions.sessionId })

@@ -5,8 +5,34 @@ import type {
 import type {
   DeliveredControl,
   PendingControlInput,
+  PendingControlResult,
+  WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
 import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+
+/**
+ * A turn polls every second whether or not anything waits, and the fenced
+ * read locks the session row each time, the row every writer of the session
+ * and the attempt's heartbeat queue behind. A poll that reports nothing asks
+ * first, without a lock, whether that read would hand anything over. An
+ * answer that lands after the question is the next poll's, as one that
+ * lands between polls always was.
+ */
+export async function pollPendingControl(
+  store: WorkerPendingStore,
+  fence: WorkerFence,
+  request: PendingControlRequest,
+): Promise<PendingControlResult> {
+  const input = pendingControlInputOf(fence, request);
+  const reports =
+    input.settled.length > 0 ||
+    input.delivered !== undefined ||
+    request.attached !== undefined;
+  if (!reports && !(await store.pendingControlDue(input))) {
+    return { outcome: "ok", answers: [], control: null };
+  }
+  return store.pendingControlAtomic(input);
+}
 
 /** A pending-control poll as the store takes it. */
 export function pendingControlInputOf(

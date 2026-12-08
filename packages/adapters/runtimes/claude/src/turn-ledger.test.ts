@@ -292,6 +292,29 @@ describe("checkpoint quiescence", () => {
     expect(ledger.parkable()).toMatchObject({ background: true });
   });
 
+  test("a Monitor watch counts as background work, whichever task the engine runs it as, ambient included", () => {
+    // As the pinned engine reports them: a command watch is a local_bash
+    // task of shell_kind monitor, the others are monitor tasks of their own.
+    const watches = [
+      { task_type: "local_bash", shell_kind: "monitor" },
+      { task_type: "monitor_mcp" },
+      { task_type: "monitor_ws", ambient: true },
+    ];
+    for (const watch of watches) {
+      const ledger = new TurnLedger("s1");
+      ledger.observe({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: [{ task_id: "m1", description: "watch the build", ...watch }],
+      });
+      expect(ledger.parkable()).toEqual({
+        ok: false,
+        reason: "tool_executing",
+        background: true,
+      });
+    }
+  });
+
   test("a background task keeps writing after the turn's result", () => {
     const ledger = new TurnLedger("s1");
     ledger.queued("a");

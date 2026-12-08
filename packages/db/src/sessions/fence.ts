@@ -288,6 +288,48 @@ export async function holdAttemptFence(
   return fenceRejection(row, { ...input, ...attempt }, leaseHeld(attempt, at));
 }
 
+// The session row, then the attempt row, locked for update: every fenced
+// write takes them in this order. Columns come out as s_<column> and
+// a_<column>.
+export function lockFenceRows(tx: Database, fence: WorkerFence) {
+  return tx
+    .select({
+      session: prefixed(getTableColumns(sessions), "s_"),
+      attempt: prefixed(getTableColumns(attempts), "a_"),
+    })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .where(
+      and(eq(sessions.id, fence.sessionId), eq(attempts.id, fence.attemptId)),
+    )
+    .limit(1)
+    .for("update");
+}
+
+/**
+ * fenceRejection as SQL over a row of lockFenceRows, its columns named as
+ * they come out, with the lease judged at `at`: 'stale_epoch',
+ * 'lease_expired' or 'ok'.
+ */
+export function lockedFenceVerdict(fence: WorkerFence, at: SQL): SQL {
+  const ended = sql.join(
+    ENDED_ATTEMPT_STATES.map((state) => sql`${state}`),
+    sql`, `,
+  );
+  return sql`CASE
+    WHEN NOT ("s_lease_epoch" = ${fence.leaseEpoch}
+      AND "a_lease_epoch" = ${fence.leaseEpoch}
+      AND "s_execution_generation" = ${fence.executionGeneration}
+      AND "a_execution_generation" = ${fence.executionGeneration}
+      AND "s_auth_revision" = ${fence.authRevision}
+      AND "a_auth_revision" = ${fence.authRevision}
+      AND "a_state" NOT IN (${ended}))
+    THEN 'stale_epoch'
+    WHEN NOT ("a_lease_expires_at" > ${at})
+    THEN 'lease_expired'
+    ELSE 'ok' END`;
+}
+
 // Locks the session and attempt rows and judges the fence on them; an
 // unknown binding is STALE_EPOCH. One statement: the clock is read in the
 // outer SELECT, above the CTE's row lock, so it is taken after any lock wait
@@ -296,20 +338,7 @@ export async function acquireFence(
   tx: Database,
   fence: WorkerFence,
 ): Promise<Fenced> {
-  const locked = tx.$with("fence_locked").as(
-    tx
-      .select({
-        session: prefixed(getTableColumns(sessions), "s_"),
-        attempt: prefixed(getTableColumns(attempts), "a_"),
-      })
-      .from(sessions)
-      .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
-      .where(
-        and(eq(sessions.id, fence.sessionId), eq(attempts.id, fence.attemptId)),
-      )
-      .limit(1)
-      .for("update"),
-  );
+  const locked = tx.$with("fence_locked").as(lockFenceRows(tx, fence));
   const [row] = await tx
     .with(locked)
     .select({

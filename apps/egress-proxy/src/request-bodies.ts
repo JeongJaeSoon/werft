@@ -1,5 +1,7 @@
 /** Credential route request bodies: whose room they are held in, and how they are read. */
+import { readFileSync } from "node:fs";
 import type { EgressPurpose } from "./credential.ts";
+import type { ProxyLogger } from "./logger.ts";
 
 /**
  * Request body bytes all routes that are neither the object store nor a
@@ -16,6 +18,144 @@ export function bodyRoomOf(purpose: EgressPurpose): BodyRoom {
   if (purpose === "object_store") return "stored";
   return purpose === "provider" ? "called" : "other";
 }
+
+/** The rooms when the container's memory is not known: 512, 512 and 128 MiB. */
+export const DEFAULT_BODY_ROOM_MIB: Readonly<Record<BodyRoom, number>> = {
+  stored: 512,
+  called: 512,
+  other: 128,
+};
+
+/**
+ * The largest single body each room's routes take (credential.ts), so one
+ * always fits however little memory the container has.
+ */
+export const BODY_ROOM_FLOOR_MIB: Readonly<Record<BodyRoom, number>> = {
+  stored: 512,
+  called: 32,
+  other: 32,
+};
+
+/**
+ * Measured on Linux (oven/bun:1.3.14, VmRSS): the most resident memory per
+ * body byte held across four runs. The working is in infra/compose.core.yml.
+ */
+const RSS_PER_BODY_BYTE = 2.02;
+
+/** Response queues 64 + forward proxy queues 2048 + Bun itself 256. */
+const BESIDE_BODIES_MIB = 64 + 2048 + 256;
+
+/**
+ * Memory the solved rooms leave untaken: a forward queue can run tens of MiB
+ * past its 4 MiB in one read event (infra/compose.core.yml), and several at
+ * once would otherwise meet the OOM killer. Only the solving takes it off;
+ * `fits` does not.
+ */
+export const BODY_ROOM_HEADROOM_MIB = 512;
+
+const MIB = 1024 * 1024;
+
+/** cgroup v2 first, then v1. */
+const MEMORY_FILES = [
+  "/sys/fs/cgroup/memory.max",
+  "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+] as const;
+
+function readOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The container's memory in MiB, or null when none is set or none is readable. */
+export function containerMemoryMib(
+  read: (path: string) => string | null = readOrNull,
+): number | null {
+  for (const path of MEMORY_FILES) {
+    const text = read(path)?.trim();
+    if (text === undefined) continue;
+    const bytes = Number(text);
+    // "max" on v2; v1 says "none set" with a number near 2^63.
+    if (!Number.isSafeInteger(bytes) || bytes <= 0) return null;
+    return bytes / MIB;
+  }
+  return null;
+}
+
+/**
+ * Each room in MiB, solved from the container's memory:
+ * rooms x 2.02 + 2368 MiB + 512 MiB headroom < memory, shared 4:4:1 as the
+ * defaults are, each at least its largest single body. `given` (the env)
+ * wins. `fits` is false when the rooms take more than the memory leaves for
+ * them, headroom not counted.
+ */
+export function bodyRoomsFor(
+  memoryMib: number | null,
+  given: Partial<Record<BodyRoom, number>>,
+): { rooms: Record<BodyRoom, number>; fits: boolean } {
+  const spare =
+    memoryMib === null
+      ? null
+      : (memoryMib - BESIDE_BODIES_MIB - BODY_ROOM_HEADROOM_MIB) /
+        RSS_PER_BODY_BYTE;
+  const solved = (room: BodyRoom, parts: number) =>
+    spare === null
+      ? DEFAULT_BODY_ROOM_MIB[room]
+      : Math.max(BODY_ROOM_FLOOR_MIB[room], Math.floor((spare * parts) / 9));
+  const rooms = {
+    stored: given.stored ?? solved("stored", 4),
+    called: given.called ?? solved("called", 4),
+    other: given.other ?? solved("other", 1),
+  };
+  const bodies = rooms.stored + rooms.called + rooms.other;
+  const fits =
+    memoryMib === null ||
+    bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
+  return { rooms, fits };
+}
+
+/** `bodyRoomsFor`, with the startup log lines it calls for. */
+export function bodyRoomsAtStart(
+  memoryMib: number | null,
+  given: Partial<Record<BodyRoom, number>>,
+  logger: ProxyLogger,
+): Record<BodyRoom, number> {
+  const { rooms, fits } = bodyRoomsFor(memoryMib, given);
+  const roomFields = {
+    memoryMib,
+    objectStoreMib: rooms.stored,
+    modelMib: rooms.called,
+    otherMib: rooms.other,
+  };
+  logger.info("Request body rooms set from container memory", roomFields);
+  if (!fits) {
+    logger.warn(
+      "Request body rooms take more than the container memory leaves for them; bodies piling up may run the proxy out of memory",
+      roomFields,
+    );
+  }
+  const underFloor = (Object.keys(BODY_ROOM_FLOOR_MIB) as BodyRoom[])
+    .filter((room) => (given[room] ?? Infinity) < BODY_ROOM_FLOOR_MIB[room])
+    .map(
+      (room) =>
+        `${ROOM_FIELD[room]} ${given[room]} under ${BODY_ROOM_FLOOR_MIB[room]}`,
+    );
+  if (underFloor.length > 0) {
+    logger.warn(
+      "Request body rooms set under the largest single body their routes take; a body larger than its room is refused at once",
+      { underFloor: underFloor.join(", ") },
+    );
+  }
+  return rooms;
+}
+
+const ROOM_FIELD: Readonly<Record<BodyRoom, string>> = {
+  stored: "objectStoreMib",
+  called: "modelMib",
+  other: "otherMib",
+};
 
 /** One request's bytes in its room: grown as a chunked body arrives, freed once. */
 export type HeldBody = {
@@ -75,6 +215,31 @@ export async function arrivingWithin<T>(
   }
 }
 
+/**
+ * When the stall of each body being read is due: the clock time at which its
+ * read will have waited the idle time out. Gone once the body is read.
+ */
+const stallDueAt = new WeakMap<ReadableStream<Uint8Array>, number>();
+
+/**
+ * Throws what `stall` was aborted with, first aborting it with a
+ * BodyStalledError where the stall of `body` is due by the clock at `now`.
+ * The timer of arrivingWithin says the same when its turn comes; a wait that
+ * ends at that very instant asks here, so that which of the two timers ran
+ * first does not choose the answer.
+ */
+export function throwIfStalled(
+  stall: AbortController,
+  body: ReadableStream<Uint8Array> | null,
+  now = performance.now(),
+): void {
+  const dueAt = body === null ? undefined : stallDueAt.get(body);
+  if (dueAt !== undefined && now >= dueAt) {
+    stall.abort(new BodyStalledError());
+  }
+  stall.signal.throwIfAborted();
+}
+
 /** What a chunked body is copied into while its length is not yet known. */
 const BLOCK_BYTES = 64 * 1024;
 
@@ -107,6 +272,7 @@ export async function readWhole(
     const blocks: Uint8Array[] = [];
     let total = 0;
     for (;;) {
+      stallDueAt.set(body, performance.now() + idleMs);
       const next = await arrivingWithin(reader.read(), idleMs);
       signal.throwIfAborted();
       if (next.done) break;
@@ -134,6 +300,7 @@ export async function readWhole(
     if (error instanceof BodyStalledError) reader.cancel().catch(() => {});
     throw error;
   } finally {
+    stallDueAt.delete(body);
     signal.removeEventListener("abort", stop);
   }
 }

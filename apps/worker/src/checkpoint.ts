@@ -128,6 +128,13 @@ export interface WorkerCheckpointPort {
    * succeeds. Throws only when the attempt no longer owns the session.
    */
   parkBlocked?(resume: string): Promise<string | undefined>;
+  /** How long the last capture that got to its publish took, in ms. */
+  lastCaptureMs?(): number | undefined;
+  /**
+   * Why a capture of the workspace would be refused, judged now without
+   * writing to it (workspace-capture.ts `workspaceRefusal`).
+   */
+  workspaceRefused?(): Promise<string | undefined>;
   /**
    * When the transcript mirror last took a write, for the heartbeat; absent
    * while no mirror is bound.

@@ -115,6 +115,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
+      # The domains this run plans, in a step name the jobs API shows: a main
+      # push of the same tree reads a PR run's narrowed choice here
+      # (ci-reuse.sh).
+      - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
       - id: sdk
         name: Plan SDK consumer check
         env:
@@ -243,6 +248,9 @@ jobs:
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
           UNIT_PARTS: ${{ steps.units.outputs.matrix }}
           DOCS_ONLY: ${{ steps.plan.outputs.docs_only }}
+          # The domains a pull request with this push's diff would run; none
+          # for a release or changelog commit, which keeps every domain.
+          SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
       # this push skips k8s-smoke only because the PR run of its tree passed it.
@@ -284,14 +292,10 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
-    permissions:
-      contents: read
-      # baseline-ratchet.ts reads the pull request's labels.
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge's first parent, which baseline-ratchet.ts compares with.
+          # The merge's first parent, which shipped-migrations.ts compares with.
           fetch-depth: 2
       - uses: ./.github/actions/bun-setup
       - id: install
@@ -311,10 +315,27 @@ jobs:
         env:
           SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
-      # The baselines only shrink against the main this run merges the head
-      # onto; the label is read live, so a re-run sees a new one.
-      - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
-        env:
+
+  # The baselines only shrink against the main this run merges the head onto.
+  # A job of its own, not a step of `static`: the label is read live, so once
+  # it is on the pull request `gh run rerun <run id> --failed` re-runs this job
+  # and `check` without the typecheck and lint. The script and the baseline
+  # files import no package, so nothing is installed.
+  baseline-ratchet:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      # baseline-ratchet.ts reads the pull request's labels.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge's first parent, which baseline-ratchet.ts compares with.
+          fetch-depth: 2
+      - uses: ./.github/actions/bun-setup
+      - env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_REPO: ${{ github.repository }}
@@ -382,7 +403,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, check-part, integration-domain, docs-checks, docs, demo, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
+    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, demo, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -395,6 +416,8 @@ jobs:
           RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
+          BASELINE: ${{ needs.baseline-ratchet.result }}
+          EVENT: ${{ github.event_name }}
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -405,6 +428,11 @@ jobs:
             success:* | skipped:reused) ;;
             *) echo "::error::check (static) did not pass"; exit 1 ;;
           esac
+          # The ratchet runs on every pull request and on nothing else: there
+          # only its success passes, and elsewhere only its skip.
+          want=skipped
+          [ "$EVENT" != pull_request ] || want=success
+          [ "$BASELINE" = "$want" ] || { echo "::error::baseline-ratchet was ${BASELINE:-missing}, not $want"; exit 1; }
           case "$TESTS:$DOCS_ONLY:$RESULT:$DOCS:${REUSED:+reused}" in
             true:false:success:skipped:) echo "check: all planned tests passed" ;;
             false:true:skipped:success:) echo "check: documentation policy tests passed; product tests are not needed" ;;
