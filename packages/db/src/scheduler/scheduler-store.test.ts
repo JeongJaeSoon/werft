@@ -2926,6 +2926,35 @@ describe("long work in line waits only behind short work: no count of long work 
       });
       expect(await pickedInOrder()).toEqual([short, back, fresh]);
     });
+
+    test("read one at a time, a session coming back whose first queued turn is a person's is read after the short session and before new long work that came first", async () => {
+      const fresh = await newLongInLine({ owner: ONE, waitedS: 600 });
+      const back = await yieldedInLine(
+        RAN_LONG_S,
+        {},
+        { owner: ONE, waitedS: 300, personAhead: true },
+      );
+      const short = await shortInLine({ owner: ONE, waitedS: 10 });
+
+      const read: string[] = [];
+      for (const expected of [short, back, fresh]) {
+        const line = await store.inspectDemand({ limit: 1, excluding: read });
+        expect(
+          line.waiting.map((waits) => ({
+            sessionId: `${waits.sessionId}`,
+            long: waits.long,
+            carriesYield: waits.carriesYield === true,
+          })),
+        ).toEqual([
+          {
+            sessionId: expected,
+            long: expected === fresh,
+            carriesYield: expected === back,
+          },
+        ]);
+        read.push(expected);
+      }
+    });
   });
 });
 

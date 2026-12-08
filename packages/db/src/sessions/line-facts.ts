@@ -162,7 +162,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
- * again at its end.
+ * again at its end. A session coming back to carry a yielded turn on stands
+ * with the sessions coming back even when its first queued turn is a
+ * person's.
  */
 export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
   return sql`
