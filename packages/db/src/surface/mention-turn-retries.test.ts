@@ -561,3 +561,111 @@ test("a mention's try its writer never queued is told once, as its one line, to 
   );
   expect(await retries.tell(await unqueued(), "unfinished")).toBe("silent");
 });
+
+/**
+ * A try of `input` that ended with no decision `ageMs` before AT for
+ * `endReason`, its topic's place refused it when `refused`.
+ */
+async function undecidedTry(c: {
+  input: string;
+  attempt: number;
+  ageMs: number;
+  endReason: string;
+  refused?: boolean;
+}) {
+  const { turn } = await tryOf({
+    ageMs: c.ageMs,
+    input: c.input,
+    attempt: c.attempt,
+    state: "ended",
+    engagement: c.attempt === 1 ? "mention" : null,
+  });
+  await client.query(
+    `UPDATE conversation_turns SET state = 'no_decision', ended_at = created_at,
+       end_reason = $2
+     WHERE id = $1`,
+    [turn, c.endReason],
+  );
+  // Queued by the writer's clock, to be taken at once.
+  await client.query(
+    `UPDATE conversation_turn_queue SET take_by = $2, take_ms = 0
+     WHERE turn_id = $1`,
+    [turn, new Date(AT.getTime() - c.ageMs)],
+  );
+  await client.query(
+    `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+       connection_id, path, model, max_tokens, max_request_bytes, call_key,
+       expires_at, refusal)
+     VALUES ($1, $2, 'user', 'conn', '/v1/messages', 'model', 256, 4096, $3,
+       now() + interval '1 hour', $4)`,
+    [
+      turn,
+      randomBytes(32),
+      `turn-${turn}:m2`,
+      c.refused === true ? "concurrency" : null,
+    ],
+  );
+  return turn;
+}
+
+test("a try's clock reads its input's tries: those that ended outside the model apart from the model's three, the first try's time, and what tries refused a place held after it", async () => {
+  const input = randomUUID();
+  // Refused before any try counted: neither the first try nor time held.
+  await undecidedTry({
+    input,
+    attempt: 1,
+    ageMs: 50 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  await undecidedTry({
+    input,
+    attempt: 2,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+  // Holds its place from when it was queued to when the try after it was.
+  await undecidedTry({
+    input,
+    attempt: 3,
+    ageMs: 30 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  await undecidedTry({
+    input,
+    attempt: 4,
+    ageMs: 18 * MINUTE_MS,
+    endReason: "completed_no_decision",
+  });
+  const last = await undecidedTry({
+    input,
+    attempt: 5,
+    ageMs: 10 * MINUTE_MS,
+    endReason: "not_taken",
+  });
+
+  expect(await retriesOf().attemptOf(last)).toMatchObject({
+    attempt: 5,
+    counted: 1,
+    outsideTries: 2,
+    firstTriedAt: new Date(AT.getTime() - 40 * MINUTE_MS),
+    placeHeldMs: 12 * MINUTE_MS,
+  });
+});
+
+test("a try given up after its tries writes gave_up_after_retries as its turn's end, over the reason its try ended for", async () => {
+  const turn = await undecidedTry({
+    input: randomUUID(),
+    attempt: 1,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+
+  await retriesOf().gaveUp(turn);
+  const { rows } = await client.query<{ end_reason: string }>(
+    "SELECT end_reason FROM conversation_turns WHERE id = $1",
+    [turn],
+  );
+  expect(rows).toEqual([{ end_reason: "gave_up_after_retries" }]);
+});

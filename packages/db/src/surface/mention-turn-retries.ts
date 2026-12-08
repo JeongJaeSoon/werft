@@ -2,8 +2,10 @@ import {
   type ConversationCallRefusedBy,
   type ConversationId,
   type ConversationInputId,
+  type ConversationJudgmentId,
   type ConversationTopicId,
   type ConversationTurnId,
+  type ConversationTurnPriorityClass,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -19,6 +21,7 @@ import type {
   MentionTurnRetryStore,
   SecretKey,
   StoredSourceSet,
+  UnaskedTurnRetryRequests,
   WebInputTurnRetryRequest,
   WebInputTurnRetryRequests,
 } from "@werft-ai/platform";
@@ -32,6 +35,8 @@ import {
   countedTries,
   inputTexts,
   keptTurnRequest,
+  outsideTry,
+  placeRefusedTry,
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -59,15 +64,17 @@ const waitNoticeKeyOf = (inputId: SQL) =>
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
- * is told, and the input a next try is written from. Every line goes in the
- * turn's topic thread, with the turn's sources, so a delete stops it.
+ * is told, and the input a next try is written from, an unasked turn's too.
+ * Every line goes in the turn's topic thread, with the turn's sources, so a
+ * delete stops it.
  */
 export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
-  WebInputTurnRetryRequests {
+  WebInputTurnRetryRequests &
+  UnaskedTurnRetryRequests {
   return {
     async attemptOf(turnId): Promise<MentionTurnAttempt | null> {
       const [row] = rowsOf<{
@@ -80,12 +87,16 @@ export function createPostgresMentionTurnRetries(
         waited_on_provider: boolean;
         call_too_large: boolean;
         waited_out: boolean;
+        outside_tries: number | string;
+        first_tried_at: Date | string | null;
+        place_held_ms: number | string | null;
       }>(
         await db.execute(sql`
           SELECT q.input_id, q.attempt, q.ended_at,
             coalesce(cp.waited_on_provider, false) AS waited_on_provider,
             coalesce(cp.call_too_large, false) AS call_too_large,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
+            clock.outside_tries, clock.first_tried_at, clock.place_held_ms,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
               OR EXISTS (SELECT 1 FROM slack_outbox o
                 WHERE o.conversation_turn_id = t.id
@@ -109,6 +120,36 @@ export function createPostgresMentionTurnRetries(
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
           LEFT JOIN conversation_turn_permits cp ON cp.turn_id = t.id
+          -- The input's tries up to this one, for those that ended outside
+          -- the model: how many, and the time they are given up by. A try
+          -- refused a place holds it from when it was queued to when the
+          -- try after it was, and counts only after the first counted try.
+          -- When a try was queued is read by the writer's clock, as its end
+          -- is: its take time less how long it had to be taken in.
+          CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE w.outside)::int AS outside_tries,
+              min(w.queued_at) FILTER (WHERE NOT w.refused) AS first_tried_at,
+              (extract(epoch FROM coalesce(sum(w.next_at - w.queued_at)
+                FILTER (WHERE w.refused AND w.queued_at > w.first_counted),
+                interval '0')) * 1000)::bigint AS place_held_ms
+            FROM (
+              SELECT v.*,
+                lead(v.queued_at) OVER (ORDER BY v.attempt) AS next_at,
+                min(v.queued_at) FILTER (WHERE NOT v.refused)
+                  OVER () AS first_counted
+              FROM (
+                SELECT c.attempt,
+                  c.take_by - make_interval(secs => c.take_ms / 1000.0)
+                    AS queued_at,
+                  coalesce(${placeRefusedTry(sql`cp2`)}, false) AS refused,
+                  coalesce(${outsideTry(sql`ct2`)}, false) AS outside
+                FROM conversation_turn_queue c
+                LEFT JOIN conversation_turn_permits cp2
+                  ON cp2.turn_id = c.turn_id
+                LEFT JOIN conversation_turns ct2 ON ct2.id = c.turn_id
+                WHERE c.input_id = q.input_id AND c.attempt <= q.attempt) v
+            ) w
+          ) clock
           WHERE q.turn_id = ${turnId}::uuid AND t.origin = 'm2'
             -- A try an emergency stop ended, read whenever: none follows it.
             AND (q.outcome IS NULL
@@ -119,6 +160,10 @@ export function createPostgresMentionTurnRetries(
         inputId: row.input_id,
         attempt: Number(row.attempt),
         counted: Number(row.counted),
+        outsideTries: Number(row.outside_tries),
+        firstTriedAt:
+          row.first_tried_at === null ? null : new Date(row.first_tried_at),
+        placeHeldMs: Number(row.place_held_ms ?? 0),
         endedAt: row.ended_at === null ? null : new Date(row.ended_at),
         wentOut: row.went_out,
         callInFlight: row.call_in_flight,
@@ -277,6 +322,59 @@ export function createPostgresMentionTurnRetries(
 
     async letGo(turnId) {
       await releaseKeptTurnRequest(db, turnId);
+    },
+
+    async gaveUp(turnId) {
+      await db.execute(sql`
+        UPDATE conversation_turns SET end_reason = 'gave_up_after_retries'
+        WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
+    },
+
+    async unaskedRequestOf(turnId) {
+      const [turn] = rowsOf<{
+        judgment_id: ConversationJudgmentId;
+        priority_class: ConversationTurnPriorityClass;
+        workspace_id: string;
+        agent_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
+        team_id: string;
+        channel_id: string;
+        target_ts: string;
+        input_id: ConversationInputId;
+        attempt: number;
+      }>(
+        await db.execute(sql`
+          SELECT j.id AS judgment_id, q.priority_class, t.workspace_id,
+            t.agent_id, t.conversation_id, t.topic_id,
+            j.slack_team_id AS team_id, j.slack_channel_id AS channel_id,
+            j.target_ts, q.input_id, q.attempt
+          FROM conversation_judgments j
+          JOIN conversation_turns t ON t.id = j.turn_id
+          JOIN conversation_turn_queue q ON q.turn_id = t.id
+          WHERE j.turn_id = ${turnId}::uuid AND j.answer IS NULL
+            AND j.target_ts IS NOT NULL AND t.topic_id IS NOT NULL
+            -- A By The Way question's turn goes to its work instead.
+            AND q.priority_class IN ('engaged', 'overheard')`),
+      );
+      if (turn === undefined) return null;
+      const text = await keptTurnRequest(db, secretKey, turnId);
+      if (text === null) return null;
+      return {
+        judgmentId: turn.judgment_id,
+        priorityClass: turn.priority_class,
+        workspaceId: turn.workspace_id,
+        agentId: turn.agent_id,
+        conversationId: turn.conversation_id,
+        topicId: turn.topic_id,
+        teamId: turn.team_id,
+        channelId: turn.channel_id,
+        target: { inputId: turn.input_id, ts: turn.target_ts },
+        text,
+        // The try it follows holds them: the issue takes them from it.
+        sources: [],
+        attempt: Number(turn.attempt),
+      };
     },
 
     async waitedPast(waitMs, limit, at) {

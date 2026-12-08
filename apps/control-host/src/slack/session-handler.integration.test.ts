@@ -115,6 +115,7 @@ import {
   type M1Spoken,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   MENTION_TURN_WAIT_LINE_MS,
@@ -4158,6 +4159,16 @@ describe.each(ENGINES)(
         result,
         now: new Date(),
       });
+    /**
+     * Moves every try of `turnId`'s input `ms` back, as if queued that long
+     * ago: when a try was queued is read as its take time less its wait.
+     */
+    const olderBy = (turnId: ConversationTurnId, ms: number) =>
+      db.execute(sql`
+        UPDATE conversation_turn_queue
+        SET take_by = take_by - make_interval(secs => ${ms / 1000})
+        WHERE input_id = (SELECT input_id FROM conversation_turn_queue
+          WHERE turn_id = ${turnId}::uuid)`);
     const decide = (
       turn: { turn_id: ConversationTurnId; lease_id: string },
       body: string,
@@ -6638,7 +6649,7 @@ describe.each(ENGINES)(
       ],
       [
         "a failure",
-        (turn) => report(turn, { outcome: "failed", reason: "engine_failed" }),
+        (turn) => report(turn, { outcome: "failed", reason: "runtime_failed" }),
         { state: "no_decision", limitReached: null },
         3,
       ],
@@ -6657,7 +6668,7 @@ describe.each(ENGINES)(
             .update(schema.conversationTurnPermits)
             .set({ refusal: "budget" })
             .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
-          await report(turn, { outcome: "failed", reason: "engine_failed" });
+          await report(turn, { outcome: "failed", reason: "runtime_failed" });
         },
         { state: "no_decision", limitReached: null },
         1,
@@ -6673,6 +6684,9 @@ describe.each(ENGINES)(
             .update(schema.conversationTurnQueue)
             .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
             .where(eq(schema.conversationTurnQueue.turnId, turn.turn_id));
+          // Tried again by time, not by its tries: each try ten minutes on,
+          // the third's next would come past the time it is given up by.
+          await olderBy(turn.turn_id, 10 * 60_000);
         },
         { state: "no_decision", limitReached: "time_limit" },
         3,
@@ -6686,9 +6700,10 @@ describe.each(ENGINES)(
         for (let tried = 1; tried <= tries; tried += 1) {
           await end(await leased());
           await endings();
-          // Past the wait before the third try.
+          // Past the wait before the third try, and before a try again of
+          // a second try that ended outside the model.
           await endings(
-            new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
+            new Date(Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1),
           );
           // A try again keeps the thread processing: nothing is said to Slack.
           expect(statusesOf("100.000100").at(-1)).toBe(
@@ -6716,7 +6731,7 @@ describe.each(ENGINES)(
           await end(await leased());
           await endings();
           await endings(
-            new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
+            new Date(Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1),
           );
         }
         expect(slack.statuses).toEqual([
@@ -7080,7 +7095,7 @@ describe.each(ENGINES)(
         expect(call.outcome).toBe("ok");
         await call.settle();
         if (tried < MENTION_TURN_ATTEMPTS) {
-          await report(turn, { outcome: "failed", reason: "engine_failed" });
+          await report(turn, { outcome: "failed", reason: "runtime_failed" });
         } else {
           expect(await decide(turn, "Here it is.")).toMatchObject({
             outcome: "recorded",
@@ -7135,7 +7150,7 @@ describe.each(ENGINES)(
         const call = await callOn(turn);
         expect(call.outcome).toBe("ok");
         await call.settle();
-        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        await report(turn, { outcome: "failed", reason: "runtime_failed" });
         ended.push(await endings());
         await endings(
           new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
@@ -7170,6 +7185,73 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
+    test("an engine failure is tried again 10 s after it ended, the next 30 s after, past three tries, and given up as gave_up_after_retries once its next try would come past 30 min from its first: one retry line and one failure line", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const passes: [number, number][] = [];
+      const passAfter = async (ms: number) => {
+        const pass = await endings(new Date(Date.now() + ms));
+        passes.push([pass.retried, pass.gaveUp]);
+      };
+      const failed = async () => {
+        const turn = await leased();
+        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        return turn;
+      };
+      await failed();
+      await passAfter(9_000);
+      await passAfter(10_001);
+      await failed();
+      await passAfter(10_001);
+      await passAfter(30_001);
+      await failed();
+      await passAfter(60_001);
+      // The fourth try's next comes 2 min after it, 30 min since the first.
+      const fourth = await leased();
+      await olderBy(fourth.turn_id, 28 * 60_000);
+      await report(fourth, { outcome: "failed", reason: "engine_failed" });
+      await passAfter(120_001);
+
+      expect(passes).toEqual([
+        [0, 0],
+        [1, 0],
+        [0, 0],
+        [1, 0],
+        [1, 0],
+        [0, 1],
+      ]);
+      expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+        1, 2, 3, 4,
+      ]);
+      const ends = await db
+        .select({ endReason: schema.conversationTurns.endReason })
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+        .orderBy(asc(schema.conversationTurns.createdAt));
+      expect(ends.map((turn) => turn.endReason)).toEqual([
+        "engine_failed",
+        "engine_failed",
+        "engine_failed",
+        "gave_up_after_retries",
+      ]);
+      expect(
+        await queue().lease({
+          runtimeId: RUNTIME,
+          now: new Date(),
+          leaseMs: CONVERSATION_TURN_LEASE_MS,
+          slots: CONVERSATION_SLOTS_DEFAULT,
+        }),
+      ).toBeNull();
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+    });
+
     test("a try a budget account refused is not tried again: the account's line alone, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
@@ -7180,7 +7262,7 @@ describe.each(ENGINES)(
         .update(schema.conversationTurnPermits)
         .set({ refusal: "budget" })
         .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
       await endingsPastWait();
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
@@ -7297,7 +7379,7 @@ describe.each(ENGINES)(
       expect(await callOn(first)).toMatchObject({
         outcome: "concurrency_limited",
       });
-      await report(first, { outcome: "failed", reason: "engine_failed" });
+      await report(first, { outcome: "failed", reason: "runtime_failed" });
       expect(
         await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
@@ -7453,7 +7535,7 @@ describe.each(ENGINES)(
       const call = await callOn(turn);
       expect(call.outcome).toBe("ok");
       await call.settle();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ retried: 1, gaveUp: 0 });
       // The next try waits too, past its own 10 s: told it is tried again,
       // its thread hears no second line on the wait.
@@ -8055,7 +8137,7 @@ describe.each(ENGINES)(
       expect(await callOn(turn)).toMatchObject({
         outcome: "concurrency_limited",
       });
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(
         await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
@@ -8095,7 +8177,7 @@ describe.each(ENGINES)(
         .update(schema.conversationTurnPermits)
         .set({ refusal: "budget", refusedBy: "unknown_price_tokens" })
         .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
       await endingsPastWait();
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
@@ -8134,7 +8216,7 @@ describe.each(ENGINES)(
             unknownPriceToo: true,
           })
           .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
-        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        await report(turn, { outcome: "failed", reason: "runtime_failed" });
         expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
         await endingsPastWait();
         slack.messages.length = 0;
@@ -8154,7 +8236,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       // Something of the try is on its way to Slack: trying it again could
       // say or do it twice.
       const [app] = await db
@@ -8226,7 +8308,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       const turn = await leased();
       const call = await callOn(turn);
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
       await call.settle();
       expect(await endings()).toMatchObject({ retried: 1 });
@@ -8239,7 +8321,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       await Promise.all([endings(), endings()]);
       await endings();
@@ -8289,7 +8371,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       const turn = await leased();
       const call = await callOn(turn);
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
       await call.settle();
       // Its report came 31 s after the try ended: a pass that reads it only
@@ -8314,7 +8396,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       // As the sweep lets it go at its deadline.
       await db.execute(sql`
         UPDATE conversation_turn_queue
@@ -8335,7 +8417,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       // Pass A writes the next try and lets the input go between pass B's
       // read of the mention and what B reads after it.
       let other: Promise<unknown> | undefined;
@@ -8380,7 +8462,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       await db.execute(sql`
         CREATE FUNCTION refuse_retry_line() RETURNS trigger AS $$
         BEGIN
@@ -8446,7 +8528,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       // Stopped before a pass ends the turn, then turned on again.
       const stopped = await createPostgresSurfaceBindingStore(db).emergencyStop(
@@ -8479,7 +8561,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       await db.execute(sql`
         UPDATE agents SET conversation_rollout = 'off'
@@ -8498,7 +8580,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       // The stop lands (and the channel goes on again) after the pass read
       // the try's end and before it reads the try: as the stop leaves it.
       let stopped = false;
@@ -8542,13 +8624,13 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       expect(await endings()).toMatchObject({ retried: 1 });
       await sendOutbox();
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       // The second try waits 10 s for the third.
       expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
@@ -8588,14 +8670,14 @@ describe.each(ENGINES)(
       for (let tried = 1; tried < MENTION_TURN_ATTEMPTS; tried += 1) {
         await report(await leased(), {
           outcome: "failed",
-          reason: "engine_failed",
+          reason: "runtime_failed",
         });
         await endingsPastWait();
       }
       await sendOutbox();
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       await db.execute(sql`
         CREATE FUNCTION refuse_last_line() RETURNS trigger AS $$
@@ -8645,7 +8727,7 @@ describe.each(ENGINES)(
         .update(schema.conversationTurnPermits)
         .set({ refusal: "budget" })
         .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       await db.execute(sql`
         CREATE FUNCTION refuse_let_go() RETURNS trigger AS $$
         BEGIN
@@ -8674,14 +8756,14 @@ describe.each(ENGINES)(
       for (let tried = 1; tried < MENTION_TURN_ATTEMPTS; tried += 1) {
         await report(await leased(), {
           outcome: "failed",
-          reason: "engine_failed",
+          reason: "runtime_failed",
         });
         await endingsPastWait();
       }
       await sendOutbox();
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       // Its line not written on the first pass: the try has ended.
       await db.execute(sql`
@@ -8737,7 +8819,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       await db.execute(sql`
         CREATE FUNCTION refuse_release() RETURNS trigger AS $$
@@ -8771,14 +8853,14 @@ describe.each(ENGINES)(
       for (let tried = 1; tried < MENTION_TURN_ATTEMPTS; tried += 1) {
         await report(await leased(), {
           outcome: "failed",
-          reason: "engine_failed",
+          reason: "runtime_failed",
         });
         await endingsPastWait();
       }
       await sendOutbox();
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       let other: Awaited<ReturnType<typeof endings>> | undefined;
       const late = new Proxy(db, {
@@ -8814,7 +8896,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       expect(await endings()).toMatchObject({ retried: 1 });
       // As if the pass had not let the first try's input go yet.
@@ -8848,7 +8930,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       let turnedOff = false;
       const late = new Proxy(db, {
@@ -8894,14 +8976,14 @@ describe.each(ENGINES)(
       for (let tried = 1; tried < MENTION_TURN_ATTEMPTS; tried += 1) {
         await report(await leased(), {
           outcome: "failed",
-          reason: "engine_failed",
+          reason: "runtime_failed",
         });
         await endingsPastWait();
       }
       await sendOutbox();
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       const stopped = await createPostgresSurfaceBindingStore(db).emergencyStop(
         {
@@ -8934,7 +9016,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       let stoppedOnce = false;
       const late = new Proxy(db, {
@@ -8992,7 +9074,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       let forgot = false;
       const late = new Proxy(db, {
         get(target, name, receiver) {
@@ -9031,7 +9113,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       // Something of the try is on its way: its pass gives up on it.
       const [app] = await db
         .select({ id: schema.slackApps.id, appId: schema.slackApps.appId })
@@ -9115,7 +9197,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      await report(turn, { outcome: "failed", reason: "runtime_failed" });
       const [app] = await db
         .select({ id: schema.slackApps.id, appId: schema.slackApps.appId })
         .from(schema.slackApps)
@@ -9194,7 +9276,13 @@ describe.each(ENGINES)(
           slots: CONVERSATION_SLOTS_DEFAULT,
         }),
       ).toBeNull();
-      expect(await endings()).toMatchObject({ failed: 0, gaveUp: 1 });
+      // Untaken, it is tried again by time: its input is found gone then.
+      expect(await endings()).toMatchObject({ failed: 0, gaveUp: 0 });
+      expect(
+        await endings(
+          new Date(Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[0] + 1),
+        ),
+      ).toMatchObject({ failed: 0, gaveUp: 1 });
       const { rows } = (await db.execute(sql`
         SELECT state, turn_nonce IS NULL AS no_nonce, input_kept_until IS NULL AS not_kept
         FROM conversation_turn_queue WHERE turn_id = ${queued.id}::uuid`)) as {
@@ -9216,7 +9304,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await report(await leased(), {
         outcome: "failed",
-        reason: "engine_failed",
+        reason: "runtime_failed",
       });
       // As a first try: a deleted mention is no turn, and says nothing.
       await schema.createPostgresSlackSourceMarkStore(db).markDeleted({

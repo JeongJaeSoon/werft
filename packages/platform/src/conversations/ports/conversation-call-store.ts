@@ -386,6 +386,11 @@ export type ConversationUnsolicitedTurnInput = Omit<
   channelId: string;
   /** Slack ts of the channel's posts whose text the turn holds. */
   sources: readonly string[];
+  /**
+   * The judgment's turn its topic's place was refused to: this is its next
+   * try, holding its sources, the judgment moved to it.
+   */
+  retryOf?: ConversationTurnId;
 };
 
 export type ConversationUnsolicitedTurnIssue =

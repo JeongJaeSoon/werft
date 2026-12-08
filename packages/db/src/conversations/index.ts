@@ -32,6 +32,8 @@ export {
   countedTries,
   keptTurnRequest,
   lockTurnTopic,
+  outsideTry,
+  placeRefusedTry,
   releaseKeptTurnRequest,
   tellSlotFreed,
   turnGoneUntaken,

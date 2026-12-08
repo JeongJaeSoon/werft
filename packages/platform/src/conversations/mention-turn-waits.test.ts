@@ -87,6 +87,9 @@ function pass(
           inputId: conversationInputIdSchema.parse(randomUUID()),
           attempt: 1,
           counted: 1,
+          outsideTries: 0,
+          firstTriedAt: new Date(Date.now() - HOUR_MS),
+          placeHeldMs: 0,
           // Ended long ago: no wait between tries is left.
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
@@ -102,6 +105,9 @@ function pass(
         },
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);
+        },
+        gaveUp: async (turnId) => {
+          calls.push(`gaveUp ${turnId}`);
         },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
@@ -139,6 +145,10 @@ function pass(
         return outcome === "queued"
           ? { outcome, turnId }
           : ({ outcome } as WebInputTurnRetryStart);
+      },
+      retryUnasked: async (turnId) => {
+        calls.push(`retryUnasked ${turnId}`);
+        return { outcome: "rollout_off" };
       },
       setStatus: async (turn) => {
         calls.push(`setStatus ${turn.thread.threadTs}`);
@@ -292,18 +302,35 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     }
   });
 
-  test("a try that ended untaken before a mention's take time, as an older slack role queued it, is tried again and counted as before: no line to call again", async () => {
+  test("a try that ended untaken before a mention's take time, as an older slack role queued it, is tried again by time, not by its tries: no line to call again", async () => {
     const tried = [];
-    for (const counted of [1, 2, MENTION_TURN_ATTEMPTS]) {
+    for (const [outsideTries, firstAgoMs] of [
+      [1, 60_000],
+      [MENTION_TURN_ATTEMPTS, 2 * 60_000],
+      // Ended 5 min ago, its next 30 s after: 31 min 30 s from the first.
+      [MENTION_TURN_ATTEMPTS, 36 * 60_000],
+    ] as const) {
       const turn = dueOf();
       const { run, calls } = pass([turn], {
         queued: untaken,
-        attempt: { attempt: counted, counted, waitedOut: false },
+        attempt: {
+          attempt: outsideTries,
+          counted: 0,
+          outsideTries,
+          firstTriedAt: new Date(Date.now() - firstAgoMs),
+          endedAt: new Date(Date.now() - 5 * 60_000),
+          waitedOut: false,
+        },
       });
       await run();
       tried.push(
         calls
-          .filter((call) => call.startsWith("tell") || call.startsWith("retry"))
+          .filter(
+            (call) =>
+              call.startsWith("tell") ||
+              call.startsWith("retry") ||
+              call.startsWith("gaveUp"),
+          )
           .map((call) => call.replace(` ${turn.turnId}`, "")),
       );
     }
@@ -311,7 +338,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(tried).toEqual([
       ["tell retrying", "retry"],
       ["tell retrying", "retry"],
-      ["tell failed"],
+      ["gaveUp", "tell failed"],
     ]);
   });
 
@@ -394,7 +421,7 @@ describe("endMentionTurns and a web input's turn", () => {
   test("a web turn's third try that ended with no decision is the last: no fourth, and it is marked done", async () => {
     const turn = webDueOf();
     const { run, calls } = pass([turn], {
-      queued: untaken,
+      queued: { outcome: "completed", text: "" },
       attempt: { attempt: 3, counted: MENTION_TURN_ATTEMPTS },
     });
 

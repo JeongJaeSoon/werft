@@ -20,7 +20,7 @@ import {
   leaseChoices,
   leaseClassRank,
   leaseRequester,
-  MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_OUTSIDE_REASONS,
   openWithKey,
   type SecretKey,
   sameResult,
@@ -159,31 +159,45 @@ export const turnOutOnTopicSince = (topicId: SQL, since: SQL) => sql`EXISTS (
 export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 
 /**
- * How many tries of an input count, up to the given attempt: one its permit
- * refused for want of a place (a concurrency limit) is waited out, not
- * counted, and neither is one that ended waiting on its provider (told to
- * wait its turn in the provider's line, or answered 429). A try's permit kept
- * with its turn, as every try's is.
+ * Whether a try its permit `cp` holds was refused for want of a place (a
+ * concurrency limit), or ended waiting on its provider (told to wait its turn
+ * in the provider's line, or answered 429), in SQL; null with no permit.
+ */
+export const placeRefusedTry = (cp: SQL) => sql`(${cp}.refusal = 'concurrency'
+  OR ${cp}.waited_on_provider IS TRUE)`;
+/** Whether the try of turn `t` ended outside the model, in SQL. */
+export const outsideTry = (t: SQL) =>
+  sql`${t}.end_reason IN (${sql.join(
+    MENTION_TURN_OUTSIDE_REASONS.map((reason) => sql`${reason}`),
+    sql`, `,
+  )})`;
+
+/**
+ * How many tries of an input count, up to the given attempt: one refused a
+ * place or that ended waiting on its provider is waited out, not counted, and
+ * one that ended outside the model is tried again by time instead. A try's
+ * permit kept with its turn, as every try's is.
  */
 export const countedTries = (inputId: SQL, attempt: SQL) => sql`(
   SELECT count(*)::int FROM conversation_turn_queue c
   LEFT JOIN conversation_turn_permits cp ON cp.turn_id = c.turn_id
+  LEFT JOIN conversation_turns ct ON ct.id = c.turn_id
   WHERE c.input_id = ${inputId} AND c.attempt <= ${attempt}
-    AND cp.refusal IS DISTINCT FROM 'concurrency'
-    AND cp.waited_on_provider IS NOT TRUE)`;
+    AND NOT coalesce(${placeRefusedTry(sql`cp`)}, false)
+    AND NOT coalesce(${outsideTry(sql`ct`)}, false))`;
 
 // A turn ending keeps its sealed input only when what is sealed is the input
 // alone (a lease seals it so; an end before one reseals it right after) and it
-// decided a task with no effect yet, or it is a mention's try with no decision
-// that may be tried again, whose next try takes the input from here.
+// decided a task with no effect yet, or it is a Slack try with no decision,
+// whose next try may take the input from here: the ending pass lets it go
+// when none follows, by time or by its tries, which the end does not know.
 const keepsInput = sql`((${queue.leaseId} IS NOT NULL AND EXISTS (
   SELECT 1 FROM conversation_turns t
   WHERE t.id = ${queue.turnId}
     AND t.decision IN ('spawn_task', 'route_to_task')
-    AND t.task_effect IS NULL)) OR (${countedTries(sql`${queue.inputId}`, sql`${queue.attempt}`)} < ${MENTION_TURN_ATTEMPTS}
-  AND EXISTS (SELECT 1 FROM conversation_turns t
+    AND t.task_effect IS NULL)) OR EXISTS (SELECT 1 FROM conversation_turns t
     WHERE t.id = ${queue.turnId} AND t.origin = 'm2'
-      AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL)))`;
+      AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL))`;
 const keptInputAt = (now: Date) => ({
   turnNonce: sql`CASE WHEN ${keepsInput} THEN ${queue.turnNonce} END`,
   turnCiphertext: sql`CASE WHEN ${keepsInput} THEN ${queue.turnCiphertext} END`,
