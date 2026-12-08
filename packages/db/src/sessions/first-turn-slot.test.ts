@@ -228,9 +228,7 @@ async function staged() {
           slotLimit,
           ownerSharePercent: SEAT_RULES.ownerSharePercent,
           slotHoldSec: SEAT_RULES.slotHoldSec,
-          longSharePercent: SEAT_RULES.longSharePercent,
           longTurnSec: SEAT_RULES.longTurnSec,
-          longSessionSec: SEAT_RULES.longSessionSec,
           ...over,
         },
       },
@@ -312,7 +310,7 @@ describe("a worker's first turn on the slot it was launched for", () => {
     expect(first.input?.message).toBe("first input");
   }, 60_000);
 
-  test("the default hold time: the second worker of an owner past its share is handed its first turn", async () => {
+  test("the default hold time: the second worker of an owner running many is handed its first turn", async () => {
     const s = await staged();
     const busy = await s.fresh("user:a");
     expect((await s.poll(busy, 2)).input?.message).toBe("first input");

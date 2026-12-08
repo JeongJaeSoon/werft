@@ -26,7 +26,7 @@ export const SLACK_NOTICE_EXIT = {
 const USAGE = `Usage: bun run apps/control-host/src/api/slack-notice.ts show --agent <agent_id>
        bun run apps/control-host/src/api/slack-notice.ts set-rollout --agent <agent_id> --rollout off|shadow|on
   show  the agent's conversation switch (rollout) and workspace
-  set-rollout  the agent's conversation switch, as an owner or admin sets it in the console: on
+  set-rollout  the agent's conversation switch, as an admin sets it in the console: on
         only from shadow; off removes what the agent holds for judgment; leaving on cancels the
         agent's Slack turns not started yet. A change writes a set_conversation_rollout receipt
         with by operator_cli; setting the value it holds changes and records nothing.

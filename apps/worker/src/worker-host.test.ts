@@ -707,20 +707,19 @@ describe("WorkerHost workspace quota", () => {
     ]);
   });
 
-  test("a deadline already in progress takes priority over quota", async () => {
-    const h = quotaHarness("fail", 50, {
-      timeouts: { maxTurnMs: 10, interruptGraceMs: 30, drainTimeoutMs: 200 },
-      wrap: (run) =>
-        Object.assign(Object.create(run) as AgentRun, {
-          interrupt: async () => {},
-        }),
-    });
+  test("a turn past its time is not ended by the time: the quota still cuts it, and it fails as the quota's", async () => {
+    const h = quotaHarness("fail", 50, { timeouts: { maxTurnMs: 10 } });
     h.gateway.enqueue("long turn");
     const running = h.host.runLoop();
     await waitFor(() => h.runtime.inputs.length === 1, "the input");
     await Bun.sleep(15);
+    expect(h.gateway.finalized).toEqual([]);
     h.emit(999);
-    expect((await running).turns[0]?.reason).toBe("turn_timeout");
+    expect((await running).turns[0]).toEqual({
+      turnId: "1",
+      status: "failed",
+      reason: "workspace_quota_exceeded",
+    });
   });
 
   test("a user's interrupt takes priority over a later quota sample", async () => {
@@ -3726,14 +3725,19 @@ describe("WorkerHost with a resumed engine session", () => {
     expect(gateway.finalized).toHaveLength(1);
   }, 15_000);
 
+  // The time ends only a turn whose input never went out (here its check
+  // hangs); one the engine has stops before a tool and goes on
+  // (worker-host-boundary-stop.test.ts).
   test("a drain budget shorter than the interrupt grace still gets the timeout finalized", async () => {
     const { gateway, host } = harness(
       [{ type: "await-input" }, { type: "await-input" }],
       {
+        checkpoints: resumedFrom(),
         timeouts: { maxTurnMs: 30, drainTimeoutMs: 50 },
         wrap: (run) =>
           new Proxy(run, {
             get(target, property) {
+              if (property === "holdsInput") return () => new Promise(() => {});
               if (property === "interrupt") return () => new Promise(() => {});
               const value = Reflect.get(target, property, target);
               return typeof value === "function" ? value.bind(target) : value;
@@ -3756,10 +3760,12 @@ describe("WorkerHost with a resumed engine session", () => {
     const { gateway, host } = harness(
       [{ type: "await-input" }, { type: "await-input" }],
       {
+        checkpoints: resumedFrom(),
         timeouts: { maxTurnMs: 300, drainTimeoutMs: 200 },
         wrap: (run) =>
           new Proxy(run, {
             get(target, property) {
+              if (property === "holdsInput") return () => new Promise(() => {});
               if (property === "interrupt") return () => new Promise(() => {});
               const value = Reflect.get(target, property, target);
               return typeof value === "function" ? value.bind(target) : value;
@@ -3784,10 +3790,12 @@ describe("WorkerHost with a resumed engine session", () => {
     const { gateway, host } = harness(
       [{ type: "await-input" }, { type: "await-input" }],
       {
+        checkpoints: resumedFrom(),
         timeouts: { maxTurnMs: 30, drainTimeoutMs: 0 },
         wrap: (run) =>
           new Proxy(run, {
             get(target, property) {
+              if (property === "holdsInput") return () => new Promise(() => {});
               if (property === "interrupt") return () => new Promise(() => {});
               const value = Reflect.get(target, property, target);
               return typeof value === "function" ? value.bind(target) : value;
@@ -3807,7 +3815,6 @@ describe("WorkerHost with a resumed engine session", () => {
   test("a timed-out turn the engine answers for no input fails the worker", async () => {
     const { gateway, host } = harness(
       [
-        { type: "await-input" },
         { type: "delay", delayMs: 80 },
         {
           type: "emit",
@@ -3821,10 +3828,12 @@ describe("WorkerHost with a resumed engine session", () => {
         { type: "await-input" },
       ],
       {
+        checkpoints: resumedFrom(),
         timeouts: { maxTurnMs: 30, drainTimeoutMs: 10_000 },
         wrap: (run) =>
           new Proxy(run, {
             get(target, property) {
+              if (property === "holdsInput") return () => new Promise(() => {});
               if (property === "interrupt") return () => new Promise(() => {});
               const value = Reflect.get(target, property, target);
               return typeof value === "function" ? value.bind(target) : value;
@@ -3847,10 +3856,12 @@ describe("WorkerHost with a resumed engine session", () => {
     const { gateway, host } = harness(
       [{ type: "await-input" }, { type: "await-input" }],
       {
+        checkpoints: resumedFrom(),
         timeouts: { maxTurnMs: 30, drainTimeoutMs: 10_000 },
         wrap: (run) =>
           new Proxy(run, {
             get(target, property) {
+              if (property === "holdsInput") return () => new Promise(() => {});
               if (property === "interrupt") {
                 return async () => {
                   target.close();
@@ -3874,46 +3885,7 @@ describe("WorkerHost with a resumed engine session", () => {
     expect(summary.reason).toContain("stream ended after the turn ran out");
   });
 
-  test("an engine that swallows the input is closed by the turn deadline, not left leased", async () => {
-    // What the fix guards against, reproduced: the check is bypassed, the
-    // engine deduplicates the send and answers nothing — not even the
-    // interrupt. Without a deadline this turn would never end.
-    const { gateway, host, runtime } = harness(
-      [{ type: "await-input" }, { type: "await-input" }],
-      {
-        resumedTranscript: [uuidForTurn(1)],
-        checkpoints: resumedFrom(),
-        timeouts: {
-          maxTurnMs: 30,
-          drainTimeoutMs: 10_000,
-          interruptGraceMs: 300,
-        },
-        wrap: (run) =>
-          new Proxy(run, {
-            get(target, property) {
-              if (property === "holdsInput") return async () => false;
-              const value = Reflect.get(target, property, target);
-              return typeof value === "function" ? value.bind(target) : value;
-            },
-          }),
-      },
-    );
-    gateway.enqueue("a turn the engine will never answer");
-
-    const summary = await host.runLoop();
-
-    expect(runtime.inputs.map((input) => input.uuid)).toEqual([uuidForTurn(1)]);
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "outcome_unknown", reason: "turn_timeout" },
-    ]);
-    expect(gateway.finalized[0]?.checkpoint).toBeNull();
-    // An engine that ignores an interrupt is not trusted with anything else.
-    expect(summary.outcome).toBe("failed");
-    expect(summary.reason).toContain("did not answer the interrupt");
-    expect(gateway.releases).toHaveLength(1);
-  }, 15_000);
-
-  test("a turn past its budget is interrupted and closed as failed, approval wait included", async () => {
+  test("a turn that waits on an approval past its time is not ended: the request stays open, and the answer lets it finish", async () => {
     const { gateway, host, runtime } = harness(
       [
         { type: "await-input" },
@@ -3928,37 +3900,30 @@ describe("WorkerHost with a resumed engine session", () => {
             },
           ],
         },
-        { type: "delay", delayMs: 10_000 },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
       ],
-      {
-        timeouts: {
-          maxTurnMs: 40,
-          questionTimeoutMs: 10_000,
-          drainTimeoutMs: 10_000,
-        },
-      },
+      { timeouts: { maxTurnMs: 40, questionTimeoutMs: 10_000 } },
     );
-    gateway.enqueue("a turn that runs too long");
-    const began = Date.now();
+    gateway.enqueue("a turn that waits on a person");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.questions().length === 1, "the request");
 
-    const summary = await host.runLoop();
-
-    // Stuck on an approval nobody gives: the budget, not the 10s question
-    // timeout, is what ends it.
-    expect(Date.now() - began).toBeLessThan(5_000);
-    expect(runtime.inputs).toHaveLength(1);
-    // The engine answered the interrupt, but the budget is what ended it.
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: "turn_timeout" },
-    ]);
-    expect(gateway.finalized[0]?.terminal).toMatchObject({
-      status: "failed",
-      reason: "turn_timeout",
-      result: { terminal_reason: "aborted_tools" },
+    // Well past the turn's time: nothing ended it, and nothing was cancelled.
+    await Bun.sleep(150);
+    expect(gateway.finalized).toEqual([]);
+    gateway.answer({
+      request_id: gateway.requestIdFor("toolu_slow"),
+      kind: "permission",
+      decision: "allow",
     });
-    expect(summary.outcome).toBe("drained");
-    expect(summary.reason).toBe("Turn 1 ran past its 0.04s budget");
-    expect(gateway.releases).toHaveLength(1);
+    const summary = await loop;
+
+    expect(runtime.inputs).toHaveLength(1);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(summary.outcome).toBe("idle");
   });
 
   test("a turn longer than the idle timeout does not end the worker on the next poll", async () => {

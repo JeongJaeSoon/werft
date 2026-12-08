@@ -11,7 +11,13 @@ const complete = { EXECUTION_SLOT_LIMIT: "10" };
 describe("installationLimitsFromEnv", () => {
   test("reads every limit", () => {
     expect(installationLimitsFromEnv(complete)).toEqual({
-      executionSlotLimit: 10,
+      executionSeats: { seats: 10, basis: "configured" },
+    });
+  });
+
+  test("takes the operator's slot count as theirs", () => {
+    expect(installationLimitsFromEnv({ EXECUTION_SLOT_LIMIT: "3" })).toEqual({
+      executionSeats: { seats: 3, basis: "configured" },
     });
   });
 
@@ -29,16 +35,22 @@ describe("installationLimitsFromEnv", () => {
     ).toEqual([]);
   });
 
-  test("names every missing limit at once and has no defaults for them", () => {
+  test("an unset slot count is the default 10", () => {
+    expect(installationLimitsFromEnv({})).toEqual({
+      executionSeats: { seats: 10, basis: "default" },
+    });
+  });
+
+  test("an empty slot count is refused, not taken as unset", () => {
     let thrown: unknown;
     try {
-      installationLimitsFromEnv({});
+      installationLimitsFromEnv({ EXECUTION_SLOT_LIMIT: "" });
     } catch (error) {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(InstallationConfigError);
     expect((thrown as InstallationConfigError).problems).toEqual([
-      "EXECUTION_SLOT_LIMIT is required",
+      "EXECUTION_SLOT_LIMIT must be an integer from 0 to 10000",
     ]);
   });
 
@@ -61,7 +73,7 @@ describe("installationLimitsFromEnv", () => {
   test("accepts a zero slot limit", () => {
     expect(
       installationLimitsFromEnv({ ...complete, EXECUTION_SLOT_LIMIT: "0" }),
-    ).toMatchObject({ executionSlotLimit: 0 });
+    ).toEqual({ executionSeats: { seats: 0, basis: "configured" } });
   });
 });
 

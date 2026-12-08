@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { notifyAfterCommit } from "./commit-notices.ts";
 import type { Database } from "./queries.ts";
 
 /**
@@ -18,10 +18,10 @@ export const SLACK_WAKE_CHANNEL = "slack_wake";
 export type SlackWake = "inbound" | "turn_ended" | "outbox";
 
 /**
- * Sent inside the caller's transaction: it goes out when that commits. Only
+ * Told of the caller's transaction: it goes out once that has committed. Only
  * for work done outside the Slack role; what its own pass writes, the same
  * pass or the next one takes, and waking itself would only add a pass.
  */
 export async function wakeSlack(tx: Database, why: SlackWake): Promise<void> {
-  await tx.execute(sql`SELECT pg_notify(${SLACK_WAKE_CHANNEL}, ${why})`);
+  await notifyAfterCommit(tx, SLACK_WAKE_CHANNEL, why);
 }

@@ -524,3 +524,30 @@ export const agentIdentityOfInstall = (install: "i", agentId: string) =>
           SELECT 1 FROM agent_identities a
           WHERE a.installation_id = ${sql.raw(install)}.id
             AND a.agent_id = ${agentId}::uuid)`;
+
+/** The install's live agent identity, if it has one. */
+export async function liveIdentityOfInstall(
+  db: Database,
+  installationId: string,
+): Promise<{ workspaceId: string; agentId: string } | null> {
+  const [row] = await db
+    .select({
+      workspaceId: agentIdentities.workspaceId,
+      agentId: agentIdentities.agentId,
+    })
+    .from(agentIdentities)
+    .where(liveIdentityIn(installationId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** That the install's agent identity is still live, for a write's WHERE. */
+export const installStillLive = (installationId: string) =>
+  sql`EXISTS (SELECT 1 FROM agent_identities
+    WHERE installation_id = ${installationId} AND status = 'active')`;
+
+const liveIdentityIn = (installationId: string) =>
+  and(
+    eq(agentIdentities.installationId, installationId),
+    eq(agentIdentities.status, "active"),
+  );

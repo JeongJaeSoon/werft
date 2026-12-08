@@ -8,13 +8,23 @@ import { suiteFiles } from "./test-files.ts";
 export const PARTS = [
   "packages",
   "packages-db",
+  "packages-db-sessions",
   "worker-web",
   "control-slack",
   "rest",
 ] as const;
 export type Part = (typeof PARTS)[number];
 
+// About half of the database fixtures' time, so neither db part nears the
+// job timeout alone.
+const DB_SESSIONS = ["sessions/", "conversations/", "scheduler/"].map(
+  (dir) => `packages/db/src/${dir}`,
+);
+
 export function partOf(path: string): Part {
+  if (DB_SESSIONS.some((dir) => path.startsWith(dir))) {
+    return "packages-db-sessions";
+  }
   if (path.startsWith("packages/db/")) return "packages-db";
   if (path.startsWith("packages/")) return "packages";
   if (path.startsWith("apps/worker/") || path.startsWith("apps/web/")) {
@@ -35,6 +45,7 @@ export function pick(files: string[], part: Part): string[] {
 export const LABELS: Record<Part, string> = {
   packages: "unit: packages",
   "packages-db": "unit: db",
+  "packages-db-sessions": "unit: db sessions, conversations, scheduler",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
   rest: "unit: other apps, tests",

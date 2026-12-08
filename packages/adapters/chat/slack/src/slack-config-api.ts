@@ -532,8 +532,24 @@ export interface SlackThreadApi {
       limit: number;
       /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
       oldest?: string;
+      /** Only the replies up to this ts, itself included. */
+      latest?: string;
+      /** A page's `nextCursor`: the next page of the same ask. */
+      cursor?: string;
     },
-  ): Promise<SlackThreadMessage[]>;
+  ): Promise<{
+    messages: SlackThreadMessage[];
+    /** Null when the range has no more. */
+    nextCursor: string | null;
+  }>;
+}
+
+/**
+ * `conversations.open` (`im:write`): the app's DM with one person, opened
+ * when there was none, by its D… channel id. Slack's Tier 3.
+ */
+export interface SlackDirectMessageApi {
+  openDirectMessage(botToken: string, slackUserId: string): Promise<string>;
 }
 
 /** `conversations.info`, read for whether another organization shares it. */
@@ -787,6 +803,10 @@ const channelMembersAnswer = z.object({
     .optional(),
 });
 
+const openedDmAnswer = z.object({
+  channel: z.object({ id: z.string().regex(/^D[A-Z0-9]{2,40}$/) }),
+});
+
 const threadRepliesAnswer = z.object({
   messages: z
     .array(
@@ -799,6 +819,9 @@ const threadRepliesAnswer = z.object({
       }),
     )
     .max(1000),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4096).optional() })
+    .optional(),
 });
 
 export function createSlackBotApi(
@@ -809,10 +832,20 @@ export function createSlackBotApi(
   SlackBotDirectory &
   SlackChannelMemberApi &
   SlackChannelSharingApi &
-  SlackThreadApi {
+  SlackThreadApi &
+  SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
   return {
+    async openDirectMessage(token, slackUserId) {
+      const { channel } = await call(
+        "conversations.open",
+        { token, body: new URLSearchParams({ users: slackUserId }) },
+        openedDmAnswer,
+      );
+      return channel.id;
+    },
+
     async threadReplies(botToken, input) {
       const answer = await call(
         "conversations.replies",
@@ -822,20 +855,28 @@ export function createSlackBotApi(
             channel: input.channelId,
             ts: input.threadTs,
             limit: String(input.limit),
-            ...(input.oldest === undefined
+            ...(input.oldest === undefined ? {} : { oldest: input.oldest }),
+            ...(input.latest === undefined ? {} : { latest: input.latest }),
+            ...(input.oldest === undefined && input.latest === undefined
               ? {}
-              : { oldest: input.oldest, inclusive: "true" }),
+              : { inclusive: "true" }),
+            ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           }),
         },
         threadRepliesAnswer,
       );
-      return answer.messages.slice(0, input.limit).map((message) => ({
-        ts: message.ts,
-        text: message.text ?? "",
-        ...(message.user === undefined ? {} : { user: message.user }),
-        ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
-        ...(message.subtype === undefined ? {} : { subtype: message.subtype }),
-      }));
+      return {
+        messages: answer.messages.slice(0, input.limit).map((message) => ({
+          ts: message.ts,
+          text: message.text ?? "",
+          ...(message.user === undefined ? {} : { user: message.user }),
+          ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
+          ...(message.subtype === undefined
+            ? {}
+            : { subtype: message.subtype }),
+        })),
+        nextCursor: answer.response_metadata?.next_cursor || null,
+      };
     },
 
     async listBots(token, cursor) {

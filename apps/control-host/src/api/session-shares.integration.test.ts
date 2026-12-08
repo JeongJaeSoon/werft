@@ -193,7 +193,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
             authorization,
             reader: createPostgresUsageReader(db),
             limits: {
-              executionSlotLimit: 10,
+              executionSeats: { seats: 10, basis: "configured" },
               queuedInputLimitPerSession: 1_000,
               storageLimitBytes: 1e15,
               maxTurnSeconds: 3600,

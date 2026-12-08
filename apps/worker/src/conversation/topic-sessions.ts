@@ -1,6 +1,5 @@
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
-  CONVERSATION_TOPIC_SESSION_LIMIT,
   type ConversationTopicId,
 } from "@werft-ai/contracts";
 import type {
@@ -9,6 +8,7 @@ import type {
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
 import { type EngineExitWatch, EngineProcesses } from "../engine-processes.ts";
+import { TURNS_WHEN_MEMORY_UNKNOWN } from "./memory-room.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicDirectories, TopicDirectory } from "./topic-directories.ts";
 
@@ -51,7 +51,7 @@ export type TopicSession = {
 /**
  * The runtime's live topic sessions, in this process's memory only: a
  * restart starts with none. A session is dropped when its topic has been idle
- * for `idleMs`, when one more is opened past `limit` (the one idle longest),
+ * for `idleMs`, when one more is opened past `room` (the one idle longest),
  * or when its turn asks; dropping kills its engine and, once it has exited,
  * removes its directory. An engine whose exit is not seen keeps its topic
  * closed. Nothing is resumed from disk. Turns of several topics run at once:
@@ -68,7 +68,11 @@ export class TopicSessions {
   // never removed under a session opened since.
   private readonly dropping = new Map<ConversationTopicId, Promise<void>>();
   private readonly idleMs: number;
-  private readonly limit: number;
+  /**
+   * How many engines the runtime's memory holds: as many sessions are kept,
+   * and as many turns run at once, each holding its topic's session.
+   */
+  readonly room: number;
   private readonly watch: () => TopicEngines;
   readonly now: () => number;
 
@@ -77,14 +81,15 @@ export class TopicSessions {
     readonly relay: Pick<PermitRelay, "open" | "close" | "url">,
     options: {
       idleMs?: number;
-      limit?: number;
+      /** How many engines the runtime's memory holds. */
+      room?: number;
       now?: () => number;
       /** What watches a new session's engine processes. */
       engines?: () => TopicEngines;
     } = {},
   ) {
     this.idleMs = options.idleMs ?? CONVERSATION_TOPIC_SESSION_IDLE_MS;
-    this.limit = options.limit ?? CONVERSATION_TOPIC_SESSION_LIMIT;
+    this.room = options.room ?? TURNS_WHEN_MEMORY_UNKNOWN;
     this.now = options.now ?? Date.now;
     this.watch = options.engines ?? (() => new EngineProcesses());
   }
@@ -122,7 +127,7 @@ export class TopicSessions {
 
   /**
    * A new session of the topic, any old one dropped first, and the one idle
-   * longest when the runtime holds its limit. `start` is given the topic's
+   * longest when the runtime's memory is full. `start` is given the topic's
    * new, empty directory, the session's permit key, and the observer its
    * engine must be started under.
    */
@@ -143,7 +148,7 @@ export class TopicSessions {
         (session) => !this.held.has(session.topicId),
       );
       const wanted = this.held.size + (this.held.has(topicId) ? 0 : 1);
-      if (idle.length === 0 || idle.length + wanted <= this.limit) break;
+      if (idle.length === 0 || idle.length + wanted <= this.room) break;
       const oldest = idle.reduce((a, b) =>
         b.lastUsedAt < a.lastUsedAt ? b : a,
       );

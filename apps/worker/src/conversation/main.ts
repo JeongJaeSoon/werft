@@ -16,6 +16,11 @@ import {
 } from "./config.ts";
 import { ConversationHost } from "./conversation-host.ts";
 import { ConversationTools } from "./conversation-tools.ts";
+import {
+  cgroupMemoryBytes,
+  memoryRoom,
+  TURNS_WHEN_MEMORY_UNKNOWN,
+} from "./memory-room.ts";
 import { PermitRelay } from "./permit-relay.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
@@ -23,6 +28,10 @@ import { createConversationTurnRunner } from "./turn-runner.ts";
 import { HttpConversationTurnSource } from "./turn-source.ts";
 
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const;
+const ROOM_REASONS = {
+  memory_unknown: `메모리 한도를 읽지 못해 ${TURNS_WHEN_MEMORY_UNKNOWN}`,
+  memory_small: "메모리가 작아 1",
+} as const;
 // No poll is made while as many turns run as the runtime runs at once, each
 // of which its lease bounds, and the poll after one ends is held for up to
 // the wait and its request timeout. Staler than all of that is a loop that
@@ -41,12 +50,24 @@ export async function main(
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
   const logger = createConsoleLogger({ level: environment.LOG_LEVEL });
+  const room = memoryRoom(await cgroupMemoryBytes());
+  logger[room.reason === undefined ? "info" : "warn"](
+    "conversation_runtime.turns_at_once",
+    {
+      turns_at_once: room.turns,
+      memory_bytes: room.memoryBytes,
+      ...(room.reason === undefined
+        ? {}
+        : { reason: ROOM_REASONS[room.reason] }),
+    },
+  );
   const relay = new PermitRelay(
     `${config.egressCredentialUrl.replace(/\/$/, "")}/provider`,
   );
   const sessions = new TopicSessions(
     new TopicDirectories(config.topicsDir),
     relay,
+    { room: room.turns },
   );
   const source = new HttpConversationTurnSource({
     baseUrl: config.gatewayUrl,
@@ -54,6 +75,7 @@ export async function main(
     runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
     waitMs: CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
     requestTimeoutMs: config.requestTimeoutMs,
+    turnsAtOnce: room.turns,
   });
   const host = new ConversationHost({
     source,

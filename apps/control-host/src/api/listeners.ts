@@ -1,6 +1,7 @@
 import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import type { ApiRouter } from "./app.ts";
+import type { Shutdown } from "./shutdown.ts";
 
 export const DEFAULT_INTERNAL_API_PORT = 3200;
 
@@ -28,6 +29,7 @@ export function serveApiApp(
     listener: string;
     port: number;
     guard: AmbiguousPathGuard;
+    shutdown: Pick<Shutdown, "front">;
     hostname?: string;
   },
 ) {
@@ -39,21 +41,24 @@ export function serveApiApp(
     // limit: the app produces the documented 413 up to twice the limit, and
     // only a grossly oversized upload is cut at the transport.
     maxRequestBodySize: REQUEST_BODY_MAX_BYTES * 2,
-    fetch: options.guard.front(
-      options.listener,
-      (
-        request: Request,
-        server: {
-          timeout(r: Request, seconds: number): void;
-          requestIP(r: Request): { address: string } | null;
+    fetch: options.shutdown.front(
+      options.guard.front(
+        options.listener,
+        (
+          request: Request,
+          server: {
+            timeout(r: Request, seconds: number): void;
+            requestIP(r: Request): { address: string } | null;
+          },
+        ): Response | Promise<Response> => {
+          const peer = server.requestIP(request)?.address;
+          return app.fetch(request, {
+            setIdleTimeout: (seconds: number) =>
+              server.timeout(request, seconds),
+            ...(peer === undefined ? {} : { clientAddress: peer }),
+          });
         },
-      ): Response | Promise<Response> => {
-        const peer = server.requestIP(request)?.address;
-        return app.fetch(request, {
-          setIdleTimeout: (seconds: number) => server.timeout(request, seconds),
-          ...(peer === undefined ? {} : { clientAddress: peer }),
-        });
-      },
+      ),
     ),
   });
 }

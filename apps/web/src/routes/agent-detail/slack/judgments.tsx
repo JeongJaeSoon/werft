@@ -28,6 +28,7 @@ import {
   useSlackChannelNames,
   useSlackInstructionsHead,
   useSlackJudgments,
+  useSlackNotice,
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
@@ -123,6 +124,8 @@ export function SlackJudgments({
     manages && snapshot != null && "commit" in snapshot,
   );
   const data = judgments.data;
+  // The switch is read once for the tab; this shares the rollout section's query.
+  const rollout = useSlackNotice(agentId).data?.rollout;
   const names = useSlackChannelNames(
     agentId,
     data?.channels.map((channel) => channel.channel_id) ?? [],
@@ -148,6 +151,15 @@ export function SlackJudgments({
           <p className="m-0">
             {t("slack.judgments.hint", { days: data?.window_days ?? 7 })}
           </p>
+          {rollout === undefined ? null : (
+            <p className="m-0">
+              {t(
+                rollout === "on"
+                  ? "slack.judgments.hintOn"
+                  : "slack.judgments.hintQuiet",
+              )}
+            </p>
+          )}
           <p className="m-0">{t("slack.judgments.knobs")}</p>
         </>
       }

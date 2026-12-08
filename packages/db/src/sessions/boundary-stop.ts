@@ -2,6 +2,8 @@ import {
   BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
   carriedFromSchema,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
@@ -28,7 +30,17 @@ import { recordEvent } from "./session-events.ts";
 
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
+export const TURN_RAN_LONG = "turn_ran_long";
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
+
+const KEPT_AND_MAYBE_GONE =
+  "Nothing is wrong. " +
+  "The conversation, the commits and the files git does not ignore were " +
+  "kept. Files git ignores (installed dependencies such as node_modules, " +
+  "build caches), files outside the workspace and every process that was " +
+  "running, a server started with nohup or & included, may be gone: check " +
+  "before relying on them, and install, build or start again what is " +
+  "missing. Continue from where you stopped.";
 
 /**
  * What the turn that carries a stopped turn on is told. The engine was cut
@@ -37,14 +49,14 @@ const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
  * process: it names what may be missing. One text for both ends of the
  * stop, so it says "may": a turn carried on in the same worker lost nothing.
  */
-export const BOUNDARY_STOP_CONTINUATION_MESSAGE =
-  "This work was paused so that other work could run. Nothing is wrong. " +
-  "The conversation, the commits and the files git does not ignore were " +
-  "kept. Files git ignores (installed dependencies such as node_modules, " +
-  "build caches), files outside the workspace and every process that was " +
-  "running, a server started with nohup or & included, may be gone: check " +
-  "before relying on them, and install, build or start again what is " +
-  "missing. Continue from where you stopped.";
+export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that other work could run. ${KEPT_AND_MAYBE_GONE}`;
+
+/**
+ * The same for a turn that stopped because it ran long. Its worker carries
+ * it on, so "may" holds here too: only a worker that left since (a drain, a
+ * slot given back at the turn's end) lost what the checkpoint does not hold.
+ */
+export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${KEPT_AND_MAYBE_GONE}`;
 
 /**
  * `requested`: the ask is written. `moved_on`: the launch, its worker or the
@@ -187,7 +199,17 @@ export async function openBoundaryStopFor(
   tx: Database,
   input: Pick<WorkerFence, "sessionId" | "attemptId">,
 ) {
-  const [row] = await tx
+  const [row] = await openBoundaryStopQuery(tx, input);
+  if (!row || row.requestedAt === null || row.reason === null) return null;
+  return { ...row, requestedAt: row.requestedAt, reason: row.reason };
+}
+
+/** openBoundaryStopFor's read, unrun: a lock-free poll asks it under EXISTS. */
+export function openBoundaryStopQuery(
+  tx: Database,
+  input: Pick<WorkerFence, "sessionId" | "attemptId">,
+) {
+  return tx
     .select({
       turnRowId: turns.id,
       turnSequence: turns.sequence,
@@ -195,18 +217,21 @@ export async function openBoundaryStopFor(
       reason: turns.boundaryStopReason,
     })
     .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        eq(turns.attemptId, input.attemptId),
-        eq(turns.status, "running"),
-        isNotNull(turns.boundaryStopRequestedAt),
-        isNull(turns.boundaryStopDeclinedAt),
-      ),
-    )
+    .where(openBoundaryStopWhere(input))
     .limit(1);
-  if (!row || row.requestedAt === null || row.reason === null) return null;
-  return { ...row, requestedAt: row.requestedAt, reason: row.reason };
+}
+
+/** openBoundaryStopFor's conditions on turns. */
+export function openBoundaryStopWhere(
+  input: Pick<WorkerFence, "sessionId" | "attemptId">,
+) {
+  return and(
+    eq(turns.sessionId, input.sessionId),
+    eq(turns.attemptId, input.attemptId),
+    eq(turns.status, "running"),
+    isNotNull(turns.boundaryStopRequestedAt),
+    isNull(turns.boundaryStopDeclinedAt),
+  );
 }
 
 /**
@@ -230,11 +255,17 @@ export async function declineBoundaryStop(
     );
 }
 
-/** Whether `reason` is the terminal reason of a turn a boundary stop ended. */
+/**
+ * Whether `reason` is the terminal reason of a turn a boundary stop ended:
+ * one the platform asked for, or its worker's own for a turn that ran long.
+ */
 export function endedAtBoundary(reason: string | null): boolean {
   return (
-    Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]
-  ).includes(reason);
+    reason === TURN_RAN_LONG_REASON ||
+    (Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]).includes(
+      reason,
+    )
+  );
 }
 
 /**
@@ -243,9 +274,10 @@ export function endedAtBoundary(reason: string | null): boolean {
  * whatever its session already had queued. With the stopped turn's
  * checkpoint committed its worker is `draining` and goes, its slot with it,
  * and the session waits its place again; without one the same worker takes
- * the turn that carries on, and the slot stays. The launch row is another
- * lock order's and is not written. Under the session lock of the finalize
- * that ended the turn.
+ * the turn that carries on, and the slot stays. A turn that ran long asked
+ * for no slot: its worker stays either way, and the slot goes back only as
+ * any turn's end gives one back. The launch row is another lock order's and
+ * is not written. Under the session lock of the finalize that ended the turn.
  */
 export async function carryStoppedTurnOn(
   tx: Database,
@@ -275,6 +307,10 @@ export async function carryStoppedTurnOn(
     .from(turns)
     .where(eq(turns.id, input.turnRowId));
   if (!stopped) throw new Error("The stopped turn is gone");
+  const ranLong = stopped.terminalReason === TURN_RAN_LONG_REASON;
+  const message = ranLong
+    ? LONG_RUN_CONTINUATION_MESSAGE
+    : BOUNDARY_STOP_CONTINUATION_MESSAGE;
   const [queuedAhead] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -290,7 +326,7 @@ export async function carryStoppedTurnOn(
     .values({
       sessionId: session.id,
       sequence,
-      message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
+      message,
       status: "queued",
       createdAt: sql`clock_timestamp()`,
       actorId: stopped.actorId,
@@ -317,21 +353,21 @@ export async function carryStoppedTurnOn(
   await enqueueWithin(tx, {
     sessionId: session.id,
     turnId: turn.id,
-    payload: { message: BOUNDARY_STOP_CONTINUATION_MESSAGE },
+    payload: { message },
   });
-  if (input.checkpointed) {
+  if (input.checkpointed && !ranLong) {
     await tx
       .update(attempts)
       .set({ state: "draining" })
       .where(fencedAttempt(input.fence, input.at));
   }
-  if (stopped.terminalReason === BOUNDARY_STOP_TURN_REASONS.yield) {
+  if (ranLong || stopped.terminalReason === TURN_SLOT_YIELDED_REASON) {
     await recordEvent(tx, {
       sessionId: session.id,
       type: "system",
       payload: {
         type: "system",
-        subtype: TURN_YIELDED,
+        subtype: ranLong ? TURN_RAN_LONG : TURN_YIELDED,
         continued_by: String(sequence),
       },
       turnRowId: input.turnRowId,
@@ -364,7 +400,7 @@ export async function recordYieldResumed(
         eq(turns.sequence, Number(from.data.turn)),
       ),
     );
-  if (stopped?.terminalReason !== BOUNDARY_STOP_TURN_REASONS.yield) return;
+  if (stopped?.terminalReason !== TURN_SLOT_YIELDED_REASON) return;
   await recordEvent(tx, {
     sessionId,
     type: "system",

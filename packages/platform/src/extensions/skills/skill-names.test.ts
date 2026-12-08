@@ -10,7 +10,6 @@ import {
   pluginNamesApart,
   pluginSlugOf,
   skillDirectoryOf,
-  skillNameOf,
   sourceKeyOf,
   sourceNamesFor,
 } from "./skill-names.ts";
@@ -56,8 +55,7 @@ describe("the source names a repository may take", () => {
     for (const repository of ["anthropics/skills", "Acme/Skills_Repo.v2"]) {
       for (const source of sourceNamesFor(repository)) {
         expect(
-          registeredSkillNameSchema.safeParse(skillNameOf(source, "pdf"))
-            .success,
+          registeredSkillNameSchema.safeParse(`${source}:pdf`).success,
         ).toBe(true);
       }
     }

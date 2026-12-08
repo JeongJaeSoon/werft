@@ -28,7 +28,8 @@ const NOT_WRITTEN = new Set([
 /**
  * A conversation turn's thread read, with the agent's bot token. A channel
  * another organization shares is not read, nor one whose sharing Slack would
- * not tell; then the thread's posts by a guest or a stranger, or by someone the
+ * not tell, unless Werft's rows hold it to be a one-to-one DM; then the
+ * thread's posts by a guest or a stranger, or by someone the
  * audience could not judge, are left out before anything goes to the model.
  */
 export function createSlackThreadReader(deps: {
@@ -44,7 +45,12 @@ export function createSlackThreadReader(deps: {
       } catch (error) {
         // Any of the read's asks, the audience's too: the turn reads no more.
         if (error instanceof SlackRateLimitedError) {
-          return { outcome: "rate_limited" };
+          return {
+            outcome: "rate_limited",
+            ...(error.retryAfterStated
+              ? { retryAfterMs: error.retryAfterSeconds * 1000 }
+              : {}),
+          };
         }
         throw error;
       }
@@ -56,6 +62,11 @@ export function createSlackThreadReader(deps: {
     agentId,
     thread,
     limit,
+    oldest,
+    latest,
+    cursor,
+    dm,
+    continued,
   }: Parameters<ConversationThreadReader["read"]>[0]): ReturnType<
     ConversationThreadReader["read"]
   > {
@@ -68,16 +79,24 @@ export function createSlackThreadReader(deps: {
       rateLimitThrows: true,
     };
     // Asked of Slack each read, as a "not shared" answer is never kept: a
-    // channel shared since the last read is read no more.
-    const sharing = await deps.audience.channelSharing(asked);
-    if (sharing === "external") return { outcome: "external_shared" };
-    if (sharing === null) return { outcome: "unavailable" };
-    let posts: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
+    // channel shared since the last read is read no more. A later page of the
+    // same request goes on from its first page's answer. A one-to-one DM is
+    // not asked: none is shared, and asking it needs a scope (im:read) the
+    // app may not hold.
+    if (dm !== true && continued !== true) {
+      const sharing = await deps.audience.channelSharing(asked);
+      if (sharing === "external") return { outcome: "external_shared" };
+      if (sharing === null) return { outcome: "unavailable" };
+    }
+    let page: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
     try {
-      posts = await deps.slack.threadReplies(botToken, {
+      page = await deps.slack.threadReplies(botToken, {
         channelId: thread.channelId,
         threadTs: thread.ts,
         limit,
+        ...(oldest === undefined ? {} : { oldest }),
+        ...(latest === undefined ? {} : { latest }),
+        ...(cursor === undefined ? {} : { cursor }),
       });
     } catch (error) {
       if (error instanceof SlackRateLimitedError) throw error;
@@ -91,7 +110,7 @@ export function createSlackThreadReader(deps: {
     }
     const messages: ConversationThreadMessage[] = [];
     let withheld = 0;
-    for (const post of posts) {
+    for (const post of page.messages) {
       if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) {
         continue;
       }
@@ -122,6 +141,11 @@ export function createSlackThreadReader(deps: {
         text: unescapeSlackText(post.text),
       });
     }
-    return { outcome: "read", messages, withheld };
+    return {
+      outcome: "read",
+      messages,
+      withheld,
+      ...(page.nextCursor === null ? {} : { next: page.nextCursor }),
+    };
   }
 }

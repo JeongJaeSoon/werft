@@ -36,7 +36,7 @@ docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
 
 コンテナは今回の環境の status と project label で確認します。コンテナの実際の設置 env を使い、開発用 DB アドレスは設定しません。二つ目のコマンドは実際に DB を変更するため、最初の結果を確認してからだけ実行します。
 
-最近の結果は、同じコンテナの `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず、epoch fence と `desired_state = terminated` を DB に記録します。実際のコンテナ削除・不在確認は scheduler が行うため、reconciler pass の成功をコンテナ削除完了とは判断しません。重複 pass の各書き込みは row lock の下で再判定し、同じ lease・interrupt・orphan を二度処理しません。
+最近の結果は、同じコンテナの `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず、epoch fence と `desired_state = terminated` を DB に記録します。実際のコンテナ削除・不在確認は scheduler が行うため、reconciler pass の成功をコンテナ削除完了とは判断しません。重複 pass の各書き込みは row lock の下で再判定し、同じ lease・interrupt を二度処理しません。
 
 <a id="격리-계약-변경을-적용할-때" />
 ### 隔離契約の変更を適用する場合
@@ -86,15 +86,15 @@ checkpoint がないセッションも同じ規則です。worker が claim 後�
 - SIGTERM で drain された worker も数えません。worker は release に `stop_kind: "drain"` を含めます。
 - **デプロイ順序：** 制御ホストイメージ（`API_IMAGE`、api・scheduler 共用）を先に更新し、`WORKER_IMAGE` は後に変えます。worker protocol の要求 schema は strict なので、新 worker の新フィールドを以前の API が 400 で拒否します。代替経路があるのは `platform_tool_trust` だけです（以前の API が拒否すると worker はフィールドを外して一度再送）。他の新フィールドにはありません。プロファイル削除リリースへの更新は例外で、両方のイメージを一つの upgrade で一緒に変えます。以前の worker が新しい制御ホストの応答を読めないためです（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
 
-<a id="작업-자리를-기다리는-세션" />
-#### 作業の空きを待つセッション
+<a id="서버에-빈-곳을-기다리는-세션" />
+#### サーバーの空きを待つセッション
 
 Kubernetes が worker Pod を置く node を見つけられないとき（Pod 条件 `PodScheduled` が `False`、理由 `Unschedulable`、Pod イベント `FailedScheduling`）、セッションは失敗せずに待ちます。セッション API の `wait_reason` が `waiting_for_capacity` になり、`werft_sessions_waiting_for_capacity` が上がります。scheduler ログ `Execution waiting for capacity; no node has room` の `fields.unschedulable_reason` に Kubernetes が示す理由（例：`0/1 nodes are available: 1 Insufficient memory.`）があります。
 - 待つ間、scheduler はその Pod を作り直したり置き換えたりしません。空きが出れば、その Pod がそのまま起動します。
 - 待っていた入力は失敗しません。launch の失敗としては数えず、運用者が下す復旧の判断もありません。resume 中だったセッションも `resuming` のまま待ちます。
 - 待っている launch は 15 分まで実行枠を確保したまま待ちます。それでも Pod が置かれなければ、scheduler はその Pod を下ろし、実行枠を列に返します。そのセッションはその時点で列に並び直し、すでに待っていたセッションの後ろで順番が来たら新しい Pod でもう一度試します。その間、セッション API の `wait_reason` は `waiting_after_slot_return` です。セッションの workspace（PVC）と checkpoint は削除しません。scheduler ログには `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。
 - 枠を返す理由：その Pod だけが置き場所を持たないことがあります。たとえばセッションの PVC が空きのない zone や消えた node に結び付いている、または PVC がバインドされない場合です。このとき他の node に空きがあれば、列の他のセッションは動けます。同じセッションのログが 15 分ごとに繰り返されるなら、そのセッションの PVC の zone と状態を確かめます。
-- 枠を返したセッションは、その後 15 分間、次の Pod のために他のセッションの idle worker を下ろしません。実行枠がすべて埋まっているときに idle worker を下ろして実行枠を得ることも、ほかのセッションが turn を終えたときにその実行枠を譲り受けることもしません。長く動いたほかのセッションの turn に、そのセッションのための譲りを求めることも、ほかの turn の譲りで空いた実行枠を受け取ることもしません。譲った長い turn を続けるセッションでも、その 15 分間は長い仕事の枠の自分の席を確保せず、ほかの長い仕事と同じように列の順番で待ちます。そのため、置けない Pod が長い仕事の枠を占め続けて、ほかの長いセッションが起動できなくなることはありません。誰も確保していない空いた実行枠があれば、そのままもう一度試します。そのため、どの node にも空きがないときは、待っているセッションごとに 15 分ごとに Pod を 1 つ作って消します。実行枠が多いほど Pod の作成も増えます。
+- 枠を返したセッションは、その後 15 分間、次の Pod のために他のセッションの idle worker を下ろしません。実行枠がすべて埋まっているときに idle worker を下ろして実行枠を得ることも、ほかのセッションが turn を終えたときにその実行枠を譲り受けることもしません。長く動いたほかのセッションの turn に、そのセッションのための譲りを求めることも、ほかの turn の譲りで空いた実行枠を受け取ることもしません。誰も確保していない空いた実行枠があれば、そのままもう一度試します。そのため、どの node にも空きがないときは、待っているセッションごとに 15 分ごとに Pod を 1 つ作って消します。実行枠が多いほど Pod の作成も増えます。
 - 15 分が過ぎると、そのセッションはほかのセッションと同じように列で待ちます。node に空きが戻ったかどうかは、新しい Pod を起動してみないとわからないためです。そのため、その Pod だけ置き場所がない状態が続くと、30 分ごと（枠を確保した 15 分と列で待った 15 分）にもう一度試します。実行枠がすべて埋まっていれば、そのたびに休んでいる worker が 1 つ下ろされ、その worker のセッションの次の入力は最大 15 分待ちます。実行枠が複数あっても、node を待つセッションがその枠をすべて埋めれば同じです（枠 2 つを 2 セッションが埋め、node が一日中ないと、一日 48 回）。枠が 1 つでも空いていれば worker は下ろされません。
 - 枠を返してから 15 分間は、休まない worker が実行枠をすべて確保していると、node に空きができてもそのセッションは待ちます。またその 15 分間に、ほかのセッションが turn を終えて列のセッションに実行枠を譲ると、列で先にいるこのセッションが空いた枠を先に得ることがあります。その Pod がまた置けなければ、枠を譲り受けるはずだったセッションは最大 15 分待ちます。
 - node がいつまでも来ない設置（設定の誤り）では、ユーザーには待ちの表示だけが見え続けます。`werft_sessions_waiting_for_capacity` が 15 分を超えて 0 より大きいときにアラートが届くようにしておきます。枠を返すときに一瞬 0 になるので、短い窓の最大値で見ます（[メトリクスの収集](/run-server/self-hosting/collect-metrics)）。

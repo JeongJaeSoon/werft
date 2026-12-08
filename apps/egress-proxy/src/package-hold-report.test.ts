@@ -81,7 +81,6 @@ describe("createPackageHoldReporter", () => {
       authorizerUrl: url,
       token: PROXY_BEARER,
       logger: createProxyLogger("warn", (line) => logged.push(line)),
-      maxInFlight: 1_000,
     });
     for (let i = 0; i <= PACKAGE_HOLDS_PER_ATTEMPT; i++)
       report(hold(`1.0.${i}`));
@@ -92,5 +91,39 @@ describe("createPackageHoldReporter", () => {
     expect(logged.some((line) => line.includes("attempt over limit"))).toBe(
       true,
     );
+  });
+
+  test("eighteen holds at once all reach the authorizer, in order", async () => {
+    const { url, got } = authorizer();
+    const report = createPackageHoldReporter({
+      authorizerUrl: url,
+      token: "b".repeat(40),
+      logger: createProxyLogger("error", () => {}),
+      sentAtOnce: 1,
+    });
+    for (let i = 0; i < 18; i++) report(hold(`1.0.${i}`));
+    await settled(got, 18);
+    expect(
+      got.map((entry) => (entry.body as { version: string }).version),
+    ).toEqual([
+      "1.0.0",
+      "1.0.1",
+      "1.0.2",
+      "1.0.3",
+      "1.0.4",
+      "1.0.5",
+      "1.0.6",
+      "1.0.7",
+      "1.0.8",
+      "1.0.9",
+      "1.0.10",
+      "1.0.11",
+      "1.0.12",
+      "1.0.13",
+      "1.0.14",
+      "1.0.15",
+      "1.0.16",
+      "1.0.17",
+    ]);
   });
 });

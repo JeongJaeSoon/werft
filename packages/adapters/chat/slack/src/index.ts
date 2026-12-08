@@ -31,12 +31,20 @@ export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
 export * from "./slack-reaction.ts";
+export {
+  SLACK_TASK_REPLY_BATCH_MAX,
+  slackBatchMessage,
+} from "./slack-reply-batch.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
+export {
+  HELD_REPLY_REFERENCE_LINE,
+  withHeldReplies,
+} from "./slack-stopped-work.ts";
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";

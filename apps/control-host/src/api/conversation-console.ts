@@ -1,0 +1,83 @@
+import {
+  createDatabaseAgentAuthority,
+  createPostgresConversationCalls,
+  createPostgresConversationInputStore,
+  createPostgresConversationStore,
+  createPostgresConversationTurnListStore,
+  createPostgresConversationTurnQueue,
+  createPostgresDirectMessageReadStore,
+  rolloutOf,
+} from "@werft-ai/db";
+import {
+  type AgentStore,
+  type AuthorizationPolicy,
+  createConversationCalls,
+  createConversationTurnListService,
+  createDirectMessageReadService,
+  createDirectMessageWriteService,
+  type SessionCatalog,
+  type ThreadPostTexts,
+} from "@werft-ai/platform";
+import type { ApiRouter } from "./app.ts";
+import { installedRuntimeKinds } from "./catalog-config.ts";
+import { createWebInputConversationTurns } from "./conversation-runtime.ts";
+import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
+import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
+import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+
+/** The console's routes on an agent's conversations, a person's own DMs among them. */
+export function conversationConsoleRoutes(deps: {
+  db: Parameters<typeof createPostgresConversationTurnListStore>[0];
+  /** Seals a queued turn's input, as the runtime's queue reads it. */
+  secretKey: Parameters<typeof createPostgresConversationTurnQueue>[1];
+  authorization: AuthorizationPolicy;
+  agents: Pick<AgentStore, "get">;
+  catalog: Pick<SessionCatalog, "connections">;
+  postTexts: ThreadPostTexts;
+}): (router: ApiRouter) => void {
+  const { db, authorization, agents, catalog, postTexts } = deps;
+  const turnList = createConversationTurnListService({
+    authorization,
+    agents,
+    store: createPostgresConversationTurnListStore(db),
+    postTexts,
+  });
+  const dms = createPostgresDirectMessageReadStore(db);
+  const directMessages = createDirectMessageReadService({
+    authorization,
+    agents,
+    catalog,
+    runtimeKinds: installedRuntimeKinds,
+    postTexts,
+    store: dms,
+  });
+  // A message's first try starts here; the Slack role's pass ends it and
+  // writes its next tries.
+  const webTurns = createWebInputConversationTurns({
+    calls: createConversationCalls({
+      store: createPostgresConversationCalls(db),
+      catalog,
+    }),
+    queue: createPostgresConversationTurnQueue(db, deps.secretKey),
+    agents,
+    rollouts: { rolloutOf: (place) => rolloutOf(db, place) },
+    catalog,
+    runtimeKinds: installedRuntimeKinds,
+  });
+  const { usageOf } = createDatabaseAgentAuthority(db);
+  if (usageOf === undefined) throw new Error("agent usage is not readable");
+  const directMessageWrites = createDirectMessageWriteService({
+    authorization,
+    agents,
+    usage: { usageOf },
+    conversations: createPostgresConversationStore(db),
+    dms,
+    inputs: createPostgresConversationInputStore(db),
+    turns: webTurns,
+  });
+  return (router) => {
+    registerConversationTurnRoutes(router, turnList);
+    registerDirectMessageRoutes(router, directMessages);
+    registerDirectMessageWriteRoutes(router, directMessageWrites);
+  };
+}

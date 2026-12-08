@@ -124,6 +124,7 @@ class PinnedRoomBackend implements ExecutionBackend {
 
   async listManaged() {
     return [...this.pods.values()].map((intent) => ({
+      current: true,
       executionId: intent.executionId,
       generation: intent.generation,
       providerRef: keyOf(intent),
@@ -156,6 +157,7 @@ const summaries: SchedulerRunSummary[] = [];
 async function pass(
   backend: ExecutionBackend,
   slotLimit = 1,
+  now?: () => Date,
 ): Promise<SchedulerRunSummary> {
   const summary = await runScheduler({
     backend,
@@ -164,6 +166,7 @@ async function pass(
     resources: RESOURCES,
     slotLimit,
     store,
+    ...(now === undefined ? {} : { now }),
   });
   summaries.push(summary);
   return summary;
@@ -844,7 +847,7 @@ async function longSession(): Promise<string> {
 }
 
 describe("a turn carried back after a yield, whose Pod never places", () => {
-  test("2 slots, a long share of 1: a long session in line takes the long slot on the pass the carrier's slot first comes back, and again each time the carrier, unmarked, took it and gave it back", async () => {
+  test("2 slots: a long session in line takes the free slot at once while the carrier waits for room in the other, and keeps it when the carrier's slot comes back", async () => {
     const backend = new PinnedRoomBackend();
     const x = await carrierOfYield();
     backend.pinned.add(x);
@@ -857,50 +860,13 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     expect(await heldLaunch(x)).toBeDefined();
     const l = await longSession();
 
-    /** Passes until X's slot comes back; L holds by the end of that pass. */
-    const untilReturned = async () => {
-      for (let i = 0; i < 4 && (await heldLaunch(x)); i += 1) {
-        expect(await heldLaunch(l)).toBeUndefined();
-        await pass(backend, 2);
-      }
-      expect(await heldLaunch(x)).toBeUndefined();
-      expect(await heldLaunch(l)).toBeDefined();
-    };
-
+    // Long work in both slots: no count of it holds L back.
     await pass(backend, 2);
-    expect(await heldLaunch(l)).toBeUndefined();
+    expect(await heldLaunch(l)).toBeDefined();
     await age(x, "15 minutes 1 second");
-    await untilReturned();
-    // Six windows on: L keeps the long slot, X waits in line as long work.
-    for (let window = 0; window < 6; window += 1) {
-      for (let i = 0; i < 3; i += 1) await pass(backend, 2);
-      expect(await heldLaunch(l)).toBeDefined();
-      expect(await heldLaunch(x)).toBeUndefined();
-      await windowGoesBy(x);
-    }
-    expect(await launchesOf(x)).toHaveLength(1);
+    expect((await pass(backend, 2)).slotsReturnedForRoom).toHaveLength(1);
+    expect(await heldLaunch(l)).toBeDefined();
     expect(await launchesOf(l)).toHaveLength(1);
-
-    // L's worker goes; X, unmarked, carries its turn back into its place
-    // and waits for room again; once it gives the slot back, L has it.
-    const held = await heldLaunch(l);
-    if (!held) throw new Error("L holds nothing");
-    await db
-      .update(executions)
-      .set({ desiredState: "terminated" })
-      .where(eq(executions.id, held.executionId));
-    await passUntil(
-      backend,
-      async () => (await heldLaunch(x)) !== undefined,
-      4,
-      2,
-    );
-    expect(await heldLaunch(l)).toBeUndefined();
-    await pass(backend, 2);
-    await age(x, "15 minutes 1 second");
-    await untilReturned();
-    expect(await launchesOf(x)).toHaveLength(2);
-    expect(await launchesOf(l)).toHaveLength(2);
     expect(
       await db
         .select({ status: turns.status })
@@ -962,7 +928,46 @@ describe("a session whose last launch gave its slot back for room, beside anothe
     expect((await pass(backend)).yieldsRequested).toHaveLength(0);
 
     await windowGoesBy(x);
+    // Its turn got in line as the window began, as the slot times say; a
+    // short session asks a yield only once it waited past ten seconds.
+    await client.query(
+      `UPDATE turns
+          SET queue_since = COALESCE(queue_since, created_at)
+            - interval '20 minutes 1 second'
+        WHERE session_id = $1 AND status = 'queued'`,
+      [x],
+    );
     expect((await pass(backend)).yieldsRequested).toHaveLength(1);
+    expect(logged.filter((e) => e.level === "error")).toEqual([]);
+  }, 60_000);
+});
+
+describe("a short session beside another owner's turn past the yield time, the scheduler's clock seconds off the database's", () => {
+  test("1 slot: eight seconds in line asks no yield, twelve asks one, whether the scheduler runs five seconds ahead or behind", async () => {
+    const backend = new PinnedRoomBackend();
+    const y = await queuedSession();
+    await passUntil(backend, async () => (await heldLaunch(y)) !== undefined);
+    expect(await worker(backend, y)).toBe(true);
+    await runningTurnFor(y, 31);
+    const x = await queuedSession();
+    const inLine = (interval: string) =>
+      client.query(
+        `UPDATE turns SET queue_since = clock_timestamp() - $1::interval
+          WHERE session_id = $2 AND status = 'queued'`,
+        [interval, x],
+      );
+    const off = (ms: number) => () => new Date(Date.now() + ms);
+
+    await inLine("8 seconds");
+    for (const skewMs of [5_000, -5_000, 0]) {
+      expect(
+        (await pass(backend, 1, off(skewMs))).yieldsRequested,
+      ).toHaveLength(0);
+    }
+    await inLine("12 seconds");
+    expect((await pass(backend, 1, off(-5_000))).yieldsRequested).toHaveLength(
+      1,
+    );
     expect(logged.filter((e) => e.level === "error")).toEqual([]);
   }, 60_000);
 });

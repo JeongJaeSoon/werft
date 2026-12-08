@@ -14,8 +14,8 @@ import {
 import {
   createConversationRuntimeTurns,
   ENDED_TURN_KEPT_MS,
-  PERSON_TURN_TAKE_MS,
 } from "../conversations/conversation-turns.ts";
+import { PERSON_TURN_TAKE_MS } from "../conversations/mention-turn-retry-store.ts";
 import {
   type LeaseCandidate,
   leaseChoices,
@@ -117,6 +117,43 @@ export function conversationTurnQueueContract(
     beforeEach(async () => {
       subject = await subjectOf();
     }, 60_000);
+
+    test("what the runtime last said is kept with when it said it, unknown until one asks, and still shown while all its turns run long", async () => {
+      const h = harness(subject);
+      // Another API process: the runtime asks the first, an owner asks this.
+      const other = harness(subject);
+      expect(await other.turns.runtimeReport()).toBeNull();
+
+      await h.enqueue();
+      await h.enqueue();
+      await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        turnsAtOnce: 2,
+      });
+      h.advance(1_000);
+      await h.turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        turnsAtOnce: 2,
+      });
+      // Both its turns run past any wait for the next poll: it asks for none.
+      h.advance(100_000);
+      expect(await other.turns.runtimeReport()).toEqual({
+        turnsAtOnce: 2,
+        reportedAt: new Date("2026-11-24T00:00:01.000Z"),
+      });
+      expect(await h.turns.runtimeReport()).toEqual(
+        await other.turns.runtimeReport(),
+      );
+
+      // A runtime older than the field: unknown, not the last one's answer.
+      await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 });
+      expect(await other.turns.runtimeReport()).toEqual({
+        turnsAtOnce: null,
+        reportedAt: new Date("2026-11-24T00:01:41.000Z"),
+      });
+    });
 
     test("a runtime takes the oldest waiting turn with a lease, its scope and its one-call permit", async () => {
       const h = harness(subject);
