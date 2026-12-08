@@ -35,7 +35,7 @@ export function createPackageHoldReporter(options: {
   logger: ProxyLogger;
   timeoutMs?: number;
   sentAtOnce?: number;
-}): (hold: PackageHold) => void {
+}): ((hold: PackageHold) => void) & { stop(): void } {
   const url = new URL(PACKAGE_HOLDS_PATH, options.authorizerUrl);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const perAttempt = new Map<string, number>();
@@ -67,7 +67,7 @@ export function createPackageHoldReporter(options: {
         signal: AbortSignal.timeout(timeoutMs),
       }),
   });
-  return (hold) => {
+  const report = (hold: PackageHold): void => {
     const key = hold.attemptId ?? "";
     const reported = perAttempt.get(key) ?? 0;
     if (reported >= PACKAGE_HOLDS_PER_ATTEMPT) {
@@ -83,4 +83,5 @@ export function createPackageHoldReporter(options: {
     perAttempt.set(key, reported + 1);
     line(hold);
   };
+  return Object.assign(report, { stop: line.stop });
 }

@@ -45,6 +45,11 @@ export async function main(
     );
     return forward;
   }
+  const holds = createPackageHoldReporter({
+    authorizerUrl: config.credential.authorizerUrl,
+    token: config.credential.authorizerToken,
+    logger,
+  });
   const credential = startCredentialProxy({
     authorizer: {
       url: config.credential.authorizerUrl,
@@ -63,11 +68,7 @@ export async function main(
       allow: config.credential.packagesRedirect,
       allowPrivate: [],
     },
-    reportPackageHold: createPackageHoldReporter({
-      authorizerUrl: config.credential.authorizerUrl,
-      token: config.credential.authorizerToken,
-      logger,
-    }),
+    reportPackageHold: holds,
     port: config.credential.port,
   });
   // Every address of this proxy, for the API to hold off a private
@@ -86,6 +87,7 @@ export async function main(
       await reports.stop();
       credential.stop();
       forward.stop();
+      holds.stop();
     },
   };
 }

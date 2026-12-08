@@ -6,6 +6,24 @@ async function until(done: () => boolean, ms = 2_000): Promise<void> {
   for (let waited = 0; waited < ms && !done(); waited += 5) await Bun.sleep(5);
 }
 
+// The line's pauses, kept instead of scheduled: the test reads each length
+// and ends the pause itself.
+async function withHeldPauses(
+  run: (pauses: Array<{ ms: number; end: () => void }>) => Promise<void>,
+): Promise<void> {
+  const real = globalThis.setTimeout;
+  const pauses: Array<{ ms: number; end: () => void }> = [];
+  globalThis.setTimeout = ((end: () => void, ms: number) => {
+    pauses.push({ ms, end });
+    return 0;
+  }) as unknown as typeof setTimeout;
+  try {
+    await run(pauses);
+  } finally {
+    globalThis.setTimeout = real;
+  }
+}
+
 describe("createReportLine", () => {
   test("sends sixteen at a time and the rest in order as each ends", async () => {
     const started: number[] = [];
@@ -63,6 +81,8 @@ describe("createReportLine", () => {
     report("a");
     report("b");
     report("c");
+    await Bun.sleep(200);
+    expect(sent).toEqual(["a"]);
     await until(() => sent.length === 4);
     expect(sent).toEqual(["a", "a", "b", "c"]);
     expect(logged.map((line) => JSON.parse(line).fields)).toEqual([
@@ -135,6 +155,144 @@ describe("createReportLine", () => {
       {
         message: "Report refused, removed from line",
         fields: { kind: "package hold", name: "c", status: 413, removed: 3 },
+      },
+    ]);
+  });
+
+  test.each([
+    ["0", "0"],
+    ["empty", ""],
+  ])(
+    "a retry-after of %s waits the doubling pause, not resending at once",
+    async (_, retryAfter) => {
+      let sends = 0;
+      let busy = true;
+      const report = createReportLine<number>({
+        kind: "test",
+        logger: createProxyLogger("error", () => {}),
+        fieldsOf: (n) => ({ n }),
+        send: async () => {
+          sends += 1;
+          return busy
+            ? new Response(null, {
+                status: 503,
+                headers: { "retry-after": retryAfter },
+              })
+            : new Response(null, { status: 204 });
+        },
+      });
+      for (let n = 0; n < 16; n++) report(n);
+      await Bun.sleep(300);
+      busy = false;
+      expect(sends).toBe(16);
+    },
+  );
+
+  test("a retry-after past thirty seconds pauses thirty seconds", async () => {
+    await withHeldPauses(async (pauses) => {
+      const report = createReportLine<string>({
+        kind: "test",
+        logger: createProxyLogger("error", () => {}),
+        fieldsOf: (name) => ({ name }),
+        send: async () =>
+          new Response(null, {
+            status: 503,
+            // Past what a timer holds, it would fire at once.
+            headers: { "retry-after": "2147484" },
+          }),
+      });
+      report("a");
+      await until(() => pauses.length === 1);
+      expect(pauses.map((pause) => pause.ms)).toEqual([30_000]);
+    });
+  });
+
+  test("sixteen sent together and failing count as one failure", async () => {
+    await withHeldPauses(async (pauses) => {
+      let sends = 0;
+      const report = createReportLine<number>({
+        kind: "test",
+        logger: createProxyLogger("error", () => {}),
+        fieldsOf: (n) => ({ n }),
+        send: async () => {
+          sends += 1;
+          throw new Error("connection refused");
+        },
+      });
+      for (let n = 0; n < 16; n++) report(n);
+      await until(() => pauses.length === 1 && sends === 16);
+      await Bun.sleep(20);
+      pauses[0]?.end();
+      await until(() => pauses.length === 2 && sends === 32);
+      await Bun.sleep(20);
+      expect(sends).toBe(32);
+      expect(pauses.map((pause) => pause.ms)).toEqual([1_000, 2_000]);
+    });
+  });
+
+  test("403, 429 and 500 keep the report in line to go again", async () => {
+    await withHeldPauses(async (pauses) => {
+      const sent: string[] = [];
+      const logged: string[] = [];
+      const statusOnce = new Map([
+        ["a", 403],
+        ["b", 429],
+        ["c", 500],
+      ]);
+      const report = createReportLine<string>({
+        kind: "test",
+        logger: createProxyLogger("warn", (line) => logged.push(line)),
+        fieldsOf: (name) => ({ name }),
+        sentAtOnce: 1,
+        send: async (name) => {
+          sent.push(name);
+          const status = statusOnce.get(name) ?? 204;
+          statusOnce.delete(name);
+          return new Response(null, { status });
+        },
+      });
+      for (const name of ["a", "b", "c"]) report(name);
+      for (let i = 1; i <= 3; i++) {
+        await until(() => pauses.length === i);
+        pauses[i - 1]?.end();
+      }
+      await until(() => sent.length === 6);
+      expect(sent).toEqual(["a", "a", "b", "b", "c", "c"]);
+      expect(
+        logged.map((line) => {
+          const { message, fields } = JSON.parse(line);
+          return `${message} ${fields.status}`;
+        }),
+      ).toEqual([
+        "Report not taken, kept in line 403",
+        "Report not taken, kept in line 429",
+        "Report not taken, kept in line 500",
+      ]);
+    });
+  });
+
+  test("stop names what is still in line", async () => {
+    const logged: string[] = [];
+    const report = createReportLine<string>({
+      kind: "package hold",
+      logger: createProxyLogger("warn", (line) => logged.push(line)),
+      fieldsOf: (name) => ({ name }),
+      sentAtOnce: 1,
+      send: () => new Promise<Response>(() => {}),
+    });
+    report.stop();
+    expect(logged).toEqual([]);
+    for (const name of ["a", "b", "c"]) report(name);
+    report.stop();
+    expect(
+      logged.map((line) => {
+        const { message, fields } = JSON.parse(line);
+        return { message, fields };
+      }),
+    ).toEqual([
+      {
+        message: "Reports left in line at shutdown",
+        fields: { kind: "package hold", waiting: 2, sending: 1 },
       },
     ]);
   });
