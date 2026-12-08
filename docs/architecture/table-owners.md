@@ -136,6 +136,7 @@
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
 | `execution_queue_samples` | `sessions` | Kiel. scheduler pass가 분마다 한 줄 쓰고 하루 지난 줄을 지운다(`sessions/queue-samples.ts`) |
+| `execution_seats` | `sessions` | Kiel. 한 행. scheduler pass가 그 pass의 작업 자리 수와 근거를 쓰고, API가 읽는다(`sessions/execution-seats.ts`) |
 | `idempotency_keys` | `sessions` | Kiel |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |

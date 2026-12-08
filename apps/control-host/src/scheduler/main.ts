@@ -1,4 +1,7 @@
-import { createPostgresSchedulerStore } from "@werft-ai/db";
+import {
+  createPostgresSchedulerStore,
+  recordExecutionSeats,
+} from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -46,6 +49,16 @@ export async function main(
         environment,
       );
       const installationConfig = installationConfigOf(db, logger);
+      // The API runs its line by this row, not by the scheduler's env. A
+      // write that fails leaves the API on the last row, or on the default;
+      // this pass still runs under its own count.
+      await recordExecutionSeats(db, config.limits.executionSeats).catch(
+        (error: unknown) => {
+          logger.warn("Execution seats not recorded", {
+            error: messageOf(error),
+          });
+        },
+      );
       const latch = latchOnConnectionLoss(
         createPostgresSchedulerStore(db, {
           connectForLock: () => pool.connect(),
