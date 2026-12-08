@@ -813,7 +813,7 @@ export interface MentionTurnRetryStore {
    * Enqueues the line in the turn's topic thread: `no_thread` when there is
    * no thread, or Slack app, to say it in; `silent` when the try is not
    * one to speak for: an emergency stop ended it, or (for its last line)
-   * its mention is a next try's now.
+   * its mention is a next try's now, or it holds none (but a reply's budget).
    */
   tell(
     turnId: ConversationTurnId,
@@ -875,7 +875,7 @@ export type MentionTurnEndings = {
    * used up or unsafe to repeat, or the line to call again, no runtime there.
    */
   gaveUp: number;
-  /** Mention turns a budget account refused, told so once. */
+  /** Mention or unasked reply turns a budget account refused, told so once. */
   budgetRefused: number;
   /** Unasked turns ended, their end written on their judgment. */
   unasked: number;
@@ -1147,13 +1147,16 @@ export async function endMentionTurns(deps: {
           ? { turn_failure: outcome.reason }
           : {}),
       });
-      // An unasked turn answers or keeps quiet, and that is all: no 👀 (only
-      // a message that called the agent gets one), no task, no try again
-      // and no line when it ends with no decision, and no status to set
-      // back. Each step is keyed, so a pass that runs it again adds nothing.
+      // An unasked turn answers or keeps quiet: no 👀, task, try again or
+      // status to set back, and no line at its end but a person's reply's
+      // budget refusal. Each step is keyed: run again, it adds nothing.
       if (!("web" in turn) && turn.unsolicited === true) {
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
+        }
+        if (ended.refusal === "budget" && ended.state === "no_decision") {
+          const told = await deps.retries.tell(turn.turnId, "budget");
+          if (told === "enqueued") result.budgetRefused += 1;
         }
         const stale =
           outcome !== undefined &&
