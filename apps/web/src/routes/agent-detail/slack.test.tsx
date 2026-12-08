@@ -2845,7 +2845,7 @@ describe("Slack management", () => {
     const user = await setupUser();
     const basic = await screen.findByRole("region", { name: "기본" });
     await within(basic).findByRole("switch", { name: "멘션했을 때만 반응" });
-    expect(within(basic).queryByText("DM 받기")).toBeNull();
+    expect(within(basic).queryByText("DM 받기") === null).toBe(true);
     expect(within(basic).getAllByRole("switch")).toHaveLength(1);
     const status = screen.getByRole("region", { name: "Slack" });
     await user.click(

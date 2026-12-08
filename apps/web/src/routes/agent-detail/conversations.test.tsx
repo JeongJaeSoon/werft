@@ -637,7 +637,11 @@ describe("대화 탭의 개인 대화 설정", () => {
         "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
       ),
     ).toBeDefined();
-    expect(within(row).queryByRole("switch")).toBeNull();
+    // Booleans, not elements: a failing match prints a DOM node in full.
+    expect(screen.queryAllByRole("switch", { name: "개인 대화" }).length).toBe(
+      0,
+    );
+    expect(row.querySelector("[role=switch]") === null).toBe(true);
     expect(api.calls.filter((c) => c.path === DM)).toEqual([]);
   });
 
