@@ -11,10 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -138,7 +135,6 @@ try {
             ts,
             buffered: { body: "chatter", slackUserId: "U0PERSON" },
           },
-          JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
         ),
       );
     }
@@ -168,7 +164,8 @@ try {
   const batches = createPostgresJudgmentBatchStore(benchDb);
   const times: number[] = [];
   let closedCount = 0;
-  // closeNext looks twice: past-their-time channels first, then the rest.
+  // closeNext looks twice: fresh channels to judge first, then the channels
+  // behind, to catch up.
   const looks: { look: string; sql: string; plan: unknown }[] = [];
   for (let i = 0; i < CLOSES; i += 1) {
     const t = performance.now();
@@ -180,7 +177,7 @@ try {
     }
     if (i > 0) continue;
     // Explained with all but one channel still waiting.
-    for (const [n, look] of ["stale", "channels"].entries()) {
+    for (const [n, look] of ["fresh", "behind"].entries()) {
       const query = captured[n];
       if (!query) continue;
       const r = await benchPool.query(

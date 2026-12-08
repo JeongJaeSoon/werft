@@ -96,6 +96,7 @@ function folderOf(options: {
           version: fold.expectedVersion + 1,
           lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
           skipped: [],
+          deleted: [],
         }
       );
     },
@@ -468,11 +469,17 @@ describe("a batch's fold", () => {
     const order: string[] = [];
     const warned: string[] = [];
     const judge = createM1BatchJudge({
-      judge: { judge: async () => judgment(line) },
+      judge: {
+        judge: async () => judgment(line),
+        catchUp: async () => ({
+          outcome: "not_caught_up",
+          reason: "no_active_release",
+        }),
+      },
       store: {
         waiting: async () => {},
         waited: async () => true,
-        dropWaitedOut: async () => {},
+        dropCaughtUp: async () => 0,
         writeSummaryLine: async () => {
           order.push("line");
           return {
@@ -480,6 +487,7 @@ describe("a batch's fold", () => {
             version: 4,
             lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
             skipped: [],
+            deleted: [],
           };
         },
         recordBatch: async (): Promise<M1BatchWrite> => {

@@ -195,7 +195,9 @@ export type FittedContext =
  * Lays fragments out in the order the model reads them and cuts them to
  * `capBytes` (UTF-8 bytes of their text and framing), by CUT_ORDER. The
  * instructions and current posts are never dropped; current posts past their
- * share of the cap are left for a later call, oldest first.
+ * share of the cap are left for a later call, oldest first. With
+ * `sourceLimit`, what is kept also comes from at most that many sources:
+ * pieces go first, by CUT_ORDER, then the oldest current posts are left.
  */
 export function fitContext(input: {
   instructions: string;
@@ -203,6 +205,7 @@ export function fitContext(input: {
   fragments: readonly ContextFragment[];
   capBytes?: number;
   currentShare?: number;
+  sourceLimit?: number;
 }): FittedContext {
   const capBytes = input.capBytes ?? CONTEXT_CAP_BYTES;
   const share = input.currentShare ?? CURRENT_POSTS_SHARE;
@@ -282,17 +285,43 @@ export function fitContext(input: {
     }
   }
 
-  const fragments = PLACE_ORDER.flatMap((kind) => byKind.get(kind) ?? []);
+  const sourcesOf = () =>
+    mergeSources(
+      [
+        ...PLACE_ORDER.flatMap((kind) => byKind.get(kind) ?? []).map(
+          (piece) => piece.sources,
+        ),
+        ...current.map((post) => post.sources),
+      ],
+      input.sourceLimit,
+    );
+  let sources = sourcesOf();
+  if (input.sourceLimit !== undefined) {
+    for (const { kind, from } of CUT_ORDER) {
+      const list = byKind.get(kind) ?? [];
+      while (sources.overflow && list.length > 0) {
+        const cut = (
+          from === "last" ? list.pop() : list.shift()
+        ) as ContextFragment;
+        bytes -= pieceBytes(fragmentText(cut));
+        sources = sourcesOf();
+      }
+    }
+    while (sources.overflow && current.length > 0) {
+      const post = current.shift() as CurrentPost;
+      left.push(post);
+      bytes -= pieceBytes(post.body);
+      sources = sourcesOf();
+    }
+  }
+
   return {
     outcome: "fitted",
     instructions: input.instructions,
-    fragments,
+    fragments: PLACE_ORDER.flatMap((kind) => byKind.get(kind) ?? []),
     current,
     left,
-    sources: mergeSources([
-      ...fragments.map((piece) => piece.sources),
-      ...current.map((post) => post.sources),
-    ]),
+    sources,
     bytes,
   };
 }
@@ -309,6 +338,7 @@ export async function assembleCallContext(
     instructions: string;
     current: readonly CurrentPost[];
     capBytes?: number;
+    sourceLimit?: number;
     /** A topic's turn reads that topic's earlier answers too. */
     topicId?: ConversationTopicId;
   },

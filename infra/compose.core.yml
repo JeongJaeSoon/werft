@@ -392,6 +392,8 @@ services:
       # Read by the API alone: every lease it grants carries its deadline
       # into the database, and the reconciler refuses to start with its own.
       HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
+      # The judgment buffer's disk, as the reconciler below reads it too.
+      JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: "3000"
       INTERNAL_API_PORT: *internal-api-port
@@ -708,6 +710,9 @@ services:
       RECONCILER_MAX_CONSECUTIVE_FAILURES: ${RECONCILER_MAX_CONSECUTIVE_FAILURES:-3}
       RECONCILER_HEALTH_STALE_SEC: ${RECONCILER_HEALTH_STALE_SEC:-90}
       RECONCILER_BATCH_SIZE: ${RECONCILER_BATCH_SIZE:-100}
+      # As the api reads it: past half the api catches up, past all of it
+      # the reconciler removes.
+      JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     depends_on:
