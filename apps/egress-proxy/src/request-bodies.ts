@@ -42,8 +42,20 @@ export const BODY_ROOM_FLOOR_MIB: Readonly<Record<BodyRoom, number>> = {
  */
 const RSS_PER_BODY_BYTE = 2.02;
 
-/** Response queues 64 + forward proxy queues 2048 + Bun itself 256. */
-const BESIDE_BODIES_MIB = 64 + 2048 + 256;
+/**
+ * What all the forward proxy's queues together may hold when the
+ * container's memory is not known, and the most they are given when it is.
+ */
+export const QUEUE_ROOM_MIB = 2048;
+
+/** Response queues 64 + Bun itself 256. */
+const BESIDE_QUEUES_MIB = 64 + 256;
+
+/** Response queues, forward proxy queues and Bun itself. */
+const BESIDE_BODIES_MIB = BESIDE_QUEUES_MIB + QUEUE_ROOM_MIB;
+
+/** One connection's two queues at their floors (proxy.ts): never less. */
+const QUEUE_ROOM_FLOOR_MIB = 8;
 
 /**
  * Memory the solved rooms leave untaken: a forward queue can run tens of MiB
@@ -114,6 +126,27 @@ export function bodyRoomsFor(
     memoryMib === null ||
     bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
   return { rooms, fits };
+}
+
+/**
+ * What all the forward proxy's queues together may hold, in MiB: the 2048
+ * the body rooms are solved beside, or what the container's memory leaves
+ * once the rooms (none without credential routes), the response queues
+ * and Bun are taken, where that is less. As for `fits`, the headroom is not
+ * counted. The forward proxy counts what its queues hold rather than how
+ * many connections it has: a connection at rest holds nothing.
+ */
+export function queueRoomMibFor(
+  memoryMib: number | null,
+  rooms: Record<BodyRoom, number> | null,
+): number {
+  if (memoryMib === null) return QUEUE_ROOM_MIB;
+  const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
+  const left = memoryMib - bodies * RSS_PER_BODY_BYTE - BESIDE_QUEUES_MIB;
+  return Math.max(
+    QUEUE_ROOM_FLOOR_MIB,
+    Math.min(QUEUE_ROOM_MIB, Math.floor(left)),
+  );
 }
 
 /** `bodyRoomsFor`, with the startup log lines it calls for. */

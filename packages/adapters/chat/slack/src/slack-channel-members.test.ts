@@ -626,6 +626,35 @@ describe("Slack channel member check from the cache", () => {
     expect(t.memberCalls()).toBe(1);
   });
 
+  test("65 channels asked while Slack holds its answers are all read, none dropped", async () => {
+    const slack = gated();
+    const t = setup({ gate: slack.gate });
+    const channels = t.slack.seedChannels(
+      Array.from({ length: 65 }, (_, i) => ({
+        name: `wait-${i}`,
+        isPrivate: true,
+        members: [APP_ID],
+        people: ["U0MEMBER"],
+      })),
+    );
+    expect(channels).toHaveLength(65);
+    for (const channel of channels) {
+      expect(
+        await t.members.cachedMembership(question(channel.id, MEMBER)),
+      ).toBe("pending");
+    }
+    slack.open();
+    await t.members.idle();
+    expect(t.memberCalls()).toBe(65);
+    for (const channel of channels) {
+      expect(
+        await t.members.cachedMembership(question(channel.id, MEMBER)),
+      ).toBe("member");
+    }
+    expect(t.memberCalls()).toBe(65);
+    expect(t.warnings).toEqual([]);
+  });
+
   test("a user with no Slack link is unconfirmed, not pending, and nothing is read", async () => {
     const t = setup();
     expect(

@@ -1,0 +1,76 @@
+/** How many connections the forward proxy works on, from what the process may open. */
+import { readFileSync } from "node:fs";
+
+/**
+ * What the kernel lets one process open when its limit says "unlimited"
+ * (Linux's fs.nr_open default).
+ */
+const UNLIMITED_OPEN_FILES = 1024 * 1024;
+
+/**
+ * The limit taken when none can be read. It gives the 256 connections the
+ * forward proxy worked on before the count came from the limit.
+ */
+const UNREAD_OPEN_FILES = 1024;
+
+function procLimits(): string | null {
+  try {
+    return readFileSync("/proc/self/limits", "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** A child inherits this process's limits, and a shell can say its own. */
+function shellLimit(): string | null {
+  try {
+    const asked = Bun.spawnSync(["sh", "-c", "ulimit -n"]);
+    return asked.exitCode === 0 ? asked.stdout.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The soft limit on this process's open file descriptors, or null when it
+ * cannot be read. Bun raises the soft limit to the hard one as it starts,
+ * so this is read after that. Linux says it in /proc; elsewhere a child
+ * shell is asked.
+ */
+export function openFileLimit(
+  limits: () => string | null = procLimits,
+  shell: () => string | null = shellLimit,
+): number | null {
+  const line = limits()
+    ?.split("\n")
+    .find((one) => one.startsWith("Max open files"));
+  // "Max open files  <soft>  <hard>  files"
+  const word =
+    line === undefined ? shell()?.trim() : line.trim().split(/\s+/)[3];
+  if (word === "unlimited") return UNLIMITED_OPEN_FILES;
+  const limit = Number(word);
+  return word !== undefined && Number.isSafeInteger(limit) && limit > 0
+    ? limit
+    : null;
+}
+
+/**
+ * Connections the forward proxy works on at once, other than calls to the
+ * control API: a quarter of the descriptors. An open connection holds two,
+ * the client's and the upstream's, and as many again may wait holding one
+ * each; the last quarter is left to the control line, the credential routes
+ * and the upstream pool. A connection at rest costs a descriptor and no
+ * memory to speak of, so the descriptors are what bounds how many there
+ * are; what the connections hold in memory is bounded by its own measure.
+ */
+export function connectionsFor(openFiles: number | null): number {
+  return Math.floor((openFiles ?? UNREAD_OPEN_FILES) / 4);
+}
+
+let read: { limit: number | null } | undefined;
+
+/** `openFileLimit()`, asked once: the limit does not move while the process runs. */
+export function openFileLimitAtStart(): number | null {
+  read ??= { limit: openFileLimit() };
+  return read.limit;
+}

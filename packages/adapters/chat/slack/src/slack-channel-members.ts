@@ -94,10 +94,9 @@ export type SlackChannelRef = {
   channelId: string;
 };
 
-// Lists read from Slack in the background at once, and the most waiting or
-// running: a read past that is dropped, and the next question asks again.
+// Lists read from Slack in the background at once; the rest wait their turn,
+// one per channel.
 const FILLS_AT_ONCE = 8;
-const FILLS_HELD_MAX = 64;
 // A list this close to its TTL still answers and is read again behind it.
 const REFRESH_AHEAD_MS = 60_000;
 // A channel whose background read could not tell is answered unconfirmed
@@ -304,7 +303,7 @@ export function createSlackChannelMembers(deps: {
   }
   function fill(ref: SlackChannelRef): void {
     const key = keyOf(ref);
-    if (fills.has(key) || fills.size >= FILLS_HELD_MAX) return;
+    if (fills.has(key)) return;
     const run = (async () => {
       await slot();
       try {
