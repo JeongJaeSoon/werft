@@ -13440,7 +13440,10 @@ describe.each(ENGINES)(
         expect(await drain(handle)).toMatchObject({ deferred: 1 });
         await db
           .update(t)
-          .set({ nextAttemptAt: sql`${t.nextAttemptAt} + interval '1 hour'` })
+          .set({
+            nextAttemptAt: sql`${t.nextAttemptAt} + interval '1 hour'`,
+            answerWaitUntil: sql`${t.answerWaitUntil} + interval '1 hour'`,
+          })
           .where(eq(t.status, "received"));
         await deliver(fixture, stopWord(), { stopWord: true });
         expect(await drain(handle)).toMatchObject({
