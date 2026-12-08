@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseSessionId,
-  TURN_YIELD_AFTER_SEC_DEFAULT,
   TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
 import {
@@ -83,17 +82,17 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a turn that ran 300 s or a session that ran 1800 s in a day, and a yielded slot is kept for its short session 30 s", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, and a yielded slot is kept for its short session 30 s", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
       slotHoldSec: 120,
       longTurnSec: 300,
-      longSessionSec: 1_800,
-      longSessionWindowSec: 86_400,
-      // Not settled yet: read by name, so a change of either moves no test.
+      longWorkWindowSec: 86_400,
+      // Not settled yet: read by name, so a change moves no test.
       turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
-      turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
+      yieldAskAfterWaitMs: 10_000,
+      yieldedRecentlyMs: 1_800_000,
       yieldEntrustMs: 30_000,
     });
     expect(

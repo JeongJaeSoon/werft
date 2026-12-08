@@ -1,10 +1,8 @@
 import {
-  QUEUE_LONG_SESSION_SEC_DEFAULT,
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
   type SessionId,
-  TURN_YIELD_AFTER_SEC_DEFAULT,
   TURN_YIELD_ENABLED_DEFAULT,
 } from "@werft-ai/contracts";
 import type {
@@ -30,16 +28,26 @@ export const SEAT_RULES = {
   ownerSharePercent: QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   /** How long a slot is kept before its session competes for it again. */
   slotHoldSec: QUEUE_SLOT_HOLD_SEC_DEFAULT,
-  /** A turn that ran this long before it yielded is carried on as long work. */
+  /**
+   * A session whose last turn ran this long is long work, and a running
+   * turn past it is one a yield may be asked of: the turn that yields is
+   * then carried on as long work, never as short work that asks again.
+   */
   longTurnSec: QUEUE_LONG_TURN_SEC_DEFAULT,
-  /** A session whose turns ran this long in the window is long work. */
-  longSessionSec: QUEUE_LONG_SESSION_SEC_DEFAULT,
-  /** The window a session's run time is summed over. */
-  longSessionWindowSec: 86_400,
+  /** A last turn that ended longer ago than this tells nothing. */
+  longWorkWindowSec: 86_400,
   /** Whether a turn that ran long is asked to give its slot up. */
   turnYieldEnabled: TURN_YIELD_ENABLED_DEFAULT,
-  /** How long a turn runs before it may be asked to. */
-  turnYieldAfterSec: TURN_YIELD_AFTER_SEC_DEFAULT,
+  /**
+   * How long a short session waits before a running turn is asked for it:
+   * a slot a turn's end gives back meanwhile stops no one.
+   */
+  yieldAskAfterWaitMs: 10_000,
+  /**
+   * How long a session that yielded stands behind the others a yield may
+   * be asked of: a yield spread over owners' work, not piled on one.
+   */
+  yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
    * asked for: about one scheduler pass.
@@ -68,7 +76,7 @@ export type WaitingSession = {
   since: Date;
   /** When the session last gave a slot back; null when it never held one. */
   releasedAt: Date | null;
-  /** Its turns ran past the long-session time in the window. */
+  /** Its last turn ran the long-turn time, within the window. */
   long: boolean;
   /**
    * Its last launch gave its slot back after waiting for room, less than

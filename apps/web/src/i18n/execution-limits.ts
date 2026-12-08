@@ -135,7 +135,7 @@ export const executionLimitsKo = {
   "limits.hold.saved": "자리 지키는 시간을 저장했습니다.",
   "limits.longTurn.title": "긴 턴 시간",
   "limits.longTurn.hint":
-    "마지막으로 끝난 턴이 이만큼 돌았으면 그 세션을 긴 일로 봅니다. 턴이 끝날 때도, 줄에서 기다릴 때도 같습니다.",
+    "최근 24시간 안에 마지막으로 끝난 턴이 이만큼 돌았으면 그 세션을 긴 일로 봅니다. 턴이 끝날 때도, 줄에서 기다릴 때도 같습니다. 턴 양보는 이보다 오래 돈 턴에만 요청합니다.",
   "limits.longTurn.detail":
     "긴 일로 보아도 그 턴은 끊지 않습니다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 섭니다. 사람이 직접 보낸 다음 턴은 짧은 일입니다.",
   "limits.longTurn.label": "긴 턴 시간 (초)",
@@ -147,23 +147,9 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.longTurn.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
   "limits.longTurn.saved": "긴 턴 시간을 저장했습니다.",
-  "limits.longSession.title": "긴 세션 시간",
-  "limits.longSession.hint":
-    "최근 24시간에 세션의 턴이 돈 시간을 더해 이만큼이 되면 그 세션을 긴 일로 셉니다.",
-  "limits.longSession.detail":
-    "긴 세션의 다음 턴은 기다리는 짧은 일이 있으면 그 뒤에 서고, 없으면 빈 자리로 바로 뜹니다.",
-  "limits.longSession.label": "긴 세션 시간 (초)",
-  "limits.longSession.unit": "초",
-  "limits.longSession.value": "{value}초",
-  "limits.longSession.refused":
-    "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
-  "limits.longSession.applies":
-    "저장하면 10초 안에 다음 실행 차례부터 적용됩니다. 도는 턴은 끊지 않습니다.",
-  "limits.longSession.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
-  "limits.longSession.saved": "긴 세션 시간을 저장했습니다.",
   "limits.yield.title": "턴 양보",
   "limits.yield.hint":
-    "실행 자리가 모두 찼을 때, 오래 돈 턴이 기다리는 다른 주인의 세션에 자리를 내주게 합니다. 자리가 남으면 어느 턴에도 요청하지 않습니다.",
+    "실행 자리가 모두 찼고 다른 주인의 짧은 일이 10초 넘게 기다리면, 긴 턴 시간보다 오래 돈 턴이 그 세션에 자리를 내주게 합니다. 자리가 남으면 어느 턴에도 요청하지 않습니다.",
   "limits.yield.detail":
     "요청받은 턴은 도중에 끊기지 않습니다. 보내던 모델 요청을 마치고 다음 도구를 부르기 전에 멈춘 뒤, 자리가 나면 사람 없이 새 턴으로 저장한 곳에서 이어 갑니다. 이어 가는 턴은 새 턴이라 턴 시간 상한을 처음부터 다시 셉니다. 도구를 부르지 않는 턴, 백그라운드 작업이 있는 턴, 체크포인트를 남길 수 없는 턴은 멈추지 않습니다.",
   "limits.yield.label": "오래 돈 턴에 양보 요청",
@@ -173,18 +159,6 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.yieldAfter.title": "양보 기준 시간",
-  "limits.yieldAfter.hint":
-    "턴이 이만큼 돈 뒤에야 양보를 요청합니다. 자리 지키는 시간보다 짧게 적어도 자리 지키는 시간이 지난 뒤에 요청합니다.",
-  "limits.yieldAfter.detail": "턴 양보가 꺼져 있으면 쓰지 않습니다.",
-  "limits.yieldAfter.label": "양보 기준 시간 (초)",
-  "limits.yieldAfter.unit": "초",
-  "limits.yieldAfter.value": "{value}초",
-  "limits.yieldAfter.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
-  "limits.yieldAfter.applies":
-    "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
-  "limits.yieldAfter.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
-  "limits.yieldAfter.saved": "양보 기준 시간을 저장했습니다.",
   "limits.conversationSlots.title": "대화 칸",
   "limits.conversationSlots.hint":
     "설치 전체에서 대화 턴과 판단이 한꺼번에 여는 모델 호출 수입니다. 빈 칸은 어느 턴이나 판단이든 씁니다. 칸이 모자라면 사람이 멘션이나 DM으로 부른 턴이 다음 빈 칸을 먼저 받습니다.",
@@ -435,7 +409,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.hold.saved": "Saved the slot hold time.",
     "limits.longTurn.title": "Long turn time",
     "limits.longTurn.hint":
-      "When the last turn that ended ran this long, its session counts as long work, at a turn's end and while it waits in line alike.",
+      "When the last turn that ended in the last 24 hours ran this long, its session counts as long work, at a turn's end and while it waits in line alike. Turn yield asks only turns that ran longer than this.",
     "limits.longTurn.detail":
       "Counted as long work, the turn is still not cut. Long work waits only behind short work that is waiting. A next turn a person sent is short work.",
     "limits.longTurn.label": "Long turn time (seconds)",
@@ -448,24 +422,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.longTurn.invalid":
       "Enter a whole number of seconds from 1 to {max}.",
     "limits.longTurn.saved": "Saved the long turn time.",
-    "limits.longSession.title": "Long session time",
-    "limits.longSession.hint":
-      "A session whose turns ran this long in total over the last 24 hours counts as long work.",
-    "limits.longSession.detail":
-      "A long session's next turn waits behind short work that is waiting, and starts in a free slot at once when there is none.",
-    "limits.longSession.label": "Long session time (seconds)",
-    "limits.longSession.unit": "seconds",
-    "limits.longSession.value": "{value} seconds",
-    "limits.longSession.refused":
-      "no worker is started and no new turn is handed to a worker.",
-    "limits.longSession.applies":
-      "A save applies within 10 seconds, from the next time a slot is given out. A running turn is not cut.",
-    "limits.longSession.invalid":
-      "Enter a whole number of seconds from 1 to {max}.",
-    "limits.longSession.saved": "Saved the long session time.",
     "limits.yield.title": "Turn yield",
     "limits.yield.hint":
-      "While every execution slot is taken, a turn that has run long gives its slot to a waiting session of another owner. With slots to spare, no turn is asked.",
+      "While every execution slot is taken and short work of another owner has waited more than 10 seconds, a turn that ran longer than the long turn time gives its slot to that session. With slots to spare, no turn is asked.",
     "limits.yield.detail":
       "A turn that is asked is not cut mid-request. It finishes the model request in flight, stops before its next tool call, and once a slot is free goes on from its checkpoint in a new turn, without a person. The turn that goes on is a new turn, so the turn time limit counts from the start again. A turn with no tool calls, one with background tasks, or one whose checkpoint cannot be taken is not stopped.",
     "limits.yield.label": "Ask turns that ran long to yield",
@@ -475,19 +434,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.yieldAfter.title": "Yield time",
-    "limits.yieldAfter.hint":
-      "A turn is asked to yield only once it has run this long. A value under the slot hold time still waits for the slot hold time.",
-    "limits.yieldAfter.detail": "Not used while turn yield is off.",
-    "limits.yieldAfter.label": "Yield time (seconds)",
-    "limits.yieldAfter.unit": "seconds",
-    "limits.yieldAfter.value": "{value} seconds",
-    "limits.yieldAfter.refused": "no turn that ran long is asked to yield.",
-    "limits.yieldAfter.applies":
-      "A save applies within 10 seconds. No worker is restarted.",
-    "limits.yieldAfter.invalid":
-      "Enter a whole number of seconds from 60 to {max}.",
-    "limits.yieldAfter.saved": "Saved the yield time.",
     "limits.conversationSlots.title": "Conversation slots",
     "limits.conversationSlots.hint":
       "How many model calls conversation turns and judgments hold at once over the whole installation. Any turn or judgment may take a free slot; while they run short, a turn a person called by a mention or a DM takes the next one first.",
@@ -740,7 +686,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.hold.saved": "枠を保つ時間を保存しました。",
     "limits.longTurn.title": "長いターンの時間",
     "limits.longTurn.hint":
-      "最後に終わったターンがこれだけ動いたら、そのセッションを長い仕事として扱います。ターンが終わるときも、列で待つときも同じです。",
+      "直近 24 時間に最後に終わったターンがこれだけ動いたら、そのセッションを長い仕事として扱います。ターンが終わるときも、列で待つときも同じです。ターンの譲りは、これより長く動いたターンにだけ求めます。",
     "limits.longTurn.detail":
       "長い仕事として扱っても、そのターンは止めません。長い仕事は、待っている短い仕事があるときだけその後ろに並びます。人が自分で送った次のターンは短い仕事です。",
     "limits.longTurn.label": "長いターンの時間 (秒)",
@@ -753,24 +699,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.longTurn.invalid":
       "1 から {max} までの整数 (秒) を入力してください。",
     "limits.longTurn.saved": "長いターンの時間を保存しました。",
-    "limits.longSession.title": "長いセッションの時間",
-    "limits.longSession.hint":
-      "直近 24 時間にセッションのターンが動いた時間の合計がこれに達すると、そのセッションを長い仕事として数えます。",
-    "limits.longSession.detail":
-      "長いセッションの次のターンは、待っている短い仕事があればその後ろに並び、なければ空いている枠ですぐ起動します。",
-    "limits.longSession.label": "長いセッションの時間 (秒)",
-    "limits.longSession.unit": "秒",
-    "limits.longSession.value": "{value} 秒",
-    "limits.longSession.refused":
-      "新しい worker を起動せず、worker に新しいターンを渡しません。",
-    "limits.longSession.applies":
-      "保存すると 10 秒以内に、次に枠を割り当てるときから適用されます。動いているターンは止めません。",
-    "limits.longSession.invalid":
-      "1 から {max} までの整数 (秒) を入力してください。",
-    "limits.longSession.saved": "長いセッションの時間を保存しました。",
     "limits.yield.title": "ターンの譲り",
     "limits.yield.hint":
-      "実行枠がすべて埋まっているとき、長く動いたターンが、待っている他の所有者のセッションに枠を譲ります。枠が余っていれば、どのターンにも求めません。",
+      "実行枠がすべて埋まり、他の所有者の短い仕事が 10 秒を超えて待っているとき、長いターンの時間より長く動いたターンがそのセッションに枠を譲ります。枠が余っていれば、どのターンにも求めません。",
     "limits.yield.detail":
       "求められたターンは途中で切られません。送信中のモデル呼び出しを終え、次のツールを呼ぶ前に止まり、枠が空くと人の操作なしに新しいターンとして保存したところから続けます。続きのターンは新しいターンなので、ターンの時間上限は最初から数え直します。ツールを呼ばないターン、バックグラウンドの作業があるターン、チェックポイントを取れないターンは止めません。",
     "limits.yield.label": "長く動いたターンに譲りを求める",
@@ -780,19 +711,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.yieldAfter.title": "譲りの基準時間",
-    "limits.yieldAfter.hint":
-      "ターンがこれだけ動いた後にだけ譲りを求めます。枠を保つ時間より短くしても、枠を保つ時間が過ぎてから求めます。",
-    "limits.yieldAfter.detail": "ターンの譲りがオフのあいだは使いません。",
-    "limits.yieldAfter.label": "譲りの基準時間 (秒)",
-    "limits.yieldAfter.unit": "秒",
-    "limits.yieldAfter.value": "{value} 秒",
-    "limits.yieldAfter.refused": "長く動いたターンに譲りを求めません。",
-    "limits.yieldAfter.applies":
-      "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
-    "limits.yieldAfter.invalid":
-      "60 から {max} までの整数 (秒) を入力してください。",
-    "limits.yieldAfter.saved": "譲りの基準時間を保存しました。",
     "limits.conversationSlots.title": "会話の枠",
     "limits.conversationSlots.hint":
       "インストール全体で、会話のターンと判断が同時に開くモデル呼び出しの数です。空いた枠はどのターンや判断も使います。枠が足りないときは、人がメンションや DM で呼んだターンが次に空いた枠を先に受け取ります。",

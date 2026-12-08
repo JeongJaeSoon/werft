@@ -7,7 +7,10 @@ import {
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
-import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
+import type {
+  ExecutionIncarnation,
+  LongWorkSettings,
+} from "../workers/ports/worker-unit-of-work.ts";
 import {
   hashWorkerToken,
   launchNonceFingerprint,
@@ -1204,6 +1207,7 @@ function harness(
     engineOfKind?: (kind: string) => string | undefined;
     idleStopsPerPass?: number;
     imageRuntime?: ImageRuntime;
+    longWork?: () => Promise<LongWorkSettings>;
     olderImages?: { image: string; runtime: ImageRuntime }[];
     ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
@@ -1262,6 +1266,7 @@ function harness(
       ...(options.ownerSharePercent === undefined
         ? {}
         : { ownerSharePercent: options.ownerSharePercent }),
+      ...(options.longWork === undefined ? {} : { longWork: options.longWork }),
       ...(options.turnYield === undefined
         ? {}
         : { turnYield: options.turnYield }),
@@ -7004,12 +7009,10 @@ describe("a full slot limit", () => {
 });
 
 describe("turns asked to yield", () => {
-  const YIELD = {
-    enabled: true,
-    afterSec: SEAT_RULES.turnYieldAfterSec,
-    holdSec: SEAT_RULES.slotHoldSec,
-  };
-  const LONG_S = YIELD.afterSec * 2;
+  const YIELD = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
+  /** Long work's turn time: a turn is asked once it ran past it. */
+  const AFTER_S = SEAT_RULES.longTurnSec;
+  const LONG_S = AFTER_S * 2;
 
   /** A claimed worker whose turn has run `ranS` seconds. */
   function runningTurn(
@@ -7039,6 +7042,8 @@ describe("turns asked to yield", () => {
       source: queueSourceKeySchema.parse("chat"),
       ranMs: ranS * 1_000,
       asked: false,
+      requestedAt: new Date(Date.now() - ranS * 1_000),
+      yieldedRecently: false,
     };
     h.store.slotTurns.push(turn);
     return turn;
@@ -7047,10 +7052,10 @@ describe("turns asked to yield", () => {
   const refsOf = (turns: SlotTurn[]) =>
     turns.map(({ executionId, generation }) => ({ executionId, generation }));
 
-  test("a pass with every slot taken asks a turn that ran the yield time to stop for a session that waits, and asks it once", async () => {
+  test("a pass with every slot taken asks a turn that ran past the yield time to stop for a session that waits, and asks it once", async () => {
     const h = harness(2, { turnYield: async () => YIELD });
-    const long = runningTurn(h, "busy-long", YIELD.afterSec);
-    runningTurn(h, "busy-short", YIELD.afterSec - 1);
+    const long = runningTurn(h, "busy-long", AFTER_S + 1);
+    runningTurn(h, "busy-short", AFTER_S);
     h.store.addUnassigned(1);
 
     const first = await h.run();
@@ -7097,7 +7102,7 @@ describe("turns asked to yield", () => {
     const long = runningTurn(h, "busy-long", LONG_S);
     // The long turn's owner runs one more slot, so it runs more than the
     // owner waiting.
-    runningTurn(h, "busy-short", YIELD.afterSec - 1).owner = long.owner;
+    runningTurn(h, "busy-short", AFTER_S - 1).owner = long.owner;
     const idle = h.store.seedActive({
       claimed: true,
       executionId: "idle-1",
@@ -7175,9 +7180,10 @@ describe("turns asked to yield", () => {
     expect(summary.yieldsWithdrawn).toEqual(refsOf([long]));
   });
 
-  test("a turn is listed from the later of the yield time and the hold time", async () => {
+  test("a turn is listed from the later of long work's turn time and the hold time", async () => {
     const h = harness(1, {
-      turnYield: async () => ({ enabled: true, afterSec: 60, holdSec: 120 }),
+      longWork: async () => ({ longTurnSec: 60 }),
+      turnYield: async () => ({ enabled: true, holdSec: 120 }),
     });
     runningTurn(h, "busy", 90);
     h.store.addUnassigned(1);
@@ -7186,6 +7192,23 @@ describe("turns asked to yield", () => {
 
     expect(h.store.yieldAfterSecs).toEqual([120]);
     expect(summary.yieldsRequested).toEqual([]);
+  });
+
+  test("an operator who sets long work's turn time to ten minutes moves the yield time with it: a turn of six minutes is not asked, one past ten is", async () => {
+    const h = harness(1, {
+      longWork: async () => ({ longTurnSec: 600 }),
+      turnYield: async () => YIELD,
+    });
+    const six = runningTurn(h, "busy-six", 360);
+    h.store.addUnassigned(1);
+
+    const first = await h.run();
+
+    expect(h.store.yieldAfterSecs).toEqual([600]);
+    expect(first.yieldsRequested).toEqual([]);
+    expect(six.asked).toBe(false);
+    six.ranMs = 600_001;
+    expect((await h.run()).yieldsRequested).toEqual(refsOf([six]));
   });
 
   test("a turn the store will not ask is logged and the pass goes on", async () => {
@@ -7252,7 +7275,7 @@ describe("turns asked to yield", () => {
 
   test("with no turn that ran the yield time, the line is not read again", async () => {
     const h = harness(1, { turnYield: async () => YIELD });
-    runningTurn(h, "busy", YIELD.afterSec - 1);
+    runningTurn(h, "busy", AFTER_S - 1);
     h.store.addUnassigned(1);
     let reads = 0;
     const inspect = h.store.inspectDemand.bind(h.store);
@@ -7496,11 +7519,7 @@ describe("turns that hold a slot while they wait on a person", () => {
   });
 
   test("no running turn is asked to yield for a slot a parking turn is giving back", async () => {
-    const turnYield = {
-      enabled: true,
-      afterSec: SEAT_RULES.turnYieldAfterSec,
-      holdSec: SEAT_RULES.slotHoldSec,
-    };
+    const turnYield = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
     const h = harness(2, { turnYield: async () => turnYield });
     const wait = waitingTurn(h, "wait-a", 1_000);
     const busy = h.store.seedActive({
@@ -7523,8 +7542,10 @@ describe("turns that hold a slot while they wait on a person", () => {
       turnRowId: 1,
       owner: queueOwnerKeySchema.parse(`session:${busy.sessionId}`),
       source: queueSourceKeySchema.parse("chat"),
-      ranMs: turnYield.afterSec * 2_000,
+      ranMs: SEAT_RULES.longTurnSec * 2_000,
       asked: false,
+      requestedAt: new Date(0),
+      yieldedRecently: false,
     };
     h.store.slotTurns.push(long);
     h.store.addUnassigned(1);

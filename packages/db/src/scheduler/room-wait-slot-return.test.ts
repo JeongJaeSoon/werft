@@ -925,6 +925,15 @@ describe("a session whose last launch gave its slot back for room, beside anothe
     expect((await pass(backend)).yieldsRequested).toHaveLength(0);
 
     await windowGoesBy(x);
+    // Its turn got in line as the window began, as the slot times say; a
+    // short session asks a yield only once it waited past ten seconds.
+    await client.query(
+      `UPDATE turns
+          SET queue_since = COALESCE(queue_since, created_at)
+            - interval '20 minutes 1 second'
+        WHERE session_id = $1 AND status = 'queued'`,
+      [x],
+    );
     expect((await pass(backend)).yieldsRequested).toHaveLength(1);
     expect(logged.filter((e) => e.level === "error")).toEqual([]);
   }, 60_000);

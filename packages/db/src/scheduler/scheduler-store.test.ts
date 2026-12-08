@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { TURN_SLOT_YIELDED_REASON } from "@werft-ai/contracts";
+import {
+  TURN_SLOT_YIELDED_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
+} from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   launchNonceFingerprint,
@@ -41,6 +44,8 @@ const SPEC = {
 };
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const DAY = { stoppedTtlMs: DAY_MS };
+/** Half an hour: a turn that ran it is long work by far. */
+const RAN_LONG_S = 1_800;
 
 async function insertUnassigned(
   overrides: Partial<typeof sessions.$inferInsert> = {},
@@ -2615,7 +2620,7 @@ describe("long work in line waits only behind short work: no count of long work 
       sequence: 1,
       message: "ran long",
       status: "completed",
-      startedAt: ago(SEAT_RULES.longSessionSec + 90),
+      startedAt: ago(RAN_LONG_S + 90),
       endedAt: ago(30),
     });
     await db.insert(turns).values({
@@ -2665,9 +2670,9 @@ describe("long work in line waits only behind short work: no count of long work 
   test("ten slots and long turns hold seven: three turns that yielded come back into the three free slots, long work in all ten", async () => {
     for (let index = 0; index < 7; index += 1) await longTurnRunning();
     const yielded = [
-      await yieldedInLine(SEAT_RULES.longSessionSec),
-      await yieldedInLine(SEAT_RULES.longSessionSec),
-      await yieldedInLine(SEAT_RULES.longSessionSec),
+      await yieldedInLine(RAN_LONG_S),
+      await yieldedInLine(RAN_LONG_S),
+      await yieldedInLine(RAN_LONG_S),
     ];
 
     const line = await store.inspectDemand({ limit: 20 });
@@ -2705,14 +2710,14 @@ describe("long work in line waits only behind short work: no count of long work 
 
   test("a session coming back is reserved no slot while every slot is held", async () => {
     for (let index = 0; index < SLOTS; index += 1) await longTurnRunning();
-    const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+    const back = await yieldedInLine(RAN_LONG_S);
 
     expect(await reserve(back)).toBeNull();
   });
 
   test("six long turns run and one is away: new long work is read as long work that carries no yield, and reserved the seventh slot", async () => {
     for (let index = 0; index < 6; index += 1) await longTurnRunning();
-    await yieldedInLine(SEAT_RULES.longSessionSec);
+    await yieldedInLine(RAN_LONG_S);
     const fresh = await newLongInLine();
 
     const line = await store.inspectDemand({ limit: 20 });
@@ -2730,12 +2735,12 @@ describe("long work in line waits only behind short work: no count of long work 
   test("what is carried back as long work: a turn that ran the long-turn time is, though its session is not long, and a short turn, a carried turn a person stopped and a session that may not launch are not", async () => {
     const longTurn = await yieldedInLine(SEAT_RULES.longTurnSec);
     const shortTurn = await yieldedInLine(SEAT_RULES.longTurnSec - 30);
-    const stopped = await yieldedInLine(SEAT_RULES.longSessionSec);
+    const stopped = await yieldedInLine(RAN_LONG_S);
     await db
       .update(turns)
       .set({ status: "interrupted", endedAt: new Date() })
       .where(and(eq(turns.sessionId, stopped), eq(turns.sequence, 2)));
-    await yieldedInLine(SEAT_RULES.longSessionSec, {
+    await yieldedInLine(RAN_LONG_S, {
       admissionState: "stopping",
     });
 
@@ -2771,7 +2776,7 @@ describe("long work in line waits only behind short work: no count of long work 
 
     test("no one else is in line: it is planned the free slot and reserved it", async () => {
       await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const back = await yieldedInLine(RAN_LONG_S);
 
       expect(await planned()).toEqual([back]);
       expect(await reserve(back, TWO)).not.toBeNull();
@@ -2780,7 +2785,7 @@ describe("long work in line waits only behind short work: no count of long work 
 
     test("a short session in line is planned the free slot ahead of it, and it is planned the slot after", async () => {
       await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const back = await yieldedInLine(RAN_LONG_S);
       const short = await insertUnassigned();
 
       expect(await planned()).toEqual([short]);
@@ -2789,7 +2794,7 @@ describe("long work in line waits only behind short work: no count of long work 
 
     test("a person's turn in line is planned the free slot ahead of it", async () => {
       await longTurnRunning();
-      await yieldedInLine(SEAT_RULES.longSessionSec);
+      await yieldedInLine(RAN_LONG_S);
       const person = await insertUnassigned();
       await db.insert(turns).values({
         sessionId: person,
@@ -2804,7 +2809,7 @@ describe("long work in line waits only behind short work: no count of long work 
 
     test("only other long work is in line: the free slot is planned to one of the two, and the one reserved first holds it", async () => {
       await longTurnRunning();
-      const back = await yieldedInLine(SEAT_RULES.longSessionSec);
+      const back = await yieldedInLine(RAN_LONG_S);
       const fresh = await newLongInLine();
 
       expect(await planned()).toHaveLength(1);
@@ -2813,6 +2818,210 @@ describe("long work in line waits only behind short work: no count of long work 
       expect(await reserve(fresh, TWO)).toBeNull();
       expect(await slotsHeld()).toBe(2);
     });
+  });
+});
+
+describe("what makes work long: the last turn alone, within a day", () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000);
+
+  /**
+   * A session in line whose finished turns ran `[ranS, endedAgoS, reason]`
+   * in this order, and a turn queued after them.
+   */
+  async function finished(
+    spans: readonly (readonly [number, number, string?])[],
+  ): Promise<string> {
+    const sessionId = await insertUnassigned();
+    for (const [index, [ranS, endedAgoS, reason]] of spans.entries()) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: index + 1,
+        message: `turn ${index + 1}`,
+        status: reason === undefined ? "completed" : "failed",
+        terminalReason: reason ?? null,
+        startedAt: ago(endedAgoS + ranS),
+        endedAt: ago(endedAgoS),
+      });
+    }
+    await db.insert(turns).values({
+      sessionId,
+      sequence: spans.length + 1,
+      message: "next",
+      status: "queued",
+    });
+    return sessionId;
+  }
+
+  const longOf = async () =>
+    new Map(
+      (await store.inspectDemand({ limit: 20 })).waiting.map((waits) => [
+        `${waits.sessionId}`,
+        waits.long,
+      ]),
+    );
+
+  test("a session whose turns ran thirty-four minutes in the day, each under the long-turn time, is short work; its last turn past the long-turn time makes it long", async () => {
+    const under = SEAT_RULES.longTurnSec - 10;
+    const many = Array.from(
+      { length: 7 },
+      (_, index) => [under, (7 - index) * 600] as const,
+    );
+    expect(7 * under).toBeGreaterThan(1_800);
+    const short = await finished(many);
+    const long = await finished([
+      ...many,
+      [SEAT_RULES.longTurnSec + 1, 30] as const,
+    ]);
+
+    const read = await longOf();
+    expect(read.get(short)).toBe(false);
+    expect(read.get(long)).toBe(true);
+  });
+
+  test("a last turn that ran the long-turn time tells only within a day: ended a minute inside the day it is long work, a minute past the day short", async () => {
+    expect(SEAT_RULES.longWorkWindowSec).toBe(86_400);
+    const inside = await finished([[SEAT_RULES.longTurnSec + 60, 86_340]]);
+    const past = await finished([[SEAT_RULES.longTurnSec + 60, 86_460]]);
+
+    const read = await longOf();
+    expect(read.get(inside)).toBe(true);
+    expect(read.get(past)).toBe(false);
+  });
+
+  test("a turn that timed out before its engine had any input ran nothing: the turn before it tells, however long the timed-out turn was open", async () => {
+    const shortBefore = await finished([
+      [60, 900],
+      [SEAT_RULES.longTurnSec + 100, 30, TURN_TIMEOUT_BEFORE_INPUT_REASON],
+    ]);
+    const longBefore = await finished([
+      [SEAT_RULES.longTurnSec + 100, 900],
+      [10, 30, TURN_TIMEOUT_BEFORE_INPUT_REASON],
+    ]);
+
+    const read = await longOf();
+    expect(read.get(shortBefore)).toBe(false);
+    expect(read.get(longBefore)).toBe(true);
+  });
+});
+
+describe("the running turns a yield is asked of: when their work was asked for, and whether their session yielded just now", () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1_000);
+
+  /**
+   * A session whose worker holds a slot and runs a turn that started
+   * `ranS` ago, after the turns in `before`.
+   */
+  async function running(
+    ranS: number,
+    turn: Partial<typeof turns.$inferInsert> = {},
+    before: (typeof turns.$inferInsert)[] = [],
+  ) {
+    const sessionId = crypto.randomUUID();
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: "owner-a",
+      repoUrl: "https://example.invalid/repo.git",
+      branch: `session/${sessionId}`,
+    });
+    const executionId = `exec-${sessionId}`;
+    await seedLaunch(executionId, sessionId, "local_docker");
+    const attemptId = `attempt-${sessionId}`;
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId,
+      leaseEpoch: 0,
+      executionGeneration: 1,
+      authRevision: 0,
+      state: "running",
+      leaseExpiresAt: new Date(Date.now() + 600_000),
+    });
+    await db
+      .update(workerLaunches)
+      .set({ claimedAttemptId: attemptId })
+      .where(eq(workerLaunches.executionId, executionId));
+    for (const earlier of before) {
+      await db.insert(turns).values({ ...earlier, sessionId });
+    }
+    await db.insert(turns).values({
+      sessionId,
+      sequence: before.length + 1,
+      message: "running",
+      status: "running",
+      attemptId,
+      startedAt: ago(ranS),
+      ...turn,
+    });
+    return sessionId;
+  }
+
+  /** A turn of the session that ran and yielded, `endedAgoS` ago. */
+  const yielded = (
+    sequence: number,
+    endedAgoS: number,
+    over: Partial<typeof turns.$inferInsert> = {},
+  ) =>
+    ({
+      sessionId: "",
+      sequence,
+      message: `turn ${sequence}`,
+      status: "interrupted",
+      terminalReason: TURN_SLOT_YIELDED_REASON,
+      startedAt: ago(endedAgoS + SEAT_RULES.longTurnSec + 60),
+      endedAt: ago(endedAgoS),
+      ...over,
+    }) satisfies typeof turns.$inferInsert;
+
+  const listed = async () =>
+    new Map(
+      (await store.runningTurns({ backend: "local_docker", afterSec: 0 })).map(
+        (turn) => [`${turn.sessionId}`, turn],
+      ),
+    );
+
+  test("a turn carried on twice is asked for when the first turn of the chain was, and a turn of its own when it got in line", async () => {
+    const firstAsked = ago(7_200);
+    const chain = await running(
+      400,
+      {
+        queueSince: ago(500),
+        requesterAuth: { carried_from: { turn: "2", reason: "boundary_stop" } },
+      },
+      [
+        yielded(1, 3_000, { queueSince: firstAsked }),
+        yielded(2, 500, {
+          queueSince: ago(3_000),
+          requesterAuth: {
+            carried_from: { turn: "1", reason: "boundary_stop" },
+          },
+        }),
+      ],
+    );
+    const ownAsked = ago(900);
+    const own = await running(800, { queueSince: ownAsked });
+
+    const read = await listed();
+    const near = (actual: Date | undefined, expected: Date) =>
+      Math.abs((actual?.getTime() ?? 0) - expected.getTime());
+    expect(near(read.get(chain)?.requestedAt, firstAsked)).toBeLessThan(1_000);
+    expect(near(read.get(own)?.requestedAt, ownAsked)).toBeLessThan(1_000);
+  });
+
+  test("a session that yielded 29 minutes 59 seconds ago yielded just now; one that yielded 30 minutes and a second ago, or never, did not", async () => {
+    expect(SEAT_RULES.yieldedRecentlyMs).toBe(1_800_000);
+    const inside = await running(400, {}, [yielded(1, 1_799)]);
+    const past = await running(400, {}, [yielded(1, 1_801)]);
+    const never = await running(400);
+    // A turn that ended another way is no yield.
+    const otherEnd = await running(400, {}, [
+      yielded(1, 60, { status: "completed", terminalReason: null }),
+    ]);
+
+    const read = await listed();
+    expect(read.get(inside)?.yieldedRecently).toBe(true);
+    expect(read.get(past)?.yieldedRecently).toBe(false);
+    expect(read.get(never)?.yieldedRecently).toBe(false);
+    expect(read.get(otherEnd)?.yieldedRecently).toBe(false);
   });
 });
 

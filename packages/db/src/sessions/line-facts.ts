@@ -1,6 +1,7 @@
 import {
   parseSessionId,
   TURN_SLOT_YIELDED_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type {
@@ -71,47 +72,28 @@ export function awaitingLaunch(db: Database, budget: SessionBudget): SQL {
 }
 
 /**
- * Whether the session's turns ran `sessionSec` in the window: from
- * `started_at` to `ended_at`, an unfinished turn up to now, each cut at the
- * window's start.
- */
-export function sessionRanLong(
-  sessionId: AnyPgColumn | string,
-  times: LongWorkTimes,
-): SQL<boolean> {
-  const since = sql`${DB_NOW} - ${SEAT_RULES.longSessionWindowSec}::double precision * interval '1 second'`;
-  const until = sql`COALESCE(${turns.endedAt}, ${DB_NOW})`;
-  return sql<boolean>`(
-    SELECT COALESCE(sum(extract(epoch FROM
-      ${until} - GREATEST(${turns.startedAt}, ${since}))), 0)
-    FROM ${turns}
-    WHERE ${turns.sessionId} = ${sessionId}
-      AND ${turns.startedAt} IS NOT NULL
-      AND (${turns.endedAt} IS NOT NULL
-        OR ${inArray(turns.status, [...UNFINISHED_TURN_STATUSES])})
-      AND ${until} > ${since}
-  ) >= ${times.sessionSec}::double precision`;
-}
-
-/**
- * Whether the session's work is long: the session ran long
- * (`sessionRanLong`), or its last turn that ran ran `turnSec`. A turn's end
- * and the line read this one condition, so a slot given back as long work
- * is not taken again by its session as short work.
+ * Whether the session's work is long: its last turn that ran ran `turnSec`,
+ * and ended within the window. A turn that timed out before its engine had
+ * any input ran nothing, so the turn before it tells. A turn's end and the
+ * line read this one condition, so a slot given back as long work is not
+ * taken again by its session as short work.
  */
 export function workRanLong(
   sessionId: AnyPgColumn | string,
   times: LongWorkTimes,
 ): SQL<boolean> {
-  return sql<boolean>`(${sessionRanLong(sessionId, times)} OR COALESCE((
+  return sql<boolean>`COALESCE((
     SELECT ${turns.endedAt} - ${turns.startedAt}
-      >= ${times.turnSec}::double precision * interval '1 second'
+        >= ${times.turnSec}::double precision * interval '1 second'
+      AND ${turns.endedAt} > ${DB_NOW}
+        - ${SEAT_RULES.longWorkWindowSec}::double precision * interval '1 second'
     FROM ${turns}
     WHERE ${turns.sessionId} = ${sessionId}
       AND ${turns.startedAt} IS NOT NULL
       AND ${turns.endedAt} IS NOT NULL
+      AND ${turns.terminalReason} IS DISTINCT FROM ${TURN_TIMEOUT_BEFORE_INPUT_REASON}
     ORDER BY ${turns.sequence} DESC
-    LIMIT 1), false))`;
+    LIMIT 1), false)`;
 }
 
 const lastLaunch = alias(workerLaunches, "last_launch");
@@ -119,8 +101,8 @@ const lastLaunch = alias(workerLaunches, "last_launch");
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns was carried from a turn that ended `slot_yielded`
- * and was long work as it stopped (it ran `turnSec`, or the session ran
- * long). A person who stops that turn ends it. Not while its last launch is
+ * and was long work as it stopped (it ran `turnSec`). A person who stops
+ * that turn ends it. Not while its last launch is
  * marked for giving its slot back for room (`gaveSlotBackForRoom`): it is
  * in line as any other session meanwhile.
  */
@@ -142,9 +124,8 @@ function carriesYieldedTurn(
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
       AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
-      AND (yielded_turn.ended_at - yielded_turn.started_at
-          >= ${times.turnSec}::double precision * interval '1 second'
-        OR ${sessionRanLong(sessionId, times)})
+      AND yielded_turn.ended_at - yielded_turn.started_at
+        >= ${times.turnSec}::double precision * interval '1 second'
   )`;
 }
 
@@ -243,10 +224,7 @@ export async function readLineFacts(
   truncated: boolean;
 }> {
   const { limit, excluding } = input;
-  const longWork = input.longWork ?? {
-    turnSec: SEAT_RULES.longTurnSec,
-    sessionSec: SEAT_RULES.longSessionSec,
-  };
+  const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more: short work first, as `planLaunches` takes it,
   // so long work ahead of it in line does not keep it unread.
