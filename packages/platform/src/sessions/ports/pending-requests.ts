@@ -362,7 +362,4 @@ export interface WorkerPendingStore {
   ): Promise<InvalidateApprovalCheckpointResult>;
   /** The giver of a session allow, read under this attempt's fence. */
   sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult>;
-  // A hint for heartbeat: an answer or a control intent is waiting for this
-  // attempt to take it.
-  hasUndelivered(fence: WorkerFence): Promise<boolean>;
 }

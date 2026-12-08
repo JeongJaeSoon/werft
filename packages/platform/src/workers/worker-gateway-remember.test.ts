@@ -126,7 +126,6 @@ function wired(
     },
   } as unknown as AuthorizationPolicy;
   const pending = {
-    hasUndelivered: async () => false,
     sessionAllowAtomic: async (input: {
       allow: string;
       grantRequestId: string;

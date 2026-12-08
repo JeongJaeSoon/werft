@@ -431,6 +431,9 @@ export type HeartbeatResult =
       // As in WorkerBinding: counted from after the heartbeat arrived.
       leaseRemainingMs: number;
       authRevision: number;
+      // A hint read with the beat: something waits for the worker's
+      // pendingControl poll, or its session is draining.
+      controlPending: boolean;
     }
   | FenceRejection;
 
@@ -732,8 +735,13 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
-  // Expiry is judged on the storage clock, so no caller time is taken.
-  resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
+  // Expiry is judged on the storage clock, so no caller time is taken. A
+  // heartbeat's token is read on the connections heartbeats have to
+  // themselves.
+  resolveCredential(
+    tokenHash: Uint8Array,
+    lane?: "heartbeat",
+  ): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this
   // purpose and its attempt holds the lease under the session's current
   // fence. The first one also closes the claim replay, like any other

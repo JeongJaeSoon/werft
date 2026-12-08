@@ -66,6 +66,14 @@ function rowOf(row: {
   };
 }
 
+/** The attachments a worker of the session has still to fetch. */
+export function pendingAttachmentWhere(rawSessionId: string) {
+  return and(
+    eq(sessionRepositoryAttachments.sessionId, rawSessionId.toLowerCase()),
+    eq(sessionRepositoryAttachments.status, "pending"),
+  );
+}
+
 /** What `attach_repository` writes. */
 export function createPostgresRepositoryAttachments(
   db: Database,
@@ -284,15 +292,7 @@ export function createPostgresRepositoryAttachments(
       const rows = await db
         .select(columns)
         .from(sessionRepositoryAttachments)
-        .where(
-          and(
-            eq(
-              sessionRepositoryAttachments.sessionId,
-              rawSessionId.toLowerCase(),
-            ),
-            eq(sessionRepositoryAttachments.status, "pending"),
-          ),
-        )
+        .where(pendingAttachmentWhere(rawSessionId))
         .orderBy(asc(sessionRepositoryAttachments.requestedAt));
       return rows.map(rowOf);
     },

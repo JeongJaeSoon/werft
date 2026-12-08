@@ -389,7 +389,7 @@ import {
   packagesMinReleaseAgeDaysFromEnv,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { createApiPool, createBeatPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import {
@@ -626,6 +626,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const db = drizzle(pool, { schema });
+const heartbeatDb = drizzle(createBeatPool(databaseUrl, logger), { schema });
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1063,10 +1064,9 @@ const envVariableService = createEnvVariableService({
   store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
-// The egress proxy's authorizer, on a port of its own that no
-// worker allowlist names. Read before anything listens, so a half-set pair
-// stops the process instead of starting an API whose workers cannot reach
-// their provider.
+// The egress proxy's authorizer, on a port of its own that no worker
+// allowlist names. Read before anything listens, so a half-set pair stops the
+// process instead of starting an API whose workers cannot reach their provider.
 const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
@@ -1310,9 +1310,8 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a
-// minute on: a component that reported just after the first ask is not
-// called stuck.
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
@@ -2015,7 +2014,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2661,6 +2660,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        { name: "heartbeat-pool", close: () => heartbeatDb.$client.end() },
         {
           name: "address-pool",
           close: async () => {
