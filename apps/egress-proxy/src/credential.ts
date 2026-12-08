@@ -63,9 +63,12 @@ import {
 } from "./policy.ts";
 import {
   answeredInLine,
+  authorizerFault,
   callerWaitsReply,
   caughtRounds,
+  DEFAULT_UNDECIDED_BACKOFF_MS,
   decidedWithin,
+  grantBody,
   hasReasonCode,
   heldGradeOf,
   heldInLine,
@@ -80,6 +83,7 @@ import {
   PROVIDER_REQUEST_TOO_LARGE,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
+  UNREACHABLE,
   type Undecided,
   undecidedMessage,
   undecidedOf,
@@ -91,11 +95,13 @@ import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
   arrivingWithin,
   BodyCrowdedError,
+  type BodyRoom,
   BodyStalledError,
   BodyTooLargeError,
   createHeldBodies,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
   readWhole,
+  throwIfStalled,
 } from "./request-bodies.ts";
 import {
   failedBeforeRequest,
@@ -112,20 +118,18 @@ import {
 } from "./usage.ts";
 
 /**
- * The proxy's credential routes: the one place a worker's request
- * picks up a provider key or a repository login, which the worker itself
- * never holds. The worker presents an attempt-scoped token; the gateway's
- * authorizer says what it stands for right now and hands back the upstream
- * and the credential; the request goes there with the credential injected
- * and the token stripped.
+ * The proxy's credential routes: the one place a worker's request picks up a
+ * provider key or a repository login, which the worker itself never holds. The
+ * worker presents an attempt-scoped token; the gateway's authorizer says what
+ * it stands for right now and hands back the upstream and the credential; the
+ * request goes there with the credential injected and the token stripped.
  *
- * A listener of its own rather than a mode of the forward proxy: this one
- * has to understand each HTTP exchange — one request, its framing, its
- * headers — where the forward proxy deliberately only pipes bytes, and a
- * second request pipelined behind an authorized one must never reach the
- * upstream on its coat-tails. Bun's HTTP server does the framing. Plaintext
- * on the worker's side is fine: only the worker and this proxy sit on a
- * worker's network.
+ * A listener of its own rather than a mode of the forward proxy: this one has
+ * to understand each HTTP exchange — one request, its framing, its headers —
+ * where the forward proxy deliberately only pipes bytes, and a second request
+ * pipelined behind an authorized one must never reach the upstream on its
+ * coat-tails. Bun's HTTP server does the framing. Plaintext on the worker's
+ * side is fine: only the worker and this proxy sit on a worker's network.
  *
  * Only the operations a session needs are routed — the Messages API, and
  * the read half of git's smart HTTP and of Git LFS — so a leaked token buys at most that,
@@ -210,8 +214,6 @@ const BUILTIN_RETRY_AFTER_SECONDS = 5;
  * not coming, until the upstream gave up.
  */
 const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
-/** Waits between those asks; the last repeats. */
-const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
 const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
@@ -268,8 +270,9 @@ const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
  * not fit is answered at once, before Bun has taken any of it: waiting
  * would hold the same bytes. A chunked body reserves as it arrives. The
  * rooms are counted apart, so bundles going to the object store (two of
- * the largest fit) leave a model call its room. The container's mem_limit
- * in infra/compose.core.yml is sized from the three.
+ * the largest fit) leave a model call its room. main solves the three from
+ * the container's memory (bodyRoomsFor); this is the room when no memory
+ * is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -1383,8 +1386,8 @@ export type CredentialProxyOptions = {
    * model call for a slot.
    */
   admissionWaitMs?: number;
-  maxBodyBytesInFlight?: number;
-  maxOtherBodyBytesInFlight?: number;
+  /** Rooms in bytes, as main solves them from the container's memory. */
+  bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
   /**
    * Where the packages route follows a registry's redirect, and where the
@@ -1434,6 +1437,7 @@ type Refused = {
   receiptId?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
+  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
 };
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
@@ -1524,18 +1528,16 @@ export function startCredentialProxy(
   const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
-  const maxBodyBytes =
-    options.maxBodyBytesInFlight ?? DEFAULT_MAX_BODY_BYTES_IN_FLIGHT;
   const packagesRedirect = options.packagesRedirect ?? {
     allow: [],
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
   const reserveBody = createHeldBodies({
-    stored: maxBodyBytes,
-    called: maxBodyBytes,
-    other:
-      options.maxOtherBodyBytesInFlight ?? DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+    stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    other: DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+    ...options.bodyRooms,
   });
 
   function reply(
@@ -1559,10 +1561,13 @@ export function startCredentialProxy(
 
   function undecidedReply(
     purpose: EgressPurpose,
-    reasonCode?: string,
+    answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
   ): Response {
     // The operator's status names the cause.
-    return retryLater(purpose, undecidedMessage(reasonCode));
+    const response = retryLater(purpose, undecidedMessage(answer.reasonCode));
+    const after = answer.retryAfterSeconds;
+    if (after !== undefined) response.headers.set("retry-after", `${after}`);
+    return response;
   }
 
   function stalledReply(
@@ -1666,6 +1671,7 @@ export function startCredentialProxy(
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
+    let granted: unknown = null;
     try {
       response = await fetch(authorizeUrl, {
         method: "POST",
@@ -1680,9 +1686,10 @@ export function startCredentialProxy(
             : {}),
         },
         body: JSON.stringify({ token, purpose, ...question }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
       });
+      if (response.status === 200) granted = await grantBody(response);
     } catch (error) {
       logger.warn("Egress authorizer unreachable", {
         error: error instanceof Error ? error.name : "error",
@@ -1696,7 +1703,7 @@ export function startCredentialProxy(
       ) {
         return { kind: "undecided" };
       }
-      return { kind: "refused", status: 503 };
+      return { kind: "refused", status: 503, unreachable: UNREACHABLE };
     }
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
@@ -1719,12 +1726,11 @@ export function startCredentialProxy(
       const status = [401, 403, 409].includes(response.status)
         ? response.status
         : 503;
-      if (status === 503) {
-        logger.warn("Egress authorizer failed", { status: response.status });
-      }
+      const outage = status === 503 ? authorizerFault(response, logger) : null;
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
       }
+      if (outage) return { kind: "refused", status, unreachable: outage };
       if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
       }
@@ -1742,10 +1748,7 @@ export function startCredentialProxy(
         ? { kind: "refused", status }
         : { kind: "refused", status, receiptId };
     }
-    const grant = parseGrant(
-      await response.json().catch(() => null),
-      authorizeUrl,
-    );
+    const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
@@ -1843,9 +1846,8 @@ export function startCredentialProxy(
         headers: {
           authorization: `Bearer ${options.authorizer.token}`,
           "content-type": "application/json",
-          // The API holds a title call on the account of the session's
-          // first turn, not the running one's; one before this header
-          // ignores it.
+          // The API holds a title call on the account of the session's first
+          // turn, not the running one's; one before this header ignores it.
           ...(title ? { "x-werft-exchange-call": "title" } : {}),
         },
         body: JSON.stringify({ op: "open", ...body }),
@@ -2094,10 +2096,9 @@ export function startCredentialProxy(
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
     }
-    // Under the public rules the authorizer's addresses count once its
-    // name has answered, by the judgment or by the time the connection
-    // starts; not knowing them refuses nothing, so a lookup that hangs
-    // holds nothing up.
+    // Under the public rules the authorizer's addresses count once its name has
+    // answered, by the judgment or by the time the connection starts; not
+    // knowing them refuses nothing, so a lookup that hangs holds nothing up.
     let lookedUp: readonly string[] = [];
     if (publicDenied !== null) {
       void authorizerLookedUp().then(
@@ -2175,10 +2176,9 @@ export function startCredentialProxy(
         ? null
         : privateVerdict(denied(), host, decision.addresses, own);
     if (late !== null) return refusedPrivate(late, fields, purpose);
-    // A certificate is checked for a name; an address would have to be
-    // checked for itself, which the upstream client does not do. Nothing in
-    // the catalog needs it: trigger to add, an https upstream only
-    // reachable by IP.
+    // A certificate is checked for a name; an address would have to be checked
+    // for itself, which the upstream client does not do. Nothing in the catalog
+    // needs it: trigger to add, an https upstream only reachable by IP.
     if (upstream.protocol === "https:" && isIP(host) !== 0) {
       logger.warn("Credential route denied", {
         ...fields,
@@ -2252,11 +2252,10 @@ export function startCredentialProxy(
 
   /**
    * A registry's redirect, followed here rather than relayed, and only to a
-   * host on the packages redirect list: a relayed one would send the worker
-   * to a host it cannot reach, and one followed anywhere would make the
-   * route an open fetcher. Nothing the grant added goes along, so a
-   * credential put on the registry request never reaches the host it
-   * redirected to.
+   * host on the packages redirect list: a relayed one would send the worker to
+   * a host it cannot reach, and one followed anywhere would make the route an
+   * open fetcher. Nothing the grant added goes along, so a credential put on
+   * the registry request never reaches the host it redirected to.
    */
   async function followRedirects(
     first: Response,
@@ -3295,8 +3294,7 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages answer and a judgment are
-    // metered.
+    // count_tokens is free; only a Messages answer and a judgment are metered.
     if (
       route.purpose !== "judgment" &&
       (route.purpose !== "provider" || route.path !== "/v1/messages")
@@ -3535,8 +3533,7 @@ export function startCredentialProxy(
       }
       server.timeout(request, UNAUTHORIZED_IDLE_SECONDS);
       const revocation = new AbortController();
-      // Aborted with the `BodyStalledError` once the request's body has
-      // stopped arriving.
+      // Aborted with the `BodyStalledError` once the body stopped arriving.
       const bodyStall = new AbortController();
       // Everything that ends an exchange, the wait for a trickled request
       // body included.
@@ -3734,8 +3731,10 @@ export function startCredentialProxy(
                 client,
               });
             }
-            return undecidedReply(route.purpose, answer.reasonCode);
+            return undecidedReply(route.purpose, answer);
           }
+          const { unreachable } = answer;
+          if (unreachable) return undecidedReply(route.purpose, unreachable);
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
@@ -3802,7 +3801,7 @@ export function startCredentialProxy(
             bodyStalled,
           ]);
         }
-        bodyStall.signal.throwIfAborted();
+        throwIfStalled(bodyStall, request.body);
         if (authorized.kind !== "granted") {
           release();
           return unauthorized(authorized);

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm, symlink, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { performance } from "node:perf_hooks";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
@@ -82,6 +81,7 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
+import { StageTimer } from "./stage-timer.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -96,6 +96,7 @@ import {
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
+  workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
   indexOutputs,
@@ -326,6 +327,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #options: SessionCheckpointsOptions;
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
+  #lastCaptureMs: number | undefined;
 
   constructor(options: SessionCheckpointsOptions) {
     if (!options.objectPrefix.endsWith("/")) {
@@ -997,13 +999,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       }
       return null;
     } finally {
+      const timed = timer.resultFields();
+      // Only a capture that got to the publish says how long one takes.
+      if (revision !== null) this.#lastCaptureMs = timed.duration_ms;
       log.info("worker.checkpoint.result", {
         message: "Checkpoint capture finished",
         operation: "checkpoint_capture",
         outcome,
         reason_code: reasonCode,
         revision,
-        ...timer.resultFields(),
+        ...timed,
       });
     }
   }
@@ -1068,6 +1073,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     if (sizes === null) return undefined;
     return transcriptSizeProblem(sizes, this.#limits())?.detail;
+  }
+
+  lastCaptureMs(): number | undefined {
+    return this.#lastCaptureMs;
+  }
+
+  async workspaceRefused(): Promise<string | undefined> {
+    return workspaceRefusal({
+      root: this.#options.workspaceRoot,
+      signal: new AbortController().signal,
+      limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+      // The capture marks a repository-less session's new files tracked
+      // first, so no limit on untracked files applies to them.
+      untracked: this.#bound?.claim.workspace.repository !== null,
+    });
   }
 
   async finalizeRefused(detail: string, scope: WorkerScope): Promise<void> {
@@ -1724,84 +1744,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ...(stored.version === undefined
         ? {}
         : { manifest_version: stored.version }),
-    };
-  }
-}
-
-/**
- * How long each stage of one capture took, for its log line: a
- * capture that runs long says which stage it spent the time in. A stage
- * that failed is timed up to its failure; one never reached is absent.
- */
-class StageTimer {
-  readonly #started = performance.now();
-  readonly #stages: Record<string, number> = {};
-  #conflictCount = 0;
-  #manifestBytes = 0;
-  #putCount = 0;
-  #reusedCount = 0;
-  #uploadedBytes = 0;
-
-  async time<T>(stage: string, work: () => Promise<T>): Promise<T> {
-    const started = performance.now();
-    try {
-      return await work();
-    } finally {
-      this.#stages[stage] = Math.round(performance.now() - started);
-    }
-  }
-
-  fields(): { durations_ms: Record<string, number>; total_ms: number } {
-    return {
-      durations_ms: { ...this.#stages },
-      total_ms: Math.round(performance.now() - this.#started),
-    };
-  }
-
-  startedPut(): void {
-    this.#putCount += 1;
-  }
-
-  finishedPut(
-    body: Uint8Array | ImmutableObjectSource,
-    outcome: "created" | "duplicate" | "conflict",
-  ): void {
-    if (outcome === "created") {
-      this.#uploadedBytes +=
-        body instanceof Uint8Array ? body.byteLength : body.bytes;
-    } else if (outcome === "duplicate") {
-      this.#reusedCount += 1;
-    } else {
-      this.#conflictCount += 1;
-    }
-  }
-
-  reused(count: number): void {
-    this.#reusedCount += count;
-  }
-
-  manifest(bytes: number): void {
-    this.#manifestBytes = bytes;
-  }
-
-  resultFields(): {
-    conflict_count: number;
-    duration_ms: number;
-    durations_ms: Record<string, number>;
-    manifest_bytes: number;
-    put_count: number;
-    reused_count: number;
-    uploaded_bytes: number;
-  } {
-    const { durations_ms, total_ms } = this.fields();
-    return {
-      conflict_count: this.#conflictCount,
-      duration_ms: total_ms,
-      durations_ms,
-      manifest_bytes: this.#manifestBytes,
-      put_count: this.#putCount,
-      reused_count: this.#reusedCount,
-      uploaded_bytes: this.#uploadedBytes,
     };
   }
 }

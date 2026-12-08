@@ -158,7 +158,6 @@ const tokenLimitOf = (saved: number): number | null =>
 /** The scheduler and the api judge long work by the same read. */
 const longWorkOf = (read: InstallationConfigRead): LongWorkSettings => ({
   longTurnSec: read.get("queue_long_turn_sec"),
-  longSessionSec: read.get("queue_long_session_sec"),
 });
 
 const budgetOf = (read: InstallationConfigRead): SessionBudget => ({
@@ -345,7 +344,6 @@ export function createInstallationConfigSource(options: {
       const read = readOf(await saved());
       return {
         enabled: read.get("turn_yield_enabled"),
-        afterSec: read.get("turn_yield_after_sec"),
         holdSec: read.get("queue_slot_hold_sec"),
       };
     },

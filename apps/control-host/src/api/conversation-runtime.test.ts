@@ -174,10 +174,15 @@ function operatorHarness(
     realTime?: boolean;
     /** The kind of the conversation the turn is in. */
     place?: "channel" | "dm";
+    /** The operator's clock moves this far on every read. */
+    stepMs?: number;
   } = {},
 ) {
   let clock = Date.parse("2026-11-24T00:00:00.000Z");
   const now = () => new Date(options.realTime ? Date.now() : clock);
+  let reads = 0;
+  const operatorNow = () =>
+    new Date(now().getTime() + (options.stepMs ?? 0) * reads++);
   const queue = createMemoryConversationTurnQueue();
   const queued: unknown[] = [];
   const turns = createConversationRuntimeTurns({
@@ -253,7 +258,7 @@ function operatorHarness(
       },
     } as never,
     runtimeKinds: ["claude_agent_sdk"],
-    now,
+    now: operatorNow,
   });
   const request = {
     workspace_id: WORKSPACE,
@@ -542,7 +547,8 @@ describe("an operator's conversation turn", () => {
   });
 
   test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
-    const h = operatorHarness({ realTime: true, decided: true });
+    // A clock that moves between two reads would cut the wait short.
+    const h = operatorHarness({ realTime: true, decided: true, stepMs: 1 });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
     const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });

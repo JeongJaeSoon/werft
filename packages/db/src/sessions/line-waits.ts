@@ -174,7 +174,7 @@ export async function linePlace(
     limit: counted,
     excluding: [],
     eligible: awaitingLaunch(db, budget),
-    longWork: { turnSec: seats.longTurnSec, sessionSec: seats.longSessionSec },
+    longWork: { turnSec: seats.longTurnSec },
   });
   const { launches } = planLaunches({
     seats: counted,

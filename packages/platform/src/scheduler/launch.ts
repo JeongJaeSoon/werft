@@ -554,10 +554,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   const long = await readSetting<LongWorkSettings>(
     options.longWork ?? SEAT_RULES,
   );
-  const longWork = {
-    turnSec: long.longTurnSec,
-    sessionSec: long.longSessionSec,
-  };
+  const longWork = { turnSec: long.longTurnSec };
   const demand = await store.inspectDemand({
     limit: options.slotLimit,
     longWork,

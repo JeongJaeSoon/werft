@@ -139,7 +139,7 @@ export type BoundaryGateHost = {
   ask(): BoundaryStopAsk | undefined;
   verdict(): BoundaryVerdict;
   /** What only an await can tell: why no checkpoint would cover the turn. */
-  uncovered(resume: string): Promise<string | undefined>;
+  uncovered(resume: string, ask: BoundaryStopAsk): Promise<string | undefined>;
   /** One poll now, so an ask withdrawn since the last one is dropped. */
   refresh(): Promise<void>;
   decline(why: string): void;
@@ -169,7 +169,7 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
   stopping(): boolean;
   waitingOnPerson(): number;
   readiness(): ParkReadiness;
-  uncovered(resume: string): Promise<string | undefined>;
+  uncovered(resume: string, ask: BoundaryStopAsk): Promise<string | undefined>;
   refresh(): Promise<void>;
   /** Tells the gateway, on a poll that lands. */
   declined(turn: T): void;
@@ -281,7 +281,7 @@ export async function atToolBoundary(host: BoundaryGateHost): Promise<void> {
     if (verdict.kind === "admit") return;
     if (verdict.kind === "decline") return host.decline(verdict.why);
     if (judgedBefore) return refuse();
-    const uncovered = await host.uncovered(verdict.resume);
+    const uncovered = await host.uncovered(verdict.resume, ask);
     if (uncovered !== undefined) return host.decline(uncovered);
     await host.refresh();
   }
