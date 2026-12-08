@@ -87,7 +87,14 @@ export function registerWorkerRoutes(
     const { request, response } = WORKER_PROTOCOL_ROUTES[path];
     router.post(`${WORKER_ROUTE_PREFIX}${path}`, async (context) => {
       const token = bearerToken(context.req.header("Authorization"));
-      const principal = await mapped(() => gateway.authenticate(token));
+      // A heartbeat stays on its own connections end to end, so it never
+      // waits behind other requests for the main pool.
+      const principal = await mapped(() =>
+        gateway.authenticate(
+          token,
+          path === "/heartbeat" ? "heartbeat" : undefined,
+        ),
+      );
       // TypeScript widens the generic lookup to the union of every route.
       const body = (await parseJsonBody(
         context,

@@ -5,6 +5,7 @@ import {
   createPostgresTaskCloses,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
+  expireEgressDenials,
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
@@ -185,6 +186,7 @@ export function reconcileOnce(
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     expireDecisions: (options) => expireAuthzDecisions(db, options),
     expireToolAudits: (options) => expireToolCallAudits(db, options),
+    expireEgressDenials: (options) => expireEgressDenials(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
     purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),

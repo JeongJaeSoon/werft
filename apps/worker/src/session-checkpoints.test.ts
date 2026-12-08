@@ -914,6 +914,42 @@ describe("SessionCheckpoints", () => {
     expect(JSON.stringify(result)).not.toContain("sessions/");
   });
 
+  test("remembers how long the last capture that reached its publish took, and none that the run refused", async () => {
+    const h = harness();
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const context = { scope: scopeOf(claim), recheck: async () => ready };
+
+    await h.port.capture(
+      { status: "rejected", reason: "tool_in_flight", detail: "Bash running" },
+      context,
+    );
+    expect(h.port.lastCaptureMs()).toBeUndefined();
+
+    if ((await h.port.capture(ready, context)) === null) {
+      throw new Error("nothing published");
+    }
+    const result = h.infos
+      .filter(({ event }) => event === "worker.checkpoint.result")
+      .at(-1);
+    expect(h.port.lastCaptureMs()).toBe(result?.fields?.duration_ms as number);
+  });
+
+  test("judges the workspace it would capture, without writing to it", async () => {
+    const h = harness();
+    await opened(h);
+    expect(await h.port.workspaceRefused()).toBeUndefined();
+
+    await mkdir(join(workspace, "vendor/lib"), { recursive: true });
+    await writeFile(join(workspace, "vendor/lib/x"), "x\n");
+    await git(join(workspace, "vendor/lib"), "init", "--quiet");
+    const before = await git(workspace, "status", "--porcelain");
+    expect(await h.port.workspaceRefused()).toMatch(
+      /^untracked vendor\/lib\/ is a nested repository/,
+    );
+    expect(await git(workspace, "status", "--porcelain")).toBe(before);
+  });
+
   test("a failed publish logs the stages it reached, up to the one that failed", async () => {
     const h = harness();
     const { claim, mirror } = await opened(h);

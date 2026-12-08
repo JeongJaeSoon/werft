@@ -68,7 +68,11 @@ const answered = () =>
     usage: { input_tokens: 9, output_tokens: 3 },
   });
 
-const waitInLine = (grade: "first" | "second", askAgainMs = 20) =>
+const waitInLine = (
+  grade: "first" | "second",
+  askAgainMs = 20,
+  callerWaits = false,
+) =>
   Response.json(
     {
       code: "BACKEND_UNAVAILABLE",
@@ -76,7 +80,13 @@ const waitInLine = (grade: "first" | "second", askAgainMs = 20) =>
       retryable: true,
       details: { reason_code: `provider_line_${grade}` },
     },
-    { status: 503, headers: { "x-werft-ask-again-ms": String(askAgainMs) } },
+    {
+      status: 503,
+      headers: {
+        "x-werft-ask-again-ms": String(askAgainMs),
+        ...(callerWaits ? { "x-werft-line-caller-waits": "1" } : {}),
+      },
+    },
   );
 
 /** The authorizer: `answer` for each grant question, by how many came before. */
@@ -256,6 +266,29 @@ describe("a Messages call held for its turn in the provider's line", () => {
     );
     expect(up.bodies).toEqual([]);
   });
+
+  test("a call whose caller waits its turn itself is answered 429 at once, with its grade and when to ask again, and is never held", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(() => waitInLine("second", 2_500, true));
+    const lineHoldMs = { first: 2_000, second: 2_000 };
+    const startedAt = performance.now();
+
+    const waiting = await messages(
+      proxy(auth.url, up.port, { lineHoldMs }).port,
+    );
+
+    expect(performance.now() - startedAt).toBeLessThan(500);
+    expect(waiting.status).toBe(429);
+    expect(waiting.headers.get("x-werft-provider-line")).toBe("second");
+    expect(waiting.headers.get("retry-after")).toBe("3");
+    expect(await waiting.text()).toContain("provider_line");
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+    // Its 429 is the line's, not the provider's: no report keeps it as a
+    // provider's 429 (noteThrottle) or moves its row (providerCallHeldBack).
+    await Bun.sleep(100);
+    expect(auth.reported).toEqual([]);
+  });
 });
 
 describe("the provider's 429 on a call out of the line", () => {
@@ -324,7 +357,7 @@ describe("the provider's 429 on a call out of the line", () => {
       const up = provider([() => refused429(retryAfter), answered]);
       const auth = authorizer(() => callGrant(up.port, grade));
       const server = proxy(auth.url, up.port, {
-        lineHoldMs: { first: 2_000, second: 2_000 },
+        lineHoldMs: { conversation: 2_000, first: 2_000, second: 2_000 },
       });
 
       const response = await messages(server.port);
@@ -351,7 +384,7 @@ describe("the provider's 429 on a call out of the line", () => {
       asked === 0 ? callGrant(up.port, "second") : waitInLine("second", 100),
     );
     const server = proxy(auth.url, up.port, {
-      lineHoldMs: { first: 1_600, second: 1_600 },
+      lineHoldMs: { conversation: 1_600, first: 1_600, second: 1_600 },
     });
 
     const response = await messages(server.port);

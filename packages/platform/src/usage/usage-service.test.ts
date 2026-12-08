@@ -51,7 +51,7 @@ import {
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
-  executionSlotLimit: 0,
+  executionSeats: { seats: 0, basis: "configured" },
   queuedInputLimitPerSession: 3,
   storageLimitBytes: Number.MAX_SAFE_INTEGER,
   maxTurnSeconds: 60,
