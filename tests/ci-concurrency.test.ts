@@ -447,4 +447,77 @@ describe("ci.yml main push group", () => {
     );
     expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
   });
+
+  type Step = { if?: string; uses?: string; run?: string };
+  const jobs = (ci?.jobs ?? {}) as Record<
+    string,
+    Job & { needs?: string | string[]; steps?: Step[] }
+  >;
+  const waits = (github: Record<string, unknown>) => {
+    const steps = jobs["main-push-delay"]?.steps ?? [];
+    expect(steps).toHaveLength(1);
+    return Boolean(evaluate(steps[0]?.if ?? "", { github }));
+  };
+
+  test("only a main push a newer push can cancel waits before its heavy jobs", () => {
+    const single = push("fix: a (#5)");
+    expect(cancels(single)).toBe("true");
+    expect(waits(single)).toBe(true);
+    const moved = { ...single, event: { ...single.event, commits: [] } };
+    expect(waits(moved)).toBe(true);
+    for (const messages of [
+      ["chore(release): v0.6.1 (#2427)"],
+      ["docs(changelog): v0.6.2 릴리스 절 (#2459)"],
+      ["fix: a", "fix: b"],
+    ]) {
+      expect(cancels(push(...messages))).toBe("false");
+      expect(waits(push(...messages))).toBe(false);
+    }
+    const pr = {
+      event_name: "pull_request",
+      ref: "refs/pull/12/merge",
+      event: { pull_request: { number: 12 } },
+    };
+    expect(waits(pr)).toBe(false);
+    const manual = {
+      event_name: "workflow_dispatch",
+      ref: "refs/heads/main",
+      event: { inputs: { only: "all" } },
+    };
+    expect(waits(manual)).toBe(false);
+    const branch = { ...single, ref: "refs/heads/other" };
+    expect(waits(branch)).toBe(false);
+  });
+
+  test("every job that checks out code waits behind the delay, but the plan and static checks", () => {
+    const needsOf = (name: string): string[] => {
+      const needs = jobs[name]?.needs ?? [];
+      return typeof needs === "string" ? [needs] : needs;
+    };
+    const behind = (name: string, seen = new Set<string>()): Set<string> => {
+      for (const need of needsOf(name)) {
+        if (seen.has(need)) continue;
+        seen.add(need);
+        behind(need, seen);
+      }
+      return seen;
+    };
+    // The delay starts with the run, not after the plan.
+    expect(needsOf("main-push-delay")).toEqual([]);
+    const prompt = new Set(["changes", "static", "docs-checks"]);
+    const checksOut = Object.entries(jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some((step) =>
+          step.uses?.startsWith("actions/checkout@"),
+        ),
+      )
+      .map(([name]) => name);
+    expect(checksOut).toEqual(expect.arrayContaining([...prompt, "e2e"]));
+    for (const name of checksOut) {
+      expect({ name, waits: behind(name).has("main-push-delay") }).toEqual({
+        name,
+        waits: !prompt.has(name),
+      });
+    }
+  });
 });
