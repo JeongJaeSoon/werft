@@ -684,6 +684,28 @@ describe("read_task_progress", () => {
     });
   });
 
+  test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
+    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    // The secret starts at character 491: cut first, its first ten
+    // characters would stay, too short for its shape to be masked.
+    const before = `${"a".repeat(489)} `;
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(11, "assistant", { type: "assistant", text: `${before}${token}` }),
+      event(12, "error", { message: `${before}${token} done` }),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(answered.text).not.toContain("ghp_");
+    expect(answered.text).not.toContain(token.slice(4, 10));
+    expect(answered.text).not.toContain(token.slice(-6));
+    expect(JSON.parse(answered.text).events).toMatchObject([
+      { kind: "said", text: `${"a".repeat(489)} [REDACTED]` },
+      { kind: "error", message: `${"a".repeat(489)} [REDACTED]` },
+    ]);
+  });
+
   test("a step of a turn whose Slack instruction was deleted says only that it is withheld", async () => {
     const s = setup(btw());
     s.state.threadTask = taskOf();
