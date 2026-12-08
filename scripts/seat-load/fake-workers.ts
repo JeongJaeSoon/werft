@@ -41,6 +41,10 @@
  *   - db.lock_waits.top_waiting_statements: the top 8 waiting statements,
  *     each with its commonest blockers (state: opening words).
  *   - proxy.rss_by_open_links: proxy RSS by bands of open worker links.
+ *   - proxy.refused_503_by_path: the proxy's own 503s (plain text, not the
+ *     gateway's envelope) for heartbeat, pending_control, finalize, and the
+ *     other routes. A fake worker makes no model or tool calls, so "other"
+ *     is the claim, next-input and release.
  * A summary with no samples is { status: "no_data", note: "값 없음" }.
  *
  * What it leaves out, by design: worker events, checkpoints (every turn ends
@@ -91,12 +95,14 @@ import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
   countLockWaits,
   dist,
+  isProxyRefusal,
   LeaseClock,
   type LockWait,
   lockWaitTable,
   type PassMarks,
   passPhases,
   phaseSummary,
+  proxy503ByPath,
   Reservoir,
   replyKind,
   rssByConnections,
@@ -433,6 +439,7 @@ class FakeWorker {
       record(path, performance.now() - t);
       bump(`${path} ${reply.status}`);
       if (reply.status === 503) counters.proxy_503 += 1;
+      if (isProxyRefusal(reply)) bump(`proxy503 ${path}`);
       // A proxy refusal says why in a line of plain text; an API error is
       // its error envelope. Both name a cause, never a credential.
       if (reply.status >= 500)
@@ -1346,6 +1353,13 @@ try {
       worker_loop_lag_ms: dist(workerLag),
     },
     proxy: {
+      refused_503_by_path: proxy503ByPath(
+        new Map(
+          [...finalStatuses.entries()]
+            .filter(([key]) => key.startsWith("proxy503 "))
+            .map(([key, n]) => [key.slice("proxy503 ".length), n]),
+        ),
+      ),
       open_links_max: Math.max(0, ...proxyRss.map((s) => s.connections)),
       rss_by_open_links: rssByConnections(proxyRss),
     },

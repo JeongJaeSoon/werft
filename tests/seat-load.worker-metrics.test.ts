@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   countLockWaits,
+  isProxyRefusal,
   LeaseClock,
   lockWaitTable,
   noData,
   passPhases,
   phaseSummary,
+  proxy503ByPath,
   type Reply,
   Reservoir,
   replyKind,
@@ -221,5 +223,47 @@ describe("summaries say 값 없음 with no samples", () => {
         rss_mib_max: 150,
       },
     ]);
+  });
+});
+
+describe("proxy 503 by path", () => {
+  test("only the proxy's plain-text 503 counts, not the gateway's envelope", () => {
+    expect(
+      isProxyRefusal({
+        status: 503,
+        body: "proxy is at its connection limit\n",
+      }),
+    ).toBe(true);
+    expect(isProxyRefusal(envelope(503, "UNAVAILABLE", true))).toBe(false);
+    expect(isProxyRefusal({ status: 502, body: "upstream" })).toBe(false);
+  });
+
+  test("heartbeat, poll and finalize apart, the rest together by route", () => {
+    const zero = {
+      heartbeat: 0,
+      pending_control: 0,
+      finalize: 0,
+      other: { total: 0, by_route: {} },
+    };
+    expect(proxy503ByPath(new Map())).toEqual(zero);
+    expect(
+      proxy503ByPath(
+        new Map([
+          ["/heartbeat", 7],
+          ["/pending-control", 5],
+          ["/finalize", 2],
+          ["/bootstrap-claim", 3],
+          ["/next-input", 4],
+        ]),
+      ),
+    ).toEqual({
+      heartbeat: 7,
+      pending_control: 5,
+      finalize: 2,
+      other: {
+        total: 7,
+        by_route: { "/bootstrap-claim": 3, "/next-input": 4 },
+      },
+    });
   });
 });
