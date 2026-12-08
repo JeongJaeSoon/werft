@@ -742,3 +742,162 @@ describe("a conversation turn's limits, held by the server", () => {
     );
   });
 });
+
+describe("why a conversation turn ended, kept on its row", () => {
+  const endOf = async (turnId: ConversationTurnId) =>
+    (
+      await db
+        .select({
+          state: schema.conversationTurns.state,
+          reason: schema.conversationTurns.endReason,
+          detail: schema.conversationTurns.endDetail,
+        })
+        .from(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, turnId))
+    )[0];
+
+  test("a runtime's report is kept as it came: done with no decision, or failed with the engine's word", async () => {
+    const undecided = await operatorTurn();
+    await calls.endTurn(undecided.turnId, {
+      outcome: "completed",
+      text: "an answer the model wrote but never decided",
+    });
+    const failed = await operatorTurn();
+    await calls.endTurn(failed.turnId, {
+      outcome: "failed",
+      reason: "engine_failed",
+      detail: "api_error",
+    });
+    const wordless = await operatorTurn();
+    await calls.endTurn(wordless.turnId, {
+      outcome: "failed",
+      reason: "runtime_failed",
+    });
+    expect(await endOf(undecided.turnId)).toEqual({
+      state: "no_decision",
+      reason: "completed_no_decision",
+      detail: null,
+    });
+    expect(await endOf(failed.turnId)).toEqual({
+      state: "no_decision",
+      reason: "engine_failed",
+      detail: "api_error",
+    });
+    expect(await endOf(wordless.turnId)).toEqual({
+      state: "no_decision",
+      reason: "runtime_failed",
+      detail: null,
+    });
+  });
+
+  test("the queue's own end is kept: no runtime took it, its lease ran out, it went stale; a turn never queued says so", async () => {
+    const ends = [
+      ["not_taken", { outcome: "failed", reason: "not_taken" }],
+      ["lease_expired", { outcome: "failed", reason: "lease_expired" }],
+      ["stale", { outcome: "failed", reason: "stale" }],
+      ["not_queued", undefined],
+    ] as const;
+    for (const [reason, outcome] of ends) {
+      const turn = await operatorTurn();
+      await calls.endTurn(turn.turnId, outcome);
+      expect({ reason, end: await endOf(turn.turnId) }).toEqual({
+        reason,
+        end: { state: "no_decision", reason, detail: null },
+      });
+    }
+  });
+
+  test("a call the account refused is why, whatever the runtime then reported, and no engine word goes with it", async () => {
+    await saveBudgetLimit(
+      db as never,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
+    );
+    await granted((await operatorTurn()).token);
+    const refused = await operatorTurn();
+    expect((await providerAsk(refused.token, crypto.randomUUID())).status).toBe(
+      403,
+    );
+    expect(
+      await calls.endTurn(refused.turnId, {
+        outcome: "failed",
+        reason: "engine_failed",
+        detail: "api_error",
+      }),
+    ).toMatchObject({ ended: "recorded", refusal: "budget" });
+    expect(await endOf(refused.turnId)).toEqual({
+      state: "no_decision",
+      reason: "budget",
+      detail: null,
+    });
+  });
+
+  test("a call refused a place on its topic is why", async () => {
+    const topic = await newTopic();
+    const first = await operatorTurn(topic);
+    const beside = await operatorTurn(topic);
+    await granted(first.token);
+    expect((await providerAsk(beside.token, crypto.randomUUID())).status).toBe(
+      403,
+    );
+    await calls.endTurn(beside.turnId, {
+      outcome: "completed",
+      text: "",
+    });
+    expect(await endOf(beside.turnId)).toEqual({
+      state: "no_decision",
+      reason: "concurrency",
+      detail: null,
+    });
+  });
+
+  test("a turn ended already keeps the reason it ended with: a later report writes none over it", async () => {
+    const turn = await operatorTurn();
+    await calls.endTurn(turn.turnId, {
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+    expect(
+      (
+        await calls.endTurn(turn.turnId, {
+          outcome: "failed",
+          reason: "engine_failed",
+          detail: "overloaded_error",
+        })
+      ).ended,
+    ).toBe("already_ended");
+    expect(await endOf(turn.turnId)).toEqual({
+      state: "no_decision",
+      reason: "lease_expired",
+      detail: null,
+    });
+  });
+
+  test("the table keeps a reason to a turn that ended with no decision, and an engine word to one with a reason, in its shape", async () => {
+    const running = await operatorTurn();
+    const write = async (set: string) =>
+      client
+        .query(`UPDATE conversation_turns SET ${set} WHERE id = $1`, [
+          running.turnId,
+        ])
+        .then(
+          () => "written",
+          (error: Error) => error.message,
+        );
+    for (const set of [
+      // A running turn has no end yet.
+      "end_reason = 'engine_failed'",
+      "state = 'no_decision', ended_at = now(), end_reason = 'not_a_reason'",
+      "state = 'no_decision', ended_at = now(), end_detail = 'api_error'",
+      "state = 'no_decision', ended_at = now(), end_reason = 'engine_failed', end_detail = 'Has spaces in it'",
+    ]) {
+      expect(await write(set)).toContain("conversation_turns_end_reason_check");
+    }
+    expect(
+      await write(
+        "state = 'no_decision', ended_at = now(), end_reason = 'engine_failed', end_detail = 'api_error'",
+      ),
+    ).toBe("written");
+  });
+});

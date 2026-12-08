@@ -29,6 +29,7 @@ import type {
   ConversationCallIssue,
   ConversationCallStore,
   ConversationMentionTurnIssue,
+  ConversationTurnEnd,
   ConversationTurnLimitReached,
   ConversationTurnPermitIssue,
   ConversationUnsolicitedTurnIssue,
@@ -84,6 +85,29 @@ export function conversationTurnLimitReached(
     (value) => value === outcome.reason,
   );
   return limit === undefined ? null : { limit, by: "runner" };
+}
+
+/**
+ * Why a turn the server ends with no decision ended: a call its permit
+ * refused for the account or for a place, as a try again is judged by it;
+ * else the runtime's report or the queue's end as it came; else its writer
+ * never queued it.
+ */
+export function conversationTurnEnd(
+  outcome: ConversationTurnOutcome | null,
+  refusal: ConversationTurnCallRefusal | null,
+): ConversationTurnEnd {
+  if (refusal === "budget" || refusal === "concurrency") {
+    return { reason: refusal, detail: null };
+  }
+  if (outcome === null) return { reason: "not_queued", detail: null };
+  if (outcome.outcome === "completed") {
+    return { reason: "completed_no_decision", detail: null };
+  }
+  return {
+    reason: outcome.reason,
+    detail: "detail" in outcome ? (outcome.detail ?? null) : null,
+  };
 }
 
 /** What a conversation call may use at most, as any metered call. */
@@ -501,6 +525,7 @@ export function createConversationCalls(deps: {
             refusal,
             toolCallRefused,
           ),
+        endedFor: (refusal) => conversationTurnEnd(outcome ?? null, refusal),
       });
     },
     /**

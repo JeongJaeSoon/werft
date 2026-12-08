@@ -1,4 +1,7 @@
-import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  type ConversationTurnEndReason,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
@@ -65,7 +68,7 @@ export async function stopChannelConversationTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp()
+        ended_at = clock_timestamp(), end_reason = ${EMERGENCY_STOPPED}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   );
@@ -106,7 +109,10 @@ export async function stopChannelConversationTurns(
 export async function endUnstartedAgentTurns(
   tx: Database,
   agentId: string,
-  reason: string,
+  reason: Extract<
+    ConversationTurnEndReason,
+    "rollout_lowered" | "dm_turned_off"
+  >,
   options: { dmOnly?: boolean } = {},
 ): Promise<string[]> {
   const inDm = options.dmOnly
@@ -142,7 +148,7 @@ export async function endUnstartedAgentTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp()
+        ended_at = clock_timestamp(), end_reason = ${reason}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   ).map((row) => row.id);

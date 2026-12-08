@@ -49,6 +49,7 @@ import {
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
   CONVERSATION_TURN_ORIGIN_VALUES,
@@ -72,6 +73,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
   type ConversationTurnDecision,
+  type ConversationTurnEndReason,
   type ConversationTurnId,
   type ConversationTurnLimit,
   type ConversationTurnLimitSide,
@@ -1935,13 +1937,12 @@ export const sessions = pgTable(
     // every new message refuse while it is set. Nothing clears it; a close
     // ends the session.
     sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
-    // Startups that failed before their worker was ready for input: a
-    // restore not reported ready, or any claim that never asked
-    // for input. The attempt is the one claimed and not yet ready
-    // the count is consecutive, cleared by a ready worker, and at its limit
-    // the session waits in recovery_required. Until then no launch is made
-    // before retry_at. The reason is the last failed attempt's. Named for
-    // the restores they first counted.
+    // Startups that failed before their worker was ready for input: a restore
+    // not reported ready, or any claim that never asked for input. The attempt
+    // is the one claimed and not yet ready the count is consecutive, cleared by
+    // a ready worker, and at its limit the session waits in recovery_required.
+    // Until then no launch is made before retry_at. The reason is the last
+    // failed attempt's. Named for the restores they first counted.
     restoreAttemptId: text("restore_attempt_id"),
     restoreFailureCount: integer("restore_failure_count").notNull().default(0),
     restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
@@ -2456,12 +2457,11 @@ export const events = pgTable(
 );
 
 /**
- * One archived chunk of a session's events: the rows with ids from
- * `from_id` through `through_id` now live only in the checkpoint bucket
- * object at `object_key`, version `version_id`, held, as one JSON line per
- * row with the events columns as stored (session-event-archives.ts). A
- * session's chunks never overlap and every event row left for it is past
- * the last one.
+ * One archived chunk of a session's events: the rows with ids from `from_id`
+ * through `through_id` now live only in the checkpoint bucket object at
+ * `object_key`, version `version_id`, held, as one JSON line per row with the
+ * events columns as stored (session-event-archives.ts). A session's chunks
+ * never overlap and every event row left for it is past the last one.
  */
 export const sessionEventArchives = pgTable(
   "session_event_archives",
@@ -3084,9 +3084,8 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
 });
 
 // An invalidation that came before the registration carrying its checkpoint
-// committed: that registration still may, and must find it void.
-// Keyed by the attempt too: another attempt naming the same ref voids
-// nothing of this one's.
+// committed: that registration still may, and must find it void. Keyed by the
+// attempt too: another attempt naming the same ref voids nothing of this one's.
 export const approvalCheckpointVoids = pgTable(
   "approval_checkpoint_voids",
   {
@@ -3887,9 +3886,8 @@ export const providerUsage = pgTable(
 );
 
 // A provider call the egress proxy opened before calling upstream and that
-// no usage report has settled yet. A report for
-// the exchange deletes the row in its own transaction. Observation only: no
-// limit reads it yet.
+// no usage report has settled yet. A report for the exchange deletes the row in
+// its own transaction. Observation only: no limit reads it yet.
 //
 // No foreign keys: an insert would take KEY SHARE on the session and attempt
 // rows, which the fence and the model cut lock in different orders, so an
@@ -4677,14 +4675,13 @@ export const workerImageRefusals = pgTable(
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
-// worker's own calls, `provider` and `repository` the egress proxy's
-// credential routes, `object_store` its object store route, and `mcp` the
-// remote MCP route of a session whose agent release names a server (only
-// then is one issued), and `packages` its package registry route.
-// `egress_report` opens nothing: the engine's proxy variables carry it so the
-// forward proxy can say which attempt it turned away (`egress_denials`). All
-// of them are issued, extended and revoked
-// together, and a token only ever works for its own purpose.
+// worker's own calls, `provider` and `repository` the egress proxy's credential
+// routes, `object_store` its object store route, and `mcp` the remote MCP route
+// of a session whose agent release names a server (only then is one issued),
+// and `packages` its package registry route. `egress_report` opens nothing: the
+// engine's proxy variables carry it so the forward proxy can say which attempt
+// it turned away (`egress_denials`). All of them are issued, extended and
+// revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -5276,9 +5273,8 @@ export const agentWorkspaceMcpServersOff = pgTable(
 );
 
 // The tools of one workspace server an agent admin blocked for an agent, a
-// narrowing of the workspace's rules only. Apart from
-// agentWorkspaceMcpServers, whose rows an earlier console's save deletes and
-// writes again.
+// narrowing of the workspace's rules only. Apart from agentWorkspaceMcpServers,
+// whose rows an earlier console's save deletes and writes again.
 export const agentWorkspaceMcpServerTools = pgTable(
   "agent_workspace_mcp_server_tools",
   {
@@ -6362,6 +6358,8 @@ export const conversationTurns = pgTable(
     // The limit that ended a turn without a decision, and who held it there.
     limitReached: text("limit_reached").$type<ConversationTurnLimit>(),
     limitReachedBy: text("limit_reached_by").$type<ConversationTurnLimitSide>(),
+    endReason: text("end_reason").$type<ConversationTurnEndReason>(),
+    endDetail: text("end_detail"),
     // A mention's turn: when its Slack thread was set back from
     // "processing", or found a newer turn there that holds it.
     slackStatusResetAt: timestamp("slack_status_reset_at", {
@@ -6447,6 +6445,10 @@ export const conversationTurns = pgTable(
     check(
       "conversation_turns_limit_check",
       sql`(${table.limitReached} IS NULL) = (${table.limitReachedBy} IS NULL) AND (${table.limitReached} IS NULL OR (${table.state} = 'no_decision' AND ${table.limitReached} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_VALUES))}) AND ${table.limitReachedBy} IN (${sql.raw(sqlList(CONVERSATION_TURN_LIMIT_SIDE_VALUES))})))`,
+    ),
+    check(
+      "conversation_turns_end_reason_check",
+      sql`(${table.endReason} IS NULL OR (${table.state} = 'no_decision' AND ${table.endReason} IN (${sql.raw(sqlList(CONVERSATION_TURN_END_REASON_VALUES))}))) AND (${table.endDetail} IS NULL OR (${table.endReason} IS NOT NULL AND ${table.endDetail} ~ '^[a-z0-9_]{1,64}$'))`,
     ),
     // A web input's row is its text and nothing else; a runtime's turn has
     // no input text, a decision once decided, an answer only with one, and
@@ -7364,12 +7366,11 @@ export const channelSummaryLines = pgTable(
   ],
 );
 
-// The Slack messages a summary line came from, and who said each, as the
-// server read them off the input rows, else as an earlier line of the
-// channel kept them, else with an unknown speaker. No foreign key to the
-// input: an
-// input row may go before the line does. A delete mark of the message
-// removes the line, and so does an edit mark newer than the text it read.
+// The Slack messages a summary line came from, and who said each, as the server
+// read them off the input rows, else as an earlier line of the channel kept
+// them, else with an unknown speaker. No foreign key to the input: an input row
+// may go before the line does. A delete mark of the message removes the line,
+// and so does an edit mark newer than the text it read.
 export const channelSummaryLineSources = pgTable(
   "channel_summary_line_sources",
   {
@@ -8127,9 +8128,8 @@ export const skillGitSources = pgTable(
     // checks alone. A host from before writes the grant and not this, so
     // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
-    // The skill repository this skill was switched on in. A skill registered
-    // on its own by path is gone: a host from before that writes one fails
-    // here.
+    // The skill repository this skill was switched on in. A skill registered on
+    // its own by path is gone: a host from before that writes one fails here.
     repositorySourceId: uuid("repository_source_id")
       .notNull()
       .references(() => skillRepositories.id),

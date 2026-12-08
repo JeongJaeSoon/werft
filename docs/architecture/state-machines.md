@@ -1291,6 +1291,8 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 
 ## 3. 대화 turn
 
+turn이 `no_decision`으로 끝나면 그 전이를 쓰는 같은 transaction이 끝난 까닭을 `conversation_turns.end_reason`에, 엔진이 준 낱말(`^[a-z0-9_]{1,64}$`, 본문은 아님)을 `end_detail`에 남긴다. 값은 runtime이 보고한 까닭(`completed_no_decision`, `engine_failed` 등), 큐가 낸 끝(`not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered`, `dm_turned_off`), 큐에 넣기 전에 쓴 쪽이 멈춤(`not_queued`), permit의 거절(`budget`, `concurrency`)이고 목록은 `CONVERSATION_TURN_END_REASON_VALUES` 하나다. `gave_up_after_retries`는 멘션 시도를 끝내 포기한 turn에 뒤에 쓸 값으로, 지금은 쓰는 곳이 없다. 새 상태나 전이는 없고, 이 열이 생기기 전에 끝난 줄은 null이다.
+
 ### 작업 효과
 
 멘션 턴이 `spawn_task`(새 작업 만들기)나 `route_to_task`(열린 작업에 넘기기)로 끝나면, slack 역할의 턴 끝내기 pass가 그 결정의 효과를 한 번 낸다. 결과는 `conversation_turns.task_effect`에 남는다. 값이 없으면 아직 끝을 쓰지 않은 것이다. `route_to_task`의 입력은 끝을 쓰기 전에 들어갈 수 있다.

@@ -1160,7 +1160,7 @@ export function createPostgresConversationCalls(
         .where(eq(conversationTurnPermits.turnId, turnId));
     },
 
-    endTurnAtomic({ turnId, limitReached }) {
+    endTurnAtomic({ turnId, limitReached, endedFor }) {
       return db.transaction(async (tx) => {
         const p = conversationTurnPermits;
         // The permit first, as a call on it takes it.
@@ -1200,6 +1200,7 @@ export function createPostgresConversationCalls(
           };
         }
         const limit = limitReached?.(refusal, toolCallRefused) ?? null;
+        const end = endedFor?.(refusal) ?? null;
         await tx
           .update(conversationTurns)
           .set({
@@ -1207,6 +1208,8 @@ export function createPostgresConversationCalls(
             endedAt: DB_NOW,
             limitReached: limit?.limit ?? null,
             limitReachedBy: limit?.by ?? null,
+            endReason: end?.reason ?? null,
+            endDetail: end?.detail ?? null,
           })
           .where(eq(conversationTurns.id, turnId));
         // Its thread's failure line is the Slack role's to post.
