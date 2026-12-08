@@ -369,6 +369,90 @@ describe("whose DM a web DM message goes to", () => {
   });
 });
 
+describe("a DM topic is the person's own thread by when Slack placed it, not when it was made", () => {
+  /** A Slack ts this many seconds from now, on Slack's whole-second clock. */
+  const tsIn = (seconds: number) =>
+    `${Math.floor(Date.now() / 1000) + seconds}.000100`;
+  const madeADayAgo = (topicId: string) =>
+    client.query(
+      "UPDATE conversation_topics SET created_at = now() - interval '1 day' WHERE id = $1",
+      [topicId],
+    );
+
+  test("G4: relinked to another Slack account, a message in the topic placed for the one before never goes to that account's D channel", async () => {
+    const dm = await dmOf({});
+    const before = await dm.topic({
+      channelId: "D0OLDCHAN",
+      threadTs: tsIn(-3600),
+    });
+    await madeADayAgo(before);
+    await client.query(
+      "UPDATE linked_accounts SET created_at = now() - interval '2 days' WHERE user_id = $1",
+      [dm.personId],
+    );
+    await unlink(dm.personId);
+    const current = slackIdOf();
+    await dm.linked(dm.personId, current);
+    const inputId = await dm.input(before);
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({ place: "open_dm", dmUserId: current }),
+    ]);
+  });
+
+  test("G5: a topic made on the web before the first link and placed after it goes to its thread, with no im:write", async () => {
+    const dm = await dmOf({ scopes: ["chat:write"], linkedTeam: null });
+    const threadTs = tsIn(1);
+    const topicId = await dm.topic({ channelId: "D0NEWCHAN", threadTs });
+    await madeADayAgo(topicId);
+    await dm.linked(dm.personId, dm.slackUserId);
+    const inputId = await dm.input(topicId);
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({
+        place: "known",
+        channelId: "D0NEWCHAN",
+        threadTs,
+        senderSlackUserId: dm.slackUserId,
+      }),
+    ]);
+  });
+
+  test("G6: a topic made on the web before the first link and placed after it goes to its thread with im:write too, not to the top of a DM opened again", async () => {
+    const dm = await dmOf({ linkedTeam: null });
+    const threadTs = tsIn(1);
+    const topicId = await dm.topic({ channelId: "D0NEWCHAN", threadTs });
+    await madeADayAgo(topicId);
+    await dm.linked(dm.personId, dm.slackUserId);
+    const inputId = await dm.input(topicId);
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({
+        place: "known",
+        channelId: "D0NEWCHAN",
+        threadTs,
+        senderSlackUserId: dm.slackUserId,
+      }),
+    ]);
+  });
+
+  test("a new topic's message goes to the top of the D channel a topic made before the link and placed after it names", async () => {
+    const dm = await dmOf({ linkedTeam: null });
+    const placed = await dm.topic({
+      channelId: "D0NEWCHAN",
+      threadTs: tsIn(1),
+    });
+    await madeADayAgo(placed);
+    await dm.linked(dm.personId, dm.slackUserId);
+    const inputId = await dm.input(await dm.topic(null));
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({
+        place: "known",
+        channelId: "D0NEWCHAN",
+        threadTs: "",
+        senderSlackUserId: dm.slackUserId,
+      }),
+    ]);
+  });
+});
+
 describe("a web input whose mirror never got on its way", () => {
   const HOLD_MS = 60 * 60_000;
   const receivedHoursAgo = (inputId: string) =>

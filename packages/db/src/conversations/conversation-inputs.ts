@@ -49,9 +49,13 @@ export function threadTopicInputs(thread: {
 }
 
 /**
- * A DM topic older than the person's live link in its team was placed for
- * the Slack account they linked before: not their DM now. `topic` is an
- * alias of conversation_topics, read beside `i` and `c`.
+ * A DM topic both made and placed before the person's live link in its team
+ * was placed for the Slack account they linked before: not their DM now.
+ * One made before the link and placed after it (by a mirror, which keeps
+ * created_at) is theirs; its thread's ts is when Slack placed it. On Slack's
+ * clock, so the link's time is cut to the second, as a fake ts is.
+ * `topic` is an alias of a placed conversation_topics row, read beside `i`
+ * and `c`.
  */
 const linkedSince = (topic: SQL) => sql`EXISTS (
   SELECT 1 FROM linked_accounts ll
@@ -59,7 +63,9 @@ const linkedSince = (topic: SQL) => sql`EXISTS (
     AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
     AND ll.status = 'active'
     AND ll.external_tenant = ${topic}.slack_team_id
-    AND ll.created_at <= ${topic}.created_at)`;
+    AND floor(extract(epoch FROM ll.created_at)) <= GREATEST(
+      extract(epoch FROM ${topic}.created_at),
+      ${topic}.slack_thread_ts::numeric))`;
 
 /**
  * Web inputs owed a Slack mirror with no `input_mirror` row yet, oldest
