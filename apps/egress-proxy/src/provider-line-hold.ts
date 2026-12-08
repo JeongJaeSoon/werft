@@ -6,6 +6,8 @@
  * is out, keeps a 429 from the engine and asks for the same call again.
  */
 
+import type { ProxyLogger } from "./logger.ts";
+
 /** On a Messages call's grant question: this proxy holds a call told to wait. */
 export const PROVIDER_LINE_HEADER = "x-werft-provider-line";
 /** On the authorizer's answer that tells a call to wait: when to ask again. */
@@ -25,6 +27,24 @@ export const LINE_CALLER_WAITS = "line-caller-waits";
 export const UNCACHED_REQUEST_BYTES_HEADER = "x-werft-uncached-request-bytes";
 /** The refusal of a call larger than all its provider gives in a minute. */
 export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
+/**
+ * A call the authorizer gave no answer to, failed on (a 5xx) or told to ask
+ * later (a 429): an outage, which nothing refused.
+ */
+export type Unreachable = { reasonCode: string; retryAfterSeconds?: number };
+export const UNREACHABLE: Unreachable = {
+  reasonCode: "authorizer_unreachable",
+};
+/**
+ * Waits between asks for a provider call held while the authorizer cannot
+ * read its store; the last repeats.
+ */
+export const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000] as const;
+/**
+ * The longest retry-after an outage hands on: no longer than this proxy
+ * itself waits between asks in an outage.
+ */
+const RETRY_AFTER_LONGEST_SECONDS = DEFAULT_UNDECIDED_BACKOFF_MS[2] / 1_000;
 
 export type LineGrade = "first" | "second";
 
@@ -147,10 +167,59 @@ export function undecidedMessage(reasonCode: string | undefined): string {
   if (reasonCode === "installation_hosts_pending") {
     return "installation_hosts_pending: the installation address list is not ready, so the call was not sent; retry in a few seconds";
   }
+  if (reasonCode === UNREACHABLE.reasonCode) {
+    return `${reasonCode}: egress authorizer unreachable, so the call was not sent; retry in a few seconds`;
+  }
   // Said apart from the provider's own failures: the call never left.
   return reasonCode?.startsWith("provider_line_")
     ? "provider_line: the model provider is holding calls on this connection back, so the call was not sent; retry in a few seconds"
     : "egress authorization unavailable; retry in a few seconds";
+}
+
+/**
+ * A grant's body as JSON, null when it is not JSON (unusable, so refused).
+ * A body cut off or timed out throws: the outage, as a failed connection is.
+ */
+export async function grantBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The outage an authorizer's answer that is neither a grant nor its own
+ * refusal (401, 403, 409) shows, logged; null, and logged apart, for one
+ * that says this proxy asked wrongly (a 400 or 404), which stays refused.
+ * A redirect is logged apart from both: the authorizer's address is wrong,
+ * which asking again does not mend, and it is never followed.
+ */
+export function authorizerFault(
+  response: Response,
+  logger: ProxyLogger,
+): Unreachable | null {
+  const { status } = response;
+  if (status >= 300 && status < 400) {
+    logger.error("Egress authorizer redirected", { status });
+    return null;
+  }
+  if (status < 500 && status !== 429) {
+    logger.error("Egress authorizer answered something unusable", { status });
+    return null;
+  }
+  logger.warn("Egress authorizer unreachable", { status });
+  const retryAfter = response.headers.get("retry-after") ?? "";
+  return status === 429 && /^\d{1,6}$/.test(retryAfter)
+    ? {
+        ...UNREACHABLE,
+        retryAfterSeconds: Math.min(
+          Math.max(1, Number(retryAfter)),
+          RETRY_AFTER_LONGEST_SECONDS,
+        ),
+      }
+    : UNREACHABLE;
 }
 
 /**
