@@ -138,6 +138,7 @@ import {
   openPullRequestResponseSchema,
   passwordResetResponseSchema,
   pickAgentGitHubRepositoryResponseSchema,
+  postDmMessageResponseSchema,
   postSessionAnswerResponseSchema,
   postSessionMessageResponseSchema,
   providerLoginCallbackResponseSchema,
@@ -176,6 +177,7 @@ import {
   rejudgeSessionResponseSchema,
   removeSkillRepositoryResponseSchema,
   rerunWorkflowResponseSchema,
+  resendDmMirrorResponseSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesResponseSchema,
@@ -543,6 +545,9 @@ export const responseSchemas = {
     readConversationTurnResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
   "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
+  "POST /v1/agents/{id}/dm/messages": postDmMessageResponseSchema,
+  "POST /v1/agents/{id}/dm/messages/{message_id}/mirror":
+    resendDmMirrorResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
     listMemoryHarvestRefusalsResponseSchema,
   "GET /v1/agents/{id}/memory/held": listMemoryHeldRevisionsResponseSchema,

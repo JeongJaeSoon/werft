@@ -1,0 +1,248 @@
+import {
+  type ConversationInputId,
+  type DmNotStartedReason,
+  type PostDmMessageRequest,
+  type PostDmMessageResponse,
+  parseUserId,
+  type ResendDmMirrorResponse,
+} from "@werft-ai/contracts";
+import {
+  type AgentAuthority,
+  type AuthorizationPolicy,
+  agentPrivateError,
+  type Caller,
+  NOT_FOUND,
+  permitted,
+  requireAllowed,
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
+import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
+import type { ConversationStore } from "./ports/conversation-store.ts";
+import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import {
+  type ConversationPostGrant,
+  createWebInputService,
+  type WebInputTurnStart,
+  type WebInputTurns,
+} from "./web-inputs.ts";
+
+// An existing code with its reason, not a new one: a new error code value
+// reaches the worker protocol's compatibility list.
+const dmOff = () =>
+  new SessionServiceError(
+    "AGENT_NOT_RUNNABLE",
+    "This agent is not taking one-to-one conversations",
+    undefined,
+    { reason_code: "dm_off" },
+  );
+
+function notStarted(
+  turn: WebInputTurnStart,
+  record: AgentRecord,
+): PostDmMessageResponse["not_started"] {
+  const reason = ((): DmNotStartedReason | null => {
+    switch (turn.outcome) {
+      case "queued":
+      case "duplicate":
+        return null;
+      case "unknown_agent":
+        return "agent_deleted";
+      case "agent_inactive":
+        return record.agent.status === "archived"
+          ? "agent_archived"
+          : "agent_paused";
+      case "rollout_off":
+        return "rollout_not_on";
+      case "dm_off":
+      case "no_active_release":
+      case "connection_unavailable":
+      case "too_long":
+        return turn.outcome;
+      case "unknown_conversation":
+      case "unknown_input":
+        throw new Error(`a taken input's turn start found ${turn.outcome}`);
+    }
+  })();
+  return reason === null ? null : { reason };
+}
+
+/**
+ * The signed-in person's own messages to an agent in their DM. No key writes
+ * one. Who may not use the agent is refused before a conversation row is
+ * made: as an agent never there when they may not see it either, so a hidden
+ * agent is not told apart from a missing one.
+ */
+export function createDirectMessageWriteService(deps: {
+  authorization: AuthorizationPolicy;
+  agents: Pick<AgentStore, "get">;
+  usage: Required<Pick<AgentAuthority, "usageOf">>;
+  conversations: Pick<ConversationStore, "findOrCreateConversation">;
+  dms: Pick<DirectMessageReadStore, "dmConversation">;
+  inputs: ConversationInputStore;
+  turns: WebInputTurns;
+}) {
+  const { authorization } = deps;
+  const web = createWebInputService({
+    conversations: deps.conversations,
+    inputs: deps.inputs,
+    turns: deps.turns,
+    agents: deps.agents,
+  });
+
+  async function person(caller: Caller) {
+    const principal = caller.subject.principal;
+    if (principal?.kind !== "user") {
+      // The policy refuses every key a conversation, and records it.
+      await requirePermitted(authorization, caller, "conversation.post", {
+        kind: "conversation",
+        id: null,
+      });
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only a signed-in person writes in their DMs",
+      );
+    }
+    return principal;
+  }
+
+  async function grantOn(
+    caller: Caller,
+    conversationId: ConversationPostGrant["conversationId"],
+  ): Promise<ConversationPostGrant> {
+    const decision = await requireAllowed(
+      authorization,
+      caller,
+      "conversation.post",
+      { kind: "conversation", id: conversationId },
+    );
+    return { action: "conversation.post", conversationId, decision };
+  }
+
+  return {
+    /** `body` is read once the caller is a person. */
+    async post(
+      caller: Caller,
+      agentId: string,
+      body: () => Promise<PostDmMessageRequest>,
+    ): Promise<PostDmMessageResponse> {
+      const principal = await person(caller);
+      const request = await body();
+      const workspaceId = caller.ownerId;
+      const usage = await deps.usage.usageOf(workspaceId, agentId, {
+        userId: principal.id,
+        role: principal.role,
+        keyAgentId: null,
+      });
+      if (!usage.allowed) {
+        const sees = await permitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
+        throw sees ? agentPrivateError() : NOT_FOUND();
+      }
+      const record = await deps.agents.get(workspaceId, agentId);
+      if (record === null) throw NOT_FOUND();
+      // Before the row: off, nothing is kept, the conversation included.
+      if (!record.agent.dm_enabled) throw dmOff();
+      const conversation = await deps.conversations.findOrCreateConversation({
+        kind: "dm",
+        workspaceId,
+        agentId,
+        personUserId: principal.id,
+      });
+      const received = await web.receive({
+        grant: await grantOn(caller, conversation.id),
+        workspaceId,
+        agentId,
+        requesterUserId: parseUserId(principal.id),
+        place: { kind: "dm" },
+        topicId: request.topic_id,
+        clientMessageId: request.client_message_id,
+        body: request.body,
+      });
+      switch (received.outcome) {
+        case "taken":
+        case "replayed": {
+          const { receipt } = received;
+          return {
+            id: receipt.inputId,
+            topic_id: receipt.topicId,
+            seq: receipt.seq,
+            mirror: receipt.slackMirror,
+            not_started: notStarted(received.turn, record),
+          };
+        }
+        case "conflict":
+          throw new SessionServiceError(
+            "IDEMPOTENCY_CONFLICT",
+            "This client_message_id was sent before with another body",
+          );
+        case "invalid":
+          throw new SessionServiceError(
+            "BAD_REQUEST",
+            `Invalid ${received.field}`,
+          );
+        case "refused":
+          switch (received.reason) {
+            case "dm_off":
+              throw dmOff();
+            case "topic_not_found":
+              throw NOT_FOUND();
+            case "not_allowed":
+            case "not_member":
+            case "unlinked":
+              throw new SessionServiceError(
+                "FORBIDDEN",
+                "This message may not be sent",
+              );
+          }
+      }
+    },
+
+    /** "다시 보내기" on the person's own `unconfirmed` web message. */
+    async resendMirror(
+      caller: Caller,
+      agentId: string,
+      messageId: ConversationInputId,
+    ): Promise<ResendDmMirrorResponse> {
+      const principal = await person(caller);
+      const conversationId = await deps.dms.dmConversation({
+        workspaceId: caller.ownerId,
+        agentId,
+        personUserId: principal.id,
+      });
+      if (conversationId === null) throw NOT_FOUND();
+      const resent = await web.resendMirror({
+        grant: await grantOn(caller, conversationId),
+        workspaceId: caller.ownerId,
+        agentId,
+        requesterUserId: principal.id,
+        inputId: messageId,
+      });
+      switch (resent.outcome) {
+        case "enqueued":
+          return { mirror: "pending" };
+        case "not_unconfirmed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "This message's Slack mirror is not unconfirmed",
+            undefined,
+            { reason_code: "not_unconfirmed" },
+          );
+        case "refused":
+          throw resent.reason === "not_found"
+            ? NOT_FOUND()
+            : new SessionServiceError(
+                "FORBIDDEN",
+                "This message may not be sent again",
+              );
+      }
+    },
+  };
+}
+
+export type DirectMessageWriteService = ReturnType<
+  typeof createDirectMessageWriteService
+>;

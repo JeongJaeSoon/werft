@@ -173,9 +173,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // read's Slack message whose record is gone (its place alone) and the two
   // session wait notices set right put ./schemas 47 bytes over main's
   // 172,628 (3 over its budget), so it takes 128 bytes more; ./forms, at
-  // 169,660, fits.
+  // 169,660, fits. The web DM's write and mirror resend schemas put ./forms
+  // 110 bytes over main's 169,695 (77 over its budget), so it takes 128
+  // bytes more; ./schemas, at 172,778, fits.
   "./schemas": 168 * 1024 + 768,
-  "./forms": 165 * 1024 + 768,
+  "./forms": 165 * 1024 + 896,
 };
 
 test("every entry has a budget", () => {
