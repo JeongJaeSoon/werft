@@ -1564,13 +1564,35 @@ describe("웹 DM 입력창", () => {
     expect(within(messages).queryByText("설정 파일")).toBeNull();
   });
 
-  test("Slack 계정이 없거나 끊겼으면 입력창 위에 띠가 있고, 있으면 없고, 읽지 못하면 없다", async () => {
+  test("Slack 계정이 없거나 끊겼으면 입력창 위에 연결로 가는 띠가 있다", async () => {
     const reviewer = agent("리뷰 도우미", true);
-    for (const [accounts, shown] of [
-      [() => json(200, { items: [] }), true],
-      [() => json(200, { items: [linkedSlack("revoked")] }), true],
-      [() => json(200, { items: [linkedSlack("active")] }), false],
-      [() => apiError(500, "INTERNAL", "boom"), false],
+    for (const items of [[], [linkedSlack("revoked")]]) {
+      const id = crypto.randomUUID();
+      const routes = composerServer(reviewer, id, () =>
+        json(201, sentAnswer(id)),
+      );
+      routes["GET /v1/linked-accounts"] = () => json(200, { items });
+      const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+      const messages = await pane("글");
+      await within(messages).findByRole("textbox", { name: FIELD });
+      const band = await within(messages).findByText(
+        dmKo["dm.composer.slackUnlinked"],
+      );
+      expect(
+        within(band)
+          .getByRole("link", { name: dmKo["dm.composer.slackLink"] })
+          .getAttribute("href"),
+      ).toBe("/settings/linked-accounts");
+      view.container.remove();
+      document.body.innerHTML = "";
+    }
+  });
+
+  test("Slack 계정이 연결돼 있거나 연결을 읽지 못하면 띠가 없다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    for (const [accounts, settled] of [
+      [() => json(200, { items: [linkedSlack("active")] }), "success"],
+      [() => apiError(500, "INTERNAL", "boom"), "error"],
     ] as const) {
       const id = crypto.randomUUID();
       const routes = composerServer(reviewer, id, () =>
@@ -1580,26 +1602,15 @@ describe("웹 DM 입력창", () => {
       const view = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
       const messages = await pane("글");
       await within(messages).findByRole("textbox", { name: FIELD });
-      if (shown) {
-        const band = await within(messages).findByText(
-          dmKo["dm.composer.slackUnlinked"],
-        );
-        expect(
-          within(band)
-            .getByRole("link", { name: dmKo["dm.composer.slackLink"] })
-            .getAttribute("href"),
-        ).toBe("/settings/linked-accounts");
-      } else {
-        await waitFor(() =>
-          expect(
-            view.api.calls.some((call) => call.path === "/v1/linked-accounts"),
-          ).toBe(true),
-        );
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(
-          within(messages).queryByText(dmKo["dm.composer.slackUnlinked"]),
-        ).toBeNull();
-      }
+      await waitFor(() => {
+        const read = view.services.queryClient.getQueryCache().find({
+          predicate: (query) => query.queryKey.includes("linked-accounts"),
+        });
+        expect(read?.state.status).toBe(settled);
+      });
+      expect(
+        within(messages).queryByText(dmKo["dm.composer.slackUnlinked"]),
+      ).toBeNull();
       view.container.remove();
       document.body.innerHTML = "";
     }
