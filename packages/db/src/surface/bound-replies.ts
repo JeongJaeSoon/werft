@@ -1,6 +1,7 @@
 import {
   type ConversationInputId,
   type ConversationJudgmentId,
+  type ConversationTurnId,
   receiptIdSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -17,6 +18,7 @@ import {
   postEngaged,
   sessionWorkClosed,
   threadWorkSession,
+  withdrawUntakenTurn,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -42,11 +44,16 @@ const atPost = (post: Post, alias: string) => {
     AND ${a}.slack_channel_id = ${post.channelId}`;
 };
 
-/** The unasked turn of the post held for its work, by the post: its held row may be gone. */
+/**
+ * The unasked turn of the post held for its work, by the post: its held row
+ * may be gone. A By The Way turn answers it only once it replied: until then
+ * the post waits on it, and one that did not reply leaves it to the work.
+ */
 const answeredOf = (post: Post): SQL => sql`
   SELECT 1 FROM conversation_judgments j
   WHERE ${atPost(post, "j")} AND j.grade = 'm1_to_task'
     AND j.target_ts = ${post.ts} AND j.turn_id IS NOT NULL
+    AND (j.task_reply_kind IS DISTINCT FROM 'btw' OR j.answer = 'replied')
   LIMIT 1`;
 
 /** The post's `m1_to_task` records still in the buffer's time (alias `j`). */
@@ -59,6 +66,51 @@ type Ended = {
   decision: string | null;
   in_time: boolean | null;
 };
+
+/**
+ * A By The Way verdict, the reply only asking (alias `j`): `turn`, the unasked
+ * turn made of it; `answer`, how that turn ended, or why none was made;
+ * `lapsed`, its wait has passed since it was written. Else null.
+ */
+const btwOf = (waitMs: number) => sql`CASE
+  WHEN j.outcome = 'judged' AND j.decision = 'speak'
+    AND j.task_reply_kind = 'btw'
+  THEN jsonb_build_object(
+    'turn', j.turn_id, 'answer', j.answer,
+    'lapsed', j.judged_at <= now() - ${secs(waitMs)}) END`;
+
+type Btw = {
+  turn: ConversationTurnId | null;
+  answer: string | null;
+  lapsed: boolean;
+} | null;
+
+/**
+ * Where a By The Way reply goes: it waits for the unasked turn its verdict
+ * makes, which answers it in place of the work, then for that turn's end. A
+ * turn not made, or not taken by a runtime within the wait, leaves it to the
+ * work, as an unsure verdict would; the turn is then kept from any runtime, so
+ * the post never has two answers. So does a turn that ended with no reply: it
+ * failed, or chose not to reply to a mention. Undefined: not By The Way.
+ */
+async function btwRoute(
+  tx: Database,
+  btw: Btw,
+  mentioned: boolean,
+  session: TaskReplyRoute,
+): Promise<TaskReplyRoute | undefined> {
+  if (btw === null) return undefined;
+  if (btw.answer !== null) {
+    const answered =
+      btw.answer === "replied" || (btw.answer === "no_reply" && !mentioned);
+    return answered ? "quiet" : session;
+  }
+  if (btw.turn === null) return btw.lapsed ? session : "waiting";
+  if (!btw.lapsed) return "answering";
+  return (await withdrawUntakenTurn(tx, btw.turn)) === "withdrawn"
+    ? session
+    : "answering";
+}
 
 /**
  * Ends a waiting record unjudged and keeps it (alias `j`), so its post is
@@ -74,7 +126,7 @@ const endUnjudged = (where: SQL) => sql`
  * Only a judgment that kept quiet within the wait keeps the reply from its
  * work: a verdict past it, or any other, is the work's.
  */
-const kept = (ended: Ended) =>
+const keptQuiet = (ended: Ended) =>
   ended.outcome === "judged" &&
   ended.decision === "quiet" &&
   ended.in_time === true;
@@ -248,14 +300,17 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     engagedBefore: (post) => postEngaged(db, post),
 
     async taskReply(reply) {
+      // A mention is the agent's to answer: a quiet never drops it.
+      const kept = (ended: Ended) =>
+        reply.mentioned !== true && keptQuiet(ended);
       return db.transaction(async (tx): Promise<TaskReplyRoute> => {
         // The inbox row first, as its completion takes it: a claim lost
         // writes nothing, and its defer then finds it lost. Two owners of
         // one event never hold or give up its post at once; the work's
         // append after this is outside it.
         if (!(await claimHeld(tx, reply.fence))) return "waiting";
-        // An unasked turn answered it, the work closed when M1 spoke: one post,
-        // one answer, whatever the rollout is now.
+        // An unasked turn answered it, the work closed when M1 spoke or a By
+        // The Way turn replied: one post, one answer, whatever the rollout is now.
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
@@ -282,6 +337,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             judgment_id: ConversationJudgmentId | null;
             grade: string | null;
             lapsed: boolean | null;
+            btw: Btw;
           } & Ended
         >(
           await tx.execute(sql`
@@ -289,7 +345,8 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
               i.body_edited_at IS NOT NULL AS edited,
               j.id AS judgment_id, j.grade, j.outcome, j.decision,
               j.created_at <= now() - ${secs(reply.waitMs)} AS lapsed,
-              j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time
+              j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
+              ${btwOf(reply.waitMs)} AS btw
             FROM conversation_inputs i
             LEFT JOIN conversation_judgments j ON j.input_id = i.id
             WHERE ${atPost(reply, "i")} AND i.slack_ts = ${reply.ts}`),
@@ -304,7 +361,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           ) {
             return "session";
           }
-          let ended: Ended | undefined = held;
+          let ended: (Ended & { btw: Btw }) | undefined = held;
           if (held.outcome === null) {
             if (held.lapsed !== true) return "waiting";
             // Given up at the wait: the record ends failed and stays, so
@@ -318,15 +375,23 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             );
             if (given.length > 0) return session(held);
             // Its judge wrote it first.
-            [ended] = rowsOf<Ended>(
+            [ended] = rowsOf<Ended & { btw: Btw }>(
               await tx.execute(sql`
-                SELECT outcome, decision,
-                  judged_at <= created_at + ${secs(reply.waitMs)} AS in_time
-                FROM conversation_judgments
-                WHERE id = ${held.judgment_id}::uuid`),
+                SELECT j.outcome, j.decision,
+                  j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
+                  ${btwOf(reply.waitMs)} AS btw
+                FROM conversation_judgments j
+                WHERE j.id = ${held.judgment_id}::uuid`),
             );
             if (ended === undefined) return session(held);
           }
+          const btw = await btwRoute(
+            tx,
+            ended.btw,
+            reply.mentioned === true,
+            session(held),
+          );
+          if (btw !== undefined) return btw;
           if (!kept(ended)) return session(held);
           await dropBufferedInputs(tx, [held.id]);
           return "quiet";

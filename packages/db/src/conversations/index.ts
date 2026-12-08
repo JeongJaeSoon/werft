@@ -34,8 +34,10 @@ export {
   lockTurnTopic,
   releaseKeptTurnRequest,
   tellSlotFreed,
+  turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
 export {

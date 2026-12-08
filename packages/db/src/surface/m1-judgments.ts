@@ -175,6 +175,10 @@ function verdictColumns(record: M1Record) {
     reason: record.verdict.reason,
     // What a speak answers; a record that kept quiet names none.
     target: record.verdict.decision === "speak" ? record.target : null,
+    taskReplyKind:
+      record.verdict.decision === "speak"
+        ? (record.taskReplyKind ?? null)
+        : null,
   };
 }
 
@@ -1156,7 +1160,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               decision = ${columns.decision}, reason = ${columns.reason},
               -- When it was written, not when its wait for locks began: a
               -- reply of work going on keeps a quiet only within its wait.
-              target_ts = ${columns.target}, judged_at = clock_timestamp()
+              target_ts = ${columns.target},
+              task_reply_kind = ${columns.taskReplyKind},
+              judged_at = clock_timestamp()
             WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
             RETURNING id`),
           );

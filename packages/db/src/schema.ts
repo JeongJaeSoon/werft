@@ -187,9 +187,11 @@ import {
   type SurfaceKind,
   type SurfaceMembershipState,
   TASK_CLOSED_REASONS,
+  TASK_REPLY_KIND_VALUES,
   type TaskClosedReason,
   type TaskClosing,
   type TaskInterpretation,
+  type TaskReplyKind,
   type TaskRequest,
   TEAM_MEMBER_ROLE_VALUES,
   TOOL_AUDIT_DECISION_VALUES,
@@ -1935,13 +1937,12 @@ export const sessions = pgTable(
     // every new message refuse while it is set. Nothing clears it; a close
     // ends the session.
     sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
-    // Startups that failed before their worker was ready for input: a
-    // restore not reported ready, or any claim that never asked
-    // for input. The attempt is the one claimed and not yet ready
-    // the count is consecutive, cleared by a ready worker, and at its limit
-    // the session waits in recovery_required. Until then no launch is made
-    // before retry_at. The reason is the last failed attempt's. Named for
-    // the restores they first counted.
+    // Startups that failed before their worker was ready for input: a restore
+    // not reported ready, or any claim that never asked for input. The attempt
+    // is the one claimed and not yet ready the count is consecutive, cleared by
+    // a ready worker, and at its limit the session waits in recovery_required.
+    // Until then no launch is made before retry_at. The reason is the last
+    // failed attempt's. Named for the restores they first counted.
     restoreAttemptId: text("restore_attempt_id"),
     restoreFailureCount: integer("restore_failure_count").notNull().default(0),
     restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
@@ -2458,10 +2459,9 @@ export const events = pgTable(
 /**
  * One archived chunk of a session's events: the rows with ids from
  * `from_id` through `through_id` now live only in the checkpoint bucket
- * object at `object_key`, version `version_id`, held, as one JSON line per
- * row with the events columns as stored (session-event-archives.ts). A
- * session's chunks never overlap and every event row left for it is past
- * the last one.
+ * object at `object_key`, version `version_id`, held, as one JSON line per row
+ * with the events columns as stored (session-event-archives.ts). A session's
+ * chunks never overlap and every event row left for it is past the last one.
  */
 export const sessionEventArchives = pgTable(
   "session_event_archives",
@@ -3084,9 +3084,8 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
 });
 
 // An invalidation that came before the registration carrying its checkpoint
-// committed: that registration still may, and must find it void.
-// Keyed by the attempt too: another attempt naming the same ref voids
-// nothing of this one's.
+// committed: that registration still may, and must find it void. Keyed by the
+// attempt too: another attempt naming the same ref voids nothing of this one's.
 export const approvalCheckpointVoids = pgTable(
   "approval_checkpoint_voids",
   {
@@ -3886,10 +3885,9 @@ export const providerUsage = pgTable(
   ],
 );
 
-// A provider call the egress proxy opened before calling upstream and that
-// no usage report has settled yet. A report for
-// the exchange deletes the row in its own transaction. Observation only: no
-// limit reads it yet.
+// A provider call the egress proxy opened before calling upstream and that no
+// usage report has settled yet. A report for the exchange deletes the row in
+// its own transaction. Observation only: no limit reads it yet.
 //
 // No foreign keys: an insert would take KEY SHARE on the session and attempt
 // rows, which the fence and the model cut lock in different orders, so an
@@ -5276,9 +5274,8 @@ export const agentWorkspaceMcpServersOff = pgTable(
 );
 
 // The tools of one workspace server an agent admin blocked for an agent, a
-// narrowing of the workspace's rules only. Apart from
-// agentWorkspaceMcpServers, whose rows an earlier console's save deletes and
-// writes again.
+// narrowing of the workspace's rules only. Apart from agentWorkspaceMcpServers,
+// whose rows an earlier console's save deletes and writes again.
 export const agentWorkspaceMcpServerTools = pgTable(
   "agent_workspace_mcp_server_tools",
   {
@@ -7008,9 +7005,10 @@ export const conversationJudgments = pgTable(
     ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
     // What became of the summary line a batch's judgment gave; null: none.
     summary: text().$type<M1SummaryOutcome>(),
-    // The one message a `speak` answers, of refs; null otherwise,
-    // and on records written before it.
+    // The one message of refs a `speak` answers; null otherwise and before it.
     targetTs: text("target_ts"),
+    // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
+    taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
     // The agent's unasked turn made of it once the rollout was on: at most one.
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
@@ -7106,6 +7104,10 @@ export const conversationJudgments = pgTable(
     check(
       "conversation_judgments_answer_check",
       sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+    ),
+    check(
+      "conversation_judgments_task_reply_kind_check",
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
     ),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
@@ -7364,12 +7366,11 @@ export const channelSummaryLines = pgTable(
   ],
 );
 
-// The Slack messages a summary line came from, and who said each, as the
-// server read them off the input rows, else as an earlier line of the
-// channel kept them, else with an unknown speaker. No foreign key to the
-// input: an
-// input row may go before the line does. A delete mark of the message
-// removes the line, and so does an edit mark newer than the text it read.
+// The Slack messages a summary line came from, and who said each, as the server
+// read them off the input rows, else as an earlier line of the channel kept
+// them, else with an unknown speaker. No foreign key to the input: an input row
+// may go before the line does. A delete mark of the message removes the line,
+// and so does an edit mark newer than the text it read.
 export const channelSummaryLineSources = pgTable(
   "channel_summary_line_sources",
   {
@@ -8127,9 +8128,8 @@ export const skillGitSources = pgTable(
     // checks alone. A host from before writes the grant and not this, so
     // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
-    // The skill repository this skill was switched on in. A skill registered
-    // on its own by path is gone: a host from before that writes one fails
-    // here.
+    // The skill repository this skill was switched on in. A skill registered on
+    // its own by path is gone: a host from before that writes one fails here.
     repositorySourceId: uuid("repository_source_id")
       .notNull()
       .references(() => skillRepositories.id),
