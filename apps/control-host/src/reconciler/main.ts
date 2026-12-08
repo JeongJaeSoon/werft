@@ -36,7 +36,7 @@ import {
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { queueDatabaseUrl } from "../database-url.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { withRoleDatabase } from "../job-database.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -68,7 +68,7 @@ export async function main(
   const logger = createLogger({
     level: logLevelFromEnv(environment.LOG_LEVEL),
   });
-  await withJobDatabase(
+  await withRoleDatabase(
     "reconciler",
     databaseUrl,
     logger,

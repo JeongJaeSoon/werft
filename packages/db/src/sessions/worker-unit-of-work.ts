@@ -134,6 +134,7 @@ import {
   runtimeOfColumns,
   sessionRuntimeOnce,
 } from "../checkpoints/checkpoint-runtime.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   earliestUnknownTurn,
   INPUT_RECEIPT_OPERATIONS,
@@ -3462,9 +3463,7 @@ export function createPostgresWorkerUnitOfWork(
         // session lock this transaction has: what was read above still stands.
         const written =
           fresh.length > 0 ? await attemptStream(tx, fence) : stream;
-        await tx.execute(
-          sql`SELECT pg_notify('session_events', ${fence.sessionId})`,
-        );
+        await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
           outcome: "ok",
           acceptedThrough: written.through,
@@ -3887,9 +3886,7 @@ export function createPostgresWorkerUnitOfWork(
           };
         }
         // The session's durability changed with no turn event to say so.
-        await tx.execute(
-          sql`SELECT pg_notify('session_events', ${fence.sessionId})`,
-        );
+        await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
           outcome: "committed",
           turnId: input.turnId,

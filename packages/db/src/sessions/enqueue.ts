@@ -2,7 +2,8 @@ import {
   postSessionAnswerRequestSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
 import { wakeDormant } from "./dormant.ts";
@@ -69,11 +70,11 @@ export async function enqueueWithin(
       .onConflictDoNothing({ target: unassignedSessions.sessionId });
     await wakeScheduler(tx, "queued");
   }
-  // Delivered on commit: a worker waiting in nextInput reads the queue again
-  // now rather than at its next interval. In the stored spelling, which is
-  // the one its waiter is keyed by.
+  // Told once this has committed: a worker waiting in nextInput reads the
+  // queue again then rather than at its next interval. In the stored
+  // spelling, which is the one its waiter is keyed by.
   if (validated.kind === "message") {
-    await tx.execute(sql`SELECT pg_notify('session_events', ${session.id})`);
+    await notifyAfterCommit(tx, "session_events", session.id);
   }
   return inserted.id;
 }
