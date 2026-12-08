@@ -8,7 +8,7 @@ import {
 import { type components, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { Button, Page } from "@werft-ai/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SLACK_INSTALL_CALLBACK } from "../../auth/limits.ts";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -42,7 +42,10 @@ export function slackCallbackValid({
 
 export function SlackInstallCallback() {
   const { id } = useParams({ from: "/authed/agents/$id/slack/callback" });
-  const search = useSearch({ from: "/authed/agents/$id/slack/callback" });
+  const arrived = useSearch({ from: "/authed/agents/$id/slack/callback" });
+  // The redirect as it arrived: the effect below clears the address, the
+  // router hears that, and the search it reads from then on is empty.
+  const [search] = useState(arrived);
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
