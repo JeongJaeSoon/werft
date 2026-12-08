@@ -13,6 +13,7 @@ import {
 import { createApiApp } from "./app.ts";
 import { serveApiApp } from "./listeners.ts";
 import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
+import { createShutdown } from "./shutdown.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const logger = createLogger({ level: "error" });
@@ -170,7 +171,13 @@ describe("the api's /metrics listener", () => {
         webDistDir: dist,
         slackEventResponses: createSlackEventResponses(),
       }),
-      { listener: "api", port: 0, hostname: "127.0.0.1", guard },
+      {
+        listener: "api",
+        port: 0,
+        hostname: "127.0.0.1",
+        guard,
+        shutdown: createShutdown({ logger }),
+      },
     );
     servers.push(publicServer);
     const answer = await fetch(`http://127.0.0.1:${publicServer.port}/metrics`);

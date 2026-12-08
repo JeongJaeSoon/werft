@@ -1,4 +1,6 @@
+import { apiErrorResponseSchema } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
+import type { ListenerFetch } from "./ambiguous-path.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
 import type { ReadinessProbe } from "./readiness.ts";
 
@@ -45,10 +47,25 @@ export interface Shutdown {
    */
   readonly stopWaiting: AbortSignal;
   /**
+   * `fetch` as a listener serves it through a shutdown. Bun's graceful stop
+   * leaves a kept-alive connection open and hands its next request to the
+   * handler, also after `stop()` resolved, and the egress proxy sends an idle
+   * worker's next poll down the connection that just answered it. So every
+   * answer says what becomes of its connection: `connection: keep-alive`
+   * while running, which is what the proxy keeps a connection on, and
+   * `connection: close` once shutdown has started. A request that still
+   * arrives when the resources close is answered a retryable 503 here: it
+   * never reaches a handler whose pool is gone.
+   */
+  front<Rest extends unknown[]>(
+    fetch: ListenerFetch<Rest>,
+  ): ListenerFetch<Rest>;
+  /**
    * readiness withdrawn → listeners stop accepting → long polls answer →
-   * in-flight requests drain (bounded) → `resources` close in the order
-   * given (bounded) → exit, non-zero when a close failed or ran out of
-   * time. A second call exits at once: an operator asking twice means now.
+   * in-flight requests drain (bounded) → no handler is running and none
+   * starts → `resources` close in the order given (bounded) → exit, non-zero
+   * when a close failed or ran out of time. A second call exits at once: an
+   * operator asking twice means now.
    */
   run(
     signal: string,
@@ -71,6 +88,35 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
   }
 }
 
+function asksClose(request: Request): boolean {
+  return (request.headers.get("connection") ?? "")
+    .split(",")
+    .some((token) => token.trim().toLowerCase() === "close");
+}
+
+function shuttingDown(): Response {
+  const requestId = crypto.randomUUID();
+  return Response.json(
+    apiErrorResponseSchema.parse({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "The API is shutting down, retry",
+        retryable: true,
+        request_id: requestId,
+        details: null,
+      },
+    }),
+    {
+      status: 503,
+      headers: {
+        connection: "close",
+        "retry-after": "1",
+        "x-request-id": requestId,
+      },
+    },
+  );
+}
+
 export function createShutdown(options: ShutdownOptions): Shutdown {
   const { logger } = options;
   const drainMs = options.drainMs ?? SHUTDOWN_DRAIN_MS;
@@ -78,9 +124,37 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
   const exit = options.exit ?? ((code: number) => process.exit(code));
   let started = false;
   const longPolls = new AbortController();
+  // Requests inside a handler, counted here: Bun's count reaching zero once
+  // does not stop a kept-alive connection from bringing another.
+  let running = 0;
+  let refusing = false;
+  let emptied: (() => void) | undefined;
 
   return {
     stopWaiting: longPolls.signal,
+
+    front(fetch) {
+      return async (request, ...rest) => {
+        if (refusing) return shuttingDown();
+        running += 1;
+        try {
+          const response = await fetch(request, ...rest);
+          // What the caller asked for is not contradicted.
+          if (started) response.headers.set("connection", "close");
+          else if (!asksClose(request)) {
+            response.headers.set("connection", "keep-alive");
+          }
+          return response;
+        } finally {
+          running -= 1;
+          // In the tick the last handler answers, so none starts in between.
+          if (running === 0 && emptied !== undefined) {
+            refusing = true;
+            emptied();
+          }
+        }
+      };
+    },
 
     readiness(probe) {
       return async () =>
@@ -110,9 +184,17 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
         in_flight: listeners.reduce((sum, l) => sum + l.pendingRequests, 0),
       });
 
-      const cut = await within(drainMs, Promise.allSettled(drained)).then(
-        (finished) => !finished,
-      );
+      const drainBy = Date.now() + drainMs;
+      let cut = !(await within(drainMs, Promise.allSettled(drained)));
+      if (!cut && running > 0) {
+        cut = !(await within(
+          Math.max(drainBy - Date.now(), 0),
+          new Promise<void>((resolve) => {
+            emptied = resolve;
+          }),
+        ));
+      }
+      refusing = true;
       const closeBy = Date.now() + closeMs;
       const remaining = () => Math.max(closeBy - Date.now(), 0);
       if (cut) {
