@@ -204,6 +204,7 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
       sentAt: "2026-12-07T05:00:00.000Z",
       post: { channelId, ts: "1764000000.000100" },
     },
+    slackOnly: null,
   };
 }
 
@@ -553,5 +554,55 @@ describe("a turn's message as Slack or Werft gives it", () => {
     );
     expect(read.answer).toBeNull();
     expect(read.messages).toEqual([]);
+    expect(read.slack_only).toBeNull();
+  });
+
+  test("a Slack message whose input row is gone is Slack's alone: its link, never a read of it", async () => {
+    let asked = 0;
+    const row: StoredConversationTurnDetail = {
+      ...turnRow(PUBLIC),
+      message: null,
+      slackOnly: { post: { channelId: "C0PUBLIC", ts: "1764000000.000300" } },
+    };
+    const service = (allow: boolean) =>
+      createConversationTurnListService({
+        authorization: {
+          authorize: async (request) =>
+            (allow || request.action !== "conversation.view"
+              ? { outcome: "allow", reason_code: "ok" }
+              : { outcome: "deny", reason_code: "x" }) as AuthorizationDecision,
+        },
+        agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
+        store: {
+          page: async () => ({ items: [], nextCursor: null }),
+          turn: async () => ({ ...row, closed: !allow }),
+          texts: async () => ({ inputs: new Map(), answer: "답" }),
+        },
+        postTexts: {
+          texts: async () => {
+            asked += 1;
+            return new Map();
+          },
+        },
+      }).readConversationTurn(caller("admin"), AGENT, row.item.id);
+    const link = {
+      slack: {
+        ts: "1764000000.000300",
+        url: "https://slack.com/archives/C0PUBLIC/p1764000000000300",
+      },
+    };
+    const open = await service(true);
+    expect(open.messages).toEqual([]);
+    expect(open.slack_only).toEqual(link);
+    expect(open.answer).toEqual({ body: "답", body_state: null });
+    // Withheld, the place is metadata as a message's link is.
+    const shut = await service(false);
+    expect(shut.turn.withheld).toBe(true);
+    expect(shut.messages).toEqual([]);
+    expect(shut.slack_only).toEqual(link);
+    expect(asked).toBe(0);
+    // Its sources named no place: still Slack's, with no link.
+    row.slackOnly = { post: null };
+    expect((await service(true)).slack_only).toEqual({ slack: null });
   });
 });

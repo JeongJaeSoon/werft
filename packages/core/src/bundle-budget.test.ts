@@ -169,8 +169,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // conversation turn ended with no decision (its reason values and the
   // turn item's end_reason and end_detail) put ./schemas 130 bytes over
   // main's 172,487 (73 over its budget) and ./forms 131 bytes over main's
-  // 169,515 (46 over its budget), so each takes 128 bytes more.
-  "./schemas": 168 * 1024 + 640,
+  // 169,515 (46 over its budget), so each takes 128 bytes more. A turn
+  // read's Slack message whose record is gone (its place alone) and the two
+  // session wait notices set right put ./schemas 47 bytes over main's
+  // 172,628 (3 over its budget), so it takes 128 bytes more; ./forms, at
+  // 169,660, fits.
+  "./schemas": 168 * 1024 + 768,
   "./forms": 165 * 1024 + 768,
 };
 

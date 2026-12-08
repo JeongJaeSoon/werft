@@ -570,4 +570,70 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       ).toBeDefined();
     },
   );
+
+  async function openMessage(read: unknown) {
+    serve([turn(1)], read);
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    return screen.findByRole("dialog", { name: "대화 턴" });
+  }
+
+  test("a Slack message Werft let go of says its text is in Slack and links to it", async () => {
+    const dialog = await openMessage(
+      detail(1, {
+        messages: [],
+        slack_only: {
+          slack: {
+            ts: "1700000000.000300",
+            url: "https://slack.com/archives/C01/p1700000000000300",
+          },
+        },
+      }),
+    );
+    await within(dialog).findByText(
+      "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
+    );
+    expect(dialog.textContent).not.toContain("글로 받은 요청이 아닙니다");
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "Slack에서 보기" })
+        .getAttribute("href"),
+    ).toBe("https://slack.com/archives/C01/p1700000000000300");
+  });
+
+  test("one whose place the turn did not keep says so with no link", async () => {
+    const dialog = await openMessage(
+      detail(1, { messages: [], slack_only: { slack: null } }),
+    );
+    await within(dialog).findByText(
+      "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
+    );
+    expect(
+      within(dialog).queryByRole("link", { name: "Slack에서 보기" }),
+    ).toBeNull();
+  });
+
+  test.each([
+    ["null", { slack_only: null }],
+    ["left out by an older server", {}],
+  ])(
+    "a turn whose request was no message (%s) still says so",
+    async (_, over) => {
+      const dialog = await openMessage(detail(1, { messages: [], ...over }));
+      await within(dialog).findByText("글로 받은 요청이 아닙니다");
+      expect(dialog.textContent).not.toContain("본문은 Slack에서 봅니다");
+    },
+  );
+
+  test("a message whose row is kept shows its text as before", async () => {
+    const dialog = await openMessage(detail(1, { slack_only: null }));
+    await within(dialog).findByText("배포 절차를 물어 답함");
+    expect(dialog.textContent).toContain(HOSTILE);
+    expect(dialog.textContent).not.toContain("본문은 Slack에서 봅니다");
+    expect(dialog.textContent).not.toContain("글로 받은 요청이 아닙니다");
+  });
 });

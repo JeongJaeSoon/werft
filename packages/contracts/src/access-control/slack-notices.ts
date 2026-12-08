@@ -19,7 +19,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
-  capacityWait: "작업 자리를 기다리는 중이에요. 자리가 나면 바로 시작해요",
+  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
   // A running turn whose model provider said to wait: fixed words, no model.
@@ -268,7 +268,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
       "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
-    capacityWait: "作業の空きを待っています。空きが出しだい始めます",
+    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
     progressProviderWait: "モデル提供元の上限に達したため、少し待っています",
@@ -440,7 +440,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
     capacityWait:
-      "Waiting for room to run this. It starts as soon as room frees up",
+      "Waiting for free server capacity. It starts as soon as capacity frees up",
     progressQueued: "Starting soon",
     progressRunning: "Working on it",
     progressProviderWait:
