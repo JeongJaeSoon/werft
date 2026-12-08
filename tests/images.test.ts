@@ -3973,6 +3973,24 @@ describe("compose layers", () => {
     });
   });
 
+  test("the egress proxy is told the worker gateway the scheduler hands workers, by default and when it is set", () => {
+    const rendered = render(LOCAL_LAYERS).model?.services;
+    expect([
+      rendered?.["egress-proxy"]?.environment?.WORKER_GATEWAY_URL,
+      rendered?.scheduler?.environment?.WORKER_GATEWAY_URL,
+    ]).toEqual(["http://api:3200", "http://api:3200"]);
+    const moved = render(LOCAL_LAYERS, {
+      WORKER_GATEWAY_URL: "http://host.docker.internal:3200",
+    }).model?.services;
+    expect([
+      moved?.["egress-proxy"]?.environment?.WORKER_GATEWAY_URL,
+      moved?.scheduler?.environment?.WORKER_GATEWAY_URL,
+    ]).toEqual([
+      "http://host.docker.internal:3200",
+      "http://host.docker.internal:3200",
+    ]);
+  });
+
   test.each([
     [
       "s3",

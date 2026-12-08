@@ -297,7 +297,10 @@ egressProxy:
   # 492 MiB model call bodies + 123 MiB other credential bodies) x 2.02 RSS
   # per body byte, the most measured on Linux = 2277 MiB + 64 MiB response
   # queues + 2048 MiB forward queues + 256 MiB Bun = 4645 MiB, 475 MiB under
-  # this. The working is in infra/compose.core.yml.
+  # this. The working is in infra/compose.core.yml. The forward queues are
+  # counted in bytes, all connections together; how many connections one
+  # proxy holds comes from its open-file limit (a quarter of it), not from
+  # this memory.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 5120Mi}

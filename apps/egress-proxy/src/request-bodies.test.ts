@@ -10,6 +10,7 @@ import {
   containerMemoryMib,
   createHeldBodies,
   type HeldBody,
+  queueRoomMibFor,
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
@@ -47,6 +48,40 @@ describe("bodyRoomOf", () => {
     ] as const) {
       expect(bodyRoomOf(purpose)).toBe("other");
     }
+  });
+});
+
+describe("queueRoomMibFor", () => {
+  const roomsAt = (memoryMib: number) => bodyRoomsFor(memoryMib, {}).rooms;
+
+  test("memory not known keeps 2048 MiB", () => {
+    expect(queueRoomMibFor(null, null)).toBe(2048);
+    expect(
+      queueRoomMibFor(null, { stored: 512, called: 512, other: 128 }),
+    ).toBe(2048);
+  });
+
+  test("at 5120 MiB and over the rooms leave the whole 2048 MiB", () => {
+    // 5120 - (512 + 492 + 123) x 2.02 - 64 - 256 = 2523.46, over 2048
+    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(2048);
+    expect(queueRoomMibFor(8192, roomsAt(8192))).toBe(2048);
+  });
+
+  test("less memory leaves less: 1568 MiB at 3072, 564 MiB at 2048", () => {
+    // 3072 - (512 + 42 + 32) x 2.02 - 320 = 1568.28
+    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(1568);
+    // 2048 - (512 + 32 + 32) x 2.02 - 320 = 564.48
+    expect(queueRoomMibFor(2048, roomsAt(2048))).toBe(564);
+  });
+
+  test("never under one connection's two queues, 8 MiB", () => {
+    expect(queueRoomMibFor(1024, roomsAt(1024))).toBe(8);
+  });
+
+  test("without credential routes there are no rooms to leave memory for", () => {
+    expect(queueRoomMibFor(5120, null)).toBe(2048);
+    // 1024 - 64 - 256
+    expect(queueRoomMibFor(1024, null)).toBe(704);
   });
 });
 

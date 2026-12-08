@@ -70,7 +70,7 @@ const reader = (socket: Socket<End>) => socket as unknown as Reader;
 /**
  * Stops the socket's reading. A short write turns a Bun socket's reading
  * back on, and only a resume makes the next pause count; see `stopped` in
- * proxy.ts.
+ * proxy-sockets.ts.
  */
 function hold(socket: Socket<End>): void {
   if (socket.data.reading) return;
