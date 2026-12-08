@@ -29,7 +29,7 @@ if [ -z "$kubeconfig" ]; then
   exit 2
 fi
 
-if ! kind get clusters | grep -qx "$name"; then
+if ! grep -qx "$name" <<<"$(kind get clusters)"; then
   kind create cluster --name "$name" --kubeconfig "$kubeconfig" --wait 180s
 fi
 k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
