@@ -7005,8 +7005,7 @@ export const conversationJudgments = pgTable(
     ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
     // What became of the summary line a batch's judgment gave; null: none.
     summary: text().$type<M1SummaryOutcome>(),
-    // The one message a `speak` answers, of refs; null otherwise,
-    // and on records written before it.
+    // The one message of refs a `speak` answers; null otherwise and before it.
     targetTs: text("target_ts"),
     // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
     taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
