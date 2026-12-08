@@ -2956,10 +2956,13 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("an authorizer's 429 says to ask later, never a refusal: its retry-after is handed on, one second without one", async () => {
+    test("an authorizer's 429 says to ask later, never a refusal: its retry-after is handed on within 1 to 4 seconds, one second without one", async () => {
       const up = upstream(() => new Response("ok"));
       for (const [headers, expected] of [
-        [{ "retry-after": "7" }, "7"],
+        [{ "retry-after": "3" }, "3"],
+        [{ "retry-after": "7" }, "4"],
+        [{ "retry-after": "0" }, "1"],
+        [{ "retry-after": "999999" }, "4"],
         [{}, "1"],
         [{ "retry-after": "soon" }, "1"],
       ] as const) {
@@ -3008,6 +3011,216 @@ describe("startCredentialProxy", () => {
         expect(response.headers.get("retry-after")).toBeNull();
         expect(await response.text()).toBe("egress token refused\n");
       }
+    });
+
+    test("an authorizer's redirect is not followed and stays a refusal, logged apart from both refusals and outages", async () => {
+      const up = upstream(() => new Response("ok"));
+      const lines: string[] = [];
+      const auth = authorizer(
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${up.port}/authorize` },
+          }),
+      );
+      const server = proxy(auth.url, up.port, { logger: listening(lines) });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBeNull();
+      expect(await response.text()).toBe("egress token refused\n");
+      expect(auth.asked).toHaveLength(1);
+      const logged = lines.join("\n");
+      expect(logged).toContain('"message":"Egress authorizer redirected"');
+      expect(logged).toContain('"status":302');
+      expect(logged).not.toContain("unusable");
+      expect(logged).not.toContain("unreachable");
+      expect(up.seen).toEqual([]);
+    });
+
+    const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+    const asking = { method: "POST", headers: { "x-api-key": WORKER_TOKEN } };
+    const ROUTES: Record<string, [string, RequestInit]> = {
+      provider: [
+        "/provider/v1/messages?beta=true",
+        { ...asking, body: '{"model":"m"}' },
+      ],
+      count_tokens: [
+        "/provider/v1/messages/count_tokens",
+        { ...asking, body: '{"model":"m"}' },
+      ],
+      object_store: [
+        "/object-store/bucket/key",
+        {
+          headers: {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          },
+        },
+      ],
+      mcp: [
+        "/mcp/fake",
+        {
+          method: "POST",
+          headers: { ...bearer, "content-type": "application/json" },
+          body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}',
+        },
+      ],
+      packages: ["/packages/npm/left-pad", { headers: bearer }],
+      judgment: [
+        "/decisions/v1/decisions",
+        { method: "POST", headers: bearer, body: '{"model":"m"}' },
+      ],
+      info_refs: [
+        "/repository/info/refs?service=git-upload-pack",
+        { headers: bearer },
+      ],
+      upload_pack: [
+        "/repository/git-upload-pack",
+        { method: "POST", headers: bearer, body: "0000" },
+      ],
+      lfs_batch: [
+        "/repository/docs/.git/info/lfs/objects/batch",
+        {
+          method: "POST",
+          headers: {
+            ...bearer,
+            accept: "application/vnd.git-lfs+json",
+            "content-type": "application/vnd.git-lfs+json",
+          },
+          body: JSON.stringify({
+            operation: "download",
+            objects: [
+              {
+                oid: new Bun.CryptoHasher("sha256").update("lfs").digest("hex"),
+                size: 3,
+              },
+            ],
+          }),
+        },
+      ],
+    };
+    /** Which way a route answered: the outage, a refusal, or something else. */
+    async function branchOf(port: number, route: string) {
+      const [path, init] = ROUTES[route] ?? ["/", {}];
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, init);
+      const text = await response.text();
+      return {
+        status: response.status,
+        retryAfter: response.headers.get("retry-after"),
+        said: text.includes(outage)
+          ? "outage"
+          : text.includes("egress token refused")
+            ? "refused"
+            : text,
+      };
+    }
+    const anOutage = { status: 503, retryAfter: "1", said: "outage" };
+
+    test("every route answers an authorizer's answer the same way: no connection, a 5xx, a 403 and a 200 that is not JSON", async () => {
+      const up = upstream(() => new Response("ok"));
+      const answers: Record<string, string> = {
+        refused_connection: "http://127.0.0.1:1",
+        fault: authorizer(() => new Response("boom", { status: 502 })).url,
+        forbidden: authorizer(() => new Response("x", { status: 403 })).url,
+        not_json: authorizer(
+          () =>
+            new Response("{not json", {
+              headers: { "content-type": "application/json" },
+            }),
+        ).url,
+      };
+      const expected = {
+        refused_connection: anOutage,
+        fault: anOutage,
+        forbidden: { status: 403, retryAfter: null, said: "refused" },
+        not_json: { status: 503, retryAfter: null, said: "refused" },
+      };
+      const seen: Record<string, Record<string, unknown>> = {};
+      for (const route of Object.keys(ROUTES)) {
+        seen[route] = {};
+        for (const [answer, url] of Object.entries(answers)) {
+          const server = proxy(url, up.port);
+          seen[route][answer] = await branchOf(server.port, route);
+        }
+      }
+      expect(seen).toEqual(
+        Object.fromEntries(Object.keys(ROUTES).map((r) => [r, expected])),
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    /** An authorizer written by hand, so its 200's body stops where a test says. */
+    async function rawAuthorizer(answer: (socket: Socket) => void) {
+      const sockets: Socket[] = [];
+      const state = { asks: 0 };
+      const server = createServer((socket) => {
+        sockets.push(socket);
+        socket.on("error", () => {});
+        let heard = Buffer.alloc(0);
+        let answered = false;
+        // Answered once the whole question is in, so the cut falls in the
+        // answer's body and not while the proxy is still asking.
+        socket.on("data", (chunk: Buffer) => {
+          heard = Buffer.concat([heard, chunk]);
+          const end = heard.indexOf("\r\n\r\n");
+          if (answered || end < 0) return;
+          const length = /content-length: *(\d+)/i.exec(
+            heard.subarray(0, end).toString(),
+          )?.[1];
+          if (heard.length < end + 4 + Number(length ?? 0)) return;
+          answered = true;
+          state.asks += 1;
+          answer(socket);
+        });
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      servers.push({
+        stop() {
+          for (const socket of sockets) socket.destroy();
+          server.close();
+        },
+      });
+      const { port } = server.address() as { port: number };
+      return { url: `http://127.0.0.1:${port}`, state };
+    }
+    const grantHead =
+      "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 200\r\n\r\n";
+
+    test("on every route, a 200 whose body is cut off or outlasts the authorizer's time is the outage, never a refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const lines: string[] = [];
+      // The head alone first: the proxy has its 200 before the body is cut.
+      const cut = await rawAuthorizer((socket) => {
+        socket.write(grantHead);
+        setTimeout(() => socket.end('{"session_id":'), 50);
+      });
+      const stalled = await rawAuthorizer((socket) =>
+        socket.write(`${grantHead}{"session_id":`),
+      );
+      const seen: Record<string, Record<string, unknown>> = {};
+      for (const route of Object.keys(ROUTES)) {
+        seen[route] = {};
+        for (const [answer, auth] of Object.entries({ cut, stalled })) {
+          const server = proxy(auth.url, up.port, {
+            authorizer: {
+              url: auth.url,
+              token: AUTHORIZER_TOKEN,
+              timeoutMs: 300,
+            },
+            logger: listening(lines),
+          });
+          seen[route][answer] = await branchOf(server.port, route);
+        }
+      }
+      const expected = { cut: anOutage, stalled: anOutage };
+      expect(seen).toEqual(
+        Object.fromEntries(Object.keys(ROUTES).map((r) => [r, expected])),
+      );
+      expect(cut.state.asks).toBe(9);
+      expect(stalled.state.asks).toBe(9);
+      expect(lines.join("\n")).not.toContain("unusable");
+      expect(up.seen).toEqual([]);
     });
   });
 

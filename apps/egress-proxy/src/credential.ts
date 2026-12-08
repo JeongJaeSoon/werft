@@ -66,7 +66,9 @@ import {
   authorizerFault,
   callerWaitsReply,
   caughtRounds,
+  DEFAULT_UNDECIDED_BACKOFF_MS,
   decidedWithin,
+  grantBody,
   hasReasonCode,
   heldGradeOf,
   heldInLine,
@@ -210,8 +212,6 @@ const BUILTIN_RETRY_AFTER_SECONDS = 5;
  * not coming, until the upstream gave up.
  */
 const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
-/** Waits between those asks; the last repeats. */
-const DEFAULT_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
 const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
@@ -1670,6 +1670,7 @@ export function startCredentialProxy(
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
+    let granted: unknown = null;
     try {
       response = await fetch(authorizeUrl, {
         method: "POST",
@@ -1684,9 +1685,10 @@ export function startCredentialProxy(
             : {}),
         },
         body: JSON.stringify({ token, purpose, ...question }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
       });
+      if (response.status === 200) granted = await grantBody(response);
     } catch (error) {
       logger.warn("Egress authorizer unreachable", {
         error: error instanceof Error ? error.name : "error",
@@ -1745,10 +1747,7 @@ export function startCredentialProxy(
         ? { kind: "refused", status }
         : { kind: "refused", status, receiptId };
     }
-    const grant = parseGrant(
-      await response.json().catch(() => null),
-      authorizeUrl,
-    );
+    const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
       logger.error("Egress authorizer answered something unusable", {});
       return { kind: "refused", status: 503 };
