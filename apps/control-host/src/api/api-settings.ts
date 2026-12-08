@@ -8,7 +8,6 @@ import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
 import {
   DEFAULT_LEASE_TTL_MS,
-  installationLimitProblems,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
@@ -197,10 +196,7 @@ export const API_READINESS_REQUIRED_ENV = [
 export function apiReadinessConfigProblems(
   environment: Record<string, string | undefined>,
 ): string[] {
-  return [
-    ...installationLimitProblems(environment),
-    ...apiSettingsProblems(environment),
-  ];
+  return apiSettingsProblems(environment);
 }
 
 // HEARTBEAT_TTL_SEC is read here and nowhere else. Every lease the

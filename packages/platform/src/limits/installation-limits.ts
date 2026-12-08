@@ -1,4 +1,5 @@
 import {
+  type ExecutionSeatsBasis,
   MAX_TURN_SECONDS_MAX,
   PROVIDER_MAX_RETRIES_MAX,
   STORAGE_ACCOUNTED_CONTENT_VALUES,
@@ -6,15 +7,21 @@ import {
 import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 
 /**
- * The limits an installation still takes from env. Every control process
- * reads them with this one parser, so the scheduler that launches workers
- * and the API that reports them cannot disagree about them. There are no
- * defaults here on purpose: a missing value stops the process, and the
- * documented defaults live in `infra/compose.core.yml`.
+ * Worker containers that may hold a slot at once, and where that number
+ * came from. The scheduler settles it and writes it down; the API reads
+ * what was written rather than the env.
  */
+export type ExecutionSeats = { seats: number; basis: ExecutionSeatsBasis };
+
+/** What an installation runs on when nothing else says. */
+export const DEFAULT_EXECUTION_SEATS: ExecutionSeats = {
+  seats: 10,
+  basis: "default",
+};
+
+/** The limits an installation still takes from env, read by the scheduler. */
 export type InstallationLimits = {
-  /** Worker containers that may hold a slot at once. */
-  executionSlotLimit: number;
+  executionSeats: ExecutionSeats;
 };
 
 /**
@@ -106,18 +113,27 @@ export function installationLimitsFromEnv(
 }
 
 function parseAll(environment: InstallationLimitsEnvironment): {
-  limits: Record<keyof InstallationLimits, number | undefined>;
+  limits: {
+    [K in keyof InstallationLimits]: InstallationLimits[K] | undefined;
+  };
   problems: string[];
 } {
   const { problems, read } = settingProblems();
   const limits = {
-    // Zero is a real setting: admit and queue everything, launch nothing.
-    executionSlotLimit: read(() =>
-      integerSetting(environment, "EXECUTION_SLOT_LIMIT", {
-        min: 0,
-        max: 10_000,
-      }),
-    ),
+    executionSeats:
+      environment.EXECUTION_SLOT_LIMIT === undefined
+        ? DEFAULT_EXECUTION_SEATS
+        : read(
+            (): ExecutionSeats => ({
+              // Zero is a real setting: admit and queue everything, launch
+              // nothing.
+              seats: integerSetting(environment, "EXECUTION_SLOT_LIMIT", {
+                min: 0,
+                max: 10_000,
+              }),
+              basis: "configured",
+            }),
+          ),
   };
   return { limits, problems };
 }

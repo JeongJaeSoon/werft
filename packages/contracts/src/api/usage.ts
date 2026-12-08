@@ -40,6 +40,17 @@ const unknownPriceFiguresSchema = z
 export const STORAGE_ACCOUNTED_CONTENT_VALUES = ["input_messages"] as const;
 
 /**
+ * Where the execution slot count came from: the operator's own number, the
+ * built-in one, or the server's size.
+ */
+export const EXECUTION_SEATS_BASIS_VALUES = [
+  "configured",
+  "default",
+  "computed",
+] as const;
+export type ExecutionSeatsBasis = (typeof EXECUTION_SEATS_BASIS_VALUES)[number];
+
+/**
  * GET /v1/limits: the limits the installation runs under and how
  * much of the installation-wide ones is in use. Every figure under `usage`
  * is summed across all owners, so none of them compares against a
@@ -52,6 +63,8 @@ export const installationLimitsResponseSchema = z
     limits: z
       .object({
         execution_slot_limit: countSchema,
+        // Absent from an older server.
+        execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES).optional(),
         queued_input_limit_per_session: countSchema,
         storage_limit_bytes: countSchema,
         max_turn_seconds: countSchema,
