@@ -1,5 +1,6 @@
 import type { HeartbeatInput, HeartbeatResult } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { fromDbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -224,9 +225,9 @@ export async function heartbeat(
   // answer nothing, and the poll's interval is what covers one that is
   // missed.
   if (input.attemptState === "draining" && reported > (previous ?? -1)) {
-    void db
-      .execute(sql`SELECT pg_notify('session_events', ${fence.sessionId})`)
-      .catch(() => {});
+    void notifyAfterCommit(db, "session_events", fence.sessionId).catch(
+      () => {},
+    );
   }
   return {
     outcome: "ok",
