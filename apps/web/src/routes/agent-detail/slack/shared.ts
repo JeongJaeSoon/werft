@@ -15,9 +15,6 @@ export type BindingChange = {
   /** On a listen or report change: the row and its name, to say which one was refused. */
   readonly row?: { readonly id: string; readonly name: string };
 };
-// With no row yet the server makes one on the first DM and answers it.
-export const dmOn = (dm: Binding | undefined) =>
-  dm === undefined || dm.mode !== "off";
 
 export const SECTION = {
   slack: "slack-overview",

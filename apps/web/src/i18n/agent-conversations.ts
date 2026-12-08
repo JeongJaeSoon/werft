@@ -5,6 +5,12 @@ export const agentConversationsKo = {
     "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. 비공개 채널과 DM의 턴도 함께 보이지만, 그 글과 판단 까닭은 대화에 참여한 사람만 봅니다.",
   "agent.conversations.forbidden":
     "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+  "agent.conversations.dm.title": "개인 대화",
+  "agent.conversations.dm.hint":
+    "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
+  "agent.conversations.dm.on": "켜짐",
+  "agent.conversations.dm.off": "꺼짐",
+  "agent.conversations.dm.saved": "개인 대화 설정을 저장했습니다.",
   "agent.conversations.loading": "대화를 불러오는 중",
   "agent.conversations.empty": "아직 대화가 없습니다",
   "agent.conversations.emptyHint":
@@ -98,6 +104,12 @@ export const agentConversationsEn: Record<
     "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. Turns in private channels and DMs are listed too, but their messages and reasons are shown only to the people in that conversation.",
   "agent.conversations.forbidden":
     "Only workspace admins and this agent's admins see its conversations.",
+  "agent.conversations.dm.title": "One-to-one conversations",
+  "agent.conversations.dm.hint":
+    "When on, people who can use this agent can talk with it one to one. This applies to the web console and Slack DMs alike.",
+  "agent.conversations.dm.on": "On",
+  "agent.conversations.dm.off": "Off",
+  "agent.conversations.dm.saved": "One-to-one conversation setting saved.",
   "agent.conversations.loading": "Loading conversations",
   "agent.conversations.empty": "No conversations yet",
   "agent.conversations.emptyHint":
@@ -193,6 +205,12 @@ export const agentConversationsJa: Record<
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
   "agent.conversations.forbidden":
     "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+  "agent.conversations.dm.title": "1対1の会話",
+  "agent.conversations.dm.hint":
+    "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
+  "agent.conversations.dm.on": "オン",
+  "agent.conversations.dm.off": "オフ",
+  "agent.conversations.dm.saved": "1対1の会話の設定を保存しました。",
   "agent.conversations.loading": "会話を読み込み中",
   "agent.conversations.empty": "まだ会話はありません",
   "agent.conversations.emptyHint":

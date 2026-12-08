@@ -101,6 +101,19 @@ const BINDING: components["schemas"]["ListSlackBindingsResponse"]["items"][numbe
     created_at: AT,
     revoked_at: null,
   };
+// The agent with its one-to-one conversations turned off.
+function dmOff() {
+  const server = agentServer();
+  return {
+    [`GET ${PATH}`]: () => {
+      const detail = server.detail();
+      return json(200, {
+        ...detail,
+        agent: { ...detail.agent, dm_enabled: false },
+      });
+    },
+  };
+}
 // The home of a test whose own channel is not it.
 const HOME_ROW: typeof BINDING = {
   ...BINDING,
@@ -177,7 +190,7 @@ describe("Slack management", () => {
     await waitFor(() =>
       expect(within(state).queryByRole("alert") === null).toBe(true),
     );
-    await screen.findByRole("switch", { name: "DM 받기" });
+    await screen.findByRole("switch", { name: "멘션했을 때만 반응" });
     expect(reads(`${PATH}/slack-bindings`)).toBeGreaterThan(before.bindings);
     expect(reads(`${PATH}/slack/app`)).toBe(before.app);
     expect(reads(`${PATH}/identities`)).toBe(before.identities);
@@ -228,14 +241,14 @@ describe("Slack management", () => {
       expect(document.querySelector("main [role=alert]") !== null).toBe(true),
     );
     const state = screen.getByRole("region", { name: "Slack" });
-    // Home and DM both read as unknown.
+    // The home reads as unknown; the agent's own setting does not need them.
     await waitFor(() =>
-      expect(within(state).getAllByText("—")).toHaveLength(2),
+      expect(within(state).getAllByText("—")).toHaveLength(1),
     );
+    expect(
+      within(state).getByRole("link", { name: "개인 대화 켜짐" }),
+    ).toBeDefined();
     expect(screen.queryByText("설정 안 됨") === null).toBe(true);
-    expect(screen.queryByRole("switch", { name: "DM 받기" }) === null).toBe(
-      true,
-    );
     await screen.findByRole("navigation", { name: "Slack 구역" });
     await waitFor(() =>
       expect(document.querySelector("main [role=alert]") !== null).toBe(true),
@@ -314,27 +327,14 @@ describe("Slack management", () => {
     expect(screen.queryByRole("region", { name: "기본" })).toBeNull();
   });
 
-  test("shows DM immediately but keeps the home placeholder until channel names arrive", async () => {
+  test("shows one-to-one conversations at once but keeps the home placeholder until channel names arrive", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack-bindings`]: () =>
-        json(200, {
-          items: [
-            BINDING,
-            {
-              ...BINDING,
-              id: "00000000-0000-4000-8000-000000000002",
-              external_surface_id: null,
-              surface_kind: "dm",
-              home: false,
-              mode: "off",
-            },
-          ],
-        }),
+      ...dmOff(),
       [`GET ${PATH}/slack/channels`]: async () => {
         await gate;
         return json(200, {
@@ -350,7 +350,10 @@ describe("Slack management", () => {
     try {
       const status = await screen.findByRole("region", { name: "Slack" });
       await waitFor(() =>
-        expect(within(status).queryByText("꺼짐") !== null).toBe(true),
+        expect(
+          within(status).queryByRole("link", { name: "개인 대화 꺼짐" }) !==
+            null,
+        ).toBe(true),
       );
       expect(within(status).queryByText("채널 ID: C123") === null).toBe(true);
     } finally {
@@ -440,28 +443,39 @@ describe("Slack management", () => {
     expect(within(list).queryByText("#C123")).toBeNull();
   });
 
-  test("reads DM and home in the status row and jumps to a section from the side list", async () => {
+  test("reads one-to-one conversations as on when an older server leaves the setting out", async () => {
+    const server = agentServer();
+    renderAt(
+      DETAIL,
+      {
+        ...routes(APP, true),
+        [`GET ${PATH}`]: () => {
+          const { dm_enabled: _, ...agent } = server.detail().agent;
+          return json(200, { ...server.detail(), agent });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const status = await screen.findByRole("region", { name: "Slack" });
+    expect(
+      await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
+    ).toBeDefined();
+  });
+
+  test("reads home and one-to-one conversations in the status row and jumps to a section from the side list", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack-bindings`]: () =>
-        json(200, {
-          items: [
-            BINDING,
-            {
-              ...BINDING,
-              id: "00000000-0000-4000-8000-000000000002",
-              external_surface_id: null,
-              surface_kind: "dm",
-              home: false,
-              mode: "off",
-            },
-          ],
-        }),
+      ...dmOff(),
     });
     const user = await setupUser();
     const status = await screen.findByRole("region", { name: "Slack" });
     await waitFor(() => expect(status.textContent).toContain("C123"));
-    expect(within(status).getByText("꺼짐")).toBeDefined();
+    expect(
+      within(status)
+        .getByRole("link", { name: "개인 대화 꺼짐" })
+        .getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}?tab=conversations`);
     const nav = screen.getByRole("navigation", { name: "Slack 구역" });
     expect(
       within(nav)
@@ -2831,88 +2845,41 @@ describe("Slack management", () => {
     });
   }
 
-  test("saves the DM binding independently of channels", async () => {
-    let dm = {
-      ...BINDING,
-      external_surface_id: null,
-      surface_kind: "dm" as const,
-      home: false,
-      mode: "off" as "off" | "on",
-    };
+  test("Basic has no DM row; the status row's one-to-one setting opens the Conversations tab", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
-        json(200, { items: [HOME_ROW, dm] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
-        const body = await request.json();
-        dm = { ...dm, mode: body.mode };
-        return json(200, { slack_binding: dm, receipt_id: ID });
-      },
+        json(200, {
+          items: [
+            HOME_ROW,
+            {
+              ...BINDING,
+              external_surface_id: null,
+              surface_kind: "dm",
+              home: false,
+              mode: "on",
+            },
+          ],
+        }),
     });
     const user = await setupUser();
-    await screen.findByRole("navigation", { name: "Slack 구역" });
-    const toggle = await screen.findByRole("switch", { name: "DM 받기" });
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-disabled")).toBe("false"),
+    const basic = await screen.findByRole("region", { name: "기본" });
+    await within(basic).findByRole("switch", { name: "멘션했을 때만 반응" });
+    expect(within(basic).queryByText("DM 받기") === null).toBe(true);
+    expect(within(basic).getAllByRole("switch")).toHaveLength(1);
+    const status = screen.getByRole("region", { name: "Slack" });
+    await user.click(
+      within(status).getByRole("link", { name: "개인 대화 켜짐" }),
     );
-    await user.click(toggle);
     await waitFor(() =>
-      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+      expect(
+        screen.getByRole("tab", { name: "대화" }).getAttribute("aria-selected"),
+      ).toBe("true"),
     );
     expect(
-      await screen.findByText("DM 받기 설정을 저장했습니다."),
+      await screen.findByRole("switch", { name: "개인 대화" }),
     ).toBeDefined();
-    const status = screen.getByRole("region", { name: "Slack" });
-    await waitFor(() =>
-      expect(within(status).queryByText("켜짐")).not.toBeNull(),
-    );
-    // The DM row and the agent's mention-only row.
-    expect(
-      within(screen.getByRole("region", { name: "기본" })).getAllByText("켜짐"),
-    ).toHaveLength(2);
-    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
-      channel_id: null,
-      mode: "on",
-      home: false,
-      ceiling: BINDING.ceiling,
-    });
-  });
-
-  test("reads a missing DM binding as on, as the server answers a first DM", async () => {
-    const { api } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
-        const body = await request.json();
-        return json(200, {
-          slack_binding: {
-            ...BINDING,
-            external_surface_id: null,
-            surface_kind: "dm",
-            home: false,
-            mode: body.mode,
-          },
-          receipt_id: ID,
-        });
-      },
-    });
-    const user = await setupUser();
-    await screen.findByRole("navigation", { name: "Slack 구역" });
-    const toggle = await screen.findByRole("switch", { name: "DM 받기" });
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-disabled")).toBe("false"),
-    );
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    const status = screen.getByRole("region", { name: "Slack" });
-    expect(within(status).queryByText("켜짐")).not.toBeNull();
-    expect(screen.queryByText("설정 안 됨") === null).toBe(true);
-    await user.click(toggle);
-    await waitFor(() =>
-      expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
-        channel_id: null,
-        mode: "off",
-        home: false,
-      }),
-    );
+    expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
   test("merges overlapping channel pages by ID", async () => {
@@ -3641,7 +3608,7 @@ describe("Slack management", () => {
     });
     const status = await screen.findByRole("region", { name: "Slack" });
     await waitFor(() =>
-      expect(status.querySelectorAll("output.werft-skeleton")).toHaveLength(3),
+      expect(status.querySelectorAll("output.werft-skeleton")).toHaveLength(2),
     );
     const spoken = status.querySelectorAll(SPOKEN);
     expect(spoken).toHaveLength(1);
@@ -3657,11 +3624,10 @@ describe("Slack management", () => {
     });
     const status = await screen.findByRole("region", { name: "Slack" });
     await waitFor(() =>
-      expect(status.querySelectorAll("output.werft-skeleton")).toHaveLength(2),
+      expect(status.querySelectorAll("output.werft-skeleton")).toHaveLength(1),
     );
     const spoken = status.querySelectorAll(SPOKEN);
     expect(spoken).toHaveLength(1);
-    // The home channel comes before DM in the row.
     expect(spoken[0] === status.querySelector("output.werft-skeleton")).toBe(
       true,
     );
