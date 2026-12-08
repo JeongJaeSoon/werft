@@ -1,6 +1,6 @@
 {
-  "id": "95852a91-d60c-4711-a5f3-bd836e143b83",
-  "prevId": "9c260f63-1e9e-4d35-85f8-7994bb84d5e4",
+  "id": "0f1a2bcc-edcc-423d-8879-538067c5b39d",
+  "prevId": "95852a91-d60c-4711-a5f3-bd836e143b83",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21151,6 +21151,18 @@
         },
         "next_attempt_at": {
           "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_word": {
+          "name": "stop_word",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answer_wait_until": {
+          "name": "answer_wait_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
