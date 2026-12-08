@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createProxyLogger } from "./logger.ts";
 import {
   BodyCrowdedError,
+  BodyStalledError,
   BodyTooLargeError,
   bodyRoomOf,
   bodyRoomsAtStart,
@@ -10,6 +11,7 @@ import {
   createHeldBodies,
   type HeldBody,
   readWhole,
+  throwIfStalled,
 } from "./request-bodies.ts";
 
 const KiB = 1024;
@@ -207,5 +209,76 @@ describe("readWhole", () => {
     await expect(read(chunksOf(10, 10), 15, held)).rejects.toBeInstanceOf(
       BodyTooLargeError,
     );
+  });
+});
+
+describe("throwIfStalled", () => {
+  // Far longer than a test runs: no timer of these reads has its turn, and
+  // every instant asked about is handed in.
+  const IDLE = 60_000;
+
+  /** A body fed by hand, being read with IDLE as its idle time until `stop`. */
+  function fed() {
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        feed = controller;
+      },
+    });
+    const reading = new AbortController();
+    const whole = readWhole(body, reading.signal, 16, IDLE);
+    whole.catch(() => {});
+    return { body, feed, stop: () => reading.abort(new Error("test over")) };
+  }
+
+  test("a body that has sent nothing is stalled from the instant its idle time is out by the clock, and not before", () => {
+    const before = performance.now();
+    const { body, stop } = fed();
+    const after = performance.now();
+    const stall = new AbortController();
+
+    expect(() => throwIfStalled(stall, body, before + IDLE - 1)).not.toThrow();
+    expect(stall.signal.aborted).toBe(false);
+    // Its timer has had no turn: the clock alone says so.
+    expect(() => throwIfStalled(stall, body, after + IDLE)).toThrow(
+      BodyStalledError,
+    );
+    expect(stall.signal.reason).toBeInstanceOf(BodyStalledError);
+    stop();
+  });
+
+  test("bytes that came put the stall off by the idle time", async () => {
+    const { body, feed, stop } = fed();
+    const first = performance.now();
+    await Bun.sleep(2);
+    const second = performance.now();
+    feed.enqueue(new Uint8Array(1));
+    // The read takes the byte and waits for the next.
+    await Bun.sleep(1);
+    const stall = new AbortController();
+
+    // Past the idle time of the wait for the first byte, short of that of
+    // the wait for the second.
+    expect(() =>
+      throwIfStalled(stall, body, (first + second) / 2 + IDLE),
+    ).not.toThrow();
+    expect(() => throwIfStalled(stall, body, performance.now() + IDLE)).toThrow(
+      BodyStalledError,
+    );
+    stop();
+  });
+
+  test("a body read to its end, one never read and no body are never stalled; a stall raised before is thrown as it is", async () => {
+    const stall = new AbortController();
+    const far = performance.now() + 10 * IDLE;
+    const body = chunksOf(3, 4);
+    await readWhole(body, new AbortController().signal, 16, IDLE);
+
+    expect(() => throwIfStalled(stall, body, far)).not.toThrow();
+    expect(() => throwIfStalled(stall, chunksOf(1), far)).not.toThrow();
+    expect(() => throwIfStalled(stall, null, far)).not.toThrow();
+    const raised = new BodyStalledError("raised before");
+    stall.abort(raised);
+    expect(() => throwIfStalled(stall, null)).toThrow(raised);
   });
 });

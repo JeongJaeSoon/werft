@@ -215,6 +215,31 @@ export async function arrivingWithin<T>(
   }
 }
 
+/**
+ * When the stall of each body being read is due: the clock time at which its
+ * read will have waited the idle time out. Gone once the body is read.
+ */
+const stallDueAt = new WeakMap<ReadableStream<Uint8Array>, number>();
+
+/**
+ * Throws what `stall` was aborted with, first aborting it with a
+ * BodyStalledError where the stall of `body` is due by the clock at `now`.
+ * The timer of arrivingWithin says the same when its turn comes; a wait that
+ * ends at that very instant asks here, so that which of the two timers ran
+ * first does not choose the answer.
+ */
+export function throwIfStalled(
+  stall: AbortController,
+  body: ReadableStream<Uint8Array> | null,
+  now = performance.now(),
+): void {
+  const dueAt = body === null ? undefined : stallDueAt.get(body);
+  if (dueAt !== undefined && now >= dueAt) {
+    stall.abort(new BodyStalledError());
+  }
+  stall.signal.throwIfAborted();
+}
+
 /** What a chunked body is copied into while its length is not yet known. */
 const BLOCK_BYTES = 64 * 1024;
 
@@ -247,6 +272,7 @@ export async function readWhole(
     const blocks: Uint8Array[] = [];
     let total = 0;
     for (;;) {
+      stallDueAt.set(body, performance.now() + idleMs);
       const next = await arrivingWithin(reader.read(), idleMs);
       signal.throwIfAborted();
       if (next.done) break;
@@ -274,6 +300,7 @@ export async function readWhole(
     if (error instanceof BodyStalledError) reader.cancel().catch(() => {});
     throw error;
   } finally {
+    stallDueAt.delete(body);
     signal.removeEventListener("abort", stop);
   }
 }
