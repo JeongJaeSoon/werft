@@ -4,6 +4,8 @@ import { z } from "zod";
 // release spec can name the kinds without importing each other.
 export const RUNTIME_KIND_VALUES = [
   "claude_agent_sdk",
+  // No runtime serves it; still parsed so rows written before profiles were
+  // removed keep reading. Removed in the next release.
   "pi_coding_agent",
 ] as const;
 export const runtimeKindSchema = z.enum(RUNTIME_KIND_VALUES);

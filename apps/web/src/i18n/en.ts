@@ -10,6 +10,7 @@ import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
 import { commonEn } from "./common.ts";
+import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
@@ -159,7 +160,6 @@ export const slackEn = {
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
-  "slack.dmSaved": "DM setting saved.",
   "slack.mentionOnlySavedOn": "Responds only when @mentioned.",
   "slack.mentionOnlySavedOff": "Responds without a mention too.",
   "slack.home": "Home channel",
@@ -188,7 +188,7 @@ export const slackEn = {
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "How this agent answers direct messages and mentions.",
+  "slack.basicHint": "How this agent answers mentions.",
   "slack.rolloutSection": "Conversation switch",
   "slack.rollout": "Conversation mode",
   "slack.rolloutHint":
@@ -230,15 +230,12 @@ export const slackEn = {
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
-  "slack.capColumn": "Judgments per hour",
-  "slack.capOf": "Judgments per hour in {channel}",
-  "slack.capRange": "Enter a whole number from 1 to {max}.",
-  "slack.capSaved": "Judgments per hour saved. It applies from the next batch.",
-  "slack.capFailed":
-    "Judgments per hour for {channel} were not saved. {reason}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days (shadow: nothing is posted to Slack). Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+  "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
+  "slack.judgments.hintOn":
+    "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust the channel's listening, its judgments per hour, or the agent instructions in the repository (AGENTS.md).",
   "slack.judgments.forbidden":
@@ -315,9 +312,6 @@ export const slackEn = {
   "slack.mentionOnlyHint":
     "On: responds only when @mentioned. Off: responds to posts in the channel without a mention too. Either way, replies in a thread it is already talking in get an answer without a mention.",
   "slack.dm": "Direct messages",
-  "slack.dmSetting": "Receive DMs",
-  "slack.dmHint":
-    "Receive one-to-one conversations in the Slack app's Messages tab. Only members who linked their Slack account can use it.",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
@@ -429,6 +423,7 @@ export const en: Record<MessageKey, string> = {
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
+  ...dmEn,
   ...executionLimitsEn,
   ...auditLogEn,
   ...outputsEn,

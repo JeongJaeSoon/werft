@@ -34,6 +34,7 @@ import {
   memoryShownPath,
   REQUEST_BODY_MAX_BYTES,
   TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
 } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
@@ -90,7 +91,8 @@ export function harvestsTurn(turn: {
     turn.status === "completed" ||
     (turn.status === "interrupted" &&
       (turn.reason === TURN_INPUT_WAIT_PARKED_REASON ||
-        turn.reason === TURN_SLOT_YIELDED_REASON))
+        turn.reason === TURN_SLOT_YIELDED_REASON ||
+        turn.reason === TURN_RAN_LONG_REASON))
   );
 }
 

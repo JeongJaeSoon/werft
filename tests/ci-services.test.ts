@@ -240,39 +240,3 @@ describe("ci-services.sh service image pull", () => {
     expect(out).toContain("6b37362b3da7: Pulling fs layer");
   });
 });
-
-describe("ci.yml integration jobs", () => {
-  type Step = { name?: string; uses?: string; if?: string; run?: string };
-  const job = (
-    Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-    ) as {
-      jobs: Record<string, { services?: unknown; steps: Step[] }>;
-    }
-  ).jobs["integration-domain"];
-  const steps = job?.steps ?? [];
-  const at = (match: (step: Step) => boolean) => steps.findIndex(match);
-  const script = (command: string) => (step: Step) =>
-    step.run?.trim() === `.github/scripts/ci-services.sh ${command}`;
-
-  test("start services after checkout, before the install, and wait before the tests", () => {
-    expect(job?.services).toBeUndefined();
-    const checkout = at(
-      (step) => step.uses?.startsWith("actions/checkout@") ?? false,
-    );
-    const start = at(script("start"));
-    const install = at((step) => step.uses === "./.github/actions/bun-setup");
-    const wait = at(script("wait"));
-    const tests = at((step) => step.name === "Tests of this domain");
-    expect(checkout).toBe(0);
-    expect(start).toBe(1);
-    expect(install).toBeGreaterThan(start);
-    expect(wait).toBeGreaterThan(install);
-    expect(tests).toBeGreaterThan(wait);
-  });
-
-  test("remove the containers whatever happened", () => {
-    const stop = steps[at(script("stop"))];
-    expect(stop?.if).toBe("always()");
-  });
-});

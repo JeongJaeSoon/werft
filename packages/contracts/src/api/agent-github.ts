@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { repositoryRefSchema } from "../access-control/github-repository.ts";
 import {
   agentGitHubSettingsInputSchema,
   agentGitHubSettingsSchema,
   pushAttachedSchema,
 } from "../agents/agents.ts";
+import { repositoryRefSchema } from "../github/github-repository.ts";
 import {
   privateChannelsPendingSchema,
   receiptIdSchema,

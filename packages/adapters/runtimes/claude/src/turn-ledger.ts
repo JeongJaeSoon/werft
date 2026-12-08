@@ -74,6 +74,17 @@ export class TurnLedger {
    * checkpoint has to find mirrored; dropped once it has been.
    */
   private readonly settledTools = new Set<string>();
+  /** Calls of the open turn PreToolUse let through: these ran. */
+  private readonly admitted = new Set<string>();
+  /** Calls the host's admission guard holds now. */
+  private readonly atGuard = new Set<string>();
+  /** Calls of the open turn the guard refused. */
+  private readonly refused = new Set<string>();
+  /**
+   * The engine wrote a result for a call the guard still held: the turn was
+   * stopped there, and it runs no call it had not admitted by then.
+   */
+  private stoppedAtGuard = false;
   #admissionGuard: ((toolUseId: string) => Promise<void>) | undefined;
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
@@ -123,7 +134,9 @@ export class TurnLedger {
       this.backgroundTasks = liveTaskIds(message);
     }
     if (message.type === "user") {
-      for (const id of toolResultIds(message)) {
+      const ids = toolResultIds(message);
+      if (ids.some((id) => this.atGuard.has(id))) this.stoppedAtGuard = true;
+      for (const id of ids) {
         this.toolsInFlight.delete(id);
         this.settledTools.add(id);
       }
@@ -147,6 +160,11 @@ export class TurnLedger {
     }
     this.streaming = false;
     this.unprompted = false;
+    // A guard that answers after its turn is over marks nothing in the next.
+    this.admitted.clear();
+    this.atGuard.clear();
+    this.refused.clear();
+    this.stoppedAtGuard = false;
     for (const listener of this.#resultListeners) listener();
     const last = message.user_message_uuid;
     if (typeof last === "string" && this.pending.has(last)) {
@@ -175,7 +193,43 @@ export class TurnLedger {
   toolStarting(toolUseId: string): ToolAdmission {
     if (this.lease !== undefined) return leasedAdmission;
     this.toolsInFlight.add(toolUseId);
+    this.admitted.add(toolUseId);
     return { allowed: true };
+  }
+
+  /**
+   * Awaits the host's `guard` for a call on PreToolUse's behalf, and keeps
+   * which calls it did not let through. Rejects as the guard did.
+   */
+  async throughGuard(
+    toolUseId: string,
+    guard: (toolUseId: string) => Promise<void>,
+  ): Promise<void> {
+    this.atGuard.add(toolUseId);
+    try {
+      await guard(toolUseId);
+    } catch (error) {
+      // Still held: its turn is open, and the refusal's result is to come.
+      if (this.atGuard.has(toolUseId)) this.refused.add(toolUseId);
+      throw error;
+    } finally {
+      this.atGuard.delete(toolUseId);
+    }
+  }
+
+  /**
+   * The result the engine wrote for this call stands for no run of it: the
+   * host's admission guard refused the call, or the engine was stopped while
+   * the guard held a call, and so ran none it had not admitted by then. A
+   * call PreToolUse let through ran, whatever its result says. Asked when
+   * the call's result arrives.
+   */
+  notRun(toolUseId: string): boolean {
+    return (
+      this.atGuard.has(toolUseId) ||
+      this.refused.has(toolUseId) ||
+      (this.stoppedAtGuard && !this.admitted.has(toolUseId))
+    );
   }
 
   /** PostToolUse, PostToolUseFailure, PermissionDenied, or a permission denial. */

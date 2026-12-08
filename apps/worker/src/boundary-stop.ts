@@ -1,30 +1,83 @@
-import type { BoundaryStopReason, ControlIntent } from "@werft-ai/contracts";
+import {
+  BOUNDARY_STOP_TURN_REASONS,
+  type BoundaryStopReason,
+  type ControlIntent,
+  TURN_RAN_LONG_REASON,
+} from "@werft-ai/contracts";
 import type { ParkReadiness } from "@werft-ai/runtime-core";
 
 /**
- * A stop the platform asked of the running turn: it ends before its next
- * tool, where the model's request is finished and nothing it started runs,
- * so a checkpoint covers it and a turn queued by the finalize carries it on.
+ * The worker's own reason to stop a turn before its next tool: the turn ran
+ * the turn time its worker was started with. No platform asked, so it is on
+ * no wire and in no column.
+ */
+export const LONG_RUN_STOP_REASON = "long_run";
+
+/** Why a turn stops before its next tool: the platform's asks, or the worker's own. */
+export type TurnBoundaryStopReason =
+  | BoundaryStopReason
+  | typeof LONG_RUN_STOP_REASON;
+
+/** The terminal reason a turn cut for `reason` ends with. */
+export function stoppedTurnReason(reason: TurnBoundaryStopReason): string {
+  return reason === LONG_RUN_STOP_REASON
+    ? TURN_RAN_LONG_REASON
+    : BOUNDARY_STOP_TURN_REASONS[reason];
+}
+
+/**
+ * A stop asked of the running turn, by the platform or by its own worker
+ * once the turn ran long: it ends before its next tool, where the model's
+ * request is finished and nothing it started runs, so a checkpoint covers it
+ * and a turn queued by the finalize carries it on.
  */
 export type BoundaryStopAsk = {
-  reason: BoundaryStopReason;
+  reason: TurnBoundaryStopReason;
   /** The interrupt that stops the turn was sent: no later tool is admitted. */
   cut?: true;
   /** The worker said it will not stop this turn; repeats of the ask are ignored. */
   declined?: true;
+  /** Why the worker's own ask last could not stop the turn, logged once each. */
+  waits?: string;
 };
+
+/**
+ * The ask that stands once one for `reason` comes to a turn whose ask is
+ * `standing`. The platform's ask outranks the worker's own, since it frees a
+ * slot as well: it takes the place of an own ask that has not cut the turn,
+ * and an own ask takes the place only of one the worker declined. A turn
+ * already cut keeps the ask it was cut for.
+ */
+export function askOver(
+  standing: BoundaryStopAsk | undefined,
+  reason: TurnBoundaryStopReason,
+): BoundaryStopAsk {
+  if (standing === undefined) return { reason };
+  if (standing.cut === true) return standing;
+  const own = reason === LONG_RUN_STOP_REASON;
+  const gives = own
+    ? standing.declined === true
+    : standing.reason === LONG_RUN_STOP_REASON;
+  return gives ? { reason } : standing;
+}
 
 /**
  * The ask as a poll leaves it. One the gateway no longer hands out was
  * withdrawn or gave way to another control, and is dropped unless the turn
  * was already cut for it; a declined one stays, so its repeats are ignored.
+ * The worker's own was never the gateway's to hand out, and stays.
  */
 export function askAfterPoll(
   ask: BoundaryStopAsk | undefined,
   control: ControlIntent | null,
   turnId: string,
 ): BoundaryStopAsk | undefined {
-  if (ask === undefined || ask.cut === true || ask.declined === true) {
+  if (
+    ask === undefined ||
+    ask.cut === true ||
+    ask.declined === true ||
+    ask.reason === LONG_RUN_STOP_REASON
+  ) {
     return ask;
   }
   return control?.kind === "boundary_stop" && control.target_turn_id === turnId
@@ -76,11 +129,17 @@ export function boundaryVerdict(facts: {
 }
 
 export type BoundaryGateHost = {
+  /**
+   * An ask for `reason` comes to the open turn (`askOver`), to be judged
+   * before its next tool. A runtime with no gate a host can hold has no
+   * place to stop at.
+   */
+  stand(reason: TurnBoundaryStopReason): void;
   /** The open turn's ask, while it stands; undefined once dropped or declined. */
   ask(): BoundaryStopAsk | undefined;
   verdict(): BoundaryVerdict;
   /** What only an await can tell: why no checkpoint would cover the turn. */
-  uncovered(resume: string): Promise<string | undefined>;
+  uncovered(resume: string, ask: BoundaryStopAsk): Promise<string | undefined>;
   /** One poll now, so an ask withdrawn since the last one is dropped. */
   refresh(): Promise<void>;
   decline(why: string): void;
@@ -104,11 +163,13 @@ export type BoundaryTurn = {
 export function boundaryGateOf<T extends BoundaryTurn>(deps: {
   logger: { info(event: string, fields: Record<string, unknown>): void };
   turn(): T | undefined;
+  /** Holds the run's next tool for the gate; throws when it has no gate. */
+  guard(): void;
   /** The worker itself is on its way out. */
   stopping(): boolean;
   waitingOnPerson(): number;
   readiness(): ParkReadiness;
-  uncovered(resume: string): Promise<string | undefined>;
+  uncovered(resume: string, ask: BoundaryStopAsk): Promise<string | undefined>;
   refresh(): Promise<void>;
   /** Tells the gateway, on a poll that lands. */
   declined(turn: T): void;
@@ -124,7 +185,46 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
     }
     return ask.cut === true || !turn.closed ? { turn, ask } : undefined;
   };
+  const decline = (why: string) => {
+    const now = asked();
+    if (now === undefined || now.ask.cut === true) return;
+    // The worker's own ask is judged again before every later tool: what
+    // holds the stop back (a background task) may be gone by then, and no
+    // gateway asked, so none is told.
+    if (now.ask.reason === LONG_RUN_STOP_REASON) {
+      if (now.ask.waits === why) return;
+      now.ask.waits = why;
+      deps.logger.info("worker.turn.long_run_waits", {
+        turn_id: now.turn.turnId,
+        reason: why,
+      });
+      return;
+    }
+    now.ask.declined = true;
+    deps.logger.info("worker.boundary_stop.declined", {
+      turn_id: now.turn.turnId,
+      reason: why,
+    });
+    deps.declined(now.turn);
+  };
   return {
+    stand: (reason) => {
+      const turn = deps.turn();
+      if (turn === undefined || turn.closed) return;
+      const standing = turn.boundaryStop;
+      turn.boundaryStop = askOver(standing, reason);
+      if (turn.boundaryStop !== standing) {
+        deps.logger.info("worker.boundary_stop.asked", {
+          turn_id: turn.turnId,
+          reason,
+        });
+      }
+      try {
+        deps.guard();
+      } catch {
+        decline("The runtime has no gate to stop at");
+      }
+    },
     ask: () => asked()?.ask,
     verdict: () => {
       const turn = asked()?.turn;
@@ -143,16 +243,7 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
     },
     uncovered: deps.uncovered,
     refresh: deps.refresh,
-    decline: (why) => {
-      const now = asked();
-      if (now === undefined || now.ask.cut === true) return;
-      now.ask.declined = true;
-      deps.logger.info("worker.boundary_stop.declined", {
-        turn_id: now.turn.turnId,
-        reason: why,
-      });
-      deps.declined(now.turn);
-    },
+    decline,
     cut: async () => {
       const now = asked();
       if (now === undefined) return;
@@ -190,7 +281,7 @@ export async function atToolBoundary(host: BoundaryGateHost): Promise<void> {
     if (verdict.kind === "admit") return;
     if (verdict.kind === "decline") return host.decline(verdict.why);
     if (judgedBefore) return refuse();
-    const uncovered = await host.uncovered(verdict.resume);
+    const uncovered = await host.uncovered(verdict.resume, ask);
     if (uncovered !== undefined) return host.decline(uncovered);
     await host.refresh();
   }

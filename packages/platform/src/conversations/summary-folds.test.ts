@@ -74,6 +74,8 @@ function folderOf(options: {
   ) => ConversationCallResult<string>;
   writes?: SummaryFoldWrite[];
 }) {
+  let now = 0;
+  const slept: number[] = [];
   const calls: ConversationCallRequest<string>[] = [];
   const written: Parameters<SummaryFoldStore["write"]>[1][] = [];
   const log: string[] = [];
@@ -94,6 +96,7 @@ function folderOf(options: {
           version: fold.expectedVersion + 1,
           lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
           skipped: [],
+          deleted: [],
         }
       );
     },
@@ -123,8 +126,13 @@ function folderOf(options: {
         return answer as unknown as ConversationCallResult<T>;
       },
     },
+    clock: () => now,
+    sleep: async (ms) => {
+      slept.push(ms);
+      now += ms;
+    },
   });
-  return { folder, calls, written, log };
+  return { folder, calls, written, log, slept };
 }
 
 describe("which lines a fold takes", () => {
@@ -327,6 +335,49 @@ describe("a summary fold", () => {
     expect(failed.log).toEqual(["claim", "release"]);
   });
 
+  test("told to wait in the provider's line, it asks again after the wait under its first call's key, so its second attempt keeps the place the first took", async () => {
+    const waitInLine = (): ConversationCallResult<string> => ({
+      outcome: "provider_error",
+      callId: conversationCallIdSchema.parse(randomUUID()),
+      status: 429,
+      retryable: true,
+      retryAfterMs: 1_000,
+    });
+    const run = folderOf({
+      answer: (request) =>
+        request.attempt === 1
+          ? waitInLine()
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await run.folder.fold(subject)).toBe("written");
+    expect(run.slept).toEqual([1_000]);
+    expect(run.calls.map((call) => call.attempt)).toEqual([1, 2]);
+    expect(new Set(run.calls.map((call) => String(call.callKey))).size).toBe(1);
+    expect(run.written).toHaveLength(1);
+    expect(run.log).toEqual(["claim", "release"]);
+  });
+
+  test("a wait past what its hold leaves for one more call ends the fold failed, the summary as it is", async () => {
+    const run = folderOf({
+      answer: () => ({
+        outcome: "provider_error",
+        callId: conversationCallIdSchema.parse(randomUUID()),
+        status: 429,
+        retryable: true,
+        retryAfterMs: 100_000,
+      }),
+    });
+    expect(await run.folder.fold(subject)).toBe("failed");
+    expect(run.slept).toEqual([]);
+    expect(run.calls).toHaveLength(1);
+    expect(run.written).toEqual([]);
+    expect(run.log).toEqual(["claim", "release"]);
+  });
+
   test("no active release: no call, the hold let go", async () => {
     const run = folderOf({ release: { outcome: "no_active_release" } });
     expect(await run.folder.fold(subject)).toBe("no_release");
@@ -418,11 +469,17 @@ describe("a batch's fold", () => {
     const order: string[] = [];
     const warned: string[] = [];
     const judge = createM1BatchJudge({
-      judge: { judge: async () => judgment(line) },
+      judge: {
+        judge: async () => judgment(line),
+        catchUp: async () => ({
+          outcome: "not_caught_up",
+          reason: "no_active_release",
+        }),
+      },
       store: {
         waiting: async () => {},
         waited: async () => true,
-        dropWaitedOut: async () => {},
+        dropCaughtUp: async () => 0,
         writeSummaryLine: async () => {
           order.push("line");
           return {
@@ -430,6 +487,7 @@ describe("a batch's fold", () => {
             version: 4,
             lineIds: [channelSummaryLineIdSchema.parse(randomUUID())],
             skipped: [],
+            deleted: [],
           };
         },
         recordBatch: async (): Promise<M1BatchWrite> => {

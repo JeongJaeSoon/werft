@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { withoutBotMention } from "./slack-mention.ts";
 import { escapeSlackControls } from "./slack-presentation.ts";
-import { withoutBotMention } from "./slack-session-handler.ts";
 
 // What Slack does to the text it delivers: these three characters, and no
 // others, become entities, inside code too.

@@ -16,12 +16,14 @@ export type { SkillCheckFinding, SkillCheckRule };
 
 /** Changed text lines (added plus removed) past which a person reads it. */
 export const LARGE_CHANGE_LINES = 300;
-const MAX_SAMPLES = 20;
+/** Paths and samples kept per rule, here and in the gate. */
+export const MAX_SAMPLES = 20;
 
 /** Where a URL starts; each start is read on its own, so one URL cannot swallow the next. */
 const URL_START = /\bhttps?:\/\//gi;
 const SCRIPTS_DIR = /^skills\/[^/]+\/scripts\//;
-const MANIFEST = ".claude-plugin/plugin.json";
+/** The bundle's own manifest, which the platform writes. */
+export const MANIFEST = ".claude-plugin/plugin.json";
 
 // Not fatal: a NUL or a bad byte must not take a file out of the checks.
 // Bad bytes read as U+FFFD; a NUL is itself hidden text.
@@ -136,10 +138,11 @@ function descriptionOf(text: string | null): string | null {
   );
 }
 
-const codePoint = (char: string) =>
+export const codePoint = (char: string) =>
   `U+${(char.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, "0")}`;
 
-const runs = (file: CanonicalBundleFile) =>
+/** A file the skill may run: by its mode or shebang, or by sitting under `scripts/`. */
+export const runsAsSkillScript = (file: CanonicalBundleFile) =>
   runsAsScript(file.path, file.mode, file.bytes) || SCRIPTS_DIR.test(file.path);
 
 /**
@@ -218,7 +221,10 @@ export function checkSkillVersion(
     if (file.path === MANIFEST) continue;
     const earlier = old.get(file.path);
     if (earlier?.sha256 === file.sha256 && earlier.mode === file.mode) continue;
-    if (runs(file) && (earlier === undefined || !runs(earlier))) {
+    if (
+      runsAsSkillScript(file) &&
+      (earlier === undefined || !runsAsSkillScript(earlier))
+    ) {
       flag("scripts_added", file.path);
     }
     for (const char of file.path.match(HIDDEN) ?? []) {

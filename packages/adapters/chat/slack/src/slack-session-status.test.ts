@@ -115,6 +115,24 @@ describe("slackProgressMessage", () => {
     }
   });
 
+  test("a worker waiting for server room is told so, not that work slots are full", () => {
+    const shown = (locale: UserLocale) =>
+      slackProgressMessage({
+        locale,
+        state: "capacity_wait:exec-1:0",
+        startedAt: null,
+      }).text;
+    expect(shown("ko")).toBe(
+      "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
+    );
+    expect(shown("en")).toBe(
+      "Waiting for free server capacity. It starts as soon as capacity frees up",
+    );
+    expect(shown("ja")).toBe(
+      "サーバーの空きを待っています。空きが出しだい始めます",
+    );
+  });
+
   test("a provider's wait is told in the server's own words in each language", () => {
     const shown = (locale: UserLocale) =>
       slackProgressMessage({

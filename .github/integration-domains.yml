@@ -103,6 +103,7 @@ domains:
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/ingest/
+      - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
       - apps/control-host/src/pass-loop/
@@ -196,10 +197,6 @@ domains:
       - tests/test-ops-bundle.
       - tests/test-ops.
       - tests/worker-checkpoint-publish.
-    skips:
-      # skipIf(linux): the runner can enforce the limits.
-      - file: packages/storage/src/git-runner.test.ts
-        test: where limits cannot be enforced git still runs, and says so once
   # Worker containers: the local-docker backend and its workspaces,
   # the scheduler that drives it, and the images and compose they run
   # as. Files are listed one by one under local-docker/src so that the
@@ -268,6 +265,7 @@ domains:
       - tests/credential-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
+      - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
   # What runs inside a worker, none of it needing a service: the worker
   # process, runtime adapters, platform services — plus the UI component
@@ -292,7 +290,9 @@ domains:
     # The files whose median over ten CI runs' job logs is 20s or more; every
     # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
-      tests/module-load.test.ts: 69
+      tests/module-load.slice-1.test.ts: 23
+      tests/module-load.slice-2.test.ts: 23
+      tests/module-load.slice-3.test.ts: 23
       tests/architecture.test.ts: 44
       tests/ci-services.test.ts: 43
       packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31
@@ -325,6 +325,7 @@ domains:
       - tests/limits-gateway-neutral.
       - tests/baseline-ratchet.
       - tests/comment-tags.
+      - tests/commit-notice-roles.
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/module-load.
@@ -394,6 +395,9 @@ domains:
       - tests/verify-stack.
       - tests/worker-protocol-compat.
     skips:
+      # skipIf(linux): the runner can enforce the limits.
+      - file: packages/system/src/git-runner.test.ts
+        test: where limits cannot be enforced git still runs, and says so once
       # The Kubernetes backend's suites need a kind cluster
       # (K8S_BACKEND_TEST=1 and a KUBECONFIG); the job that brings one
       # is `k8s-smoke`. (unnamed) is their beforeAll/afterAll.

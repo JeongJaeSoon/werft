@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TURN_THREAD_READ_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationDecision,
@@ -23,11 +24,13 @@ import type { Database } from "../queries.ts";
 import {
   firstTurnSources,
   fromSessions,
+  newestEventsCursor,
   sessionAlias,
   shareScopeOf,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { threadLinkSession } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
@@ -164,12 +167,28 @@ export function createPostgresConversationReadToolStore(
           input.tool === "read_thread" &&
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           row.thread_reads < CONVERSATION_TURN_THREAD_READ_LIMIT;
+        const admitted =
+          toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
+          (input.tool !== "read_thread" || readsThread);
+        // A decision tool counts the same, but only a read tool's name is
+        // what the turn read.
+        const named =
+          admitted &&
+          (CONVERSATION_READ_TOOL_VALUES as readonly string[]).includes(
+            input.tool,
+          );
         // The call past the limit is counted too, which is how the turn's end
-        // knows the server refused one.
+        // knows the server refused one. Only an admitted read's name is kept,
+        // once; a permit from before the names were kept stays null.
         await tx.execute(sql`
           UPDATE conversation_turn_permits
           SET tool_calls = ${toolCalls},
-            thread_reads = thread_reads + ${readsThread ? 1 : 0}
+            thread_reads = thread_reads + ${readsThread ? 1 : 0},
+            read_tools = CASE
+              WHEN ${named} AND read_tools IS NOT NULL
+                AND NOT ${input.tool} = ANY(read_tools)
+              THEN array_append(read_tools, ${input.tool}::text)
+              ELSE read_tools END
           WHERE turn_id = ${input.turnId}::uuid`);
         if (toolCalls > CONVERSATION_TURN_TOOL_CALL_LIMIT) {
           return { outcome: "tool_call_limit" };
@@ -426,6 +445,55 @@ export function createPostgresConversationReadToolStore(
           createdAt: new Date(row.created_at),
         };
       });
+    },
+
+    async threadTask({ turn, viewer, events }) {
+      if (turn.thread === null || turn.installationId === null) return null;
+      const sessionId = await threadLinkSession(db, {
+        workspaceId: turn.workspaceId,
+        agentId: turn.agentId,
+        installationId: turn.installationId,
+        channelId: turn.thread.channelId,
+        threadTs: turn.thread.ts,
+      });
+      if (sessionId === null) return null;
+      // Seen by the viewer as openTasks sees it, ended or not.
+      const s = sessionAlias("sessions");
+      const visible =
+        viewer === null
+          ? sql`${shareScopeOf("sessions")} IN ('workspace', 'private_channel')`
+          : sessionVisibleTo(db, viewer);
+      const [row] = rowsOf<{
+        id: string;
+        owner_id: string;
+        title: string | null;
+        title_sources: unknown;
+        status: string;
+        created_at: Date | string;
+      }>(
+        await db.execute(sql`
+          SELECT ${s}.id, ${s}.owner_id, ${servedTitle("sessions")} AS title,
+            CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
+              ${firstTurnSources("sessions")}
+            ) END AS title_sources,
+            ${s}.status, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${s}.id = ${sessionId}::uuid
+            AND ${s}.workspace_id = ${turn.workspaceId}::uuid
+            AND ${visible}`),
+      );
+      if (row === undefined) return null;
+      const set = sourceSetOf(row.title_sources);
+      const shown = row.title !== null && !set.overflow;
+      return {
+        sessionId: row.id,
+        ownerId: row.owner_id,
+        title: shown ? row.title : null,
+        titleSources: shown ? [...set.direct, ...set.inherited] : [],
+        status: row.status,
+        createdAt: new Date(row.created_at),
+        eventsAfter: await newestEventsCursor(db, row.id, events),
+      };
     },
 
     async previousTurn({ workspaceId, topicId, turnId }) {

@@ -55,9 +55,9 @@ const ROWS: Row[] = [
   },
   {
     row: 5,
-    what: "a mention in an open work's thread",
+    what: "a mention in an open work's thread: judged first, as row 6, but heard by the work where the channel listens to nothing",
     case: { ...channel, work: "open", engaged: true, input: "mention" },
-    expected: same("to_task"),
+    expected: ["m1_to_task", "m1_to_task", "to_task"],
   },
   {
     row: 6,

@@ -43,23 +43,22 @@ export function AgentSlug({ slug }: { readonly slug: string }) {
 
 // The runtime kind is data: its values come from the contract, and the engine's
 // brand name reads the same in every locale.
-const [claudeRuntime, piRuntime] = RUNTIME_KIND_VALUES;
-const ENGINE = {
+const [claudeRuntime] = RUNTIME_KIND_VALUES;
+const ENGINE: Partial<
+  Record<RuntimeKind, { label: string; variant: BadgeProps["variant"] }>
+> = {
   [claudeRuntime]: { label: "Claude", variant: "amber" },
-  [piRuntime]: { label: "Pi", variant: "gray" },
-} as const satisfies Record<
-  RuntimeKind,
-  { label: string; variant: BadgeProps["variant"] }
->;
+};
 
 export function AgentEngine({ agent }: { readonly agent: AgentListItem }) {
   const { t } = useI18n();
   const engine = agent.summary?.engine;
   if (!engine) return <Dash />;
   const known = RUNTIME_KIND_VALUES.find((kind) => kind === engine);
-  // The active release names a runtime this build no longer runs: the agent
+  const badge = known === undefined ? undefined : ENGINE[known];
+  // The active release names a runtime this build does not run: the agent
   // stays listed so its admins can find it and release it again.
-  if (known === undefined) {
+  if (badge === undefined) {
     return (
       <Badge variant="gray" data-engine={engine} title={engine}>
         {t("agentSkills.unsupported")}
@@ -67,8 +66,8 @@ export function AgentEngine({ agent }: { readonly agent: AgentListItem }) {
     );
   }
   return (
-    <Badge variant={ENGINE[known].variant} data-engine={known}>
-      {ENGINE[known].label}
+    <Badge variant={badge.variant} data-engine={engine}>
+      {badge.label}
     </Badge>
   );
 }

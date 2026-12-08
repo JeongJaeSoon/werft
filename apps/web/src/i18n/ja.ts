@@ -10,6 +10,7 @@ import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
 import { commonJa } from "./common.ts";
+import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -159,7 +160,6 @@ export const slackJa = {
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",
-  "slack.dmSaved": "DM の設定を保存しました。",
   "slack.mentionOnlySavedOn": "@メンションされたときだけ応答します。",
   "slack.mentionOnlySavedOff": "メンションがなくても応答します。",
   "slack.home": "ホームチャンネル",
@@ -189,7 +189,7 @@ export const slackJa = {
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントが DM とメンションにどう反応するかです。",
+  "slack.basicHint": "このエージェントがメンションにどう反応するかです。",
   "slack.rolloutSection": "会話スイッチ",
   "slack.rollout": "会話の方式",
   "slack.rolloutHint":
@@ -232,16 +232,12 @@ export const slackJa = {
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
-  "slack.capColumn": "1時間の判断数",
-  "slack.capOf": "{channel}の1時間の判断上限",
-  "slack.capRange": "1から{max}までの整数で指定してください。",
-  "slack.capSaved":
-    "1時間の判断上限を保存しました。次のまとまりから適用されます。",
-  "slack.capFailed":
-    "{channel}の1時間の判断上限を保存できませんでした。{reason}",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
-    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です(shadow: Slackには投稿しません)。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",
+    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",
+  "slack.judgments.hintQuiet": "今はSlackに投稿しません。",
+  "slack.judgments.hintOn":
+    "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、1時間の判断上限、リポジトリのエージェント指示(AGENTS.md)で調整します。",
   "slack.judgments.forbidden":
@@ -318,9 +314,6 @@ export const slackJa = {
   "slack.mentionOnlyHint":
     "オンにすると @メンションされたときだけ、オフにするとメンションがなくてもチャンネルへの投稿に応答します。どちらでも、すでに会話中のスレッドの返信にはメンションなしで応答します。",
   "slack.dm": "ダイレクトメッセージ",
-  "slack.dmSetting": "DM を受け取る",
-  "slack.dmHint":
-    "Slack アプリのメッセージタブで1対1の会話を受け取ります。Slack アカウントを連携したメンバーだけが使えます。",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
@@ -433,6 +426,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
+  ...dmJa,
   ...executionLimitsJa,
   ...auditLogJa,
   ...outputsJa,

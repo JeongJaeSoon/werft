@@ -236,7 +236,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
       {
         channelId: c.channelId,
         threadTs: "",
-        body: { text: SLACK_CHANNEL_NOTICE_LINES.join("\n") },
+        body: { text: SLACK_CHANNEL_NOTICE_LINES.join("\n"), locale: "ko" },
         dedupeKey: `channel-notice:${agent.agentId}:${agent.slackTeam}:${c.channelId}:1`,
         status: "pending",
       },

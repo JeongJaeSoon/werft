@@ -4,13 +4,13 @@ import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {
-  longShare,
   type PlannedLaunch,
   planLaunches,
   SEAT_RULES,
 } from "./launch-order.ts";
 import {
   DEFAULT_IDLE_STOPS_PER_PASS,
+  LAUNCH_PASS_INTERVALS,
   launchRetryDelayMs,
   type SchedulerOptions,
 } from "./options.ts";
@@ -548,18 +548,14 @@ export async function launchFailed(
 export async function fillSlots(ctx: PassContext): Promise<void> {
   const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
   // Read once, before anything is reserved: a pass that cannot read it
-  // launches nothing rather than order the line by a share nobody chose.
+  // launches nothing rather than order the line by a threshold nobody chose.
   const ownerSharePercent = await readSetting(
     options.ownerSharePercent ?? SEAT_RULES.ownerSharePercent,
   );
   const long = await readSetting<LongWorkSettings>(
     options.longWork ?? SEAT_RULES,
   );
-  const longWork = {
-    turnSec: long.longTurnSec,
-    sessionSec: long.longSessionSec,
-  };
-  const longSlots = longShare(options.slotLimit, long.longSharePercent);
+  const longWork = { turnSec: long.longTurnSec };
   const demand = await store.inspectDemand({
     limit: options.slotLimit,
     longWork,
@@ -744,46 +740,52 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
       }
-      const { launches, heldBack } = planLaunches({
+      const { launches } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
         ownerSharePercent,
-        longSharePercent: long.longSharePercent,
-        longRunning: page.longRunning,
-        longHeld: page.longHeld,
         owners: page.owners,
         waiting: page.waiting,
         now: at,
         ...(entrusted === undefined ? {} : { entrusted }),
       });
       entrusted = 0;
-      // Held back for this pass: read again, they would be held back again.
-      seen.push(...heldBack);
       for (const launch of launches) {
         seen.push(launch.sessionId);
         yield launch;
       }
-      const judged = launches.length + heldBack.length;
-      if (judged === page.waiting.length && !page.truncated) return;
+      if (launches.length === page.waiting.length && !page.truncated) return;
       limit = free > 0 ? free : await stillToCount();
       if (limit <= 0) return;
       lock.throwIfAborted();
       page = await store.inspectDemand({ limit, excluding: seen, longWork });
     }
   };
-  for await (const {
-    sessionId,
-    owner,
-    source,
-    borrowed,
-    long: isLong,
-    carriesYield,
-  } of eligible()) {
+  // Since this pass's first launch, not since it began reading the line: a
+  // pass that only passes sessions over launches nothing, and cut there it
+  // would never reach the ones behind them.
+  let launchingSince: number | undefined;
+  for await (const { sessionId, owner, source } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
-    // Past its owner's share a session takes only a slot that is free: it
-    // asks no idle worker to stop, and neither does anyone after it, who
-    // runs at least as much.
-    if (free <= 0 && borrowed) break;
+    if (
+      free > 0 &&
+      launchingSince !== undefined &&
+      options.passIntervalMs !== undefined &&
+      now().getTime() - launchingSince >=
+        LAUNCH_PASS_INTERVALS * options.passIntervalMs
+    ) {
+      // What exited while this pass launched still holds its slot, and a
+      // kill asked meanwhile waits: the next pass sees to both first.
+      summary.moreToLaunch = true;
+      logger.info(
+        "Launching stopped at the pass's time; the next pass goes on",
+        {
+          free,
+          launched_count: summary.launched.length,
+        },
+      );
+      break;
+    }
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
@@ -812,12 +814,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       sessionId,
       queue: { owner, source },
       slotLimit: options.slotLimit,
-      ...(isLong || carriesYield
-        ? { long: { ...longWork, slots: longSlots } }
-        : {}),
     });
     if (stored === null) continue;
     free -= 1;
+    launchingSince ??= now().getTime();
     const ref = refOf(stored);
     lock.throwIfAborted();
     const launch = await openAttempt(ctx, {

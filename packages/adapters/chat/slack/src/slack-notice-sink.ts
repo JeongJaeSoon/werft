@@ -1,4 +1,5 @@
 import type { SlackNotice, UserLocale } from "@werft-ai/contracts";
+import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 
 /**
  * A refusal the person who typed should see, alone, once per thread. The outbox
@@ -49,4 +50,9 @@ export type SlackThreadNoticeRecord = Omit<
 export interface SlackNoticeSink {
   record(notice: SlackNoticeRecord): Promise<void>;
   recordInThread(notice: SlackThreadNoticeRecord): Promise<void>;
+  /**
+   * The outbox row `recordInThread` writes, unwritten: for a write in
+   * another one's transaction.
+   */
+  threadEntry(notice: SlackThreadNoticeRecord): Promise<SurfaceOutboxEntry>;
 }

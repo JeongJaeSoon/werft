@@ -74,11 +74,12 @@ describe("workerRuntimeRegistry", () => {
   test("refuses a session that asks for another engine", () => {
     expect(() =>
       workerRuntimeRegistry(config, new EngineProcesses()).launcherFor({
-        kind: "pi_coding_agent",
+        // A kind only a newer contract names.
+        kind: "other_runtime" as string as "claude_agent_sdk",
         version: "1.0.0",
         connection_id: "fake-connection",
       }),
-    ).toThrow("not pi_coding_agent");
+    ).toThrow("not other_runtime");
   });
 
   test("refuses a build of the engine this image does not ship", () => {

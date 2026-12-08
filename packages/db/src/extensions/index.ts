@@ -7,6 +7,8 @@ export {
   captureWorkspaceMcpStart,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export { RELEASE_CARD_REFS, SESSION_REFS } from "./mcp/release-card-refs.ts";
+export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
   agentBlockedToolsOf,
   toolRulesOf,
