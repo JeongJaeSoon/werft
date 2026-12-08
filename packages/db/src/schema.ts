@@ -165,7 +165,6 @@ import {
   type SessionOutcomeType,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
-  SLACK_CHANNEL_MEMBER_LIMIT,
   SLACK_CHANNEL_NAME_MAX,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
@@ -6073,7 +6072,7 @@ export const slackChannelMemberCache = pgTable(
     installationId: uuid("installation_id").notNull(),
     channelId: text("channel_id").notNull(),
     memberIds: text("member_ids").array().notNull().default(sql`'{}'`),
-    /** When the read that wrote `member_ids` began; null after a void alone. */
+    /** When the read that wrote `member_ids` ended; null after a void alone. */
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
   },
@@ -6087,10 +6086,6 @@ export const slackChannelMemberCache = pgTable(
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
     }).onDelete("cascade"),
-    check(
-      "slack_channel_member_cache_size_check",
-      sql`cardinality(${table.memberIds}) <= ${sql.raw(String(SLACK_CHANNEL_MEMBER_LIMIT))}`,
-    ),
     check(
       "slack_channel_member_cache_time_check",
       sql`${table.fetchedAt} IS NOT NULL OR ${table.invalidatedAt} IS NOT NULL`,

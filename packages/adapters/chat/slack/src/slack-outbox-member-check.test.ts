@@ -83,11 +83,12 @@ function setup(
         memberIds: kept.get(`${installationId}/${channelId}`) ?? null,
         checkedAt: new Date(),
         fetchedAt: null,
+        voidedAt: null,
       };
     },
     async remember(installationId, channelId, memberIds) {
       kept.set(`${installationId}/${channelId}`, [...memberIds]);
-      return true;
+      return "kept" as const;
     },
     async forget() {},
   };
