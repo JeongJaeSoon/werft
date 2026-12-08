@@ -25,6 +25,7 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  turnTools,
 } from "./turn-runner.ts";
 
 const TOKEN = ["wec", "one-call-token"].join("_");
@@ -251,7 +252,7 @@ describe("a conversation turn that carries the agent's memory folder", () => {
 });
 
 describe("createConversationTurnRunner", () => {
-  test("starts the engine in the topic's own directory with the four read tools and, for a turn the server gave none, reply and no_reply alone, every built-in one denied, the call limit and its session's key for the relay", async () => {
+  test("starts the engine in the topic's own directory with the five read tools and, for a turn the server gave none, reply and no_reply alone, every built-in one denied, the call limit and its session's key for the relay", async () => {
     const { module, seen } = scripted([
       said("hel"),
       said("lo"),
@@ -285,6 +286,7 @@ describe("createConversationTurnRunner", () => {
         "mcp__conversation__read_channel_summary",
         "mcp__conversation__read_turns",
         "mcp__conversation__list_open_tasks",
+        "mcp__conversation__read_task_progress",
         "mcp__conversation__reply",
         "mcp__conversation__no_reply",
       ],
@@ -328,6 +330,7 @@ describe("createConversationTurnRunner", () => {
           "read_channel_summary",
           "read_turns",
           "list_open_tasks",
+          "read_task_progress",
           "reply",
           "no_reply",
         ],
@@ -533,6 +536,7 @@ describe("a conversation turn's decision tools", () => {
     "read_channel_summary",
     "read_turns",
     "list_open_tasks",
+    "read_task_progress",
   ]);
 
   test("a turn is given the decision tools the server chose, and ends with the one the control host accepted", async () => {
@@ -554,7 +558,7 @@ describe("a conversation turn's decision tools", () => {
       text: "done",
       decision: { tool: "reply", body: "Here it is.", reason: "asked" },
     });
-    // The golden list: the four reads and the four decisions, nothing else.
+    // The golden list: the five reads and the four decisions, nothing else.
     expect(seen.start?.config.tools).toEqual([...READS, ...named(ALL)]);
     expect(
       seen.start?.bundle.localToolServers?.[0]?.tools.map((each) => each.name),
@@ -563,6 +567,7 @@ describe("a conversation turn's decision tools", () => {
       "read_channel_summary",
       "read_turns",
       "list_open_tasks",
+      "read_task_progress",
       ...ALL,
     ]);
     expect(tools.decisions).toEqual([
@@ -741,5 +746,41 @@ describe("a conversation turn that ends with no decision", () => {
     });
     expect(seen.sent).toHaveLength(2);
     expect(tools.decisions).toEqual([]);
+  });
+});
+
+describe("a By The Way turn's engine tools", () => {
+  // The agent's own turn: the server gives it reply and no_reply alone.
+  const btw: ConversationRuntimeTurn = {
+    ...turn,
+    decision_tools: ["reply", "no_reply"],
+  };
+
+  test("reads its thread's task, and every tool it has is the conversation server's", () => {
+    expect(turnTools(btw)).toEqual([
+      "mcp__conversation__read_thread",
+      "mcp__conversation__read_channel_summary",
+      "mcp__conversation__read_turns",
+      "mcp__conversation__list_open_tasks",
+      "mcp__conversation__read_task_progress",
+      "mcp__conversation__reply",
+      "mcp__conversation__no_reply",
+    ]);
+  });
+
+  test("is given no tool that writes a file", () => {
+    const tools = turnTools(btw);
+    for (const write of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+      expect(tools).not.toContain(write);
+    }
+    expect(CONVERSATION_BUILTIN_TOOLS).toEqual([]);
+  });
+
+  test("is given no tool that runs a command", () => {
+    const tools = turnTools(btw);
+    for (const run of ["Bash", "BashOutput", "KillShell", "Task"]) {
+      expect(tools).not.toContain(run);
+    }
+    expect(CONVERSATION_BUILTIN_TOOLS).toEqual([]);
   });
 });

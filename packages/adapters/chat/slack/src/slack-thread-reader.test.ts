@@ -628,6 +628,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         deletedAmong: async () => [],
         endedTurns: unused,
         openTasks: unused,
+        threadTask: unused,
         previousTurn: unused,
       },
       threads: createSlackThreadReader({
@@ -651,6 +652,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         slackMembership: async () => "member",
       },
       contexts: { channelSummary: unused },
+      events: { readEvents: unused },
     });
     const answered = await tools.call({
       runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
