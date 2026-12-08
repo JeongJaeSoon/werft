@@ -17,7 +17,8 @@
  * Pods, nonce Secrets and PVCs through the Kubernetes backend into the
  * cluster KUBECONFIG names (scripts/seat-load/kwok-up.sh makes one with
  * fake nodes), the fake worker claims once the Pod is Running, and its Pod is
- * marked Succeeded when it exits.
+ * marked Succeeded when it exits. A current context whose cluster is not a
+ * werft-scale- one stops the run before it sends the cluster anything.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/fake-workers.ts --out <file> \
  *     [--sessions 100] [--slots N] [--turns 3] [--turn-sec 60] [--duration 300] \
@@ -68,6 +69,7 @@ import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import * as schema from "../../packages/db/src/schema.ts";
 import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
+import { scaleClusterRefusal } from "./scale-cluster.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2)
@@ -92,6 +94,13 @@ const API_POOL = Number(args.get("--api-pool") ?? 10);
 const PROXY_CONNECTIONS = Number(args.get("--proxy-connections") ?? 256);
 const IDLE_SEC = Number(args.get("--idle-sec") ?? 120);
 const BACKEND = args.get("--backend") ?? "fake";
+if (ROLE === "run" && BACKEND === "kubernetes") {
+  const refusal = await scaleClusterRefusal(process.env);
+  if (refusal) {
+    console.error(`[fake-workers] ${refusal}`);
+    process.exit(2);
+  }
+}
 const WORKER_PROCS = Number(
   args.get("--worker-procs") ?? Math.ceil(SESSIONS / 200),
 );
