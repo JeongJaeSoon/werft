@@ -2689,6 +2689,13 @@
       "when": 1796675290252,
       "tag": "0478_provider_usage_first_header",
       "breakpoints": true
+    },
+    {
+      "idx": 479,
+      "version": "7",
+      "when": 1796680897488,
+      "tag": "0479_execution_seats",
+      "breakpoints": true
     }
   ]
 }
