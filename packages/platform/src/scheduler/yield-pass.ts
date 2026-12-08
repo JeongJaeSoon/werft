@@ -46,7 +46,6 @@ export async function requestYields(
     settings = await readSetting(
       options.turnYield ?? {
         enabled: SEAT_RULES.turnYieldEnabled,
-        afterSec: SEAT_RULES.turnYieldAfterSec,
         holdSec: SEAT_RULES.slotHoldSec,
       },
     );
@@ -58,9 +57,13 @@ export async function requestYields(
     return;
   }
   lock.throwIfAborted();
+  // A turn that yields is carried on as long work only if it ran long
+  // work's turn time, so no turn sooner is asked: it would wait in line as
+  // short work and ask another turn in its turn.
+  const afterSec = line.long.longTurnSec;
   const turns = await store.runningTurns({
     backend: backend.kind,
-    afterSec: Math.max(settings.afterSec, settings.holdSec),
+    afterSec: Math.max(afterSec, settings.holdSec),
   });
   // No turn ran that long and none was asked: the usual pass ends here.
   if (turns.length === 0) return;
@@ -76,10 +79,7 @@ export async function requestYields(
     // As many of each owner's source as could be given a slot at all.
     const demand = await store.inspectDemand({
       limit: line.free + returning + turns.length,
-      longWork: {
-        turnSec: line.long.longTurnSec,
-        sessionSec: line.long.longSessionSec,
-      },
+      longWork: { turnSec: afterSec },
     });
     ({ waiting, owners } = demand);
   }
@@ -89,7 +89,8 @@ export async function requestYields(
   for (;;) {
     verdict = yieldsWanted({
       enabled: settings.enabled,
-      afterMs: settings.afterSec * 1_000,
+      afterMs: afterSec * 1_000,
+      askAfterWaitMs: SEAT_RULES.yieldAskAfterWaitMs,
       holdMs: settings.holdSec * 1_000,
       slotLimit: options.slotLimit,
       ownerSharePercent: line.ownerSharePercent,

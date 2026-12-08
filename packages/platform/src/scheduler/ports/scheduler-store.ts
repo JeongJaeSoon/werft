@@ -43,11 +43,8 @@ export type SchedulerDemand = {
   truncated: boolean;
 };
 
-/**
- * What makes work long: a turn that ran `turnSec`, or a session whose turns
- * ran `sessionSec` in the last day.
- */
-export type LongWorkTimes = { turnSec: number; sessionSec: number };
+/** What makes work long: a last turn that ran `turnSec`. */
+export type LongWorkTimes = { turnSec: number };
 
 export type ReserveLaunchInput = {
   backend: ExecutionBackendKind;

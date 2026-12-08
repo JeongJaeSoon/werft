@@ -205,8 +205,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  InstallationConfigError,
-  installationLimitsFromEnv,
   messageOf,
   registryCatalog,
   resolveAgentRelease,
@@ -227,6 +225,7 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -543,20 +542,6 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
-const limits = (() => {
-  try {
-    return installationLimitsFromEnv(process.env);
-  } catch (error) {
-    // Every problem in one line before the process dies, so the operator
-    // fixes the env file once instead of once per variable.
-    if (error instanceof InstallationConfigError) {
-      logger.error("Refusing to start: installation limits are invalid", {
-        problems: error.problems,
-      });
-    }
-    throw error;
-  }
-})();
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -632,6 +617,7 @@ const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
 });
+const executionSeats = executionSeatsOf(db, logger);
 const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);
 const installationSettings = settingsSource({
   store: createPostgresInstallationSettingsStore(db, secretKey),
@@ -845,7 +831,7 @@ const sessions = createSessionService({
     logger,
     neutralize,
     archivedEvents: archivedEventSource(checkpointStorage),
-    line: installationConfig.lineRules(limits.executionSlotLimit),
+    line: installationConfig.lineRules(executionSeats),
   }),
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
@@ -866,7 +852,7 @@ const usage = createUsageService({
   authorization,
   reader: createPostgresUsageReader(db),
   limits: async () => ({
-    ...limits,
+    executionSeats: await executionSeats(),
     ...(await installationConfig.sessionLimits()),
     ...(await installationConfig.workerLimits()),
   }),
@@ -2161,7 +2147,7 @@ const workers = createWorkerGateway({
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
-    ...installationConfig.turnSettings(limits.executionSlotLimit),
+    ...installationConfig.turnSettings(executionSeats),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.

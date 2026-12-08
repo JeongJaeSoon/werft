@@ -13,12 +13,12 @@ import type { SchedulerStore, WorkspaceTtls } from "./ports/scheduler-store.ts";
 export const TERMINATE_DEADLINE_MS = 30_000;
 
 /**
- * When a running turn is asked to give its slot up: once it ran `afterSec`,
- * and never sooner than a session keeps its slot (`holdSec`).
+ * Whether a running turn is asked to give its slot up, never sooner than a
+ * session keeps its slot (`holdSec`). How long it runs first is long work's
+ * turn time.
  */
 export type TurnYieldSettings = {
   enabled: boolean;
-  afterSec: number;
   holdSec: number;
 };
 
@@ -201,7 +201,7 @@ export type SchedulerOptions = {
   longWork?: Setting<LongWorkSettings>;
   /**
    * Whether a turn that ran long is asked to give its slot to another
-   * owner's waiting session, and how long it runs first; read once per
+   * owner's waiting session; read once per
    * pass; left out, `SEAT_RULES`'s. While a read fails no turn is asked and
    * none asked is let off; launches go on.
    */

@@ -46,11 +46,11 @@ export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
 export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
-/** Seconds of turns in a day past which a session is long work. */
+/** Read by nothing; kept with its key for two releases. */
 export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 /** Whether a turn that ran long is asked to give its slot up. */
 export const TURN_YIELD_ENABLED_DEFAULT = true;
-/** Seconds a turn runs before it may be asked to give its slot up. */
+/** Read by nothing; kept with its key for two releases. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** The model calls conversations hold at once over the installation. */
 export const CONVERSATION_SLOTS_DEFAULT = 8;
@@ -271,19 +271,26 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(100),
     default: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
   },
-  /** How long a turn is open before its slot counts as long work. */
+  /**
+   * How long a session's last turn ran, within the last day, before it is
+   * long work; a running turn past it may be asked to give its slot up.
+   */
   queue_long_turn_sec: {
     schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
     default: QUEUE_LONG_TURN_SEC_DEFAULT,
   },
-  /** How long a session's turns ran in the last day before it is long work. */
+  /**
+   * Read by nothing: a session is long work by its last turn alone. The key
+   * and its stored value stay for two releases, so a web or api of the
+   * release before still reads and saves it, and are removed after.
+   */
   queue_long_session_sec: {
     schema: z.number().int().min(1).max(86_400),
     default: QUEUE_LONG_SESSION_SEC_DEFAULT,
   },
   /**
-   * Whether a turn that ran `turn_yield_after_sec` is asked to stop before
-   * its next tool when another owner's session would take its slot. The
+   * Whether a turn that ran past `queue_long_turn_sec` is asked to stop
+   * before its next tool when another owner's session would take its slot. The
    * turn goes on by itself, in a turn of its own, once a slot is free again.
    * Only while every slot is taken.
    */
@@ -292,8 +299,10 @@ export const INSTALLATION_CONFIG = {
     default: TURN_YIELD_ENABLED_DEFAULT,
   },
   /**
-   * How long a turn runs before it may be asked to give its slot up; never
-   * sooner than `queue_slot_hold_sec`.
+   * Read by nothing: a turn may be asked to give its slot up once it ran
+   * past `queue_long_turn_sec`. The key and its stored value stay for two
+   * releases, so a web or api of the release before still reads and saves
+   * it, and are removed after.
    */
   turn_yield_after_sec: {
     schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),

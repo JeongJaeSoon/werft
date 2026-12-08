@@ -300,7 +300,8 @@ export function createUsageService(deps: {
         scope: "installation",
         refreshed_at: usage.readAt.toISOString(),
         limits: {
-          execution_slot_limit: limits.executionSlotLimit,
+          execution_slot_limit: limits.executionSeats.seats,
+          execution_seats_basis: limits.executionSeats.basis,
           queued_input_limit_per_session: queuedInputEcho(limits),
           storage_limit_bytes: limits.storageLimitBytes,
           max_turn_seconds: limits.maxTurnSeconds,

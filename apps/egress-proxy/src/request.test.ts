@@ -57,7 +57,6 @@ describe("parseRequestHead", () => {
         "host: gateway.test:3000",
         "content-length: 4",
         "user-agent: worker",
-        "connection: close",
         "",
         "",
       ),
@@ -119,7 +118,7 @@ describe("parseRequestHead", () => {
     );
     if (parsed.kind !== "forward") throw new Error("expected a forward");
     expect(parsed.head).toBe(
-      "GET /p HTTP/1.1\r\nhost: a.test\r\nx-keep: yes\r\nconnection: close\r\n\r\n",
+      "GET /p HTTP/1.1\r\nhost: a.test\r\nx-keep: yes\r\n\r\n",
     );
     expect(parsed.proxyAuthorization()).toBe("Basic c2Vzc2lvbjpyb3V0ZQ==");
   });

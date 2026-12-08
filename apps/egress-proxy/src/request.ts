@@ -195,9 +195,9 @@ function rewrite(
     if (name === "host" || HOP_BY_HOP.has(name)) continue;
     lines.push(`${name}: ${value}`);
   }
-  // Every forwarded exchange is one request on a fresh upstream connection,
-  // which is what lets the proxy pipe the response without framing it.
-  lines.push("connection: close", "", "");
+  // No `connection: close`: HTTP/1.1 keeps the upstream connection, and the
+  // proxy reuses it when the answer allows (`upstreamReusable`).
+  lines.push("", "");
   return lines.join("\r\n");
 }
 

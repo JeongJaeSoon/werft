@@ -128,9 +128,12 @@ describe("egress proxy", () => {
         data(socket, chunk) {
           const head = new TextDecoder().decode(chunk);
           scriptedHeard += head;
-          // One answer per connection; later chunks are a body, or bytes
-          // that should never have arrived.
-          if (socket.data.answered) return;
+          // A chunk after the first is a body, or bytes that should never
+          // have arrived, unless it starts a request: the proxy reuses an
+          // upstream connection for its next request to the same address.
+          if (socket.data.answered && !/^[A-Z]+ \/\S* HTTP\//.test(head)) {
+            return;
+          }
           socket.data.answered = true;
           const path = head.split(" ")[1] ?? "";
           const parts = SCRIPTS[path];
@@ -204,6 +207,8 @@ describe("egress proxy", () => {
       },
       port: 0,
       resolve,
+      // Short, so a test that waits for the upstream's close sees it soon.
+      upstreamIdleMs: 100,
     });
   });
 
@@ -508,6 +513,8 @@ describe("egress proxy", () => {
         ...(maxBufferedBytes === undefined ? {} : { maxBufferedBytes }),
         policy: { allow: [], allowPrivate },
         port: 0,
+        // Each dial is one exchange here: its close is when the answer ended.
+        upstreamIdleMs: 0,
         resolve,
       });
       return { dials, server, warnings };
@@ -1192,6 +1199,45 @@ describe("egress proxy", () => {
       expect(await waitFor(() => talk.isClosed(), 5_000)).toBe(true);
       expect(sunk).toBe(before);
       expect(warnings.join("\n")).toContain("evil.test");
+    } finally {
+      proxyWithLog.stop();
+    }
+  });
+
+  test("a refused CONNECT authority that is no name is logged as invalid authority and its length, never its bytes", async () => {
+    const warnings: string[] = [];
+    const proxyWithLog = await startEgressProxy({
+      selfAddresses: noSelf,
+      logger: createProxyLogger("warn", (line) => warnings.push(line)),
+      policy: {
+        allow: [{ host: "gateway.test", port: 443 }],
+        allowPrivate: [],
+      },
+      port: 0,
+      resolve,
+    });
+    try {
+      for (const host of [
+        "evil\ninjected",
+        "evil\rinjected",
+        "evil\u001binjected",
+      ]) {
+        warnings.length = 0;
+        const talk = await connect(proxyWithLog.port);
+        talk.send(request(`CONNECT ${host}:443 HTTP/1.1`));
+        await talk.waitFor("403");
+        talk.close();
+        const denied = warnings
+          .map((line) => JSON.parse(line))
+          .find((record) => record.message === "Egress denied");
+        expect(denied?.fields).toEqual({
+          host: "invalid authority",
+          hostLength: 13,
+          method: "connect",
+          port: 443,
+        });
+        expect(warnings.join("\n")).not.toContain("injected");
+      }
     } finally {
       proxyWithLog.stop();
     }
