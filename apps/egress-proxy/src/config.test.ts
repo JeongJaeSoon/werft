@@ -17,6 +17,7 @@ describe("egressProxyConfigFromEnv", () => {
         { host: "github.com", port: 443 },
       ],
       allowPrivate: [{ host: "host.docker.internal", port: 3000 }],
+      bodyRoomMib: {},
       credential: null,
       hostname: "127.0.0.1",
       logLevel: "warn",
@@ -37,6 +38,31 @@ describe("egressProxyConfigFromEnv", () => {
         LOG_LEVEL: "verbose",
       }),
     ).toThrow('LOG_LEVEL must be one of debug|info|warn|error, got "verbose"');
+  });
+
+  test("the body room variables set only the rooms they name, and a value that is no positive whole number fails at startup", () => {
+    const base = { EGRESS_ALLOWLIST: "a.test:443" };
+    expect(
+      egressProxyConfigFromEnv({
+        ...base,
+        EGRESS_BODY_ROOM_OBJECT_STORE_MIB: "1024",
+        EGRESS_BODY_ROOM_OTHER_MIB: "64",
+      }).bodyRoomMib,
+    ).toEqual({ stored: 1024, other: 64 });
+    expect(
+      egressProxyConfigFromEnv({ ...base, EGRESS_BODY_ROOM_MODEL_MIB: "256" })
+        .bodyRoomMib,
+    ).toEqual({ called: 256 });
+    for (const value of ["0", "-1", "1.5", "lots"]) {
+      expect(() =>
+        egressProxyConfigFromEnv({
+          ...base,
+          EGRESS_BODY_ROOM_MODEL_MIB: value,
+        }),
+      ).toThrow(
+        `EGRESS_BODY_ROOM_MODEL_MIB ${value} is not a positive whole number of MiB`,
+      );
+    }
   });
 
   test("an empty policy is a misconfiguration, not a lockdown", () => {

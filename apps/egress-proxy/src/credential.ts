@@ -91,6 +91,7 @@ import { REDACTED, sanitizeText } from "./redaction.ts";
 import {
   arrivingWithin,
   BodyCrowdedError,
+  type BodyRoom,
   BodyStalledError,
   BodyTooLargeError,
   createHeldBodies,
@@ -268,8 +269,9 @@ const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
  * not fit is answered at once, before Bun has taken any of it: waiting
  * would hold the same bytes. A chunked body reserves as it arrives. The
  * rooms are counted apart, so bundles going to the object store (two of
- * the largest fit) leave a model call its room. The container's mem_limit
- * in infra/compose.core.yml is sized from the three.
+ * the largest fit) leave a model call its room. main solves the three from
+ * the container's memory (bodyRoomsFor); this is the room when no memory
+ * is set.
  */
 export const DEFAULT_MAX_BODY_BYTES_IN_FLIGHT = 512 * 1024 * 1024;
 /**
@@ -1383,8 +1385,8 @@ export type CredentialProxyOptions = {
    * model call for a slot.
    */
   admissionWaitMs?: number;
-  maxBodyBytesInFlight?: number;
-  maxOtherBodyBytesInFlight?: number;
+  /** Rooms in bytes, as main solves them from the container's memory. */
+  bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
   /**
    * Where the packages route follows a registry's redirect, and where the
@@ -1524,18 +1526,16 @@ export function startCredentialProxy(
   const askMs = options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
-  const maxBodyBytes =
-    options.maxBodyBytesInFlight ?? DEFAULT_MAX_BODY_BYTES_IN_FLIGHT;
   const packagesRedirect = options.packagesRedirect ?? {
     allow: [],
     allowPrivate: [],
   };
   const releaseTimes = new ReleaseTimes();
   const reserveBody = createHeldBodies({
-    stored: maxBodyBytes,
-    called: maxBodyBytes,
-    other:
-      options.maxOtherBodyBytesInFlight ?? DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+    stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
+    other: DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
+    ...options.bodyRooms,
   });
 
   function reply(

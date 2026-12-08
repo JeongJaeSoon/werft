@@ -4211,7 +4211,7 @@ describe("startCredentialProxy", () => {
         // Not a model call's wait: that is its hold.
         admissionWaitMs: 10_000,
         lineHoldMs: { first: 200, second: 200 },
-        maxBodyBytesInFlight: 100,
+        bodyRooms: { stored: 100, called: 100 },
         maxExchanges: 1,
       });
       const held = call(server.port, "held");
@@ -4239,7 +4239,7 @@ describe("startCredentialProxy", () => {
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
         admissionWaitMs: 200,
-        maxBodyBytesInFlight: 100,
+        bodyRooms: { stored: 100, called: 100 },
         maxExchangesPerClient: 1,
       });
       const held = call(server.port, "held");
@@ -4476,7 +4476,9 @@ describe("startCredentialProxy", () => {
         ["x-api-key", PROVIDER_KEY],
       ]),
     );
-    const server = proxy(auth.url, up.port, { maxBodyBytesInFlight: 100 });
+    const server = proxy(auth.url, up.port, {
+      bodyRooms: { stored: 100, called: 100 },
+    });
     const body = `{"model":"${"m".repeat(68)}"}`;
     expect(body).toHaveLength(80);
     // Admitted with 80 bytes declared and 2 sent, so they stay reserved.
@@ -4531,7 +4533,9 @@ describe("startCredentialProxy", () => {
     const auth = authorizer(
       granting(`http://upstream.test:${port}`, [["x-api-key", PROVIDER_KEY]]),
     );
-    const server = proxy(auth.url, port, { maxBodyBytesInFlight: 100 });
+    const server = proxy(auth.url, port, {
+      bodyRooms: { stored: 100, called: 100 },
+    });
     const held = await messages(server.port, {
       body: `{"model":"${"m".repeat(68)}"}`,
     });

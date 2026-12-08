@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { createProxyLogger } from "./logger.ts";
 import {
   BodyCrowdedError,
   BodyTooLargeError,
   bodyRoomOf,
+  bodyRoomsAtStart,
+  bodyRoomsFor,
+  containerMemoryMib,
   createHeldBodies,
   type HeldBody,
   readWhole,
@@ -41,6 +45,111 @@ describe("bodyRoomOf", () => {
     ] as const) {
       expect(bodyRoomOf(purpose)).toBe("other");
     }
+  });
+});
+
+describe("bodyRoomsFor", () => {
+  const v2 = "/sys/fs/cgroup/memory.max";
+  const v1 = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
+  const files =
+    (written: Record<string, string>) =>
+    (path: string): string | null =>
+      written[path] ?? null;
+  const roomsFrom = (
+    written: Record<string, string>,
+    given: Parameters<typeof bodyRoomsFor>[1] = {},
+  ) => bodyRoomsFor(containerMemoryMib(files(written)), given);
+
+  test("memory.max 5120 MiB gives 492 and 123 MiB after the headroom, and the object store keeps room for its largest body", () => {
+    expect(roomsFrom({ [v2]: "5368709120\n" })).toEqual({
+      rooms: { stored: 512, called: 492, other: 123 },
+      fits: true,
+    });
+  });
+
+  test("memory.max 3072 MiB gives 42 MiB to model calls, and the other rooms keep room for their largest bodies", () => {
+    expect(roomsFrom({ [v2]: "3221225472\n" })).toEqual({
+      rooms: { stored: 512, called: 42, other: 32 },
+      fits: false,
+    });
+  });
+
+  test('memory.max "max" keeps 512, 512 and 128 MiB', () => {
+    expect(roomsFrom({ [v2]: "max\n", [v1]: "3221225472\n" })).toEqual({
+      rooms: { stored: 512, called: 512, other: 128 },
+      fits: true,
+    });
+  });
+
+  test("no memory file keeps 512, 512 and 128 MiB", () => {
+    expect(roomsFrom({})).toEqual({
+      rooms: { stored: 512, called: 512, other: 128 },
+      fits: true,
+    });
+  });
+
+  test("cgroup v1 is read when v2 is absent, and its unset value is no memory", () => {
+    expect(roomsFrom({ [v1]: "5368709120\n" }).rooms).toEqual({
+      stored: 512,
+      called: 492,
+      other: 123,
+    });
+    expect(roomsFrom({ [v1]: "9223372036854771712\n" }).rooms).toEqual({
+      stored: 512,
+      called: 512,
+      other: 128,
+    });
+  });
+
+  test("under 2880 MiB every room is its largest single body", () => {
+    expect(roomsFrom({ [v2]: "2147483648" })).toEqual({
+      rooms: { stored: 512, called: 32, other: 32 },
+      fits: false,
+    });
+  });
+
+  test("a room the env sets wins over memory; the others are still solved", () => {
+    expect(roomsFrom({ [v2]: "5368709120" }, { called: 100 })).toEqual({
+      rooms: { stored: 512, called: 100, other: 123 },
+      fits: true,
+    });
+    expect(roomsFrom({}, { stored: 7, called: 8, other: 9 }).rooms).toEqual({
+      stored: 7,
+      called: 8,
+      other: 9,
+    });
+  });
+});
+
+describe("bodyRoomsAtStart", () => {
+  const start = (
+    memoryMib: number | null,
+    given: Parameters<typeof bodyRoomsAtStart>[1] = {},
+  ) => {
+    const lines: Array<{ level: string; message: string; fields?: unknown }> =
+      [];
+    const rooms = bodyRoomsAtStart(
+      memoryMib,
+      given,
+      createProxyLogger("info", (line) => lines.push(JSON.parse(line))),
+    );
+    return { rooms, warnings: lines.filter((line) => line.level === "warn") };
+  };
+
+  test("the default 5120 MiB starts with no warning and leaves at least 400 MiB past the rooms' sum", () => {
+    const { rooms, warnings } = start(5120);
+    expect(warnings).toEqual([]);
+    const taken =
+      (rooms.stored + rooms.called + rooms.other) * 2.02 + 64 + 2048 + 256;
+    expect(5120 - taken).toBeGreaterThanOrEqual(400);
+  });
+
+  test("a room the env sets under its largest single body starts, with one warning naming it", () => {
+    const { rooms, warnings } = start(null, { called: 16, other: 64 });
+    expect(rooms).toEqual({ stored: 512, called: 16, other: 64 });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("refused at once");
+    expect(warnings[0]?.fields).toEqual({ underFloor: "modelMib 16 under 32" });
   });
 });
 

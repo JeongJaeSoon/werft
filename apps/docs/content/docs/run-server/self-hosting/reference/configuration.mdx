@@ -186,6 +186,9 @@ egress-proxy와 API의 authorizer listener는 아래 값을 읽는다. 목록 �
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | 별도 키 없음 | proxy의 forward·credential listener 주소 |
 | `EGRESS_PROXY_PORT` | 3128 | 별도 키 없음 | forward proxy 포트 |
 | `EGRESS_CREDENTIAL_PORT` | 3129 | 별도 키 없음 | credential route 포트 |
+| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | object store 올리기 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 512 아래면 기동하되 경고 로그 |
+| `EGRESS_BODY_ROOM_MODEL_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 모델 호출 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
+| `EGRESS_BODY_ROOM_OTHER_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 그 밖의 credential route(MCP, 저장소, 패키지, judgment) 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
 | `LOG_LEVEL` | `info` | `config.logLevel` | 로그 수준. API와 같은 형식 |
 | `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public 목적지의 쉼표 구분 `host:port`. credential·redirect 목록과 중복 금지 |
 | `EGRESS_PRIVATE_ALLOWLIST` | Compose: `api:3200,host.docker.internal:3200`. chart: API internal Service(`<fullname>-api-internal`)의 3200 | `config.egress.privateAllowlist`(비면 API internal Service) | forward private 목적지. link-local·reserved 주소는 허용하지 않음. 두 forward 목록이 모두 비면 proxy 기동 거부 |
