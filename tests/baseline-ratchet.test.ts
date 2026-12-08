@@ -115,17 +115,10 @@ describe("baseline ratchet", () => {
       if (result.exitCode !== 0) throw new Error(result.stderr.toString());
       return result.stdout.toString().trim();
     };
-    const files = (writes: string[], pairs: string[]) => {
-      writeFileSync(
-        join(repo, "tests/table-owners.baseline.ts"),
-        [
-          'import type { TableTouches } from "./table-owners.ts";',
-          `export const tableTouchBaseline: TableTouches = { writes: ${JSON.stringify(writes)}, reads: ${JSON.stringify(writes)} };`,
-        ].join("\n"),
-      );
+    const files = (pairs: string[], fetches: Record<string, number>) => {
       writeFileSync(
         join(repo, "tests/architecture.baseline.ts"),
-        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: { "a.ts": 1 } };\nexport const pathFixed = ["x", "y"];`,
+        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)} };\nexport const pathFixed = ["x", "y"];`,
       );
     };
     const ratchet = (base: string) => {
@@ -138,38 +131,37 @@ describe("baseline ratchet", () => {
     try {
       mkdirSync(join(repo, "tests"));
       git("init", "-q");
-      files(["a -> t"], ["k -> w"]);
+      files(["k -> w"], { "a.ts": 1 });
       git("add", ".");
       git("commit", "-q", "-m", "base");
       const base = git("rev-parse", "HEAD");
       // Each change is committed, so HEAD's files differ from the base's.
-      const change = (writes: string[], pairs: string[]) => {
-        files(writes, pairs);
+      const change = (pairs: string[], fetches: Record<string, number>) => {
+        files(pairs, fetches);
         git("add", ".");
         git("commit", "-q", "--allow-empty", "-m", "change");
       };
 
-      change(["a -> t"], ["k -> w"]);
+      change(["k -> w"], { "a.ts": 1 });
       expect(ratchet(base)).toMatchObject({ code: 0 });
 
-      change(["a -> t", "b -> t"], ["k -> w"]);
+      change(["k -> w"], { "a.ts": 2 });
       const grew = ratchet(base);
       expect(grew.code).toBe(1);
       expect(grew.out).toContain(
-        "::error::tableTouchBaseline.writes: 1 -> 2. A baseline never grows",
+        "::error::baseline.directFetch: 1 -> 2. A baseline never grows",
       );
-      expect(grew.out).toContain("::error::tableTouchBaseline.reads: 1 -> 2.");
       expect(grew.out).not.toContain("pathFixed");
 
-      change([], ["k -> w", "k -> v"]);
+      change(["k -> w", "k -> v"], {});
       const moved = ratchet(base);
       expect(moved.code).toBe(1);
       expect(moved.out).toContain(
         "::error::baseline.kielToWacheImports: 1 -> 2.",
       );
-      expect(moved.out).toContain("tableTouchBaseline.writes: 1 -> 0");
+      expect(moved.out).toContain("baseline.directFetch: 1 -> 0");
 
-      change([], []);
+      change([], {});
       expect(ratchet(base)).toMatchObject({ code: 0 });
 
       const absent = ratchet("0".repeat(40));
