@@ -14,7 +14,7 @@ import {
   SlackDangerSection,
   SlackTokenSection,
 } from "./slack/app.tsx";
-import { SlackDmSetting, SlackMentionOnly } from "./slack/basic.tsx";
+import { SlackMentionOnly } from "./slack/basic.tsx";
 import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
@@ -43,6 +43,7 @@ export default function SlackTab({
   name,
   active,
   activeRelease,
+  dmEnabled,
 }: {
   readonly agentId: string;
   /** The app manifest names the bot after it. */
@@ -52,6 +53,8 @@ export default function SlackTab({
   readonly active: boolean;
   /** Whose instruction snapshot M1 judges with. */
   readonly activeRelease: AgentDetail["active_release"];
+  /** Set on the Conversations tab; the card only reports it. */
+  readonly dmEnabled: boolean;
 }) {
   const { t } = useI18n();
   const { notify, toast } = useToast();
@@ -127,6 +130,7 @@ export default function SlackTab({
           slack={slack}
           manages={manages}
           connected={connected}
+          dmEnabled={dmEnabled}
         />
         {connected ? (
           <SlackRolloutSection agentId={agentId} notify={notify} />
@@ -162,7 +166,6 @@ export default function SlackTab({
             description={t("slack.basicHint")}
             rows={
               <>
-                <SlackDmSetting agentId={agentId} />
                 <SlackMentionOnly agentId={agentId} notify={notify} />
                 {installed ? (
                   <SlackAllowedBots agentId={agentId} notify={notify} />

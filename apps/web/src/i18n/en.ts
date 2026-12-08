@@ -159,7 +159,6 @@ export const slackEn = {
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
-  "slack.dmSaved": "DM setting saved.",
   "slack.mentionOnlySavedOn": "Responds only when @mentioned.",
   "slack.mentionOnlySavedOff": "Responds without a mention too.",
   "slack.home": "Home channel",
@@ -188,7 +187,7 @@ export const slackEn = {
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "How this agent answers direct messages and mentions.",
+  "slack.basicHint": "How this agent answers mentions.",
   "slack.rolloutSection": "Conversation switch",
   "slack.rollout": "Conversation mode",
   "slack.rolloutHint":
@@ -312,9 +311,6 @@ export const slackEn = {
   "slack.mentionOnlyHint":
     "On: responds only when @mentioned. Off: responds to posts in the channel without a mention too. Either way, replies in a thread it is already talking in get an answer without a mention.",
   "slack.dm": "Direct messages",
-  "slack.dmSetting": "Receive DMs",
-  "slack.dmHint":
-    "Receive one-to-one conversations in the Slack app's Messages tab. Only members who linked their Slack account can use it.",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",

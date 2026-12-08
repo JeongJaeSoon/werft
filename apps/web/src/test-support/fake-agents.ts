@@ -93,6 +93,7 @@ export function agentServer({
   let name = "결제 담당";
   let description = initialDescription;
   let packagesEnabled = false;
+  let dmEnabled = true;
   let team: TeamView = TEAM;
   const releases: AgentRelease[] = [];
   const bindings: CredentialBindingView[] = [];
@@ -201,7 +202,7 @@ export function agentServer({
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
-        dm_enabled: true,
+        dm_enabled: dmEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,
         ownerless_since: ownerlessSince ?? null,
@@ -303,6 +304,11 @@ export function agentServer({
       });
     },
     [`GET ${path}`]: () => json(200, detail()),
+    [`PUT ${path}/dm/settings`]: async (request: Request) => {
+      const body = (await request.json()) as { dm_enabled: boolean };
+      dmEnabled = body.dm_enabled;
+      return json(200, { dm_enabled: dmEnabled });
+    },
     [`GET ${path}/admins`]: () => json(200, { users: [], teams: [] }),
     [`GET ${path}/credential-bindings`]: () =>
       json(200, {
