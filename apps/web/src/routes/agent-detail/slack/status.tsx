@@ -1,4 +1,5 @@
-import { Badge, Code, IntegrationHeader, Skeleton } from "@werft-ai/ui";
+import { Link as RouterLink } from "@tanstack/react-router";
+import { Badge, Code, IntegrationHeader, Link, Skeleton } from "@werft-ai/ui";
 import { type ReactNode, useId } from "react";
 import { SlackTileMark } from "../../../components/brand-marks.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -7,7 +8,6 @@ import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
 import { useSlackBindings, useSlackChannels } from "./queries.ts";
 import {
-  dmOn,
   SECTION,
   SECTION_TARGET,
   STATE_BADGE,
@@ -17,34 +17,34 @@ import {
 
 /**
  * The tab's Slack card, as on Integrations > Slack: the mark, then this
- * agent's state, bot, home channel and DM at a glance, then what stops it
- * from working.
+ * agent's state, bot, home channel and one-to-one conversations at a glance,
+ * then what stops it from working.
  */
 export function SlackHeader({
   agentId,
   slack,
   manages,
   connected,
+  dmEnabled,
 }: {
   readonly agentId: string;
   readonly slack: SlackApp;
   readonly manages: boolean;
   /** Installed, now or earlier in this visit: the home and DM mean something. */
   readonly connected: boolean;
+  readonly dmEnabled: boolean;
 }) {
   const { t } = useI18n();
   const titleId = useId();
   const { app, identities, identity, record } = slack;
   const bindings = useSlackBindings(agentId);
   const channels = useSlackChannels(agentId, "", connected);
-  const dm = bindings.data?.items.find((row) => row.surface_kind === "dm");
   const home = bindings.data?.items.find((row) => row.home);
   const homeName = channels.data?.pages
     .flatMap((page) => page.items)
     .find((channel) => channel.id === home?.external_surface_id)?.name;
   const bindingsLost = bindings.isError && !bindings.data;
-  // Only the first placeholder in reading order says it is loading. The DM
-  // one shows only beside the home channel's, so it never speaks.
+  // Only the first placeholder in reading order says it is loading.
   const placeholder = (spoken: boolean) => (
     <Skeleton
       className="h-4 w-20"
@@ -91,16 +91,26 @@ export function SlackHeader({
                     : t("slack.homeUnset"),
           )
         : null}
-      {connected
-        ? item(
-            t("slack.dmSetting"),
-            bindings.isPending
-              ? placeholder(false)
-              : bindingsLost
-                ? "—"
-                : t(dmOn(dm) ? "slack.on" : "slack.off"),
-          )
-        : null}
+      {connected ? (
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true">·</span>
+          <Link asChild variant="table">
+            <RouterLink
+              to="/agents/$id"
+              params={{ id: agentId }}
+              search={{ tab: "conversations" }}
+              replace
+            >
+              {t("agent.conversations.dm.title")}{" "}
+              {t(
+                dmEnabled
+                  ? "agent.conversations.dm.on"
+                  : "agent.conversations.dm.off",
+              )}
+            </RouterLink>
+          </Link>
+        </span>
+      ) : null}
     </span>
   );
   return (

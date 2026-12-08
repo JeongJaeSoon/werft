@@ -571,3 +571,99 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     },
   );
 });
+
+describe("대화 탭의 개인 대화 설정", () => {
+  const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
+  const empty = () => json(200, { items: [], next_cursor: null });
+  const setting = () =>
+    screen.findByRole("list", { name: "개인 대화" }) as Promise<HTMLElement>;
+
+  test("an agent's manager turns it off and on again, each save sending only dm_enabled", async () => {
+    const server = agentServer();
+    const sent: unknown[] = [];
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: async (request: Request) => {
+        sent.push(await request.clone().json());
+        return server.routes[`PUT ${DM}`]?.(request) ?? json(500, {});
+      },
+    });
+    const row = await setting();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+    expect(row.textContent).toContain(
+      "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
+    );
+    const user = await setupUser();
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    expect(row.textContent).toContain("꺼짐");
+    expect(
+      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+    ).toBeDefined();
+    await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(sent).toEqual([{ dm_enabled: false }, { dm_enabled: true }]);
+  });
+
+  test("someone who does not manage the agent reads the setting but gets no switch", async () => {
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      [`GET ${TURNS}`]: empty,
+    });
+    const row = await setting();
+    await waitFor(() => expect(row.textContent).toContain("켜짐"));
+    expect(
+      await screen.findByText(
+        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+      ),
+    ).toBeDefined();
+    expect(within(row).queryByRole("switch")).toBeNull();
+    expect(api.calls.filter((c) => c.path === DM)).toEqual([]);
+  });
+
+  test("a save the server refuses keeps the setting and says why", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: () => apiError(403, "FORBIDDEN", "forbidden"),
+    });
+    const row = await setting();
+    const user = await setupUser();
+    await user.click(
+      await within(row).findByRole("switch", { name: "개인 대화" }),
+    );
+    expect(
+      await within(row).findByText(
+        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(row)
+        .getByRole("switch", { name: "개인 대화" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+    expect(row.textContent).not.toContain("개인 대화 설정을 저장했습니다.");
+  });
+});

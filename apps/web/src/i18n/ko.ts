@@ -166,7 +166,6 @@ export const slackKo = {
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.channelConnected": "채널을 연결했습니다.",
-  "slack.dmSaved": "DM 받기 설정을 저장했습니다.",
   "slack.mentionOnlySavedOn": "@멘션했을 때만 반응합니다.",
   "slack.mentionOnlySavedOff": "멘션 없이도 반응합니다.",
   "slack.home": "홈 채널",
@@ -317,9 +316,6 @@ export const slackKo = {
   "slack.mentionOnlyHint":
     "켜면 @멘션했을 때만, 끄면 멘션 없이 채널에 쓴 글에도 반응합니다. 어느 쪽이든 이미 대화 중인 스레드의 답글에는 멘션 없이도 답합니다.",
   "slack.dm": "다이렉트 메시지",
-  "slack.dmSetting": "DM 받기",
-  "slack.dmHint":
-    "Slack 앱의 메시지 탭에서 1:1 대화를 받습니다. Slack 계정을 연동한 구성원만 쓸 수 있습니다.",
   "slack.public": "공개",
   "slack.private": "비공개",
   "slack.off": "꺼짐",

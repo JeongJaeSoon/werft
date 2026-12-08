@@ -159,7 +159,6 @@ export const slackJa = {
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",
-  "slack.dmSaved": "DM の設定を保存しました。",
   "slack.mentionOnlySavedOn": "@メンションされたときだけ応答します。",
   "slack.mentionOnlySavedOff": "メンションがなくても応答します。",
   "slack.home": "ホームチャンネル",
@@ -314,9 +313,6 @@ export const slackJa = {
   "slack.mentionOnlyHint":
     "オンにすると @メンションされたときだけ、オフにするとメンションがなくてもチャンネルへの投稿に応答します。どちらでも、すでに会話中のスレッドの返信にはメンションなしで応答します。",
   "slack.dm": "ダイレクトメッセージ",
-  "slack.dmSetting": "DM を受け取る",
-  "slack.dmHint":
-    "Slack アプリのメッセージタブで1対1の会話を受け取ります。Slack アカウントを連携したメンバーだけが使えます。",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
