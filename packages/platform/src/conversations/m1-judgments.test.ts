@@ -376,6 +376,7 @@ describe("createM1BatchJudge", () => {
   test("a judgment that lost its wait is not judged again: its voided result is final, and only what the context had no room for is left to a later batch", async () => {
     const batch = batchOf("1.1", "1.2");
     const roomless = batch.inputs[1]?.inputId;
+    if (roomless === undefined) throw new Error("two");
     const judge = judgeOf(async (subject, options) => {
       await options?.wait?.resume(new Date(0));
       return {
