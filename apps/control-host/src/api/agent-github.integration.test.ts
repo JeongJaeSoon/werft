@@ -27,6 +27,7 @@ import {
   createPostgresGitHubOAuthStore,
   createPostgresGitHubSettingsStore,
   createPostgresWorkspaceKeyStore,
+  DatabaseIdentityStore,
   memberships,
   users,
   workspaceRepositoryCeiling,
@@ -52,7 +53,6 @@ import {
 } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";

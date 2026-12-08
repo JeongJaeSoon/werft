@@ -21,6 +21,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  DatabaseIdentityStore,
   memberships,
   sessions,
   users,
@@ -46,7 +47,6 @@ import {
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {

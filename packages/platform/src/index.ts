@@ -52,6 +52,7 @@ export * from "./access-control/approvers.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
 export * from "./access-control/session-share-service.ts";
+export * from "./access-control/sign-in-admin.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/action-notice.ts";

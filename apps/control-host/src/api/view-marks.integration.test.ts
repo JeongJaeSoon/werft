@@ -9,6 +9,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   type Database,
+  DatabaseIdentityStore,
   memberships,
   users,
   webSessions,
@@ -23,11 +24,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { createApiApp } from "./app.ts";
-import {
-  DatabaseIdentityStore,
-  generateWebSessionToken,
-  hashWebSessionToken,
-} from "./auth.ts";
+import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerAuthRoutes } from "./routes/access-control/auth.ts";
 

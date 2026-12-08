@@ -53,6 +53,7 @@ export * from "./access-control/credential-bindings.ts";
 export { createPostgresEnvVariableStore } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
+export * from "./access-control/identity-store.ts";
 export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export * from "./access-control/login-methods.ts";
