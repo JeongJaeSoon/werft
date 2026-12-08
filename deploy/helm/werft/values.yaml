@@ -292,11 +292,15 @@ slack:
 
 egressProxy:
   replicas: 2
-  # 512 MiB credential bodies + 64 MiB response queues + 2048 MiB forward
-  # queues + 256 MiB Bun = 2880 MiB, under this.
+  # The proxy solves its request body rooms from this memory at start,
+  # leaving 512 MiB of headroom: at 5120Mi (512 MiB object store bodies +
+  # 492 MiB model call bodies + 123 MiB other credential bodies) x 2.02 RSS
+  # per body byte, the most measured on Linux = 2277 MiB + 64 MiB response
+  # queues + 2048 MiB forward queues + 256 MiB Bun = 4645 MiB, 475 MiB under
+  # this. The working is in infra/compose.core.yml.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
-    limits: {memory: 3072Mi}
+    limits: {memory: 5120Mi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

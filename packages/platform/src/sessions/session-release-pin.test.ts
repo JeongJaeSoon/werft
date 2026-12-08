@@ -116,6 +116,8 @@ function setup(
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
+  // The actions asked with record: false, kept out of the audit log.
+  const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
     // The caller is on the agent's managing team.
     agents: {
@@ -128,9 +130,10 @@ function setup(
   const service = createSessionService({
     place: { observe: async () => {} },
     authorization: {
-      authorize: (request) => {
+      authorize: (request, authorizeOptions) => {
         asked.push(request);
-        return policy.authorize(request);
+        if (authorizeOptions?.record === false) unrecorded.push(request.action);
+        return policy.authorize(request, authorizeOptions);
       },
     },
     catalog: options.catalog ?? catalog,
@@ -277,7 +280,7 @@ function setup(
     { kind: options.surface ?? "web" },
     "r",
   );
-  return { service, caller, accepted, appended, asked };
+  return { service, caller, accepted, appended, asked, unrecorded };
 }
 
 const body = { agent_release_id: "rel-1", repository_id: "app", message: "hi" };
@@ -322,6 +325,31 @@ describe("a session pinned to an agent release", () => {
     await expect(down.service.getSession(down.caller, SESSION)).rejects.toThrow(
       "connection reset",
     );
+  });
+
+  test("a detail says whether its reader may read the refused destinations, without a record", async () => {
+    const session = {
+      ...sessionOn(),
+      agent: {
+        id: AGENT,
+        name: "Reviewer",
+        release_version_no: 1,
+        release_label: null,
+        release_is_active: true,
+        archived: false,
+      },
+    };
+    const member = setup({ session });
+    expect(
+      (await member.service.getSession(member.caller, SESSION))
+        .egress_denials_readable,
+    ).toBe(false);
+    const admin = setup({ session, agentAdmin: true });
+    expect(
+      (await admin.service.getSession(admin.caller, SESSION))
+        .egress_denials_readable,
+    ).toBe(true);
+    expect(admin.unrecorded).toEqual(["egress_denial.read"]);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {

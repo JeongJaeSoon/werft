@@ -24,6 +24,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
   ListSessionsResponse,
   ListTakeoversResponse,
@@ -255,6 +256,8 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
+    sessionEgressDenials: (id: string) =>
+      [s, "sessions", id, "egress-denials"] as const,
     /** A session's push requests and intents, as the web's GitHub work list. */
     sessionGithubWork: (id: string) =>
       [s, "sessions", id, "github-work"] as const,
@@ -869,6 +872,28 @@ export function sessionTurnsQuery(client: ApiClient, id: string) {
               params: { path: { id }, query },
             }),
           ) as Promise<ListTurnsResponse>,
+      );
+      return { items, next_cursor: null };
+    },
+    retry: false,
+  });
+}
+
+/**
+ * The destinations the egress proxy refused the session, oldest first. Only
+ * the agent's and the workspace's admins may read them; anyone else gets 403.
+ */
+export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).sessionEgressDenials(id),
+    queryFn: async (): Promise<ListSessionEgressDenialsResponse> => {
+      const { items } = await readEveryPage(
+        (query) =>
+          unwrap(
+            client.GET("/v1/sessions/{id}/egress-denials", {
+              params: { path: { id }, query },
+            }),
+          ) as Promise<ListSessionEgressDenialsResponse>,
       );
       return { items, next_cursor: null };
     },

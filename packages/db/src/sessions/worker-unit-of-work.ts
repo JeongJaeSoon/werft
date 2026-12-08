@@ -203,7 +203,6 @@ import {
   recordCutOff,
 } from "./cut-off-input.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
-import { deleteAttemptEgressDenials } from "./egress-denials.ts";
 import {
   egressTurnStopped,
   type LastHandedTurn,
@@ -226,6 +225,7 @@ import {
   SESSION_STATUS_BY_TERMINAL,
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
+import { heartbeat, leaseRemainingMs } from "./heartbeat.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
@@ -279,15 +279,6 @@ import {
 } from "./workspace-mcp-egress.ts";
 
 type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
-
-// Heartbeats travel over a network and can land out of order. The durable
-// state is the furthest phase the attempt has been reported to reach, so a
-// late "starting" cannot walk a running attempt backwards for readers.
-export const ATTEMPT_PHASE_ORDER: Record<string, number> = {
-  starting: 0,
-  running: 1,
-  draining: 2,
-};
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -378,10 +369,6 @@ async function ownershipLoss(
       ),
     );
   return "waiting";
-}
-
-function leaseRemainingMs(leaseExpiresAt: Date, at: Date): number {
-  return Math.max(0, leaseExpiresAt.getTime() - (at.getTime() + 1));
 }
 
 // The system event a restore that fell back to an earlier revision leaves.
@@ -2293,7 +2280,6 @@ async function issueCredentials(
 }
 
 async function revokeCredentials(tx: Database, attemptId: string, now: Date) {
-  await deleteAttemptEgressDenials(tx, attemptId);
   await tx
     .update(workerCredentials)
     .set({ revokedAt: now })
@@ -2405,8 +2391,14 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: { logger?: StructuredLogger } = {},
+  options: {
+    logger?: StructuredLogger;
+    // Connections of the heartbeat's own, whose lock_timeout bounds its
+    // wait on the session row.
+    heartbeatDb?: Database;
+  } = {},
 ): WorkerUnitOfWork {
+  const beatDb = options.heartbeatDb ?? db;
   refuseWithoutSources(sources, [
     "lockedDeletedSource",
     "inputReadable",
@@ -2787,8 +2779,9 @@ export function createPostgresWorkerUnitOfWork(
 
     async resolveCredential(
       tokenHash: Uint8Array,
+      lane?: "heartbeat",
     ): Promise<ResolvedCredential> {
-      const [session] = await db
+      const [session] = await (lane === "heartbeat" ? beatDb : db)
         .select({
           attemptId: attempts.id,
           sessionId: attempts.sessionId,
@@ -3186,101 +3179,9 @@ export function createPostgresWorkerUnitOfWork(
       );
     },
 
-    async heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      const { fence, now } = input;
-      let beganDraining = false;
-      const result: HeartbeatResult = await db.transaction(async (tx) => {
-        // A beat stuck behind another transaction's session row would spend
-        // the worker's whole lease budget waiting; failing fast lets it send
-        // the next beat while a renewal can still land.
-        await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
-        const fenced = await acquireFence(tx, fence);
-        if (fenced.outcome !== "ok") return fenced;
-        const reported = ATTEMPT_PHASE_ORDER[input.attemptState] ?? -1;
-        const current = ATTEMPT_PHASE_ORDER[fenced.attempt.state] ?? -1;
-        // Overlapping heartbeats can commit out of order, and the loser must
-        // not shorten a lease the winner already extended, so every clock
-        // here only moves forward.
-        const updated = await tx
-          .update(attempts)
-          .set({
-            leaseExpiresAt: sql`GREATEST(${attempts.leaseExpiresAt}, ${fromDbNow(input.leaseTtlMs)})`,
-            lastHeartbeatAt: sql`GREATEST(${attempts.lastHeartbeatAt}, ${now})`,
-            state:
-              reported > current ? input.attemptState : fenced.attempt.state,
-          })
-          .where(fencedAttempt(fence, fenced.at))
-          .returning({ leaseExpiresAt: attempts.leaseExpiresAt });
-        expectFenced(updated, "attempt");
-        beganDraining = reported > current && input.attemptState === "draining";
-        const [beat] = updated;
-        if (!beat) throw new Error("Fenced attempt write returned no row");
-        const persistedAt = input.transcript?.persistedAt ?? null;
-        const mirrorError = input.transcript?.mirrorError ?? null;
-        // A mirror that has written nothing yet reports nulls on every beat
-        // until its first batch lands; there is nothing to record, and an
-        // empty SET is an error in drizzle.
-        if (persistedAt !== null || mirrorError !== null) {
-          // A late heartbeat cannot walk the mirror mark backwards, and an
-          // error only sets the reason: clearing is a checkpoint's to do.
-          expectFenced(
-            await tx
-              .update(sessions)
-              .set({
-                ...(persistedAt === null
-                  ? {}
-                  : {
-                      lastTranscriptPersistedAt: sql`GREATEST(${sessions.lastTranscriptPersistedAt}, ${persistedAt})`,
-                    }),
-                ...(mirrorError === null
-                  ? {}
-                  : {
-                      checkpointPendingReason: "mirror_error",
-                      checkpointPendingAttemptId: fence.attemptId,
-                    }),
-              })
-              .where(fencedSession(fence))
-              .returning({ id: sessions.id }),
-            "session transcript",
-          );
-        }
-        await tx
-          .update(executions)
-          .set({
-            observedAt: sql`GREATEST(${executions.observedAt}, ${now})`,
-            observedState: "running",
-          })
-          .where(eq(executions.id, fenced.attempt.executionId));
-        await tx
-          .update(workerCredentials)
-          .set({
-            expiresAt: sql`GREATEST(${workerCredentials.expiresAt}, ${fromDbNow(input.credentialTtlMs)})`,
-          })
-          .where(
-            and(
-              eq(workerCredentials.attemptId, fence.attemptId),
-              isNull(workerCredentials.revokedAt),
-            ),
-          );
-        return {
-          outcome: "ok",
-          leaseExpiresAt: beat.leaseExpiresAt,
-          leaseRemainingMs: leaseRemainingMs(beat.leaseExpiresAt, fenced.at),
-          authRevision: fenced.session.authRevision,
-        };
-      });
-      // A stopping worker beats `draining` and then waits for the answer to
-      // the nextInput it has out: that poll is told now, not at its next
-      // interval. After the renewal has committed, neither part of it nor
-      // waited for: a notification that cannot be raised costs the lease
-      // and this beat's answer nothing, and the poll's interval is what
-      // covers one that is missed.
-      if (result.outcome === "ok" && beganDraining) {
-        void db
-          .execute(sql`SELECT pg_notify('session_events', ${fence.sessionId})`)
-          .catch(() => {});
-      }
-      return result;
+    heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
+      const own = options.heartbeatDb !== undefined;
+      return heartbeat(beatDb, input, own ? "connection" : "transaction");
     },
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
@@ -3683,8 +3584,8 @@ export function createPostgresWorkerUnitOfWork(
             at: await dbNow(tx),
           });
         }
-        // A park waits for a person and a boundary stop for a slot: neither
-        // is a failure; the turn that carries on is a turn of its own.
+        // A park waits for a person, a boundary stop for a slot or for none:
+        // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
           parked.length > 0 || carriedOn
             ? "succeeded"
@@ -3768,10 +3669,9 @@ export function createPostgresWorkerUnitOfWork(
           trigger: "turns",
           turn: turn.sequence,
         });
-        // After every event of the turn, which the check above found
-        // durable: the stream ends the turn where the session now reads
-        // . Only an open turn holds a question, so the stored
-        // status is the public one.
+        // After every event of the turn, which the check above found durable:
+        // the stream ends the turn where the session now reads. Only an open
+        // turn holds a question, so the stored status is the public one.
         const recovering =
           unknownOutcome &&
           fenced.session.admissionState !== "recovery_required";
@@ -5045,6 +4945,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved?.requestModel ?? null,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
     .returning({

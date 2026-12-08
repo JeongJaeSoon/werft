@@ -158,9 +158,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // 169,272 (56 over), so each takes 128 bytes more. The conversation
   // runtime's turns at once, told with its poll and shown in the
   // installation settings, put ./schemas 24 bytes over main's 172,281 (17
-  // over its budget), so it takes 128 bytes more; ./forms fits.
-  "./schemas": 168 * 1024 + 384,
-  "./forms": 165 * 1024 + 384,
+  // over its budget), so it takes 128 bytes more; ./forms fits. A tool
+  // result's mark for a call that never ran (`not_run`) with its reader,
+  // and the reason and event of a turn that went on after a long run, put
+  // ./forms 45 bytes over main's 169,336 (37 over its budget), so it takes
+  // 128 bytes more; ./schemas, at 172,350, fits. A session's refused egress
+  // destinations (their read, its page, the read action and whether a
+  // detail's reader may read them) put ./schemas at 172,455 (39 over) and
+  // ./forms at 169,494 (22 over), so each takes 128 bytes more.
+  "./schemas": 168 * 1024 + 512,
+  "./forms": 165 * 1024 + 640,
 };
 
 test("every entry has a budget", () => {

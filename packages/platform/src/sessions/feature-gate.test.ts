@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RuntimeDescriptor } from "@werft-ai/runtime-core";
+import type { RuntimeDescriptor, RuntimeKind } from "@werft-ai/runtime-core";
 
 import { RuntimeFeatureGate } from "./feature-gate.ts";
 
@@ -34,7 +34,6 @@ const full: RuntimeDescriptor = {
 // No classifier, and MCP only by emulation.
 const partial: RuntimeDescriptor = {
   ...full,
-  kind: "pi_coding_agent",
   capabilities: {
     ...full.capabilities,
     mcp: "emulated",
@@ -49,7 +48,8 @@ const mcpServer = {
 } as const;
 
 describe("RuntimeFeatureGate", () => {
-  const gate = new RuntimeFeatureGate([full, partial]);
+  const gate = new RuntimeFeatureGate([full]);
+  const partialGate = new RuntimeFeatureGate([partial]);
 
   test("passes settings the runtime supports", () => {
     expect(
@@ -62,7 +62,7 @@ describe("RuntimeFeatureGate", () => {
 
   test("passes a feature the runtime only emulates", () => {
     expect(
-      gate.refusal("pi_coding_agent", {
+      partialGate.refusal("claude_agent_sdk", {
         permission_mode: "default",
         mcp_servers: [mcpServer],
       }),
@@ -71,20 +71,18 @@ describe("RuntimeFeatureGate", () => {
 
   test("refuses a feature the runtime declares none, naming it", () => {
     expect(
-      gate.refusal("pi_coding_agent", {
+      partialGate.refusal("claude_agent_sdk", {
         permission_mode: "auto",
         mcp_servers: [mcpServer],
       }),
-    ).toBe("Runtime pi_coding_agent does not support classifier_review");
+    ).toBe("Runtime claude_agent_sdk does not support classifier_review");
   });
 
   test("refuses a kind no installed runtime serves", () => {
-    expect(
-      new RuntimeFeatureGate([full]).refusal("pi_coding_agent", {
-        permission_mode: "default",
-      }),
-    ).toBe(
-      "Runtime pi_coding_agent is not installed (installed: claude_agent_sdk)",
+    // A kind only a newer contract names.
+    const other = "other_runtime" as string as RuntimeKind;
+    expect(gate.refusal(other, { permission_mode: "default" })).toBe(
+      "Runtime other_runtime is not installed (installed: claude_agent_sdk)",
     );
   });
 });
