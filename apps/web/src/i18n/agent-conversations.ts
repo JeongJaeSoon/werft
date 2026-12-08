@@ -79,6 +79,8 @@ export const agentConversationsKo = {
     "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
+  "agent.conversations.detail.slackOnlyMessage":
+    "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
   "agent.conversations.detail.source.web": "웹 콘솔",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "에이전트 답",
@@ -176,6 +178,8 @@ export const agentConversationsEn: Record<
     "Not known: this turn is from before reads were recorded",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
+  "agent.conversations.detail.slackOnlyMessage":
+    "This message came from Slack. Read its text in Slack.",
   "agent.conversations.detail.source.web": "Web console",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "Agent's answer",
@@ -274,6 +278,8 @@ export const agentConversationsJa: Record<
     "記録を始める前のターンのため、わかりません",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
+  "agent.conversations.detail.slackOnlyMessage":
+    "Slackで受け取ったメッセージです。本文はSlackで見てください。",
   "agent.conversations.detail.source.web": "ウェブコンソール",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "エージェントの返信",

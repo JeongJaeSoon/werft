@@ -102,7 +102,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft のお知らせ · <@U0ASKER> 作業の空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+                "text": "ℹ️ Werft のお知らせ · <@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -111,7 +111,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "text": "<@U0ASKER> 作業の空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+        "text": "<@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
         "threadTs": "100.000100"
       }
     ],

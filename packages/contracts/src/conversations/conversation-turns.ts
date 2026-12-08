@@ -215,6 +215,21 @@ export const readConversationTurnResponseSchema = z
         })
         .strict(),
     ),
+    /**
+     * A Slack message the turn answered whose record Werft has let go: its
+     * text is Slack's alone. `slack` is its place, null when the turn kept
+     * none. Absent from an older server.
+     */
+    slack_only: z
+      .object({
+        slack: z
+          .object({ ts: slackTsSchema, url: z.string().url() })
+          .strict()
+          .nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
     /** A `reply` decision's answer; null for any other turn. */
     answer: z
       .object({
