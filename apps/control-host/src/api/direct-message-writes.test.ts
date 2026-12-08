@@ -146,7 +146,7 @@ function world(deny: readonly string[] = []) {
           `SELECT a.status, a.dm_enabled, r.id AS release_id,
              r.connection_id, r.runtime_config_snapshot AS snapshot
            FROM agents a LEFT JOIN agent_releases r ON r.id = a.active_release_id
-           WHERE a.workspace_id = $1 AND a.id = $2`,
+           WHERE a.workspace_id = $1 AND a.id = $2 AND a.deleted_at IS NULL`,
           [workspace, agentId],
         )
       ).rows;
@@ -388,6 +388,28 @@ describe("writing to an agent in the person's own DM", () => {
     });
   });
 
+  test("a deleted agent answers as one never there: 404, no conversation row", async () => {
+    const deleted = await agent();
+    const me = await person();
+    await joinManagingTeam(deleted, me);
+    await client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [deleted, me],
+    );
+    const { service } = world();
+    const missing = await refusal(
+      service.post(callerOf(me), randomUUID(), async () => message()),
+    );
+    expect(
+      await refusal(service.post(callerOf(me), deleted, async () => message())),
+    ).toEqual(missing);
+    expect(await rows(deleted)).toEqual({
+      conversations: 0,
+      inputs: 0,
+      turns: 0,
+    });
+  });
+
   test("an API key reaches no DM: refused before the body is read, the refusal recorded", async () => {
     const agentId = await agent();
     const me = await person();
@@ -440,6 +462,27 @@ describe("writing to an agent in the person's own DM", () => {
       ).code,
     ).toBe("BAD_REQUEST");
     expect((await rows(agentId)).inputs).toBe(0);
+  });
+
+  test("a first message holding a NUL or a lone surrogate that skipped the route's check is 400, leaving no conversation row", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    for (const body of ["a\u0000b", "a\ud800b", "\udc00"]) {
+      expect(
+        (
+          await refusal(
+            service.post(callerOf(me), agentId, async () => message({ body })),
+          )
+        ).code,
+      ).toBe("BAD_REQUEST");
+    }
+    expect(await rows(agentId)).toEqual({
+      conversations: 0,
+      inputs: 0,
+      turns: 0,
+    });
+    expect(queued).toHaveLength(0);
   });
 
   test("a topic of another person's DM is 404, nothing kept there", async () => {

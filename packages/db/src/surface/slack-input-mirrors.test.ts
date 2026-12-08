@@ -320,6 +320,53 @@ describe("whose DM a web DM message goes to", () => {
       expect.objectContaining({ place: "open_dm", dmUserId: current }),
     ]);
   });
+
+  test("relinked to another Slack account, a message in the very topic placed for the one before skips that topic's thread: the DM is opened for the one now, or its placed DM taken", async () => {
+    const dm = await dmOf({});
+    const before = await dm.topic({
+      channelId: "D0OLDACCOUNT",
+      threadTs: "1700000000.000500",
+    });
+    // Placed under the link before, which is older still.
+    await client.query(
+      "UPDATE conversation_topics SET created_at = created_at - interval '1 minute' WHERE id = $1",
+      [before],
+    );
+    await client.query(
+      "UPDATE linked_accounts SET created_at = created_at - interval '2 minutes' WHERE user_id = $1",
+      [dm.personId],
+    );
+    const still = await dm.input(before);
+    expect(await owedFor(still)).toEqual([
+      expect.objectContaining({
+        place: "known",
+        channelId: "D0OLDACCOUNT",
+        threadTs: "1700000000.000500",
+      }),
+    ]);
+    await client.query("DELETE FROM conversation_inputs WHERE id = $1", [
+      still,
+    ]);
+    await unlink(dm.personId);
+    const current = slackIdOf();
+    await dm.linked(dm.personId, current);
+    const inputId = await dm.input(before);
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({ place: "open_dm", dmUserId: current }),
+    ]);
+    await dm.topic({
+      channelId: "D0NEWACCOUNT",
+      threadTs: "1700000000.000600",
+    });
+    expect(await owedFor(inputId)).toEqual([
+      expect.objectContaining({
+        place: "known",
+        channelId: "D0NEWACCOUNT",
+        threadTs: "",
+        senderSlackUserId: current,
+      }),
+    ]);
+  });
 });
 
 describe("a web input whose mirror never got on its way", () => {

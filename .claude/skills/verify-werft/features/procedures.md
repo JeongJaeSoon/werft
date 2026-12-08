@@ -1226,7 +1226,7 @@ ap_post "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-
 ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
 ```
 
-기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`, `reason_code` `role`)이고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
+기대: 4의 쓰기는 201 `not_started` null이고, 끄기 전 턴은 `waiting`(`reason` `queued`)이다. 끈 뒤 턴은 `ended`·`end_reason` `dm_turned_off`이고 줄은 `ended`(`{"outcome":"failed","reason":"dm_turned_off"}`)다. 멈춘 직후(45초 전)에 쓰면 멈추던 런타임의 열린 요청이 턴을 가져가 줄이 `leased`로 남고, 끄기가 그 턴을 끝내지 않는다. 5의 쓰기는 201 `not_started` `rollout_not_on`·턴 없음이고, 끈 뒤 읽기는 `not_started` `dm_off`다. 6의 key는 403 `FORBIDDEN`(`This principal does not hold conversation.post`)이고, 쓸 수 있는 개인 key라 `reason_code`는 `role`이다(폐기했거나 DB에 없는 key는 `disabled`). 그리고 `authz_decisions`에 `conversation.post` deny 한 줄이 는다. 거울이 `not_target`인 글의 다시 보내기는 409 `REVISION_CONFLICT`(`reason_code` `not_unconfirmed`)다. 소스: `apps/control-host/src/api/routes/surface/direct-message-writes.ts`, `packages/platform/src/conversations/direct-message-writes.ts`, `web-inputs.ts`.
 
 ## P-A1 — a1 완료 조건 실제 출력
 

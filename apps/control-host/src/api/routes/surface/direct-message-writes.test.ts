@@ -90,11 +90,14 @@ describe("POST /v1/agents/{id}/dm/messages", () => {
     ]);
   });
 
-  test("a body past CONVERSATION_TURN_TEXT_MAX, empty, a bad key or topic, or another field is 400; a body too large 413", async () => {
+  test("a body past CONVERSATION_TURN_TEXT_MAX, empty, holding a NUL or a lone surrogate, a bad key or topic, or another field is 400; a body too large 413", async () => {
     const statuses: number[] = [];
     for (const body of [
       { ...valid, body: "x".repeat(CONVERSATION_TURN_TEXT_MAX + 1) },
       { ...valid, body: "" },
+      { ...valid, body: "a\u0000b" },
+      { ...valid, body: "a\ud800b" },
+      { ...valid, body: "a\udc00" },
       { ...valid, client_message_id: "has space" },
       { ...valid, topic_id: "not-a-topic" },
       { ...valid, extra: true },
@@ -108,11 +111,13 @@ describe("POST /v1/agents/{id}/dm/messages", () => {
       body: "x".repeat(REQUEST_BODY_MAX_BYTES),
     });
     statuses.push((await app({ post: reading }).request(url, init)).status);
-    expect(statuses).toEqual([400, 400, 400, 400, 400, 400, 413]);
-    // Exactly the limit is taken.
+    expect(statuses).toEqual([
+      400, 400, 400, 400, 400, 400, 400, 400, 400, 413,
+    ]);
+    // Exactly the limit is taken, a surrogate pair among it.
     const { url: at, init: atInit } = post({
       ...valid,
-      body: "x".repeat(CONVERSATION_TURN_TEXT_MAX),
+      body: `${"x".repeat(CONVERSATION_TURN_TEXT_MAX - 2)}\u{1F600}`,
     });
     expect((await app({ post: reading }).request(at, atInit)).status).toBe(201);
   });

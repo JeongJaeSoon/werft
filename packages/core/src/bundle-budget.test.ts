@@ -175,8 +175,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // 172,628 (3 over its budget), so it takes 128 bytes more; ./forms, at
   // 169,660, fits. The web DM's write and mirror resend schemas put ./forms
   // 110 bytes over main's 169,695 (77 over its budget), so it takes 128
-  // bytes more; ./schemas, at 172,778, fits.
-  "./schemas": 168 * 1024 + 768,
+  // bytes more; ./schemas, at 172,778, fits. The body check refusing a NUL
+  // or a lone surrogate and the im:write bot scope then put ./schemas 32
+  // bytes over that, at 172,810 (10 over its budget), so it takes 128 bytes
+  // more; ./forms, at 169,836, fits.
+  "./schemas": 168 * 1024 + 896,
   "./forms": 165 * 1024 + 896,
 };
 

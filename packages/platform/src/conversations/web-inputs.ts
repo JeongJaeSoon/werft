@@ -10,6 +10,7 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   clientMessageIdSchema,
+  storesAsSent,
   type UserId,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
@@ -213,6 +214,27 @@ export type ReceiveWebInputResult =
     }
   | { outcome: "invalid"; field: "client_message_id" | "body" };
 
+/**
+ * The checks `receive` makes of the message itself, for a caller to make
+ * before it writes any row of its own.
+ */
+export function invalidWebInputField(
+  input: Pick<ReceiveWebInput, "clientMessageId" | "body">,
+): "client_message_id" | "body" | null {
+  if (!clientMessageIdSchema.safeParse(input.clientMessageId).success) {
+    return "client_message_id";
+  }
+  // Longer than a turn's input could never be answered: not kept either.
+  if (
+    input.body.length === 0 ||
+    input.body.length > CONVERSATION_TURN_TEXT_MAX ||
+    !storesAsSent(input.body)
+  ) {
+    return "body";
+  }
+  return null;
+}
+
 export function createWebInputService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   inputs: ConversationInputStore;
@@ -222,19 +244,8 @@ export function createWebInputService(deps: {
   async function receive(
     input: ReceiveWebInput,
   ): Promise<ReceiveWebInputResult> {
-    const clientMessageId = clientMessageIdSchema.safeParse(
-      input.clientMessageId,
-    );
-    if (!clientMessageId.success) {
-      return { outcome: "invalid", field: "client_message_id" };
-    }
-    // Longer than a turn's input could never be answered: not kept either.
-    if (
-      input.body.length === 0 ||
-      input.body.length > CONVERSATION_TURN_TEXT_MAX
-    ) {
-      return { outcome: "invalid", field: "body" };
-    }
+    const field = invalidWebInputField(input);
+    if (field !== null) return { outcome: "invalid", field };
     if (
       input.grant?.action !== "conversation.post" ||
       input.grant.decision.outcome !== "allow"
@@ -285,7 +296,7 @@ export function createWebInputService(deps: {
       requesterUserId: input.requesterUserId,
       conversationId: conversation.id,
       topicId: input.topicId,
-      clientMessageId: clientMessageId.data,
+      clientMessageId: clientMessageIdSchema.parse(input.clientMessageId),
       body: input.body,
     });
     switch (taken.outcome) {

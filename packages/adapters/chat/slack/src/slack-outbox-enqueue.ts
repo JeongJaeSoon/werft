@@ -87,9 +87,9 @@ export async function enqueueSlackInstructions(deps: {
 }
 
 /**
- * Until when no DM is opened after Slack rate-limited `conversations.open`,
- * and how many times in a row it did: kept across passes by the role, as a
- * judgment's wait is (`askAgainAfter`).
+ * Until when no DM is opened after `conversations.open` failed, and how many
+ * times in a row it did: kept across passes by the role, as a judgment's
+ * wait is (`askAgainAfter`).
  */
 export type SlackDmOpenWait = { until: number; streak: number };
 
@@ -98,8 +98,8 @@ export type SlackDmOpenWait = { until: number; streak: number };
  * from the web is, its sources the input itself. A DM no topic placed yet is
  * opened first, for this person's own message alone; one the app may not
  * open, or Slack refused to, or a DM turned off, leaves the input on the web.
- * Slack not answering leaves it for the next pass, until the outbox's hold
- * ends it; Slack rate-limiting stops every open until `dmOpenWait` is over.
+ * Slack not answering, or rate-limiting, leaves it for a later pass, until
+ * the outbox's hold ends it: no DM is opened until `dmOpenWait` is over.
  */
 export async function enqueueSlackInputMirrors(deps: {
   outbox: Pick<SurfaceOutboxDue, "unmirroredInputs" | "dropInputMirror"> &
@@ -138,19 +138,23 @@ export async function enqueueSlackInputMirrors(deps: {
         };
         wait.streak = 0;
       } catch (error) {
-        if (error instanceof SlackRateLimitedError) {
+        const refused =
+          error instanceof SlackApiError &&
+          error.answered &&
+          !(error instanceof SlackRateLimitedError);
+        // A rate limit waits as it asked; no answer, one unread or a 5xx
+        // from 10 s, doubling to 5 min.
+        if (!refused) {
           wait.streak += 1;
           wait.until =
             deps.now() +
             askAgainAfter(
               wait.streak,
-              error.retryAfterStated ? error.retryAfterSeconds * 1000 : 0,
+              error instanceof SlackRateLimitedError && error.retryAfterStated
+                ? error.retryAfterSeconds * 1000
+                : 0,
             );
         }
-        const refused =
-          error instanceof SlackApiError &&
-          error.answered &&
-          !(error instanceof SlackRateLimitedError);
         deps.logger.warn(
           refused
             ? "Slack refused to open a person's DM; their web input stays on the web"

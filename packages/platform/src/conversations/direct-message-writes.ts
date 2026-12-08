@@ -24,6 +24,7 @@ import type { DirectMessageReadStore } from "./ports/direct-message-read-store.t
 import {
   type ConversationPostGrant,
   createWebInputService,
+  invalidWebInputField,
   type WebInputTurnStart,
   type WebInputTurns,
 } from "./web-inputs.ts";
@@ -129,6 +130,14 @@ export function createDirectMessageWriteService(deps: {
     ): Promise<PostDmMessageResponse> {
       const principal = await person(caller);
       const request = await body();
+      // The receipt's own checks, before a conversation row is made for it.
+      const invalid = invalidWebInputField({
+        clientMessageId: request.client_message_id,
+        body: request.body,
+      });
+      if (invalid !== null) {
+        throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
+      }
       const workspaceId = caller.ownerId;
       const usage = await deps.usage.usageOf(workspaceId, agentId, {
         userId: principal.id,

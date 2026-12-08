@@ -745,6 +745,19 @@ describe("manifest check at a start of the API", () => {
     expect(slackAppGrants(record, "chat:write")).toBe(true);
   });
 
+  test("an install approved before im:write asks for a reapproval of it alone, and opens no DM until a new install holds it", async () => {
+    const { service, installBot } = await installedApp(["im:write"]);
+    expect(
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
+    ).toEqual({ missing_scopes: ["im:write"] });
+    expect(slackAppGrants(await installBot.record(), "im:write")).toBe(false);
+    await installBot.reinstall([...BOT_SCOPES]);
+    expect(
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
+    ).toBeNull();
+    expect(slackAppGrants(await installBot.record(), "im:write")).toBe(true);
+  });
+
   test("a start reads the token's scopes again, so a grant Slack narrowed asks for a reapproval", async () => {
     const { service, installBot } = await installedApp();
     expect(
