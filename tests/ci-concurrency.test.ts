@@ -453,10 +453,11 @@ describe("ci.yml main push group", () => {
     string,
     Job & { needs?: string | string[]; steps?: Step[] }
   >;
-  const waits = (github: Record<string, unknown>) => {
+  const waits = (github: Record<string, unknown>, reused = "") => {
     const steps = jobs["main-push-delay"]?.steps ?? [];
     expect(steps).toHaveLength(1);
-    return Boolean(evaluate(steps[0]?.if ?? "", { github }));
+    const needs = { changes: { outputs: { reused } } };
+    return Boolean(evaluate(steps[0]?.if ?? "", { github, needs }));
   };
 
   test("only a main push a newer push can cancel waits before its heavy jobs", () => {
@@ -489,6 +490,40 @@ describe("ci.yml main push group", () => {
     expect(waits(branch)).toBe(false);
   });
 
+  test("a push that reuses its tree's PR run passes the delay without sleeping, and nothing behind it is skipped", () => {
+    const single = push("fix: a (#5)");
+    const run = "https://github.com/o/r/actions/runs/1";
+    expect(waits(single, run)).toBe(false);
+    // Only the step is skipped: a skipped delay job would skip check-part's
+    // unit parts that a reused run still has to run.
+    expect((jobs["main-push-delay"] as { if?: string } | undefined)?.if).toBe(
+      undefined,
+    );
+    const checkPart = jobs["check-part"] as { if?: string } | undefined;
+    expect(checkPart?.if).toContain("needs.changes.outputs.reused != ''");
+    expect(jobs["check-part"]?.needs).toContain("main-push-delay");
+  });
+
+  test("the delay stays out of the baseline ratchet and the check verdict", () => {
+    const ratchet = jobs["baseline-ratchet"] as
+      | { if?: string; needs?: unknown }
+      | undefined;
+    // The ratchet runs only on pull requests, where the delay never sleeps,
+    // and must not wait for it.
+    expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
+    expect(ratchet?.needs).toBe(undefined);
+    const check = jobs.check;
+    expect(check?.needs).toContain("baseline-ratchet");
+    expect(check?.needs).not.toContain("main-push-delay");
+    const verdict = check?.steps?.find(
+      (step) => (step as { id?: string }).id === "verdict",
+    ) as { env?: Record<string, string>; run?: string } | undefined;
+    expect(verdict?.env?.BASELINE).toBe(
+      `\${{ needs.baseline-ratchet.result }}`,
+    );
+    expect(JSON.stringify(verdict)).not.toContain("main-push-delay");
+  });
+
   test("every job that checks out code waits behind the delay, but the plan and static checks", () => {
     const needsOf = (name: string): string[] => {
       const needs = jobs[name]?.needs ?? [];
@@ -502,9 +537,14 @@ describe("ci.yml main push group", () => {
       }
       return seen;
     };
-    // The delay starts with the run, not after the plan.
-    expect(needsOf("main-push-delay")).toEqual([]);
-    const prompt = new Set(["changes", "static", "docs-checks"]);
+    // The delay reads the plan's reuse verdict, so it starts after the plan.
+    expect(needsOf("main-push-delay")).toEqual(["changes"]);
+    const prompt = new Set([
+      "changes",
+      "static",
+      "baseline-ratchet",
+      "docs-checks",
+    ]);
     const checksOut = Object.entries(jobs)
       .filter(([, job]) =>
         (job.steps ?? []).some((step) =>

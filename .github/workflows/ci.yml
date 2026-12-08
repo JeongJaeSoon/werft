@@ -263,11 +263,15 @@ jobs:
 
   # A main push that a newer push can cancel (the main concurrency group above)
   # holds its heavy jobs here first, so a run a burst of merges cancels soon
-  # spends this one runner rather than a dozen. The plan and static jobs do not
-  # wait. Pull requests, manual runs and pushes that may carry a release commit
-  # pass straight through. A sleep, not an environment wait timer: that
-  # timer's minutes live in the repository settings, outside this file.
+  # spends this one runner rather than a dozen. The plan, static and
+  # baseline-ratchet jobs do not wait. Pull requests, manual runs, pushes that
+  # may carry a release commit and pushes that reuse their tree's PR run (little
+  # is left to hold) pass straight through. The skip is the step's, not the
+  # job's: a skipped job would skip every job behind it, reused unit parts too.
+  # A sleep, not an environment wait timer: that timer's minutes live in the
+  # repository settings, outside this file.
   main-push-delay:
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -277,6 +281,7 @@ jobs:
           && !github.event.commits[1]
           && !contains(github.event.head_commit.message, 'release')
           && !contains(github.event.head_commit.message, 'changelog')
+          && needs.changes.outputs.reused == ''
         env:
           DELAY_MINUTES: 5
         run: sleep "$((DELAY_MINUTES * 60))"
