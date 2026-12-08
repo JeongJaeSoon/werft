@@ -117,7 +117,7 @@ const DOWNLOAD_CONCURRENCY = 8;
  * 30s, until the startup budget (`WORKER_STARTUP_TIMEOUT_SEC`) stops it.
  */
 const STORE_RETRY_FIRST_MS = 1_000;
-const STORE_RETRY_MAX_MS = 30_000;
+const LONGEST_RETRY_WAIT_MS = 30_000;
 const UNSETTLED =
   "a transcript batch failed to mirror and has not been written since";
 
@@ -148,10 +148,9 @@ export type SessionCheckpointsOptions = {
   /** The provisioned root the engine runs in, and the manifest's `cwd`. */
   workspaceRoot: string;
   /**
-   * The engine's state directory. Its transcripts are moved onto the
-   * workspace volume and a restore writes the resumed one there; absent, the
-   * engine keeps them where it would and a resume hands it the transcript
-   * through the store.
+   * The engine's state directory. Its transcripts are moved onto the workspace
+   * volume and a restore writes the resumed one there; absent, the engine keeps
+   * them where it would and a resume hands it the transcript through the store.
    */
   engineStateDir?: string;
   /**
@@ -195,6 +194,7 @@ export type SessionCheckpointsOptions = {
    * `signal` aborts.
    */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  random?: () => number;
 };
 
 type Bound = {
@@ -309,10 +309,9 @@ function isTranscriptLimit(reason: RejectedCheckpoint["reason"]): boolean {
  * overwritten, and a publish that stops half way leaves orphans rather than
  * a manifest that names something missing.
  *
- * The caller holds the run's checkpoint lease for the whole of it, so no
- * tool the engine runs writes between the verdict and the commit. What the
- * engine does not run — a process a command detached from it — is not held
- * back.
+ * The caller holds the run's checkpoint lease for the whole of it, so no tool
+ * the engine runs writes between the verdict and the commit. What the engine
+ * does not run — a process a command detached from it — is not held back.
  *
  * A claim that names a checkpoint is restored from it before the engine
  * starts; see `restorePlan`.
@@ -380,7 +379,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           if (!signal.aborted && isRestoreOutage(caught)) {
             const retryInMs = Math.min(
               STORE_RETRY_FIRST_MS * 2 ** retries,
-              STORE_RETRY_MAX_MS,
+              LONGEST_RETRY_WAIT_MS,
             );
             this.#options.logger.warn("worker.checkpoint.restore_unavailable", {
               reason: describe(caught),
@@ -455,7 +454,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         if (signal.aborted || !isObjectStoreOutage(caught)) throw caught;
         const retryInMs = Math.min(
           STORE_RETRY_FIRST_MS * 2 ** retries,
-          STORE_RETRY_MAX_MS,
+          LONGEST_RETRY_WAIT_MS,
         );
         this.#options.logger.warn("worker.checkpoint.store_unavailable", {
           reason: describe(caught),
@@ -474,10 +473,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    *
    * What needs no disk runs first, while the workspace is untouched: the
    * gateway's plan (whose fingerprint verdict is made against this worker's
-   * recomputed one, ), the manifest the claim pinned by digest — the
-   * authority for everything else — checked against the claim, this runtime
-   * and this workspace root, and the inherited transcript parts read and
-   * parsed.
+   * recomputed one, ), the manifest the claim pinned by digest — the authority
+   * for everything else — checked against the claim, this runtime and this
+   * workspace root, and the inherited transcript parts read and parsed.
    *
    * Then the old tree is cleared, to make room on the one disk the worker
    * has, and every object the manifest names is downloaded there and held to
@@ -594,13 +592,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     await store.ready();
     await store.verifyInherited(signal);
 
-    // On the workspace volume, the only disk a worker has, and so only once
-    // the tree it replaces is gone: the volume's quota must not have to hold
-    // both. Nothing reads that tree after a restore has a plan — this one
-    // replaces it, and so does any restore after one that fails from here.
-    // The restore moves the spool into the new `.git`, where its staged
-    // repository outlives it: later captures take the instructions commit's
-    // objects from it.
+    // On the workspace volume, the only disk a worker has, and so only once the
+    // tree it replaces is gone: the volume's quota must not have to hold both.
+    // Nothing reads that tree after a restore has a plan — this one replaces
+    // it, and so does any restore after one that fails from here. The restore
+    // moves the spool into the new `.git`, where its staged repository outlives
+    // it: later captures take the instructions commit's objects from it.
     signal.throwIfAborted();
     await clearWorkspace(workspaceRoot, signal);
     signal.throwIfAborted();
@@ -745,16 +742,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * Where the engine keeps its transcripts (its runtime module says where
-   * under its state directory), moved onto the workspace volume: HOME is a
-   * tmpfs paid for out of the worker's
-   * memory, and a transcript is bounded by `MAX_TRANSCRIPT_BYTES`, not by
-   * that. A link into a `workerScratch` directory, made again on every call,
-   * since a restore that started over cleared the directory it pointed at.
-   * Left alone when it is a directory of its own, and when the workspace has
-   * no `.git` to hold one. The engine runs as this worker's user and can move
-   * the link or what it points at; that only misplaces its own transcript,
-   * whose copy of record is the mirror.
+   * Where the engine keeps its transcripts (its runtime module says where under
+   * its state directory), moved onto the workspace volume: HOME is a tmpfs paid
+   * for out of the worker's memory, and a transcript is bounded by
+   * `MAX_TRANSCRIPT_BYTES`, not by that. A link into a `workerScratch`
+   * directory, made again on every call, since a restore that started over
+   * cleared the directory it pointed at. Left alone when it is a directory of
+   * its own, and when the workspace has no `.git` to hold one. The engine runs
+   * as this worker's user and can move the link or what it points at; that only
+   * misplaces its own transcript, whose copy of record is the mirror.
    */
   async #transcriptsDirectory(): Promise<string | undefined> {
     const { engineStateDir, runtime, workspaceRoot } = this.#options;
@@ -1219,10 +1215,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   /**
    * One put, sent again for as long as the store (or the egress proxy in
    * front of it, whose bodies for every worker leave no room) answers 503:
-   * after its retry-after, else a backoff. The body waits on this worker's
-   * disk, not in the proxy. The store's own retries come first and do not
-   * wait. A given-up attempt stops waiting at once: nothing it writes after
-   * that can count.
+   * after its retry-after and up to a second more, else a backoff. A bundle
+   * waits in this worker's spool, untracked parts are read again from the
+   * workspace and outputs stay in memory. The store's own retries come first
+   * and do not wait. A given-up attempt stops waiting at once: nothing it
+   * writes after that can count.
    */
   async #putUnlessBusy(
     context: CheckpointCaptureContext,
@@ -1238,8 +1235,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       } catch (caught) {
         if (!answeredBusy(caught) || given.aborted) throw caught;
         const retryInMs =
-          retryAfterMs(caught) ??
-          Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, STORE_RETRY_MAX_MS);
+          retryAfterMs(caught, this.#options.random ?? Math.random) ??
+          Math.min(STORE_RETRY_FIRST_MS * 2 ** retries, LONGEST_RETRY_WAIT_MS);
         this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
           key,
           retries,
@@ -1909,13 +1906,16 @@ function answeredBusy(error: unknown): boolean {
 }
 
 /**
- * A 503's retry-after in whole seconds, the only form the proxy sends; the
- * Node handler lowercases header names. A 0 takes the backoff instead.
+ * A 503's retry-after in whole seconds and up to a second more that `draw`
+ * picks, never past the longest wait, since the store's own value may be a
+ * day. The Node handler lowercases header names. A 0 takes the backoff instead.
  */
-function retryAfterMs(error: unknown): number | undefined {
+function retryAfterMs(error: unknown, draw: () => number) {
   const value = (error as { $response?: { headers?: Record<string, string> } })
     .$response?.headers?.["retry-after"];
-  return /^[1-9]\d*$/.test(value ?? "") ? Number(value) * 1000 : undefined;
+  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
+  const spread = Math.floor(draw() * 1000);
+  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {

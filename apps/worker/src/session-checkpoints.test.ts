@@ -166,6 +166,7 @@ function harness(
     ) => RuntimeFingerprint[];
     instructionsCommit?: () => string | null;
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+    random?: () => number;
     engineStateDir?: string;
     transcriptLimits?: { partBytes: number; totalBytes: number };
     outputLimits?: {
@@ -215,6 +216,7 @@ function harness(
       ? {}
       : { instructionsCommit: options.instructionsCommit }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+    ...(options.random === undefined ? {} : { random: options.random }),
     ...(options.engineStateDir === undefined
       ? {}
       : { engineStateDir: options.engineStateDir }),
@@ -1454,6 +1456,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
       sleep: async (ms) => {
         slept.push(ms);
       },
+      random: () => 0,
     });
     const { claim, mirror } = await opened(h);
     await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
@@ -1477,6 +1480,104 @@ describe("a publish that fails for a reason other than the mirror", () => {
 
     expect(ref).not.toBeNull();
     expect(slept).toEqual([7_000, 2_000, 4_000, 1_000]);
+  });
+
+  test("a retry-after wait gets up to a second of spread, so busy workers do not resend together", async () => {
+    const slept: number[] = [];
+    const draws = [0, 0.5, 0.999];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+      random: () => draws.shift() ?? 0,
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    const answers = [
+      answered(503, "1"),
+      answered(503, "1"),
+      answered(503, "1"),
+      answered(503),
+    ];
+    h.objects.putImmutable = async (key, body, options) => {
+      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
+      if (next !== undefined) throw next;
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).not.toBeNull();
+    // The backoff with no retry-after takes no spread and no draw.
+    expect(slept).toEqual([1_000, 1_500, 1_999, 8_000]);
+    expect(draws).toEqual([]);
+  });
+
+  test("a retry-after of a day or past the timer's range waits at most 30 seconds", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+      random: () => 0.999,
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    const answers = [
+      answered(503, "86400"),
+      answered(503, "2147484"),
+      answered(503, "30"),
+    ];
+    h.objects.putImmutable = async (key, body, options) => {
+      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
+      if (next !== undefined) throw next;
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([30_000, 30_000, 30_000]);
+  });
+
+  test("a retry-after past the timer's range does not resend in a hot loop", async () => {
+    const abandonment = new AbortController();
+    const h = harness({ captureWorkspace: captured(), gateway: handing() });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let bundlePuts = 0;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) {
+        bundlePuts += 1;
+        throw answered(503, "2147484");
+      }
+      return putImmutable(key, body, options);
+    };
+    const giveUp = setTimeout(() => abandonment.abort(), 300);
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      abandoned: abandonment.signal,
+    });
+    clearTimeout(giveUp);
+
+    expect(ref).toBeNull();
+    // The real timer: an overflowed wait would fire every millisecond.
+    expect(bundlePuts).toBe(1);
   });
 
   test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
