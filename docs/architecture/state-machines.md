@@ -1648,20 +1648,33 @@ M1은 `speak`인 `m1_to_task` 답글이 By The Way(묻기만 하는 글, `btw`)�
 
 ### 웹 입력 턴의 시작
 
-사람이 웹 DM에 쓴 글(`conversation_inputs`의 한 줄)이 대화 턴이 된다. 입력이 가리키는 `web_input` 턴 줄은 글을 담아 둘 뿐 늘 `received`로 남는다. 실제로 도는 턴은 따로 쓰는 출처 `m2` 턴이고, 그 출처(`sources.direct`)는 입력 하나다. 받기(`receive`)가 입력을 받거나(`taken`) 같은 요청이 다시 와서 그 입력을 돌려줄 때(`replayed`) 턴 시작을 부르고, 그 결과를 받기 결과의 `turn`에 싣는다. 턴이 거절돼도 입력은 저장된 채 남는다. DM만 이 길을 탄다.
+사람이 웹 DM에 쓴 글(`conversation_inputs`의 한 줄)이 대화 턴이 된다. 입력이 가리키는 `web_input` 턴 줄은 글을 담아 둘 뿐 늘 `received`로 남는다. 실제로 도는 턴은 따로 쓰는 출처 `m2` 턴이고, 그 출처(`sources.direct`)는 입력 하나다. 받기(`receive`)가 입력을 받거나(`taken`) 같은 요청이 다시 와서 그 입력을 돌려줄 때(`replayed`) 턴 시작을 부르고, 그 결과를 받기 결과의 `turn`에 싣는다. 턴이 거절돼도 입력은 저장된 채 남는다. 다만 개인 대화(`dm_enabled`)가 꺼진 에이전트에 온 DM은 받기가 저장하기 전에 거절한다(`refused`, `dm_off`). 저장해 두면 다시 켠 뒤 같은 요청이 다시 올 때 꺼진 동안 쓴 글에 답하게 되기 때문이다. DM만 이 길을 탄다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| 입력 있음, 그 입력을 출처로 한 `m2` 턴 없음 | `m2` 턴 `running`, permit, 큐 항목 | DM 대화이고, 입력이 그 사람의 것이며 같은 주제에 있다. 에이전트가 `active`이고 rollout이 `on`이다(둘 다 잠근 채 읽는다). 활성 릴리스와 이 빌드가 돌리는 연결이 있고, 글이 턴의 입력 한도 안이다. 턴(요청자 그 사람, Slack 설치 없음)과 permit(root 그 사람)을 한 transaction에 쓰고, 입력 id의 첫 시도(attempt 1)로 `called` 등급에 넣는다. 큐에서 받을 시간(`takeBy`)은 멘션 턴과 같은 `PERSON_TURN_TAKE_MS`(30분)다 | 받기 뒤 턴 시작 |
+| 입력 있음, 그 입력을 출처로 한 `m2` 턴 없음 | `m2` 턴 `running`, permit, 큐 항목 | DM 대화이고, 입력이 그 사람의 것이며 같은 주제에 있다. 에이전트가 `active`이고 개인 대화가 켜져 있으며 rollout이 `on`이다(셋 다 잠근 채 읽는다). 활성 릴리스와 이 빌드가 돌리는 연결이 있고, 글이 턴의 입력 한도 안이다. 턴(요청자 그 사람, Slack 설치 없음)과 permit(root 그 사람)을 한 transaction에 쓰고, 입력 id의 첫 시도(attempt 1)로 `called` 등급에 넣는다. 큐에서 받을 시간(`takeBy`)은 멘션 턴과 같은 `PERSON_TURN_TAKE_MS`(30분)다 | 받기 뒤 턴 시작 |
 | 〃 | 그대로, `duplicate` | 그 입력을 출처로 한 `m2` 턴이 이미 있거나, 큐가 그 입력의 첫 시도를 이미 가졌다(뒤의 경우 방금 쓴 permit을 끝낸다) | 턴 시작 |
 | 〃 | 그대로, `rollout_off` | rollout이 `on`이 아니거나, 큐에 넣는 사이 내려 큐가 `ended`로 답했다 | 턴 시작 |
 | 〃 | `m2` 턴 `running`, permit, 큐 항목 없음(시작은 오류로 끝남) | 턴과 permit을 커밋한 뒤 큐 넣기가 던졌다. 턴을 끝내지 않는다. 턴 끝내기 pass가 가져갈 기한 뒤에 다시 넣는다(아래 "웹 입력 턴의 끝"). 그 permit의 토큰은 아무도 쥐지 않고, 다시 넣을 때 새 토큰으로 바뀐다 | 턴 시작 |
 | 〃 | 그대로, `agent_inactive` | 에이전트가 `paused`·`archived`다 | 턴 시작 |
+| 입력 없음 | 그대로, 받기 `refused`(`dm_off`) | DM이고 에이전트의 개인 대화가 꺼져 있다(잠그지 않고 먼저 읽는다). 대화도 입력도 만들지 않고 턴을 묻지 않는다. 채널 입력과 없는 에이전트는 이 검사를 지나간다 | 받기 |
+| 입력 있음, 그 입력을 출처로 한 `m2` 턴 없음 | 그대로, `dm_off` | 받기가 켜짐으로 읽은 뒤 꺼졌다. 쓰기 전 판정이나 발급이 잠근 에이전트 줄에서 다시 읽어 거절한다. 턴도 permit도 쓰지 않는다 | 턴 시작 |
 | 〃 | 그대로, `unknown_input`·`unknown_conversation` | 입력이 다른 사람이나 다른 주제의 것이거나 없다. 대화가 DM이 아니다 | 턴 시작 |
 | 〃 | 그대로, `unknown_agent`·`no_active_release`·`connection_unavailable`·`too_long` | 에이전트·활성 릴리스·연결(이 빌드가 돌리는 runtime)이 없거나 글이 턴의 입력 한도보다 길다. 아무것도 쓰지 않는다 | 턴 시작 |
 | `m2` 턴 `running`, 시작 전 | `cancelled`(`rollout_lowered`) | rollout을 `on`에서 내렸다(4절 "내릴 때") | rollout 바꾸기 |
 
-거절 까닭이 여럿 겹치면 이 순서의 첫째로 답한다: 에이전트 삭제(`unknown_agent`), `archived`, `paused`(둘 다 `agent_inactive`), rollout `off`·`shadow`(`rollout_off`), 활성 릴리스 없음, 연결 없음(이 빌드가 돌리지 않는 runtime 포함), 글이 턴의 입력 한도보다 김(`too_long`). 순서는 `packages/platform/src/conversations/web-inputs.ts`의 `WEB_INPUT_TURN_REFUSAL_ORDER`와 `webInputTurnRefusal` 한 곳에 있다. 쓰기 전 판정(시작)과 transaction 안의 다시 보기(발급, 잠근 에이전트 줄로) 모두 이 함수를 부른다(`packages/platform/src/conversations/web-inputs.test.ts` "overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, the switch before the release, paused before the text", "every set of refusals that hold gives the earliest of them in the order").
+거절 까닭이 여럿 겹치면 이 순서의 첫째로 답한다: 에이전트 삭제(`unknown_agent`), `archived`, `paused`(둘 다 `agent_inactive`), 개인 대화 꺼짐(`dm_off`), rollout `off`·`shadow`(`rollout_off`), 활성 릴리스 없음, 연결 없음(이 빌드가 돌리지 않는 runtime 포함), 글이 턴의 입력 한도보다 김(`too_long`). 순서는 `packages/platform/src/conversations/web-inputs.ts`의 `WEB_INPUT_TURN_REFUSAL_ORDER`와 `webInputTurnRefusal` 한 곳에 있다. 쓰기 전 판정(시작)과 transaction 안의 다시 보기(발급, 잠근 에이전트 줄로) 모두 이 함수를 부른다(`packages/platform/src/conversations/web-inputs.test.ts` "overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, paused before one-to-one off, one-to-one off before the switch and the release, the switch before the release, paused before the text", "every set of refusals that hold gives the earliest of them in the order"). DM 읽기 API의 `not_started.reason`도 같은 함수로 정해서 같은 순서를 따른다(`dm_off`는 `agent_paused` 다음, `rollout_not_on` 앞).
+
+| 순서 | 까닭 | 턴 시작의 답 | DM 읽기의 `not_started.reason` |
+| --- | --- | --- | --- |
+| 1 | 에이전트 삭제 | `unknown_agent` | `agent_deleted` |
+| 2 | `archived` | `agent_inactive` | `agent_archived` |
+| 3 | `paused` | `agent_inactive` | `agent_paused` |
+| 4 | 개인 대화 꺼짐 | `dm_off` | `dm_off` |
+| 5 | rollout `off`·`shadow` | `rollout_off` | `rollout_not_on` |
+| 6 | 활성 릴리스 없음 | `no_active_release` | `no_active_release` |
+| 7 | 연결 없음 | `connection_unavailable` | `connection_unavailable` |
+| 8 | 글이 턴의 입력 한도보다 김 | `too_long` | `too_long` |
 
 막을 전이(괄호는 그 거절을 고정하는 시험):
 
@@ -1669,13 +1682,17 @@ M1은 `speak`인 `m1_to_task` 답글이 By The Way(묻기만 하는 글, `btw`)�
 - 다른 사람이나 다른 주제의 입력, 없는 입력으로 턴을 내지 않는다("an input of another person or another topic, or no input, makes no turn").
 - rollout이 `on`이 아니거나 에이전트가 `paused`·`archived`면 턴도 permit도 쓰지 않는다("an agent whose rollout is not on, or which is paused or archived, gets no turn and no permit").
 - 채널 대화의 웹 입력으로 여기서 턴을 내지 않는다("a channel conversation's web input makes no turn here").
+- 개인 대화가 꺼진 에이전트에 온 DM은 받기가 저장하지 않는다. 입력을 만들지 않고 턴을 묻지 않는다. 대화는 grant가 가리킨 것을 찾기만 한다(`packages/platform/src/conversations/web-inputs.test.ts` "a DM to an agent whose one-to-one conversations are off is refused before it is kept: only the granted conversation found, no input, no turn"). 채널 입력은 이 설정을 보지 않고, 없는 에이전트는 턴 시작의 `unknown_agent`에 맡긴다("one-to-one off refuses no channel input, and an agent gone is left to the turn start"). 권한 판정, 구성원 검사, grant의 대화와 맞춰 보기가 먼저다. 다른 대화의 grant를 가진 사람은 `dm_off`를 보지 못하고 `not_allowed`를 받는다("the one-to-one setting is read after the decision, membership and the grant's conversation, a refusal of any reading no agent").
+- 받기가 켜짐으로 읽은 뒤 꺼지면, 발급이 잠근 에이전트 줄에서 `dm_enabled`를 다시 읽어 `dm_off`로 거절한다. 턴도 permit도 쓰지 않고, 다시 켜면 같은 입력이 턴이 된다(`packages/db/src/conversations/web-input-turns.test.ts` "one-to-one conversations turned off after the start judged them on: the issue reads them under the agent's lock and refuses dm_off, no turn and no permit; paused still answers first"). 개인 대화 바꾸기는 rollout처럼 에이전트 줄을 쓰므로, 발급의 공유 잠금과 줄을 선다. 새 잠금은 없다.
+- 개인 대화를 끄면 아직 시작하지 않은 웹 DM 턴(queued, 큐에 넣기 전, 다시 시도를 기다림)이 `dm_turned_off`로 끝난다. 돌고 있는 턴과 채널의 웹 턴은 그대로다(6절 "끌 때").
+- 다시 시도할 차례에 개인 대화가 꺼져 있으면 다음 시도를 쓰지 않고 말 없이 놓는다(`apps/control-host/src/slack/web-turn-endings.test.ts` "a web input's try whose next comes after its agent's one-to-one conversations were turned off is let go: no next try, given up on with nothing said").
 - 입력 한도보다 긴 글은 받기가 저장하기 전에 거절한다(`packages/platform/src/conversations/web-inputs.test.ts` "a body longer than a turn's input is refused before it is taken"). 저장소가 거절한 받기는 턴을 묻지 않는다("nothing the store refuses asks for a turn").
 - 글이 너무 길거나, 활성 릴리스·연결이 없거나, 이 빌드가 돌리지 않는 runtime이면 아무것도 쓰지 않는다(`apps/control-host/src/api/web-input-turns.test.ts` "too long, no active release, a connection gone or a runtime this build does not run: nothing is written").
 - rollout을 `on`에서 내리면 시작하지 않은 웹 입력 턴도 취소된다(`packages/db/src/surface/conversation-rollout.test.ts` "each value held, value asked and caller goes as the table says: on only from shadow, one receipt for a change and none otherwise, leaving on cancels the turns not started and keeps report modes").
 
 지킬 성질:
 
-- rollout, 에이전트 상태, 릴리스, 연결, 앞선 턴의 모든 칸에서 턴은 모두가 허락할 때만 나고, 난 칸에서 다시 시작하면 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "every cell of rollout, agent status, release, connection and an earlier turn starts a turn only when all allow it").
+- rollout, 에이전트 상태, 개인 대화 설정, 릴리스, 연결, 앞선 턴의 모든 칸(144칸)에서 턴은 모두가 허락할 때만 나고, 난 칸에서 다시 시작하면 `duplicate`다(`apps/control-host/src/api/web-input-turns.test.ts` "every cell of rollout, agent status, one-to-one setting, release, connection and an earlier turn starts a turn only when all allow it").
 - 턴의 요청자는 그 사람이고, 출처는 입력 하나이며, permit은 그 사람의 예산에 잡히고, Slack 설치가 없다(`packages/db/src/conversations/web-input-turns.test.ts` "a web input becomes one m2 turn of its topic: the person its requester, the input its one source, a permit on the person's budget, no Slack installation").
 - 웹 입력 턴의 결정 도구는 `reply`와 `no_reply`뿐이다. 큐 항목에 그 둘만 싣고, 서버도 요청자가 사람이고 Slack 설치가 없는 턴을 같은 표로 다시 본다(`packages/platform/src/conversations/conversation-read-tools.test.ts` "a web turn may answer or stay quiet, and is refused a new task or a hand-off", `apps/control-host/src/api/web-input-turns.test.ts` "a web input's turn is queued as called under its input id, attempt 1, for the person, with reply and no_reply alone").
 - 받은 입력과 다시 온 같은 요청 모두 턴 시작을 부르고, 그 결과를 받기 결과가 싣는다(`packages/platform/src/conversations/web-inputs.test.ts` "a taken input, and a replay of it, each ask for its turn, whose start the result carries"). 거절 까닭은 저장하지 않는다. 다시 온 요청이 시작을 다시 부르므로, rollout을 올린 뒤의 재전송은 턴을 낼 수 있다.
@@ -1918,7 +1935,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
-| 켜짐 | 꺼짐 | 시작하지 않은 DM 대화 턴을 `dm_turned_off`로 끝낸다(아래 "끌 때"). 그 턴의 스레드마다 한 줄을 넣는다 | 에이전트를 관리하는 사람(웹 API, 앞 릴리스 콘솔의 DM 줄 저장) | "off ends the DM turns not started and the tries waiting, tells each DM thread once, and leaves a leased DM turn, the channel's turns and a web input's DM turn", "a console of the release before saving the DM row off turns them off, with both receipts" |
+| 켜짐 | 꺼짐 | 시작하지 않은 DM 대화 턴을 `dm_turned_off`로 끝낸다(아래 "끌 때"). 그 턴의 스레드마다 한 줄을 넣는다 | 에이전트를 관리하는 사람(웹 API, 앞 릴리스 콘솔의 DM 줄 저장) | "off ends the DM turns not started and the tries waiting, a web input's as a Slack message's, tells each DM thread once, and leaves the leased DM turns and the channel's turns", "a console of the release before saving the DM row off turns them off, with both receipts" |
 | 꺼짐 | 켜짐 | 끝낸 턴은 되살리지 않고 줄도 더 넣지 않는다. 다음 DM부터 받는다 | 같음 | "on again revives nothing and tells nothing more" |
 | 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 끝내지 않는다. 살아 있는 DM 줄의 `mode`만 이 값으로 맞춘다 | 같음 | "the value already stored writes no receipt and ends nothing", "a DM row a server of the release before turned is brought back to the setting by a save of the same value" |
 
@@ -1932,7 +1949,7 @@ DM binding 줄의 `mode`는 이 값을 따른다. 읽을 때는 DM 줄의 `mode`
 
 ### 끌 때(켜짐 → 꺼짐)
 
-같은 transaction에서 `endUnstartedAgentTurns`가 rollout을 내릴 때와 같은 순서(큐 잠금 → permit → 턴)로, 이 에이전트의 DM 대화(`conversations.kind = 'dm'`)에 속한 Slack 대화 턴 가운데 시작하지 않은 것을 끝낸다. 큐 행의 결과는 `{"outcome":"failed","reason":"dm_turned_off"}`다. 결정 없이 끝나 다시 시도를 기다리던 DM 시도(`endWaitingDmTries`)도 같은 이유로 닫고 맡겨 둔 입력을 지운다. `dm_turned_off`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 에이전트 줄을 공유 잠금으로 다시 읽어, DM 대화인데 꺼져 있으면 턴을 쓰지 않고 그 이벤트를 다시 보게 한다(`CarriedInboundChanged`). 다시 시도 발급은 아무 말 없이 놓는다(`rollout_off`). 그래서 끈 것이 커밋된 뒤에 시작하는 DM 턴은 없다. `leased`(시작한) 턴과 세션의 작업은 끝까지 돈다. 채널 턴과 웹 입력 턴(`slack_installation_id`가 없음)은 건드리지 않는다.
+같은 transaction에서 `endUnstartedAgentTurns`가 rollout을 내릴 때와 같은 순서(큐 잠금 → permit → 턴)로, 이 에이전트의 DM 대화(`conversations.kind = 'dm'`)에 속한 대화 턴(Slack DM의 턴과 웹 입력 턴, 운영자 턴은 빼고) 가운데 시작하지 않은 것을 끝낸다. 큐 행의 결과는 `{"outcome":"failed","reason":"dm_turned_off"}`다. 결정 없이 끝나 다시 시도를 기다리던 DM 시도(`endWaitingDmTries`)도 같은 이유로 닫고 맡겨 둔 입력을 지운다. `dm_turned_off`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 에이전트 줄을 공유 잠금으로 다시 읽어, DM 대화인데 꺼져 있으면 턴을 쓰지 않고 그 이벤트를 다시 보게 한다(`CarriedInboundChanged`). 다시 시도 발급은 아무 말 없이 놓는다(`rollout_off`). 그래서 끈 것이 커밋된 뒤에 시작하는 DM 턴은 없다. `leased`(시작한) 턴과 세션의 작업은 끝까지 돈다. 채널 턴은 웹 입력의 것이든 Slack의 것이든 건드리지 않는다. 끝낸 웹 입력 턴의 안내는 DM 읽기 API에서 그 턴의 `end_reason` `dm_turned_off`다. 큐 행이 없는 턴(큐에 넣기 전에 끝남)은 턴 줄의 `end_reason`으로 읽는다. 시험: `packages/db/src/surface/conversation-rollout.test.ts`의 "off ends the DM turns not started and the tries waiting, a web input's as a Slack message's, tells each DM thread once, and leaves the leased DM turns and the channel's turns", `packages/db/src/conversations/direct-message-reads.test.ts`의 "each end reads as its reason".
 
 끝낸 턴의 스레드마다 한 줄(`dmOff`: "이 에이전트는 지금 개인 대화를 받지 않아요")을 `tellCancelledThreads`로 넣는다(`conversation_reply`, 키 `dm_turned_off_notice:<턴 id>`). 묶음, 언어, savepoint, `untold_threads`는 4절 "내릴 때"와 같다.
 

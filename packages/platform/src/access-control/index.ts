@@ -17,6 +17,7 @@ export {
 export {
   agentPrivateError,
   isAgentPrivate,
+  permitted,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,

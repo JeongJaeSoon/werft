@@ -125,8 +125,13 @@ function world(
     /** What the topic's row says of it; a DM's unless given. */
     dm?: boolean;
     answer?: (ts: string) => ThreadPostText;
+    /** The agents there are, each with its one-to-one setting; none unless given. */
+    agents?: Record<string, boolean>;
+    /** The people in each agent's managing team; none unless given. */
+    inside?: readonly string[];
   } = {},
 ) {
+  const agentRows = options.agents ?? {};
   const dms: Dm[] = [];
   const dmOf = (agentId: string, person: string) => {
     const dm: Dm = {
@@ -231,14 +236,18 @@ function world(
       }),
     },
     agents: {
-      async agentOf() {
-        return null;
+      async agentOf(workspaceId, resource) {
+        return workspaceId === WORKSPACE &&
+          resource.kind === "agent" &&
+          resource.id in agentRows
+          ? resource.id
+          : null;
       },
       async isAdmin(_workspaceId, _agentId, userId) {
         return userId === USERS.agent_admin;
       },
-      async isInside() {
-        return false;
+      async isInside(_workspaceId, _agentId, userId) {
+        return options.inside?.includes(userId) ?? false;
       },
       async usageOf(_workspaceId, agentId, who) {
         const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
@@ -258,7 +267,14 @@ function world(
     authorization,
     store,
     postTexts: slack.postTexts,
-    agents: { get: async () => null },
+    agents: {
+      get: async (workspaceId: string, agentId: string) => {
+        const dmEnabled = agentRows[agentId];
+        return workspaceId !== WORKSPACE || dmEnabled === undefined
+          ? null
+          : ({ agent: { dm_enabled: dmEnabled } } as AgentRecord);
+      },
+    },
     catalog: { connections: {} },
     runtimeKinds: [],
   });
@@ -349,7 +365,8 @@ describe("who reads a DM through the person's own DM routes", () => {
   test("with no DM yet the list is empty and a topic not found, nothing read", async () => {
     const { service, calls } = world();
     const list = await service.listTopics(caller("member"), AGENT, query);
-    expect(list).toEqual({ items: [], next_cursor: null });
+    // The agent is not found here: nothing may be sent.
+    expect(list).toEqual({ items: [], next_cursor: null, dm_enabled: false });
     expect(
       await refusal(
         service.readTopic(
@@ -438,9 +455,9 @@ describe("a DM read on a decision", () => {
       },
     ];
     for (const grant of refused) {
-      expect(await refusal(reads(store).topics(grant, WORKSPACE, query))).toBe(
-        "FORBIDDEN",
-      );
+      expect(
+        await refusal(reads(store).topics(grant, WORKSPACE, AGENT, query)),
+      ).toBe("FORBIDDEN");
       expect(
         await refusal(reads(store).topic(grant, WORKSPACE, dm.topicId, query)),
       ).toBe("FORBIDDEN");
@@ -468,7 +485,7 @@ describe("a DM read on a decision", () => {
       conversationId,
       decision: { outcome: "allow", reason_code: "ok" },
     };
-    await reads(store).topics(grant, WORKSPACE, query);
+    await reads(store).topics(grant, WORKSPACE, AGENT, query);
     expect(
       await reads(store).topic(
         grant,
@@ -485,6 +502,7 @@ describe("a web message no turn answered", () => {
   type AgentState = {
     gone?: true;
     status?: "active" | "paused" | "archived";
+    dmEnabled?: boolean;
     rollout?: ConversationRollout | null;
     release?: null | { connection: string; model?: unknown; runtime?: unknown };
   };
@@ -525,7 +543,10 @@ describe("a web message no turn answered", () => {
           asked.push("agent");
           if (state.gone) return null;
           return {
-            agent: { status: state.status ?? "active" },
+            agent: {
+              status: state.status ?? "active",
+              dm_enabled: state.dmEnabled ?? true,
+            },
             active_release:
               release === null
                 ? null
@@ -558,7 +579,11 @@ describe("a web message no turn answered", () => {
       topicId,
       query,
     );
-    return { messages: read?.messages ?? [], asked };
+    return {
+      messages: read?.messages ?? [],
+      asked,
+      dmEnabled: read?.dm_enabled,
+    };
   }
 
   test("says why from the agent as it is now, in the order a turn's start refuses", async () => {
@@ -566,6 +591,9 @@ describe("a web message no turn answered", () => {
       [{ gone: true }, "agent_deleted"],
       [{ status: "archived", rollout: "off", release: null }, "agent_archived"],
       [{ status: "paused", rollout: "off", release: null }, "agent_paused"],
+      [{ status: "paused", dmEnabled: false }, "agent_paused"],
+      [{ dmEnabled: false, rollout: "shadow", release: null }, "dm_off"],
+      [{ dmEnabled: false }, "dm_off"],
       [{ rollout: "shadow", release: null }, "rollout_not_on"],
       [{ rollout: "off" }, "rollout_not_on"],
       [{ rollout: null }, "agent_deleted"],
@@ -619,6 +647,7 @@ describe("a web message no turn answered", () => {
     const cases: [AgentState, DmNotStartedReason][] = [
       [{ gone: true }, "agent_deleted"],
       [{ status: "paused" }, "agent_paused"],
+      [{ dmEnabled: false }, "dm_off"],
       [{ rollout: "shadow" }, "rollout_not_on"],
       [{ release: null }, "no_active_release"],
       [{ release: { connection: "gone" } }, "connection_unavailable"],
@@ -645,13 +674,94 @@ describe("a web message no turn answered", () => {
     ]);
   });
 
-  test("leaves the agent unread when every message has its turn", async () => {
+  test("reads the agent but not its rollout when every message has its turn", async () => {
     const { messages, asked } = await readWith({}, [
       webMessage([endedTurn()]),
       slackMessage(),
     ]);
     expect(messages.every((m) => m.not_started === null)).toBe(true);
-    expect(asked).toEqual([]);
+    expect(asked).toEqual(["agent"]);
+  });
+
+  test("a topic's read carries the agent's one-to-one setting, answered messages or not; an agent gone reads false", async () => {
+    const answered = [webMessage([endedTurn()])];
+    const cases: [AgentState, DmMessage[], boolean][] = [
+      [{}, answered, true],
+      [{ dmEnabled: false }, answered, false],
+      [{ dmEnabled: false }, [webMessage()], false],
+      [{ gone: true }, answered, false],
+    ];
+    for (const [state, messages, expected] of cases) {
+      const { dmEnabled } = await readWith(state, messages);
+      expect([JSON.stringify(state), dmEnabled]).toEqual([
+        JSON.stringify(state),
+        expected,
+      ]);
+    }
+  });
+});
+
+describe("whether a new DM message may be sent", () => {
+  test("the topic list carries the agent's one-to-one setting, with a DM or none yet", async () => {
+    for (const dmEnabled of [true, false]) {
+      const conversationId = conversationIdSchema.parse(randomUUID());
+      const agentsAsked: string[] = [];
+      const agents = {
+        get: async (_workspaceId: string, agentId: string) => {
+          agentsAsked.push(agentId);
+          return { agent: { dm_enabled: dmEnabled } } as AgentRecord;
+        },
+      };
+      const store: DirectMessageReadStore = {
+        dmConversation: async () => conversationId,
+        topics: async () => ({ items: [], nextCursor: null }),
+        topic: async () => null,
+        rollout: async () => "on",
+      };
+      const reads = createDirectMessageReads({
+        store,
+        postTexts: slackFake().postTexts,
+        agents,
+        catalog: { connections: {} },
+        runtimeKinds: [],
+      });
+      expect(
+        await reads.topics(
+          {
+            action: "conversation.view",
+            conversationId,
+            decision: { outcome: "allow", reason_code: "ok" },
+          },
+          WORKSPACE,
+          AGENT,
+          query,
+        ),
+      ).toEqual({ items: [], next_cursor: null, dm_enabled: dmEnabled });
+      expect(agentsAsked).toEqual([AGENT]);
+      // No DM yet: one of the agent's managing team may see it.
+      const { service } = world(undefined, {
+        agents: { [AGENT]: dmEnabled },
+        inside: [USERS.member],
+      });
+      expect(await service.listTopics(caller("member"), AGENT, query)).toEqual({
+        items: [],
+        next_cursor: null,
+        dm_enabled: dmEnabled,
+      });
+    }
+  });
+
+  test("to one outside its managing team, an agent with one-to-one conversations on lists as one that does not exist, byte for byte", async () => {
+    const missing = randomUUID();
+    const { service } = world(undefined, { agents: { [AGENT]: true } });
+    const hidden = await service.listTopics(caller("member"), AGENT, query);
+    const none = await service.listTopics(caller("member"), missing, query);
+    expect(JSON.stringify(hidden)).toBe(JSON.stringify(none));
+    expect(hidden).toEqual({ items: [], next_cursor: null, dm_enabled: false });
+    // A workspace admin sees every agent.
+    expect(
+      (await service.listTopics(caller("admin"), AGENT, query)).dm_enabled,
+    ).toBe(true);
   });
 });
 

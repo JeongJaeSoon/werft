@@ -1022,14 +1022,15 @@ export async function endMentionTurns(deps: {
       await deps.retries.letGo(turnId);
       return "retried";
     }
-    // Deleted since, the channel stopped, the agent paused, or the rollout
-    // off: as a first try, nothing said. An input gone with a stop that came
-    // after this pass read the try's end (and the channel on again) is said
-    // nothing too.
+    // Deleted since, the channel stopped, the agent paused, its one-to-one
+    // conversations off, or the rollout off: as a first try, nothing said.
+    // An input gone with a stop that came after this pass read the try's end
+    // (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
       started.outcome === "channel_stopped" ||
       started.outcome === "agent_inactive" ||
+      started.outcome === "dm_off" ||
       started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
         (await deps.retries.attemptOf(turnId)) === null)

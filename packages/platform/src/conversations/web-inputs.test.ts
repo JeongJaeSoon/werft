@@ -7,6 +7,7 @@ import {
   type ConversationTurnId,
   parseUserId,
 } from "@werft-ai/contracts";
+import type { AgentRecord } from "../agents/ports/agent-store.ts";
 import type {
   ConversationInputStore,
   ResendMirrorRequest,
@@ -27,19 +28,19 @@ import {
 } from "./web-inputs.ts";
 
 const allowed: WebInputTurnStanding = {
-  agent: { status: "active", rollout: "on" },
+  agent: { status: "active", rollout: "on", dmEnabled: true },
   release: true,
   connection: true,
   tooLong: false,
 };
 
 describe("why a web input's turn does not start", () => {
-  test("overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, the switch before the release, paused before the text", () => {
+  test("overlapping refusals give the first in the order: archived before the switch and the release, paused before the connection, paused before one-to-one off, one-to-one off before the switch and the release, the switch before the release, paused before the text", () => {
     const cells: [WebInputTurnStanding, string, string][] = [
       [
         {
           ...allowed,
-          agent: { status: "archived", rollout: "off" },
+          agent: { status: "archived", rollout: "off", dmEnabled: true },
           release: false,
         },
         "archived",
@@ -48,7 +49,7 @@ describe("why a web input's turn does not start", () => {
       [
         {
           ...allowed,
-          agent: { status: "paused", rollout: "on" },
+          agent: { status: "paused", rollout: "on", dmEnabled: true },
           connection: false,
         },
         "paused",
@@ -57,7 +58,34 @@ describe("why a web input's turn does not start", () => {
       [
         {
           ...allowed,
-          agent: { status: "active", rollout: "shadow" },
+          agent: { status: "paused", rollout: "on", dmEnabled: false },
+        },
+        "paused",
+        "agent_inactive",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "active", rollout: "shadow", dmEnabled: false },
+          release: false,
+        },
+        "dm_off",
+        "dm_off",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "active", rollout: "on", dmEnabled: false },
+          connection: false,
+          tooLong: true,
+        },
+        "dm_off",
+        "dm_off",
+      ],
+      [
+        {
+          ...allowed,
+          agent: { status: "active", rollout: "shadow", dmEnabled: true },
           release: false,
         },
         "rollout_off",
@@ -66,7 +94,7 @@ describe("why a web input's turn does not start", () => {
       [
         {
           ...allowed,
-          agent: { status: "paused", rollout: "on" },
+          agent: { status: "paused", rollout: "on", dmEnabled: true },
           tooLong: true,
         },
         "paused",
@@ -95,6 +123,7 @@ describe("why a web input's turn does not start", () => {
       "unknown_agent",
       "archived",
       "paused",
+      "dm_off",
       "rollout_off",
       "no_active_release",
       "connection_unavailable",
@@ -111,6 +140,7 @@ describe("why a web input's turn does not start", () => {
                 ? "paused"
                 : "active",
             rollout: held.has("rollout_off") ? "off" : "on",
+            dmEnabled: !held.has("dm_off"),
           },
       release: !held.has("no_active_release"),
       connection: !held.has("connection_unavailable"),
@@ -127,7 +157,7 @@ describe("why a web input's turn does not start", () => {
       );
     }
     // All sets but the quarter holding both statuses.
-    expect(sets).toBe((2 ** ORDER.length * 3) / 4);
+    expect(sets).toBe(192);
   });
 });
 
@@ -146,7 +176,10 @@ function harness(options: {
   taken?: TakeWebInputResult["outcome"];
   resent?: Awaited<ReturnType<ConversationInputStore["resendMirror"]>>;
   started?: WebInputTurnStart;
+  /** The agent's one-to-one setting; null for an agent gone. */
+  dmEnabled?: boolean | null;
 }) {
+  const agentReads: string[] = [];
   const keys: ConversationKey[] = [];
   const takes: TakeWebInputRequest[] = [];
   const resends: ResendMirrorRequest[] = [];
@@ -187,8 +220,18 @@ function harness(options: {
         return options.started ?? { outcome: "duplicate" };
       },
     },
+    agents: {
+      get: async (_workspaceId, agentId) => {
+        agentReads.push(agentId);
+        const dmEnabled =
+          options.dmEnabled === undefined ? true : options.dmEnabled;
+        return dmEnabled === null
+          ? null
+          : ({ agent: { dm_enabled: dmEnabled } } as AgentRecord);
+      },
+    },
   });
-  return { service, keys, takes, resends, starts };
+  return { service, keys, takes, resends, starts, agentReads };
 }
 
 const dmInput = (
@@ -277,6 +320,8 @@ describe("web input receipt", () => {
       // Refused, the input is kept and says why.
       ["taken", { outcome: "rollout_off" }],
       ["taken", { outcome: "agent_inactive" }],
+      // Turned off after the receive read it on: the turn start refuses.
+      ["taken", { outcome: "dm_off" }],
     ] as const) {
       const { service, starts } = harness({ taken, started });
       expect(await service.receive(dmInput())).toMatchObject({
@@ -357,6 +402,65 @@ describe("web input receipt", () => {
     });
     expect(keys).toEqual([]);
     expect(takes).toEqual([]);
+  });
+
+  test("a DM to an agent whose one-to-one conversations are off is refused before it is kept: only the granted conversation found, no input, no turn", async () => {
+    const { service, keys, takes, starts, agentReads } = harness({
+      dmEnabled: false,
+    });
+    expect(await service.receive(dmInput())).toEqual({
+      outcome: "refused",
+      reason: "dm_off",
+    });
+    expect(agentReads).toEqual(["a1"]);
+    expect(keys).toEqual([
+      { kind: "dm", workspaceId: "ws", agentId: "a1", personUserId: person },
+    ]);
+    expect(takes).toEqual([]);
+    expect(starts).toEqual([]);
+  });
+
+  test("one-to-one off refuses no channel input, and an agent gone is left to the turn start", async () => {
+    const channel = harness({ dmEnabled: false });
+    expect(
+      await channel.service.receive(
+        dmInput({ place: { kind: "channel", teamId: "T1", channelId: "C1" } }),
+      ),
+    ).toMatchObject({ outcome: "taken" });
+    expect(channel.agentReads).toEqual([]);
+    const gone = harness({
+      dmEnabled: null,
+      started: { outcome: "unknown_agent" },
+    });
+    expect(await gone.service.receive(dmInput())).toMatchObject({
+      outcome: "taken",
+      turn: { outcome: "unknown_agent" },
+    });
+    expect(gone.takes).toHaveLength(1);
+  });
+
+  test("the one-to-one setting is read after the decision, membership and the grant's conversation, a refusal of any reading no agent", async () => {
+    const elsewhere = harness({ dmEnabled: false });
+    expect(
+      await elsewhere.service.receive(
+        dmInput({
+          grant: { ...allow, conversationId: "c2" as ConversationId },
+        }),
+      ),
+    ).toEqual({ outcome: "refused", reason: "not_allowed" });
+    expect(elsewhere.agentReads).toEqual([]);
+    const notMember = harness({ dmEnabled: false, member: false });
+    expect(await notMember.service.receive(dmInput())).toEqual({
+      outcome: "refused",
+      reason: "not_member",
+    });
+    expect(notMember.agentReads).toEqual([]);
+    const notAllowed = harness({ dmEnabled: false });
+    expect(await notAllowed.service.receive(dmInput({ grant: null }))).toEqual({
+      outcome: "refused",
+      reason: "not_allowed",
+    });
+    expect(notAllowed.agentReads).toEqual([]);
   });
 
   test("maps the store's outcomes", async () => {

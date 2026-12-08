@@ -15,11 +15,12 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  permitted,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
-import type { AgentStore } from "../agents/ports/agent-store.ts";
+import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import {
   connectionOf,
   type SessionCatalog,
@@ -41,11 +42,16 @@ const NOT_STARTED_REASONS: Record<WebInputTurnRefusal, DmNotStartedReason> = {
   unknown_agent: "agent_deleted",
   archived: "agent_archived",
   paused: "agent_paused",
+  dm_off: "dm_off",
   rollout_off: "rollout_not_on",
   no_active_release: "no_active_release",
   connection_unavailable: "connection_unavailable",
   too_long: "too_long",
 };
+
+// Whether a new message may be sent now; false once the agent is gone.
+const dmEnabledOf = (record: AgentRecord | null) =>
+  record?.agent.dm_enabled ?? false;
 
 /**
  * The decision a DM read stands on: the person's own `conversation.view`, or
@@ -131,8 +137,8 @@ export function createDirectMessageReads(deps: ReadDeps) {
   async function agentStanding(
     workspaceId: string,
     agentId: string,
+    record: AgentRecord | null,
   ): Promise<Omit<WebInputTurnStanding, "tooLong">> {
-    const record = await agents.get(workspaceId, agentId);
     const rollout =
       record === null ? null : await store.rollout({ workspaceId, agentId });
     const release = record?.active_release ?? null;
@@ -140,7 +146,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
       agent:
         record === null || rollout === null
           ? null
-          : { status: record.agent.status, rollout },
+          : {
+              status: record.agent.status,
+              rollout,
+              dmEnabled: record.agent.dm_enabled,
+            },
       release: release !== null,
       connection:
         release !== null &&
@@ -151,9 +161,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
   }
 
   return {
+    /** `agentId` is the agent whose DM the granted conversation is. */
     async topics(
       grant: ConversationReadGrant | null,
       workspaceId: string,
+      agentId: string,
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
       const conversationId = requireGrant(grant);
@@ -163,7 +175,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
         cursor: query.cursor,
         limit: query.limit,
       });
-      return { items: page.items, next_cursor: page.nextCursor };
+      return {
+        items: page.items,
+        next_cursor: page.nextCursor,
+        dm_enabled: dmEnabledOf(await agents.get(workspaceId, agentId)),
+      };
     },
 
     /** Null when the topic is not the granted conversation's. */
@@ -182,10 +198,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
         limit: query.limit,
       });
       if (read === null) return null;
+      const record = await agents.get(workspaceId, read.agentId);
       const unanswered = (message: DmMessage) =>
         message.source === "web" && message.turns.length === 0;
       const standing = read.messages.some(unanswered)
-        ? await agentStanding(workspaceId, read.agentId)
+        ? await agentStanding(workspaceId, read.agentId, record)
         : null;
       const messages = await withPostTexts(grant?.action, workspaceId, read);
       return {
@@ -201,6 +218,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
           return { ...message, not_started: { reason } };
         }),
         next_cursor: read.nextCursor,
+        dm_enabled: dmEnabledOf(record),
       };
     },
   };
@@ -255,8 +273,22 @@ export function createDirectMessageReadService(
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
       const grant = await ownGrant(caller, agentId);
-      if (grant === null) return { items: [], next_cursor: null };
-      return reads.topics(grant, caller.ownerId, query);
+      if (grant === null) {
+        // No DM yet: the list still says whether the first one may be sent,
+        // to one who may see the agent; to anyone else it is the answer for
+        // an agent that does not exist.
+        const sees = await permitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
+        return {
+          items: [],
+          next_cursor: null,
+          dm_enabled:
+            sees && dmEnabledOf(await deps.agents.get(caller.ownerId, agentId)),
+        };
+      }
+      return reads.topics(grant, caller.ownerId, agentId, query);
     },
 
     async readTopic(

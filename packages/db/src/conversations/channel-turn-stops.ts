@@ -103,7 +103,7 @@ export async function stopChannelConversationTurns(
  * goes on to its answer, as a task session does. The queue's lock first, as
  * every queue change takes it, then each turn's permit before the turn, as a
  * turn's end takes them. Answers the turns it ended. `dmOnly`: only the
- * Slack turns of the agent's DM conversations; its channel and web turns go
+ * Slack and web turns of the agent's DM conversations; its channel turns go
  * on.
  */
 export async function endUnstartedAgentTurns(
@@ -116,8 +116,7 @@ export async function endUnstartedAgentTurns(
   options: { dmOnly?: boolean } = {},
 ): Promise<string[]> {
   const inDm = options.dmOnly
-    ? sql`AND ct.slack_installation_id IS NOT NULL
-        AND EXISTS (SELECT 1 FROM conversations c
+    ? sql`AND EXISTS (SELECT 1 FROM conversations c
           WHERE c.id = ct.conversation_id AND c.kind = 'dm')`
     : sql``;
   await tx.execute(
@@ -177,8 +176,9 @@ export async function endUnstartedAgentTurns(
 }
 
 /**
- * The agent's DM tries that ended with no decision and keep their input to
- * be tried again end for `reason`: none follows, and their input goes.
+ * The agent's Slack and web DM tries that ended with no decision and keep
+ * their input to be tried again end for `reason`: none follows, and their
+ * input goes.
  * Under the queue's lock, taken by `endUnstartedAgentTurns` first.
  */
 export async function endWaitingDmTries(
@@ -196,7 +196,7 @@ export async function endWaitingDmTries(
     WHERE q.turn_id = ct.id AND q.state = 'ended'
       AND q.turn_ciphertext IS NOT NULL
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
-      AND ct.slack_installation_id IS NOT NULL
+      AND ct.requester_kind <> 'operator'
       AND ct.agent_id = ${agentId}::uuid AND c.kind = 'dm'
     RETURNING q.turn_id::text AS id`),
   ).map((row) => row.id);

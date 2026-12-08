@@ -149,6 +149,8 @@ type TurnOptions = {
   outcome?: unknown;
   refusedBy?: "budget" | "unknown_price_tokens";
   engagedTs?: string;
+  /** The turn row's own end reason. */
+  endReason?: string;
 };
 
 async function turn(
@@ -163,8 +165,8 @@ async function turn(
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
        topic_id, origin, state, requester_kind, requester_id, decision, answer_text,
-       limit_reached, limit_reached_by, created_at, ended_at)
-     VALUES ($1, $2, $3, $4, $5, 'm2', $6, 'user', $7, $8, $9, $10, $11, $12, $13)`,
+       limit_reached, limit_reached_by, created_at, ended_at, end_reason)
+     VALUES ($1, $2, $3, $4, $5, 'm2', $6, 'user', $7, $8, $9, $10, $11, $12, $13, $14)`,
     [
       id,
       WORKSPACE,
@@ -179,6 +181,7 @@ async function turn(
       options.limit === undefined ? null : "runner",
       at(second),
       state === "running" ? null : at(second + 1),
+      options.endReason ?? null,
     ],
   );
   if (options.inputId !== null) {
@@ -499,6 +502,23 @@ describe("a DM topic's messages", () => {
         },
         "failed",
       ],
+      [
+        {
+          state: "no_decision",
+          outcome: { outcome: "failed", reason: "dm_turned_off" },
+          endReason: "dm_turned_off",
+        },
+        "dm_turned_off",
+      ],
+      // Off before the queue held it: the turn row's reason alone.
+      [
+        { state: "no_decision", inputId: null, endReason: "not_queued" },
+        "failed",
+      ],
+      [
+        { state: "no_decision", inputId: null, endReason: "dm_turned_off" },
+        "dm_turned_off",
+      ],
     ];
     for (const [index, [options]] of cases.entries()) {
       await turn(c, t, { ...options, second: index * 2 });
@@ -507,6 +527,14 @@ describe("a DM topic's messages", () => {
     expect(messages.map((m) => m.turns[0]?.end_reason)).toEqual(
       cases.map(([, reason]) => reason),
     );
+    // The topic's last turn reads the same.
+    const { items } = await store().topics({
+      workspaceId: WORKSPACE,
+      conversationId: c,
+      cursor: undefined,
+      limit: 50,
+    });
+    expect(items[0]?.last_turn?.end_reason).toBe("dm_turned_off");
     expect(messages.map((m) => m.turns[0]?.answer ?? null)).toEqual(
       cases.map(() => null),
     );

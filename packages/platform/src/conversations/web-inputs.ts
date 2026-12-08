@@ -12,6 +12,7 @@ import {
   clientMessageIdSchema,
   type UserId,
 } from "@werft-ai/contracts";
+import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
   ConversationInputStore,
   WebInputReceipt,
@@ -65,6 +66,8 @@ export type WebInputTurnStart =
   | { outcome: "unknown_input" }
   // Paused or archived.
   | { outcome: "agent_inactive" }
+  // The agent's one-to-one conversations are off.
+  | { outcome: "dm_off" }
   | { outcome: "rollout_off" }
   | { outcome: "no_active_release" }
   | { outcome: "connection_unavailable" }
@@ -72,14 +75,15 @@ export type WebInputTurnStart =
 
 /**
  * Why a web input's turn does not start, the first that holds in this order
- * the one given: the agent deleted, archived, paused, its switch not on, no
- * active release, its connection gone or a runtime this build does not run,
- * the text past a turn's input.
+ * the one given: the agent deleted, archived, paused, its one-to-one
+ * conversations off, its switch not on, no active release, its connection
+ * gone or a runtime this build does not run, the text past a turn's input.
  */
 export const WEB_INPUT_TURN_REFUSAL_ORDER = [
   "unknown_agent",
   "archived",
   "paused",
+  "dm_off",
   "rollout_off",
   "no_active_release",
   "connection_unavailable",
@@ -91,7 +95,11 @@ export type WebInputTurnRefusal = (typeof WEB_INPUT_TURN_REFUSAL_ORDER)[number];
 /** What a web input's turn start knows of its agent, release and text. */
 export type WebInputTurnStanding = {
   /** Null once the agent is deleted. */
-  agent: { status: AgentStatus; rollout: ConversationRollout } | null;
+  agent: {
+    status: AgentStatus;
+    rollout: ConversationRollout;
+    dmEnabled: boolean;
+  } | null;
   release: boolean;
   /** The release's connection is there, and this build runs its runtime. */
   connection: boolean;
@@ -107,6 +115,7 @@ export function webInputTurnRefusal(
     unknown_agent: agent === null,
     archived: agent?.status === "archived",
     paused: agent?.status === "paused",
+    dm_off: agent !== null && !agent.dmEnabled,
     rollout_off: agent !== null && agent.rollout !== "on",
     no_active_release: !standing.release,
     connection_unavailable: !standing.connection,
@@ -197,7 +206,10 @@ export type ReceiveWebInputResult =
         | "not_member"
         // A channel input needs a Slack account in the channel's team.
         | "unlinked"
-        | "topic_not_found";
+        | "topic_not_found"
+        // A DM to an agent whose one-to-one conversations are off: not kept,
+        // so turning them on again answers nothing written meanwhile.
+        | "dm_off";
     }
   | { outcome: "invalid"; field: "client_message_id" | "body" };
 
@@ -205,6 +217,7 @@ export function createWebInputService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   inputs: ConversationInputStore;
   turns: WebInputTurns;
+  agents: Pick<AgentStore, "get">;
 }) {
   async function receive(
     input: ReceiveWebInput,
@@ -255,6 +268,16 @@ export function createWebInputService(deps: {
       input.grant.conversationId.toLowerCase() !== conversation.id.toLowerCase()
     ) {
       return { outcome: "refused", reason: "not_allowed" };
+    }
+    // After the grant's conversation is matched, so one granted another
+    // conversation learns nothing of this agent. Read without a lock: a
+    // turn-off after this is caught where the turn is written. An agent gone
+    // is the turn start's to refuse.
+    if (place.kind === "dm") {
+      const record = await deps.agents.get(input.workspaceId, input.agentId);
+      if (record !== null && !record.agent.dm_enabled) {
+        return { outcome: "refused", reason: "dm_off" };
+      }
     }
     const taken = await deps.inputs.takeWebInput({
       workspaceId: input.workspaceId,
