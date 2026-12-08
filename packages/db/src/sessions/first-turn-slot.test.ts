@@ -228,7 +228,6 @@ async function staged() {
           slotLimit,
           ownerSharePercent: SEAT_RULES.ownerSharePercent,
           slotHoldSec: SEAT_RULES.slotHoldSec,
-          longSharePercent: SEAT_RULES.longSharePercent,
           longTurnSec: SEAT_RULES.longTurnSec,
           longSessionSec: SEAT_RULES.longSessionSec,
           ...over,

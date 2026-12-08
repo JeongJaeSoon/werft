@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { UNRESTORED_PATH_PATTERN, unrestoredPathsOf } from "./neutral-event.ts";
+import {
+  eventToolResult,
+  UNRESTORED_PATH_PATTERN,
+  unrestoredPathsOf,
+} from "./neutral-event.ts";
 
 // Slack shows a name inside backticks, and an engine reads it as text: a name
 // that holds one of these could close the code span or read as markup.
@@ -41,5 +45,36 @@ describe("unrestoredPathsOf", () => {
         count: MARKUP_NAMES.length + 1,
       }),
     ).toEqual({ paths: ["dist/"], count: MARKUP_NAMES.length + 1 });
+  });
+});
+
+describe("eventToolResult", () => {
+  const read = (fields: Record<string, unknown>) =>
+    eventToolResult({
+      tool_result: {
+        tool_call_id: "toolu_1",
+        is_error: true,
+        text: "rejected",
+        ...fields,
+      },
+    });
+
+  test("reads the mark of a call that never ran only when it is true", () => {
+    expect(read({ not_run: true })).toEqual({
+      tool_call_id: "toolu_1",
+      is_error: true,
+      text: "rejected",
+      not_run: true,
+    });
+    expect(read({})).toEqual({
+      tool_call_id: "toolu_1",
+      is_error: true,
+      text: "rejected",
+    });
+    expect(read({ not_run: false })).toEqual({
+      tool_call_id: "toolu_1",
+      is_error: true,
+      text: "rejected",
+    });
   });
 });

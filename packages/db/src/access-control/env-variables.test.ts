@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { ENV_SESSION_VALUES_MAX_BYTES } from "@werft-ai/contracts";
+import { UNREADABLE_ENV_START } from "../sessions/env-start-purge.ts";
 import {
   ENV_START_RETENTION_MS,
   envStartRefusal,
   plainEnvOf,
-  UNREADABLE_ENV_START,
 } from "./env-variables.ts";
 
 const NOW = new Date("2026-11-09T00:00:00.000Z");

@@ -103,8 +103,12 @@ export const INSTALLATION_CONFIG = {
     default: "warn",
   },
   /**
-   * Wall-clock budget of one turn. A worker is started with it and keeps
-   * the value it was started with; a change reaches the next launch.
+   * How long one turn runs before it goes on in a new one: a turn past it
+   * stops before its next tool and a turn queued for it carries it on, in
+   * the same worker. Nothing fails; a turn whose input never reached the
+   * engine in that time is the one that does. A worker is started with it
+   * and keeps the value it was started with; a change reaches the next
+   * launch.
    */
   max_turn_seconds: {
     env: "MAX_TURN_SECONDS",
@@ -259,9 +263,9 @@ export const INSTALLATION_CONFIG = {
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
   },
   /**
-   * The share of the execution slots long work is newly given, never under
-   * one slot. Long work already running is not cut; past the share only
-   * short work starts.
+   * Read by nothing: long work waits only behind short work in line. The
+   * key and its stored value stay for two releases, so a web or api of the
+   * release before still reads and saves it, and are removed after.
    */
   queue_long_share_percent: {
     schema: z.number().int().min(1).max(100),

@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -19,12 +19,11 @@ const ANY_SPEND: SessionBudget = {
   tokens: null,
 };
 
-/** Two slots, half for long work; a turn or session is long past a minute. */
+/** Two slots; a turn or session is long past a minute. */
 const SEATS: SeatSettings = {
   slotLimit: 2,
   ownerSharePercent: 50,
   slotHoldSec: 0,
-  longSharePercent: 50,
   longTurnSec: 60,
   longSessionSec: 60,
 };
@@ -208,9 +207,8 @@ describe("a session's place in line", () => {
     expect(detail?.wait_position).toBeNull();
   });
 
-  test("long work passed over while long work holds its share has no place", async () => {
-    // One of the two slots runs a turn open two minutes: long work holds
-    // its one slot, so the long session waiting is passed over.
+  test("long work waits behind the short session in line and has its place: second, though it came first and a long turn holds a slot", async () => {
+    // One of the two slots runs a turn open two minutes.
     const running = await waiting("agent:a", 300);
     await launchSession(db, { sessionId: running.sessionId });
     const long = await waiting("agent:b", 200);
@@ -227,7 +225,7 @@ describe("a session's place in line", () => {
     const next = await reader.getSession(short.ownerId, short.sessionId);
 
     expect(passed?.wait_reason).toBe("waiting_for_slot");
-    expect(passed?.wait_position).toBeNull();
+    expect(passed?.wait_position).toEqual({ place: 2, counted: 50 });
     expect(next?.wait_position).toEqual({ place: 1, counted: 50 });
   });
 
@@ -270,12 +268,11 @@ describe("a session's place in line", () => {
 });
 
 describe("a person's own message in a session that ran long", () => {
-  /** Two slots, one for long work, and the shipped long-work times. */
+  /** Two slots and the shipped long-work times. */
   const DAY: SeatSettings = {
     slotLimit: 2,
     ownerSharePercent: 50,
     slotHoldSec: 0,
-    longSharePercent: 50,
     longTurnSec: 300,
     longSessionSec: 1_800,
   };
@@ -313,22 +310,18 @@ describe("a person's own message in a session that ran long", () => {
     return session;
   }
 
-  /** Long work holds its one slot: a turn open ten minutes. */
-  async function longWorkHoldsItsSlot() {
-    const running = await waiting("agent:running", 900);
-    await launchSession(db, { sessionId: running.sessionId });
-    await db
-      .update(turns)
-      .set({ startedAt: sql`clock_timestamp() - interval '10 minutes'` })
-      .where(eq(turns.sessionId, running.sessionId));
-  }
+  /**
+   * A short session that came after every other here: short work is placed
+   * ahead of it by the line, and long work behind it.
+   */
+  const shortCameLast = () => waiting("agent:marker", -10);
 
   const placeOf = (sessionId: string) =>
     linePlace(db, sessionId, ANY_SPEND, DAY);
 
-  test("a person's own message on a session that ran 2,000 seconds in the day waits as short work", async () => {
-    await longWorkHoldsItsSlot();
+  test("a person's own message on a session that ran 2,000 seconds in the day waits as short work: ahead of the short session that came after it", async () => {
     const person = await ranLongThenQueued("agent:b", [true]);
+    const marker = await shortCameLast();
 
     const line = await readLineFacts(db, {
       limit: 10,
@@ -337,26 +330,29 @@ describe("a person's own message in a session that ran long", () => {
       longWork: LONG_WORK,
     });
 
-    expect(line.longRunning).toBe(1);
     expect(
       line.waiting.find((w) => w.sessionId === person.sessionId)?.long,
     ).toBe(false);
     expect(await placeOf(person.sessionId)).toEqual({ place: 1, counted: 50 });
+    expect(await placeOf(marker.sessionId)).toEqual({ place: 2, counted: 50 });
   });
 
-  test("the same session's automatic continuation waits as long work", async () => {
-    await longWorkHoldsItsSlot();
+  test("the same session's automatic continuation waits as long work: behind the short session that came after it", async () => {
     const carried = await ranLongThenQueued("agent:b", [false]);
+    const marker = await shortCameLast();
 
-    expect(await placeOf(carried.sessionId)).toBeNull();
+    expect(await placeOf(carried.sessionId)).toEqual({ place: 2, counted: 50 });
+    expect(await placeOf(marker.sessionId)).toEqual({ place: 1, counted: 50 });
   });
 
   test("a turn queued first decides the session's line", async () => {
-    await longWorkHoldsItsSlot();
     const carriedFirst = await ranLongThenQueued("agent:b", [false, true]);
     const personFirst = await ranLongThenQueued("agent:c", [true, false]);
 
-    expect(await placeOf(carriedFirst.sessionId)).toBeNull();
+    expect(await placeOf(carriedFirst.sessionId)).toEqual({
+      place: 2,
+      counted: 50,
+    });
     expect(await placeOf(personFirst.sessionId)).toEqual({
       place: 1,
       counted: 50,
@@ -364,90 +360,23 @@ describe("a person's own message in a session that ran long", () => {
   });
 
   test("a task turn a person's message handed on still waits as the session's long work", async () => {
-    await longWorkHoldsItsSlot();
     const handedOn = await ranLongThenQueued("agent:b", [false]);
     await db
       .update(turns)
       .set({ fromPersonMessage: true })
       .where(eq(turns.sessionId, handedOn.sessionId));
+    await shortCameLast();
 
-    expect(await placeOf(handedOn.sessionId)).toBeNull();
+    expect(await placeOf(handedOn.sessionId)).toEqual({
+      place: 2,
+      counted: 50,
+    });
   });
 
   test("a turn from a release that does not write the mark keeps the session's day", async () => {
-    await longWorkHoldsItsSlot();
     const old = await ranLongThenQueued("agent:b", [null]);
+    await shortCameLast();
 
-    expect(await placeOf(old.sessionId)).toBeNull();
-  });
-
-  test("a person's turn in a long session holds its slot as short work until it is open past the long-turn time", async () => {
-    const person = await ranLongThenQueued("agent:b", [true]);
-    await launchSession(db, { sessionId: person.sessionId });
-    const runFor = async (seconds: number) => {
-      await db
-        .update(turns)
-        .set({
-          status: "running",
-          startedAt: sql`clock_timestamp() - make_interval(secs => ${seconds})`,
-        })
-        .where(
-          and(eq(turns.sessionId, person.sessionId), eq(turns.sequence, 2)),
-        );
-      const line = await readLineFacts(db, {
-        limit: 10,
-        excluding: [],
-        eligible: awaitingLaunch(db, ANY_SPEND),
-        longWork: LONG_WORK,
-      });
-      return line.longRunning;
-    };
-
-    expect(await runFor(60)).toBe(0);
-    expect(await runFor(400)).toBe(1);
-  });
-
-  test("a slot whose first unfinished turn no person sent is long work by the session's day", async () => {
-    const carried = await ranLongThenQueued("agent:b", [false]);
-    await launchSession(db, { sessionId: carried.sessionId });
-    await db
-      .update(turns)
-      .set({
-        status: "running",
-        startedAt: sql`clock_timestamp() - interval '60 seconds'`,
-      })
-      .where(
-        and(eq(turns.sessionId, carried.sessionId), eq(turns.sequence, 2)),
-      );
-
-    const line = await readLineFacts(db, {
-      limit: 10,
-      excluding: [],
-      eligible: awaitingLaunch(db, ANY_SPEND),
-      longWork: LONG_WORK,
-    });
-
-    expect(line.longRunning).toBe(1);
-  });
-
-  test("a slot running no person's turn is long work though a person's turn waits behind it", async () => {
-    const held = await ranLongThenQueued("agent:b", [false, true]);
-    await launchSession(db, { sessionId: held.sessionId });
-    await db
-      .update(turns)
-      .set({
-        status: "running",
-        startedAt: sql`clock_timestamp() - interval '60 seconds'`,
-      })
-      .where(and(eq(turns.sessionId, held.sessionId), eq(turns.sequence, 2)));
-
-    const line = await readLineFacts(db, {
-      limit: 10,
-      excluding: [],
-      eligible: awaitingLaunch(db, ANY_SPEND),
-      longWork: LONG_WORK,
-    });
-
-    expect(line.longRunning).toBe(1);
+    expect(await placeOf(old.sessionId)).toEqual({ place: 2, counted: 50 });
   });
 });

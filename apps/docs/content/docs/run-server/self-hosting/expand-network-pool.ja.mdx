@@ -37,6 +37,8 @@ daemon の管理権限とメンテナンス時間、現在のネットワーク�
 
 **枯渇時の動作。** プールが枯渇すると、Docker は network create を拒否します。Docker 26 までは `could not find an available, non-overlapping IPv4 address pool among the defaults`、Docker 27 からは `all predefined address pools have been fully subnetted` と答えます。Werft はこの拒否を launch の失敗として数えず、待ちます。その launch は何も作らず、実行枠を確保したまま待ちます。ほかの worker ネットワークが削除されてアドレスが戻ると、次の pass が起動します。どれだけ長く待っても、待っていた入力が `LAUNCH_FAILED` で終わることはありません。待つ間、scheduler ログに `Execution waiting for room; nothing was built`（warn）が一度残り、`fields.reason` は `the Docker daemon has no network address left for a new worker network (...)` です。セッション API の `wait_reason` は `waiting_for_capacity` です。権限の拒否や daemon のエラーなど、ほかの理由で create が失敗した場合は、これまでどおりその launch は `failedLaunches` に記録され、pass は exit 1 で終了します。
 
+**Werft 外のネットワーク。** プールを埋めたのが Werft 外のネットワーク（同じ daemon の別の compose project など）なら、Werft の worker が終わってもアドレスは戻りません。その場合はプールを広げるか、そのネットワークを削除します。待っている launch は実行枠を確保したままなので、ほかのセッションも一緒に待ちます。
+
 **回収は二段構えです。**
 
 1. `terminate`：コンテナを削除した後、proxy を切り離してネットワークを id で削除します（best effort）。

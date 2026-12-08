@@ -54,6 +54,31 @@ describe("worker protocol against the baseline release", () => {
     }
   });
 
+  // The other way round: a newer worker marks a tool result that stands for
+  // no run `not_run`, inside the event's data. The baseline control-host
+  // names no shape for that data, so it stores the event; its readers do not
+  // know the mark and show the result as they did.
+  test("the baseline control-host takes a tool result a newer worker marked not_run", () => {
+    const request = baseline.routes["/append-events"]?.request.schema as {
+      properties: {
+        events: {
+          items: {
+            oneOf: {
+              properties: { event: { const: string }; data: object };
+            }[];
+          };
+        };
+      };
+    };
+    const kinds = request.properties.events.items.oneOf;
+    const toolResult = kinds.find(
+      (kind) => kind.properties.event.const === "tool_result",
+    );
+    expect(Object.keys(toolResult?.properties.data ?? { type: 1 })).toEqual([
+      "description",
+    ]);
+  });
+
   // The routes the control-host registers are the table's (worker.test.ts);
   // a new route the baseline worker never calls is no difference.
   test("every route of the baseline is still in the route table", () => {

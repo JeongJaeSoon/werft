@@ -202,7 +202,6 @@ function scenario(
       const { launches: planned } = planLaunches({
         seats: slotLimit - facts.activeExecutionCount,
         slotLimit,
-        longRunning: facts.longRunning,
         owners: facts.owners,
         waiting: facts.waiting,
       });

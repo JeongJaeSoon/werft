@@ -37,6 +37,8 @@ You need daemon administration privileges, a maintenance window, and an inventor
 
 **Exhaustion behavior.** When the pool is exhausted, Docker refuses the network create. Up to Docker 26 it answers `could not find an available, non-overlapping IPv4 address pool among the defaults`; from Docker 27 it answers `all predefined address pools have been fully subnetted`. Werft does not count this refusal as a launch failure; it waits. The launch builds nothing and waits holding its execution slot. Once another worker network is removed and its address comes back, the next pass launches it. However long it waits, the queued input does not end with `LAUNCH_FAILED`. While it waits, the scheduler logs `Execution waiting for room; nothing was built` (warn) once, with `fields.reason` set to `the Docker daemon has no network address left for a new worker network (...)`. The session API's `wait_reason` is `waiting_for_capacity`. If the create fails for any other reason, such as a permission refusal or a daemon error, the launch is recorded in `failedLaunches` and the pass exits 1, as before.
 
+**Networks outside Werft.** If networks outside Werft filled the pool (for example, another Compose project on the same daemon), addresses do not come back when Werft workers finish. In that case, widen the pool or remove those networks. A waiting launch holds its execution slot, so other sessions wait as well.
+
 **Reclamation has two layers.**
 
 1. `terminate`: after deleting the container, detach the proxy and delete the network by id (best effort).

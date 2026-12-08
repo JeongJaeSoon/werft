@@ -68,6 +68,12 @@ export type ChatItem =
         readonly error: boolean;
       } | null;
       readonly withheld?: true;
+      /**
+       * The call never ran (`tool_result.not_run`): it was refused before it
+       * started, or its turn stopped before it, as one that goes on in a new
+       * turn does. Its result is not a failure.
+       */
+      readonly notRun?: true;
     }
   | {
       /**
@@ -149,8 +155,11 @@ export function chatItems(
         ...call,
         result: {
           text: withheld ? "" : result.text,
-          error: result.is_error === true,
+          // The engine writes a refusal as an error result; a call that
+          // never ran did not fail.
+          error: result.is_error === true && result.not_run !== true,
         },
+        ...(result.not_run === true ? { notRun: true as const } : {}),
       };
       continue;
     }
@@ -522,6 +531,8 @@ export function SessionChat({
                     status={
                       call.result?.error ? (
                         <Badge variant="red">{t("session.chat.failed")}</Badge>
+                      ) : call.notRun ? (
+                        <Badge variant="gray">{t("session.chat.notRun")}</Badge>
                       ) : call.result === null && working ? (
                         <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                           {t("session.chat.running")}
