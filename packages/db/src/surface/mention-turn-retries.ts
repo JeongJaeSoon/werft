@@ -125,8 +125,9 @@ export function createPostgresMentionTurnRetries(
           -- the model: how many, and the time they are given up by. A try
           -- refused a place holds it from when it was queued to when the
           -- try after it was, and counts only after the first counted try.
-          -- When a try was queued is read by the writer's clock, as its end
-          -- is: its take time less how long it had to be taken in.
+          -- When a try was queued is its row's creation, by the writer's
+          -- clock as its end is: not its take time, which a sweep moves on
+          -- while it waits.
           CROSS JOIN LATERAL (
             SELECT count(*) FILTER (WHERE w.outside)::int AS outside_tries,
               min(w.queued_at) FILTER (WHERE NOT w.refused) AS first_tried_at,
@@ -139,9 +140,7 @@ export function createPostgresMentionTurnRetries(
                 min(v.queued_at) FILTER (WHERE NOT v.refused)
                   OVER () AS first_counted
               FROM (
-                SELECT c.attempt,
-                  c.take_by - make_interval(secs => c.take_ms / 1000.0)
-                    AS queued_at,
+                SELECT c.attempt, c.created_at AS queued_at,
                   coalesce(${placeRefusedTry(sql`cp2`)}, false) AS refused,
                   coalesce(${outsideTry(sql`ct2`)}, false) AS outside
                 FROM conversation_turn_queue c

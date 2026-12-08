@@ -4168,12 +4168,12 @@ describe.each(ENGINES)(
       });
     /**
      * Moves every try of `turnId`'s input `ms` back, as if queued that long
-     * ago: when a try was queued is read as its take time less its wait.
+     * ago: when a try was queued is read from its row's creation.
      */
     const olderBy = (turnId: ConversationTurnId, ms: number) =>
       db.execute(sql`
         UPDATE conversation_turn_queue
-        SET take_by = take_by - make_interval(secs => ${ms / 1000})
+        SET created_at = created_at - make_interval(secs => ${ms / 1000})
         WHERE input_id = (SELECT input_id FROM conversation_turn_queue
           WHERE turn_id = ${turnId}::uuid)`);
     const decide = (

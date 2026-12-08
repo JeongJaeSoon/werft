@@ -191,7 +191,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention's turn that ended with no decision: said once as it
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
-  mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
   // A mention's try no runtime took for its whole wait: said once, with
@@ -391,7 +391,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
     mentionFailed:
-      "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
@@ -562,7 +562,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",
     mentionFailed:
-      "I tried three times but couldn't answer. Please mention me again in a moment.",
+      "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:

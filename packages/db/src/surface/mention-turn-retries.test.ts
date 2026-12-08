@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationInputIdSchema,
+  conversationRuntimeIdSchema,
   conversationTurnIdSchema,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
@@ -9,11 +11,13 @@ import {
 import {
   derivedSecretKey,
   PERSON_TURN_TAKE_MS,
+  type QueuedConversationTurn,
   SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
@@ -586,12 +590,6 @@ async function undecidedTry(c: {
      WHERE id = $1`,
     [turn, c.endReason],
   );
-  // Queued by the writer's clock, to be taken at once.
-  await client.query(
-    `UPDATE conversation_turn_queue SET take_by = $2, take_ms = 0
-     WHERE turn_id = $1`,
-    [turn, new Date(AT.getTime() - c.ageMs)],
-  );
   await client.query(
     `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
        connection_id, path, model, max_tokens, max_request_bytes, call_key,
@@ -668,4 +666,130 @@ test("a try given up after its tries writes gave_up_after_retries as its turn's 
     [turn],
   );
   expect(rows).toEqual([{ end_reason: "gave_up_after_retries" }]);
+});
+
+/**
+ * A try of `input` queued through the queue 20 minutes before AT, a person's
+ * take time to wait, in a topic another turn holds all that while. At AT a
+ * lease finds the place still held, and its sweep starts the try's wait
+ * again; then the try ends outside the model.
+ */
+async function triedAfterWaiting(input: string, attempt: number) {
+  const queue = createPostgresConversationTurnQueue(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const queuedAt = new Date(AT.getTime() - 20 * MINUTE_MS);
+  const topic = randomUUID();
+  const queued = async (requesterId: string, inputId: string, n: number) => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
+      [turnId, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION],
+    );
+    const turn: QueuedConversationTurn = {
+      turn_id: turnId,
+      scope: {
+        workspace_id: WORKSPACE,
+        agent_id: AGENT,
+        conversation_id: CONVERSATION,
+        topic_id: topic,
+      },
+      model: "claude-haiku-5",
+      provider: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "egress_token", token: ["wec", randomUUID()].join("_") },
+      },
+      call: { max_tokens: 1_024 },
+      input: { id: randomUUID(), text: "hello" },
+      fresh_input: { id: randomUUID(), text: "hello" },
+    } as QueuedConversationTurn;
+    expect(
+      await queue.enqueue(turn, {
+        inputId: conversationInputIdSchema.parse(inputId),
+        attempt: n,
+        priorityClass: "called",
+        requester: { kind: "user", id: requesterId },
+        takeBy: new Date(queuedAt.getTime() + PERSON_TURN_TAKE_MS),
+        now: queuedAt,
+      }),
+    ).toBe("queued");
+    return turnId;
+  };
+  const lease = (now: Date) =>
+    queue.lease({
+      runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+      now,
+      leaseMs: 60 * MINUTE_MS,
+      slots: 4,
+    });
+  const holder = await queued("U0HOLD", randomUUID(), 1);
+  expect((await lease(queuedAt))?.turn_id).toBe(holder);
+  const turn = await queued("U0WAIT", input, attempt);
+
+  expect(await lease(AT)).toBeNull();
+  const { rows } = await client.query<{ take_by: Date }>(
+    "SELECT take_by FROM conversation_turn_queue WHERE turn_id = $1",
+    [turn],
+  );
+  // Its take time moved on: 30 min from AT, not from when it was queued.
+  expect(rows.map((row) => new Date(row.take_by).toISOString())).toEqual([
+    "2026-12-07T03:30:00.000Z",
+  ]);
+  await client.query(
+    `UPDATE conversation_turn_queue SET state = 'ended', ended_at = $2,
+       turn_nonce = NULL, turn_ciphertext = NULL,
+       outcome = '{"outcome":"failed","reason":"engine_failed"}'
+     WHERE turn_id = $1`,
+    [turn, AT],
+  );
+  await client.query(
+    `UPDATE conversation_turns SET state = 'no_decision', ended_at = $2,
+       end_reason = 'engine_failed' WHERE id = $1`,
+    [turn, AT],
+  );
+  return turn;
+}
+
+test("a try that waited 20 min for its topic's place, its wait started again by a lease's sweep, then failed in its engine, is first tried 20 min ago: when it was queued, not when its take time last moved", async () => {
+  const turn = await triedAfterWaiting(randomUUID(), 1);
+
+  expect(await retriesOf().attemptOf(turn)).toMatchObject({
+    attempt: 1,
+    counted: 0,
+    outsideTries: 1,
+    firstTriedAt: new Date("2026-12-07T02:40:00.000Z"),
+    placeHeldMs: 0,
+  });
+});
+
+test("a try refused a place holds it until the try after it was queued, however long that one then waited: its wait started again by a sweep takes nothing off the 30 min", async () => {
+  const input = randomUUID();
+  await undecidedTry({
+    input,
+    attempt: 1,
+    ageMs: 40 * MINUTE_MS,
+    endReason: "engine_failed",
+  });
+  await undecidedTry({
+    input,
+    attempt: 2,
+    ageMs: 30 * MINUTE_MS,
+    endReason: "concurrency",
+    refused: true,
+  });
+  const turn = await triedAfterWaiting(input, 3);
+
+  expect(await retriesOf().attemptOf(turn)).toMatchObject({
+    attempt: 3,
+    counted: 0,
+    outsideTries: 2,
+    firstTriedAt: new Date("2026-12-07T02:20:00.000Z"),
+    // From 02:30, when it was queued, to 02:40, when the try after it was.
+    placeHeldMs: 10 * MINUTE_MS,
+  });
 });

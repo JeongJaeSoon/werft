@@ -46,6 +46,7 @@ function pass(options: {
   retryUnasked?: (turnId: ConversationTurnId) => UnaskedTurnRetryStart;
 }) {
   const calls: string[] = [];
+  const logs: string[] = [];
   const short = (turnId: ConversationTurnId) => turnId.slice(0, 8);
   const log = (name: string) => async (turnId: ConversationTurnId) => {
     calls.push(`${name} ${short(turnId)}`);
@@ -131,9 +132,9 @@ function pass(options: {
       limit: 10,
       deadline: Date.now() + 60_000,
       now: () => new Date(options.at),
-      logger: quiet,
+      logger: { ...quiet, info: (message) => logs.push(message) },
     });
-  return { run, calls };
+  return { run, calls, logs };
 }
 
 const dueOf = (unsolicited = false): MentionTurnDue => ({
@@ -283,6 +284,44 @@ describe("a mention's tries that end outside the model", () => {
       [0, 0, 1],
     ]);
   });
+
+  test("a next try at 29:59 or at 30:00 from the first try is written, one at 30:01 given up, 7 min a refused place held left out the same", async () => {
+    const results = [];
+    for (const placeHeldMs of [0, 7 * MIN]) {
+      for (const [nextAt, sinceFirst] of [
+        ["29:59", 29 * MIN + 59_000],
+        ["30:00", 30 * MIN],
+        ["30:01", 30 * MIN + 1_000],
+      ] as const) {
+        // The eighth outside end's next try comes 5 min after it.
+        const endedAt = T0 + sinceFirst - 5 * MIN + placeHeldMs;
+        const { run } = pass({
+          due: [dueOf()],
+          at: endedAt + 5 * MIN,
+          queued: engineFailed,
+          attempt: () => ({
+            attempt: 8,
+            counted: 0,
+            outsideTries: 8,
+            firstTriedAt: new Date(T0),
+            placeHeldMs,
+            endedAt: new Date(endedAt),
+          }),
+        });
+        const result = await run();
+        results.push([placeHeldMs, nextAt, result.retried, result.gaveUp]);
+      }
+    }
+
+    expect(results).toEqual([
+      [0, "29:59", 1, 0],
+      [0, "30:00", 1, 0],
+      [0, "30:01", 0, 1],
+      [7 * MIN, "29:59", 1, 0],
+      [7 * MIN, "30:00", 1, 0],
+      [7 * MIN, "30:01", 0, 1],
+    ]);
+  });
 });
 
 describe("an unasked turn refused its topic's place", () => {
@@ -322,9 +361,10 @@ describe("an unasked turn refused its topic's place", () => {
       retried: 0,
       gaveUp: 0,
     });
+    expect(due.logs).toContain("Unasked turn placed again");
   });
 
-  test("whose next try is not written (no input kept, a By The Way question's, a stop, another pass's move) ends as before: its judgment's end written, nothing said", async () => {
+  test("whose next try is not written (no input kept, a By The Way question's, a stop, another pass's move) ends as before: its judgment's end written, nothing said, and no log that it was placed again", async () => {
     for (const outcome of [
       "input_gone",
       "duplicate",
@@ -333,7 +373,7 @@ describe("an unasked turn refused its topic's place", () => {
       "rollout_off",
     ] as const) {
       const turn = dueOf(true);
-      const { run, calls } = pass({
+      const { run, calls, logs } = pass({
         due: [turn],
         at: T0 + MIN,
         queued: engineFailed,
@@ -348,6 +388,10 @@ describe("an unasked turn refused its topic's place", () => {
         [`retryUnasked ${id}`, `answer ${id}`, `confirmReset ${id}`],
       ]);
       expect(result).toMatchObject({ placedAgain: 0, unasked: 1 });
+      expect([outcome, logs.includes("Unasked turn placed again")]).toEqual([
+        outcome,
+        false,
+      ]);
     }
   });
 

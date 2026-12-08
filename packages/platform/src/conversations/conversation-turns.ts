@@ -1067,12 +1067,11 @@ export async function endMentionTurns(deps: {
       return "wait";
     }
     const started = await deps.retryUnasked(turnId);
+    if (started.outcome !== "queued") return "none";
     deps.logger.info("Unasked turn placed again", {
       turn_id: turnId,
       attempt: attempt.attempt + 1,
-      retry_outcome: started.outcome,
     });
-    if (started.outcome !== "queued") return "none";
     result.placedAgain += 1;
     await deps.retries.letGo(turnId);
     return "placed";

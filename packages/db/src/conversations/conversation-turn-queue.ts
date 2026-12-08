@@ -764,6 +764,9 @@ export function createPostgresConversationTurnQueue(
             requesterId: requester.id,
             turnNonce: sealed.nonce,
             turnCiphertext: sealed.ciphertext,
+            // By the clock its take time is by: a sweep that starts its wait
+            // again moves that, never when it was queued.
+            createdAt: now,
           })
           .onConflictDoNothing()
           .returning({ turnId: queue.turnId });
