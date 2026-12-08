@@ -3,13 +3,12 @@
  * the upstream's hop-by-hop fields, and its body counted so the proxy knows
  * when the exchange is over.
  *
- * The proxy forwards exactly one request per upstream connection. It asks
- * the upstream to close (`rewrite` in request.ts), but an upstream may not:
- * Bun.serve keeps a connection open after any answer its handler produced
- * asynchronously, and says nothing in the head. Piping the client's next
- * request down that socket is how a worker's S3 list after its gateway
- * claim once landed on the API. So `complete` tells the proxy the moment
- * the answer is over, and the proxy ends the upstream then.
+ * Nothing the client sends after its request is piped to the upstream it
+ * went to: that is how a worker's S3 list after its gateway claim once
+ * landed on the API. So `complete` tells the proxy the moment the answer is
+ * over, and the upstream connection leaves the client then — ended, or,
+ * when `upstreamReusable`, kept for the proxy's next request to the same
+ * address (upstream-pool.ts), which is judged afresh like any other.
  *
  * The client side is the proxy's choice, made when the final head goes
  * through (`keepOpen`): either the head says `connection: close` and the
@@ -58,6 +57,12 @@ export type ResponseRewriter = {
    * proxy to close it (RFC 9112 §9.6). True until that head is written.
    */
   readonly closes: boolean;
+  /**
+   * The answer is complete and the upstream's connection can carry another
+   * request: an HTTP/1.1 head without `connection: close`, a framed body,
+   * and not a byte past it.
+   */
+  readonly upstreamReusable: boolean;
 };
 
 /**
@@ -81,19 +86,24 @@ export function createResponseRewriter(
   let done = false;
   let started = false;
   let closes = true;
+  let upstreamKeeps = false;
+  let overran = false;
   /** Null until the final head, and for a close-delimited body. */
   let body: BodyFramer | null = null;
   /** Anything past the body is the upstream's, and nobody's to receive. */
   const bodyBytes = (bytes: Uint8Array): Uint8Array | { error: string } => {
     if (body === null) return bytes;
     const taken = body.take(bytes);
-    return "error" in taken
-      ? { error: `response ${taken.error}` }
-      : taken.forward;
+    if ("error" in taken) return { error: `response ${taken.error}` };
+    if (taken.dropped > 0) overran = true;
+    return taken.forward;
   };
   return {
     get closes() {
       return closes;
+    },
+    get upstreamReusable() {
+      return upstreamKeeps && !overran && (body?.complete ?? false);
     },
     get complete() {
       return body?.complete ?? false;
@@ -147,10 +157,9 @@ export function createResponseRewriter(
         if (!(rest instanceof Uint8Array)) return rest;
         // The status line passes as the upstream wrote it, and HTTP/1.0
         // without `keep-alive` — which the proxy strips — means close.
-        closes =
-          body === null ||
-          !ascii(lines[0] ?? NOTHING).startsWith("HTTP/1.1 ") ||
-          !keepOpen();
+        const http11 = ascii(lines[0] ?? NOTHING).startsWith("HTTP/1.1 ");
+        upstreamKeeps = body !== null && http11 && !saysClose(lines);
+        closes = body === null || !http11 || !keepOpen();
         out.push(kept, closes ? CLOSE : CRLF, rest);
         buffer = NOTHING;
         done = true;
@@ -231,6 +240,18 @@ function withoutHopFields(lines: Uint8Array[]): Uint8Array | string {
     kept.push(line, CRLF);
   }
   return join(kept);
+}
+
+function saysClose(lines: Uint8Array[]): boolean {
+  return lines.slice(1).some((line) => {
+    const field = fieldOf(line);
+    return (
+      field?.name === "connection" &&
+      field.value.split(",").some((token) => {
+        return token.trim().toLowerCase() === "close";
+      })
+    );
+  });
 }
 
 /** The reason phrase reaches the client as it is, so it may not hide a line. */

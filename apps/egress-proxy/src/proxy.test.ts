@@ -128,9 +128,12 @@ describe("egress proxy", () => {
         data(socket, chunk) {
           const head = new TextDecoder().decode(chunk);
           scriptedHeard += head;
-          // One answer per connection; later chunks are a body, or bytes
-          // that should never have arrived.
-          if (socket.data.answered) return;
+          // A chunk after the first is a body, or bytes that should never
+          // have arrived, unless it starts a request: the proxy reuses an
+          // upstream connection for its next request to the same address.
+          if (socket.data.answered && !/^[A-Z]+ \/\S* HTTP\//.test(head)) {
+            return;
+          }
           socket.data.answered = true;
           const path = head.split(" ")[1] ?? "";
           const parts = SCRIPTS[path];
@@ -204,6 +207,8 @@ describe("egress proxy", () => {
       },
       port: 0,
       resolve,
+      // Short, so a test that waits for the upstream's close sees it soon.
+      upstreamIdleMs: 100,
     });
   });
 
@@ -508,6 +513,8 @@ describe("egress proxy", () => {
         ...(maxBufferedBytes === undefined ? {} : { maxBufferedBytes }),
         policy: { allow: [], allowPrivate },
         port: 0,
+        // Each dial is one exchange here: its close is when the answer ended.
+        upstreamIdleMs: 0,
         resolve,
       });
       return { dials, server, warnings };
