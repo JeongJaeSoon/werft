@@ -127,10 +127,11 @@ export async function heartbeat(
         "lease_expires_at" = GREATEST(${attempts.leaseExpiresAt}, ${fromDbNow(input.leaseTtlMs)}),
         "last_heartbeat_at" = GREATEST(${attempts.lastHeartbeatAt}, ${now}::timestamptz),
         "state" = CASE WHEN ${keepsCurrent} THEN ${current} ELSE ${input.attemptState} END
+      -- The lease is judged in the verdict alone: this scan filters the row
+      -- as the statement's snapshot had it, before a renewal that committed
+      -- during the lock wait, and would drop a lease that is held.
       FROM beat_judged
-      WHERE beat_judged.verdict = 'ok'
-        AND ${ownedAttempt(fence)}
-        AND ${attempts.leaseExpiresAt} > beat_judged.beat_at
+      WHERE beat_judged.verdict = 'ok' AND ${ownedAttempt(fence)}
       RETURNING ${attempts.leaseExpiresAt} AS lease_expires_at
     ),
     transcript AS (${transcript}),
