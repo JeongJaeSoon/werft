@@ -475,8 +475,7 @@ export async function purgeJudgmentBuffer(
       LEFT JOIN judgment_batches bb ON bb.id = d.judgment_batch_id
       WHERE d.buffer_expires_at IS NOT NULL
         AND bb.state IS DISTINCT FROM 'judging'
-        AND NOT EXISTS (
-          SELECT 1 FROM conversation_judgments jj WHERE jj.input_id = d.id)
+        AND NOT ${heldForReply(sql`d.id`)}
     ) o
     WHERE o.before < ${over})`;
   // A batch a buffered message still points at stays, so the message keeps
