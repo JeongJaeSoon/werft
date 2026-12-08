@@ -49,12 +49,7 @@ export function replyKind(
 ): "ok" | "lost" | "retry" | "refused" {
   if (reply === null) return "retry";
   if (reply.status >= 200 && reply.status < 300) return "ok";
-  let envelope: { code?: unknown; retryable?: unknown } | undefined;
-  try {
-    envelope = JSON.parse(reply.body)?.error;
-  } catch {
-    envelope = undefined;
-  }
+  const envelope = envelopeOf(reply);
   const error =
     typeof envelope?.code === "string"
       ? new WorkerGatewayRequestError(
@@ -71,6 +66,48 @@ export function replyKind(
         );
   if (isOwnershipLost(error)) return "lost";
   return isRetryable(error) ? "retry" : "refused";
+}
+
+function envelopeOf(
+  reply: Reply,
+): { code?: unknown; retryable?: unknown } | undefined {
+  try {
+    return JSON.parse(reply.body)?.error;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A 503 the proxy gave in plain text, not the gateway's error envelope. */
+export function isProxyRefusal(reply: Reply) {
+  return reply.status === 503 && typeof envelopeOf(reply)?.code !== "string";
+}
+
+/**
+ * Proxy 503s by the worker route they refused: the beat, the poll and the
+ * finalize apart, the rest together and by route.
+ */
+export function proxy503ByPath(byRoute: Map<string, number>) {
+  const named: Record<string, "heartbeat" | "pending_control" | "finalize"> = {
+    "/heartbeat": "heartbeat",
+    "/pending-control": "pending_control",
+    "/finalize": "finalize",
+  };
+  const result = {
+    heartbeat: 0,
+    pending_control: 0,
+    finalize: 0,
+    other: { total: 0, by_route: {} as Record<string, number> },
+  };
+  for (const [route, n] of byRoute) {
+    const key = named[route];
+    if (key) result[key] += n;
+    else {
+      result.other.total += n;
+      result.other.by_route[route] = n;
+    }
+  }
+  return result;
 }
 
 export type Settled =
