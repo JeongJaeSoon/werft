@@ -136,6 +136,7 @@ import {
   WorkspaceQuota,
   type WorkspaceQuotaLimits,
 } from "./workspace-quota.ts";
+import { INTERRUPT_CAPTURE_MS, stopUncovered } from "./yield-preflight.ts";
 
 /** Where the claim's object store token goes. */
 export type ObjectStoreAccess = { useToken(token: string): void };
@@ -531,12 +532,6 @@ function owedModeOf(
 }
 /** How long an interrupted engine gets to produce its terminal frame. */
 const INTERRUPT_GRACE_MS = 5_000;
-/**
- * How long an interrupted turn's capture gets once the engine has stopped.
- * With the grace before it and finalize after it, the turn settles well
- * before the reconciler fences an interrupt still unsettled at 60s.
- */
-const INTERRUPT_CAPTURE_MS = 30_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 const ENGINE_EXIT_GRACE_MS = 5_000;
 /** Kept back from the stop grace for the release call. */
@@ -2964,7 +2959,7 @@ export class WorkerHost {
         terminal === settlement && checkpoint !== null && !refusedAtFinalize,
         refusedAtFinalize
           ? { reason: "publish_failed", infrastructure: false }
-          : captured?.refusal,
+          : (captured?.refusal ?? (captured?.failed ? "failed" : undefined)),
       );
       this.dropGrants(turnId);
       this.turns.push({
@@ -3453,7 +3448,7 @@ export class WorkerHost {
     turn: Turn | undefined,
     finishCapture: (fields: Record<string, unknown>) => void,
   ): Promise<Captured> {
-    const none: Captured = { lease: null, ref: null };
+    const none: Captured = { lease: null, ref: null, failed: true };
     const tolerant = capturing.then(
       (captured) => captured,
       (error: unknown): Captured => {
@@ -4225,10 +4220,7 @@ export class WorkerHost {
       stopping: () => this.stopping !== undefined,
       waitingOnPerson: () => this.pending?.outstanding ?? 0,
       readiness: () => parkReadinessOf(run, this.mirrorError),
-      uncovered: async (resume) =>
-        (await run.ready()).effective.checkpoint
-          ? this.checkpoints.parkBlocked?.(resume)
-          : "The run takes no checkpoints",
+      uncovered: (resume, ask) => stopUncovered(run, resume, this.options, ask),
       refresh: async () =>
         this.pending?.refresh(this.options.timeouts.requestTimeoutMs),
       declined: (turn) => this.pending?.declineBoundaryStop(turn.turnId),
@@ -4401,13 +4393,18 @@ export class WorkerHost {
     turnId: string,
     status: Settlement["status"],
     committed: boolean,
-    refusal: CaptureRefusal | undefined,
+    refusal: CaptureRefusal | "failed" | undefined,
   ): OwedCheckpoint | undefined {
     // An unknown outcome goes to a recovery decision, which a checkpoint
     // taken afterwards must not pre-empt.
     if (committed || status === "outcome_unknown") return undefined;
     const earlier = this.owed;
-    const mode = refusal === undefined ? earlier?.mode : owedModeOf(refusal);
+    const mode =
+      refusal === undefined
+        ? earlier?.mode
+        : refusal === "failed"
+          ? (earlier?.mode ?? "quiet")
+          : owedModeOf(refusal);
     if (mode === undefined) return undefined;
     const holdSpent = earlier?.holdSpent ?? false;
     const held = mode === "hold" && !holdSpent;
@@ -5331,6 +5328,8 @@ type Captured = {
   ref: CheckpointRef | null;
   /** Why there is no ref, when the port named it. */
   refusal?: CaptureRefusal;
+  /** The capture threw or ran past its budget: still owed, quietly. */
+  failed?: true;
 };
 
 /**
