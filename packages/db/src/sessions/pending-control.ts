@@ -25,11 +25,7 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import {
-  requestPlace,
-  sessionAllowCovers,
-  turnPlace,
-} from "../access-control/index.ts";
+import { requestPlace, turnPlace } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -37,19 +33,25 @@ import type { Database } from "../queries.ts";
 import {
   approvalCheckpoints,
   approvalCheckpointVoids,
+  attempts,
   pendingRequests,
   permissionGrants,
   receipts,
   sessions,
   turns,
 } from "../schema.ts";
-import { declineBoundaryStop, openBoundaryStopFor } from "./boundary-stop.ts";
-import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
-import { acquireFence, leaseHeld } from "./fence.ts";
+import {
+  declineBoundaryStop,
+  openBoundaryStopFor,
+  openBoundaryStopQuery,
+} from "./boundary-stop.ts";
+import { drainOf, openDrainReceipt } from "./drain.ts";
+import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { sessionAllowCovers } from "./request-places.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -64,7 +66,11 @@ import {
 } from "./timed-park.ts";
 import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
-import { openInterruptFor, turnInterruptPending } from "./turn-interrupts.ts";
+import {
+  openInterruptFor,
+  openInterruptQuery,
+  turnInterruptPending,
+} from "./turn-interrupts.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
   park: "the turn was parked before the answer reached the request",
@@ -142,7 +148,7 @@ function questionEvent(
 // A parked request's answer is not for the attempt that asked, even one
 // still up between the park's finalize and its release: it goes to the turn
 // that resumes the park.
-function undelivered(fence: WorkerFence) {
+export function undelivered(fence: WorkerFence) {
   return and(
     eq(pendingRequests.sessionId, fence.sessionId),
     eq(pendingRequests.attemptId, fence.attemptId),
@@ -760,6 +766,60 @@ export function createPostgresWorkerPendingStore(
       });
     },
 
+    async pendingControlDue(input: PendingControlInput): Promise<boolean> {
+      const { fence } = input;
+      // One statement, no lock, as nextInputPending reads its fence. It
+      // never answers the worker itself: whatever pendingControlAtomic would
+      // hand over, write or refuse sends the poll there, so a refused fence
+      // gets the refusal it always got, and a lease whose renewal is still
+      // to commit is judged after it under the lock.
+      const [row] = await db
+        .select({
+          session: {
+            leaseEpoch: sessions.leaseEpoch,
+            executionGeneration: sessions.executionGeneration,
+            authRevision: sessions.authRevision,
+            admissionState: sessions.admissionState,
+          },
+          attempt: {
+            leaseEpoch: attempts.leaseEpoch,
+            executionGeneration: attempts.executionGeneration,
+            authRevision: attempts.authRevision,
+            state: attempts.state,
+          },
+          leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
+          answerDue: sql<boolean>`EXISTS (${db
+            .select({ one: sql`1` })
+            .from(pendingRequests)
+            .where(
+              and(
+                undelivered(fence),
+                gt(pendingRequests.answerSequence, input.answersAfter),
+              ),
+            )})`,
+          interruptOpen: sql<boolean>`EXISTS (${openInterruptQuery(db, fence)})`,
+          stopOpen: sql<boolean>`EXISTS (${openBoundaryStopQuery(db, fence)})`,
+        })
+        .from(sessions)
+        .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+        .where(
+          and(
+            eq(sessions.id, fence.sessionId),
+            eq(attempts.id, fence.attemptId),
+          ),
+        )
+        .limit(1);
+      if (!row || fenceRejection(row, fence, row.leaseHeld)) return true;
+      return (
+        // The fence's first acceptance writes: it closes the claim replay.
+        row.attempt.state === "allocated" ||
+        drainOf(row.session.admissionState) !== undefined ||
+        row.answerDue ||
+        row.interruptOpen ||
+        row.stopOpen
+      );
+    },
+
     /**
      * The worker will not park: the session goes back to active and the turn
      * runs on, its requests still waiting. Only while the park is still the
@@ -913,35 +973,6 @@ export function createPostgresWorkerPendingStore(
           pauseControlId: await openSystemPark(tx, session, now),
         };
       });
-    },
-
-    async hasUndelivered(fence: WorkerFence): Promise<boolean> {
-      const [row] = await db
-        .select({ one: sql<number>`1` })
-        .from(pendingRequests)
-        .where(undelivered(fence))
-        .limit(1);
-      if (row !== undefined) return true;
-      if (
-        (await openInterruptFor(db, {
-          sessionId: fence.sessionId,
-          attemptId: fence.attemptId,
-        })) !== null
-      ) {
-        return true;
-      }
-      if ((await openBoundaryStopFor(db, fence)) !== null) return true;
-      const [draining] = await db
-        .select({ one: sql<number>`1` })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.id, fence.sessionId),
-            inArray(sessions.admissionState, DRAINING_STATES),
-          ),
-        )
-        .limit(1);
-      return draining !== undefined;
     },
   };
 }

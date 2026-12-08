@@ -10,12 +10,14 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BudgetChoice,
   type BuiltinMcpGrant,
+  CONVERSATION_CALL_TOKEN_PREFIX,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   GITHUB_MCP_UPSTREAM_PATH,
   hashConversationCallToken,
   hashToken,
   type JsonRpcResponse,
   PACKAGE_REGISTRY_NAMES,
+  type ProviderCallGrade,
   type ProviderExchangeLedger,
   type ProviderLineAnswer,
   type ProviderUsage,
@@ -83,6 +85,35 @@ export const EGRESS_PROVIDER_RETRY_AFTER_HEADER =
 export const EGRESS_PROVIDER_LINE_HEADER = "x-werft-provider-line";
 // On the answer that tells such a call to wait: when to ask again.
 export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
+// On that answer for a judgment's or a summary's one-call token: its caller
+// waits, not the proxy, which hands the wait on at once. Asked of a proxy
+// that says EGRESS_LINE_CALLER_WAITS among its features; one from before
+// would hold the call past what its caller waits.
+export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
+export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
+// On a conversation call's report of a 429: the proxy kept the answer from
+// the engine and asks the call again in its place.
+export const EGRESS_PROVIDER_ASKED_AGAIN_HEADER =
+  "x-werft-provider-asked-again";
+// On a report of a 429: all the input tokens a minute its provider said the
+// connection and model are given, when it said.
+export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
+  "x-werft-provider-minute-input-tokens";
+// On a waiting call's grant question, of a request with nothing marked for
+// the provider's cache: the bytes of its text.
+export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
+  "x-werft-uncached-request-bytes";
+// On a session call's usage report: how long its answer's head took from the
+// request's going, in ms. Digits that fit the column, or it is not kept.
+export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
+const firstHeaderMsOf = (headers: Headers) => {
+  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
+  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
+};
+/** The refusal of a call larger than all its provider gives in a minute. */
+export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
+const countOf = (header: string | null) =>
+  header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
 
 /**
  * The seconds a provider's 429 said to wait, from the headers the proxy
@@ -96,10 +127,14 @@ export function throttleSecondsOf(headers: Headers): number | null {
     ? Number(retryAfter)
     : null;
 }
-/** Whose model call asks the line: a session's attempt, or a turn's permit. */
+/**
+ * Whose model call asks the line: a session's attempt, a turn's permit, or
+ * a one-call conversation call.
+ */
 type ProviderLineAsker =
   | { sessionId: string; attemptId: string }
-  | { turnPermitTokenHash: Uint8Array };
+  | { turnPermitTokenHash: Uint8Array }
+  | { conversationCallTokenHash: Uint8Array };
 // A token, a purpose and, for the object store, one S3 request line and its
 // headers; anything bigger is not a request from the proxy.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -448,7 +483,12 @@ export function createEgressAuthorizer(deps: {
     model: string;
     retryAfterSeconds: number;
     exchangeId: string;
+    /** The proxy kept the 429 from the engine and asks the call again. */
+    askedAgain: boolean;
+    minuteInputTokens: number | undefined;
   }) => Promise<unknown>;
+  /** A conversation call its provider answered was too large for it (413). */
+  callTooLarge?: (conversationCallId: string) => Promise<unknown>;
   /**
    * The line a model call stands in while its provider holds calls back:
    * asked for a session's call and a conversation turn's, of a proxy that
@@ -457,6 +497,7 @@ export function createEgressAuthorizer(deps: {
   askProviderLine?: (
     asker: ProviderLineAsker,
     exchangeId: string,
+    uncachedBytes: number | undefined,
   ) => Promise<ProviderLineAnswer>;
   /** The exchange's call got the provider's answer: it leaves the line. */
   providerCallAnswered?: (exchangeId: string) => Promise<unknown>;
@@ -598,20 +639,31 @@ export function createEgressAuthorizer(deps: {
           "Expected {exchange_id, session_id, attempt_id, usage}, {exchange_id, judgment_id, usage} or {exchange_id, conversation_call_id, usage}",
         );
       }
+      // Kept before the report ends the call: what reads the turn's end
+      // waits for its calls to end, and then finds the 429 kept.
       if ("conversation_call_id" in report) {
-        noteThrottle(
+        await noteThrottle(
           request.headers,
           { conversationCallId: report.conversation_call_id },
           report.usage.model,
           report.exchange_id,
         );
       }
+      const status = request.headers.get(EGRESS_PROVIDER_STATUS_HEADER);
+      if (status === "413" && "conversation_call_id" in report) {
+        await deps
+          .callTooLarge?.(report.conversation_call_id)
+          .catch(lineFailed);
+      }
       // A report after the provider's error is of a call that may be sent
-      // again, and keeps its place.
-      if (request.headers.get(EGRESS_PROVIDER_STATUS_HEADER) === null) {
+      // again, and keeps its place; one too large is never sent again.
+      if (status === null || status === "413") {
         deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
-      return answerWithin(() => recordUsage(report), { purpose: "usage" });
+      const firstHeaderMs = firstHeaderMsOf(request.headers);
+      return answerWithin(() => recordUsage(report, firstHeaderMs), {
+        purpose: "usage",
+      });
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;
@@ -723,17 +775,40 @@ export function createEgressAuthorizer(deps: {
       request.headers.get(EGRESS_PROVIDER_LINE_HEADER) !== null
         ? exchangeId.data
         : undefined;
+    // The grade the call stands in, on its grant: a proxy that reads it
+    // keeps the provider's 429 from the engine and asks the call again.
+    let line: ProviderCallGrade | undefined;
     // A turn's call asks before its token is bound, so that it holds no
     // call place or reserve while it waits.
     if (
       lineOf !== undefined &&
       body.token.startsWith(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX)
     ) {
-      const wait = await lineWait(
+      const asked = await lineAsked(
         { turnPermitTokenHash: hashConversationCallToken(body.token) },
         lineOf,
+        request,
       );
-      if (wait !== null) return wait;
+      if (asked instanceof Response) return asked;
+      line = asked;
+    }
+    // A judgment's or a summary's call was reserved when it was issued: it
+    // waits with its caller, which gives back its place and its topic
+    // meanwhile. Its grade is not on its grant: its token is bound to one
+    // exchange, so the proxy could not ask it again after a 429; its
+    // caller's next attempt finds its place in the line instead.
+    if (
+      lineOf !== undefined &&
+      body.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX) &&
+      proxyKeepsTo(request, EGRESS_LINE_CALLER_WAITS)
+    ) {
+      const asked = await lineAsked(
+        { conversationCallTokenHash: hashConversationCallToken(body.token) },
+        lineOf,
+        request,
+        { [EGRESS_LINE_CALLER_WAITS_HEADER]: "1" },
+      );
+      if (asked instanceof Response) return asked;
     }
     const called = await deps.gateway.authorizeMeteredCallEgress({
       token: body.token,
@@ -805,6 +880,7 @@ export function createEgressAuthorizer(deps: {
         conversation_call_id: called.call_id,
         upstream: called.upstream,
         request_limits: called.request_limits,
+        ...(line === undefined ? {} : { provider_line: line }),
       };
     }
     const grant = await deps.gateway.authorizeEgress({
@@ -820,12 +896,13 @@ export function createEgressAuthorizer(deps: {
     if (lineOf === undefined || grant.request_limits !== undefined) {
       return grant;
     }
-    return (
-      (await lineWait(
-        { sessionId: grant.session_id, attemptId: grant.attempt_id },
-        lineOf,
-      )) ?? grant
+    const asked = await lineAsked(
+      { sessionId: grant.session_id, attemptId: grant.attempt_id },
+      lineOf,
+      request,
     );
+    if (asked instanceof Response) return asked;
+    return asked === undefined ? grant : { ...grant, provider_line: asked };
   }
 
   // A declaration, as the ones beside it: all sit below the handler's return.
@@ -835,19 +912,39 @@ export function createEgressAuthorizer(deps: {
     });
   }
 
-  /** The answer that tells the call to wait its turn; null when it may go. */
-  async function lineWait(
+  /**
+   * The answer that tells the call to wait its turn; else the grade it goes
+   * in, undefined when the line knows none for it. A call no wait lets
+   * through is refused.
+   */
+  async function lineAsked(
     asker: ProviderLineAsker,
     exchangeId: string,
-  ): Promise<Response | null> {
+    request: Request,
+    waitHeaders: Record<string, string> = {},
+  ): Promise<Response | ProviderCallGrade | undefined> {
     const answer = await deps
-      .askProviderLine?.(asker, exchangeId)
+      .askProviderLine?.(
+        asker,
+        exchangeId,
+        countOf(request.headers.get(EGRESS_UNCACHED_REQUEST_BYTES_HEADER)),
+      )
       .catch(lineFailed);
-    if (answer === undefined || answer.go) return null;
+    if (answer === undefined || answer.go) return answer?.grade;
+    if ("tooLarge" in answer) {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The request is larger than all its provider gives this connection and model in a minute",
+        false,
+        undefined,
+        PROVIDER_REQUEST_TOO_LARGE,
+      );
+    }
     return undecided(
       "The provider holds calls on this connection back; the call waits its turn",
       `provider_line_${answer.grade}`,
-      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs) },
+      { [EGRESS_ASK_AGAIN_HEADER]: String(answer.askAgainMs), ...waitHeaders },
     );
   }
 
@@ -914,13 +1011,24 @@ export function createEgressAuthorizer(deps: {
     call: { sessionId: string } | { conversationCallId: string },
     model: string,
     exchangeId: string,
-  ): void {
+  ): Promise<void> | undefined {
     const retryAfterSeconds = throttleSecondsOf(headers);
     if (retryAfterSeconds === null || deps.recordThrottle === undefined) {
       return;
     }
-    deps
-      .recordThrottle({ call, model, retryAfterSeconds, exchangeId })
+    const askedAgain = headers.get(EGRESS_PROVIDER_ASKED_AGAIN_HEADER) !== null;
+    return deps
+      .recordThrottle({
+        call,
+        model,
+        retryAfterSeconds,
+        exchangeId,
+        askedAgain,
+        minuteInputTokens: countOf(
+          headers.get(EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER),
+        ),
+      })
+      .then(() => undefined)
       .catch((error: unknown) =>
         deps.logger.warn("Provider 429 not kept", {
           model,
@@ -929,7 +1037,10 @@ export function createEgressAuthorizer(deps: {
       );
   }
 
-  async function recordUsage(report: z.infer<typeof usageReportSchema>) {
+  async function recordUsage(
+    report: z.infer<typeof usageReportSchema>,
+    firstHeaderMs: number | undefined,
+  ) {
     const { usage } = report;
     const counted = countedOf(usage);
     if ("conversation_call_id" in report) {
@@ -965,6 +1076,7 @@ export function createEgressAuthorizer(deps: {
       sessionId: report.session_id,
       attemptId: report.attempt_id,
       usage: counted,
+      firstHeaderMs,
     });
     if (priced.pricedBy === "unknown") {
       deps.logger.warn("Provider usage has no known price", {

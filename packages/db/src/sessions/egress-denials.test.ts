@@ -6,7 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
-import { attempts, workerCredentials } from "../schema.ts";
+import { attempts, egressDenials, workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -69,16 +69,25 @@ async function reporting() {
       ),
     );
   if (!credential) throw new Error("no egress report credential");
-  const report = async () =>
+  const report = async (host = "example.com") =>
     (
       await recordEgressDenial(db, {
         tokenHash: credential.tokenHash,
-        host: "example.com",
+        host,
         port: 443,
       })
     ).outcome;
-  return { attemptId, report };
+  return { worker, attemptId, report };
 }
+
+const hostsOf = async (attemptId: string) =>
+  (
+    await db
+      .select({ host: egressDenials.host })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, attemptId))
+      .orderBy(egressDenials.host)
+  ).map((row) => row.host);
 
 async function set(
   attemptId: string,
@@ -101,6 +110,28 @@ describe("a refusal the proxy reports", () => {
   test("is recorded for the attempt that holds its session", async () => {
     const { report } = await reporting();
     expect(await report()).toBe("recorded");
+  });
+
+  test("is one row per turn and destination however often it is refused", async () => {
+    const { attemptId, report } = await reporting();
+    expect(await report("api.example.com")).toBe("recorded");
+    expect(await report("api.example.com")).toBe("duplicate");
+    expect(await report("other.example.com")).toBe("recorded");
+    expect(await hostsOf(attemptId)).toEqual([
+      "api.example.com",
+      "other.example.com",
+    ]);
+  });
+
+  test("stays on record after the attempt ends and its token is revoked", async () => {
+    const { worker, attemptId, report } = await reporting();
+    expect(await report("api.example.com")).toBe("recorded");
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await report("api.example.com")).toBe("invalid_token");
+    expect(await hostsOf(attemptId)).toEqual(["api.example.com"]);
   });
 
   test("is stale once the attempt's lease ran out", async () => {

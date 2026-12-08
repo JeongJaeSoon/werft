@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationTopicId,
-  JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
-} from "@werft-ai/contracts";
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -27,7 +24,7 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 // Races a single-connection engine cannot show: a hold against the change
 // that stops the channel being heard, two removals emptying one topic, and
-// holds at once against the channel's limit.
+// many holds at once in one channel.
 integration("judgment buffer races", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -104,7 +101,7 @@ integration("judgment buffer races", () => {
     tx: Database,
     place: { channelId: string; topicId: ConversationTopicId },
     ts: string,
-    options: { limit?: number; agent?: string; engaged?: true } = {},
+    options: { agent?: string } = {},
   ) =>
     holdBufferedInput(
       tx,
@@ -114,9 +111,7 @@ integration("judgment buffer races", () => {
         channelId: place.channelId,
         ts,
         buffered: { body: "unheard", slackUserId: "U0PERSON" },
-        ...(options.engaged === undefined ? {} : { judgment: "m1_engaged" }),
       },
-      options.limit ?? JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
     );
 
   const heldTsIn = async (channelId: string, agent = agentId) =>
@@ -128,15 +123,6 @@ integration("judgment buffer races", () => {
     ).rows.map((row) => row.slack_ts);
   const heldIn = async (channelId: string) =>
     (await heldTsIn(channelId)).length;
-  const droppedIn = async (channelId: string, agent = agentId) =>
-    Number(
-      (
-        await pool.query<{ dropped_count: string }>(
-          "SELECT dropped_count FROM judgment_buffer_overflows WHERE slack_channel_id = $1 AND agent_id = $2",
-          [channelId, agent],
-        )
-      ).rows[0]?.dropped_count ?? 0,
-    );
   const tsOf = (n: number) => `200.${String(n).padStart(6, "0")}`;
   const topicsIn = async (channelId: string) =>
     (
@@ -249,7 +235,7 @@ integration("judgment buffer races", () => {
     expect(await topicsIn(place.channelId)).toBe(0);
     expect(waited).toBe(true);
   });
-  test("the post past the limit removes the channel's oldest one and counts it; other channels and agents keep theirs", async () => {
+  test("150 posts of one channel all stay held; other channels and agents keep theirs", async () => {
     const place = await heardChannel();
     const other = await heardChannel();
     const otherAgent = randomUUID();
@@ -275,95 +261,20 @@ integration("judgment buffer races", () => {
     await db.transaction((tx) =>
       hold(tx, shared, tsOf(1), { agent: otherAgent }),
     );
-    for (let n = 1; n <= JUDGMENT_BUFFER_LIMIT_PER_CHANNEL; n += 1) {
+    for (let n = 1; n <= 150; n += 1) {
       expect(await db.transaction((tx) => hold(tx, place, tsOf(n)))).toEqual({
         outcome: "held",
-        dropped: 0,
       });
     }
-    expect(await droppedIn(place.channelId)).toBe(0);
-    const past = JUDGMENT_BUFFER_LIMIT_PER_CHANNEL + 1;
-    expect(await db.transaction((tx) => hold(tx, place, tsOf(past)))).toEqual({
-      outcome: "held",
-      dropped: 1,
-    });
     const kept = await heldTsIn(place.channelId);
-    expect(kept).toHaveLength(JUDGMENT_BUFFER_LIMIT_PER_CHANNEL);
-    expect(kept[0]).toBe(tsOf(2));
-    expect(kept.at(-1)).toBe(tsOf(past));
-    expect(await droppedIn(place.channelId)).toBe(1);
-    expect(await heldTsIn(other.channelId)).toEqual([tsOf(1)]);
-    expect(await heldTsIn(place.channelId, otherAgent)).toEqual([tsOf(1)]);
-    expect(await droppedIn(other.channelId)).toBe(0);
-    expect(await droppedIn(place.channelId, otherAgent)).toBe(0);
+    expect(kept).toHaveLength(150);
+    expect(kept[0]).toBe("200.000001");
+    expect(kept.at(-1)).toBe("200.000150");
+    expect(await heldTsIn(other.channelId)).toEqual(["200.000001"]);
+    expect(await heldTsIn(place.channelId, otherAgent)).toEqual(["200.000001"]);
   });
 
-  test("a lower limit is the one kept to", async () => {
-    const place = await heardChannel();
-    for (let n = 1; n <= 4; n += 1) {
-      await db.transaction((tx) => hold(tx, place, tsOf(n), { limit: 2 }));
-    }
-    expect(await heldTsIn(place.channelId)).toEqual([tsOf(3), tsOf(4)]);
-    expect(await droppedIn(place.channelId)).toBe(2);
-  });
-
-  test("an engaged reply waiting for its judgment stays when the channel goes past the limit", async () => {
-    const place = await heardChannel();
-    await db.transaction((tx) =>
-      hold(tx, place, tsOf(1), { limit: 2, engaged: true }),
-    );
-    for (let n = 2; n <= 4; n += 1) {
-      await db.transaction((tx) => hold(tx, place, tsOf(n), { limit: 2 }));
-    }
-    expect(await heldTsIn(place.channelId)).toEqual([
-      tsOf(1),
-      tsOf(3),
-      tsOf(4),
-    ]);
-  });
-
-  test("many waiting replies push no overheard post out sooner", async () => {
-    const place = await heardChannel();
-    await db.transaction((tx) => hold(tx, place, tsOf(1), { limit: 2 }));
-    await db.transaction((tx) => hold(tx, place, tsOf(2), { limit: 2 }));
-    for (let n = 3; n <= 5; n += 1) {
-      const held = await db.transaction((tx) =>
-        hold(tx, place, tsOf(n), { limit: 2, engaged: true }),
-      );
-      expect(held.dropped).toBe(0);
-    }
-    expect(await heldIn(place.channelId)).toBe(5);
-    expect(await droppedIn(place.channelId)).toBe(0);
-  });
-
-  test("a hold while another holds in the channel waits for it, and the two keep to the limit", async () => {
-    const place = await heardChannel();
-    const second = {
-      channelId: place.channelId,
-      topicId: await topicOf(agentId, place.channelId, "300.000100"),
-    };
-    const ready = gate();
-    const committed = gate();
-    const first = db.transaction(async (tx) => {
-      const held = await hold(tx, place, tsOf(1), { limit: 1 });
-      ready.open();
-      await committed.opened;
-      return held;
-    });
-    await ready.opened;
-    const next = db.transaction((tx) =>
-      hold(tx, second, tsOf(2), { limit: 1 }),
-    );
-    const waited = await waitingOnLock();
-    committed.open();
-    expect(await first).toEqual({ outcome: "held", dropped: 0 });
-    expect(await next).toEqual({ outcome: "held", dropped: 1 });
-    expect(await heldTsIn(place.channelId)).toEqual([tsOf(2)]);
-    expect(await droppedIn(place.channelId)).toBe(1);
-    expect(waited).toBe(true);
-  });
-
-  test("many holds at once, each holding its topic as the inbox does, leave no more than the limit and no empty topic", async () => {
+  test("many holds at once, each holding its topic as the inbox does, all stay and leave no empty topic", async () => {
     const place = await heardChannel();
     const topics = await Promise.all(
       [1, 2, 3, 4, 5, 6, 7, 8].map(async (n) => ({
@@ -375,13 +286,11 @@ integration("judgment buffer races", () => {
         ts: tsOf(10 + n),
       })),
     );
-    // An older post in each topic, so a hold's overflow removes the last
-    // row of topics other holds have locked.
+    // An older post in each topic.
     for (const [n, topic] of topics.entries()) {
-      await db.transaction((tx) => hold(tx, topic, tsOf(n + 1), { limit: 8 }));
+      await db.transaction((tx) => hold(tx, topic, tsOf(n + 1)));
     }
-    // Every hold takes its topic before any removes a row, so each overflow
-    // meets topics the others hold.
+    // Every hold takes its topic before any holds its post.
     const allLocked = gate();
     let locked = 0;
     const outcomes = await Promise.all(
@@ -393,18 +302,12 @@ integration("judgment buffer races", () => {
           locked += 1;
           if (locked === topics.length) allLocked.open();
           await allLocked.opened;
-          return hold(tx, topic, topic.ts, { limit: 3 });
+          return hold(tx, topic, topic.ts);
         }),
       ),
     );
     expect(outcomes.every((held) => held.outcome === "held")).toBe(true);
-    expect(outcomes.reduce((sum, held) => sum + held.dropped, 0)).toBe(13);
-    expect(await heldTsIn(place.channelId)).toEqual([
-      tsOf(16),
-      tsOf(17),
-      tsOf(18),
-    ]);
-    expect(await droppedIn(place.channelId)).toBe(13);
+    expect(await heldIn(place.channelId)).toBe(16);
     const { rows: empty } = await pool.query(
       "SELECT t.id FROM conversation_topics t WHERE t.slack_channel_id = $1 AND NOT EXISTS (SELECT 1 FROM conversation_inputs i WHERE i.topic_id = t.id)",
       [place.channelId],

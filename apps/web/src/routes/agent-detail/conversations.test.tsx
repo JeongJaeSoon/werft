@@ -38,6 +38,8 @@ function turn(
     state: "decided",
     limit: null,
     refusal: null,
+    end_reason: null,
+    end_detail: null,
     requester: { kind: "slack_user" },
     decision: "reply",
     models: ["claude-sonnet-5"],
@@ -47,6 +49,10 @@ function turn(
     unpriced_calls: 0,
     slack_thread: null,
     thread_task_session_id: null,
+    place: "channel",
+    decision_reason: null,
+    read_tools: [],
+    withheld: false,
     ...over,
   };
 }
@@ -367,5 +373,461 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeDefined();
+  });
+});
+
+describe("대화 턴의 판단 까닭과 상세", () => {
+  const HOSTILE = '<img src=x onerror="alert(1)">';
+  const detail = (n: number, over: Record<string, unknown> = {}) => ({
+    turn: turn(n, {
+      decision_reason: "배포 절차를 물어 답함",
+      read_tools: ["read_thread"],
+    }),
+    messages: [
+      {
+        id: "5d6e7f80-0000-4000-8000-000000000001",
+        source: "slack",
+        sent_at: "2026-11-25T10:00:00.000Z",
+        body: HOSTILE,
+        body_state: null,
+        slack: {
+          ts: "1700000000.000100",
+          url: "https://example.slack.com/archives/C01/p1700000000000100",
+        },
+      },
+    ],
+    answer: { body: `답 ${HOSTILE}`, body_state: null },
+    ...over,
+  });
+
+  function serve(items: ConversationTurnItem[], read: unknown) {
+    return renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
+      [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
+    });
+  }
+
+  test("a row shows the agent's reason and what it read; a closed one says whose it is", async () => {
+    serve(
+      [
+        turn(1, {
+          decision_reason: "배포 절차를 물어 답함",
+          read_tools: ["read_thread", "read_turns", "later_tool"],
+        }),
+        turn(2, { place: "dm", withheld: true }),
+      ],
+      detail(1),
+    );
+    const list = await table();
+    const [first, second] = await waitFor(() => {
+      const found = within(list).getAllByRole("row").slice(1);
+      expect(found.length).toBe(2);
+      return found as [HTMLElement, HTMLElement];
+    });
+    expect(first.textContent).toContain("배포 절차를 물어 답함");
+    expect(first.textContent).toContain(
+      "읽은 것: Slack 스레드, 지난 대화, later_tool",
+    );
+    expect(second.textContent).toContain(
+      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
+    );
+  });
+
+  test("its button opens the turn: a person's text and the answer as text, never markup; Escape gives focus back", async () => {
+    const { api } = serve([turn(1)], detail(1));
+    const user = await setupUser();
+    const list = await table();
+    const button = await within(list).findByRole("button", {
+      name: /대화 턴 자세히 보기/,
+    });
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    await within(dialog).findByText("배포 절차를 물어 답함");
+    expect(dialog.textContent).toContain(HOSTILE);
+    expect(dialog.textContent).toContain(`답 ${HOSTILE}`);
+    expect(dialog.querySelectorAll("img")).toHaveLength(0);
+    expect(dialog.textContent).toContain("Slack 스레드");
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "Slack에서 보기" })
+        .getAttribute("href"),
+    ).toBe("https://example.slack.com/archives/C01/p1700000000000100");
+    expect(
+      api.calls.filter((c) => c.path === `${TURNS}/${id(1)}`),
+    ).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(button);
+  });
+
+  test("a click on the row itself opens it too", async () => {
+    serve([turn(1)], detail(1));
+    const user = await setupUser();
+    const list = await table();
+    const row = await waitFor(() => {
+      const found = within(list).getAllByRole("row")[1];
+      expect(found).toBeDefined();
+      return found as HTMLElement;
+    });
+    await user.click(within(row).getByText("claude-sonnet-5"));
+    expect(
+      await screen.findByRole("dialog", { name: "대화 턴" }),
+    ).toBeDefined();
+  });
+
+  test("a turn that read nothing has no read line on its row and says so in its detail", async () => {
+    serve(
+      [turn(1, { read_tools: [] })],
+      detail(1, { turn: turn(1, { read_tools: [] }) }),
+    );
+    const user = await setupUser();
+    const list = await table();
+    const button = await within(list).findByRole("button", {
+      name: /대화 턴 자세히 보기/,
+    });
+    expect(list.textContent).not.toContain("읽은 것:");
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    await within(dialog).findByText("읽은 것이 없습니다");
+  });
+
+  test("a withheld turn says whose it is and shows no text", async () => {
+    serve(
+      [turn(1, { place: "dm", withheld: true })],
+      detail(1, {
+        turn: turn(1, { place: "dm", withheld: true, read_tools: null }),
+        messages: [
+          {
+            id: "5d6e7f80-0000-4000-8000-000000000001",
+            source: "web",
+            sent_at: "2026-11-25T10:00:00.000Z",
+            body: null,
+            body_state: "withheld",
+            slack: null,
+          },
+        ],
+        answer: { body: null, body_state: "withheld" },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    await within(dialog).findByText(
+      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
+    );
+    expect(dialog.textContent).not.toContain("판단 까닭");
+    expect(dialog.textContent).not.toContain("에이전트 답");
+    expect(dialog.textContent).toContain(
+      "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
+    );
+  });
+
+  test.each([
+    ["unavailable", "글을 불러오지 못했습니다"],
+    [
+      "not_loaded",
+      "스레드가 길어 이 글까지 읽지 못했습니다. Slack에서 봅니다.",
+    ],
+  ])(
+    "a Slack message it could not read (%s) says so and links to Slack",
+    async (state, notice) => {
+      serve(
+        [turn(1)],
+        detail(1, {
+          messages: [
+            {
+              id: "5d6e7f80-0000-4000-8000-000000000001",
+              source: "slack",
+              sent_at: "2026-11-25T10:00:00.000Z",
+              body: null,
+              body_state: state,
+              slack: {
+                ts: "1700000000.000100",
+                url: "https://example.slack.com/archives/C01/p1700000000000100",
+              },
+            },
+          ],
+        }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      await within(dialog).findByText(notice);
+      expect(
+        within(dialog).getByRole("link", { name: "Slack에서 보기" }),
+      ).toBeDefined();
+    },
+  );
+
+  async function openMessage(read: unknown) {
+    serve([turn(1)], read);
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    return screen.findByRole("dialog", { name: "대화 턴" });
+  }
+
+  test("a Slack message Werft let go of says its text is in Slack and links to it", async () => {
+    const dialog = await openMessage(
+      detail(1, {
+        messages: [],
+        slack_only: {
+          slack: {
+            ts: "1700000000.000300",
+            url: "https://slack.com/archives/C01/p1700000000000300",
+          },
+        },
+      }),
+    );
+    await within(dialog).findByText(
+      "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
+    );
+    expect(dialog.textContent).not.toContain("글로 받은 요청이 아닙니다");
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "Slack에서 보기" })
+        .getAttribute("href"),
+    ).toBe("https://slack.com/archives/C01/p1700000000000300");
+  });
+
+  test("one whose place the turn did not keep says so with no link", async () => {
+    const dialog = await openMessage(
+      detail(1, { messages: [], slack_only: { slack: null } }),
+    );
+    await within(dialog).findByText(
+      "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
+    );
+    expect(
+      within(dialog).queryByRole("link", { name: "Slack에서 보기" }),
+    ).toBeNull();
+  });
+
+  test.each([
+    ["null", { slack_only: null }],
+    ["left out by an older server", {}],
+  ])(
+    "a turn whose request was no message (%s) still says so",
+    async (_, over) => {
+      const dialog = await openMessage(detail(1, { messages: [], ...over }));
+      await within(dialog).findByText("글로 받은 요청이 아닙니다");
+      expect(dialog.textContent).not.toContain("본문은 Slack에서 봅니다");
+    },
+  );
+
+  test("a message whose row is kept shows its text as before", async () => {
+    const dialog = await openMessage(detail(1, { slack_only: null }));
+    await within(dialog).findByText("배포 절차를 물어 답함");
+    expect(dialog.textContent).toContain(HOSTILE);
+    expect(dialog.textContent).not.toContain("본문은 Slack에서 봅니다");
+    expect(dialog.textContent).not.toContain("글로 받은 요청이 아닙니다");
+  });
+});
+
+describe("대화 탭의 개인 대화 설정", () => {
+  const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
+  const empty = () => json(200, { items: [], next_cursor: null });
+  const setting = () =>
+    screen.findByRole("list", { name: "개인 대화" }) as Promise<HTMLElement>;
+
+  test("an agent's manager turns it off and on again, each save sending only dm_enabled", async () => {
+    const server = agentServer();
+    const sent: unknown[] = [];
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: async (request: Request) => {
+        sent.push(await request.clone().json());
+        return server.routes[`PUT ${DM}`]?.(request) ?? json(500, {});
+      },
+    });
+    const row = await setting();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+    expect(row.textContent).toContain(
+      "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
+    );
+    const user = await setupUser();
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    expect(row.textContent).toContain("꺼짐");
+    expect(
+      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+    ).toBeDefined();
+    await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(sent).toEqual([{ dm_enabled: false }, { dm_enabled: true }]);
+  });
+
+  test("someone who does not manage the agent reads the setting but gets no switch", async () => {
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      [`GET ${TURNS}`]: empty,
+    });
+    const row = await setting();
+    const value = await within(row).findByText("켜짐");
+    // Below sm the status column is display:none; with no switch to read,
+    // the value must sit outside it.
+    expect(value.closest(".hidden") === null).toBe(true);
+    expect(
+      await screen.findByText(
+        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+      ),
+    ).toBeDefined();
+    // Booleans, not elements: a failing match prints a DOM node in full.
+    expect(screen.queryAllByRole("switch", { name: "개인 대화" }).length).toBe(
+      0,
+    );
+    expect(row.querySelector("[role=switch]") === null).toBe(true);
+    expect(api.calls.filter((c) => c.path === DM)).toEqual([]);
+  });
+
+  test("a save whose agent cannot be read back claims nothing until a read shows the saved value", async () => {
+    const server = agentServer();
+    const read = server.routes[`GET /v1/agents/${AGENT_ID}`];
+    let failNext = false;
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`GET /v1/agents/${AGENT_ID}`]: () => {
+        if (!failNext) return read();
+        failNext = false;
+        return apiError(500, "INTERNAL", "down");
+      },
+      [`PUT ${DM}`]: (request: Request) => {
+        failNext = true;
+        return server.routes[`PUT ${DM}`](request);
+      },
+    });
+    const row = await setting();
+    const user = await setupUser();
+    await user.click(
+      await within(row).findByRole("switch", { name: "개인 대화" }),
+    );
+    // The old switch never stands beside a saved notice.
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+    const reread = await setting();
+    await waitFor(() =>
+      expect(
+        within(reread)
+          .getByRole("switch", { name: "개인 대화" })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    expect(reread.textContent).toContain("꺼짐");
+  });
+
+  test("an older server that leaves the setting out reads as on", async () => {
+    const server = agentServer();
+    renderAt(
+      TAB,
+      {
+        ...server.routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TURNS}`]: empty,
+        [`GET /v1/agents/${AGENT_ID}`]: () => {
+          const { dm_enabled: _, ...agent } = server.detail().agent;
+          return json(200, { ...server.detail(), agent });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const row = await setting();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+  });
+
+  test("a second press while a save is in flight sends nothing more", async () => {
+    const server = agentServer();
+    const sent: unknown[] = [];
+    let answer = () => {};
+    renderAt(TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: async (request: Request) => {
+        sent.push(await request.clone().json());
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return server.routes[`PUT ${DM}`](request);
+      },
+    });
+    const row = await setting();
+    const user = await setupUser();
+    const toggle = await within(row).findByRole("switch", {
+      name: "개인 대화",
+    });
+    await user.click(toggle);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
+    answer();
+    expect(
+      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+    ).toBeDefined();
+    expect(sent).toEqual([{ dm_enabled: false }]);
+  });
+
+  test("a save the server refuses keeps the setting and says why", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: empty,
+      [`PUT ${DM}`]: () => apiError(403, "FORBIDDEN", "forbidden"),
+    });
+    const row = await setting();
+    const user = await setupUser();
+    await user.click(
+      await within(row).findByRole("switch", { name: "개인 대화" }),
+    );
+    expect(
+      await within(row).findByText(
+        "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(row)
+        .getByRole("switch", { name: "개인 대화" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(row.textContent).toContain("켜짐");
+    expect(row.textContent).not.toContain("개인 대화 설정을 저장했습니다.");
   });
 });

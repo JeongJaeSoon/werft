@@ -104,6 +104,8 @@ spec:
             {{- include "ap.limitsEnv" . | nindent 12 }}
             - name: HEARTBEAT_TTL_SEC
               value: {{ .Values.config.heartbeatTtlSec | quote }}
+            - name: JUDGMENT_BUFFER_DISK_MB
+              value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             - name: PORT

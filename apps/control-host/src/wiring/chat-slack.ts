@@ -39,6 +39,7 @@ export {
   drainSlackOutbox,
   exchangeSlackCode,
   forgettingChannelsOnBindingPut,
+  readChannelMemberPages,
   SLACK_API_URL,
   SLACK_INPUT_HOLD_MS,
   SLACK_REACTION_SCOPE,
@@ -67,6 +68,6 @@ export {
   slackLinkAuthorizeUrl,
   slackLinkRedirectUrl,
   slackOriginWording,
-  slackOutboxText,
   slackPublicUrlsOf,
+  slackWerftNoticeEphemeral,
 } from "@werft-ai/chat-slack";

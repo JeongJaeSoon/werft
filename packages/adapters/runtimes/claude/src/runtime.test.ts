@@ -602,6 +602,75 @@ describe("Claude SDK adapter options", () => {
     });
   });
 
+  test("results the engine writes when stopped at the admission guard are published not_run; the call that ran before keeps its failure", async () => {
+    const ledger = new TurnLedger("s1");
+    const options = buildSdkOptions(
+      config,
+      { onPermission: async () => ({ behavior: "allow" }) },
+      ledger,
+    );
+    const callback = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (callback === undefined) throw new Error("PreToolUse hook is required");
+    const pre = (toolUseId: string) =>
+      callback(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "Read",
+          tool_input: {},
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    const failed = (toolUseId: string, content: string) => ({
+      type: "tool_result",
+      tool_use_id: toolUseId,
+      content,
+      is_error: true,
+    });
+    // One answer asked for three tools. The first ran; the host's guard
+    // holds the second when the engine is stopped, so the engine writes the
+    // second's result and the third's without having asked for the third.
+    expect(await pre("toolu_ran")).toEqual({});
+    ledger.holdAdmission(() => new Promise<void>(() => {}));
+    void pre("toolu_held");
+    await Bun.sleep(5);
+    const sdkQuery = {
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: "user",
+          message: { content: [failed("toolu_ran", "exit 1")] },
+        };
+        yield {
+          type: "user",
+          message: {
+            content: [
+              failed("toolu_held", "rejected"),
+              failed("toolu_never_asked", "rejected"),
+            ],
+          },
+        };
+      },
+    };
+    const run = new ClaudeSdkRun(
+      "stopped",
+      new InputStream(),
+      sdkQuery as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    const data = [];
+    for await (const frame of run.events()) {
+      data.push(...frame.events.map((item) => item.data));
+    }
+    expect(data).toEqual([
+      failed("toolu_ran", "exit 1"),
+      { ...failed("toolu_held", "rejected"), not_run: true },
+      { ...failed("toolu_never_asked", "rejected"), not_run: true },
+    ]);
+  });
+
   describe("a trusted platform tool", () => {
     const PUSH = "mcp__github__request_push";
     const REVIEW = "mcp__github__submit_review";

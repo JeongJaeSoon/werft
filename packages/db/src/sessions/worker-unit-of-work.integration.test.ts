@@ -4,6 +4,7 @@ import {
   type WorkerEvent,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { createLogger } from "@werft-ai/observability";
 import {
   createWorkerGateway,
   DEFAULT_LEASE_TTL_MS,
@@ -35,8 +36,12 @@ import {
   createPostgresSessionReader,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
-import { isConnectionFailure } from "../pool.ts";
-import { reconcileOrphanedSessions } from "../queries.ts";
+import {
+  createEnforcedPool,
+  HEARTBEAT_LOCK_TIMEOUT_MS,
+  isConnectionFailure,
+  JOB_POOL_TIMEOUTS,
+} from "../pool.ts";
 import * as schema from "../schema.ts";
 import {
   achievementCategories,
@@ -57,7 +62,6 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workers,
   workspaces,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
@@ -126,6 +130,8 @@ integration("worker gateway on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
+  let beatPool: Pool;
+  let beatDb: NodePgDatabase<typeof schema>;
   let gateway: WorkerGateway;
   let clock = new Date("2026-09-22T00:00:00.000Z");
   const now = () => clock;
@@ -137,9 +143,19 @@ integration("worker gateway on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "worker_gw_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
+    // As the API runs heartbeats: two connections whose own lock_timeout
+    // bounds the wait.
+    beatPool = createEnforcedPool(
+      database.url,
+      createLogger(),
+      "api-heartbeat",
+      JOB_POOL_TIMEOUTS,
+      { max: 2, lockTimeoutMs: HEARTBEAT_LOCK_TIMEOUT_MS },
+    );
+    beatDb = drizzle(beatPool, { schema });
     await insertDecisionModel(db);
     gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
+      work: createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb }),
       github: {
         grant: async () =>
           ({
@@ -214,13 +230,14 @@ integration("worker gateway on PostgreSQL", () => {
   }, 60_000);
 
   afterAll(async () => {
+    await beatPool.end();
     await pool.end();
     await database.drop();
   }, 60_000);
 
   const briefGateway = (leaseTtlMs: number, neutralize?: NeutralizeEvent) =>
     createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
+      work: createPostgresWorkerUnitOfWork(db, { heartbeatDb: beatDb }),
       ...(neutralize === undefined ? {} : { neutralize }),
       catalog: testSessionCatalog({
         provider: {
@@ -607,7 +624,12 @@ integration("worker gateway on PostgreSQL", () => {
       });
     }
 
-    // A heartbeat extends all six together.
+    // Once less than half their lifetime is left, a heartbeat extends all
+    // six together.
+    await pool.query(
+      "UPDATE worker_credentials SET expires_at = clock_timestamp() + interval '1 minute' WHERE attempt_id = $1 AND revoked_at IS NULL",
+      [retry.attempt_id],
+    );
     await gateway.heartbeat(principalOf(retry), {
       ...scopeOf(retry),
       attempt_state: "draining",
@@ -627,6 +649,11 @@ integration("worker gateway on PostgreSQL", () => {
     expect(new Set(live.rows.map((row) => String(row.expires_at))).size).toBe(
       1,
     );
+    for (const row of live.rows) {
+      expect(new Date(row.expires_at).getTime()).toBeGreaterThan(
+        (await dbNowMs()) + 60 * 60_000,
+      );
+    }
     // A draining attempt still owns its session and still needs the provider
     // to finish its turn.
     expect(
@@ -922,16 +949,16 @@ integration("worker gateway on PostgreSQL", () => {
       EGRESS_DENIALS_PER_ATTEMPT,
     );
 
-    // The attempt's end revokes the token and takes its rows with it.
+    // The attempt's end revokes the token; its rows stay for the record.
     await gateway.release(principalOf(claimed), {
       ...scopeOf(claimed),
       reason: "idle_timeout",
     });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(50);
     expect(await report("example.com")).toBe("invalid_token");
   });
 
-  test("the lease sweep takes a lost attempt's refusals with its tokens", async () => {
+  test("the lease sweep revokes a lost attempt's tokens and keeps its refusals", async () => {
     const { claimed } = await claimAndDeliver(partitionFor("egress-sweep"));
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
@@ -949,13 +976,15 @@ integration("worker gateway on PostgreSQL", () => {
     );
     const swept = await reconcileExpiredLeases(db, { limit: 1 });
     expect(swept.map((lease) => lease.attemptId)).toEqual([claimed.attempt_id]);
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toMatchObject([
+      { host: "example.com", port: 443 },
+    ]);
     expect((await recordEgressDenial(db, report)).outcome).toBe(
       "invalid_token",
     );
   });
 
-  test("refusals left by a control-host that ended the attempt without them go on the next sweep", async () => {
+  test("refusals of an attempt a control-host from before ended stay through the next sweep", async () => {
     const { claimed } = await claimAndDeliver(partitionFor("egress-leftover"));
     await pool.query(
       "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
@@ -970,7 +999,7 @@ integration("worker gateway on PostgreSQL", () => {
     };
     expect((await recordEgressDenial(db, report)).outcome).toBe("recorded");
     // What a release from before egress_denials does: the attempt ends and
-    // its tokens are revoked, and the rows stay.
+    // its tokens are revoked, and the rows stay. No sweep takes them since.
     await pool.query(
       "UPDATE attempts SET state = 'exited', ended_at = now() WHERE id = $1",
       [claimed.attempt_id],
@@ -981,7 +1010,7 @@ integration("worker gateway on PostgreSQL", () => {
     );
     expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(1);
     await reconcileExpiredLeases(db, { limit: 1 });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toEqual([]);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(1);
   });
 
   test("a fence change not yet committed does not hold the check up, and refuses once committed", async () => {
@@ -1934,45 +1963,6 @@ integration("worker gateway on PostgreSQL", () => {
     expect(again.input).toBeNull();
   });
 
-  test("the pod-based orphan reconciler leaves a gateway-bound session alone", async () => {
-    const partition = partitionFor("reconcile");
-    const { session, launch: l, claimed } = await claimAndDeliver(partition);
-    await gateway.release(principalOf(claimed), {
-      ...scopeOf(claimed),
-      reason: "idle_timeout",
-    });
-    // The legacy reconciler keys on a missing/stale workers row. Left to it,
-    // it would clear pod_id and requeue while the execution may still run.
-    const reconciled = await reconcileOrphanedSessions(db, {
-      now: new Date(clock.getTime() + 60_000),
-    });
-    expect(reconciled.map((row) => row.sessionId)).not.toContain(
-      session.session_id,
-    );
-    const [row] = await db
-      .select({ podId: sessions.podId, status: sessions.status })
-      .from(sessions)
-      .where(eq(sessions.id, session.session_id));
-    expect(row?.podId).toBe(l.executionId);
-    expect(
-      await db
-        .select()
-        .from(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, session.session_id)),
-    ).toHaveLength(0);
-    // Sanity: a pod-lifecycle session (no execution_id) is still reconciled.
-    const legacy = await queuedSession(partitionFor("legacy"));
-    await db
-      .update(sessions)
-      .set({ podId: `pod-${crypto.randomUUID()}` })
-      .where(eq(sessions.id, legacy.session_id));
-    const legacyRun = await reconcileOrphanedSessions(db, {
-      now: new Date(clock.getTime() + 60_000),
-    });
-    expect(legacyRun.map((r) => r.sessionId)).toContain(legacy.session_id);
-    await db.delete(workers).where(eq(workers.podId, l.executionId));
-  });
-
   test("a claim replay is refused once the attempt has used its token", async () => {
     const partition = partitionFor("used");
     const queued = await queuedSession(partition);
@@ -2827,6 +2817,190 @@ integration("worker gateway on PostgreSQL", () => {
     });
     expect(beat.lease_remaining_ms).toBeGreaterThan(0);
   }, 30_000);
+
+  // The heartbeat is one statement on its own connections. While another
+  // transaction holds `hold` (and maybe changes the rows), the beat waits; it
+  // is judged on what the lock returned, at a clock read after the wait.
+  async function beatAfterHold(
+    claimed: Awaited<ReturnType<typeof claim>>,
+    hold: string,
+    change?: string,
+  ) {
+    const blocker = await pool.connect();
+    let pending: ReturnType<
+      ReturnType<typeof createPostgresWorkerUnitOfWork>["heartbeatAtomic"]
+    >;
+    let releasedAt: number;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(hold, [
+        hold.includes("sessions") ? claimed.session_id : claimed.attempt_id,
+      ]);
+      if (change !== undefined) {
+        await blocker.query(change, [
+          change.includes("sessions") ? claimed.session_id : claimed.attempt_id,
+        ]);
+      }
+      pending = createPostgresWorkerUnitOfWork(db, {
+        heartbeatDb: beatDb,
+      }).heartbeatAtomic({
+        fence: fenceOf(claimed),
+        now: new Date(),
+        leaseTtlMs: LEASE_TTL_MS,
+        credentialTtlMs: 60 * 60_000,
+        attemptState: "running",
+      });
+      pending.catch(() => {});
+      expect(await lockWaitSeen()).toBe(true);
+      await sleep(300);
+      releasedAt = Math.floor(
+        Number(
+          (
+            await blocker.query(
+              "SELECT (extract(epoch from clock_timestamp()) * 1000)::text AS ms",
+            )
+          ).rows[0].ms,
+        ),
+      );
+      await blocker.query("COMMIT");
+    } catch (error) {
+      await blocker.query("ROLLBACK");
+      throw error;
+    } finally {
+      blocker.release();
+    }
+    return { result: await pending, releasedAt };
+  }
+
+  test("a heartbeat waits on the session row, then judges the rows and the clock the lock returned", async () => {
+    // Only locking, and renewing the lease meanwhile: the answer counts the
+    // lease from a clock read after the wait, on the committed lease.
+    for (const renew of [false, true]) {
+      const session = await queuedSession(partitionFor("beat-clock"));
+      const claimed = await claim(await launch(session.session_id));
+      await pool.query(
+        "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1",
+        [claimed.attempt_id],
+      );
+      const { result, releasedAt } = await beatAfterHold(
+        claimed,
+        "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE",
+        renew
+          ? "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '2 minutes' WHERE id = $1"
+          : undefined,
+      );
+      if (result.outcome !== "ok") throw new Error(result.outcome);
+      const [row] = await db
+        .select({ leaseExpiresAt: attempts.leaseExpiresAt })
+        .from(attempts)
+        .where(eq(attempts.id, claimed.attempt_id));
+      expect(result.leaseExpiresAt.getTime()).toBe(
+        row?.leaseExpiresAt.getTime() ?? Number.NaN,
+      );
+      // A clock read before the wait would leave some 300 ms more.
+      expect(result.leaseRemainingMs).toBeLessThanOrEqual(
+        result.leaseExpiresAt.getTime() - releasedAt,
+      );
+      if (renew) {
+        expect(result.leaseExpiresAt.getTime() - releasedAt).toBeGreaterThan(
+          90_000,
+        );
+      }
+    }
+  });
+
+  test("a lease that ran out while the heartbeat waited is LEASE_EXPIRED; one renewed meanwhile passes", async () => {
+    for (const renew of [false, true]) {
+      const session = await queuedSession(partitionFor("beat-lapse"));
+      const claimed = await claim(await launch(session.session_id));
+      const before = await pool.query(
+        "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '200 milliseconds' WHERE id = $1 RETURNING last_heartbeat_at",
+        [claimed.attempt_id],
+      );
+      const { result } = await beatAfterHold(
+        claimed,
+        "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE",
+        renew
+          ? "UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 minute' WHERE id = $1"
+          : undefined,
+      );
+      expect(result.outcome).toBe(renew ? "ok" : "lease_expired");
+      if (!renew) {
+        const after = await pool.query(
+          "SELECT last_heartbeat_at FROM attempts WHERE id = $1",
+          [claimed.attempt_id],
+        );
+        expect(after.rows[0].last_heartbeat_at).toEqual(
+          before.rows[0].last_heartbeat_at,
+        );
+      }
+    }
+  });
+
+  test("an epoch moved while the heartbeat waited is STALE_EPOCH, and nothing is written", async () => {
+    for (const change of [
+      "UPDATE sessions SET lease_epoch = lease_epoch + 1 WHERE id = $1",
+      "UPDATE attempts SET auth_revision = auth_revision + 1 WHERE id = $1",
+    ]) {
+      const session = await queuedSession(partitionFor("beat-epoch"));
+      const claimed = await claim(await launch(session.session_id));
+      const { result } = await beatAfterHold(
+        claimed,
+        "SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE",
+        change,
+      );
+      expect(result).toEqual({ outcome: "stale_epoch" });
+      const { rows } = await pool.query(
+        "SELECT state, last_heartbeat_at FROM attempts WHERE id = $1",
+        [claimed.attempt_id],
+      );
+      expect(rows[0]).toMatchObject({ state: "allocated" });
+    }
+  });
+
+  test("a heartbeat takes the session row before the attempt row", async () => {
+    const session = await queuedSession(partitionFor("beat-order"));
+    const claimed = await claim(await launch(session.session_id));
+    const blocker = await pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT 1 FROM attempts WHERE id = $1 FOR UPDATE", [
+        claimed.attempt_id,
+      ]);
+      const pending = createPostgresWorkerUnitOfWork(db, {
+        heartbeatDb: beatDb,
+      }).heartbeatAtomic({
+        fence: fenceOf(claimed),
+        now: new Date(),
+        leaseTtlMs: LEASE_TTL_MS,
+        credentialTtlMs: 60 * 60_000,
+        attemptState: "running",
+      });
+      pending.catch(() => {});
+      expect(await lockWaitSeen()).toBe(true);
+      // Waiting on the attempt, the beat already holds the session row.
+      const probe = await pool.connect();
+      try {
+        await probe.query("BEGIN");
+        const taken = await probe
+          .query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE NOWAIT", [
+            claimed.session_id,
+          ])
+          .then(
+            () => "free",
+            (error: unknown) => pgCode(error),
+          );
+        expect(taken).toBe("55P03");
+      } finally {
+        await probe.query("ROLLBACK");
+        probe.release();
+      }
+      await blocker.query("COMMIT");
+      expect((await pending).outcome).toBe("ok");
+    } finally {
+      blocker.release();
+    }
+  });
 
   test("an exit confirmed with an end reason records it on the attempts it ends", async () => {
     const reasons: (string | null | undefined)[] = [];

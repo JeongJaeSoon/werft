@@ -1,5 +1,9 @@
-import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  type ConversationTurnEndReason,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -64,7 +68,7 @@ export async function stopChannelConversationTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp()
+        ended_at = clock_timestamp(), end_reason = ${EMERGENCY_STOPPED}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   );
@@ -93,18 +97,28 @@ export async function stopChannelConversationTurns(
 }
 
 /**
- * The agent's Slack turns not started yet end with no decision for
+ * The agent's Slack and web turns not started yet end with no decision for
  * `reason`: one queued, and one written but not queued yet (the
  * queue then finds it ended and never queues it). A turn a runtime leased
  * goes on to its answer, as a task session does. The queue's lock first, as
  * every queue change takes it, then each turn's permit before the turn, as a
- * turn's end takes them. Answers the turns it ended.
+ * turn's end takes them. Answers the turns it ended. `dmOnly`: only the
+ * Slack and web turns of the agent's DM conversations; its channel turns go
+ * on.
  */
 export async function endUnstartedAgentTurns(
   tx: Database,
   agentId: string,
-  reason: string,
+  reason: Extract<
+    ConversationTurnEndReason,
+    "rollout_lowered" | "dm_turned_off"
+  >,
+  options: { dmOnly?: boolean } = {},
 ): Promise<string[]> {
+  const inDm = options.dmOnly
+    ? sql`AND EXISTS (SELECT 1 FROM conversations c
+          WHERE c.id = ct.conversation_id AND c.kind = 'dm')`
+    : sql``;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
   );
@@ -114,10 +128,12 @@ export async function endUnstartedAgentTurns(
       LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
       WHERE ct.agent_id = ${agentId}::uuid
         AND ct.origin = 'm2'
-        -- A Slack turn's, not an operator's, which the rollout does not gate.
-        AND ct.slack_installation_id IS NOT NULL
+        -- A Slack or web turn's, not an operator's, which the rollout does
+        -- not gate.
+        AND ct.requester_kind <> 'operator'
         AND ct.state = 'running'
         AND (q.turn_id IS NULL OR q.state = 'queued')
+        ${inDm}
       ORDER BY ct.id`),
   ).map((row) => row.id);
   if (unstarted.length === 0) return [];
@@ -131,7 +147,7 @@ export async function endUnstartedAgentTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp()
+        ended_at = clock_timestamp(), end_reason = ${reason}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   ).map((row) => row.id);
@@ -144,15 +160,46 @@ export async function endUnstartedAgentTurns(
     UPDATE conversation_turn_permits
     SET expires_at = LEAST(expires_at, clock_timestamp())
     WHERE turn_id IN (${endedIds})`);
-  await tx.execute(sql`
+  const unqueued = rowsOf<{ id: string }>(
+    await tx.execute(sql`
     UPDATE conversation_turn_queue
     SET state = 'ended',
       outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
       input_kept_until = NULL
     WHERE turn_id IN (${endedIds}) AND state = 'queued'
-    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
+    RETURNING turn_id::text AS id`),
+  ).map((row) => row.id);
+  // Whoever waits for one of these turns looks once this has committed.
+  await notifyAfterCommit(tx, "conversation_turn_queue", ...unqueued);
   return ended;
+}
+
+/**
+ * The agent's Slack and web DM tries that ended with no decision and keep
+ * their input to be tried again end for `reason`: none follows, and their
+ * input goes.
+ * Under the queue's lock, taken by `endUnstartedAgentTurns` first.
+ */
+export async function endWaitingDmTries(
+  tx: Database,
+  agentId: string,
+  reason: string,
+): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
+      turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
+    FROM conversation_turns ct
+    JOIN conversations c ON c.id = ct.conversation_id
+    WHERE q.turn_id = ct.id AND q.state = 'ended'
+      AND q.turn_ciphertext IS NOT NULL
+      AND ct.origin = 'm2' AND ct.state = 'no_decision'
+      AND ct.requester_kind <> 'operator'
+      AND ct.agent_id = ${agentId}::uuid AND c.kind = 'dm'
+    RETURNING q.turn_id::text AS id`),
+  ).map((row) => row.id);
 }
 
 /**

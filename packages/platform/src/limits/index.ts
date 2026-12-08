@@ -4,6 +4,8 @@
 export type { BudgetRoot } from "./budget-accounts.ts";
 export {
   budgetExceeded,
+  DEFAULT_EXECUTION_SEATS,
+  type ExecutionSeats,
   InstallationConfigUnavailableError,
   type InstallationLimits,
   limitsReached,

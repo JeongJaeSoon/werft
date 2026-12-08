@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
-import {
-  type FileHandle,
-  lstat,
-  open,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { type FileHandle, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
@@ -28,6 +21,7 @@ import {
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
+import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
 import { INSTRUCTION_FILE_NAMES } from "./instruction-files.ts";
 import {
   check,
@@ -497,21 +491,7 @@ async function captureWorkspaceOnce(
     const repository = join(scratch, "checkpoint.git");
     const neutralized: Array<[string, string]> = [];
     const gitLimits = checkpointGitLimits(limits);
-    const runBytes = (
-      args: string[],
-      env: Record<string, string>,
-      maxStdoutBytes = OUTPUT_LIMIT_BYTES,
-    ) =>
-      runGitBytes(args, {
-        cwd: root,
-        extra: { config: CHECKPOINT_GIT_CONFIG, env },
-        limits: gitLimits,
-        maxStdoutBytes,
-        network: null,
-        overrides: neutralized,
-        redact: (text) => text,
-        signal,
-      });
+    const runBytes = captureGit(root, limits, signal, neutralized);
     const run = async (
       args: string[],
       env: Record<string, string>,
@@ -523,43 +503,10 @@ async function captureWorkspaceOnce(
       run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root });
     neutralized.push(...(await filterOverrides(workspace)));
 
-    const head = await workspace([
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      "HEAD^{commit}",
-    ]);
-    if (head.code !== 0) return refused("HEAD has no commit yet");
-    const headCommit = head.stdout.trim();
-    // Copied, bounded, before any git command reads it: an index a previous
-    // engine grew to gigabytes would otherwise be loaded whole by the checks.
     const index = join(scratch, "index");
-    const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
-    if (copied !== undefined) return refused(copied);
-    const indexed: Git = (args) =>
-      run(args, {
-        GIT_DIR: gitDirectory,
-        GIT_INDEX_FILE: index,
-        GIT_WORK_TREE: root,
-      });
-    const problem = await unrepresentable(indexed, gitDirectory);
-    if (problem !== undefined) return refused(problem);
-    const staged = await trackedSizes(
-      (args) =>
-        runBytes(args, {
-          GIT_DIR: gitDirectory,
-          GIT_INDEX_FILE: index,
-          GIT_WORK_TREE: root,
-        }),
-      root,
-      limits,
-      signal,
-    );
-    if (staged !== undefined) {
-      return staged.overLimit
-        ? tooLarge(staged.reason)
-        : refused(staged.reason);
-    }
+    const early = await beforeStaging(runBytes, root, index, limits, signal);
+    if (typeof early !== "string") return early;
+    const headCommit = early;
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
@@ -648,43 +595,8 @@ async function captureWorkspaceOnce(
 
     // Bytes, decoded strictly: a lossy decode turns an untracked `a\xff`
     // into `a\ufffd`, which may be another file entirely — an ignored one.
-    let listed: Uint8Array;
-    try {
-      // Against the workspace's repository: a file its own excludes leave
-      // out is left out like an ignored one.
-      const others = await runBytes(
-        ["ls-files", "-z", "--others", "--exclude-standard"],
-        { GIT_DIR: gitDirectory, GIT_INDEX_FILE: index, GIT_WORK_TREE: root },
-        (limits.maxUntrackedFiles + 1) * PATH_BYTES,
-      );
-      if (others.code !== 0) {
-        throw new Error(
-          `git ls-files failed (exit ${others.code}): ${others.stderr.trim()}`,
-        );
-      }
-      listed = others.stdout;
-    } catch (error) {
-      if (!(error instanceof GitOutputLimitError)) throw error;
-      return refused(
-        `more untracked files than the ${limits.maxUntrackedFiles} a checkpoint carries`,
-      );
-    }
-    const others = namesOf(listed);
-    if (others === undefined) {
-      return refused("an untracked file's name is not valid UTF-8");
-    }
-    const paths = others.split("\0").filter((path) => path !== "");
-    const nested = paths.find((path) => path.endsWith("/"));
-    if (nested !== undefined) {
-      return refused(
-        `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
-      );
-    }
-    if (paths.length > limits.maxUntrackedFiles) {
-      return refused(
-        `${paths.length} untracked files, over the ${limits.maxUntrackedFiles} a checkpoint carries`,
-      );
-    }
+    const paths = await untrackedPaths(runBytes, root, index, limits);
+    if (!Array.isArray(paths)) return paths;
 
     const ignored = await ignoredPaths((args) =>
       runBytes(
@@ -954,6 +866,182 @@ async function captureWorkspaceOnce(
   }
 }
 
+type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
+
+type CaptureGit = (
+  args: string[],
+  env: Record<string, string>,
+  maxStdoutBytes?: number,
+) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>;
+
+/** Git as a capture runs it, under its settings and limits. */
+function captureGit(
+  root: string,
+  limits: WorkspaceCaptureLimits,
+  signal: AbortSignal,
+  neutralized: Array<[string, string]>,
+): CaptureGit {
+  const gitLimits = checkpointGitLimits(limits);
+  return (args, env, maxStdoutBytes = OUTPUT_LIMIT_BYTES) =>
+    runGitBytes(args, {
+      cwd: root,
+      extra: { config: CHECKPOINT_GIT_CONFIG, env },
+      limits: gitLimits,
+      maxStdoutBytes,
+      network: null,
+      overrides: neutralized,
+      redact: (text) => text,
+      signal,
+    });
+}
+
+/**
+ * What a capture refuses before it writes an object: HEAD with no commit,
+ * an index past its size, a state it cannot represent, tracked files past
+ * their sizes. Answers HEAD's commit when none of them stands. The index
+ * is copied to `index` first, and every check reads the copy.
+ */
+async function beforeStaging(
+  runBytes: CaptureGit,
+  root: string,
+  index: string,
+  limits: WorkspaceCaptureLimits,
+  signal: AbortSignal,
+): Promise<string | CaptureRefused> {
+  const gitDirectory = join(root, ".git");
+  const refused = (reason: string, overLimit = false): CaptureRefused =>
+    overLimit
+      ? { status: "refused", reason, overLimit: true }
+      : { status: "refused", reason };
+  const env = { GIT_DIR: gitDirectory, GIT_WORK_TREE: root };
+  const head = await runBytes(
+    ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+    env,
+  );
+  if (head.code !== 0) return refused("HEAD has no commit yet");
+  // Copied, bounded, before any git command reads it: an index a previous
+  // engine grew to gigabytes would otherwise be loaded whole by the checks.
+  const copied = await copyIndex(gitDirectory, index, limits.maxIndexBytes);
+  if (copied !== undefined) return refused(copied);
+  const indexed = (args: string[]) =>
+    runBytes(args, { ...env, GIT_INDEX_FILE: index });
+  const problem = await unrepresentable(async (args) => {
+    const result = await indexed(args);
+    return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+  }, gitDirectory);
+  if (problem !== undefined) return refused(problem);
+  const staged = await trackedSizes(indexed, root, limits, signal);
+  if (staged !== undefined) return refused(staged.reason, staged.overLimit);
+  return new TextDecoder().decode(head.stdout).trim();
+}
+
+/**
+ * The untracked, unignored paths of the workspace as the `index` copy
+ * sees them, or why a capture refuses them: a nested repository, more of
+ * them than a checkpoint carries, a name that is not UTF-8.
+ */
+async function untrackedPaths(
+  runBytes: CaptureGit,
+  root: string,
+  index: string,
+  limits: WorkspaceCaptureLimits,
+): Promise<string[] | CaptureRefused> {
+  const refused = (reason: string): CaptureRefused => ({
+    status: "refused",
+    reason,
+  });
+  let listed: Uint8Array;
+  try {
+    // Against the workspace's repository: a file its own excludes leave
+    // out is left out like an ignored one.
+    const others = await runBytes(
+      ["ls-files", "-z", "--others", "--exclude-standard"],
+      {
+        GIT_DIR: join(root, ".git"),
+        GIT_INDEX_FILE: index,
+        GIT_WORK_TREE: root,
+      },
+      (limits.maxUntrackedFiles + 1) * PATH_BYTES,
+    );
+    if (others.code !== 0) {
+      throw new Error(
+        `git ls-files failed (exit ${others.code}): ${others.stderr.trim()}`,
+      );
+    }
+    listed = others.stdout;
+  } catch (error) {
+    if (!(error instanceof GitOutputLimitError)) throw error;
+    return refused(
+      `more untracked files than the ${limits.maxUntrackedFiles} a checkpoint carries`,
+    );
+  }
+  const others = namesOf(listed);
+  if (others === undefined) {
+    return refused("an untracked file's name is not valid UTF-8");
+  }
+  const paths = others.split("\0").filter((path) => path !== "");
+  const nested = paths.find((path) => path.endsWith("/"));
+  if (nested !== undefined) {
+    return refused(
+      `untracked ${nested} is a nested repository, which a checkpoint cannot carry (a git worktree or clone inside the workspace is one; a branch made with git switch -c in the workspace itself is not)`,
+    );
+  }
+  if (paths.length > limits.maxUntrackedFiles) {
+    return refused(
+      `${paths.length} untracked files, over the ${limits.maxUntrackedFiles} a checkpoint carries`,
+    );
+  }
+  return paths;
+}
+
+/**
+ * Why a capture of the workspace would be refused, judged now from what it
+ * checks before writing anything (the workspace is only read; the index is
+ * read through a copy). Undefined is no promise the capture succeeds:
+ * staging, line endings and the bundle's size are judged only by one.
+ */
+export async function workspaceRefusal(input: {
+  root: string;
+  signal: AbortSignal;
+  limits?: WorkspaceCaptureLimits;
+  /** False skips the untracked files, for a capture that marks them first. */
+  untracked?: boolean;
+}): Promise<string | undefined> {
+  const { root, signal } = input;
+  const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
+  const scratch = await workerScratch(root, "preflight");
+  if (scratch === undefined) return "the workspace .git is not a directory";
+  try {
+    const neutralized: Array<[string, string]> = [];
+    const runBytes = captureGit(root, limits, signal, neutralized);
+    neutralized.push(
+      ...(await filterOverrides(async (args) => {
+        const result = await runBytes(args, {
+          GIT_DIR: join(root, ".git"),
+          GIT_WORK_TREE: root,
+        });
+        return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+      })),
+    );
+    const index = join(scratch, "index");
+    const early = await beforeStaging(runBytes, root, index, limits, signal);
+    if (typeof early !== "string") return early.reason;
+    if (input.untracked === false) return undefined;
+    const paths = await untrackedPaths(runBytes, root, index, limits);
+    return Array.isArray(paths) ? undefined : paths.reason;
+  } catch (error) {
+    if (
+      error instanceof GitResourceLimitError ||
+      error instanceof GitOutputLimitError
+    ) {
+      return error.message;
+    }
+    throw error;
+  } finally {
+    await rm(scratch, { force: true, recursive: true });
+  }
+}
+
 async function workspaceMarker(
   root: string,
   signal: AbortSignal,
@@ -1129,58 +1217,6 @@ async function digestFile(
   return { bytes, sha256: hash.digest("hex") };
 }
 
-/** Why `add -u` against this repository would not stage what is on disk. */
-async function unrepresentable(
-  git: Git,
-  gitDirectory: string,
-): Promise<string | undefined> {
-  const shallow = await git(["rev-parse", "--is-shallow-repository"]);
-  if (shallow.code !== 0 || shallow.stdout.trim() !== "false") {
-    return "the workspace is a shallow clone";
-  }
-  const flags: Array<[string, string]> = [
-    ["core.sparseCheckout", "uses sparse checkout"],
-    ["core.splitIndex", "uses a split index"],
-  ];
-  for (const [key, what] of flags) {
-    const value = await git(["config", "--bool", "--get", key]);
-    if (value.code === 0 && value.stdout.trim() === "true") {
-      return `the workspace ${what}`;
-    }
-  }
-  const partial = await git([
-    "config",
-    "--get-regexp",
-    "^(extensions\\.partialclone|remote\\..*\\.promisor)$",
-  ]);
-  if (partial.code === 0 && partial.stdout.trim() !== "") {
-    return "the workspace is a partial clone";
-  }
-  const shared = (await readdir(gitDirectory)).find((name) =>
-    name.startsWith("sharedindex."),
-  );
-  if (shared !== undefined) return "the workspace uses a split index";
-  const staged = await required(git(["ls-files", "-z", "--stage"]), "ls-files");
-  for (const entry of staged.split("\0")) {
-    if (entry === "") continue;
-    const [meta = "", path = ""] = entry.split("\t");
-    const [mode, , stageNumber] = meta.split(" ");
-    if (stageNumber !== "0") return `${path} has unresolved merge conflicts`;
-    if (mode === "160000") {
-      return `${path} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`;
-    }
-  }
-  const tagged = await required(git(["ls-files", "-z", "-v"]), "ls-files");
-  for (const entry of tagged.split("\0")) {
-    if (entry === "") continue;
-    const tag = entry.slice(0, 1);
-    const path = entry.slice(2);
-    if (tag === "S") return `${path} is marked skip-worktree`;
-    if (tag !== tag.toUpperCase()) return `${path} is marked assume-unchanged`;
-  }
-  return undefined;
-}
-
 /**
  * Every tracked file on disk against `maxFileBytes`, and what staging would
  * write into the scratch object store against `maxStagedBytes`: the tracked
@@ -1249,56 +1285,6 @@ async function trackedSizes(
     }
   }
   return undefined;
-}
-
-/**
- * Copies the workspace index without following a symlink planted in its
- * place; the copy is what gets staged into. A missing index is refused, not
- * read as empty: staging into an empty one would drop every tracked file an
- * ignore rule matches, and list the rest as untracked.
- */
-async function copyIndex(
-  gitDirectory: string,
-  destination: string,
-  limit: number,
-): Promise<string | undefined> {
-  let handle: Awaited<ReturnType<typeof open>>;
-  try {
-    handle = await open(
-      join(gitDirectory, "index"),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    if (code === "ENOENT") return "the workspace has no index";
-    if (code === "ELOOP") return "the workspace index is a symlink";
-    throw error;
-  }
-  try {
-    const info = await handle.stat();
-    if (!info.isFile()) return "the workspace index is not a regular file";
-    if (info.size > limit) {
-      return `the workspace index is ${info.size} bytes, over the ${limit} a checkpoint reads`;
-    }
-    // One byte past what fstat said, so an index still growing is noticed.
-    const buffer = new Uint8Array(info.size + 1);
-    let filled = 0;
-    while (filled < buffer.byteLength) {
-      const { bytesRead } = await handle.read(
-        buffer,
-        filled,
-        buffer.byteLength - filled,
-      );
-      if (bytesRead === 0) break;
-      filled += bytesRead;
-    }
-    if (filled !== info.size)
-      return "the workspace index changed while it was read";
-    await writeFile(destination, buffer.subarray(0, filled));
-    return undefined;
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
 }
 
 /**
@@ -1467,17 +1453,6 @@ function namesOf(listed: Uint8Array): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-export async function required(
-  result: Promise<GitResult>,
-  step: string,
-): Promise<string> {
-  const { code, stderr, stdout } = await result;
-  if (code !== 0) {
-    throw new Error(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
-  }
-  return stdout;
 }
 
 function lastLine(result: GitResult): string {

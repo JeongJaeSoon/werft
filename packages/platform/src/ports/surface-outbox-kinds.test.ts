@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import {
+  asWerftNotice,
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
+  type SurfaceOutboxKindTable,
   surfaceOutboxKindsSentBy,
+  surfaceOutboxLook,
 } from "./surface-outbox-store.ts";
 
 test("the kind table sends a notice by Notifiable, a decision request by Approvable, and the rest directly", () => {
@@ -25,6 +28,38 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "conversation_reply",
     "emergency_stop_notice",
   ]);
+});
+
+test("Werft's own lines look like notices; answers, cards, a person's words and the welcome do not", () => {
+  expect(
+    SURFACE_OUTBOX_KIND_VALUES.filter(
+      (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].look === "notice",
+    ),
+  ).toEqual([
+    "notice",
+    "failure_notice",
+    "action_notice",
+    "model_notice",
+    "channel_notice",
+    "emergency_stop_notice",
+    "approval_dm",
+  ]);
+  // A single line of an answer kind is marked on its body.
+  expect(
+    surfaceOutboxLook({ kind: "conversation_reply", body: { look: "notice" } }),
+  ).toBe("notice");
+  expect(surfaceOutboxLook({ kind: "conversation_reply", body: {} })).toBe(
+    "answer",
+  );
+  expect(asWerftNotice({ text: "x" })).toEqual({ text: "x", look: "notice" });
+});
+
+test("a kind row without its look does not compile", () => {
+  const row = { send: "direct", aiLabelled: true } as const;
+  const table = { ...SURFACE_OUTBOX_KIND_TABLE, reply: row };
+  // @ts-expect-error every kind has to say how it looks
+  const typed: SurfaceOutboxKindTable = table;
+  expect(typed.reply.look).toBeUndefined();
 });
 
 test("a person's words and a reaction carry no AI line; every other kind does", () => {

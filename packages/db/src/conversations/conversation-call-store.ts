@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  agentStatusSchema,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationCallRefusedBy,
@@ -20,9 +21,12 @@ import {
   type ConversationTurnPermitInput,
   type ConversationTurnPermitIssue,
   type ConversationUnsolicitedTurnIssue,
+  type ConversationWebInputTurnIssue,
   chooseBudgetAccount,
   placeSource,
+  type StoredSourceSet,
   storedSourceSet,
+  webInputTurnRefusal,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -38,6 +42,7 @@ import {
   requesterUserOf,
   reserveBudgetIn,
   turnCallOfExchangeIn,
+  turnCallsAskedAgainIn,
   unknownPriceJudgeIn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -226,6 +231,12 @@ class MentionEngaged extends Error {}
 
 /** Thrown to take back an unasked turn whose judgment another one took first. */
 class JudgmentTaken extends Error {}
+
+/** A DM conversation of an agent with one-to-one conversations off. */
+const dmOffIn = (conversationId: string) =>
+  sql<boolean>`NOT ${agents.dmEnabled} AND EXISTS (
+    SELECT 1 FROM conversations c
+    WHERE c.id = ${conversationId}::uuid AND c.kind = 'dm')`;
 
 /**
  * Why a turn cannot be written in its scope, or null when it can: the agent,
@@ -444,26 +455,35 @@ export function createPostgresConversationCalls(
           // the rollout writes the agent's row: one waits for the other.
           if (input.retryOf === undefined) {
             const [agent] = await tx
-              .select({ rollout: agents.conversationRollout })
+              .select({
+                rollout: agents.conversationRollout,
+                dmOff: dmOffIn(input.conversationId),
+              })
               .from(agents)
               .where(eq(agents.id, input.agentId))
               .for("share");
             // The receive path read it on without a lock. Lowered since, the
             // mention is looked at again and takes the way the rollout now
-            // gives it, never a turn that started after the lowering.
-            if (agent?.rollout !== "on") {
+            // gives it, never a turn that started after the lowering; so
+            // too a DM once one-to-one conversations are off.
+            if (agent?.rollout !== "on" || agent.dmOff) {
               throw new CarriedInboundChanged(
-                "The agent's rollout went down before its mention's turn",
+                "The agent's rollout or its DMs went off before its mention's turn",
               );
             }
           }
           if (input.retryOf !== undefined) {
             const [agent] = await tx
-              .select({ rollout: agents.conversationRollout })
+              .select({
+                rollout: agents.conversationRollout,
+                dmOff: dmOffIn(input.conversationId),
+              })
               .from(agents)
               .where(eq(agents.id, input.agentId))
               .for("share");
-            if (agent?.rollout !== "on")
+            // A DM's try with one-to-one conversations off goes as one under
+            // a rollout off: let go, nothing said.
+            if (agent?.rollout !== "on" || agent.dmOff)
               return { outcome: "rollout_off" as const };
             // The try it follows must still be ended as its pass read it,
             // read after the binding's lock, so after any stop: one a stop
@@ -473,7 +493,8 @@ export function createPostgresConversationCalls(
             const [before] = rowsOf<{ followed: boolean }>(
               await tx.execute(sql`
                 SELECT state = 'ended'
-                  AND outcome ->> 'reason' IS DISTINCT FROM 'emergency_stopped'
+                  AND coalesce(outcome ->> 'reason', '')
+                    NOT IN ('emergency_stopped', 'dm_turned_off')
                   -- Nor one whose last line another pass wrote.
                   AND NOT EXISTS (SELECT 1 FROM slack_outbox o
                     WHERE o.dedupe_key = ${conversationReplyDedupeKey(input.retryOf)}) AS followed
@@ -588,8 +609,175 @@ export function createPostgresConversationCalls(
         });
     },
 
-    issueUnsolicitedTurnAtomic(input) {
+    issueWebInputTurnAtomic(input) {
       const sources = storedSourceSet({
+        direct: [{ inputId: input.inputId, place: null }],
+        inherited: [],
+        overflow: false,
+      });
+      return db.transaction(
+        async (tx): Promise<ConversationWebInputTurnIssue> => {
+          await shareAgentRow(tx, input.agentId);
+          const refused = await turnScopeIn(tx, input);
+          if (refused !== null) return refused;
+          // A DM's alone: a channel's web input would need the channel's
+          // binding and listening judged, which no web path does yet. No
+          // binding's emergency stop is read for a DM either: the stop is
+          // a Slack place's, and the agent as a whole stops by its status.
+          const [conversation] = await tx
+            .select({ kind: conversations.kind })
+            .from(conversations)
+            .where(eq(conversations.id, input.conversationId));
+          if (conversation?.kind !== "dm") {
+            return { outcome: "unknown_conversation" };
+          }
+          // The input's row first: a second start of it waits here and then
+          // finds the first one's turn.
+          const [taken] = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_inputs
+              WHERE id = ${input.inputId}::uuid
+                AND topic_id = ${input.topicId}::uuid
+                AND agent_id = ${input.agentId}::uuid
+                AND requester_kind = 'user'
+                AND requester_id = ${input.requesterUserId.toLowerCase()}
+                AND client_message_id IS NOT NULL
+              FOR UPDATE`),
+          );
+          if (taken === undefined) return { outcome: "unknown_input" };
+          const ofInput = JSON.stringify({
+            direct: [{ input_id: input.inputId }],
+          });
+          if (input.requeue === true) {
+            // The permit, then the turn, as a turn's end takes them.
+            const [unused] = rowsOf(
+              await tx.execute(sql`
+                SELECT 1 FROM conversation_turn_permits
+                WHERE turn_id = ${input.turnId}::uuid AND calls = 0
+                FOR UPDATE`),
+            );
+            const [unqueued] = rowsOf(
+              await tx.execute(sql`
+                SELECT 1 FROM conversation_turns t
+                WHERE t.id = ${input.turnId}::uuid AND t.state = 'running'
+                  AND t.requeued_at IS NULL AND t.origin = 'm2'
+                  AND t.slack_installation_id IS NULL
+                  AND t.topic_id = ${input.topicId}::uuid
+                  AND t.sources @> ${ofInput}::jsonb
+                  -- A try is followed only once queued: none follows this one.
+                  AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+                    WHERE q.turn_id = t.id)
+                FOR UPDATE`),
+            );
+            if (unused === undefined || unqueued === undefined) {
+              return { outcome: "duplicate" };
+            }
+          } else {
+            // Each try of the input is its next turn, under the input's lock,
+            // and the queue numbers them so: the try followed is the newest
+            // when its attempt is how many there are. None for a first.
+            const [tries] = rowsOf<{
+              written: number;
+              followed: number | null;
+            }>(
+              await tx.execute(sql`
+                SELECT count(*)::int AS written,
+                  (SELECT q.attempt FROM conversation_turn_queue q
+                    WHERE q.turn_id = ${input.retryOf ?? null}::uuid
+                      AND q.input_id = ${input.inputId}::uuid) AS followed
+                FROM conversation_turns
+                WHERE topic_id = ${input.topicId}::uuid AND origin = 'm2'
+                  AND sources @> ${ofInput}::jsonb`),
+            );
+            const written = Number(tries?.written ?? 0);
+            if (
+              input.retryOf === undefined
+                ? written > 0
+                : tries?.followed == null || Number(tries.followed) !== written
+            ) {
+              return { outcome: "duplicate" };
+            }
+          }
+          // Under the share of the agent's row taken first: a change of the
+          // rollout, the status or the one-to-one setting writes that row,
+          // so one waits for the other.
+          const [agent] = await tx
+            .select({
+              rollout: agents.conversationRollout,
+              status: agents.status,
+              dmEnabled: agents.dmEnabled,
+            })
+            .from(agents)
+            .where(eq(agents.id, input.agentId));
+          // In the order the start judged before writing, where the
+          // release, its connection and the text passed.
+          const refusal = webInputTurnRefusal({
+            agent:
+              agent === undefined
+                ? null
+                : {
+                    status: agentStatusSchema.parse(agent.status),
+                    rollout: agent.rollout,
+                    dmEnabled: agent.dmEnabled,
+                  },
+            release: true,
+            connection: true,
+            tooLong: false,
+          });
+          if (
+            refusal === "unknown_agent" ||
+            refusal === "dm_off" ||
+            refusal === "rollout_off"
+          ) {
+            return { outcome: refusal };
+          }
+          if (refusal !== null) return { outcome: "agent_inactive" };
+          if (input.requeue === true) {
+            // The token its writer minted went nowhere: the new one replaces
+            // it, so the old one opens nothing.
+            await tx
+              .update(conversationTurns)
+              .set({ requeuedAt: DB_NOW })
+              .where(eq(conversationTurns.id, input.turnId));
+            const [permit] = await tx
+              .update(conversationTurnPermits)
+              .set({
+                tokenHash: input.tokenHash,
+                expiresAt: fromDbNow(input.ttlMs),
+              })
+              .where(eq(conversationTurnPermits.turnId, input.turnId))
+              .returning({ expiresAt: conversationTurnPermits.expiresAt });
+            if (!permit) throw new Error("turn permit row missing on requeue");
+            return {
+              outcome: "issued",
+              expiresAt: permit.expiresAt,
+              place: "dm",
+            };
+          }
+          await tx.insert(conversationTurns).values({
+            id: input.turnId,
+            workspaceId: input.workspaceId,
+            agentId: input.agentId,
+            conversationId: input.conversationId,
+            topicId: input.topicId,
+            origin: "m2",
+            state: "running",
+            requesterKind: "user",
+            requesterId: input.requesterUserId,
+            sources,
+            releaseId: input.releaseId,
+          });
+          return insertTurnPermitIn(tx, input, {
+            kind: "user",
+            userId: input.requesterUserId,
+          });
+        },
+      );
+    },
+
+    issueUnsolicitedTurnAtomic(input) {
+      const { retryOf } = input;
+      const first = storedSourceSet({
         direct: input.sources.map((ts) =>
           placeSource({ teamId: input.teamId, channelId: input.channelId, ts }),
         ),
@@ -609,6 +797,24 @@ export function createPostgresConversationCalls(
           }
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // A try again answers what the try it follows held, and follows
+          // only one its topic's place was refused to whose end its queue
+          // still knows, not one a stop ended: else another pass moved on.
+          let sources = first;
+          if (retryOf !== undefined) {
+            const [followed] = rowsOf<{ sources: StoredSourceSet | null }>(
+              await tx.execute(sql`
+                SELECT t.sources FROM conversation_turns t
+                JOIN conversation_turn_queue q ON q.turn_id = t.id
+                JOIN conversation_turn_permits p ON p.turn_id = t.id
+                WHERE t.id = ${retryOf}::uuid AND t.state = 'no_decision'
+                  AND p.refusal = 'concurrency' AND q.state = 'ended'
+                  AND coalesce(q.outcome ->> 'reason', '') NOT IN
+                    ('emergency_stopped', 'rollout_lowered', 'dm_turned_off')`),
+            );
+            if (followed?.sources == null) return { outcome: "duplicate" };
+            sources = followed.sources;
+          }
           // The posts' mark locks first, as a mention's turn takes its own: a
           // delete under way refuses the turn, one after it finds it.
           const deleted = await lockedDeletedSource(tx, {
@@ -716,17 +922,22 @@ export function createPostgresConversationCalls(
                 AND agent_id = ${input.agentId}::uuid
                 -- A post a session's turn took already is the session's to
                 -- answer: of a bound thread, only a reply of work done that
-                -- none took (v1-b/U1 B), or one of work going on that none
-                -- took and whose work closed while it waited (94S-2506),
-                -- never one of work still going on. A session that takes the
-                -- post after this turn is not barred here: work done
-                -- (closing, closed) takes no turn, and the receive path
-                -- sends no answered hold to the work.
+                -- none took (v1-b/U1 B), one of work going on that none
+                -- took and whose work closed while it waited (94S-2506), or
+                -- one of work going on that none took and that only asks
+                -- (By The Way), never another of work still going on. A session that takes
+                -- the post after this turn is refused by the answered
+                -- judgment (takeSlackTurnInput), and the receive path sends
+                -- no answered hold to the work.
                 AND (grade IN ('buffer_m1', 'm1_engaged')
                   OR (grade = 'm1' AND ${untaken})
-                  OR (grade = 'm1_to_task' AND ${untaken} AND ${workClosed}))
+                  OR (grade = 'm1_to_task' AND ${untaken}
+                    AND (task_reply_kind = 'btw' OR ${workClosed})))
                 AND decision = 'speak' AND target_ts IS NOT NULL
-                AND turn_id IS NULL AND answer IS NULL
+                -- A try again moves the judgment off the try it follows,
+                -- once: a second pass finds it moved.
+                AND turn_id IS NOT DISTINCT FROM ${retryOf ?? null}::uuid
+                AND answer IS NULL
                 -- One unasked turn a reply: the same post held again (a
                 -- second event of it) is not answered twice. The post's
                 -- mark, locked above, orders two such issues.
@@ -819,11 +1030,16 @@ export function createPostgresConversationCalls(
           const [taken] = await callOfExchangeIn(tx, input.exchangeId);
           if (taken) return { outcome: "invalid_token" };
           // The server's own count of the turn's calls, behind the runtime's:
-          // one past it is refused before anything is held.
-          if (permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT) {
+          // one past it is refused before anything is held. A call the proxy
+          // asked again is one the engine never saw end, and is left out.
+          if (
+            permit.calls >= CONVERSATION_TURN_MODEL_CALL_LIMIT &&
+            permit.calls - (await turnCallsAskedAgainIn(tx, permit.turnId)) >=
+              CONVERSATION_TURN_MODEL_CALL_LIMIT
+          ) {
             await tx
               .update(p)
-              .set({ refusal: "turn_limit" })
+              .set({ refusal: "turn_limit", waitedOnProvider: false })
               .where(eq(p.turnId, permit.turnId));
             return { outcome: "turn_limited", turnId: permit.turnId };
           }
@@ -951,9 +1167,10 @@ export function createPostgresConversationCalls(
           });
           if (!row)
             throw new Error("conversation call row missing after insert");
+          // The call goes to its provider: the turn waits on it no longer.
           await tx
             .update(p)
-            .set({ calls: permit.calls + 1 })
+            .set({ calls: permit.calls + 1, waitedOnProvider: false })
             .where(eq(p.turnId, permit.turnId));
           return { outcome: "ok", turnId: permit.turnId, ...row };
         },
@@ -975,7 +1192,7 @@ export function createPostgresConversationCalls(
         .where(eq(conversationTurnPermits.turnId, turnId));
     },
 
-    endTurnAtomic({ turnId, limitReached }) {
+    endTurnAtomic({ turnId, limitReached, endedFor }) {
       return db.transaction(async (tx) => {
         const p = conversationTurnPermits;
         // The permit first, as a call on it takes it.
@@ -1015,6 +1232,7 @@ export function createPostgresConversationCalls(
           };
         }
         const limit = limitReached?.(refusal, toolCallRefused) ?? null;
+        const end = endedFor?.(refusal) ?? null;
         await tx
           .update(conversationTurns)
           .set({
@@ -1022,6 +1240,8 @@ export function createPostgresConversationCalls(
             endedAt: DB_NOW,
             limitReached: limit?.limit ?? null,
             limitReachedBy: limit?.by ?? null,
+            endReason: end?.reason ?? null,
+            endDetail: end?.detail ?? null,
           })
           .where(eq(conversationTurns.id, turnId));
         // Its thread's failure line is the Slack role's to post.

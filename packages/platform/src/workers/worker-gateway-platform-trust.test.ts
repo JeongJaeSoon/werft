@@ -3,7 +3,7 @@ import {
   bootstrapClaimResponseSchema,
   runtimeMcpServerSchema,
 } from "@werft-ai/contracts";
-import { trustedGitHubTools } from "../catalog/catalog.ts";
+import { trustedGitHubTools } from "../catalog/bindings.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";

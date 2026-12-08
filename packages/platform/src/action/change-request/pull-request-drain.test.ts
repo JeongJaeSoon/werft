@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
-import {
-  repositoryBinding,
-  type SessionCatalog,
-} from "../../catalog/catalog.ts";
+import { repositoryBinding } from "../../catalog/bindings.ts";
+import type { SessionCatalog } from "../../catalog/catalog.ts";
 import {
   type GitHubGate,
   GitHubGateError,

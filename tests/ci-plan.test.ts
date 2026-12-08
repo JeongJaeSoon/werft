@@ -114,6 +114,7 @@ function plan(
   const {
     base: diffBase,
     dropped,
+    selected,
     ...output
   } = Object.fromEntries(
     written
@@ -129,6 +130,8 @@ function plan(
     base: diffBase,
     /** Where the dropped push runs' changes were planned from (ci.yml only). */
     dropped,
+    /** The domains a pull request with a main push's diff would run. */
+    selected,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -591,6 +594,25 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       expect(result.output).toMatchObject(everySuite);
       expect(result.stdout).toContain("A dropped change is not prose");
     }
+  });
+
+  test("a dropped code change names no pull request selection", () => {
+    // The push carries what its PR run never saw: ci-reuse.sh must judge
+    // every domain.
+    const env = { ...dropping, PLAN_DOMAINS: "true" };
+    const code = [{ path: "apps/worker/src/a.ts", run: "completed cancelled" }];
+    const dropped = burst(code, env, "apps/worker/src/b.ts").result;
+    expect(dropped.exitCode).toBe(0);
+    expect(dropped.output).toMatchObject(everySuite);
+    expect(dropped.selected).toBe("");
+    const passed = burst(
+      [{ path: "apps/worker/src/a.ts", run: "completed success" }],
+      env,
+      "apps/worker/src/b.ts",
+    ).result;
+    expect(passed.selected).toBe(
+      '["api","storage","docker","egress","worker"]',
+    );
   });
 
   test("a dropped prose change leaves a docs-only push its own plan", () => {
@@ -1555,11 +1577,15 @@ describe("a pull request runs the integration domains its changed paths reach", 
       domains: '["surface"]',
       product: "true",
     });
-    expect(selected(["apps/worker/src/a.ts"], "push").output).toMatchObject({
+    const push = selected(["apps/worker/src/a.ts"], "push");
+    expect(push.output).toMatchObject({
       domains: ALL,
       product: "true",
       quickstart: "true",
     });
+    // It only names what a pull request with its diff would run (ci-reuse.sh).
+    expect(push.selected).toBe('["api","storage","docker","egress","worker"]');
+    expect(selected(["apps/worker/src/a.ts"]).selected).toBe("");
     // images.yml: no PLAN_DOMAINS, no bun needed.
     expect(
       plan(fixture(undefined, ["apps/worker/src/a.ts"])).output,

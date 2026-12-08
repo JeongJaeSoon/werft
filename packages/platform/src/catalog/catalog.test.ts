@@ -4,6 +4,7 @@ import {
   runtimeProviderOf,
   storedCredentials,
 } from "../testing/catalog-fakes.ts";
+import { repositoryBinding } from "./bindings.ts";
 import {
   BILLING_NONE_ENDPOINT_MESSAGE,
   billingFitsEndpoint,
@@ -12,19 +13,17 @@ import {
   CONNECTION_ENDPOINT_DEFAULTS,
   catalogConnectionsSchema,
   catalogProviderSchema,
-  connectionModels,
   describeConfigError,
   type JudgeProvider,
+  sessionCatalogConfigSchema,
+} from "./catalog.ts";
+import { resolveProvider, resolveSessionCatalog } from "./credentials.ts";
+import {
   judgeUpstreamOf,
   providerUpstreamOf,
-  repositoryBinding,
   repositoryUpstreamOf,
-  resolveProvider,
-  resolveSessionCatalog,
-  runtimeKindOfProvider,
-  sessionCatalogConfigSchema,
-  sessionCatalogView,
-} from "./catalog.ts";
+} from "./egress-upstreams.ts";
+import { connectionModels, runtimeKindOfProvider } from "./startable.ts";
 
 // What an operator writes: the credential is a reference, never a value.
 const provider = {
@@ -645,15 +644,6 @@ describe("catalog config schema", () => {
     ).toBe(
       "sha256:6d80a70194ca682992937f948439afd6a7766be7580bcb54d82aa915746ca5f1",
     );
-  });
-});
-
-describe("the catalog view (94S-791)", () => {
-  test("holds no credential value and asks for none", () => {
-    const parsed = sessionCatalogConfigSchema.parse(config());
-    const view = sessionCatalogView(parsed);
-    expect(JSON.stringify(view)).not.toContain("resolved-key");
-    expect(view.repositories.app).not.toHaveProperty("auth");
   });
 });
 

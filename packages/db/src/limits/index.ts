@@ -8,6 +8,7 @@ export {
 export {
   callOfExchangeIn,
   conversationCallOfKeyIn,
+  conversationCallTurn,
   createPostgresCallLedger,
   expireTurnCalls,
   holdConversationCallLimitsIn,
@@ -17,10 +18,14 @@ export {
   requesterUserOf,
   topicCallInProgress,
   turnCallOfExchangeIn,
+  turnCallsAskedAgainIn,
   unknownCallHolders,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
-export { conversationCallGradeFacts } from "./provider-call-grade.ts";
+export {
+  conversationCallGradeFacts,
+  conversationCallLineFacts,
+} from "./provider-call-grade.ts";
 export {
   type EndedAttemptExchange,
   endedAttemptExchanges,

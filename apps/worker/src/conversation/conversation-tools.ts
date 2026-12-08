@@ -23,6 +23,8 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
     "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given.",
   list_open_tasks:
     "Lists this conversation's tasks that have not ended: their id, name, status and start.",
+  read_task_progress:
+    "Reads the task of this topic's own thread, ended or not: its status and its last steps (what it said, the tools it called, how its turns ended). Only that thread's task; null when it has none. It reads only: it changes nothing in the task and sends it nothing.",
 };
 
 const ENDS_TURN =
@@ -133,7 +135,7 @@ export class ConversationTools {
     }));
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-2:${decisions.join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-3:${decisions.join(",")}`,
       tools: [...reads, ...decides],
     };
   }

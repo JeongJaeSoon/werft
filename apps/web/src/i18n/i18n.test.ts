@@ -39,6 +39,7 @@ import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
+import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -268,6 +269,18 @@ describe("i18n", () => {
     );
   });
 
+  test("the workspace memory ceiling hint names admins alone, in every locale", () => {
+    expect(ko["memoryAccess.ceiling.hint"]).toBe(
+      "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
+    );
+    expect(en["memoryAccess.ceiling.hint"]).toBe(
+      "No agent's memory works above this ceiling. Admins can change it.",
+    );
+    expect(ja["memoryAccess.ceiling.hint"]).toBe(
+      "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+    );
+  });
+
   test("menu paths use one separator, '>', in every locale", () => {
     // The public docs write menu paths with ">"; a "›" here reads as a
     // different menu.
@@ -417,6 +430,7 @@ describe("i18n", () => {
         loginMethodsKo,
         loginProvidersKo,
         loginSessionsKo,
+        dmKo,
         executionLimitsKo,
         auditLogKo,
         outputsKo,
@@ -459,6 +473,7 @@ describe("i18n", () => {
         loginMethodsJa,
         loginProvidersJa,
         loginSessionsJa,
+        dmJa,
         executionLimitsJa,
         auditLogJa,
         outputsJa,
@@ -501,6 +516,7 @@ describe("i18n", () => {
         loginMethodsEn,
         loginProvidersEn,
         loginSessionsEn,
+        dmEn,
         executionLimitsEn,
         auditLogEn,
         outputsEn,

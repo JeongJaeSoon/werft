@@ -1,0 +1,472 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { startCredentialProxy } from "./credential.ts";
+import { createProxyLogger } from "./logger.ts";
+import type { EgressPolicy } from "./policy.ts";
+
+// A Messages call through the proxy while its provider holds calls back:
+// held for its turn, its 429 kept from the worker and the call asked for
+// again, and a call no wait lets through answered as too large. The line's
+// own rules are the authorizer's (packages/db/src/limits/provider-line.test.ts).
+
+const AUTHORIZER_SECRET = randomBytes(24).toString("hex");
+const WORKER_SECRET = `worker-${randomBytes(12).toString("hex")}`;
+const silent = createProxyLogger("error", () => {});
+const servers: Array<{ stop(force?: boolean): void }> = [];
+
+afterEach(() => {
+  for (const server of servers.splice(0)) server.stop(true);
+});
+
+type Asked = {
+  line: string | null;
+  uncachedBytes: string | null;
+  exchangeId: string | null;
+};
+type Reported = {
+  path: "/usage" | "/exchanges";
+  op?: string;
+  exchangeId: string;
+  status: string | null;
+  askedAgain: string | null;
+  gives: string | null;
+};
+
+/** The provider: each answer in turn, the last one for every call after. */
+function provider(answers: Array<() => Response>) {
+  const bodies: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      bodies.push(await request.text());
+      const answer = answers[Math.min(bodies.length, answers.length) - 1];
+      return answer?.() ?? new Response("no answer", { status: 500 });
+    },
+  });
+  servers.push(server);
+  return { port: server.port ?? 0, bodies };
+}
+
+const refused429 = (
+  retryAfter: string | null,
+  figures: { gives: string; free: string } = { gives: "50000", free: "0" },
+  error: Record<string, unknown> = { type: "rate_limit_error" },
+) =>
+  new Response(JSON.stringify({ type: "error", error }), {
+    status: 429,
+    headers: {
+      ...(retryAfter === null ? {} : { "retry-after": retryAfter }),
+      "anthropic-ratelimit-input-tokens-limit": figures.gives,
+      "anthropic-ratelimit-input-tokens-remaining": figures.free,
+    },
+  });
+const answered = () =>
+  Response.json({
+    id: "msg_1",
+    model: "m-call",
+    usage: { input_tokens: 9, output_tokens: 3 },
+  });
+
+const waitInLine = (
+  grade: "first" | "second",
+  askAgainMs = 20,
+  callerWaits = false,
+) =>
+  Response.json(
+    {
+      code: "BACKEND_UNAVAILABLE",
+      message: "the call waits its turn",
+      retryable: true,
+      details: { reason_code: `provider_line_${grade}` },
+    },
+    {
+      status: 503,
+      headers: {
+        "x-werft-ask-again-ms": String(askAgainMs),
+        ...(callerWaits ? { "x-werft-line-caller-waits": "1" } : {}),
+      },
+    },
+  );
+
+/** The authorizer: `answer` for each grant question, by how many came before. */
+function authorizer(answer: (asked: number) => Response) {
+  const asked: Asked[] = [];
+  const reported: Reported[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/usage" || path === "/exchanges") {
+        const body = (await request.json()) as {
+          op?: string;
+          exchange_id: string;
+        };
+        reported.push({
+          path,
+          ...(body.op === undefined ? {} : { op: body.op }),
+          exchangeId: body.exchange_id,
+          status: request.headers.get("x-werft-provider-status"),
+          askedAgain: request.headers.get("x-werft-provider-asked-again"),
+          gives: request.headers.get("x-werft-provider-minute-input-tokens"),
+        });
+        return path === "/usage"
+          ? Response.json({})
+          : Response.json({ state: "open" }, { status: 201 });
+      }
+      await request.text();
+      asked.push({
+        line: request.headers.get("x-werft-provider-line"),
+        uncachedBytes: request.headers.get("x-werft-uncached-request-bytes"),
+        exchangeId: request.headers.get("x-werft-exchange-id"),
+      });
+      return answer(asked.length - 1);
+    },
+  });
+  servers.push(server);
+  return { url: `http://127.0.0.1:${server.port}`, asked, reported };
+}
+
+const upstreamOf = (port: number) => ({
+  url: `http://upstream.test:${port}/base`,
+  headers: [["x-api-key", "provider-key"]],
+});
+/** A conversation turn's call granted, in `grade` when the authorizer keeps a line. */
+const callGrant = (port: number, grade?: "first" | "second") =>
+  Response.json({
+    conversation_call_id: crypto.randomUUID(),
+    upstream: upstreamOf(port),
+    request_limits: {
+      path: "/v1/messages",
+      model: "m-call",
+      max_tokens: 64,
+      max_request_bytes: 100_000,
+    },
+    ...(grade === undefined ? {} : { provider_line: grade }),
+  });
+/** A session's call granted. */
+const sessionGrant = (port: number, grade?: "first" | "second") =>
+  Response.json({
+    session_id: "sess-1",
+    attempt_id: "att-1",
+    upstream: upstreamOf(port),
+    ...(grade === undefined ? {} : { provider_line: grade }),
+  });
+
+function proxy(
+  authorizerUrl: string,
+  upstreamPort: number,
+  options: Partial<Parameters<typeof startCredentialProxy>[0]> = {},
+) {
+  const policy: EgressPolicy = {
+    allow: [],
+    allowPrivate: [{ host: "upstream.test", port: upstreamPort }],
+  };
+  const server = startCredentialProxy({
+    authorizer: { url: authorizerUrl, token: AUTHORIZER_SECRET },
+    hostname: "127.0.0.1",
+    logger: silent,
+    policy,
+    port: 0,
+    resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
+    ...options,
+  });
+  servers.push(server);
+  return server;
+}
+
+const BODY = '{"model":"m-call","max_tokens":64,"messages":[]}';
+const messages = (port: number, body = BODY, path = "/provider/v1/messages") =>
+  fetch(`http://127.0.0.1:${port}${path}`, {
+    method: "POST",
+    headers: { "x-api-key": WORKER_SECRET },
+    body,
+  });
+
+async function until(done: () => boolean, ms = 3_000): Promise<void> {
+  const by = performance.now() + ms;
+  while (!done()) {
+    if (performance.now() > by) throw new Error("timed out waiting");
+    await Bun.sleep(10);
+  }
+}
+
+describe("a Messages call held for its turn in the provider's line", () => {
+  test("a call told to wait is held and asks again when the answer says, not at an outage's pace, as the same exchange, and goes upstream once it is let go", async () => {
+    const up = provider([answered]);
+    const auth = authorizer((asked) =>
+      asked < 2 ? waitInLine("second") : sessionGrant(up.port, "second"),
+    );
+    const server = proxy(auth.url, up.port);
+    const startedAt = performance.now();
+
+    const response = await messages(server.port);
+
+    // Two waits of 20 ms; an outage's hold asks again after a second.
+    expect(performance.now() - startedAt).toBeLessThan(900);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: "msg_1" });
+    expect(up.bodies).toEqual([BODY]);
+    expect(auth.asked.map((ask) => ask.line)).toEqual(["1", "1", "1"]);
+    expect(new Set(auth.asked.map((ask) => ask.exchangeId)).size).toBe(1);
+    // Its later asks say how large its text is: nothing in it is marked
+    // for the provider's cache.
+    expect(auth.asked.map((ask) => ask.uncachedBytes)).toEqual([
+      null,
+      String("m-call".length),
+      String("m-call".length),
+    ]);
+  });
+
+  test("a call with a part marked for the provider's cache tells no size, and a call that is not a Messages call stands in no line", async () => {
+    const up = provider([answered]);
+    const auth = authorizer((asked) =>
+      asked === 0 ? waitInLine("first") : sessionGrant(up.port, "first"),
+    );
+    const server = proxy(auth.url, up.port);
+    const marked =
+      '{"model":"m","system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral"}}]}';
+    expect((await messages(server.port, marked)).status).toBe(200);
+    expect(auth.asked.map((ask) => ask.uncachedBytes)).toEqual([null, null]);
+
+    const counting = authorizer(() => sessionGrant(up.port));
+    const other = proxy(counting.url, up.port);
+    await messages(other.port, BODY, "/provider/v1/messages/count_tokens");
+    expect(counting.asked.map((ask) => ask.line)).toEqual([null]);
+  });
+
+  test("the hold ends by the call's grade: a second-grade call still waiting is answered 503 that says why, while a first-grade call asked at the same moment is still held", async () => {
+    const up = provider([answered]);
+    const lineHoldMs = { first: 900, second: 250 };
+    const second = authorizer(() => waitInLine("second"));
+    const first = authorizer(() => waitInLine("first"));
+    const startedAt = performance.now();
+    const held = {
+      second: messages(proxy(second.url, up.port, { lineHoldMs }).port),
+      first: messages(proxy(first.url, up.port, { lineHoldMs }).port),
+    };
+    let firstDone = false;
+    void held.first.then(() => {
+      firstDone = true;
+    });
+
+    const refused = await held.second;
+
+    const secondMs = performance.now() - startedAt;
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("1");
+    expect(await refused.text()).toContain("provider_line");
+    expect(secondMs).toBeGreaterThanOrEqual(lineHoldMs.second - 30);
+    expect(secondMs).toBeLessThan(lineHoldMs.first - 200);
+    expect(firstDone).toBe(false);
+    expect((await held.first).status).toBe(503);
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(
+      lineHoldMs.first - 30,
+    );
+    expect(up.bodies).toEqual([]);
+  });
+
+  test("a call whose caller waits its turn itself is answered 429 at once, with its grade and when to ask again, and is never held", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(() => waitInLine("second", 2_500, true));
+    const lineHoldMs = { first: 2_000, second: 2_000 };
+    const startedAt = performance.now();
+
+    const waiting = await messages(
+      proxy(auth.url, up.port, { lineHoldMs }).port,
+    );
+
+    expect(performance.now() - startedAt).toBeLessThan(500);
+    expect(waiting.status).toBe(429);
+    expect(waiting.headers.get("x-werft-provider-line")).toBe("second");
+    expect(waiting.headers.get("retry-after")).toBe("3");
+    expect(await waiting.text()).toContain("provider_line");
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+    // Its 429 is the line's, not the provider's: no report keeps it as a
+    // provider's 429 (noteThrottle) or moves its row (providerCallHeldBack).
+    await Bun.sleep(100);
+    expect(auth.reported).toEqual([]);
+  });
+});
+
+describe("the provider's 429 on a call out of the line", () => {
+  test("a 429 with a wait in seconds is kept from the worker: reported as asked again, and the same body sent again as a new exchange once the line lets the call go; the worker sees the one answer", async () => {
+    const up = provider([
+      () => refused429("1"),
+      () => refused429("1"),
+      answered,
+    ]);
+    const auth = authorizer(() => callGrant(up.port, "first"));
+    const server = proxy(auth.url, up.port);
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: "msg_1" });
+    expect(up.bodies).toEqual([BODY, BODY, BODY]);
+    expect(auth.asked.map((ask) => ask.line)).toEqual(["1", "1", "1"]);
+    expect(new Set(auth.asked.map((ask) => ask.exchangeId)).size).toBe(3);
+    await until(() => auth.reported.length === 3);
+    expect(
+      auth.reported.map(({ status, askedAgain, gives }) => ({
+        status,
+        askedAgain,
+        gives,
+      })),
+    ).toEqual([
+      { status: "429", askedAgain: "1", gives: "50000" },
+      { status: "429", askedAgain: "1", gives: "50000" },
+      { status: null, askedAgain: null, gives: null },
+    ]);
+    // Each report names the exchange its call went as.
+    expect(auth.reported.map((report) => report.exchangeId)).toEqual(
+      auth.asked.map((ask) => ask.exchangeId as string),
+    );
+  }, 15_000);
+
+  test("a session's call so answered is released in the ledger and opened again as the new exchange", async () => {
+    const up = provider([() => refused429("1"), answered]);
+    const auth = authorizer(() => sessionGrant(up.port, "second"));
+    const server = proxy(auth.url, up.port);
+
+    expect((await messages(server.port)).status).toBe(200);
+
+    expect(up.bodies).toEqual([BODY, BODY]);
+    const [firstAsk, secondAsk] = auth.asked.map((ask) => ask.exchangeId);
+    expect(firstAsk).not.toBe(secondAsk);
+    await until(() => auth.reported.some((report) => report.path === "/usage"));
+    expect(
+      auth.reported
+        .filter((report) => report.path === "/exchanges")
+        .map(({ op, exchangeId, status }) => ({ op, exchangeId, status })),
+    ).toEqual([
+      { op: "open", exchangeId: firstAsk as string, status: null },
+      { op: "release", exchangeId: firstAsk as string, status: "429" },
+      { op: "open", exchangeId: secondAsk as string, status: null },
+    ]);
+  }, 15_000);
+
+  test("a 429 is handed to the worker as it came, and reported as before, when its wait would end past the hold, when it names no wait in seconds, and when the grant names no grade (its authorizer keeps no line)", async () => {
+    for (const [name, retryAfter, grade] of [
+      ["past the hold", "5", "second"],
+      ["no wait named", null, "second"],
+      ["no line kept", "1", undefined],
+    ] as const) {
+      const up = provider([() => refused429(retryAfter), answered]);
+      const auth = authorizer(() => callGrant(up.port, grade));
+      const server = proxy(auth.url, up.port, {
+        lineHoldMs: { conversation: 2_000, first: 2_000, second: 2_000 },
+      });
+
+      const response = await messages(server.port);
+
+      expect([name, response.status]).toEqual([name, 429]);
+      expect([name, response.headers.get("retry-after")]).toEqual([
+        name,
+        retryAfter,
+      ]);
+      expect([name, up.bodies.length]).toEqual([name, 1]);
+      expect([name, auth.asked.length]).toEqual([name, 1]);
+      await until(() => auth.reported.length === 1);
+      expect([
+        name,
+        auth.reported[0]?.status,
+        auth.reported[0]?.askedAgain,
+      ]).toEqual([name, "429", null]);
+    }
+  });
+
+  test("a call asked for again that is not let go before its hold ends is answered the 503 of a waiting call, not the 429 the worker never saw", async () => {
+    const up = provider([() => refused429("1")]);
+    const auth = authorizer((asked) =>
+      asked === 0 ? callGrant(up.port, "second") : waitInLine("second", 100),
+    );
+    const server = proxy(auth.url, up.port, {
+      lineHoldMs: { conversation: 1_600, first: 1_600, second: 1_600 },
+    });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("provider_line");
+    expect(up.bodies).toHaveLength(1);
+    expect(auth.asked.length).toBeGreaterThan(1);
+    expect(auth.reported.map((report) => report.askedAgain)).toEqual(["1"]);
+  }, 15_000);
+});
+
+describe("a call no wait lets through", () => {
+  test("a 429 that shows the provider's whole minute free is answered as too large at once: a 413 reported as that, the call not sent again, though the request carries a cache mark", async () => {
+    const up = provider([
+      () => refused429("20", { gives: "50000", free: "50000" }),
+      answered,
+    ]);
+    const auth = authorizer(() => callGrant(up.port, "first"));
+    const server = proxy(auth.url, up.port);
+    const marked =
+      '{"model":"m-call","max_tokens":64,"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral"}}]}';
+
+    const response = await messages(server.port, marked);
+
+    expect(response.status).toBe(413);
+    expect(response.headers.get("retry-after")).toBeNull();
+    expect(await response.json()).toMatchObject({
+      type: "error",
+      error: { type: "request_too_large" },
+    });
+    expect(up.bodies).toHaveLength(1);
+    await until(() => auth.reported.length === 1);
+    expect(auth.reported[0]).toMatchObject({ status: "413", askedAgain: null });
+  });
+
+  test("the same figures from a provider still raising what it gives a new account say nothing of the size: the 429 is kept and the call asked for again", async () => {
+    const up = provider([
+      () =>
+        refused429(
+          "1",
+          { gives: "50000", free: "50000" },
+          {
+            type: "rate_limit_error",
+            details: { error_code: "ramp_limit_exceeded" },
+          },
+        ),
+      answered,
+    ]);
+    const auth = authorizer(() => callGrant(up.port, "first"));
+    const server = proxy(auth.url, up.port);
+
+    expect((await messages(server.port)).status).toBe(200);
+
+    expect(up.bodies).toHaveLength(2);
+    expect(auth.reported[0]).toMatchObject({ status: "429", askedAgain: "1" });
+  }, 15_000);
+
+  test("a waiting call the authorizer refuses as too large is answered 413 and never sent", async () => {
+    const up = provider([answered]);
+    const auth = authorizer((asked) =>
+      asked === 0
+        ? waitInLine("first")
+        : Response.json(
+            {
+              code: "FORBIDDEN",
+              message: "larger than all its provider gives in a minute",
+              retryable: false,
+              details: { reason_code: "provider_request_too_large" },
+            },
+            { status: 403 },
+          ),
+    );
+    const server = proxy(auth.url, up.port);
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+      error: { type: "request_too_large" },
+    });
+    expect(up.bodies).toEqual([]);
+    expect(auth.asked).toHaveLength(2);
+  });
+});

@@ -457,6 +457,29 @@ integration("web inputs in conversation_inputs (0319)", () => {
     expect(
       await inputs.takeWebInput(request({ ...as, conversationId: inTeam.id })),
     ).toEqual({ outcome: "unlinked" });
+    // Linked, but the agent's app is not installed in that team: Slack has
+    // no way to mirror it, so it stays on the web.
+    expect(
+      await inputs.takeWebInput(
+        request({ ...as, conversationId: await dm(person) }),
+      ),
+    ).toMatchObject({ receipt: { slackMirror: "not_target" } });
+    const { appId } = await slackApp();
+    const installId = randomUUID();
+    await pool.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, revoked_at) VALUES ($1, $2, $3, 'T0OTHER', 'revoked', now())",
+      [installId, workspaceId, appId],
+    );
+    // A revoked install is none.
+    expect(
+      await inputs.takeWebInput(
+        request({ ...as, conversationId: await dm(person) }),
+      ),
+    ).toMatchObject({ receipt: { slackMirror: "not_target" } });
+    await pool.query(
+      "UPDATE slack_installations SET status = 'pending', revoked_at = NULL WHERE id = $1",
+      [installId],
+    );
     // After: a DM waits for Slack, and the other team's channel takes it.
     expect(
       await inputs.takeWebInput(
@@ -483,10 +506,12 @@ integration("web inputs in conversation_inputs (0319)", () => {
     expect(
       await inputs.takeWebInput(request({ ...as, conversationId: other.id })),
     ).toEqual({ outcome: "unlinked" });
+    // A channel input in a team where the agent's app is installed is owed
+    // its mirror, the unlink after it notwithstanding.
     expect(
       await inputRows(
-        "slack_mirror = 'not_target' AND topic_id IN (SELECT id FROM conversation_topics WHERE conversation_kind = 'channel')",
-        [],
+        "slack_mirror = 'not_target' AND topic_id IN (SELECT id FROM conversation_topics WHERE conversation_id = $1)",
+        [other.id],
       ),
     ).toHaveLength(0);
   });

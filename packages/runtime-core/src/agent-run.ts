@@ -71,7 +71,10 @@ export interface AgentRun {
    * resolved for it; a rejection refuses that call. An approved call the
    * engine runs on its answer is not admitted again, so it never reaches the
    * guard. Holding a second one replaces the first. A host that took an
-   * approval checkpoint from a run without it fails the turn.
+   * approval checkpoint from a run without it fails the turn. The engine
+   * still writes a result for a call the guard refused, and for the calls
+   * it gave up when stopped while the guard held one: the run publishes
+   * those results marked `not_run`, since none of them ran.
    */
   holdAdmission?(guard: (toolCallId: string) => Promise<void>): AdmissionHold;
   /** Read-only: the verdict leaseCheckpoint would reach now. */

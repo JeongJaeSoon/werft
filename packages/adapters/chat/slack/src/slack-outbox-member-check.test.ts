@@ -83,11 +83,12 @@ function setup(
         memberIds: kept.get(`${installationId}/${channelId}`) ?? null,
         checkedAt: new Date(),
         fetchedAt: null,
+        voidedAt: null,
       };
     },
     async remember(installationId, channelId, memberIds) {
       kept.set(`${installationId}/${channelId}`, [...memberIds]);
-      return true;
+      return "kept" as const;
     },
     async forget() {},
   };
@@ -148,6 +149,7 @@ async function drain(
     closeFinishedLinks: async () => 0,
     unpostedInstructions: async () => [],
     unmirroredInputs: async () => [],
+    dropInputMirror: async () => false,
     unansweredTurns: async () => [],
     afterTurnReplies: async () => [],
     promptCard: async () => null,
