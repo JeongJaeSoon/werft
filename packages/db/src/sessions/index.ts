@@ -108,7 +108,11 @@ export {
   sessionAlias,
   sourcesColumn,
 } from "./session-fragments.ts";
-export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
+export {
+  newestEventsCursor,
+  sessionMadeUnderKey,
+  turnOfOrigin,
+} from "./session-lookups.ts";
 export {
   adoptParent,
   holdSessionNowait,

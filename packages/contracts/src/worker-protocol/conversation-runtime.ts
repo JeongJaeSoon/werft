@@ -322,6 +322,8 @@ export const CONVERSATION_READ_TOOL_VALUES = [
   "read_turns",
   // The conversation's tasks that have not ended.
   "list_open_tasks",
+  // The task of the current topic's own thread: its status and last steps.
+  "read_task_progress",
 ] as const;
 export const conversationReadToolSchema = z.enum(CONVERSATION_READ_TOOL_VALUES);
 export type ConversationReadTool = z.infer<typeof conversationReadToolSchema>;

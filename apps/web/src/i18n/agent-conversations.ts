@@ -60,6 +60,7 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_channel_summary": "채널 요약",
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
+  "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
   "agent.conversations.detail.title": "대화 턴",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
@@ -150,6 +151,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_channel_summary": "Channel summary",
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
+  "agent.conversations.tool.read_task_progress": "Thread task progress",
   "agent.conversations.detail.title": "Conversation turn",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
@@ -241,6 +243,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_channel_summary": "チャンネルの要約",
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
+  "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
   "agent.conversations.detail.title": "会話ターン",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",

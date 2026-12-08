@@ -819,6 +819,12 @@ const agents = createAgentService({
   }),
   extensions: extensionDeps,
 });
+const sessionReader = createPostgresSessionReader(db, {
+  logger,
+  neutralize,
+  archivedEvents: archivedEventSource(checkpointStorage),
+  line: installationConfig.lineRules(executionSeats),
+});
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
@@ -827,12 +833,7 @@ const sessions = createSessionService({
     connect: () => pool.connect(),
     logger,
   }),
-  reader: createPostgresSessionReader(db, {
-    logger,
-    neutralize,
-    archivedEvents: archivedEventSource(checkpointStorage),
-    line: installationConfig.lineRules(executionSeats),
-  }),
+  reader: sessionReader,
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
@@ -1098,8 +1099,7 @@ if (
 // writes a read waits for one to come free, 2 seconds at most.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
 const addressDb = databases.open(addressPool);
-// This process's own, for the other replicas: a name answers each of them
-// with one address of it.
+// This process's own, for the other replicas: a name gives each one address.
 const addressReports = startAddressReports({
   report: async (report) => {
     await reportComponentAddresses(addressDb, { component: "api", ...report });
@@ -1299,8 +1299,7 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
-// A refusal for hosts that cannot be told says why, where the database is
-// what could not tell.
+// Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
   undefined,
@@ -1991,6 +1990,7 @@ const conversationReadTools = createConversationReadTools({
   threads: slackThreads,
   door: slackChannelMembers,
   contexts: topicTurnContexts,
+  events: sessionReader,
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
 // on a clock of their own (the keepalive, the poll interval), so a listener
