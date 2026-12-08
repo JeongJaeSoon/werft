@@ -56,11 +56,13 @@ type BeatRow = {
  * The whole heartbeat as one statement: the fence is judged on the rows the
  * lock returned and on the clock read after it, as acquireFence judges it,
  * the writes follow under that lock, and the control hint is read in the
- * same statement. The lock wait is the connection's own lock_timeout.
+ * same statement. The lock wait is the connection's own lock_timeout, or,
+ * over connections without one, a transaction's that bounds it the same.
  */
 export async function heartbeat(
   db: Database,
   input: HeartbeatInput,
+  lockWait: "connection" | "transaction" = "connection",
 ): Promise<HeartbeatResult> {
   const { fence, now } = input;
   // Columns of lockFenceRows are written by the names they come out under.
@@ -108,8 +110,7 @@ export async function heartbeat(
     DRAINING_STATES.map((name) => sql`${name}`),
     sql`, `,
   );
-  const [row] = rowsOf<BeatRow>(
-    await db.execute(sql`
+  const statement = sql`
     WITH fence_locked AS ${lockFenceRows(db, fence)},
     beat_clock AS (
       SELECT fence_locked.*, clock_timestamp() AS beat_at FROM fence_locked
@@ -192,7 +193,14 @@ export async function heartbeat(
         )
       END AS control_pending
     FROM beat_judged
-  `),
+  `;
+  const [row] = rowsOf<BeatRow>(
+    lockWait === "connection"
+      ? await db.execute(statement)
+      : await db.transaction(async (tx) => {
+          await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+          return tx.execute(statement);
+        }),
   );
   if (!row) return { outcome: "stale_epoch" };
   if (row.verdict !== "ok") return { outcome: row.verdict };

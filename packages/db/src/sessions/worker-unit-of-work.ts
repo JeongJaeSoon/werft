@@ -3182,7 +3182,8 @@ export function createPostgresWorkerUnitOfWork(
     },
 
     heartbeatAtomic(input: HeartbeatInput): Promise<HeartbeatResult> {
-      return heartbeat(beatDb, input);
+      const own = options.heartbeatDb !== undefined;
+      return heartbeat(beatDb, input, own ? "connection" : "transaction");
     },
 
     commitEventsAtomic(input: CommitEventsInput): Promise<CommitEventsResult> {
