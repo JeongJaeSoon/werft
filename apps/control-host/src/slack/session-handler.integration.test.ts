@@ -13411,9 +13411,10 @@ describe.each(ENGINES)(
         await runReplyJudgments({
           store: createPostgresM1JudgmentStore(db),
           judge: {
-            judge: (subject) =>
+            judge: (subject, ...rest) =>
               judge(subject.posts[0]?.ts === BEHIND ? "btw" : "tell").judge(
                 subject,
+                ...rest,
               ),
           },
           speaker,
