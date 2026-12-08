@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { createAdmission, DEFAULT_ADMISSION_WAIT_MS } from "./admission.ts";
+import { createAdmission } from "./admission.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -10,9 +10,11 @@ import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import {
   decideEgress,
+  type EgressDestination,
   type EgressPolicy,
   type EgressResolver,
   NOT_ALLOWLISTED,
+  normalizeHost,
 } from "./policy.ts";
 import {
   type BodyFramer,
@@ -44,7 +46,16 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * allowlist it enforces is the whole of a worker's reachable world — and one
  * worker must not be able to take that route away from the others, which is
  * what the per-client cap and the head deadline are for.
+ *
+ * A worker's calls to the control API (its heartbeat, its polls, the end of
+ * a turn) stand in a line of their own, so that every tunnel and download
+ * the workers hold cannot keep a heartbeat waiting until its lease is lost.
+ * Which line a request stands in is read off the destination the proxy
+ * itself would dial for it, never off anything the client says about it.
  */
+
+/** The line a request stands in: the control API's, or all other work's. */
+export type Lane = "work" | "control";
 
 export const DEFAULT_PROXY_PORT = 3128;
 const MAX_HEAD_BYTES = 16 * 1024;
@@ -77,8 +88,6 @@ const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 const MAX_CONNECT_ATTEMPTS = 4;
 
 export type EgressProxyOptions = {
-  /** How long a connection past the counts waits before its 503. */
-  admissionWaitMs?: number;
   connectTimeoutMs?: number;
   /** The budget for one request's lookup and connect attempts together. */
   dispatchTimeoutMs?: number;
@@ -86,6 +95,13 @@ export type EgressProxyOptions = {
   headTimeoutMs?: number;
   /** How long a CONNECT client may take to finish its TLS ClientHello. */
   handshakeTimeoutMs?: number;
+  /**
+   * The control API workers call, the worker gateway. A request forwarded
+   * there stands in the control line: it is given a place whatever other
+   * work holds, counted per client apart from that work. A CONNECT to it is
+   * a tunnel like any other. Unset, every request stands in the one line.
+   */
+  gateway?: EgressDestination;
   hostname?: string;
   logger?: ProxyLogger;
   /** Bytes a slow peer may leave queued before the proxy stops reading. */
@@ -123,6 +139,11 @@ export type EgressProxyServer = {
   readonly port: number;
   /** Bytes queued for slow peers on open connections; high when waits grow. */
   queuedBytes(): number;
+  /**
+   * Connections that found their line full, stood in it and were served,
+   * by line, and the longest any of them stood.
+   */
+  stood(): Record<Lane, { connections: number; longestMs: number }>;
   stop(): void;
 };
 
@@ -230,6 +251,13 @@ type ClientState = {
   reused: boolean;
   /** Gives back the slot this connection holds; null while it holds none. */
   slot: (() => void) | null;
+  /** The line it stands in, or holds its slot in. */
+  lane: Lane;
+  /**
+   * A request read while the connection stood in line, with what came
+   * behind its head: served once the slot comes.
+   */
+  held: { request: ProxyRequest; rest: Uint8Array } | null;
   /** An outbound attempt for this client is in flight. */
   dispatching: boolean;
   /** The client went away mid-dispatch; free its slot once that finishes. */
@@ -253,11 +281,15 @@ type ClientState = {
   helloCursor: ClientHelloCursor | undefined;
   /** Armed while a CONNECT client owes us its ClientHello. */
   helloTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Aborted when the client goes, which ends any wait for a slot. */
-  hungUp: AbortController;
   /**
-   * "waiting": not yet given a slot; what it sends is held, and looked at
-   * only once it is given one and its head is read then.
+   * The wait for a slot under way: aborted when the client goes or moves to
+   * the other line, which gives its place in this one back at once.
+   */
+  wait: AbortController | null;
+  /**
+   * "waiting": not yet given a slot; what it sends is held. Its head is read
+   * for the line it belongs in and for nothing else: it is judged only once
+   * it is given a slot.
    */
   phase: "waiting" | "head" | "connecting" | "inspecting" | "piping" | "closed";
   waitingSince: number;
@@ -312,12 +344,39 @@ export async function startEgressProxy(
   const maxPerClient =
     options.maxConnectionsPerClient ?? DEFAULT_MAX_CONNECTIONS_PER_CLIENT;
   const stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
-  // One worker must not be able to spend the global budget on its own.
-  const slots = createAdmission({
-    total: maxConnections,
-    perClient: maxPerClient,
-    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
-  });
+  const gateway =
+    options.gateway === undefined
+      ? undefined
+      : {
+          host: normalizeHost(options.gateway.host),
+          port: options.gateway.port,
+        };
+  /**
+   * The control line when the proxy would dial the gateway for the request:
+   * the host and port it hands the policy and then connects to, so nothing
+   * but a call to the control API can stand there.
+   */
+  const laneOf = (request: ProxyRequest): Lane =>
+    gateway !== undefined &&
+    request.kind === "forward" &&
+    request.host === gateway.host &&
+    request.port === gateway.port
+      ? "control"
+      : "work";
+  // One worker must not be able to spend the global budget on its own, and
+  // no work at all may stand between a worker and the control API. Neither
+  // line sets a wait: a connection stands until a slot frees or it hangs up.
+  const lines: Record<Lane, ReturnType<typeof createAdmission>> = {
+    work: createAdmission({ total: maxConnections, perClient: maxPerClient }),
+    control: createAdmission({
+      total: Number.POSITIVE_INFINITY,
+      perClient: maxPerClient,
+    }),
+  };
+  const stood: Record<Lane, { connections: number; longestMs: number }> = {
+    work: { connections: 0, longestMs: 0 },
+    control: { connections: 0, longestMs: 0 },
+  };
   const connections = new Set<Socket<ClientState>>();
   const pool = createUpstreamPool(options.upstreamIdleMs);
 
@@ -327,7 +386,7 @@ export async function startEgressProxy(
     socket: {
       close(socket) {
         connections.delete(socket);
-        socket.data.hungUp.abort();
+        socket.data.wait?.abort();
         release(socket);
         socket.data.phase = "closed";
         socket.data.upstream?.end();
@@ -355,7 +414,7 @@ export async function startEgressProxy(
       error(socket, error) {
         logger.warn("Client connection failed", { error: error.message });
         connections.delete(socket);
-        socket.data.hungUp.abort();
+        socket.data.wait?.abort();
         release(socket);
         socket.data.upstream?.end();
       },
@@ -370,6 +429,8 @@ export async function startEgressProxy(
           keepAlive: false,
           reused: false,
           slot: null,
+          lane: "work",
+          held: null,
           dispatching: false,
           early: [],
           earlyBytes: 0,
@@ -378,7 +439,7 @@ export async function startEgressProxy(
           helloBytes: 0,
           helloCursor: undefined,
           helloTimer: undefined,
-          hungUp: new AbortController(),
+          wait: null,
           phase: "waiting",
           releaseDeferred: false,
           remote,
@@ -391,47 +452,102 @@ export async function startEgressProxy(
           waitingSince: performance.now(),
         };
         connections.add(socket);
-        void slots.admit(remote, socket.data.hungUp.signal).then((slot) => {
-          if (slot === null) {
-            if (socket.data.phase === "waiting") refuse(socket);
-            return;
-          }
-          // Gone between the slot and this turn of the loop.
-          if (socket.data.phase !== "waiting") slot();
-          else admit(socket, slot);
-        });
+        // Nothing is known of it yet, so it stands with all other work until
+        // its head says otherwise.
+        stand(socket, "work");
       },
     },
   });
 
-  /** The connection holds a slot from here, and its head is read now. */
+  /**
+   * Stands the connection in `lane`'s line, out of the one it stood in. It
+   * is served once a slot there is its own, and turned away only when as
+   * many already wait as the line lets wait.
+   *
+   * A connection the work line has no place for even to wait, and whose
+   * head has not been read, is not turned away yet: it may be a call to the
+   * control API. It stands with its client's control calls until its head
+   * says, and other work is told no then.
+   */
+  function stand(socket: Socket<ClientState>, lane: Lane): void {
+    const state = socket.data;
+    state.wait?.abort();
+    const wait = new AbortController();
+    const line = lines[lane];
+    const mustWait = line.taken() || line.full(state.remote);
+    state.wait = wait;
+    state.lane = lane;
+    state.phase = "waiting";
+    state.waitingSince = performance.now();
+    void line.admit(state.remote, wait.signal).then((slot) => {
+      // It left for the other line while this one answered.
+      if (state.wait !== wait) {
+        slot?.();
+        return;
+      }
+      state.wait = null;
+      // Gone between the answer and this turn of the loop.
+      if (state.phase !== "waiting") {
+        slot?.();
+        return;
+      }
+      if (slot === null) {
+        if (lane === "work" && gateway !== undefined && state.held === null) {
+          stand(socket, "control");
+        } else {
+          refuse(socket);
+        }
+        return;
+      }
+      if (mustWait) {
+        const ms = performance.now() - state.waitingSince;
+        stood[lane].connections += 1;
+        stood[lane].longestMs = Math.max(stood[lane].longestMs, ms);
+      }
+      admit(socket, slot);
+    });
+  }
+
+  /**
+   * The connection holds a slot from here: the request it sent while it
+   * stood in line is served, or its head is read now.
+   */
   function admit(socket: Socket<ClientState>, slot: () => void): void {
     const state = socket.data;
     state.slot = slot;
     state.phase = "head";
     startReading(socket);
+    const held = state.held;
+    if (held !== null) {
+      state.held = null;
+      void dispatch(socket, held.request, held.rest);
+      return;
+    }
     armHeadTimer(socket);
-    // What it sent while waiting is read as its head only now.
+    // A head too large to have been read in line is answered now.
     if (state.buffer.byteLength > 0) readHead(socket);
   }
 
-  /** Answers a connection that found no slot, in the words it always had. */
+  /**
+   * Answers a connection past the counts that protect the file descriptors,
+   * in the words it always had: as many of its client's already wait as may
+   * be open, or as many in all.
+   */
   function refuse(socket: Socket<ClientState>): void {
     const state = socket.data;
-    const waitedMs = Math.round(performance.now() - state.waitingSince);
+    const line = lines[state.lane];
     // Every slot taken is the proxy's own limit, said first as it always was.
-    if (!slots.taken() && slots.full(state.remote)) {
+    if (!line.taken() && line.full(state.remote)) {
       logger.warn("Refusing connection over this client's cap", {
         client: state.remote,
+        lane: state.lane,
         max_per_client: maxPerClient,
-        waited_ms: waitedMs,
       });
       reply(socket, 503, "too many connections from this client");
       return;
     }
     logger.warn("Refusing connection over the concurrency cap", {
       max_connections: maxConnections,
-      waited_ms: waitedMs,
     });
     reply(socket, 503, "proxy is at its connection limit");
   }
@@ -551,36 +667,88 @@ export async function startEgressProxy(
       }
       return;
     }
-    state.buffer = concat(state.buffer, chunk);
     if (state.phase === "waiting") {
-      // Held, not judged. Read up to a head's worth so a client that hangs
-      // up is seen to and gives its place back; a paused socket hears no
-      // close. Past that, reading stops until a slot comes.
-      if (state.buffer.byteLength > MAX_HEAD_BYTES) stopReading(socket);
+      holdInLine(socket, chunk);
       return;
     }
+    state.buffer = concat(state.buffer, chunk);
     readHead(socket);
   }
 
-  function readHead(socket: Socket<ClientState>): void {
+  /**
+   * What a connection sends while it stands in line: held, not judged. Read
+   * up to a head's worth so a client that hangs up is seen to and gives its
+   * place back; a paused socket hears no close. Past that, reading stops
+   * until a slot comes. The head is read for one thing, the line it belongs
+   * in: a call to the control API leaves the work line for its own.
+   */
+  function holdInLine(socket: Socket<ClientState>, chunk: Uint8Array): void {
     const state = socket.data;
+    if (state.held !== null) {
+      state.held.rest = concat(state.held.rest, chunk);
+      if (state.held.rest.byteLength > MAX_HEAD_BYTES) stopReading(socket);
+      return;
+    }
+    state.buffer = concat(state.buffer, chunk);
+    const taken = takeHead(state);
+    if (taken === "large") {
+      stopReading(socket);
+      return;
+    }
+    if (taken === null) return;
+    state.held = taken;
+    if (taken.rest.byteLength > MAX_HEAD_BYTES) stopReading(socket);
+    if (laneOf(taken.request) !== state.lane) {
+      stand(socket, laneOf(taken.request));
+    }
+  }
+
+  /**
+   * The request whose head the buffer holds, cut off it with what came
+   * behind; null while the head is not all there, "large" once it is past a
+   * head's size. The size holds whether or not the terminator arrived in
+   * the same chunk as the bytes that crossed it.
+   */
+  function takeHead(
+    state: ClientState,
+  ): { request: ProxyRequest; rest: Uint8Array } | "large" | null {
     const end = headEnd(state.buffer);
-    // The cap holds whether or not the terminator arrived in the same chunk
-    // as the bytes that crossed it.
     if (
       end < 0
         ? state.buffer.byteLength > MAX_HEAD_BYTES
         : end - 4 > MAX_HEAD_BYTES
     ) {
-      reply(socket, 431, "request head is too large");
-      return;
+      return "large";
     }
-    if (end < 0) return;
-    clearHeadTimer(state);
+    if (end < 0) return null;
     const head = new TextDecoder().decode(state.buffer.subarray(0, end - 4));
     const rest = state.buffer.slice(end);
     state.buffer = new Uint8Array(0);
-    void dispatch(socket, parseRequestHead(head), rest);
+    return { request: parseRequestHead(head), rest };
+  }
+
+  function readHead(socket: Socket<ClientState>): void {
+    const state = socket.data;
+    const taken = takeHead(state);
+    if (taken === "large") {
+      reply(socket, 431, "request head is too large");
+      return;
+    }
+    if (taken === null) return;
+    clearHeadTimer(state);
+    if (laneOf(taken.request) === state.lane) {
+      void dispatch(socket, taken.request, taken.rest);
+      return;
+    }
+    // The slot it holds is the other line's: a connection that came in for
+    // the control API and now asks for something else, or one kept from
+    // other work that now calls the control API. It gives that slot back
+    // and stands in the line its request belongs in, like one just opened.
+    state.held = taken;
+    const slot = state.slot;
+    state.slot = null;
+    slot?.();
+    stand(socket, laneOf(taken.request));
   }
 
   async function dispatch(
@@ -1318,6 +1486,7 @@ export async function startEgressProxy(
   logger.info("Egress proxy listening", {
     allow: options.policy.allow.map(describe),
     allow_private: options.policy.allowPrivate.map(describe),
+    gateway: gateway === undefined ? null : describe(gateway),
     port: listener.port,
     source: options.sourceDigest,
   });
@@ -1328,6 +1497,7 @@ export async function startEgressProxy(
       for (const socket of connections) bytes += owed(socket.data);
       return bytes;
     },
+    stood: () => ({ work: { ...stood.work }, control: { ...stood.control } }),
     stop(): void {
       listener.stop(true);
       pool.closeAll();

@@ -37,6 +37,10 @@ spec:
               value: {{ .Values.config.egress.allowlist | quote }}
             - name: EGRESS_PRIVATE_ALLOWLIST
               value: {{ include "ap.privateAllowlist" . | quote }}
+            # The address workers are handed: calls to it stand in the forward
+            # proxy's control line, ahead of all other work.
+            - name: WORKER_GATEWAY_URL
+              value: {{ include "ap.schedulerGatewayUrl" . | quote }}
             - name: EGRESS_PROXY_PORT
               value: "3128"
             - name: EGRESS_CREDENTIAL_PORT

@@ -23,7 +23,14 @@ export async function main(
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel);
   const policy = { allow: config.allow, allowPrivate: config.allowPrivate };
+  if (config.gateway === null) {
+    logger.warn(
+      "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
+      {},
+    );
+  }
   const forward = await startEgressProxy({
+    ...(config.gateway === null ? {} : { gateway: config.gateway }),
     hostname: config.hostname,
     logger,
     policy,

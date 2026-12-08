@@ -193,6 +193,10 @@ services:
       # the compose-run API (`apps` profile); host.docker.internal stays for
       # an API started on the host with `bun run --cwd apps/control-host start`.
       EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
+      # The same address the scheduler hands workers. What a worker sends
+      # there (heartbeat, polls, the end of a turn) stands in a line of its
+      # own, ahead of every tunnel and download the forward proxy carries.
+      WORKER_GATEWAY_URL: *worker-gateway-url
       EGRESS_PROXY_PORT: *egress-forward-port
       # The credential routes: workers send their provider and git
       # calls here with an attempt-scoped token, and the proxy puts the
