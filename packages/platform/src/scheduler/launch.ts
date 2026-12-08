@@ -10,6 +10,7 @@ import {
 } from "./launch-order.ts";
 import {
   DEFAULT_IDLE_STOPS_PER_PASS,
+  LAUNCH_PASS_INTERVALS,
   launchRetryDelayMs,
   type SchedulerOptions,
 } from "./options.ts";
@@ -760,8 +761,31 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
       page = await store.inspectDemand({ limit, excluding: seen, longWork });
     }
   };
+  // Since this pass's first launch, not since it began reading the line: a
+  // pass that only passes sessions over launches nothing, and cut there it
+  // would never reach the ones behind them.
+  let launchingSince: number | undefined;
   for await (const { sessionId, owner, source } of eligible()) {
     if (free <= 0 && (await stillToCount()) <= 0) break;
+    if (
+      free > 0 &&
+      launchingSince !== undefined &&
+      options.passIntervalMs !== undefined &&
+      now().getTime() - launchingSince >=
+        LAUNCH_PASS_INTERVALS * options.passIntervalMs
+    ) {
+      // What exited while this pass launched still holds its slot, and a
+      // kill asked meanwhile waits: the next pass sees to both first.
+      summary.moreToLaunch = true;
+      logger.info(
+        "Launching stopped at the pass's time; the next pass goes on",
+        {
+          free,
+          launched_count: summary.launched.length,
+        },
+      );
+      break;
+    }
     if (images === undefined) images = await pinnedImages();
     if (images === null) break;
     lock.throwIfAborted();
@@ -793,6 +817,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     });
     if (stored === null) continue;
     free -= 1;
+    launchingSince ??= now().getTime();
     const ref = refOf(stored);
     lock.throwIfAborted();
     const launch = await openAttempt(ctx, {

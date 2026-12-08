@@ -1270,6 +1270,7 @@ function harness(
     longWork?: () => Promise<LongWorkSettings>;
     now?: () => Date;
     olderImages?: { image: string; runtime: ImageRuntime }[];
+    passIntervalMs?: number;
     ownerSharePercent?: number;
     proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
     resources?: ExecutionResources;
@@ -1301,6 +1302,9 @@ function harness(
         : { workspaceTtls: options.workspaceTtls }),
       ...(options.stop === undefined ? {} : { stop: options.stop }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.passIntervalMs === undefined
+        ? {}
+        : { passIntervalMs: options.passIntervalMs }),
       ...(options.imageRuntime === undefined
         ? {}
         : { imageRuntime: options.imageRuntime }),
@@ -5599,6 +5603,209 @@ describe("a pass over launches still running", () => {
         message: "Listing execution resources failed; each is inspected",
       },
     ]);
+  });
+});
+
+describe("a pass that launches past its time", () => {
+  /** A clock only the test moves. */
+  function clockAt(start = "2026-12-08T03:00:00.000Z") {
+    let at = Date.parse(start);
+    return {
+      advance: (ms: number) => {
+        at += ms;
+      },
+      now: () => new Date(at),
+    };
+  }
+
+  /**
+   * Ten sessions in line for ten free slots, on a provider that takes three
+   * seconds to build each, under a pass interval of five.
+   */
+  function slowLine(options: Parameters<typeof harness>[1] = {}) {
+    const clock = clockAt();
+    const h = harness(10, {
+      now: clock.now,
+      passIntervalMs: 5_000,
+      ...options,
+    });
+    const line = h.store.addUnassigned(10);
+    const order: string[] = [];
+    h.backend.duringEnsure = (intent) => {
+      order.push(`ensure ${line.indexOf(intent.sessionId)}`);
+      clock.advance(3_000);
+    };
+    h.backend.duringTerminate = (terminated) =>
+      order.push(`terminate ${nameOf(terminated)}`);
+    return { ...h, clock, line, order };
+  }
+
+  test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
+    const { line, order, records, run } = slowLine();
+
+    // Launches begin at 0, 3, 6 and 9 seconds; at 12 the ten seconds are up.
+    const first = await run();
+    expect(first.launched).toHaveLength(4);
+    expect(first.moreToLaunch).toBe(true);
+    expect(order).toEqual(["ensure 0", "ensure 1", "ensure 2", "ensure 3"]);
+    expect(
+      records.filter(
+        (r) =>
+          r.message ===
+          "Launching stopped at the pass's time; the next pass goes on",
+      ),
+    ).toEqual([
+      {
+        fields: { free: 6, launched_count: 4 },
+        level: "info",
+        message: "Launching stopped at the pass's time; the next pass goes on",
+      },
+    ]);
+
+    const second = await run();
+    expect(second.launched).toHaveLength(4);
+    expect(second.moreToLaunch).toBe(true);
+
+    const third = await run();
+    expect(third.launched).toHaveLength(2);
+    expect(third.moreToLaunch).toBe(false);
+    expect(order.slice(4)).toEqual([
+      "ensure 4",
+      "ensure 5",
+      "ensure 6",
+      "ensure 7",
+      "ensure 8",
+      "ensure 9",
+    ]);
+    expect(line).toHaveLength(10);
+  });
+
+  test.each([
+    // Launches begin at 0 and 5 seconds; at 10 the time is up exactly.
+    [5_000, 2],
+    // At 0, 4.999 and 9.998 seconds: the third begins just inside it.
+    [4_999, 3],
+  ])(
+    "launches that take %i ms each: %i begin before two intervals of five seconds are up",
+    async (buildMs, launched) => {
+      const clock = clockAt();
+      const { backend, run, store } = harness(10, {
+        now: clock.now,
+        passIntervalMs: 5_000,
+      });
+      store.addUnassigned(10);
+      backend.duringEnsure = () => clock.advance(buildMs);
+
+      const summary = await run();
+
+      expect(summary.launched).toHaveLength(launched);
+      expect(summary.moreToLaunch).toBe(true);
+    },
+  );
+
+  test("a caller that names no interval gets the whole line in one pass", async () => {
+    const clock = clockAt();
+    const { backend, run, store } = harness(10, { now: clock.now });
+    store.addUnassigned(10);
+    backend.duringEnsure = () => clock.advance(3_000);
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(10);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test("the pass after one cut short hands back an exited worker's slot and carries out a kill before it launches again", async () => {
+    const { backend, order, run, store } = slowLine();
+    const cut = await run();
+    expect(cut.moreToLaunch).toBe(true);
+    const [exited, asked] = cut.launched;
+    if (!exited || !asked) throw new Error("nothing launched");
+    // While the cut pass was launching: one worker ended its session and
+    // exited, and another launch was asked to go.
+    const exitedRow = claimLaunchOf(store, nameOf(exited));
+    const container = backend.containers.get(nameOf(exited));
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    store.unassigned.delete(exitedRow.sessionId);
+    const askedRow = claimLaunchOf(store, nameOf(asked));
+    askedRow.desiredState = "terminated";
+    store.unassigned.delete(askedRow.sessionId);
+    order.length = 0;
+
+    const next = await run();
+
+    expect(next.terminatedObserved).toEqual([exited, asked]);
+    expect(next.killed).toEqual([asked]);
+    expect(exitedRow.slotReleased).toBe(true);
+    expect(askedRow.slotReleased).toBe(true);
+    // Reclaimed and killed first, then four more of the line.
+    expect(order).toEqual([
+      `terminate ${nameOf(exited)}`,
+      `terminate ${nameOf(asked)}`,
+      "ensure 4",
+      "ensure 5",
+      "ensure 6",
+      "ensure 7",
+    ]);
+    expect(next.launched).toHaveLength(4);
+    expect(next.moreToLaunch).toBe(true);
+  });
+
+  test("time spent passing over sessions that cannot launch does not count: the ones behind them are launched", async () => {
+    const runtime: ImageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const clock = clockAt();
+    const { backend, run, store } = harness(10, {
+      engineOfKind: (kind) =>
+        kind === "claude_agent_sdk" ? "claude" : "codex",
+      imageRuntime: runtime,
+      now: clock.now,
+      passIntervalMs: 5_000,
+    });
+    // Three sessions of an engine no listed image runs, then two that launch.
+    const waiting = store.addUnassigned(3);
+    for (const id of waiting) store.runtimeKinds.set(id, "codex_app_server");
+    const launchable = store.addUnassigned(2);
+    for (const id of launchable) store.runtimeKinds.set(id, "claude_agent_sdk");
+    // Judging each session takes six seconds: eighteen before the first
+    // that can launch, more than the pass's ten.
+    const read = store.pointerRuntimeOf.bind(store);
+    store.pointerRuntimeOf = async (sessionId) => {
+      clock.advance(6_000);
+      return read(sessionId);
+    };
+    backend.duringEnsure = () => clock.advance(3_000);
+
+    const summary = await run();
+
+    expect(summary.waitingForEngine).toEqual(waiting);
+    expect(backend.ensureCalls.map((intent) => intent.sessionId)).toEqual(
+      launchable,
+    );
+    expect(summary.launched).toHaveLength(2);
+    expect(summary.moreToLaunch).toBe(false);
+  });
+
+  test("an interval that is not a time is refused", async () => {
+    const { backend, logger, store } = harness();
+    for (const passIntervalMs of [-1, Number.NaN]) {
+      await expect(
+        runScheduler({
+          backend,
+          image: "worker:test",
+          logger,
+          passIntervalMs,
+          resources: RESOURCES,
+          slotLimit: 1,
+          store,
+        }),
+      ).rejects.toThrow("passIntervalMs");
+    }
   });
 });
 

@@ -8,7 +8,13 @@ import {
 } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { withJobDatabase } from "../job-database.ts";
-import { PASS_DEGRADED_EXIT, PASS_SKIPPED_EXIT } from "../pass-loop/loop.ts";
+import {
+  PASS_DEGRADED_EXIT,
+  PASS_LOOP_ROLES,
+  PASS_SKIPPED_EXIT,
+  type PassAnswer,
+  passLoopConfigFromEnv,
+} from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
 import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
@@ -79,6 +85,12 @@ export async function main(
           installedDescriptors.find((descriptor) => descriptor.kind === kind)
             ?.checkpointEngine,
         logger,
+        // The loop's own interval, read as the loop reads it: how long a
+        // pass launches for follows from it, with no setting of its own.
+        passIntervalMs: passLoopConfigFromEnv(
+          environment,
+          PASS_LOOP_ROLES.scheduler,
+        ).intervalMs,
         proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
@@ -141,4 +153,13 @@ export function exitCodeFor(summary: SchedulerRunSummary): number {
     summary.replacementsExhausted.length > 0
     ? PASS_DEGRADED_EXIT
     : 0;
+}
+
+/**
+ * What the pass answers the loop: its exit code, and whether it stopped
+ * launching at its time with sessions still in line, so the loop runs the
+ * next pass at once.
+ */
+export function answerFor(summary: SchedulerRunSummary): PassAnswer {
+  return { code: exitCodeFor(summary), more: summary.moreToLaunch };
 }

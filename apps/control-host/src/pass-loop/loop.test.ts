@@ -417,7 +417,8 @@ describe("pass loop: a serving child", () => {
   /**
    * A child serving passes through `servePasses`. `body` is the pass: it sees
    * `pass`, the loop-wide pass number counted in a file, and `stop`, and
-   * returns the exit code. Every child appends its pid to `spawns`.
+   * returns the exit code, or the whole answer. Every child appends its pid
+   * to `spawns`.
    */
   const serving = (body: string, stopsAtSafePoint = false) =>
     bun(`
@@ -429,7 +430,10 @@ describe("pass loop: a serving child", () => {
         const file = dir + "/count";
         const pass = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
         writeFileSync(file, String(pass + 1));
-        ${body}
+        const answered = await (async () => {
+          ${body}
+        })();
+        return typeof answered === "number" ? { code: answered } : answered;
       }, { stopsAtSafePoint: ${stopsAtSafePoint} });
     `);
   const spawns = async () =>
@@ -572,6 +576,64 @@ describe("pass loop: a serving child", () => {
       expect(pids).toHaveLength(1);
       expect(pids.some(alive), String(stopsAtSafePoint)).toBe(false);
     }
+  }, 30_000);
+
+  /** The loop's line for each completed pass: how it ended and what started it. */
+  const completions = () =>
+    sink.records
+      .filter((record) => record.message.startsWith("Test pass completed"))
+      .map(({ message, fields }) => ({
+        message,
+        more: fields?.more,
+        woken: fields?.woken,
+      }));
+
+  test("a pass that answers more is followed by the next at once, clean or degraded; one that does not waits out the interval", async () => {
+    const controller = new AbortController();
+    const started = performance.now();
+    const loop = runPassLoop({
+      name: "Test",
+      command: serving(
+        `return [{ code: 0, more: true }, { code: ${PASS_DEGRADED_EXIT}, more: true }, { code: 0, more: false }][pass] ?? { code: 0 };`,
+      ),
+      // Only work a pass left starts the passes after the first.
+      config: config({ intervalMs: 60_000 }),
+      logger,
+      signal: controller.signal,
+      wakeup: new PassWakeup(10),
+    });
+    await until(async () => completions().length === 3);
+    const took = performance.now() - started;
+    // The third left nothing: the loop waits for the minute's interval.
+    await Bun.sleep(1_000);
+    controller.abort();
+    expect(await loop).toBe(0);
+
+    expect(completions()).toEqual([
+      { message: "Test pass completed", more: true, woken: false },
+      { message: "Test pass completed degraded", more: true, woken: true },
+      { message: "Test pass completed", more: undefined, woken: true },
+    ]);
+    // Bun's start-up and three passes, not two intervals of a minute.
+    expect(took).toBeLessThan(10_000);
+    // One child served all three.
+    expect(await spawns()).toHaveLength(1);
+  }, 30_000);
+
+  test("a failed pass that says more still waits out the interval", async () => {
+    const started = performance.now();
+    const code = await runPassLoop({
+      name: "Test",
+      // An answer the loop takes for a failure, whatever else it says.
+      command: serving("return { code: 3, more: true };"),
+      config: config({ intervalMs: 1_000 }),
+      logger,
+      wakeup: new PassWakeup(10),
+    });
+    expect(code).toBe(1);
+    // Two failures end the loop: one interval in between.
+    expect(performance.now() - started).toBeGreaterThanOrEqual(1_000);
+    expect(completions()).toEqual([]);
   }, 30_000);
 });
 
