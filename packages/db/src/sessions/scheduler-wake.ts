@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import type { Database } from "../queries.ts";
 
 /**
@@ -16,10 +16,10 @@ export const SCHEDULER_WAKE_CHANNEL = "scheduler_wake";
  */
 export type SchedulerWake = "queued" | "released";
 
-/** Sent inside the caller's transaction: it goes out when that commits. */
+/** Told of the caller's transaction: it goes out once that has committed. */
 export async function wakeScheduler(
   tx: Database,
   why: SchedulerWake,
 ): Promise<void> {
-  await tx.execute(sql`SELECT pg_notify(${SCHEDULER_WAKE_CHANNEL}, ${why})`);
+  await notifyAfterCommit(tx, SCHEDULER_WAKE_CHANNEL, why);
 }
