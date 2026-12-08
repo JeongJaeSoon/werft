@@ -49,6 +49,7 @@ export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
+export * from "./access-control/console-session.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
 export * from "./access-control/session-share-service.ts";

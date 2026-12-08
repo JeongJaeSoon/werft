@@ -25,6 +25,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -406,15 +408,9 @@ export function createAgentGitHubService(deps: {
       enabled: boolean,
     ): Promise<PutAgentGitHubEnabledResponse> {
       await manage(caller, agentId);
-      if (
-        caller.subject.surface.kind !== "web" ||
-        caller.subject.principal?.kind !== "user"
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
+      if (consoleUserOf(caller) === null) {
+        throw consoleSessionRequired(
           "An agent's GitHub switch is turned from a signed-in console session, not with an API key",
-          undefined,
-          { reason_code: "web_session_required" },
         );
       }
       const result = await store.setEnabled({
@@ -449,16 +445,9 @@ export function createAgentGitHubService(deps: {
     ): Promise<PutAgentGitHubSettingsResponse> {
       await manage(caller, agentId);
       const userId = caller.actor?.userId;
-      if (
-        caller.subject.surface.kind !== "web" ||
-        caller.subject.principal?.kind !== "user" ||
-        !userId
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
+      if (consoleUserOf(caller) === null || !userId) {
+        throw consoleSessionRequired(
           "An agent's GitHub settings are saved from a signed-in console session, not with an API key",
-          undefined,
-          { reason_code: "web_session_required" },
         );
       }
       const refused = (field: string, reason: string) =>
@@ -566,16 +555,9 @@ export function createAgentGitHubService(deps: {
     ): Promise<PutAgentGitHubRepositoryAccessResponse> {
       await manage(caller, agentId);
       const userId = caller.actor?.userId;
-      if (
-        caller.subject.surface.kind !== "web" ||
-        caller.subject.principal?.kind !== "user" ||
-        !userId
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
+      if (consoleUserOf(caller) === null || !userId) {
+        throw consoleSessionRequired(
           "An agent's GitHub repositories are turned on or off from a signed-in console session, not with an API key",
-          undefined,
-          { reason_code: "web_session_required" },
         );
       }
       const refuse = (field: string, reason: string) =>
