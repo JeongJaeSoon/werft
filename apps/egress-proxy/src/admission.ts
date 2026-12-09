@@ -1,9 +1,8 @@
 /**
- * How long an exchange past the credential routes' counts waits for a slot
- * before it is refused: the undecided hold's span. A conversation runtime
- * call has no retry of its own, and an engine's two come within seconds; a
- * burst is ridden out here. The forward proxy sets no wait: a connection
- * there stands until a slot frees or its client hangs up.
+ * How long a credential exchange that is no model call waits for a slot in
+ * all before it is told to come again: the undecided hold's span. One past
+ * its client's count sets no wait, nor does the forward proxy: it stands
+ * until a slot frees or its client hangs up.
  */
 export const DEFAULT_ADMISSION_WAIT_MS = 20_000;
 

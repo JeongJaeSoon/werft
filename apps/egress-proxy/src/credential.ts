@@ -1374,10 +1374,7 @@ export type CredentialProxyOptions = {
   logger?: ProxyLogger;
   maxExchanges?: number;
   maxExchangesPerClient?: number;
-  /**
-   * How long an exchange waits past its client's count, and one that is no
-   * model call for a slot.
-   */
+  /** How long an exchange that is no model call waits for a slot. */
   admissionWaitMs?: number;
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
@@ -1490,11 +1487,12 @@ export function startCredentialProxy(
     waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   // One client's count, ahead of the line; the line holds the count in all.
+  // No wait is set: an exchange past it stands until one of its client's
+  // own ends or it hangs up, as the forward proxy's connections do.
   const clientSlots = createAdmission({
     total: Number.POSITIVE_INFINITY,
     perClient:
       options.maxExchangesPerClient ?? DEFAULT_MAX_EXCHANGES_PER_CLIENT,
-    waitMs: options.admissionWaitMs ?? DEFAULT_ADMISSION_WAIT_MS,
   });
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
