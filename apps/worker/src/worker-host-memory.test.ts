@@ -16,7 +16,11 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
-import { sessionMemoryFolder } from "./memory-folder.ts";
+import {
+  deferredInputLine,
+  indexInputLine,
+  sessionMemoryFolder,
+} from "./memory-folder.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
@@ -767,10 +771,11 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
   });
 
-  test("a turn whose input was never sent does not use up the deferred files' line", async () => {
+  test("a turn whose input was never sent does not use up the deferred files' line, and a turn after one that was sent is not told the lines again", async () => {
     const home = realpathSync(
       mkdtempSync(join(tmpdir(), "worker-host-memory-")),
     );
+    const long = "- a\n".repeat(201);
     try {
       const port = sessionMemoryFolder(home, {
         memoryFiles: async () => ({
@@ -778,6 +783,12 @@ describe("the agent's memory folder through the worker host", () => {
             {
               path: "g.md",
               body: "g\n",
+              revision: 1,
+              body_sha256: "0".repeat(64),
+            },
+            {
+              path: "MEMORY.md",
+              body: long,
               revision: 1,
               body_sha256: "0".repeat(64),
             },
@@ -813,7 +824,7 @@ describe("the agent's memory folder through the worker host", () => {
           );
         },
         onInput: (message) => {
-          if (message === "one")
+          if (message.endsWith("\n\none"))
             writeFileSync(join(folder, "g.md"), "g\ngrown\n");
         },
       });
@@ -821,21 +832,22 @@ describe("the agent's memory folder through the worker host", () => {
       gateway.enqueue("one", { memoryAccess: "read_write" });
       gateway.enqueue("two", { memoryAccess: "read_write" });
       gateway.enqueue("three", { memoryAccess: "read_write" });
+      gateway.enqueue("four", { memoryAccess: "read_write" });
       const summary = await worker.runLoop();
 
       expect(summary.turns.map((turn) => turn.status)).toEqual([
         "completed",
         "interrupted",
         "completed",
+        "completed",
       ]);
-      const inputs = seen.filter((line) => line.startsWith("input "));
-      expect(inputs).toHaveLength(2);
-      expect(inputs[0]).toBe("input one");
-      expect(inputs[1]).toStartWith(
-        "input These memory files are not saved yet",
-      );
-      expect(inputs[1]).toContain("\n- g.md\n");
-      expect(inputs[1]).toEndWith("three");
+      // The index line went with the first input and the deferred line with
+      // the third: neither comes again.
+      expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+        `input ${indexInputLine(long)}\n\none`,
+        `input ${deferredInputLine(["g.md"])}\n\nthree`,
+        "input four",
+      ]);
     } finally {
       chmodSync(join(home, ".memory"), 0o700);
       rmSync(home, { recursive: true, force: true });
