@@ -1,0 +1,159 @@
+import {
+  type AuthorizationAction,
+  type SessionScope,
+  WORKSPACE_MANAGER_ROLES,
+  WORKSPACE_ROLE_VALUES,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+
+/**
+ * How the policy judges one action. An action judged by none of `scope`,
+ * `sharedScope`, `roles` or `judged` is refused.
+ */
+type ActionRule = {
+  /**
+   * The session scope it needs. Each scope names one action: the edge
+   * records a refusal of that scope under it.
+   */
+  scope?: SessionScope;
+  /** A scope it needs without being the action that scope names. */
+  sharedScope?: SessionScope;
+  /** The roles that may do it. An API key never holds one, whatever its scopes. */
+  roles?: readonly WorkspaceRole[];
+  /** Judged by its own lines of the policy, not by a scope or a role. */
+  judged?:
+    | "share"
+    | "workspace_read"
+    | "reenable"
+    | "agent_read"
+    | "conversation";
+  /** What a manager may do on a session outside its share, given a reason. */
+  outOfShare?: true;
+  /** What an agent's admin may also do on that agent, whatever their role. */
+  agentAdmin?: true;
+  /** Recorded when allowed, besides every action with roles or a conversation's. */
+  recordAllowed?: true;
+};
+
+const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
+const EVERY_ROLE: readonly WorkspaceRole[] = WORKSPACE_ROLE_VALUES;
+
+// One row per action, so adding an action is adding its row.
+const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
+  "workspace.read": { judged: "workspace_read" },
+  "workspace.manage": { roles: MANAGERS },
+  "audit_retention.manage": { roles: MANAGERS },
+  "audit_log.read": { roles: MANAGERS },
+  "member.manage": { roles: MANAGERS, outOfShare: true },
+  "team.manage": { roles: MANAGERS },
+  "api_key.manage": { roles: MANAGERS, agentAdmin: true },
+  "api_key.manage_own": { roles: EVERY_ROLE },
+  "account.link": { roles: EVERY_ROLE },
+  "agent.create": { roles: EVERY_ROLE },
+  // Judged by who is inside the agent rather than by role, and not recorded
+  // when allowed: they change nothing.
+  "agent.read": { judged: "agent_read" },
+  "agent.settings_read": { judged: "agent_read" },
+  "agent.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.restore": { roles: MANAGERS },
+  "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.ownerless.manage": { roles: MANAGERS },
+  "agent.usage.manage": { roles: MANAGERS, agentAdmin: true },
+  "credential.bind": { roles: MANAGERS, agentAdmin: true },
+  "variable.workspace.manage": { roles: MANAGERS },
+  "variable.agent.manage": { roles: MANAGERS, agentAdmin: true },
+  "binding.manage": { roles: MANAGERS, agentAdmin: true },
+  // No role approves: only the agent's own admins do, workspace admins
+  // included only when they administer the agent.
+  "binding.approve": { roles: [], agentAdmin: true },
+  "binding.reenable": { judged: "reenable", recordAllowed: true },
+  "routine.manage": { recordAllowed: true },
+  "session.read": { scope: "sessions:read" },
+  "session.submit": { scope: "sessions:write" },
+  "session.approve": { scope: "sessions:approve", recordAllowed: true },
+  "session.control": { scope: "sessions:control", outOfShare: true },
+  "session.recover": { scope: "sessions:recover", outOfShare: true },
+  "session.share": { judged: "share", recordAllowed: true },
+  "session.rename": { sharedScope: "sessions:write" },
+  "session.audit_read": { roles: MANAGERS, outOfShare: true },
+  "session.admin_list": { roles: MANAGERS },
+  // Each judged on its own, so seeing a conversation never lets anyone write
+  // to it. No role or scope grants them, so they stay out of the console's
+  // permission list.
+  "conversation.view": { judged: "conversation" },
+  "conversation.post": { judged: "conversation" },
+  "task.spawn": { judged: "conversation" },
+  "usage.installation_read": { roles: MANAGERS },
+  "usage.agent_read": { roles: MANAGERS, agentAdmin: true },
+  "usage.people_read": { roles: MANAGERS, agentAdmin: true },
+  "judgment.read": { roles: MANAGERS, agentAdmin: true },
+  "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
+  "installation.settings.manage": { roles: MANAGERS },
+  "achievement_rule.manage": { roles: MANAGERS },
+  "achievement.review": { roles: MANAGERS, agentAdmin: true },
+  "memory.read": {},
+  "memory.write": {},
+  "artifact.read": {},
+  "delivery.send": {},
+  "mcp.use": {},
+};
+
+const RULES = Object.entries(ACTION_RULES) as [
+  AuthorizationAction,
+  ActionRule,
+][];
+
+const actionsWhere = (
+  holds: (rule: ActionRule) => boolean,
+): ReadonlySet<AuthorizationAction> =>
+  new Set(RULES.filter(([, rule]) => holds(rule)).map(([action]) => action));
+
+export const ACTION_SCOPES: Partial<Record<AuthorizationAction, SessionScope>> =
+  Object.fromEntries(
+    RULES.flatMap(([action, rule]) =>
+      rule.scope === undefined ? [] : [[action, rule.scope]],
+    ),
+  );
+
+export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
+  const rule = ACTION_RULES[action];
+  return rule.scope ?? rule.sharedScope;
+}
+
+export const MANAGEMENT_ROLES: Partial<
+  Record<AuthorizationAction, readonly WorkspaceRole[]>
+> = Object.fromEntries(
+  RULES.flatMap(([action, rule]) =>
+    rule.roles === undefined ? [] : [[action, rule.roles]],
+  ),
+);
+
+export const OUT_OF_SHARE_ACTIONS = actionsWhere(
+  (rule) => rule.outOfShare === true,
+);
+export const AGENT_ADMIN_ACTIONS = actionsWhere(
+  (rule) => rule.agentAdmin === true,
+);
+export const AGENT_READ_ACTIONS = actionsWhere(
+  (rule) => rule.judged === "agent_read",
+);
+export const CONVERSATION_ACTIONS = actionsWhere(
+  (rule) => rule.judged === "conversation",
+);
+export const RECORDED_ALLOW_ACTIONS = actionsWhere(
+  (rule) =>
+    rule.roles !== undefined ||
+    rule.judged === "conversation" ||
+    rule.recordAllowed === true,
+);
+
+/** Whether the policy has a way to judge the action at all. */
+export function judgedAction(action: AuthorizationAction): boolean {
+  const rule = ACTION_RULES[action];
+  return (
+    scopeOf(action) !== undefined ||
+    rule.roles !== undefined ||
+    rule.judged !== undefined
+  );
+}
