@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/contracts";
 import type { DirectMessageReadStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -24,6 +25,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { fromSessions, sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -74,10 +76,33 @@ const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM conversation_inputs w
     WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
       AND w.slack_ts = tp.slack_thread_ts))`;
-// Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened. The
-// subquery names its own `tp`, so the topic comes in as `own`.
-const TASK_SESSION = sql`CASE WHEN ${SLACK_ROOT_ONLY}
-  THEN ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)} END`;
+// Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened, named
+// only when the DM's person sees it, whoever reads the DM. The subquery names
+// its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
+// table by its own name.
+const taskSession = (db: Database, person: string | null) => {
+  if (person === null) return sql`NULL::uuid`;
+  const s = sessionAlias("sessions");
+  return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
+  ${fromSessions("sessions")}
+  WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}) END`;
+};
+
+async function dmPerson(
+  db: Database,
+  workspaceId: string,
+  conversationId: ConversationId,
+): Promise<string | null> {
+  const [row] = rowsOf<{ person_user_id: string | null }>(
+    await db.execute(sql`
+      SELECT person_user_id FROM conversations
+      WHERE id = ${conversationId}::uuid
+        AND workspace_id = ${workspaceId}::uuid`),
+  );
+  return row?.person_user_id ?? null;
+}
+
 const OWN_TOPIC = sql`CROSS JOIN LATERAL
   (SELECT tp.id AS topic_id, tp.agent_id) own`;
 
@@ -255,6 +280,11 @@ export function createPostgresDirectMessageReadStore(
 
     async topics(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
       const rows = rowsOf<TopicRow>(
         await db
           .execute(
@@ -275,7 +305,7 @@ export function createPostgresDirectMessageReadStore(
                   AND ${notWebTurn(sql`q.input_id`)}),
                 CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
               ) AS first_other_at,
-              ${TASK_SESSION} AS task_session_id,
+              ${taskSession(db, person)} AS task_session_id,
               EXISTS (SELECT 1 FROM conversation_turns ct
                 WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                   AND ct.state = 'running') AS open,
@@ -341,6 +371,11 @@ export function createPostgresDirectMessageReadStore(
 
     async topic(input) {
       const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
+      const person = await dmPerson(
+        db,
+        input.workspaceId,
+        input.conversationId,
+      );
       const [topic] = rowsOf<{
         id: ConversationTopicId;
         created_at: Date | string;
@@ -360,7 +395,7 @@ export function createPostgresDirectMessageReadStore(
             tp.slack_channel_id, tp.slack_thread_ts,
             floor(extract(epoch FROM tp.created_at) * 1000000)::text AS us,
             ${SLACK_ROOT_ONLY} AS slack_root,
-            ${TASK_SESSION} AS task_session_id,
+            ${taskSession(db, person)} AS task_session_id,
             EXISTS (SELECT 1 FROM conversation_turns ct
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
                 AND ct.state = 'running') AS open

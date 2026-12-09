@@ -713,18 +713,28 @@ describe("a topic started in Slack that no conversation turn took", () => {
     options: { thread?: string; agentId?: string; closed?: boolean } = {},
   ) {
     const agentId = options.agentId ?? AGENT;
-    const installationId = randomUUID();
+    const appId = `${APP}${agentId.slice(0, 4)}`;
+    // One app and install per agent, however many links it holds.
     await client.query(
       `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
          redirect_url)
-       VALUES ($1, $2, 'agent', $3, 'creating', $4, 'https://example.test')`,
-      [randomUUID(), WORKSPACE, agentId, `${APP}${agentId.slice(0, 4)}`],
+       VALUES ($1, $2, 'agent', $3, 'creating', $4, 'https://example.test')
+       ON CONFLICT (app_id) DO NOTHING`,
+      [randomUUID(), WORKSPACE, agentId, appId],
     );
     await client.query(
       `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
-       VALUES ($1, $2, $3, 'T0DM')`,
-      [installationId, WORKSPACE, `${APP}${agentId.slice(0, 4)}`],
+       SELECT $1, $2, $3, 'T0DM' WHERE NOT EXISTS (
+         SELECT 1 FROM slack_installations WHERE app_id = $3)`,
+      [randomUUID(), WORKSPACE, appId],
     );
+    const [installation] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM slack_installations WHERE app_id = $1",
+        [appId],
+      )
+    ).rows;
+    const installationId = installation?.id;
     const thread = options.thread ?? THREAD;
     await client.query(
       `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
@@ -893,6 +903,29 @@ describe("a topic started in Slack that no conversation turn took", () => {
             AND ${sessionVisibleTo(db, { userId, apiKeyId: null, privateChannels: [] })}`),
       ).length === 1;
     expect([await sees(ME), await sees(randomUUID())]).toEqual([true, false]);
+  });
+
+  test("names no session the person whose DM it is cannot see, though their own thread links it", async () => {
+    const c = await dm();
+    const open = await topic(c, { second: 40, thread: THREAD });
+    const invisible = await topic(c, {
+      second: 41,
+      thread: "1765083641.000100",
+    });
+    const mine = await dmSession();
+    await taskLink(mine);
+    await taskLink(await dmSession(randomUUID()), {
+      thread: "1765083641.000100",
+    });
+
+    const byId = new Map(
+      (await list(c)).items.map((item) => [item.id, item.task_session_id]),
+    );
+    expect([byId.get(open), byId.get(invisible)]).toEqual([mine, null]);
+    expect([
+      (await readTopic(c, open))?.topic.task_session_id,
+      (await readTopic(c, invisible))?.topic.task_session_id,
+    ]).toEqual([mine, null]);
   });
 });
 
