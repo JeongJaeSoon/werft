@@ -43,11 +43,7 @@ import type {
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-import {
-  createUsageService,
-  decimalUsd,
-  toolFindings,
-} from "./usage-service.ts";
+import { createUsageService, decimalUsd } from "./usage-service.ts";
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
@@ -321,6 +317,20 @@ function service(
           { name: "mcp__docs__find", ...figures, description: "Finds a page" },
         ];
       },
+      usageToolFindings: async (filter) => {
+        asked.push(filter);
+        return [
+          {
+            kind: "slowest",
+            name: "Rare",
+            calls: 2,
+            failed: 1,
+            totalMs: 26_000,
+            medianMs: 13_140,
+            maxMs: 14_000,
+          },
+        ];
+      },
       usageToolCalls: async (filter, calls) => {
         asked.push(filter);
         askedCalls.push(calls);
@@ -370,43 +380,6 @@ const tool = (
   max_ms: 0,
   description: null,
   ...figures,
-});
-
-describe("toolFindings", () => {
-  test("names the most time in all, the highest failure rate and the slowest median", () => {
-    // The operations design's figures: Bash fails more times, Edit at the
-    // higher rate.
-    const tools = [
-      tool("Bash", {
-        calls: 1840,
-        failed: 21,
-        total_ms: 13_320_000,
-        median_ms: 3100,
-      }),
-      tool("Edit", { calls: 702, failed: 12, total_ms: 1_620_000 }),
-      tool("WebFetch", { calls: 214, total_ms: 3_960_000, median_ms: 12_400 }),
-    ];
-    expect(toolFindings(tools)).toEqual([
-      { kind: "most_time", name: "Bash" },
-      { kind: "fails_often", name: "Edit" },
-      { kind: "slowest", name: "WebFetch" },
-    ]);
-  });
-
-  test("leaves out a kind no tool qualifies for and breaks ties on the name", () => {
-    expect(toolFindings([])).toEqual([]);
-    expect(toolFindings([tool("Read"), tool("Bash")])).toEqual([]);
-    expect(
-      toolFindings([
-        tool("Read", { failed: 1, median_ms: 5, total_ms: 50 }),
-        tool("Grep", { failed: 1, median_ms: 5, total_ms: 50 }),
-      ]),
-    ).toEqual([
-      { kind: "most_time", name: "Grep" },
-      { kind: "fails_often", name: "Grep" },
-      { kind: "slowest", name: "Grep" },
-    ]);
-  });
 });
 
 describe("decimalUsd", () => {
@@ -570,7 +543,8 @@ describe("usage service", () => {
     asked.length = 0;
     await service().getUsageSummary(user("admin"), query("installation"));
     await service().getUsageTools(user("admin"), toolsQuery("installation"));
-    expect(asked).toEqual([{ kind: "installation" }, { kind: "installation" }]);
+    // The tools read asks twice: the listed tools and the findings.
+    expect(asked).toEqual(Array(3).fill({ kind: "installation" }));
   });
 
   test("the execution queue reads the last hour for an admin, and a figure with no turn behind it is null, not 0", async () => {
@@ -628,14 +602,28 @@ describe("usage service", () => {
       user("member"),
       toolsQuery("me"),
     );
+    const me = { kind: "user" as const, ownerId: WORKSPACE, userId: USER };
     expect(usageToolsResponseSchema.parse(body)).toEqual({
       tools: [
         tool("Bash", { calls: 3 }),
         tool("mcp__docs__find", { calls: 3, description: "Finds a page" }),
       ],
-      findings: [],
+      // A finding read for the same scope, carrying its tool's figures.
+      findings: [
+        {
+          kind: "slowest",
+          name: "Rare",
+          figures: {
+            calls: 2,
+            failed: 1,
+            total_ms: 26_000,
+            median_ms: 13_140,
+            max_ms: 14_000,
+          },
+        },
+      ],
     });
-    expect(asked).toEqual([{ kind: "user", ownerId: WORKSPACE, userId: USER }]);
+    expect(asked).toEqual([me, me]);
   });
 
   test("tool calls read the caller's scope and show sessions as the caller sees them", async () => {
@@ -782,6 +770,9 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         usageTools: async () => {
+          throw new Error("not read");
+        },
+        usageToolFindings: async () => {
           throw new Error("not read");
         },
         usageToolCalls: async () => {
@@ -1017,6 +1008,9 @@ describe("usage service", () => {
         usageTools: async () => {
           throw new Error("not read");
         },
+        usageToolFindings: async () => {
+          throw new Error("not read");
+        },
         usageToolCalls: async () => {
           throw new Error("not read");
         },
@@ -1114,6 +1108,7 @@ describe("usage service", () => {
             }),
             usagePeople: notRead,
             usageTools: notRead,
+            usageToolFindings: notRead,
             usageToolCalls: notRead,
             usageToolDays: notRead,
             usageOutcomes: notRead,
@@ -1247,6 +1242,7 @@ describe("usage service", () => {
         }),
         usagePeople: notRead,
         usageTools: notRead,
+        usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
         usageOutcomes: notRead,
@@ -1431,6 +1427,7 @@ describe("usage service", () => {
         usageBreakdown: notRead,
         usagePeople: notRead,
         usageTools: notRead,
+        usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
         usageOutcomes: notRead,

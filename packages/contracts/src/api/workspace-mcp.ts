@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
+import { mcpServerIdSchema } from "../agents/agents.ts";
 import {
   MCP_RESERVED_SERVER_NAMES,
-  mcpServerIdSchema,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   WERFT_MCP_SERVER,
-} from "../agents/agents.ts";
+} from "../agents/builtin-mcp.ts";
+import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import {
   receiptIdSchema,
   timestampSchema,
@@ -15,7 +15,6 @@ import {
 // Remote MCP servers a workspace registers and authenticates once; every
 // agent that turns one on calls it with that one credential. No value of a credential is ever in a response.
 
-export const WORKSPACE_MCP_TOOLS_MAX = 200;
 export const WORKSPACE_MCP_TOOL_DESCRIPTION_MAX = 1024;
 /** How much of a server-sent tool name or hint value a list-failure note keeps. */
 export const WORKSPACE_MCP_UNLISTABLE_TEXT_MAX = 200;
@@ -156,11 +155,10 @@ export const workspaceMcpToolChoiceSchema = z.enum(["allow", "block"]);
 const toolNameSchema = z.string().min(1).max(128);
 
 /** An admin's word by tool name; a tool left out follows `tool_default`. */
-const toolChoicesSchema = z
-  .record(toolNameSchema, workspaceMcpToolChoiceSchema)
-  .refine((choices) => Object.keys(choices).length <= WORKSPACE_MCP_TOOLS_MAX, {
-    message: `at most ${WORKSPACE_MCP_TOOLS_MAX} tools`,
-  });
+const toolChoicesSchema = z.record(
+  toolNameSchema,
+  workspaceMcpToolChoiceSchema,
+);
 
 export const workspaceMcpToolSchema = z
   .object({
@@ -230,9 +228,19 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
-    /** Tools the server listed that were left out: a bad name or past the limit. */
+    /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
+    /**
+     * `server_too_large` when its tool list (names and descriptions) is more
+     * than a session carries (SESSION_EXTENSIONS_BYTES), `tools_unfinished`
+     * when reading it ran out of time before its end: no session gets the
+     * server, and no tool of it is dropped to make it fit. Absent when sessions can take it,
+     * and from a release before it.
+     */
+    session_left_out: z
+      .enum(["server_too_large", "tools_unfinished"])
+      .optional(),
     /**
      * Null when the last read list is one sessions can read. Absent from a
      * release before it, and null on a list read before it until read again.
@@ -463,6 +471,13 @@ export const agentWorkspaceMcpServerSchema = z
         })
         .strict(),
     ),
+    /**
+     * Why the agent's next session would not get the server, which is on:
+     * whole servers ride in their order (the agent's own first, then the
+     * ones it called last, then the oldest) until SESSION_EXTENSIONS_BYTES.
+     * Absent when it would, and from a release before it.
+     */
+    session_left_out: workspaceMcpLeftOutReasonSchema.optional(),
   })
   .strict();
 export type AgentWorkspaceMcpServer = z.infer<
@@ -486,13 +501,8 @@ export type AgentWorkspaceMcpServerList = z.infer<
  */
 export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
-    server_ids: z
-      .array(workspaceMcpServerIdSchema)
-      .max(SESSION_WORKSPACE_MCP_SERVERS_MAX),
-    seen_server_ids: z
-      .array(workspaceMcpServerIdSchema)
-      .max(SESSION_WORKSPACE_MCP_SERVERS_MAX)
-      .optional(),
+    server_ids: z.array(workspaceMcpServerIdSchema),
+    seen_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
   })
   .strict();
 export type PutAgentWorkspaceMcpServersRequest = z.infer<

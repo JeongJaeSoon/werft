@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnItem, MemberView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  TEAM_ID,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -124,6 +128,71 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(second.textContent).toContain("아직 끝나지 않음");
     expect(second.textContent).toContain("집계 전 호출 2건");
     expect(within(second).queryAllByRole("link")).toEqual([]);
+  });
+
+  describe("요청자 이름", () => {
+    const OTHER_ID = crypto.randomUUID();
+    const other: MemberView = {
+      ...owner,
+      user_id: OTHER_ID,
+      email: "kim@example.com",
+      display_name: "Kim",
+      role: "member",
+    };
+    const turns = () =>
+      json(200, {
+        items: [
+          turn(1, { requester: { kind: "user", user_id: USER_ID } }),
+          turn(2, { requester: { kind: "user", user_id: OTHER_ID } }),
+        ],
+        next_cursor: null,
+      });
+    const rows = (list: HTMLElement) =>
+      waitFor(() => {
+        const found = within(list).getAllByRole("row").slice(1);
+        expect(found.length).toBe(2);
+        return found as [HTMLElement, HTMLElement];
+      });
+
+    test("a member managing the agent sees their own name, and another person's turn by id as before", async () => {
+      const { api } = renderAt(TAB, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+        "GET /v1/my-teams": () =>
+          json(200, {
+            items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
+            next_cursor: null,
+          }),
+        "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
+        [`GET ${TURNS}`]: turns,
+      });
+      const [mine, theirs] = await rows(await table());
+      await waitFor(() =>
+        expect(
+          api.calls.some((c) => c.method === "GET" && c.path === "/v1/members"),
+        ).toBe(true),
+      );
+      expect(mine.textContent).toContain("Owner");
+      expect(theirs.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
+      expect(theirs.textContent).not.toContain("Owner");
+      expect(theirs.textContent).not.toContain("Kim");
+    });
+
+    test("an admin sees every requester's name from the member list", async () => {
+      renderAt(TAB, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/members": () =>
+          json(200, memberPage({ items: [owner, other], next_cursor: null })),
+        [`GET ${TURNS}`]: turns,
+      });
+      const list = await table();
+      await waitFor(() => expect(list.textContent).toContain("Kim"));
+      const [mine, theirs] = await rows(list);
+      expect(mine.textContent).toContain("Owner");
+      expect(theirs.textContent).toContain("Kim");
+      expect(theirs.textContent).not.toContain("사용자 ");
+    });
   });
 
   test("a turn its budget refused says why in one line", async () => {

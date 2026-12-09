@@ -26,6 +26,7 @@ import {
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
   githubFeaturesOverCeiling,
+  type ListUsableAgentsQuery,
   type ListUsableAgentsResponse,
   RETIRED_CATALOG_MCP_MESSAGE,
   type RepositoryCeiling,
@@ -1083,24 +1084,25 @@ export function createAgentService(deps: {
      * scope check of a start, then the store's usage predicate, then the
      * checks a start makes on the release itself (its connection still in
      * the catalog and its spec verified, every credential bound). A start refused for
-     * any of them is not listed.
+     * any of them is not listed. The page is cut after those checks, so an
+     * agent they drop never pushes a usable one off the page: the store is
+     * read on past it until a page and one more are found or none is left.
      */
-    async listUsableAgents(caller: Caller): Promise<ListUsableAgentsResponse> {
+    async listUsableAgents(
+      caller: Caller,
+      query: ListUsableAgentsQuery,
+    ): Promise<ListUsableAgentsResponse> {
       const keyAgentId = caller.actor?.agentId ?? null;
       await requirePermitted(authorization, caller, "session.submit", {
         kind: "session",
         id: null,
         ...(keyAgentId === null ? {} : { agent_id: keyAgentId }),
       });
-      const candidates = await store.listUsable(
-        caller.ownerId,
-        { userId: caller.actor?.userId ?? null, keyAgentId },
-        TEAM_LIST_LIMIT,
-      );
-      const items: UsableAgent[] = [];
-      for (const agent of candidates) {
+      const who = { userId: caller.actor?.userId ?? null, keyAgentId };
+      const pageSize = TEAM_LIST_LIMIT;
+      const usable = async (agent: Agent): Promise<UsableAgent | null> => {
         const releaseId = agent.active_release_id;
-        if (releaseId === null) continue;
+        if (releaseId === null) return null;
         try {
           await resolveAgentRelease(
             { store, catalog },
@@ -1108,22 +1110,43 @@ export function createAgentService(deps: {
             releaseId,
           );
         } catch (error) {
-          if (error instanceof SessionServiceError) continue;
+          if (error instanceof SessionServiceError) return null;
           throw error;
         }
         if ((await credentials.unboundRefs(caller.ownerId, releaseId)).length) {
-          continue;
+          return null;
         }
-        items.push({
+        return {
           id: agent.id,
           slug: agent.slug,
           name: agent.name,
           description: agent.description,
           managing_team_name: agent.managing_team_name,
           active_release_id: releaseId,
+        };
+      };
+      const found: { item: UsableAgent; cursor: string }[] = [];
+      let after = query.cursor ?? null;
+      while (found.length <= pageSize) {
+        const rows = await store.listUsable(caller.ownerId, who, {
+          after,
+          size: pageSize + 1,
         });
+        for (const row of rows) {
+          const item = await usable(row.agent);
+          if (item) found.push({ item, cursor: row.cursor });
+          if (found.length > pageSize) break;
+        }
+        const last = rows.at(-1);
+        if (last === undefined || rows.length <= pageSize) break;
+        after = last.cursor;
       }
-      return { items };
+      const page = found.slice(0, pageSize);
+      const end = page.at(-1);
+      return {
+        items: page.map((entry) => entry.item),
+        ...(found.length > pageSize && end ? { next_cursor: end.cursor } : {}),
+      };
     },
 
     async countAgents(caller: Caller): Promise<CountAgentsResponse> {

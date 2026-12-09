@@ -83,6 +83,7 @@ import {
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
+  DM_NOT_STARTED_REASON_VALUES,
   ENDED_ATTEMPT_STATES,
   ENGAGEMENT_KIND_VALUES,
   ENV_VARIABLE_KIND_VALUES,
@@ -225,6 +226,7 @@ import type {
   SurfaceOutboxStatus,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
+  WorkspaceMcpToolsIncomplete,
   WorkspaceMcpUnlistableTool,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -5128,6 +5130,9 @@ export const workspaceMcpServers = pgTable(
     toolsUnlistable:
       jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
+    /** Why the last read stopped short of the list's end; null when it read it all. */
+    toolsIncomplete:
+      text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
      * What a tool no admin chose for gets: `read_only` lets the tools the
@@ -5193,7 +5198,11 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_tools_check",
-      sql`jsonb_typeof(${table.tools}) = 'array' AND jsonb_array_length(${table.tools}) <= 200 AND ${table.toolsSkipped} >= 0`,
+      sql`jsonb_typeof(${table.tools}) = 'array' AND ${table.toolsSkipped} >= 0`,
+    ),
+    check(
+      "workspace_mcp_servers_tools_incomplete_check",
+      sql`${table.toolsIncomplete} IN ('too_large', 'unfinished')`,
     ),
     check(
       "workspace_mcp_servers_tool_default_check",
@@ -5793,47 +5802,6 @@ export const agentIdentities = pgTable(
     check(
       "agent_identities_credential_ref_check",
       sql`${table.credentialRef} ~ '^[a-z0-9][a-z0-9._:/-]{0,127}$'`,
-    ),
-  ],
-);
-
-// A workspace owner's or admin's approval of the Slack notice, at one version,
-// for one agent's app as installed in one Slack team. It counts only while the
-// agent's live install is in that team. Rows are never deleted: a revoke sets
-// revoked_at, and a reinstall in another team leaves them unmatched.
-export const slackNoticeApprovals = pgTable(
-  "slack_notice_approvals",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    slackTeamId: text("slack_team_id").notNull(),
-    /** `SLACK_NOTICE_VERSIONS`; the notice's text is not stored. */
-    noticeVersion: integer("notice_version").notNull(),
-    /** No foreign key: the row outlives the account. */
-    approvedBy: uuid("approved_by").notNull(),
-    approvedAt: timestamp("approved_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revokedBy: uuid("revoked_by"),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    foreignKey({
-      name: "slack_notice_approvals_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    uniqueIndex("slack_notice_approvals_live_uniq")
-      .on(table.agentId, table.slackTeamId, table.noticeVersion)
-      .where(sql`${table.revokedAt} IS NULL`),
-    check(
-      "slack_notice_approvals_version_check",
-      sql`${table.noticeVersion} >= 1`,
-    ),
-    check(
-      "slack_notice_approvals_revoked_check",
-      sql`(${table.revokedAt} IS NULL) = (${table.revokedBy} IS NULL)`,
     ),
   ],
 );
@@ -6788,6 +6756,8 @@ export const conversationInputs = pgTable(
     // A web input's text's SHA-256, which a retry of its key is compared on.
     bodySha256: bytea("body_sha256"),
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
+    // Why a web input's latest turn start refused it; null: none was kept.
+    notStartedReason: text("not_started_reason"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -6830,6 +6800,10 @@ export const conversationInputs = pgTable(
     check(
       "conversation_inputs_origin_check",
       sql`(${table.clientMessageId} IS NULL AND ${table.body} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NOT NULL AND ${table.bufferExpiresAt} IS NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.clientMessageId} IS NOT NULL AND ${table.clientMessageId} ~ '^[A-Za-z0-9_-]{1,128}$' AND ${table.requesterKind} = 'user' AND ${table.slackMirror} IS NOT NULL AND ${table.slackMirror} IN (${sql.raw(sqlList(CONVERSATION_INPUT_SLACK_MIRROR_VALUES))}) AND ${table.bufferExpiresAt} IS NULL AND ((${table.body} IS NOT NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.conversationTurnId} IS NOT NULL AND ${table.bodySha256} IS NOT NULL AND octet_length(${table.bodySha256}) = 32))) OR (${table.bufferExpiresAt} IS NOT NULL AND ${table.clientMessageId} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NULL AND ${table.body} IS NOT NULL AND ${table.slackTs} IS NOT NULL AND ${table.requesterKind} = 'slack_user' AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL)`,
+    ),
+    check(
+      "conversation_inputs_not_started_reason_check",
+      sql`${table.notStartedReason} IS NULL OR (${table.clientMessageId} IS NOT NULL AND ${table.notStartedReason} IN (${sql.raw(sqlList(DM_NOT_STARTED_REASON_VALUES.filter((reason) => reason !== "can_start")))}))`,
     ),
     foreignKey({
       name: "conversation_inputs_conversation_turn_fk",
@@ -9127,22 +9101,6 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
   name: text().primaryKey(),
   url: text().notNull(),
   credentialRef: text("credential_ref").notNull(),
-  retiredAt: timestamp("retired_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-/**
- * Each agent's catalog MCP selection (`agent_mcp_settings`) as it was
- * deleted, values only. Nothing reads it.
- */
-export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
-  agentId: uuid("agent_id").primaryKey(),
-  workspaceId: uuid("workspace_id").notNull(),
-  server: text(),
-  allowedTools: jsonb("allowed_tools").$type<string[]>().notNull(),
-  /** `updated_by` was null: a row copied from a release, not a person's. */
-  copied: boolean().notNull(),
   retiredAt: timestamp("retired_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

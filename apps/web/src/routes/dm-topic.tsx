@@ -1,6 +1,15 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
-import type { DmMessage, ReadDmTopicResponse } from "@werft-ai/contracts";
+import type {
+  DmMessage,
+  ListDmTopicsResponse,
+  ReadDmTopicResponse,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Markdown } from "@werft-ai/react/components";
 import {
@@ -24,19 +33,22 @@ import {
   dmOn,
   endedKey,
   mirrorLine,
+  mirrorPending,
   missingBody,
   notStartedKey,
   type Outcome,
   outcomeOf,
   queuedLineDueIn,
   refetchWhileOpen,
+  rolloutOn,
   TOPIC_STATUS,
   waitLine,
 } from "./dm-state.ts";
 
 /**
  * One topic of the caller's own DM: each message, then its answer or why
- * there is none. Read again while a turn of it waits or runs.
+ * there is none. Read again while a turn of it waits or runs, or a Slack
+ * mirror of it is on its way.
  */
 export function DmTopicPane({
   agentId,
@@ -65,10 +77,54 @@ export function DmTopicPane({
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) =>
       refetchWhileOpen(
-        query.state.data?.pages[0]?.topic.open ?? false,
+        (query.state.data?.pages[0]?.topic.open ?? false) ||
+          (query.state.data?.pages.some((page) =>
+            mirrorPending(page.messages),
+          ) ??
+            false),
         query.state.error,
       ),
   });
+  const queryClient = useQueryClient();
+  const head = topic.data?.pages[0]?.topic;
+  const headId = head?.id ?? null;
+  const headUrl = head?.slack_thread?.url ?? null;
+  const headTask = head?.task_session_id ?? null;
+  // The list row was read while its Slack mirror was still on its way, and the
+  // list is not read again while no turn is open: it takes what this read shows.
+  useEffect(() => {
+    if (headId === null) return;
+    const slackThread = headUrl === null ? null : { url: headUrl };
+    queryClient.setQueryData<InfiniteData<ListDmTopicsResponse>>(
+      scopedKey(client, "dm-topics", agentId),
+      (old) => {
+        const stale = old?.pages.some((page) =>
+          page.items.some(
+            (item) =>
+              item.id === headId &&
+              (item.slack_thread?.url !== headUrl ||
+                item.task_session_id !== headTask),
+          ),
+        );
+        if (old === undefined || !stale) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) =>
+              item.id === headId
+                ? {
+                    ...item,
+                    slack_thread: slackThread,
+                    task_session_id: headTask,
+                  }
+                : item,
+            ),
+          })),
+        };
+      },
+    );
+  }, [queryClient, client, agentId, headId, headUrl, headTask]);
   if (topic.isPending) {
     return <Skeleton lines={4} label={t("status.loading.title")} />;
   }
@@ -92,6 +148,7 @@ export function DmTopicPane({
   const messages = [...data.pages].reverse().flatMap((page) => page.messages);
   const on = dmOn(data.pages[0]);
   const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
+  const task = data.pages[0]?.topic.task_session_id ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {topic.isError ? (
@@ -102,17 +159,30 @@ export function DmTopicPane({
           onRetry={() => void topic.refetch()}
         />
       ) : null}
-      {thread ? (
-        <Text as="p" variant="meta" className="self-end">
-          <Link
-            href={thread}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-            underline="always"
-            data-slot="dm-thread"
-          >
-            {t("dm.slackLink")}
-          </Link>
+      {thread || task ? (
+        <Text
+          as="p"
+          variant="meta"
+          className="flex flex-wrap justify-end gap-x-3 self-end"
+        >
+          {task ? (
+            <Link asChild underline="always">
+              <RouterLink to="/sessions/$id" params={{ id: task }}>
+                {t("dm.topic.taskSession")}
+              </RouterLink>
+            </Link>
+          ) : null}
+          {thread ? (
+            <Link
+              href={thread}
+              target="_blank"
+              newTabLabel={t("dm.newTab")}
+              underline="always"
+              data-slot="dm-thread"
+            >
+              {t("dm.slackLink")}
+            </Link>
+          ) : null}
         </Text>
       ) : null}
       {topic.hasNextPage ? (
@@ -136,7 +206,12 @@ export function DmTopicPane({
           agentName={agentName ?? t("dm.messages.agent")}
         />
       )}
-      <DmComposer agentId={agentId} topicId={topicId} off={!on} />
+      <DmComposer
+        agentId={agentId}
+        topicId={topicId}
+        off={!on}
+        notOn={!rolloutOn(data.pages[0])}
+      />
     </div>
   );
 }

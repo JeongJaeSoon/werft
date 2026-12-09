@@ -178,9 +178,16 @@ const BUDGET_BYTES: Record<string, number> = {
   // bytes more; ./schemas, at 172,778, fits. The body check refusing a NUL
   // or a lone surrogate and the im:write bot scope then put ./schemas 32
   // bytes over that, at 172,810 (10 over its budget), so it takes 128 bytes
-  // more; ./forms, at 169,836, fits.
-  "./schemas": 168 * 1024 + 896,
-  "./forms": 165 * 1024 + 896,
+  // more; ./forms, at 169,836, fits. A DM topic's task session, for a topic
+  // started in Slack that no conversation turn took, put ./forms 29 bytes
+  // over main's 169,829 (2 over its budget), so it takes 128 bytes more;
+  // ./schemas, at 172,926, fits. Workspace MCP servers sized rather than
+  // counted (the session's byte measure, the servers left out and why, and
+  // each server's `session_left_out`) with the web DM turn's Slack mirror
+  // put ./schemas at 173,034 (106 over) and ./forms at 169,985 (1 over), so
+  // each takes 128 bytes more.
+  "./schemas": 169 * 1024,
+  "./forms": 166 * 1024 + 128,
 };
 
 test("every entry has a budget", () => {

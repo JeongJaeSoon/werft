@@ -9,7 +9,6 @@ import {
   memberships,
   receipts,
   slackInstallations,
-  slackNoticeApprovals,
   users,
   workspaces,
 } from "@werft-ai/db";
@@ -152,22 +151,7 @@ integration("Slack notice service on PostgreSQL", () => {
         ),
       );
 
-  /** An approval row as the retired approval left it; nothing reads it now. */
-  const storedApproval = (
-    ws: Awaited<ReturnType<typeof setUp>>,
-    revoked: boolean,
-  ) =>
-    db.insert(slackNoticeApprovals).values({
-      id: randomUUID(),
-      workspaceId: ws.workspaceId,
-      agentId: ws.agentId,
-      slackTeamId: ws.teamId,
-      noticeVersion: 1,
-      approvedBy: ws.admin.userId,
-      ...(revoked ? { revokedAt: new Date(), revokedBy: ws.admin.userId } : {}),
-    });
-
-  test("read answers the switch and who may change it, whatever approval rows are stored", async () => {
+  test("read answers the switch and who may change it", async () => {
     const ws = await setUp();
     const notices = service();
     const empty = { rollout: "off" as const };
@@ -175,7 +159,6 @@ integration("Slack notice service on PostgreSQL", () => {
       ...empty,
       can_approve: true,
     });
-    await storedApproval(ws, false);
     expect(await notices.read(ws.owner.caller, ws.agentId)).toEqual({
       ...empty,
       can_approve: true,
@@ -261,22 +244,6 @@ integration("Slack notice service on PostgreSQL", () => {
     expect(
       (await receiptsOf(ws.agentId, "set_conversation_rollout")).at(-1)?.result,
     ).toMatchObject({ before: "on", after: "off", reason: "rollout_lowered" });
-  });
-
-  test("a revoked approval from before does not refuse a raise", async () => {
-    const ws = await setUp();
-    await storedApproval(ws, true);
-    const notices = service();
-    expect(
-      (
-        await notices.setRollout(ws.owner.caller, ws.agentId, {
-          rollout: "shadow",
-        })
-      ).rollout,
-    ).toBe("shadow");
-    expect((await notices.read(ws.owner.caller, ws.agentId)).rollout).toBe(
-      "shadow",
-    );
   });
 
   test("the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused", async () => {

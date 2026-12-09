@@ -160,7 +160,10 @@ export interface AgentStore {
    * store's `agentUsable`, the one the start decision's
    * re-read agrees with, among the agents `who` is inside. A key bound to an
    * agent lists that agent alone. The release's connection and spec checks
-   * and the credential bindings are the service's.
+   * and the credential bindings are the service's. Oldest `created_at`
+   * first (ties by `id`), `size` rows past the one `after` names, each with
+   * its own position to pass as a later `after`; a malformed `after` throws
+   * InvalidCursorError.
    */
   listUsable(
     workspaceId: string,
@@ -168,8 +171,8 @@ export interface AgentStore {
       userId: string | null;
       keyAgentId: string | null;
     },
-    limit: number,
-  ): Promise<Agent[]>;
+    page: { after: string | null; size: number },
+  ): Promise<{ agent: Agent; cursor: string }[]>;
   /** What `list` holds for `reader` read to the end, and how many of it they administer. */
   count(
     workspaceId: string,

@@ -6,7 +6,10 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { githubUnavailableOf } from "../../github/ports/github-app-store.ts";
+import {
+  GitHubAppCheckError,
+  githubUnavailableOf,
+} from "../../github/ports/github-app-store.ts";
 
 // What the services that change a workspace's GitHub skills share: who may,
 // and the two refusals GitHub's answers turn into.
@@ -22,7 +25,13 @@ export const unavailable = (error: unknown) =>
     "GITHUB_UNAVAILABLE",
     "GitHub could not be read with the workspace's App",
     undefined,
-    { reason_code: githubUnavailableOf(error) },
+    {
+      reason_code: githubUnavailableOf(error),
+      // GitHub's rate limit: when trying again can be answered.
+      ...(error instanceof GitHubAppCheckError && error.retryAt !== undefined
+        ? { retry_at: error.retryAt.toISOString() }
+        : {}),
+    },
   );
 
 /** The person changing skills: a workspace manager in a console session. */
