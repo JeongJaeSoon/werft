@@ -83,6 +83,8 @@ import {
   type ConversationTurnState,
   DELETED_SOURCE_REASON_VALUES,
   type DeletedSourceReason,
+  DM_NOT_STARTED_REASON_VALUES,
+  EGRESS_PURPOSE_VALUES,
   ENDED_ATTEMPT_STATES,
   ENGAGEMENT_KIND_VALUES,
   ENV_VARIABLE_KIND_VALUES,
@@ -225,6 +227,7 @@ import type {
   SurfaceOutboxStatus,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
+  WorkspaceMcpToolsIncomplete,
   WorkspaceMcpUnlistableTool,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -288,7 +291,7 @@ export const GRANT_ACTION_VALUES = [
 ] as const satisfies readonly AuthorizationAction[];
 // Still exported from here, as before the contracts held it.
 export { AUDIENCE_KIND_VALUES };
-export const RESOURCE_KIND_VALUES = [
+export const GRANT_RESOURCE_KIND_VALUES = [
   "workspace",
   "session",
   "invite",
@@ -303,9 +306,9 @@ export const RESOURCE_KIND_VALUES = [
 ] as const;
 // Which resource kinds each action may be granted on: `session.read` on a
 // workspace would be a workspace-wide read smuggled in through the resource.
-const ACTION_RESOURCE_KINDS: Record<
+export const GRANT_ACTION_RESOURCE_KINDS: Record<
   (typeof GRANT_ACTION_VALUES)[number],
-  readonly (typeof RESOURCE_KIND_VALUES)[number][]
+  readonly (typeof GRANT_RESOURCE_KIND_VALUES)[number][]
 > = {
   "workspace.read": ["workspace"],
   "workspace.manage": ["workspace"],
@@ -329,13 +332,13 @@ const textArrayLiteral = (values: readonly string[]) =>
   sql.raw(`ARRAY[${sqlList(values)}]::text[]`);
 const SESSION_SCOPES_SQL = textArrayLiteral(SESSION_SCOPE_VALUES);
 const GRANT_ACTIONS_SQL = textArrayLiteral(GRANT_ACTION_VALUES);
-const RESOURCE_KINDS_SQL = sql.raw(sqlList(RESOURCE_KIND_VALUES));
+const RESOURCE_KINDS_SQL = sql.raw(sqlList(GRANT_RESOURCE_KIND_VALUES));
 const AUDIENCE_KINDS_SQL = sql.raw(sqlList(AUDIENCE_KIND_VALUES));
 // `actions` must be a subset of what the row's resource kind admits.
 const ACTIONS_FOR_RESOURCE_SQL = sql.raw(
-  `CASE "resource_kind" ${RESOURCE_KIND_VALUES.map((kind) => {
+  `CASE "resource_kind" ${GRANT_RESOURCE_KIND_VALUES.map((kind) => {
     const allowed = GRANT_ACTION_VALUES.filter((action) =>
-      ACTION_RESOURCE_KINDS[action].includes(kind),
+      GRANT_ACTION_RESOURCE_KINDS[action].includes(kind),
     );
     return `WHEN '${kind}' THEN ARRAY[${sqlList(allowed)}]::text[]`;
   }).join(" ")} ELSE ARRAY[]::text[] END`,
@@ -348,7 +351,7 @@ const oneDimensional = (column: unknown) =>
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take their values from the contracts, RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
@@ -4678,13 +4681,11 @@ export const workerImageRefusals = pgTable(
 
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
-// worker's own calls, `provider` and `repository` the egress proxy's credential
-// routes, `object_store` its object store route, and `mcp` the remote MCP route
-// of a session whose agent release names a server (only then is one issued),
-// and `packages` its package registry route. `egress_report` opens nothing: the
-// engine's proxy variables carry it so the forward proxy can say which attempt
-// it turned away (`egress_denials`). All of them are issued, extended and
-// revoked together, and a token only ever works for its own purpose.
+// worker's own calls, each egress purpose its egress proxy route (`mcp` only
+// for a session whose agent release names a server). `egress_report` opens
+// nothing: the engine's proxy variables carry it so the forward proxy can say
+// which attempt it turned away (`egress_denials`). All of them are issued,
+// extended and revoked together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -4715,7 +4716,7 @@ export const workerCredentials = pgTable(
       .where(sql`${table.revokedAt} IS NULL`),
     check(
       "worker_credentials_purpose_check",
-      sql`${table.purpose} IN ('gateway', 'provider', 'repository', 'object_store', 'mcp', 'packages', 'egress_report')`,
+      sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
     ),
     check(
       "worker_credentials_binding_check",
@@ -5128,6 +5129,9 @@ export const workspaceMcpServers = pgTable(
     toolsUnlistable:
       jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
+    /** Why the last read stopped short of the list's end; null when it read it all. */
+    toolsIncomplete:
+      text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
      * What a tool no admin chose for gets: `read_only` lets the tools the
@@ -5193,7 +5197,11 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_tools_check",
-      sql`jsonb_typeof(${table.tools}) = 'array' AND jsonb_array_length(${table.tools}) <= 200 AND ${table.toolsSkipped} >= 0`,
+      sql`jsonb_typeof(${table.tools}) = 'array' AND ${table.toolsSkipped} >= 0`,
+    ),
+    check(
+      "workspace_mcp_servers_tools_incomplete_check",
+      sql`${table.toolsIncomplete} IN ('too_large', 'unfinished')`,
     ),
     check(
       "workspace_mcp_servers_tool_default_check",
@@ -5793,47 +5801,6 @@ export const agentIdentities = pgTable(
     check(
       "agent_identities_credential_ref_check",
       sql`${table.credentialRef} ~ '^[a-z0-9][a-z0-9._:/-]{0,127}$'`,
-    ),
-  ],
-);
-
-// A workspace owner's or admin's approval of the Slack notice, at one version,
-// for one agent's app as installed in one Slack team. It counts only while the
-// agent's live install is in that team. Rows are never deleted: a revoke sets
-// revoked_at, and a reinstall in another team leaves them unmatched.
-export const slackNoticeApprovals = pgTable(
-  "slack_notice_approvals",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    slackTeamId: text("slack_team_id").notNull(),
-    /** `SLACK_NOTICE_VERSIONS`; the notice's text is not stored. */
-    noticeVersion: integer("notice_version").notNull(),
-    /** No foreign key: the row outlives the account. */
-    approvedBy: uuid("approved_by").notNull(),
-    approvedAt: timestamp("approved_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revokedBy: uuid("revoked_by"),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    foreignKey({
-      name: "slack_notice_approvals_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    uniqueIndex("slack_notice_approvals_live_uniq")
-      .on(table.agentId, table.slackTeamId, table.noticeVersion)
-      .where(sql`${table.revokedAt} IS NULL`),
-    check(
-      "slack_notice_approvals_version_check",
-      sql`${table.noticeVersion} >= 1`,
-    ),
-    check(
-      "slack_notice_approvals_revoked_check",
-      sql`(${table.revokedAt} IS NULL) = (${table.revokedBy} IS NULL)`,
     ),
   ],
 );
@@ -6788,6 +6755,8 @@ export const conversationInputs = pgTable(
     // A web input's text's SHA-256, which a retry of its key is compared on.
     bodySha256: bytea("body_sha256"),
     slackMirror: text("slack_mirror").$type<ConversationInputSlackMirror>(),
+    // Why a web input's latest turn start refused it; null: none was kept.
+    notStartedReason: text("not_started_reason"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -6830,6 +6799,10 @@ export const conversationInputs = pgTable(
     check(
       "conversation_inputs_origin_check",
       sql`(${table.clientMessageId} IS NULL AND ${table.body} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NOT NULL AND ${table.bufferExpiresAt} IS NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.clientMessageId} IS NOT NULL AND ${table.clientMessageId} ~ '^[A-Za-z0-9_-]{1,128}$' AND ${table.requesterKind} = 'user' AND ${table.slackMirror} IS NOT NULL AND ${table.slackMirror} IN (${sql.raw(sqlList(CONVERSATION_INPUT_SLACK_MIRROR_VALUES))}) AND ${table.bufferExpiresAt} IS NULL AND ((${table.body} IS NOT NULL AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL) OR (${table.conversationTurnId} IS NOT NULL AND ${table.bodySha256} IS NOT NULL AND octet_length(${table.bodySha256}) = 32))) OR (${table.bufferExpiresAt} IS NOT NULL AND ${table.clientMessageId} IS NULL AND ${table.slackMirror} IS NULL AND ${table.turnId} IS NULL AND ${table.body} IS NOT NULL AND ${table.slackTs} IS NOT NULL AND ${table.requesterKind} = 'slack_user' AND ${table.conversationTurnId} IS NULL AND ${table.bodySha256} IS NULL)`,
+    ),
+    check(
+      "conversation_inputs_not_started_reason_check",
+      sql`${table.notStartedReason} IS NULL OR (${table.clientMessageId} IS NOT NULL AND ${table.notStartedReason} IN (${sql.raw(sqlList(DM_NOT_STARTED_REASON_VALUES.filter((reason) => reason !== "can_start")))}))`,
     ),
     foreignKey({
       name: "conversation_inputs_conversation_turn_fk",
@@ -9127,22 +9100,6 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
   name: text().primaryKey(),
   url: text().notNull(),
   credentialRef: text("credential_ref").notNull(),
-  retiredAt: timestamp("retired_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-/**
- * Each agent's catalog MCP selection (`agent_mcp_settings`) as it was
- * deleted, values only. Nothing reads it.
- */
-export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
-  agentId: uuid("agent_id").primaryKey(),
-  workspaceId: uuid("workspace_id").notNull(),
-  server: text(),
-  allowedTools: jsonb("allowed_tools").$type<string[]>().notNull(),
-  /** `updated_by` was null: a row copied from a release, not a person's. */
-  copied: boolean().notNull(),
   retiredAt: timestamp("retired_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

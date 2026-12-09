@@ -21,6 +21,7 @@ export * from "./checkpoints/checkpoint-service.ts";
 export * from "./checkpoints/durability.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/installation-limits.ts";
+export * from "./limits/limits-service.ts";
 export * from "./limits/metered-calls.ts";
 export * from "./limits/ended-attempt-settlement.ts";
 export * from "./limits/model-prices.ts";
@@ -177,6 +178,7 @@ export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/timeline-store.ts";
 export * from "./sessions/ports/task-closes.ts";
 export * from "./limits/ports/budget-ledger.ts";
+export * from "./limits/ports/limits-reader.ts";
 export * from "./conversations/ports/conversation-call-store.ts";
 export * from "./limits/ports/metered-call-gate.ts";
 export * from "./limits/ports/provider-exchange-ledger.ts";
@@ -308,6 +310,7 @@ export {
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/server-view.ts";
+export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   ADMISSION_STATE_VALUES,
   AUTHORIZATION_ACTION_VALUES,
+  actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
   RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
   CREDENTIAL_BINDING_TARGET_VALUES,
@@ -18,9 +19,10 @@ import {
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
+  GRANT_ACTION_RESOURCE_KINDS,
   GRANT_ACTION_VALUES,
+  GRANT_RESOURCE_KIND_VALUES,
   idempotencyKeys,
-  RESOURCE_KIND_VALUES,
   receiptStatus,
   receipts,
   sessionStatus,
@@ -65,8 +67,19 @@ describe("database schema", () => {
   test("grants name only resource kinds the contract defines", () => {
     const known: readonly string[] = CONTRACT_RESOURCE_KIND_VALUES;
     expect(
-      RESOURCE_KIND_VALUES.filter((kind) => !known.includes(kind)),
+      GRANT_RESOURCE_KIND_VALUES.filter((kind) => !known.includes(kind)),
     ).toEqual([]);
+  });
+
+  test("grants admit an action on a resource kind exactly when the contract does", () => {
+    const disagree = GRANT_ACTION_VALUES.flatMap((action) =>
+      GRANT_RESOURCE_KIND_VALUES.filter(
+        (kind) =>
+          GRANT_ACTION_RESOURCE_KINDS[action].includes(kind) !==
+          actionAppliesTo(action, kind),
+      ).map((kind) => `${action} on ${kind}`),
+    );
+    expect(disagree).toEqual([]);
   });
 
   test("applies the migration twice without changing the schema", async () => {
@@ -202,7 +215,6 @@ describe("database schema", () => {
       "push_requests",
       "queue_messages",
       "receipts",
-      "retired_agent_mcp_settings",
       "retired_catalog_mcp",
       "retired_catalog_mcp_notices",
       "secret_values",
@@ -233,7 +245,6 @@ describe("database schema", () => {
       "slack_inbound_events",
       "slack_install_states",
       "slack_installations",
-      "slack_notice_approvals",
       "slack_outbox",
       "slack_outbox_rate_blocks",
       "slack_settings",

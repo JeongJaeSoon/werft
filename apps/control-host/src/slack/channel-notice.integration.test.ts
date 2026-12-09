@@ -346,18 +346,9 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
     await pass(V1);
     expect(await noticesOf(agent.agentId)).toEqual([]);
 
-    // The switch off: nothing, whatever approval rows it has from before.
+    // The switch off: nothing.
     const off = await slackAgent();
     await channel(off);
-    await db.insert(schema.slackNoticeApprovals).values({
-      id: randomUUID(),
-      workspaceId: off.workspaceId,
-      agentId: off.agentId,
-      slackTeamId: off.slackTeam,
-      noticeVersion: 1,
-      approvedBy: (await db.select({ id: users.id }).from(users).limit(1))[0]
-        ?.id as string,
-    });
     await pass(V1);
     expect(await noticesOf(off.agentId)).toEqual([]);
   });

@@ -35,6 +35,7 @@ import {
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { useMe } from "../../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -283,6 +284,10 @@ function TurnTable({
       member.display_name,
     ]),
   );
+  // A member may not read the member list but knows their own name; nobody
+  // else's name comes from here.
+  const self = useMe()?.user;
+  if (self && !nameOf.has(self.id)) nameOf.set(self.id, self.display_name);
   const format = OPERATIONS_MESSAGES[locale].format;
   const column = {
     started: t("agent.conversations.column.started"),

@@ -102,7 +102,7 @@ export const DEFAULT_TOOL_POLICY = {
   mcp: "ask",
 } as const satisfies z.infer<typeof toolPolicyDefaultsSchema>;
 
-const mcpToolNameSchema = toolNameSchema.refine(
+export const mcpPrefixedToolNameSchema = toolNameSchema.refine(
   (name) => name.startsWith(MCP_TOOL_PREFIX),
   `must be an ${MCP_TOOL_PREFIX} tool name`,
 );
@@ -112,7 +112,7 @@ const mcpToolNameSchema = toolNameSchema.refine(
  * and have no entry here.
  */
 export const cardToolPolicySchema = z
-  .object({ per_tool: z.record(mcpToolNameSchema, toolPolicySchema) })
+  .object({ per_tool: z.record(mcpPrefixedToolNameSchema, toolPolicySchema) })
   .strict();
 
 export const agentRuleSchema = z
@@ -128,17 +128,6 @@ export const MCP_SERVER_ID_PATTERN = "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$";
 export const mcpServerIdSchema = z
   .string()
   .regex(new RegExp(MCP_SERVER_ID_PATTERN), "must be a catalog MCP server id");
-/**
- * Names no workspace MCP server holds, as the database checks them: the
- * built-in server and one kept for a future built-in.
- */
-export const MCP_RESERVED_SERVER_NAMES = ["github", "browser"] as const;
-/**
- * The built-in MCP server every session has, whatever its agent or workspace
- * says: the agent reads how Werft works and what it is connected to through
- * it. Nothing turns it off, and no other MCP server takes its name.
- */
-export const WERFT_MCP_SERVER = "werft";
 /** Shown wherever an installation catalog MCP entry is refused. */
 export const RETIRED_CATALOG_MCP_MESSAGE =
   "설치 카탈로그 MCP는 없어졌다. 워크스페이스 MCP 서버로 등록해 고른다";
@@ -190,37 +179,14 @@ export type McpStart = z.infer<typeof mcpStartSchema>;
 export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
 
 /**
- * How many workspace servers a session's snapshot and claim may carry: a
- * size guard, not a limit on agents; a workspace adds no server past it, as
- * every server is on until turned off. A reader older than it read a snapshot of more
- * than AGENT_WORKSPACE_MCP_SERVERS_MAX as no servers, and its worker refuses a
- * claim with more, so a claim that holds more of them (what is left after the
- * release's denies) goes only to a worker that announced
- * `workspace_mcp_wide`.
+ * How many workspace servers a reader older than SESSION_EXTENSIONS_BYTES
+ * takes from a snapshot or a claim; nothing counts servers now. That reader
+ * read a larger snapshot as no servers, and its worker refuses a claim with
+ * more, so a claim that holds more (or names servers left out) goes only to
+ * a worker that announced `workspace_mcp_ordered`. A claim of more than
+ * AGENT_WORKSPACE_MCP_SERVERS_MAX still also needs `workspace_mcp_wide`.
  */
 export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
-
-/**
- * The workspace MCP servers an agent had on as a session starts
- * (`sessions.workspace_mcp_start`), each with its URL and the tools stored
- * then. The session calls the tools still stored that are in this list, so
- * a change narrows at once and widens only the next session; a server moved
- * to another URL since is refused. Not strict, as `mcpStartSchema`.
- */
-export const workspaceMcpStartSchema = z.object({
-  servers: z
-    .array(
-      z.object({
-        id: z.uuid(),
-        name: mcpServerIdSchema,
-        // Absent in a snapshot taken before the URL was kept.
-        url: z.url().optional(),
-        tools: z.array(mcpToolNameSchema),
-      }),
-    )
-    .max(SESSION_WORKSPACE_MCP_SERVERS_MAX),
-});
-export type WorkspaceMcpStart = z.infer<typeof workspaceMcpStartSchema>;
 
 export const agentCapabilitiesSchema = z
   .object({

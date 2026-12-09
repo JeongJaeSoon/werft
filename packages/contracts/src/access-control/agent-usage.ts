@@ -4,6 +4,7 @@ import { agentDescriptionSchema, agentSlugSchema } from "../agents/agents.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
+  opaqueCursorSchema,
   receiptIdSchema,
 } from "../shared/index.ts";
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
@@ -92,10 +93,20 @@ export const usableAgentSchema = z
   })
   .strict();
 
+export const listUsableAgentsQuerySchema = z.object({
+  cursor: opaqueCursorSchema.optional(),
+});
+
+// `next_cursor` is left out on the last page, so a client from before pages
+// reads the same answer whenever one page holds every usable agent.
 export const listUsableAgentsResponseSchema = z
-  .object({ items: z.array(usableAgentSchema).max(TEAM_LIST_LIMIT) })
+  .object({
+    items: z.array(usableAgentSchema).max(TEAM_LIST_LIMIT),
+    next_cursor: opaqueCursorSchema.optional(),
+  })
   .strict();
 
+export type ListUsableAgentsQuery = z.infer<typeof listUsableAgentsQuerySchema>;
 export type UsableAgent = z.infer<typeof usableAgentSchema>;
 export type ListUsableAgentsResponse = z.infer<
   typeof listUsableAgentsResponseSchema

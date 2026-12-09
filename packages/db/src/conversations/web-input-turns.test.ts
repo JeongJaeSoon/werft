@@ -420,6 +420,38 @@ describe("a web input's turn ending", () => {
     expect(await statuses.due(10, 60_000, new Date())).toEqual([]);
   });
 
+  test("a web turn whose answer waits for its topic's mirror comes after the turns that can end, however old: it never fills the pass ahead of them", async () => {
+    const statuses = createPostgresMentionTurnStatuses(db);
+    const older = await world();
+    const waits = await issued(older);
+    await queued(older, waits, 1);
+    await client.query(
+      "UPDATE conversation_turns SET state = 'decided', decision = 'reply', decision_reason = 'asked', answer_text = 'answer', ended_at = now(), created_at = now() - interval '1 minute' WHERE id = $1",
+      [waits],
+    );
+    await client.query(
+      "UPDATE conversation_inputs SET slack_mirror = 'pending' WHERE id = $1",
+      [older.inputId],
+    );
+    const newer = await world();
+    const ends = await issued(newer);
+    await queued(newer, ends, 1);
+
+    const ids = async (limit: number) =>
+      (await statuses.due(limit, 60_000, new Date())).map((t) => t.turnId);
+    expect(await ids(1)).toEqual([ends]);
+    expect(await ids(10)).toEqual([ends, waits]);
+    // Its mirror no longer on its way: it takes its place by age again.
+    await client.query(
+      "UPDATE conversation_inputs SET slack_mirror = 'unconfirmed' WHERE id = $1",
+      [older.inputId],
+    );
+    expect(await ids(1)).toEqual([waits]);
+    await statuses.confirmReset(waits);
+    await statuses.confirmReset(ends);
+    expect(await ids(10)).toEqual([]);
+  });
+
   test("a web turn's next try reads its input's text, the person and the next attempt; one not the newest try is moved; the rollout not on is off", async () => {
     const retries = createPostgresMentionTurnRetries(db, secret());
     const w = await world();

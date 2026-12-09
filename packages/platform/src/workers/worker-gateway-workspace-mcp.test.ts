@@ -89,6 +89,7 @@ function claimWith(
   capabilities?: {
     workspace_mcp: true;
     workspace_mcp_wide?: true;
+    workspace_mcp_ordered?: true;
     werft_mcp?: true;
   },
 ): { claim: Promise<unknown>; asked: ClaimInput[] } {
@@ -221,6 +222,70 @@ describe("workspace MCP servers in the claim", () => {
       retryable: true,
     });
     expect(asked[0]?.workspaceMcpWide).toBeUndefined();
+  });
+
+  test("a worker that announced workspace_mcp_ordered is claimed the servers left out, and no restore config names them", async () => {
+    const leftOut = [
+      {
+        id: "6f9a2d4e-1b3c-4d5e-8f70-00000000beef",
+        name: "wiki",
+        tools: 3,
+        reason: "session_full" as const,
+      },
+    ];
+    const { claim, asked } = claimWith(
+      {
+        outcome: "claimed",
+        binding: {
+          ...binding,
+          workspaceMcpLeftOut: leftOut,
+          restore: {
+            revision: 1,
+            manifest_ref: "m",
+            manifest_sha256: "0".repeat(64),
+          },
+        },
+      },
+      {
+        workspace_mcp: true,
+        workspace_mcp_wide: true,
+        workspace_mcp_ordered: true,
+      },
+    );
+    const response = (await claim) as {
+      runtime_config: object;
+      restore_runtime_configs?: object[];
+    };
+    expect(asked[0]?.workspaceMcpOrdered).toBe(true);
+    expect(response.runtime_config).toHaveProperty(
+      "workspace_mcp_left_out",
+      leftOut,
+    );
+    expect(response.restore_runtime_configs?.length).toBeGreaterThan(0);
+    for (const config of response.restore_runtime_configs ?? []) {
+      expect(config).not.toHaveProperty("workspace_mcp_left_out");
+    }
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+    const { claim: none } = claimWith(
+      { outcome: "claimed", binding },
+      { workspace_mcp: true, workspace_mcp_ordered: true },
+    );
+    expect(
+      ((await none) as { runtime_config: object }).runtime_config,
+    ).not.toHaveProperty("workspace_mcp_left_out");
+  });
+
+  test("a worker that did not announce workspace_mcp_ordered is told to wait for one: 503, retryable", async () => {
+    const { claim, asked } = claimWith(
+      { outcome: "workspace_mcp_ordered_unsupported" },
+      { workspace_mcp: true, workspace_mcp_wide: true },
+    );
+    await expect(claim).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(asked[0]?.workspaceMcpOrdered).toBeUndefined();
   });
 
   test("a resumed session is offered its config without the workspace servers, for checkpoints of a control-host that did not claim them", async () => {
