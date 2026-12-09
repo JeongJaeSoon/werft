@@ -185,6 +185,7 @@ describe("WorkerHost boundary stop", () => {
           return [];
         },
         folderNotice: () => undefined,
+        noticeSent: () => {},
       },
     );
     const { loop } = await asked(run, gateway, worker, {

@@ -1649,17 +1649,23 @@ describe("what the next turn is told of its memory folder", () => {
       await port.harvest(SCOPE as never);
     };
 
-    expect(port.folderNotice()).toBe(
-      "Your memory index file MEMORY.md is 201 lines and 803 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
-    );
+    const told201 =
+      "Your memory index file MEMORY.md is 201 lines and 803 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.";
+    expect(port.folderNotice()).toBe(told201);
+    // That turn's input never went to the engine: the next turn is told.
+    expect(port.folderNotice()).toBe(told201);
+    port.noticeSent();
     expect(port.folderNotice()).toBeUndefined();
+    port.noticeSent();
     await write(`${long}- b\n`);
     expect(port.folderNotice()).toBe(
       "Your memory index file MEMORY.md is 202 lines and 807 characters, more than a session loads of it (200 lines or 24000 characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
+    port.noticeSent();
     expect(port.folderNotice()).toBeUndefined();
     await write("- short\n");
     expect(port.folderNotice()).toBeUndefined();
+    port.noticeSent();
     // The server answers it merged back to the very body last told of.
     next = `${long}- b\n`;
     await write("- shorter\n");
@@ -1920,6 +1926,7 @@ describe("files the folder has no room for", () => {
     expect(port.folderNotice()).toBe(
       [DEFERRED_HEAD, ...deferred.map((name) => `- ${name}`)].join("\n"),
     );
+    port.noticeSent();
 
     // A turn that changes nothing hands them in again, and is not told again.
     const second = await port.harvest({ ...SCOPE, turn_id: "5" } as never);
@@ -1980,6 +1987,7 @@ describe("files the folder has no room for", () => {
 
     port.turnStarts("read_write");
     expect(port.folderNotice()).toBe(`${DEFERRED_HEAD}\n- a-new.md`);
+    port.noticeSent();
     writeFileSync(join(path, "p00.md"), full.slice(1));
     await port.harvest({ ...SCOPE, turn_id: "5" } as never);
     expect(server.held.get("a-new.md")?.body).toBe("x");
@@ -2022,9 +2030,15 @@ describe("files the folder has no room for", () => {
     await port.harvest(SCOPE as never);
     expect(server.held.get("rest.md")?.revision).toBe(1);
 
+    // An off turn has no folder to read the line in: the next turn is told.
+    port.turnStarts("off");
+    expect(port.folderNotice()).toBeUndefined();
+    port.noticeSent();
+    port.turnEnded();
     // A read-only turn, an off turn and a turn put back leave them.
     port.turnStarts("read_only");
     expect(port.folderNotice()).toBe(`${DEFERRED_HEAD}\n- notes.md\n- rest.md`);
+    port.noticeSent();
     port.turnEnded();
     expect(readFileSync(join(path, "rest.md"), "utf8")).toBe(grown);
     port.turnStarts("off");

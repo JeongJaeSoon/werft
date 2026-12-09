@@ -289,9 +289,9 @@ export type WorkerHostOptions = {
    * folder as the server took it; `turnEnded` puts it back as it last stood,
    * whatever the turn left, and answers the paths the turn changed that were
    * not handed in; `folderNotice` is a line for a turn's input on an index
-   * file too long or files deferred for room; `earlierDropped` is what mount
-   * answered of files the session's earlier attempts changed and could not
-   * tell. Absent, no engine keeps memory.
+   * file too long or files deferred for room, told once `noticeSent` says
+   * the input went; `earlierDropped` is what mount answered of files the
+   * session's earlier attempts could not tell. Absent, no engine keeps memory.
    */
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
@@ -302,6 +302,7 @@ export type WorkerHostOptions = {
     ): Promise<MemoryHarvested>;
     turnEnded(): readonly string[];
     folderNotice(): string | undefined;
+    noticeSent(): void;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
@@ -674,9 +675,8 @@ export class WorkerHost {
   private grants: PermissionGrant[] = [];
   /** The claim's permission policy, as a grant must name it to be spent. */
   private policyDigest: string | undefined;
-  // Grants taken for a call whose /allow-check has not answered yet; the
-  // turn's end reports them unused if the answer never comes back to spend
-  // them.
+  // Grants taken for a call whose /allow-check has not answered: the turn's
+  // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
   /**
    * Allows for the session, newest last. The engine never holds them: each
@@ -1084,8 +1084,7 @@ export class WorkerHost {
     claim: BootstrapClaimResponse,
     goingOn: () => boolean = () => true,
   ): Promise<void> {
-    // Not a boundary: the gate judges every repository the route is asked
-    // for.
+    // Not a boundary: the gate judges every repository the route is asked for.
     const routed =
       (await this.options
         .repositoryRoutes?.(claim.workspace)
@@ -2268,6 +2267,7 @@ export class WorkerHost {
         checking,
       );
       if (turn.sent) {
+        this.options.memory?.noticeSent();
         this.unrestoredLine = undefined;
         this.unmergedLine = undefined;
         this.earlierDropped = undefined;

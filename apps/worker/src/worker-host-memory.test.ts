@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,6 +110,7 @@ function setup(
       return options.dropped ?? [];
     },
     folderNotice: () => options.folderNotice?.(),
+    noticeSent: () => {},
   };
   if (options.holds !== undefined) run.holdsInput = options.holds;
   run.interrupt = async () => ({ stillQueued: [] });
@@ -763,5 +765,80 @@ describe("the agent's memory folder through the worker host", () => {
       "input Both versions were kept.\n\ntwo",
       "input three",
     ]);
+  });
+
+  test("a turn whose input was never sent does not use up the deferred files' line", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    try {
+      const port = sessionMemoryFolder(home, {
+        memoryFiles: async () => ({
+          files: [
+            {
+              path: "g.md",
+              body: "g\n",
+              revision: 1,
+              body_sha256: "0".repeat(64),
+            },
+          ],
+        }),
+        memoryHarvest: async (request) => ({
+          files: request.files.map((file) => ({
+            path: file.path,
+            outcome: "refused" as const,
+            reason: "folder_size" as const,
+          })),
+        }),
+      });
+      let folder = "";
+      let checks = 0;
+      const holder: { gateway?: FakeWorkerGateway } = {};
+      const { gateway, worker, seen } = setup({
+        agentMemory: true,
+        memory: {
+          ...port,
+          mount: async (scope) => {
+            folder = await port.mount(scope);
+            return folder;
+          },
+        },
+        // The second turn is interrupted before its input goes to the engine.
+        holds: () => {
+          checks += 1;
+          if (checks !== 2) return Promise.resolve(false);
+          holder.gateway?.interrupt("2");
+          return new Promise((resolve) =>
+            setTimeout(() => resolve(false), 100),
+          );
+        },
+        onInput: (message) => {
+          if (message === "one")
+            writeFileSync(join(folder, "g.md"), "g\ngrown\n");
+        },
+      });
+      holder.gateway = gateway;
+      gateway.enqueue("one", { memoryAccess: "read_write" });
+      gateway.enqueue("two", { memoryAccess: "read_write" });
+      gateway.enqueue("three", { memoryAccess: "read_write" });
+      const summary = await worker.runLoop();
+
+      expect(summary.turns.map((turn) => turn.status)).toEqual([
+        "completed",
+        "interrupted",
+        "completed",
+      ]);
+      const inputs = seen.filter((line) => line.startsWith("input "));
+      expect(inputs).toHaveLength(2);
+      expect(inputs[0]).toBe("input one");
+      expect(inputs[1]).toStartWith(
+        "input These memory files are not saved yet",
+      );
+      expect(inputs[1]).toContain("\n- g.md\n");
+      expect(inputs[1]).toEndWith("three");
+    } finally {
+      chmodSync(join(home, ".memory"), 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

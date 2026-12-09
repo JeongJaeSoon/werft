@@ -784,6 +784,8 @@ export function sessionMemoryFolder(
   let toldIndex: string | undefined;
   // The deferred files the engine was last told of.
   let toldDeferred = "";
+  // What the last `folderNotice` would tell, kept once its input is sent.
+  let telling: { index: string | undefined; deferred: string } | undefined;
   let earlier: MemoryDropped | undefined;
   let offTurn = false;
   return {
@@ -809,23 +811,33 @@ export function sessionMemoryFolder(
      * longer than the engine loads, once, and again only after it changed
      * and still is; and the files deferred for the folder's room, whenever
      * they are others than the engine was last told of, however a harvest
-     * came to defer them.
+     * came to defer them. They count as told once `noticeSent` is called: a
+     * turn whose input never reached the engine leaves them for the next one.
      */
     folderNotice(): string | undefined {
+      telling = undefined;
       // An off turn has no folder to read it in; a later turn is told.
       if (offTurn) return undefined;
       const body = folder?.body(MEMORY_INDEX_FILE);
-      let line = body === undefined ? undefined : indexInputLine(body);
-      if (line === undefined) toldIndex = undefined;
-      if (body === toldIndex) line = undefined;
-      else if (line !== undefined) toldIndex = body;
+      const indexLine = body === undefined ? undefined : indexInputLine(body);
+      const line = body === toldIndex ? undefined : indexLine;
       const deferred = folder?.deferredPaths() ?? [];
       const listed = deferred.join("\n");
       const deferredLine =
         listed === toldDeferred ? undefined : deferredInputLine(deferred);
-      toldDeferred = listed;
+      telling = {
+        index: indexLine === undefined ? undefined : body,
+        deferred: listed,
+      };
       const lines = [line, deferredLine].filter((one) => one !== undefined);
       return lines.length === 0 ? undefined : lines.join("\n\n");
+    },
+    /** The input with the last `folderNotice` went to the engine. */
+    noticeSent() {
+      if (telling === undefined) return;
+      toldIndex = telling.index;
+      toldDeferred = telling.deferred;
+      telling = undefined;
     },
     /**
      * Hands in what the turn changed and leaves the folder as the server
