@@ -580,7 +580,8 @@ describe("the agent GitHub tab's options", () => {
       },
     }).get(caller, AGENT);
     expect(row.settings_revision).toBe(4);
-    expect(row.start_repository_id).toBe("sample-app");
+    // What an older save left on the row is read by nothing.
+    expect(row.start_repository_id).toBeNull();
     expect(row.legacy_defaults).toBeNull();
   });
 
@@ -718,7 +719,7 @@ describe("saving the agent's GitHub settings", () => {
     expect(puts).toHaveLength(0);
   });
 
-  test("the fields hold together: an allow-list needs Actions, the start repository is listed", async () => {
+  test("an allow-list needs Actions; a start repository is read by nothing, listed or not", async () => {
     const { service, puts } = serviceWithPuts({});
     expect(
       await refusal(
@@ -739,8 +740,9 @@ describe("saving the agent's GitHub settings", () => {
           request({ start_repository_id: "elsewhere-app" }),
         ),
       ),
-    ).toBe("BAD_REQUEST:start_repository_outside");
-    expect(puts).toHaveLength(0);
+    ).toBe("saved");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).not.toHaveProperty("startRepositoryId");
   });
 
   test("a repository the save adds must be under the ceiling and an App one", async () => {

@@ -1,0 +1,173 @@
+import { describe, expect, test } from "bun:test";
+import {
+  AUTHORIZATION_ACTION_VALUES,
+  type AuthorizationAction,
+} from "@werft-ai/contracts";
+import {
+  ACTION_SCOPES,
+  AGENT_ADMIN_ACTIONS,
+  AGENT_READ_ACTIONS,
+  CONVERSATION_ACTIONS,
+  judgedAction,
+  MANAGEMENT_ROLES,
+  OUT_OF_SHARE_ACTIONS,
+  RECORDED_ALLOW_ACTIONS,
+  scopeOf,
+} from "./action-rules.ts";
+
+const sorted = (actions: ReadonlySet<AuthorizationAction>) =>
+  [...actions].sort();
+
+// The values each table held before they were read off one row per action.
+describe("the tables read off the action rules", () => {
+  test("ACTION_SCOPES names one action per scope", () => {
+    expect(ACTION_SCOPES).toEqual({
+      "session.read": "sessions:read",
+      "session.submit": "sessions:write",
+      "session.approve": "sessions:approve",
+      "session.control": "sessions:control",
+      "session.recover": "sessions:recover",
+    });
+  });
+
+  test("renaming needs the sending scope without naming it", () => {
+    expect(scopeOf("session.rename")).toBe("sessions:write");
+    expect(ACTION_SCOPES["session.rename"]).toBeUndefined();
+    expect(scopeOf("workspace.manage")).toBeUndefined();
+  });
+
+  test("MANAGEMENT_ROLES keeps its roles and its order", () => {
+    expect(Object.entries(MANAGEMENT_ROLES)).toEqual([
+      ["workspace.manage", ["admin"]],
+      ["audit_retention.manage", ["admin"]],
+      ["audit_log.read", ["admin"]],
+      ["member.manage", ["admin"]],
+      ["team.manage", ["admin"]],
+      ["api_key.manage", ["admin"]],
+      ["api_key.manage_own", ["admin", "member"]],
+      ["account.link", ["admin", "member"]],
+      ["agent.create", ["admin", "member"]],
+      ["agent.manage", ["admin"]],
+      ["agent.restore", ["admin"]],
+      ["agent.admin.manage", ["admin"]],
+      ["agent.ownerless.manage", ["admin"]],
+      ["agent.usage.manage", ["admin"]],
+      ["credential.bind", ["admin"]],
+      ["variable.workspace.manage", ["admin"]],
+      ["variable.agent.manage", ["admin"]],
+      ["binding.manage", ["admin"]],
+      ["binding.approve", []],
+      ["session.audit_read", ["admin"]],
+      ["session.admin_list", ["admin"]],
+      ["usage.installation_read", ["admin"]],
+      ["usage.agent_read", ["admin"]],
+      ["usage.people_read", ["admin"]],
+      ["judgment.read", ["admin"]],
+      ["conversation_turn.read", ["admin"]],
+      ["egress_denial.read", ["admin"]],
+      ["installation.settings.manage", ["admin"]],
+      ["achievement_rule.manage", ["admin"]],
+      ["achievement.review", ["admin"]],
+    ]);
+  });
+
+  test("OUT_OF_SHARE_ACTIONS", () => {
+    expect(sorted(OUT_OF_SHARE_ACTIONS)).toEqual([
+      "member.manage",
+      "session.audit_read",
+      "session.control",
+      "session.recover",
+    ]);
+  });
+
+  test("AGENT_ADMIN_ACTIONS", () => {
+    expect(sorted(AGENT_ADMIN_ACTIONS)).toEqual([
+      "achievement.review",
+      "agent.admin.manage",
+      "agent.manage",
+      "agent.usage.manage",
+      "api_key.manage",
+      "binding.approve",
+      "binding.manage",
+      "conversation_turn.read",
+      "credential.bind",
+      "egress_denial.read",
+      "judgment.read",
+      "usage.agent_read",
+      "usage.people_read",
+      "variable.agent.manage",
+    ]);
+  });
+
+  test("AGENT_READ_ACTIONS", () => {
+    expect(sorted(AGENT_READ_ACTIONS)).toEqual([
+      "agent.read",
+      "agent.settings_read",
+    ]);
+  });
+
+  test("CONVERSATION_ACTIONS", () => {
+    expect(sorted(CONVERSATION_ACTIONS)).toEqual([
+      "conversation.post",
+      "conversation.view",
+      "task.spawn",
+    ]);
+  });
+
+  test("RECORDED_ALLOW_ACTIONS: every role action, the conversation ones and four more", () => {
+    expect(sorted(RECORDED_ALLOW_ACTIONS)).toEqual([
+      "account.link",
+      "achievement.review",
+      "achievement_rule.manage",
+      "agent.admin.manage",
+      "agent.create",
+      "agent.manage",
+      "agent.ownerless.manage",
+      "agent.restore",
+      "agent.usage.manage",
+      "api_key.manage",
+      "api_key.manage_own",
+      "audit_log.read",
+      "audit_retention.manage",
+      "binding.approve",
+      "binding.manage",
+      "binding.reenable",
+      "conversation.post",
+      "conversation.view",
+      "conversation_turn.read",
+      "credential.bind",
+      "egress_denial.read",
+      "installation.settings.manage",
+      "judgment.read",
+      "member.manage",
+      "routine.manage",
+      "session.admin_list",
+      "session.approve",
+      "session.audit_read",
+      "session.share",
+      "task.spawn",
+      "team.manage",
+      "usage.agent_read",
+      "usage.installation_read",
+      "usage.people_read",
+      "variable.agent.manage",
+      "variable.workspace.manage",
+      "workspace.manage",
+    ]);
+  });
+});
+
+describe("judgedAction", () => {
+  test("the actions the policy has no way to judge, and only those", () => {
+    expect(
+      AUTHORIZATION_ACTION_VALUES.filter((action) => !judgedAction(action)),
+    ).toEqual([
+      "routine.manage",
+      "memory.read",
+      "memory.write",
+      "artifact.read",
+      "delivery.send",
+      "mcp.use",
+    ]);
+  });
+});

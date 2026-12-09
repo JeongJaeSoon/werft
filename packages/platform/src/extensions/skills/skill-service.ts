@@ -19,6 +19,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -243,16 +245,9 @@ export function createSkillService(deps: SkillServiceDeps) {
   const agentManagerRoles = MANAGEMENT_ROLES["agent.manage"] ?? [];
 
   function webUser(caller: Caller): void {
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user" ||
-      !caller.actor?.userId
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null || !caller.actor?.userId) {
+      throw consoleSessionRequired(
         "Skills are changed from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
   }
