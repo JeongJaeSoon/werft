@@ -77,7 +77,6 @@ import {
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import { messageOf } from "@werft-ai/runtime-core";
@@ -1238,6 +1237,9 @@ export function createWorkerGateway(deps: {
     ...(deps.githubMcp === undefined ? {} : { github: deps.githubMcp }),
     ...(deps.werftMcp === undefined ? {} : { werft: deps.werftMcp }),
   });
+  const unfingerprinted = new Set(
+    builtinMcp.flatMap((server) => (server.fingerprinted ? [] : [server.name])),
+  );
   const decideMcpRoute = createMcpEgressRoute({
     builtin: builtinMcp,
     audit: {
@@ -1437,15 +1439,13 @@ export function createWorkerGateway(deps: {
     >,
     current: RuntimeConfig,
     providerToken: string,
-    // The session's servers but the built-in `werft`, which is in no
-    // checkpoint fingerprint: the worker that is given it leaves it out, so
-    // no config here names it.
+    // The session's servers but a built-in one in no checkpoint fingerprint
+    // (`werft`): the worker given it leaves it out, so no config names it.
     before: readonly ClaimedMcpServer[],
     mcpToken: string,
   ): { restore_runtime_configs?: RuntimeConfig[] } {
-    // A workspace server registered as `werft` before the name was reserved
-    // is no longer claimed: the name is the built-in server's.
-    const mcp = before.filter((server) => server.name !== WERFT_MCP_SERVER);
+    // A workspace server that held such a name before it was reserved: dropped.
+    const mcp = before.filter((server) => !unfingerprinted.has(server.name));
     const squatted = mcp.length === before.length ? undefined : before;
     // First, ahead of the cap: what the session ran before its limit removed
     // a tool is the config its own checkpoints carry.
