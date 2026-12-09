@@ -113,13 +113,15 @@ export const TOPIC_STATUS: Readonly<
 
 /** A topic's state in the list, from its newest turn. */
 export function topicStatus(
-  item: Pick<DmTopicItem, "open" | "last_turn">,
+  // An API from before task_session_id leaves it out.
+  item: Pick<DmTopicItem, "open" | "last_turn"> &
+    Partial<Pick<DmTopicItem, "task_session_id">>,
 ): TopicStatus {
   const turn = item.last_turn;
   if (item.open || (turn !== null && turn.state !== "ended")) {
     return "answering";
   }
-  if (turn === null) return "none";
+  if (turn === null) return item.task_session_id ? "handedToTask" : "none";
   if (turn.end_reason === "dm_turned_off") return "dmTurnedOff";
   if (turn.end_reason !== "decided") return "failed";
   if (turn.decision === "reply") return "answered";

@@ -11,6 +11,7 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  sessionIdSchema,
   timestampSchema,
 } from "../shared/ids.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
@@ -151,6 +152,13 @@ export const dmMessageSchema = z
 /** Some turn of it waits or runs: the web reads it again until none does. */
 const openSchema = z.boolean();
 
+/**
+ * The task session a topic's Slack thread opened, for a topic no conversation
+ * turn answered (an agent whose conversations were not on took it as a task).
+ * Null otherwise, and when the thread opened none.
+ */
+const taskSessionSchema = sessionIdSchema.nullable();
+
 export const dmTopicItemSchema = z
   .object({
     id: conversationTopicIdSchema,
@@ -175,6 +183,7 @@ export const dmTopicItemSchema = z
       .strict()
       .nullable(),
     slack_thread: slackLinkSchema.nullable(),
+    task_session_id: taskSessionSchema,
   })
   .strict();
 
@@ -205,6 +214,7 @@ export const readDmTopicResponseSchema = z
         started_at: timestampSchema,
         open: openSchema,
         slack_thread: slackLinkSchema.nullable(),
+        task_session_id: taskSessionSchema,
       })
       .strict(),
     /** Oldest first; `next_cursor` reads the ones before. */

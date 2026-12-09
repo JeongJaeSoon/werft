@@ -127,6 +127,7 @@ function topicItem(over: Partial<DmTopicItem> = {}): DmTopicItem {
     open: false,
     last_turn: { state: "ended", decision: "reply", end_reason: "decided" },
     slack_thread: null,
+    task_session_id: null,
     ...over,
   });
 }
@@ -149,7 +150,13 @@ function topicRead(
   over: Partial<ReadDmTopicResponse> = {},
 ): ReadDmTopicResponse {
   return readDmTopicResponseSchema.parse({
-    topic: { id, started_at: AT, open: false, slack_thread: null },
+    topic: {
+      id,
+      started_at: AT,
+      open: false,
+      slack_thread: null,
+      task_session_id: null,
+    },
     messages,
     next_cursor: null,
     dm_enabled: true,
@@ -636,6 +643,7 @@ describe("웹 DM 화면", () => {
                         started_at: AT,
                         open: true,
                         slack_thread: null,
+                        task_session_id: null,
                       },
                     },
                   ),
@@ -844,6 +852,7 @@ describe("웹 DM 화면", () => {
                           started_at: AT,
                           open: true,
                           slack_thread: null,
+                          task_session_id: null,
                         },
                       },
                     ),
@@ -886,6 +895,7 @@ describe("웹 DM 화면", () => {
         started_at: AT,
         open: true,
         slack_thread: null,
+        task_session_id: null,
       },
     });
     const { services } = renderAt(
@@ -1141,6 +1151,7 @@ describe("웹 DM 화면", () => {
                   started_at: AT,
                   open: false,
                   slack_thread: { url },
+                  task_session_id: null,
                 },
               }),
             ),
@@ -1161,6 +1172,103 @@ describe("웹 DM 화면", () => {
     await within(messages).findByText("설정 파일");
     const thread = messages.querySelector('[data-slot="dm-thread"]');
     expect(thread?.getAttribute("href")).toBe(url);
+  });
+
+  test("턴 없이 Slack에서 시작한 주제는 Slack에서 시작한 주제로 보이고, 이은 작업 세션이 있으면 목록과 주제 위에 작업 세션으로 이어짐 링크가 있다", async () => {
+    const reviewer = agent("리뷰 도우미", false);
+    const id = crypto.randomUUID();
+    const session = crypto.randomUUID();
+    const url = "https://acme.slack.com/archives/D1/p1765256400000100";
+    const fromSlack = {
+      source: "slack",
+      preview: null,
+      body_state: "not_loaded",
+    } as const;
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () =>
+            json(
+              200,
+              topicList(
+                [
+                  topicItem({
+                    id: id as never,
+                    first_message: fromSlack,
+                    last_turn: null,
+                    slack_thread: { url },
+                    task_session_id: session,
+                  }),
+                  topicItem({
+                    first_message: fromSlack,
+                    last_turn: null,
+                    slack_thread: { url },
+                  }),
+                ],
+                { dm_enabled: false },
+              ),
+            ),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(
+                id,
+                [
+                  message({
+                    source: "slack",
+                    body: "Slack에서 쓴 첫 글",
+                    mirror: null,
+                    slack: { ts: "1765256400.000100", url },
+                    turns: [],
+                  }),
+                ],
+                {
+                  topic: {
+                    id: id as never,
+                    started_at: AT,
+                    open: false,
+                    slack_thread: { url },
+                    task_session_id: session,
+                  },
+                  dm_enabled: false,
+                },
+              ),
+            ),
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    const list = await within(topics).findByRole("list", { name: "주제" });
+    const rows = within(list)
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/dm/"));
+    expect(rows.map((row) => row.textContent ?? "")).toEqual([
+      expect.stringContaining("Slack에서 시작한 주제"),
+      expect.stringContaining("Slack에서 시작한 주제"),
+    ]);
+    expect(rows[0]?.textContent).toContain("작업으로 넘김");
+    expect(rows[1]?.textContent).toContain("답 없음");
+    const taskLinks = within(list).getAllByRole("link", {
+      name: "작업 세션으로 이어짐",
+    });
+    expect(taskLinks.map((link) => link.getAttribute("href"))).toEqual([
+      `/sessions/${session}`,
+    ]);
+    const describedBy = taskLinks[0]?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      "Slack에서 시작한 주제",
+    );
+    const messages = await pane("글");
+    await within(messages).findByText("Slack에서 쓴 첫 글");
+    expect(
+      within(messages)
+        .getByRole("link", { name: "작업 세션으로 이어짐" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/${session}`);
   });
 
   test("답마다 표 이름이 다르고, 글과 답과 주제 첫 줄은 글자 방향을 스스로 정한다", async () => {
