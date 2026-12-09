@@ -4662,6 +4662,37 @@ describe("startCredentialProxy", () => {
       await letGo("mine-waiting", mineWaiting);
     });
 
+    test("a client that hangs up while waiting past its own count gives its place back at once", async () => {
+      const { up, letGo } = gatedUpstream();
+      const auth = granted(up.port);
+      const server = proxy(auth.url, up.port, { maxExchangesPerClient: 1 });
+      const held = call(server.port, "held");
+      while (up.seen.length === 0) await Bun.sleep(5);
+      const hangUp = new AbortController();
+      const quitter = call(
+        server.port,
+        "quitter",
+        "127.0.0.1",
+        hangUp.signal,
+      ).catch(() => null);
+      await Bun.sleep(50);
+      hangUp.abort();
+      await quitter;
+      await Bun.sleep(50);
+      const next = call(server.port, "next");
+      const waited = Symbol("waited");
+      expect(
+        await Promise.race([next, Bun.sleep(200).then(() => waited)]),
+      ).toBe(waited);
+      await letGo("held", held);
+      while (up.seen.length < 2) await Bun.sleep(5);
+      expect(await letGo("next", next)).toBe(200);
+      expect(up.seen.map((one) => JSON.parse(one.body).model)).toEqual([
+        "held",
+        "next",
+      ]);
+    });
+
     test("past the slots in all, no count of waiting exchanges answers one at once: each waits its turn and is served", async () => {
       const { up, letGo } = gatedUpstream();
       const auth = granted(up.port);
