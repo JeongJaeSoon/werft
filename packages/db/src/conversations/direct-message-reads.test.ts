@@ -420,6 +420,40 @@ describe("a DM topic's messages", () => {
     }
   });
 
+  test("keeping a start refusal writes only the named workspace's input: another workspace's input id is left unwritten", async () => {
+    const workspaceA = WORKSPACE;
+    const cA = await dm();
+    const inputA = await webInput(cA, await topic(cA), "in workspace A");
+    WORKSPACE = randomUUID();
+    AGENT = randomUUID();
+    const workspaceB = WORKSPACE;
+    const cB = await dm();
+    const inputB = await webInput(cB, await topic(cB), "in workspace B");
+    const reasonOf = async (id: string) =>
+      rowsOf<{ not_started_reason: string | null }>(
+        await db.execute(
+          sql`SELECT not_started_reason FROM conversation_inputs WHERE id = ${id}::uuid`,
+        ),
+      )[0]?.not_started_reason;
+    const inputs = createPostgresConversationInputStore(db);
+
+    await inputs.keepNotStarted({
+      workspaceId: workspaceA,
+      inputId: conversationInputIdSchema.parse(inputB),
+      reason: "dm_off",
+    });
+    expect(workspaceB).not.toBe(workspaceA);
+    expect(await reasonOf(inputB)).toBeNull();
+
+    await inputs.keepNotStarted({
+      workspaceId: workspaceA,
+      inputId: conversationInputIdSchema.parse(inputA),
+      reason: "dm_off",
+    });
+    expect(await reasonOf(inputA)).toBe("dm_off");
+    expect(await reasonOf(inputB)).toBeNull();
+  });
+
   test("a topic is held to be a DM's by its own row: a DM conversation's is, a channel conversation's is not", async () => {
     const c = await dm();
     const t = await topic(c, { thread: "1765083600.000100" });
