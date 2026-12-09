@@ -16,6 +16,7 @@ import {
   listAgentsResponseSchema,
   listConnectionOptionsResponseSchema,
   listUsableAgentsResponseSchema,
+  REQUEST_BODY_MAX_BYTES,
   requestBodyInvalidDetailsSchema,
   saveAgentResponseSchema,
 } from "@werft-ai/contracts";
@@ -911,6 +912,40 @@ describe("POST /v1/agents", () => {
       ).toEqual(["managing_team_id"]);
     }
     expect(writes).toBe(0);
+  });
+
+  test("a card declaring 33 variables is stored while the body fits; a longer list is 413", async () => {
+    const withEnv = (length: number) => ({
+      ...body,
+      card: {
+        ...card,
+        capabilities: {
+          ...card.capabilities,
+          env: Array.from({ length }, (_, i) => ({
+            name: `VARIABLE_${String(i).padStart(5, "0")}`,
+          })),
+        },
+      },
+    });
+    let declared = 0;
+    const api = app(
+      store({
+        create: async (input) => {
+          declared = input.card.capabilities.env?.length ?? 0;
+          return { outcome: "created", detail };
+        },
+      }),
+    );
+    for (const length of [32, 33, 500]) {
+      const response = await send(api, "POST", "/v1/agents", withEnv(length));
+      expect(response.status).toBe(201);
+      expect(declared).toBe(length);
+    }
+    declared = 0;
+    const over = withEnv(3000);
+    expect(JSON.stringify(over).length).toBeGreaterThan(REQUEST_BODY_MAX_BYTES);
+    expect((await send(api, "POST", "/v1/agents", over)).status).toBe(413);
+    expect(declared).toBe(0);
   });
 
   test("refuses an API key and an oversized body", async () => {

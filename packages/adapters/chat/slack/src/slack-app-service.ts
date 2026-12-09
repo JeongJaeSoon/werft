@@ -7,7 +7,6 @@ import {
   type ListWorkspaceSlackAppsResponse,
   type PutSlackAppBotsRequest,
   type RecheckSlackAppEventsResponse,
-  SLACK_ALLOWED_BOTS_MAX,
   SLACK_BINDING_MESSAGES,
   type SlackAgentWarning,
   type SlackApp,
@@ -733,17 +732,8 @@ export function createSlackAppService(deps: {
         workspaceId,
         agentId,
         change,
-        max: SLACK_ALLOWED_BOTS_MAX,
       });
       if (saved === "not_found") throw NOT_FOUND();
-      if (saved === "too_many") {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          `An agent answers at most ${SLACK_ALLOWED_BOTS_MAX} bots`,
-          undefined,
-          { reason_code: "slack_bots_too_many" },
-        );
-      }
       const added = saved.after.filter((id) => !saved.before.includes(id));
       const removed = saved.before.filter((id) => !saved.after.includes(id));
       return {

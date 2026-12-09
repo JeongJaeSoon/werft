@@ -299,9 +299,6 @@ export const slackAppSettingsSchema = z
   })
   .strict();
 
-/** How many bots one agent answers; a handful is all agents talk with. */
-export const SLACK_ALLOWED_BOTS_MAX = 20;
-
 /**
  * Bot-started turns one Slack thread runs in a row with no person writing
  * there; the next bot mention stops it (the `botTurnLimit` notice names it).
@@ -349,7 +346,6 @@ export const putSlackAppBotsRequestSchema = z
   .object({
     allowed_user_ids: z
       .array(slackIdSchema)
-      .max(SLACK_ALLOWED_BOTS_MAX)
       .refine((ids) => new Set(ids).size === ids.length, {
         message: "must not repeat a bot",
       }),

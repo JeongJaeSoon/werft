@@ -16,9 +16,6 @@ import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 export const AGENT_USAGE_SCOPE_VALUES = ["workspace", "private"] as const;
 export const agentUsageScopeSchema = z.enum(AGENT_USAGE_SCOPE_VALUES);
 
-/** The most teams one agent lists. */
-export const AGENT_USAGE_TEAM_MAX = 50;
-
 /**
  * The whole setting is replaced. `private` names at least one team and
  * `workspace` none; a person is not a target here, only a team.
@@ -26,9 +23,7 @@ export const AGENT_USAGE_TEAM_MAX = 50;
 export const putAgentUsageRequestSchema = z
   .object({
     scope: agentUsageScopeSchema,
-    teams: z
-      .array(z.object({ id: teamIdSchema }).strict())
-      .max(AGENT_USAGE_TEAM_MAX),
+    teams: z.array(z.object({ id: teamIdSchema }).strict()),
   })
   .strict()
   .superRefine((request, ctx) => {
