@@ -481,10 +481,22 @@ describe("reading a public repository the installation does not cover", () => {
     const skill =
       real?.entries.find((entry) => entry.path === "skills/pdf/SKILL.md")
         ?.sha ?? "";
-    other.answerNext(/^\/git\/blobs\//, {
-      sha: skill,
-      encoding: "base64",
-      content: Buffer.from("another file").toString("base64"),
+    // Text whose bytes git does not name by the sha is left out, unread;
+    // another object than asked fails the read.
+    const blobAnswer = (blob: unknown) =>
+      other.answerNext(/^\/graphql$/, {
+        data: { node: { databaseId: id, b0: blob } },
+      });
+    blobAnswer({ oid: skill, text: "another file", isTruncated: false });
+    expect(
+      (await reader.blobs(otherApp(), INSTALLATION, id, [skill])).size,
+    ).toBe(0);
+    blobAnswer({ oid: sha, text: "another file", isTruncated: false });
+    await expect(
+      reader.blobs(otherApp(), INSTALLATION, id, [skill]),
+    ).rejects.toBeInstanceOf(GitHubAppCheckError);
+    other.answerNext(/^\/graphql$/, {
+      data: { node: { databaseId: id + 1, b0: null } },
     });
     await expect(
       reader.blobs(otherApp(), INSTALLATION, id, [skill]),
@@ -492,6 +504,136 @@ describe("reading a public repository the installation does not cover", () => {
     expect(
       (await reader.blobs(otherApp(), INSTALLATION, id, [skill])).size,
     ).toBe(1);
+    // A binary blob goes by REST, which must answer the bytes asked.
+    const binary = await other.writeFiles("anthropics", "open", "main", {
+      "bin/data": "a\0b",
+    });
+    const data =
+      (await reader.tree(otherApp(), INSTALLATION, id, binary))?.entries.find(
+        (entry) => entry.path === "bin/data",
+      )?.sha ?? "";
+    other.answerNext(/^\/git\/blobs\//, {
+      sha: data,
+      encoding: "base64",
+      content: Buffer.from("another file").toString("base64"),
+    });
+    await expect(
+      reader.blobs(otherApp(), INSTALLATION, id, [data]),
+    ).rejects.toBeInstanceOf(GitHubAppCheckError);
+    expect(
+      text(
+        (await reader.blobs(otherApp(), INSTALLATION, id, [data])).get(data) ??
+          new Uint8Array(),
+      ),
+    ).toBe("a\0b");
+  });
+
+  test("a blob GitHub cut short or holds as binary is read by REST; the rest come in GraphQL queries of 100", async () => {
+    const reader = createGitHubSkillReader();
+    const id =
+      (await reader.repository(otherApp(), INSTALLATION, "anthropics", "open"))
+        ?.id ?? 0;
+    const files = Object.fromEntries(
+      Array.from({ length: 250 }, (_, n) => [
+        `skills/s${n}/SKILL.md`,
+        `---\nname: s${n}\n---\nSkill ${n}.\n`,
+      ]),
+    );
+    const head = await other.writeFiles("anthropics", "open", "main", files);
+    const tree = await reader.tree(otherApp(), INSTALLATION, id, head);
+    const shaOf = (n: number) =>
+      tree?.entries.find((entry) => entry.path === `skills/s${n}/SKILL.md`)
+        ?.sha ?? "";
+    const shas = Array.from({ length: 250 }, (_, n) => shaOf(n));
+    const before = other.apiRequests.length;
+    const blobs = await reader.blobs(otherApp(), INSTALLATION, id, shas);
+    expect(blobs.size).toBe(250);
+    expect(text(blobs.get(shaOf(249)) ?? new Uint8Array())).toBe(
+      "---\nname: s249\n---\nSkill 249.\n",
+    );
+    // Besides the repository's node id: three queries and no REST blob read.
+    const sent = other.apiRequests.slice(before);
+    expect(sent.map((request) => `${request.method} ${request.path}`)).toEqual([
+      "POST /graphql",
+      "POST /graphql",
+      "POST /graphql",
+    ]);
+    expect(
+      sent.map(
+        (request) =>
+          Object.keys(
+            (request.body as { variables: Record<string, unknown> }).variables,
+          ).length,
+      ),
+    ).toEqual([101, 101, 51]);
+
+    // The first cut short, the second binary, the third whole: only the
+    // first two are read again by REST, each once.
+    other.answerNext(/^\/graphql$/, {
+      data: {
+        node: {
+          databaseId: id,
+          b0: { oid: shaOf(0), text: "---\n", isTruncated: true },
+          b1: { oid: shaOf(1), text: null, isTruncated: false },
+          b2: {
+            oid: shaOf(2),
+            text: "---\nname: s2\n---\nSkill 2.\n",
+            isTruncated: false,
+          },
+        },
+      },
+    });
+    const again = other.apiRequests.length;
+    const mixed = await reader.blobs(otherApp(), INSTALLATION, id, [
+      shaOf(0),
+      shaOf(1),
+      shaOf(2),
+    ]);
+    expect([...mixed.keys()].sort()).toEqual(
+      [shaOf(0), shaOf(1), shaOf(2)].sort(),
+    );
+    expect(text(mixed.get(shaOf(0)) ?? new Uint8Array())).toBe(
+      "---\nname: s0\n---\nSkill 0.\n",
+    );
+    expect(
+      other.apiRequests
+        .slice(again)
+        .filter((request) => request.path.includes("/git/blobs/"))
+        .map((request) => request.path.split("/").at(-1))
+        .sort(),
+    ).toEqual([shaOf(0), shaOf(1)].sort());
+  });
+
+  test("SKILL.md files of 4 MiB together come back in answers no larger than they are and their framing", async () => {
+    const reader = createGitHubSkillReader();
+    const id =
+      (await reader.repository(otherApp(), INSTALLATION, "anthropics", "open"))
+        ?.id ?? 0;
+    // 64 files of 64 KiB: 4 MiB, the most one listing reads.
+    const files = Object.fromEntries(
+      Array.from({ length: 64 }, (_, n) => [
+        `big/b${n}/SKILL.md`,
+        `${String(n).padStart(2, "0")}${"x".repeat(64 * 1024 - 2)}`,
+      ]),
+    );
+    const head = await other.writeFiles("anthropics", "open", "main", files);
+    const tree = await reader.tree(otherApp(), INSTALLATION, id, head);
+    const shas = (tree?.entries ?? [])
+      .filter((entry) => entry.path.startsWith("big/") && entry.type === "blob")
+      .map((entry) => entry.sha);
+    expect(shas).toHaveLength(64);
+    const before = other.apiRequests.length;
+    const blobs = await reader.blobs(otherApp(), INSTALLATION, id, shas);
+    expect(
+      [...blobs.values()].reduce((sum, bytes) => sum + bytes.byteLength, 0),
+    ).toBe(4 * 1024 * 1024);
+    const answers = other.apiRequests
+      .slice(before)
+      .filter((request) => request.path === "/graphql")
+      .map((request) => request.responseBytes);
+    // One answer: the 4,194,304 bytes of text, and 5,595 of JSON around them
+    // (each blob's key, oid and isTruncated; the node and its databaseId).
+    expect(answers).toEqual([4_199_899]);
   });
 
   test("a tree GitHub cut short says so", async () => {
