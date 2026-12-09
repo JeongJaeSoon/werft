@@ -5361,7 +5361,7 @@ export interface paths {
         };
         /**
          * The agents the caller could start a session with now
-         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest first, at most 200: the agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), the release's connection is still in the catalog and its spec verified, and every credential the release names is bound. Only agents the caller is inside are listed: admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. An agent whose active release needs a credential that the caller's caller limits (`GET /v1/agents/{id}/caller-limits`: the workspace's rule, or that of a team the caller is in) deny in `credentials_deny` is not listed either, since every start would be refused; a limit on repositories never removes an agent, for a session without a repository still starts. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.
+         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), the release's connection is still in the catalog and its spec verified, and every credential the release names is bound. Only agents the caller is inside are listed: admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. An agent whose active release needs a credential that the caller's caller limits (`GET /v1/agents/{id}/caller-limits`: the workspace's rule, or that of a team the caller is in) deny in `credentials_deny` is not listed either, since every start would be refused; a limit on repositories never removes an agent, for a session without a repository still starts. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.
          *
          *     **Scope:** `sessions:write` (API key or cookie session).
          */
@@ -6282,6 +6282,9 @@ export interface components {
              * @constant
              */
             ownerless?: "true";
+        };
+        ListUsableAgentsQuery: {
+            cursor?: string;
         };
         ListApiKeysQuery: {
             cursor?: string;
@@ -13563,6 +13566,7 @@ export interface components {
                 managing_team_name: string;
                 active_release_id: string;
             }[];
+            next_cursor?: string;
         };
         ListMyTeamsResponse: {
             items: {
@@ -56125,7 +56129,10 @@ export interface operations {
     };
     listUsableAgents: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -56154,6 +56161,21 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListUsableAgentsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
