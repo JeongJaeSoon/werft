@@ -750,7 +750,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.readFlow(ws, server.id))?.startedByUserId).toBe(owner);
   });
 
-  test("a list of 300 tools is stored whole, and a list read short is marked too large", async () => {
+  test("a list of 300 tools is stored whole, and a list read short is marked with why, until a read ends", async () => {
     const { ws, admin } = await team();
     const server = await connectedOAuth(ws, admin);
     const tools = Array.from({ length: 300 }, (_, n) => ({
