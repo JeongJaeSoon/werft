@@ -16390,6 +16390,7 @@ export interface components {
             }[];
             next_cursor: string | null;
             dm_enabled: boolean;
+            rollout_on?: boolean;
         };
         ReadDmTopicResponse: {
             topic: {
@@ -16443,6 +16444,7 @@ export interface components {
             }[];
             next_cursor: string | null;
             dm_enabled: boolean;
+            rollout_on?: boolean;
         };
         PostDmMessageRequest: {
             topic_id: string | null;

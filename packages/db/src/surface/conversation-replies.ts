@@ -8,6 +8,11 @@ import type {
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  agentAppInstallJoin,
+  dmTopicLinkedSince,
+  slackDmTurnedOff,
+} from "./slack-input-mirrors.ts";
 
 /** One turn's answer row: the same turn twice enqueues once. */
 export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
@@ -42,16 +47,40 @@ export function createPostgresConversationReplies(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
             t.answer_text, t.sources,
-            t.slack_installation_id AS installation_id,
+            COALESCE(t.slack_installation_id, web.installation_id)
+              AS installation_id,
             tp.slack_channel_id AS channel_id,
             tp.slack_thread_ts AS thread_ts,
-            (SELECT sa.id FROM slack_installations i
+            COALESCE((SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
-                AND sa.agent_id = t.agent_id) AS slack_app_id,
+                AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name, u.locale AS requester_locale
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
+          -- A web turn holds no install: its answer goes where the topic's
+          -- mirror went, by the install a mirror of its thread would take.
+          LEFT JOIN LATERAL (
+            SELECT a.id AS slack_app_id, inst.id AS installation_id
+            FROM conversation_topics wt
+            JOIN conversations c ON c.id = wt.conversation_id
+            ${agentAppInstallJoin({
+              workspaceId: sql`t.workspace_id`,
+              agentId: sql`t.agent_id`,
+              teamId: sql`wt.slack_team_id`,
+            })}
+            WHERE wt.id = t.topic_id
+              AND t.slack_installation_id IS NULL
+              AND t.requester_kind = 'user'
+              AND wt.slack_thread_ts IS NOT NULL
+              AND (c.kind <> 'dm' OR (
+                NOT ${slackDmTurnedOff(sql`t.agent_id`)}
+                AND ${dmTopicLinkedSince({
+                  topic: sql`wt`,
+                  workspaceId: sql`t.workspace_id`,
+                  personUserId: sql`c.person_user_id`,
+                })}))
+          ) web ON true
           LEFT JOIN users u
             ON t.requester_kind = 'user' AND u.id::text = t.requester_id
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
