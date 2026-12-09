@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
   scopesForRole,
   type WorkspaceRole,
   workspaceMcpServerListSchema,
@@ -23,6 +22,7 @@ import {
 import type { OutboundRequest } from "../ports/workspace-mcp-store.ts";
 import type { WorkspaceMcpRemoteDeps } from "./remote.ts";
 import { createWorkspaceMcpService } from "./service.ts";
+import { orderSessionExtensions } from "./session-extension-order.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const OWNER = "019a0000-0000-7000-8000-0000000000a1";
@@ -1201,7 +1201,7 @@ describe("the address check before a server is stored", () => {
     expect(context.memory.stored(created.id)).toBeUndefined();
   });
 
-  test("a workspace registers servers up to what one session carries, not a count of its own, and the list names no limit", async () => {
+  test("a workspace's servers are not counted: the 65th registers, and the list names no limit", async () => {
     const context = setup({ remote: { oauth: false, anonymous: true } });
     const register = (n: number) =>
       context.service.create(admin, {
@@ -1209,26 +1209,85 @@ describe("the address check before a server is stored", () => {
         url: FAKE_MCP_URL,
         auth_kind: "none",
       });
-    for (let n = 0; n < SESSION_WORKSPACE_MCP_SERVERS_MAX; n += 1) {
-      await register(n);
-    }
+    for (let n = 0; n < 64; n += 1) await register(n);
+    const past = await register(64);
+    expect(past.name).toBe("server64");
     const listed = await context.service.list(admin);
-    expect(listed.items).toHaveLength(SESSION_WORKSPACE_MCP_SERVERS_MAX);
+    expect(listed.items).toHaveLength(65);
     expect(Object.keys(listed)).toEqual(["items"]);
-    const past = await register(SESSION_WORKSPACE_MCP_SERVERS_MAX).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(past).toBeInstanceOf(SessionServiceError);
-    expect((past as SessionServiceError).code).toBe(
-      "MCP_SERVER_QUOTA_EXCEEDED",
-    );
-    expect((past as SessionServiceError).message).toBe(
-      `The workspace's MCP settings would be larger than a session carries (${SESSION_WORKSPACE_MCP_SERVERS_MAX} servers)`,
-    );
-    expect((await context.service.list(admin)).items).toHaveLength(
-      SESSION_WORKSPACE_MCP_SERVERS_MAX,
-    );
+  });
+
+  describe("a server whose tool list is more than a session carries", () => {
+    // 2,100 tools of 1,024-byte descriptions: past 2 MiB on descriptions alone.
+    async function registered() {
+      const remote: FakeRemoteOptions = {
+        oauth: false,
+        anonymous: true,
+        toolPages: [
+          Array.from({ length: 2_100 }, (_, n) => ({
+            name: `t${n}`,
+            description: "d".repeat(1_024),
+          })),
+        ],
+      };
+      const context = setup({ remote });
+      const create = (name: string) =>
+        context.service.create(admin, {
+          name,
+          url: FAKE_MCP_URL,
+          auth_kind: "none",
+        });
+      const big = await create("big");
+      remote.toolPages = [[{ name: "search", description: "Search." }]];
+      const small = await create("small");
+      const candidate = (id: string, agentLevel: boolean) => {
+        const record = context.memory.stored(id)?.record;
+        if (!record) throw new Error("the server is not stored");
+        return {
+          entry: {
+            id: record.id,
+            name: record.name,
+            url: record.url,
+            tools: record.tools.map(
+              (tool) => `mcp__${record.name}__${tool.name}`,
+            ),
+          },
+          agentLevel,
+          lastCalledAt: null,
+          createdAt: record.createdAt,
+          toolsTooLarge: record.toolsTooLarge,
+        };
+      };
+      // The big one first in order: the agent's own.
+      const others = candidate(small.id, false);
+      const candidates = [candidate(big.id, true), others];
+      return {
+        big,
+        small,
+        others,
+        ride: orderSessionExtensions(candidates),
+      };
+    }
+
+    test("a server past it registers, gets none of its tools into a session, and carries the state and the notice", async () => {
+      const { big, ride } = await registered();
+      expect(big.tools).toHaveLength(2_100);
+      expect(
+        big.tools.every((tool) => tool.description?.length === 1_024),
+      ).toBe(true);
+      expect(big.session_left_out).toBe("server_too_large");
+      expect(ride.carried.map((entry) => entry.name)).toEqual(["small"]);
+      expect(ride.leftOut).toEqual([
+        { id: big.id, name: "big", tools: 2_100, reason: "server_too_large" },
+      ]);
+    });
+
+    test("the other servers still ride as they are", async () => {
+      const { small, others, ride } = await registered();
+      expect(small).not.toHaveProperty("session_left_out");
+      expect(ride.carried).toEqual([others.entry]);
+      expect(ride.carried[0]?.tools).toEqual(["mcp__small__search"]);
+    });
   });
 
   test("a credential left on a server that takes none, or of a kind this release does not know, is never sent", async () => {

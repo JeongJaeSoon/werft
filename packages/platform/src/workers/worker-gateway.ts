@@ -188,6 +188,7 @@ import type {
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -2267,21 +2268,7 @@ export function createWorkerGateway(deps: {
         },
         leaseTtlMs,
         now: at,
-        ...(request.capabilities?.user_env === true
-          ? { userEnv: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp === true
-          ? { workspaceMcp: true as const }
-          : {}),
-        ...(request.capabilities?.workspace_mcp_wide === true
-          ? { workspaceMcpWide: true as const }
-          : {}),
-        ...(request.capabilities?.qualified_extension_names === true
-          ? { qualifiedExtensionNames: true as const }
-          : {}),
-        ...(request.capabilities?.renamed_extension_plugins === true
-          ? { renamedExtensionPlugins: true as const }
-          : {}),
+        ...claimCapabilitiesOf(request.capabilities),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2320,49 +2307,16 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        // Retryable, and nothing was consumed: the session waits for a worker
-        // that announces `user_env`. It never runs without its variables.
         case "user_env_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session holds variables and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed: the session waits for a worker that
-        // announces `workspace_mcp`, so it never runs without those servers.
         case "workspace_mcp_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has workspace MCP servers and this worker does not carry them yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `workspace_mcp_wide`.
         case "workspace_mcp_wide_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has more workspace MCP servers than this worker carries yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `qualified_extension_names`.
+        case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
-            true,
-          );
-        // Retryable, nothing consumed, as above: the session waits for a
-        // worker that announces `renamed_extension_plugins`.
         case "renamed_extension_plugins_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
-            "The session's skills need a plugin renamed and this worker does not rename plugins yet",
+            UNCARRIED_CLAIMS[result.outcome],
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -2421,6 +2375,10 @@ export function createWorkerGateway(deps: {
                 // Only for a worker that announced `user_env` (the claim
                 // refused otherwise), and absent when there are none.
                 ...(binding.env === undefined ? {} : { env: binding.env }),
+                // Likewise only for one that announced `workspace_mcp_ordered`.
+                ...(binding.workspaceMcpLeftOut === undefined
+                  ? {}
+                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.

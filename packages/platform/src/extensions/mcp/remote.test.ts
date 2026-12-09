@@ -307,7 +307,92 @@ describe("listTools", () => {
       tools: [{ name: "a", description: null, readOnly: false }],
       skipped: 2,
       unlistable: null,
+      tooLarge: false,
     });
+  });
+
+  const read = (options: FakeRemoteOptions) =>
+    listTools(deps({ oauth: false, accepted: [FAKE_TOKEN], ...options }).deps, {
+      url: FAKE_MCP_URL,
+      serverName: "tracker",
+      token: FAKE_TOKEN,
+    });
+
+  test("tools are not counted: 300 tools over three pages are all kept, the 300th last", async () => {
+    const page = (from: number) =>
+      Array.from({ length: 100 }, (_, n) => ({ name: `t${from + n}` }));
+    const listed = await read({ toolPages: [page(0), page(100), page(200)] });
+    expect(listed.tools).toHaveLength(300);
+    expect(listed.tools.at(-1)?.name).toBe("t299");
+    expect([listed.skipped, listed.tooLarge]).toEqual([0, false]);
+  });
+
+  test("a cursor already followed ends the read with what it listed", async () => {
+    const listed = await read({
+      toolPages: [[{ name: "a" }], [{ name: "b" }]],
+      toolCursor: () => "1",
+    });
+    expect(listed.tools.map((tool) => tool.name)).toEqual(["a", "b"]);
+    expect(listed.tooLarge).toBe(false);
+  });
+
+  // `mcp__tracker__<name>` quoted with its comma costs 17 + name bytes; the
+  // cursor "1" after the first page costs 2. A page of names worth exactly
+  // `bytes` (names of 114, the longest a tool name takes here, then one to
+  // make up the rest).
+  const namesWorth = (bytes: number) => {
+    const full = Math.floor(bytes / 131);
+    const rest = bytes - full * 131;
+    return [
+      ...Array.from({ length: full }, (_, n) => ({
+        name: `${n}`.padEnd(114, "x"),
+      })),
+      { name: "z".repeat(rest - 17) },
+    ];
+  };
+
+  test("the names read are measured against what a session carries: at it the read goes on, one byte past it stops and marks the list", async () => {
+    // The second page is read only when the first left the read at or under.
+    const at = await read({
+      toolPages: [namesWorth(2 * 1024 * 1024 - 2), []],
+    });
+    expect(at.tooLarge).toBe(false);
+    const past = await read({
+      toolPages: [namesWorth(2 * 1024 * 1024 - 1), [{ name: "after" }]],
+    });
+    expect(past.tools.some((tool) => tool.name === "after")).toBe(false);
+    expect(past.tooLarge).toBe(true);
+    // A tool past it on the last page marks the list as well.
+    const last = await read({
+      toolPages: [namesWorth(2 * 1024 * 1024 - 2), [{ name: "after" }]],
+    });
+    expect(last.tools.at(-1)?.name).toBe("after");
+    expect(last.tooLarge).toBe(true);
+  });
+
+  test("descriptions are measured with the names and never dropped: one byte past what a session carries marks the list", async () => {
+    // Names worth 1,000 bytes short of it, the first tool described.
+    const worth = (descriptionBytes: number) => {
+      const [first, ...rest] = namesWorth(2 * 1024 * 1024 - 1_000);
+      return [{ ...first, description: "d".repeat(descriptionBytes) }, ...rest];
+    };
+    const at = await read({ toolPages: [worth(1_000)] });
+    expect(at.tooLarge).toBe(false);
+    expect(at.tools[0]?.description).toBe("d".repeat(1_000));
+    const past = await read({ toolPages: [worth(1_001)] });
+    expect(past.tooLarge).toBe(true);
+    expect(past.tools[0]?.description).toBe("d".repeat(1_001));
+  });
+
+  test("a server that sends only bad names, page after page, still comes to an end", async () => {
+    // 26 bytes a name, 26 KB a page: past what a session carries by page 81.
+    const bad = Array.from({ length: 1000 }, () => ({ name: "bad name!" }));
+    const listed = await read({
+      toolPages: Array.from({ length: 100 }, () => bad),
+      toolCursor: (at) => String(at + 1),
+    });
+    expect(listed.tools).toEqual([]);
+    expect(listed.tooLarge).toBe(true);
   });
 
   test("a tool is read-only only where the server sets readOnlyHint to true", async () => {

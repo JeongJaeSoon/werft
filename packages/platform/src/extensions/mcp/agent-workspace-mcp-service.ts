@@ -49,6 +49,9 @@ const listOf = (
       workspace_allowed: tool.workspaceAllowed,
       agent_blocked: tool.agentBlocked,
     })),
+    ...(row.sessionLeftOut === undefined
+      ? {}
+      : { session_left_out: row.sessionLeftOut }),
   })),
 });
 

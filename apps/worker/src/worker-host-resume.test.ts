@@ -185,6 +185,119 @@ describe("WorkerHost ready report", () => {
     expect(second).toBe("and run the tests");
   });
 
+  test("workspace servers the session left out are named before the first input only, ahead of a restore gap", async () => {
+    const leftOut = [
+      {
+        id: "6f9a2d4e-1b3c-4d5e-8f70-00000000beef",
+        name: "wiki",
+        tools: 1,
+        reason: "server_too_large" as const,
+      },
+      ...Array.from({ length: 21 }, (_, i) => ({
+        id: `6f9a2d4e-1b3c-4d5e-8f70-${String(i).padStart(12, "0")}`,
+        name: `docs${i}`,
+        tools: 2,
+        reason: "session_full" as const,
+      })),
+    ];
+    const gateway = new FakeWorkerGateway({
+      restore: RESTORE,
+      runtimeConfig: {
+        model: "fake-model",
+        tools: [],
+        permission_mode: "default",
+        provider: {
+          kind: "anthropic",
+          endpoint: "http://127.0.0.1:4000",
+          auth: { kind: "egress_token", token: "fake-egress-token" },
+        },
+        workspace_mcp_left_out: leftOut,
+      },
+    });
+    gateway.checkpointRevision = RESTORE.revision;
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { checkpoints: resumedLeavingOut(gateway), gateway },
+    );
+    gateway.enqueue("look it up");
+    gateway.enqueue("again");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 2, "both turns");
+    host.drain("received SIGTERM");
+    await loop;
+
+    const [first, second] = runtime.inputs.map((input) => input.message);
+    expect(first).toStartWith(
+      "22 workspace MCP servers the agent has on did not fit in this session, so none of their tools can be called here.",
+    );
+    expect(first).toContain(
+      "\n- wiki (1 tool): its tool list alone is larger than a session carries\n",
+    );
+    expect(first).toContain(
+      "\n- docs0 (2 tools): the servers ahead of it filled what a session carries\n",
+    );
+    expect(first).toContain("\n- docs18 (2 tools)");
+    expect(first).not.toContain("docs19");
+    expect(first).toContain(
+      "\n- and 2 more\n\nThis session's workspace was restored from its last checkpoint",
+    );
+    expect(first).toEndWith("\n\nlook it up");
+    expect(second).toBe("again");
+  });
+
+  test("a claim with nothing to restore still names the one server left out", async () => {
+    const gateway = new FakeWorkerGateway({
+      runtimeConfig: {
+        model: "fake-model",
+        tools: [],
+        permission_mode: "default",
+        provider: {
+          kind: "anthropic",
+          endpoint: "http://127.0.0.1:4000",
+          auth: { kind: "egress_token", token: "fake-egress-token" },
+        },
+        workspace_mcp_left_out: [
+          {
+            id: "6f9a2d4e-1b3c-4d5e-8f70-00000000beef",
+            name: "wiki",
+            tools: 4,
+            reason: "session_full",
+          },
+        ],
+      },
+    });
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { gateway },
+    );
+    gateway.enqueue("look it up");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(runtime.inputs[0]?.message).toBe(
+      [
+        "1 workspace MCP server the agent has on did not fit in this session, so none of their tools can be called here. Servers ride whole in this order: the agent's own first, then the ones it called last, then the oldest.",
+        "- wiki (4 tools): the servers ahead of it filled what a session carries",
+        "",
+        "look it up",
+      ].join("\n"),
+    );
+  });
+
   test("a gateway older than the field is sent ready again without it, and the engine is still told", async () => {
     class OldGateway extends FakeWorkerGateway {
       override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {

@@ -287,7 +287,7 @@ GitHub のリポジトリにあるスキルをワークスペースに取り込�
 | 400 `repository_not_reachable` | そのアドレスのリポジトリを読めなかった。リポジトリがない、非公開リポジトリなのに作成用 App がそのリポジトリにインストールされていない、またはインストールが停止されているか内容の読み取り権限がない。以前のリリースの API は同じ場合を `repository_not_found` で答える |
 | 400 `repository_not_public` | 作成用 App のインストールが含まないリポジトリが private か internal である。App をそのリポジトリにインストールしてから、もう一度追加する |
 | 400 `ref_not_found` | リポジトリにその ref がない |
-| 400 `listing_refused` | スキルのディレクトリが 200 を超える、GitHub がツリーを途中で切って返した、marketplace.json が正しくないなどで、一覧全体を読めなかった。理由は `details.issues` にある（`marketplace_too_large`、`marketplace_invalid`、`path_outside_repository`、`too_many_skills`、`listing_too_large` など） |
+| 400 `listing_refused` | GitHub がツリーを途中で切って返した、marketplace.json が正しくないなどで、一覧全体を読めなかった。スキルと plugin は数を数えない。理由は `details.issues` にある（`marketplace_too_large`、`marketplace_invalid`、`path_outside_repository`、`listing_too_large` など）。`too_many_skills` はこのリリースから出ない |
 | 409 `repository_already_registered` | すでに従っているリポジトリである。ref はそのリポジトリの画面で変える |
 | 409 `source_name_taken` | ワークスペースの別のリポジトリ(削除したものを含む)が、このリポジトリの名前と `<owner>-<リポジトリ名>` の両方をソース名としてすでに使っている。大文字・小文字、Unicode 正規化(NFC)、`a-z0-9` 以外の文字、63 文字より後だけが違う名前は同じ名前とみなす。そのリポジトリは `details.holders` にある |
 | 502 `GITHUB_UNAVAILABLE` | GitHub に届かなかったか、GitHub が App を拒否した |

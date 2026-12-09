@@ -1,0 +1,40 @@
+import { and, eq, gt, inArray, max, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { receipts } from "../schema.ts";
+
+/** How far back an agent's calls still order its servers. */
+const LAST_CALL_DAYS = 30;
+
+/**
+ * When the agent last called each of these workspace servers, from the
+ * egress proxy's `call_mcp` receipts of its workspace in the last
+ * LAST_CALL_DAYS days. A server it did not call then is absent. Read on the
+ * receipts' owner and time index, and only when servers do not all fit a
+ * session, so no new table or index is kept for it.
+ */
+export async function lastWorkspaceMcpCalls(
+  db: Database,
+  input: { workspaceId: string; agentId: string; serverIds: readonly string[] },
+): Promise<Map<string, Date>> {
+  if (input.serverIds.length === 0) return new Map();
+  const serverId = sql<string>`${receipts.result} ->> 'workspace_server_id'`;
+  const rows = await db
+    .select({ serverId, at: max(receipts.createdAt) })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, input.workspaceId),
+        gt(
+          receipts.createdAt,
+          sql`now() - make_interval(days => ${LAST_CALL_DAYS})`,
+        ),
+        eq(receipts.operation, "call_mcp"),
+        sql`${receipts.result} ->> 'agent_id' = ${input.agentId}`,
+        inArray(serverId, [...input.serverIds]),
+      ),
+    )
+    .groupBy(serverId);
+  return new Map(
+    rows.flatMap((row) => (row.at === null ? [] : [[row.serverId, row.at]])),
+  );
+}

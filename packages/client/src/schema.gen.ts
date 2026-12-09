@@ -3385,7 +3385,7 @@ export interface paths {
         put?: never;
         /**
          * Read a workspace MCP server's tools again
-         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in `tools_skipped`. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
+         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in `tools_skipped`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets `session_left_out: "server_too_large"`: sessions do not get it at all. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -13718,6 +13718,8 @@ export interface components {
             }[];
             tools_skipped: number;
             tools_read_at: string | null;
+            /** @constant */
+            session_left_out?: "server_too_large";
             tools_unlistable?: {
                 tool: string;
                 /** @enum {string} */
@@ -13817,6 +13819,8 @@ export interface components {
                     workspace_allowed: boolean;
                     agent_blocked: boolean;
                 }[];
+                /** @enum {string} */
+                session_left_out?: "server_too_large" | "session_full";
             }[];
         };
         SkillList: {
@@ -39374,10 +39378,7 @@ export interface operations {
                     };
                 };
             };
-            /**
-             * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.
-             *     - `MCP_SERVER_QUOTA_EXCEEDED`: The workspace's MCP settings would be larger than one session carries (64 servers, every one on for an agent until turned off); delete one first.
-             */
+            /** @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39387,7 +39388,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "ALREADY_EXISTS" | "MCP_SERVER_QUOTA_EXCEEDED";
+                            code?: "ALREADY_EXISTS";
                         };
                     };
                 };

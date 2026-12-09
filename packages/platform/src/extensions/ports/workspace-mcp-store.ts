@@ -91,6 +91,8 @@ export type WorkspaceMcpServerRecord = {
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
+  /** The last read stopped before the list's end: no session carries it. */
+  toolsTooLarge: boolean;
   toolsReadAt: Date | null;
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
@@ -175,7 +177,7 @@ export type ManagerCheck = { principal: Principal; actorUserId: string };
 
 export type CreateWorkspaceMcpServerResult =
   | { outcome: "created"; record: WorkspaceMcpServerRecord }
-  | { outcome: "name_taken" | "quota_exceeded" | "actor_inactive" };
+  | { outcome: "name_taken" | "actor_inactive" };
 
 export interface WorkspaceMcpServerStore {
   list(workspaceId: string): Promise<WorkspaceMcpServerRecord[]>;
@@ -194,8 +196,6 @@ export interface WorkspaceMcpServerStore {
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
       bearerToken: string | null;
-      /** Servers a workspace may hold. */
-      max: number;
     },
   ): Promise<CreateWorkspaceMcpServerResult>;
   /** Drops the row, its connection and every secret of it. */
@@ -234,6 +234,7 @@ export interface WorkspaceMcpServerStore {
       tools: ListedWorkspaceMcpTool[];
       skipped: number;
       unlistable: WorkspaceMcpUnlistableTool | null;
+      tooLarge: boolean;
       readAt: Date;
     },
   ): Promise<

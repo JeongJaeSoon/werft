@@ -5128,6 +5128,8 @@ export const workspaceMcpServers = pgTable(
     toolsUnlistable:
       jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
+    /** The last read stopped short of a list a session can carry: none gets it. */
+    toolsTooLarge: boolean("tools_too_large").notNull().default(false),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
      * What a tool no admin chose for gets: `read_only` lets the tools the
@@ -5193,7 +5195,7 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_tools_check",
-      sql`jsonb_typeof(${table.tools}) = 'array' AND jsonb_array_length(${table.tools}) <= 200 AND ${table.toolsSkipped} >= 0`,
+      sql`jsonb_typeof(${table.tools}) = 'array' AND ${table.toolsSkipped} >= 0`,
     ),
     check(
       "workspace_mcp_servers_tool_default_check",

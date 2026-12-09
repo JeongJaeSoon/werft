@@ -12,7 +12,7 @@ import {
   type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
-import { and, asc, count, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
@@ -172,6 +172,7 @@ async function readRecords(
     tools: server.tools.map(({ name, description }) => ({ name, description })),
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
+    toolsTooLarge: server.toolsTooLarge,
     toolsReadAt: server.toolsReadAt,
     toolDefault: server.toolDefault,
     toolsReadOnly: toolsReadOnlyOf(server),
@@ -427,18 +428,6 @@ export function createPostgresWorkspaceMcpStore(
           )
           .limit(1);
         if (same) return { outcome: "name_taken" as const };
-        const [held] = await tx
-          .select({ n: count() })
-          .from(workspaceMcpServers)
-          .where(
-            and(
-              eq(workspaceMcpServers.workspaceId, workspaceId),
-              notDeleted(workspaceMcpServers),
-            ),
-          );
-        if ((held?.n ?? 0) >= input.max) {
-          return { outcome: "quota_exceeded" as const };
-        }
         await tx.insert(workspaceMcpServers).values({
           id,
           workspaceId,
@@ -1125,6 +1114,7 @@ export function createPostgresWorkspaceMcpStore(
             })),
             toolsUnlistable: input.unlistable,
             toolsSkipped: input.skipped,
+            toolsTooLarge: input.tooLarge,
             toolsReadAt: input.readAt,
             toolsReadOnly: input.tools
               .filter((tool) => tool.readOnly)

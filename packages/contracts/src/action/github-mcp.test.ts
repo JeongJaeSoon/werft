@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import {
-  type AgentGitHub,
-  SESSION_WORKSPACE_MCP_SERVERS_MAX,
-} from "../agents/agents.ts";
+import type { AgentGitHub } from "../agents/agents.ts";
 import { PULL_REQUEST_REFUSAL_VALUES } from "../api/pull-request.ts";
 import { PUSH_REFUSAL_VALUES } from "../api/push-request.ts";
 import { runtimeConfigSchema } from "../worker-protocol/index.ts";
@@ -491,8 +488,7 @@ describe("runtime config mcp_servers", () => {
     expect(
       servers.safeParse([server("github"), server("github")]).success,
     ).toBe(false);
-    const most = 2 + SESSION_WORKSPACE_MCP_SERVERS_MAX;
-    expect(servers.safeParse(named(most)).success).toBe(true);
-    expect(servers.safeParse(named(most + 1)).success).toBe(false);
+    // Not counted: what a session carries is measured where it is built.
+    expect(servers.safeParse(named(300)).success).toBe(true);
   });
 });

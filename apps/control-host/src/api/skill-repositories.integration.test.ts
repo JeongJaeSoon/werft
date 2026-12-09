@@ -1429,7 +1429,6 @@ integration("skill repositories against fake GitHub", () => {
       "marketplace_too_large",
       "marketplace_invalid",
       "path_outside_repository",
-      "too_many_skills",
       "listing_too_large",
     ] as const) {
       const repo = await publicRepository(MARKETPLACE_REFUSALS[code]());

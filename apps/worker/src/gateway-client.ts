@@ -77,6 +77,7 @@ const REFUSABLE_CAPABILITIES = [
   "repository_pins",
   "workspace_mcp",
   "workspace_mcp_wide",
+  "workspace_mcp_ordered",
   "qualified_extension_names",
   "renamed_extension_plugins",
   "werft_mcp",
