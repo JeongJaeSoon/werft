@@ -170,7 +170,11 @@ export {
   takeOverSession,
 } from "./takeover-marks.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
-export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  toolCallFindings,
+  toolCallTotals,
+  toolDescriptionsOf,
+} from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
