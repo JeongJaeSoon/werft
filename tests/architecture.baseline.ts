@@ -155,7 +155,7 @@ export const baseline: Baseline = {
     "apps/egress-proxy/src/credential.ts": 4301,
     "apps/web/src/i18n/agents.ts": 1619,
     "apps/web/src/i18n/skills.ts": 1656,
-    "apps/web/src/routes/achievement-rules.tsx": 1792,
+    "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 5471,

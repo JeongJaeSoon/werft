@@ -54,6 +54,7 @@ import {
 import { GitHubTileMark } from "../components/brand-marks.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { RowMenu, RowMenuItem, RowMenuLink } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
@@ -131,9 +132,6 @@ const appsKey = (
 /** "2026. 10. 30.": formatTimestamp without its time. */
 const dateOf = (iso: string, locale: TimestampLocale) =>
   formatTimestamp(iso, locale).replace(/,? \d{2}:\d{2}$/, "");
-
-const reasonOf = (error: ApiError): unknown =>
-  (error.details as { reason_code?: unknown } | null)?.reason_code;
 
 /** Integrations > GitHub: the Apps agents reach GitHub with and where they are installed. */
 function WorkspaceGitHubScreen() {
@@ -226,7 +224,7 @@ function useSetupReturn(onOutcome: OnOutcome) {
         onOutcome({
           kind: "error",
           text:
-            isApiError(error) && reasonOf(error) === "state_invalid"
+            isApiError(error) && reasonCode(error) === "state_invalid"
               ? t("github.install.stateInvalid")
               : t("github.install.notRecorded"),
         }),

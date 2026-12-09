@@ -40,6 +40,7 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { focusBack } from "../components/row-menu.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
@@ -143,8 +144,7 @@ function settingsRefusal(
   kind: SettingsKind,
   role: string | undefined,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
+  const reason = reasonCode(error);
   const known = REASONS.find((item) => item === reason);
   if (known === "invalid_entry") {
     return t("settings.error.invalid_entry", { detail: error.message });

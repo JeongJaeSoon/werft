@@ -39,6 +39,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import type { Translate } from "../i18n/i18n.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
@@ -48,9 +49,6 @@ import type { OnOutcome } from "./workspace-settings.tsx";
 const GITHUB_WEB = "https://github.com/";
 // GitHub's rule for organization logins.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
-
-const reasonOf = (error: ApiError): unknown =>
-  (error.details as { reason_code?: unknown } | null)?.reason_code;
 
 /**
  * Sends the browser to GitHub with the manifest as a form POST, the only way
@@ -153,7 +151,7 @@ export function NewAppForm({
       onOutcome({
         kind: "error",
         text:
-          reasonOf(error) === "console_origin_unset"
+          reasonCode(error) === "console_origin_unset"
             ? t("github.newApp.blocked")
             : refusalText(t, error, "workspace.manage", role),
       }),
@@ -299,26 +297,16 @@ export function NewAppForm({
   );
 }
 
-export function failureText(
-  t: Translate,
-  error: ApiError,
-  role?: string,
-): string {
-  switch (reasonOf(error)) {
-    case "state_invalid":
-      return t("github.newApp.stateInvalid");
-    case "code_rejected":
-      return t("github.newApp.codeRejected");
-    case "author_app_changed":
-      return t("github.newApp.changed");
-    case "store_failed":
-      return t("github.newApp.storeFailed");
-    case "github_unreachable":
-      return t("github.saveUnreachable");
-    default:
-      return refusalText(t, error, "workspace.manage", role);
-  }
-}
+const FAILURES = {
+  state_invalid: "github.newApp.stateInvalid",
+  code_rejected: "github.newApp.codeRejected",
+  author_app_changed: "github.newApp.changed",
+  store_failed: "github.newApp.storeFailed",
+  github_unreachable: "github.saveUnreachable",
+} as const;
+
+export const failureText = (t: Translate, error: ApiError, role?: string) =>
+  reasonRefusal(t, error, FAILURES, "workspace.manage", role);
 
 /** The App GitHub made, when an error says one is left there. */
 function appLeftOnGitHub(error: ApiError | null): string | null {
@@ -423,7 +411,7 @@ export function GitHubNewAppCallback() {
     },
     onError: (error) =>
       setRetryError(
-        reasonOf(error) === "webhook_url_unset"
+        reasonCode(error) === "webhook_url_unset"
           ? t("github.webhook.unset")
           : refusalText(t, error, "installation.settings.manage", role),
       ),

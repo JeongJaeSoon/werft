@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, FormError } from "../components/auth-page.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
@@ -47,15 +48,10 @@ export function providerCallbackSearch(
 function refusalKey(error: ApiError, joining: boolean): MessageKey {
   // Only a link, or an invite's sign-up, is refused for whose the account is.
   if (error.code === "ALREADY_EXISTS")
-    return (error.details as { reason_code?: unknown } | null)?.reason_code ===
-      "issuer_linked"
+    return reasonCode(error) === "issuer_linked"
       ? "loginMethods.callback.issuer"
       : "loginMethods.callback.taken";
-  if (
-    error.code === "UNAUTHORIZED" &&
-    (error.details as { reason_code?: unknown } | null)?.reason_code ===
-      "flow_elsewhere"
-  )
+  if (error.code === "UNAUTHORIZED" && reasonCode(error) === "flow_elsewhere")
     return joining ? "invite.provider.elsewhere" : "login.provider.elsewhere";
   if (error.code === "UNAUTHORIZED")
     // Joining from an invite does not go by the provider's address, and the

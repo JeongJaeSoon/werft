@@ -16,6 +16,7 @@ import type {
 import { formatExactTime } from "@werft-ai/ui";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText } from "../auth/guard.tsx";
+import { reasonCode, reasonKey } from "../components/refusal.ts";
 import type { Locale, MessageKey, Translate } from "../i18n/i18n.tsx";
 import { CHECK_RULE_LABEL } from "./skills-data.ts";
 
@@ -623,8 +624,7 @@ export const unanswered = (error: ApiError) =>
 
 /** Refused because no installation of the workspace's App reads the repository. */
 export const refusedAsUnreachable = (error: ApiError) => {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
+  const reason = reasonCode(error);
   return (
     reason === "repository_not_reachable" || reason === "repository_not_public"
   );
@@ -632,8 +632,7 @@ export const refusedAsUnreachable = (error: ApiError) => {
 
 /** Refused because the repository was removed meanwhile. */
 export const refusedAsRemoved = (error: ApiError) =>
-  (error.details as { reason_code?: unknown } | null)?.reason_code ===
-  "repository_removed";
+  reasonCode(error) === "repository_removed";
 
 /** A refused repository call in this screen's words, by its `reason_code`. */
 export function repositoryRefusalText(
@@ -646,9 +645,7 @@ export function repositoryRefusalText(
   if (until !== null) {
     return t("skills.repos.refused.github_waiting", { time: until });
   }
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  const key = typeof reason === "string" ? known(REFUSALS, reason) : null;
+  const key = reasonKey(error, REFUSALS);
   if (key === null && unanswered(error))
     return t("skills.repos.refused.unanswered");
   if (key === null) return refusalText(t, error, "workspace.manage", role);

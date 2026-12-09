@@ -62,6 +62,7 @@ import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -98,24 +99,22 @@ function refusal(
   // Starting a test and turning on are refused with the same reason code.
   step: "test" | "other",
 ): string {
-  const details = error.details as {
-    problem?: unknown;
-    reason_code?: unknown;
-  } | null;
   if (error.code === "BAD_REQUEST") {
     // A message key takes no digit; the one problem code that has one loses it.
-    const problem = String(details?.problem).replace("_s256", "");
+    const problem = String(
+      (error.details as { problem?: unknown } | null)?.problem,
+    ).replace("_s256", "");
     const key = `loginProviders.problem.${problem}`;
     if (isMessageKey(key)) return t(key);
   }
   if (error.code === "ALREADY_EXISTS") return t("loginProviders.error.exists");
   if (error.code === "VERSION_MISMATCH") return t("loginProviders.error.stale");
+  const reason = reasonCode(error);
   if (error.code === "REVISION_CONFLICT") {
-    if (details?.reason_code === "provider_enabled")
-      return t("loginProviders.error.enabled");
-    if (details?.reason_code === "last_provider")
+    if (reason === "provider_enabled") return t("loginProviders.error.enabled");
+    if (reason === "last_provider")
       return t("loginProviders.disableReason.last");
-    if (details?.reason_code === "not_tested")
+    if (reason === "not_tested")
       return t(
         step === "test"
           ? "loginProviders.error.clientMissing"

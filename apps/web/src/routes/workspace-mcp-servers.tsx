@@ -44,6 +44,7 @@ import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -73,9 +74,7 @@ export function workspaceMcpRefusal(
   error: ApiError,
   role: string | undefined,
 ): string {
-  const reason = (error.details as { reason_code?: unknown } | null)
-    ?.reason_code;
-  for (const name of [reason, error.code]) {
+  for (const name of [reasonCode(error), error.code]) {
     const key = `workspaceMcp.error.${String(name)}`;
     if (typeof name === "string" && isMessageKey(key)) return t(key);
   }

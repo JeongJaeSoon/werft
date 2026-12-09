@@ -25,6 +25,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
@@ -148,8 +149,7 @@ export function SlackEventsSetting({
     },
     onError: (error) => {
       setShownError(
-        (error.details as { reason_code?: unknown } | null)?.reason_code ===
-          "events_url_invalid"
+        reasonCode(error) === "events_url_invalid"
           ? t("workspace.eventsInvalid")
           : refusalText(t, error, PERMISSION, role),
       );
