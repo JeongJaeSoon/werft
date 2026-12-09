@@ -1,6 +1,6 @@
 {
-  "id": "9290a35c-f085-4a6a-9d8b-95a5bdbda815",
-  "prevId": "0f1a2bcc-edcc-423d-8879-538067c5b39d",
+  "id": "f6db7ba4-71e3-429a-a4c3-217d0fdf5da1",
+  "prevId": "9290a35c-f085-4a6a-9d8b-95a5bdbda815",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25195,6 +25195,13 @@
           "notNull": true,
           "default": 0
         },
+        "tools_too_large": {
+          "name": "tools_too_large",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "tools_read_at": {
           "name": "tools_read_at",
           "type": "timestamp with time zone",
@@ -25328,7 +25335,7 @@
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
-          "value": "jsonb_typeof(\"workspace_mcp_servers\".\"tools\") = 'array' AND jsonb_array_length(\"workspace_mcp_servers\".\"tools\") <= 200 AND \"workspace_mcp_servers\".\"tools_skipped\" >= 0"
+          "value": "jsonb_typeof(\"workspace_mcp_servers\".\"tools\") = 'array' AND \"workspace_mcp_servers\".\"tools_skipped\" >= 0"
         },
         "workspace_mcp_servers_tool_default_check": {
           "name": "workspace_mcp_servers_tool_default_check",
