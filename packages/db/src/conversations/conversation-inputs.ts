@@ -327,19 +327,31 @@ export function createPostgresConversationInputStore(
       // so the text itself is not read again; one taken before 0345 without
       // a hash is hashed here.
       const bodyHash = webInputBodyHash(request.body);
-      const [earlier] = rowsOf<InputRow & { same_body: boolean }>(
+      // An input that opened its topic was inserted in the topic's own
+      // transaction, whose now() both rows' defaults took.
+      const [earlier] = rowsOf<
+        InputRow & { same_body: boolean; opened_topic: boolean }
+      >(
         await tx.execute(sql`
-          SELECT id, topic_id, seq, requester_id, slack_mirror,
-            COALESCE(body_sha256, sha256(convert_to(body, 'UTF8'))) = ${bodyHash} AS same_body
-          FROM conversation_inputs
-          WHERE agent_id = ${agentId}::uuid AND requester_kind = 'user'
-            AND requester_id = ${userId}
-            AND client_message_id = ${request.clientMessageId}`),
+          SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
+            COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
+            t.created_at = i.received_at AS opened_topic
+          FROM conversation_inputs i
+          JOIN conversation_topics t ON t.id = i.topic_id
+          WHERE i.agent_id = ${agentId}::uuid AND i.requester_kind = 'user'
+            AND i.requester_id = ${userId}
+            AND i.client_message_id = ${request.clientMessageId}`),
       );
       if (earlier !== undefined) {
-        return earlier.same_body
+        if (!earlier.same_body) return { outcome: "body_mismatch" };
+        const sameTopic =
+          request.topicId === null
+            ? earlier.opened_topic
+            : !earlier.opened_topic &&
+              earlier.topic_id === request.topicId.toLowerCase();
+        return sameTopic
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
-          : { outcome: "body_mismatch" };
+          : { outcome: "topic_mismatch" };
       }
       const [conversation] = rowsOf<{ kind: string; team_id: string | null }>(
         await tx.execute(sql`

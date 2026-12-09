@@ -146,7 +146,6 @@ async function seedOf(
   const [release] = await tx
     .select({
       github: sql<unknown>`${agentReleases.policyPins} -> 'github'`,
-      repositoryId: agentReleases.repositoryId,
     })
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId));
@@ -170,13 +169,7 @@ async function seedOf(
     pushApproval: false,
     features,
     actionsAllow: actions_allow,
-    // The row would otherwise lose the release's repository, which a session
-    // naming none starts on.
-    startRepositoryId:
-      release.repositoryId !== null &&
-      github.repositories.includes(release.repositoryId)
-        ? release.repositoryId
-        : null,
+    startRepositoryId: null,
     // As a first save of settings writes it; a pin's retired approval
     // switch refuses pushes, as the policy reads it.
     pushAttached: retiredApprovalOf(github),
@@ -352,7 +345,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           pushApproval: false,
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
-          startRepositoryId: input.startRepositoryId,
+          // Read by nothing; the column goes in a later release.
+          startRepositoryId: null,
           // Left out: a first save keeps what the active release's pin applies
           // (`allow` without one), a later one what the row applies now. The retired approval switch or `ask` keeps refusing
           // as `deny`, never turns into `allow` by a save that did not say so.
@@ -514,12 +508,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             pushApproval: false,
             features: base.features,
             actionsAllow: base.actionsAllow,
-            // The CHECK `repositories ? start_repository_id`.
-            startRepositoryId:
-              base.startRepositoryId !== null &&
-              repositories.includes(base.startRepositoryId)
-                ? base.startRepositoryId
-                : null,
+            startRepositoryId: null,
             pushAttached: pushPolicyOfRow(base),
           };
 

@@ -53,7 +53,7 @@ export {
   type Requester,
 } from "./requester-locks.ts";
 export {
-  approverCandidates,
+  approverCandidatePages,
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,

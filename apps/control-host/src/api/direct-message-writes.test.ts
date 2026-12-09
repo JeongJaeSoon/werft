@@ -283,7 +283,8 @@ describe("writing to an agent in the person's own DM", () => {
       ),
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
-      message: "This client_message_id was sent before with another body",
+      message:
+        "This client_message_id was sent before with another body or topic_id",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -291,6 +292,79 @@ describe("writing to an agent in the person's own DM", () => {
       inputs: 1,
       turns: 1,
     });
+    expect(queued).toHaveLength(1);
+  });
+
+  test("a client_message_id sent to a topic: the same topic_id again answers the same message; another topic_id or null is 409 IDEMPOTENCY_CONFLICT, the one input kept as it is", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    const a = await service.post(callerOf(me), agentId, async () => message());
+    const b = await service.post(callerOf(me), agentId, async () => message());
+    const sent = message({ topic_id: a.topic_id, body: "and the rollback?" });
+    const first = await service.post(callerOf(me), agentId, async () => sent);
+    expect([first.topic_id, first.seq]).toEqual([a.topic_id, 2]);
+    const again = await service.post(callerOf(me), agentId, async () => sent);
+    expect(again).toEqual(first);
+    for (const topic_id of [b.topic_id, null]) {
+      expect(
+        await refusal(
+          service.post(callerOf(me), agentId, async () => ({
+            ...sent,
+            topic_id,
+          })),
+        ),
+      ).toEqual({
+        code: "IDEMPOTENCY_CONFLICT",
+        message:
+          "This client_message_id was sent before with another body or topic_id",
+        details: null,
+      });
+    }
+    expect(await rows(agentId)).toEqual({
+      conversations: 1,
+      inputs: 3,
+      turns: 3,
+    });
+    expect(await count("conversation_topics", agentId)).toBe(2);
+    expect(
+      (
+        await client.query<{ topic_id: string; seq: number }>(
+          "SELECT topic_id, seq FROM conversation_inputs WHERE id = $1",
+          [first.id],
+        )
+      ).rows,
+    ).toEqual([{ topic_id: a.topic_id, seq: 2 }]);
+    expect(queued).toHaveLength(3);
+  });
+
+  test("a client_message_id that opened a topic (topic_id null): null again answers the same message and topic; the topic it opened is 409 IDEMPOTENCY_CONFLICT, one input and one topic kept", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    const sent = message();
+    const first = await service.post(callerOf(me), agentId, async () => sent);
+    const again = await service.post(callerOf(me), agentId, async () => sent);
+    expect(again).toEqual(first);
+    expect(
+      await refusal(
+        service.post(callerOf(me), agentId, async () => ({
+          ...sent,
+          topic_id: first.topic_id,
+        })),
+      ),
+    ).toEqual({
+      code: "IDEMPOTENCY_CONFLICT",
+      message:
+        "This client_message_id was sent before with another body or topic_id",
+      details: null,
+    });
+    expect(await rows(agentId)).toEqual({
+      conversations: 1,
+      inputs: 1,
+      turns: 1,
+    });
+    expect(await count("conversation_topics", agentId)).toBe(1);
     expect(queued).toHaveLength(1);
   });
 
