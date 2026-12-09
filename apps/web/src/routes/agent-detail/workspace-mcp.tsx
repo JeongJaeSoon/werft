@@ -39,7 +39,7 @@ import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
-const STATE_BADGE = {
+export const STATE_BADGE = {
   none: "gray",
   active: "green",
   needs_reauth: "amber",

@@ -81,7 +81,7 @@ export function workspaceMcpRefusal(
   return refusalText(t, error, "workspace.manage", role);
 }
 
-const STATE_BADGE = {
+export const STATE_BADGE = {
   none: "gray",
   active: "green",
   needs_reauth: "amber",

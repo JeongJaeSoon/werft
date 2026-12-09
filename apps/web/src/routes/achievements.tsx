@@ -70,7 +70,7 @@ export function achievementPeriod(
 
 type Recent = UsageAchievementsResponse["recent"][number];
 
-const STATE_BADGE = {
+export const STATE_BADGE = {
   auto: ["green", "achievements.state.counted"],
   confirmed: ["green", "achievements.state.counted"],
   needs_review: ["amber", "achievements.state.needsReview"],

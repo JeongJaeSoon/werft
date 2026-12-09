@@ -36,7 +36,7 @@ export const OUT_FILES_ID = "session-out-files";
 // A judgment follows evidence the refresher reads once a minute.
 const ACHIEVEMENTS_REFETCH_MS = 60_000;
 
-const STATE_BADGE = {
+export const STATE_BADGE = {
   auto: "green",
   confirmed: "green",
   needs_review: "amber",
