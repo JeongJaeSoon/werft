@@ -7,6 +7,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createPostgresMemberStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -27,7 +28,6 @@ import {
   lockedAdministers,
 } from "./agent-admins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
-import { createPostgresMemberStore } from "./members.ts";
 import { approverCandidates } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;

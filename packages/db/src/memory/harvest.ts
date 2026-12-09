@@ -19,7 +19,7 @@ import {
   type MemoryTurnRef,
   type MemoryUnreadFile,
   memoryFileNeedsLineUp,
-  memoryFolderOverLimit,
+  memoryFolderFull,
   memoryHarvestDeletion,
   memoryHarvestRefusal,
   memoryHarvestWrite,
@@ -467,12 +467,8 @@ async function harvestBody(
   });
   if (write === null) return { result: { path, outcome: "unchanged" } };
   if (write.written) {
-    const limit = memoryFolderOverLimit(
-      [...folder.values()],
-      doc,
-      bodyBytes(body),
-    );
-    if (limit !== null) return refuseFile(db, turn, path, body, limit);
+    const full = memoryFolderFull([...folder.values()], doc, bodyBytes(body));
+    if (full !== null) return refuseFile(db, turn, path, body, full);
   }
   // The turn's sources and the file's before it: what is in it came from both.
   const sources = unionSourceSets(

@@ -12,10 +12,11 @@ export const MEMORY_INDEX_PATH = "MEMORY.md";
 type FolderFile = { state: MemoryFileState; bytes: number | null };
 
 /**
- * Whether making `file` current with a body of `bytes` keeps the folder in
- * its limits. Only active files are mounted, so only they count.
+ * What making `file` current with a body of `bytes` would leave the folder
+ * too full in: its file count or its bytes; null when it fits. Only active
+ * files are mounted, so only they count.
  */
-export function memoryFolderOverLimit(
+export function memoryFolderFull(
   folder: readonly FolderFile[],
   file: FolderFile | undefined,
   bytes: number,

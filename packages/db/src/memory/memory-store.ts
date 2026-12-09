@@ -16,7 +16,7 @@ import {
   type MemoryRevisionErasure,
   type MemoryStore,
   memoryFileMove,
-  memoryFolderOverLimit,
+  memoryFolderFull,
   mergeMemoryLines,
   turnMemoryAccess,
 } from "@werft-ai/platform";
@@ -297,7 +297,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = memoryFolderOverLimit(rows, doc, bodyBytes(target.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
         await tx.insert(memoryRevisions).values({
@@ -353,7 +353,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = memoryFolderOverLimit(rows, doc, bodyBytes(held.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         await tx
           .update(memoryRevisions)
