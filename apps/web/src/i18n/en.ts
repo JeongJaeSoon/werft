@@ -31,6 +31,7 @@ import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { shellEn } from "./shell.ts";
+import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillsEn } from "./skills.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
@@ -432,6 +433,7 @@ export const en: Record<MessageKey, string> = {
   ...workspaceEn,
   ...workspaceMcpEn,
   ...skillsEn,
+  ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,

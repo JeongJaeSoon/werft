@@ -61,6 +61,9 @@ export const SKILL_REPOSITORY_SYNC_RESULT_VALUES = [
   // The listing was read and written.
   "listed",
   "github_unavailable",
+  // GitHub's rate limit refused the read: the daily pass reads it again once
+  // `retry_at` has passed. The listing read before stays.
+  "github_waiting",
   // The repository, or its ref, is gone, or it is no longer public.
   "source_missing",
   // Read through `installation`, the App's installation no longer covers it,
@@ -243,6 +246,8 @@ export const skillRepositorySyncSchema = z
     issues: z.array(skillIssueSchema).meta({
       description: "Why the listing was refused; empty otherwise.",
     }),
+    // `github_waiting` only: when GitHub's rate limit resets.
+    retry_at: timestampSchema.optional(),
   })
   .strict();
 

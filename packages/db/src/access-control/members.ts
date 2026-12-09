@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SessionStatus } from "@werft-ai/contracts";
+import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
 import type {
   MemberStore,
   MembershipRole,
@@ -234,14 +234,14 @@ async function setAccess(
       const otherLiveAdmins = locked.filter(
         (row) =>
           row.workspaceId === workspaceId &&
-          row.role === "admin" &&
+          isWorkspaceManager(row.role) &&
           live(row) &&
           row.userId !== userId,
       );
       if (
         disabled &&
         current === null &&
-        target.role === "admin" &&
+        isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
         return { outcome: "last_admin" };

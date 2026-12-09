@@ -1,6 +1,5 @@
 import {
   AFTER_TURN_FIELD,
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   BEFORE_INPUT_TURN_REASONS,
   budgetEndedTerminal,
   type CheckpointBlockReason,
@@ -280,7 +279,9 @@ import {
 } from "./turn-interrupts.ts";
 import {
   type SessionPlaceParticipation,
+  sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
+  workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
 
 type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
@@ -1796,6 +1797,7 @@ async function bindingOf(
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
+    workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
@@ -1872,6 +1874,7 @@ async function workerCannotCarry(
     | "userEnv"
     | "workspaceMcp"
     | "workspaceMcpWide"
+    | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
   >,
@@ -1880,16 +1883,9 @@ async function workerCannotCarry(
   if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
     return { outcome: "user_env_unsupported" };
   }
-  const workspaceServers = (await sessionWorkspaceMcpOf(tx, session)).length;
-  if (input.workspaceMcp !== true && workspaceServers > 0) {
-    return { outcome: "workspace_mcp_unsupported" };
-  }
-  if (
-    input.workspaceMcpWide !== true &&
-    workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
-  ) {
-    return { outcome: "workspace_mcp_wide_unsupported" };
-  }
+  const servers = await sessionWorkspaceMcpOf(tx, session);
+  const mcp = workspaceMcpUncarried(input, session, servers);
+  if (mcp !== null) return mcp;
   if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
     return { outcome: "qualified_extension_names_unsupported" };
   }

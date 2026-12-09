@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
-import type { SessionWorkspaceMcp } from "../../catalog/index.ts";
+import {
+  GITHUB_MCP_ENDPOINT,
+  type SessionWorkspaceMcp,
+  WERFT_MCP_ENDPOINT,
+} from "../../catalog/index.ts";
 import { attachedMcpServers } from "../../extensions/index.ts";
 import {
   type BuiltinMcpServer,
@@ -10,7 +14,9 @@ import {
   type McpClaimWorker,
   sessionAttachmentsOf,
 } from "./builtin-mcp-servers.ts";
+import { GITHUB_MCP_UPSTREAM_PATH } from "./github-mcp-egress.ts";
 import type { McpEgressDecision } from "./mcp-egress.ts";
+import { WERFT_MCP_UPSTREAM_PATH } from "./werft-mcp-egress.ts";
 
 const KEY = new Uint8Array(32).fill(5);
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
@@ -89,6 +95,13 @@ function route(builtin: readonly BuiltinMcpServer[]) {
 }
 
 describe("the built-in MCP server list", () => {
+  test("each built-in server's route, upstream and endpoint are made from its name as before", () => {
+    expect(GITHUB_MCP_UPSTREAM_PATH).toBe("/mcp/github");
+    expect(WERFT_MCP_UPSTREAM_PATH).toBe("/mcp/werft");
+    expect(GITHUB_MCP_ENDPOINT).toBe("https://builtin.invalid/mcp/github");
+    expect(WERFT_MCP_ENDPOINT).toBe("https://builtin.invalid/mcp/werft");
+  });
+
   test("a server added to the list is routed to its own decision and claimed, with nothing else changed", async () => {
     const list = [
       ...builtinMcpServers({ werft: { grantKey: KEY, tools: ["about"] } }),

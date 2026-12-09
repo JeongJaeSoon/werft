@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   type ActionClass,
+  type BuiltinMcpServerName,
   canonicalJson,
   GITHUB_MCP_SERVER,
   GITHUB_MCP_TOOL_CLASSES,
@@ -83,10 +84,21 @@ export function githubMcpBinding(releaseId: string): string {
   });
 }
 
-// The worker calls every server through the proxy's `/mcp/<name>` route;
-// the built-in one has no address of its own to name here.
-export const GITHUB_MCP_ENDPOINT = "https://builtin.invalid/mcp/github";
-export const WERFT_MCP_ENDPOINT = "https://builtin.invalid/mcp/werft";
+/**
+ * A built-in server's path, both the proxy's `/mcp/<name>` route the worker
+ * calls and the upstream the proxy resolves against the authorizer it asked.
+ */
+export function builtinMcpPath(name: BuiltinMcpServerName): string {
+  return `/mcp/${name}`;
+}
+
+// The worker calls every server through the proxy's route; a built-in one
+// has no address of its own to name here.
+function builtinMcpEndpoint(name: BuiltinMcpServerName): string {
+  return `https://builtin.invalid${builtinMcpPath(name)}`;
+}
+export const GITHUB_MCP_ENDPOINT = builtinMcpEndpoint(GITHUB_MCP_SERVER);
+export const WERFT_MCP_ENDPOINT = builtinMcpEndpoint(WERFT_MCP_SERVER);
 
 /**
  * The built-in `werft` server's binding: one value for every session, since
