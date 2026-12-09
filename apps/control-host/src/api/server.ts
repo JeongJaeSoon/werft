@@ -99,6 +99,7 @@ import {
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
   createProviderLine,
+  DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
@@ -273,7 +274,6 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
-import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedRuntimeKinds,

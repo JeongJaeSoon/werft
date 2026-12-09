@@ -30,6 +30,7 @@ import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { shellKo } from "./shell.ts";
+import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillsKo } from "./skills.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
@@ -435,6 +436,7 @@ export const ko = {
   ...workspaceKo,
   ...workspaceMcpKo,
   ...skillsKo,
+  ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubUserLinkKo,
   ...agentGitHubKo,

@@ -17,6 +17,7 @@ import {
   QUEUED_NOTICE_MS,
   queuedLineDueIn,
   refetchWhileOpen,
+  sendFailure,
   topicStatus,
   waitLine,
 } from "./dm-state.ts";
@@ -63,14 +64,40 @@ describe("웹 DM 상태 읽기", () => {
     expect(refetchWhileOpen(false)).toBe(false);
   });
 
-  test("다시 읽기가 실패하면 30초로 늦추고, Retry-After가 더 길면 그만큼 기다린다", () => {
+  test("다시 읽기가 실패하면 Retry-After를 30초에서 5분 사이로만 따른다", () => {
     const failed = (retryAfterMs?: number) =>
       new ApiError(429, "RATE_LIMITED", "slow down", { retryAfterMs });
     expect(refetchWhileOpen(true, new Error("network"))).toBe(30_000);
     expect(refetchWhileOpen(true, failed())).toBe(30_000);
+    expect(refetchWhileOpen(true, failed(1_000))).toBe(30_000);
     expect(refetchWhileOpen(true, failed(60_000))).toBe(60_000);
-    expect(refetchWhileOpen(true, failed(1_000))).toBe(3_000);
+    expect(refetchWhileOpen(true, failed(3_600_000))).toBe(300_000);
     expect(refetchWhileOpen(false, failed(60_000))).toBe(false);
+  });
+
+  test("보내기 실패는 다시 보낼 것, 꺼짐, 다시 보내도 같은 답 셋으로 가른다", () => {
+    const api = (status: number, code: string, details: unknown = null) =>
+      new ApiError(status, code as never, "x", { details });
+    expect(sendFailure(new TypeError("fetch failed"))).toBe("retry");
+    expect(sendFailure(api(0, "NETWORK_ERROR"))).toBe("retry");
+    expect(sendFailure(api(408, "REQUEST_TIMEOUT"))).toBe("retry");
+    expect(sendFailure(api(429, "RATE_LIMITED"))).toBe("retry");
+    expect(sendFailure(api(500, "INTERNAL"))).toBe("retry");
+    expect(sendFailure(api(503, "BACKEND_UNAVAILABLE"))).toBe("retry");
+    expect(
+      sendFailure(api(409, "AGENT_NOT_RUNNABLE", { reason_code: "dm_off" })),
+    ).toBe("dmOff");
+    expect(
+      sendFailure(
+        api(409, "AGENT_NOT_RUNNABLE", { reason_code: "agent_inactive" }),
+      ),
+    ).toBe("refused");
+    expect(sendFailure(api(400, "BAD_REQUEST"))).toBe("refused");
+    expect(sendFailure(api(409, "IDEMPOTENCY_CONFLICT"))).toBe("refused");
+    expect(
+      sendFailure(api(403, "FORBIDDEN", { reason_code: "agent_private" })),
+    ).toBe("refused");
+    expect(sendFailure(api(404, "NOT_FOUND"))).toBe("refused");
   });
 
   test("이 화면이 모르는 까닭은 일반 문구로 읽는다", () => {

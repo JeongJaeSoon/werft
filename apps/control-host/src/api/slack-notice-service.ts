@@ -12,6 +12,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -45,12 +47,10 @@ export function createSlackNoticeService(deps: {
       kind: "agent",
       id: agentId,
     });
-    const principal = caller.subject.principal;
-    if (caller.subject.surface.kind !== "web" || principal?.kind !== "user") {
-      throw refused(
-        "FORBIDDEN",
+    const principal = consoleUserOf(caller);
+    if (principal === null) {
+      throw consoleSessionRequired(
         "The conversation switch is read and changed from a signed-in console session, not with an API key",
-        "web_session_required",
       );
     }
     return {

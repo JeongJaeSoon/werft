@@ -75,6 +75,7 @@ export {
   requestIdOf,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
+export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
@@ -142,6 +143,7 @@ export {
   type SessionRowName,
   sessionAdmission,
   sessionExecutionRevoked,
+  sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
   shareScopeOf,
@@ -176,7 +178,11 @@ export {
   takeOverSession,
 } from "./takeover-marks.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
-export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  toolCallFindings,
+  toolCallTotals,
+  toolDescriptionsOf,
+} from "./tool-calls.ts";
 export { carriedTurnRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {

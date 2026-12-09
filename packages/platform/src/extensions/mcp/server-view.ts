@@ -7,6 +7,7 @@ import {
   workspaceMcpToolBlocker,
 } from "../../catalog/index.ts";
 import type { WorkspaceMcpServerRecord } from "../ports/workspace-mcp-store.ts";
+import { whyNoSessionCarries } from "./session-extension-order.ts";
 
 const person = (value: { userId: string; displayName: string } | null) =>
   value === null
@@ -94,9 +95,35 @@ export function workspaceMcpServerViewOf(
     }),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
+    ...sessionLeftOutView({
+      entry: {
+        id: record.id,
+        name: record.name,
+        url: record.url,
+        // The most a session may get of it: what the workspace allows.
+        tools: record.tools
+          .filter(
+            (tool) =>
+              workspaceMcpToolBlocker(
+                workspaceMcpToolRulesOf(record),
+                tool.name,
+                [],
+              ) === null,
+          )
+          .map((tool) => `mcp__${record.name}__${tool.name}`),
+      },
+      toolsIncomplete: record.toolsIncomplete,
+    }),
     tools_unlistable: unlistableView(record.toolsUnlistable),
     default_install: record.defaultInstall,
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
+}
+
+function sessionLeftOutView(
+  server: Parameters<typeof whyNoSessionCarries>[0],
+): Pick<WorkspaceMcpServer, "session_left_out"> {
+  const why = whyNoSessionCarries(server);
+  return why === null ? {} : { session_left_out: why };
 }

@@ -5,14 +5,14 @@ import type {
   UpdateInstallationConfigResponse,
 } from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
-import type {
-  AuthorizationPolicy,
-  Caller,
-  ConversationRuntimeReport,
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  type ConversationRuntimeReport,
+  requireSignInAdmin,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
-import { requireSignInAdmin } from "./provider-admin.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(

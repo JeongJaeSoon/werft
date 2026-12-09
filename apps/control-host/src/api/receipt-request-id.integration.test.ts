@@ -15,6 +15,7 @@ import {
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInviteStore,
   createPostgresSlackSettingsStore,
+  DatabaseIdentityStore,
   receipts,
 } from "@werft-ai/db";
 import {
@@ -27,7 +28,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseIdentityStore, WorkGate } from "./auth.ts";
+import { WorkGate } from "./auth.ts";
 import { createGitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";

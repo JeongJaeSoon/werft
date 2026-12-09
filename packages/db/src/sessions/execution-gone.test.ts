@@ -214,6 +214,78 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
   });
 
+  test("a fault at the session's end state undoes the confirmed exit: the slot stays held and the execution unobserved", async () => {
+    const worker = await turnInFlight();
+    const before = await settledState(worker.sessionId, worker.executionId);
+    await failEvery("UPDATE", "sessions");
+    statements.length = 0;
+
+    await expect(confirm(worker.executionId)).rejects.toThrow();
+
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes.indexOf("worker_launches")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("executions")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("turns")).toBeGreaterThanOrEqual(0);
+    expect(writes.at(-1)).toBe("sessions");
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual(
+      before,
+    );
+    expect(before.slotReleased).toBe(false);
+    expect(before.observed).not.toBe("terminated");
+    expect(before.attempts).toEqual(["running"]);
+    expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
+    expect(before.session?.admissionState).toBe("active");
+  });
+
+  test("a fault only in writeExitSession's own write, the one that drops the execution binding, rolls back every step before it", async () => {
+    const worker = await turnInFlight();
+    // The only sessions UPDATE of the exit that clears execution_id.
+    await client.exec(`
+      CREATE FUNCTION test_binding_drop_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'binding drop fault'; END $$;
+      CREATE TRIGGER test_binding_drop_fault BEFORE UPDATE ON sessions
+        FOR EACH ROW WHEN (OLD.execution_id IS NOT NULL AND NEW.execution_id IS NULL)
+        EXECUTE FUNCTION test_binding_drop_fault();
+    `);
+    statements.length = 0;
+
+    const failure = await confirm(worker.executionId).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    // The fault is the one raised at that write, so every step before it ran.
+    const messages: string[] = [];
+    for (let e = failure; e instanceof Error; e = e.cause) {
+      messages.push(e.message);
+    }
+    expect(messages.join(" | ")).toContain("binding drop fault");
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes.at(-1)).toBe("sessions");
+    expect(writes).toContain("worker_launches");
+    expect(writes).toContain("executions");
+    expect(writes).toContain("attempts");
+    expect(writes).toContain("turns");
+
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual({
+      slotReleased: false,
+      observed: "running",
+      attempts: ["running"],
+      session: {
+        executionId: worker.executionId,
+        leaseEpoch: 1,
+        admissionState: "active",
+        status: "running",
+      },
+      turns: [{ sequence: 1, status: "running" }],
+      signalled: 0,
+    });
+  });
+
   test("without the fault, both exits settle: the idle one signals its session, the one in flight leaves its turn unknown", async () => {
     const idle = await idleWithInputQueued();
     await confirm(idle.executionId);
