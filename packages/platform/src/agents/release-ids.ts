@@ -1,17 +1,17 @@
 import {
   type AgentCard,
   type AgentRelease,
+  BUILTIN_MCP_SERVER_NAMES,
+  type BuiltinMcpServerName,
   canonicalJsonOfJson,
   DEFAULT_TOOL_POLICY,
   type EffectiveTools,
-  GITHUB_MCP_SERVER,
   MCP_TOOL_PREFIX,
   type PolicyPins,
   permissionModeOf,
   RETIRED_CATALOG_MCP_MESSAGE,
   type RuntimeKind,
   type ToolPolicy,
-  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { sha256Hex } from "@werft-ai/runtime-core";
 import {
@@ -26,6 +26,12 @@ import {
 // one by accident. 5: the release names its connection and the runtime its
 // snapshot holds.
 export const RELEASE_ID_VERSION = 5;
+
+// Why a release policy may not name a built-in server's tools.
+const BUILTIN_POLICY_REFUSALS: Record<BuiltinMcpServerName, string> = {
+  github: "whose tools follow the agent's GitHub settings, not this policy",
+  werft: "which every session has and no policy changes",
+};
 
 export function cardContentSha256(card: AgentCard): string {
   return sha256Hex(canonicalJsonOfJson(card));
@@ -197,37 +203,24 @@ function resolveToolPolicy(
   | { ok: true; pins: PolicyPins }
   | { ok: false; error: ReleaseCompatibilityError } {
   const named = card.capabilities.tool_policy?.per_tool ?? {};
-  // The built-in server's tools are judged by the agent's GitHub settings
-  // (their action class), so a policy here would read as a permission the
-  // release does not give. Releases made before this check keep what they
-  // have; only a new release is refused.
-  const builtinServer = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__`;
-  const platformNamed = Object.keys(named).filter((tool) =>
-    tool.startsWith(builtinServer),
-  );
-  if (platformNamed.length > 0) {
-    return {
-      ok: false,
-      error: {
-        field: "card.capabilities.tool_policy.per_tool",
-        message: `${platformNamed.join(", ")} belongs to the built-in ${GITHUB_MCP_SERVER} server, whose tools follow the agent's GitHub settings, not this policy`,
-      },
-    };
-  }
-  // The built-in `werft` server is every session's and no policy changes
-  // it, so one written here would read as a switch that is not there.
-  const werftServer = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__`;
-  const werftNamed = Object.keys(named).filter((tool) =>
-    tool.startsWith(werftServer),
-  );
-  if (werftNamed.length > 0) {
-    return {
-      ok: false,
-      error: {
-        field: "card.capabilities.tool_policy.per_tool",
-        message: `${werftNamed.join(", ")} belongs to the built-in ${WERFT_MCP_SERVER} server, which every session has and no policy changes`,
-      },
-    };
+  // A built-in server's tools are judged by its own rule, so a policy here
+  // would read as a permission or a switch the release does not give.
+  // Releases made before this check keep what they have; only a new release
+  // is refused.
+  for (const server of BUILTIN_MCP_SERVER_NAMES) {
+    const prefix = `${MCP_TOOL_PREFIX}${server}__`;
+    const builtinNamed = Object.keys(named).filter((tool) =>
+      tool.startsWith(prefix),
+    );
+    if (builtinNamed.length > 0) {
+      return {
+        ok: false,
+        error: {
+          field: "card.capabilities.tool_policy.per_tool",
+          message: `${builtinNamed.join(", ")} belongs to the built-in ${server} server, ${BUILTIN_POLICY_REFUSALS[server]}`,
+        },
+      };
+    }
   }
   // Entries, not property writes: a tool named `__proto__` stays a tool.
   const per_tool: [string, ToolPolicy][] = [

@@ -563,7 +563,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       };
     },
 
-    async listUsable(workspaceId, who, limit) {
+    async listUsable(workspaceId, who, page) {
+      const after = page.after ? decodeCreatedAtCursor(page.after) : null;
       const keyAgentId =
         who.keyAgentId !== null && UUID.test(who.keyAgentId)
           ? who.keyAgentId.toLowerCase()
@@ -575,6 +576,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           agent: agents,
           teamName: managingTeamName,
           ownerless: ownerlessNow(db),
+          cursorAt: sql<string>`${agents.createdAt}::text`,
         })
         .from(agents)
         .where(
@@ -597,11 +599,21 @@ export function createPostgresAgentStore(db: Database): AgentStore {
                     who.userId.toLowerCase(),
                     agents.id,
                   ),
+            after
+              ? sql`(${agents.createdAt}, ${agents.id}) > (${after.created_at}::timestamptz, ${after.id}::uuid)`
+              : undefined,
           ),
         )
         .orderBy(asc(agents.createdAt), asc(agents.id))
-        .limit(limit);
-      return rows.map((row) => agentOf(row.agent, row.teamName, row.ownerless));
+        .limit(page.size)
+        .catch(rethrowCursorCastError);
+      return rows.map((row) => ({
+        agent: agentOf(row.agent, row.teamName, row.ownerless),
+        cursor: encodeCreatedAtCursor({
+          created_at: row.cursorAt,
+          id: row.agent.id,
+        }),
+      }));
     },
 
     async count(workspaceId, reader) {

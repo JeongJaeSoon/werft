@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import {
+  type ConversationReplyEffect,
   endMentionTurns,
   type MentionTurnDue,
   type WebInputTurnDue,
@@ -40,6 +41,8 @@ function pass(
     ended?: "recorded" | "already_ended";
     /** How the turn ended; no decision unless said. */
     state?: ConversationTurnState;
+    /** What posting its answer does; nothing to post unless said. */
+    replied?: ConversationReplyEffect;
   },
 ) {
   const calls: string[] = [];
@@ -71,7 +74,12 @@ function pass(
         releaseThread: async () => {},
       },
       queue: { outcome: async () => options.queued },
-      replies: { post: log("reply") },
+      replies: {
+        post: async (turnId) => {
+          calls.push(`reply ${turnId}`);
+          return options.replied ?? "none";
+        },
+      },
       reactions: { react: log("react") },
       tasks: { spawn: log("spawn"), route: log("route") },
       calls: {
@@ -401,6 +409,53 @@ describe("endMentionTurns and a web input's turn", () => {
       "waitedPast 10000",
     ]);
     expect(result).toMatchObject({ ended: 1, reset: 0, retried: 0 });
+  });
+
+  test("a web turn whose answer waits for its topic's mirror is left due, unmarked; once the mirror is placed, the next pass posts it and marks it done", async () => {
+    const turn = webDueOf();
+    const decided = {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+    } as const;
+    const waiting = pass([turn], { ...decided, replied: "mirror_pending" });
+
+    const first = await waiting.run();
+
+    expect(waiting.calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+    expect(first).toMatchObject({ replied: 0, retried: 0 });
+
+    const placed = pass([turn], {
+      ...decided,
+      ended: "already_ended",
+      replied: "enqueued",
+    });
+    expect(await placed.run()).toMatchObject({ replied: 1 });
+    expect(placed.calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
+  });
+
+  test("a web turn whose topic's mirror failed, or went nowhere, ends with no answer posted: marked done", async () => {
+    const turn = webDueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "completed", text: "answer" },
+      state: "decided",
+      replied: "no_thread",
+    });
+    expect(await run()).toMatchObject({ replied: 0 });
+    expect(calls).toEqual([
+      `endTurn ${turn.turnId}`,
+      `reply ${turn.turnId}`,
+      `confirmReset ${turn.turnId}`,
+      "waitedPast 10000",
+    ]);
   });
 
   test("a web turn that ended with no decision is tried again with its input, the next attempt, and no line goes to Slack", async () => {

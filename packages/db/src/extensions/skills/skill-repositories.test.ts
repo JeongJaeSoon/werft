@@ -1206,6 +1206,55 @@ describe("a listing's lease and what it may write", () => {
       result: "github_unavailable",
     });
   });
+
+  test("a wait for GitHub's reset keeps the check's own time, retry_at and the listing, and the daily pass takes the row only after the reset", async () => {
+    const { workspaceId, id } = await registered();
+    const begun = await store.begin(workspaceId, id, manual, 60_000);
+    if (begun.outcome !== "started") throw new Error(begun.outcome);
+    expect(
+      await store.record({
+        workspaceId,
+        id,
+        token: begun.token,
+        generation: 1,
+        sync: {
+          at: AT,
+          trigger: manual,
+          commit: null,
+          result: "github_waiting",
+          issues: [],
+          retryAt: new Date("2026-11-28T00:10:00.000Z"),
+        },
+        read: null,
+        dayFrom: new Date("2026-11-27T00:10:00.000Z"),
+      }),
+    ).toBe(true);
+    await store.finish(workspaceId, id, 60_000, begun.token);
+    const found = await store.find(workspaceId, id);
+    expect(found?.lastSync?.at.toISOString()).toBe("2026-11-28T00:00:00.000Z");
+    expect(found?.lastSync?.retryAt?.toISOString()).toBe(
+      "2026-11-28T00:10:00.000Z",
+    );
+    expect(found).toMatchObject({
+      lastCommit: COMMIT_A,
+      skillCount: 1,
+      listing: { discovery: "folders", plugins: [] },
+      lastSync: { result: "github_waiting", commit: null },
+    });
+    expect(
+      (await store.skills(workspaceId, id)).map((skill) => [
+        skill.path,
+        skill.present,
+      ]),
+    ).toEqual([["skills/pdf", true]]);
+    // `before` is a day before the pass runs: 00:09:59 and 00:10:01 on 11-28.
+    expect(
+      await store.due(new Date("2026-11-27T00:09:59.000Z"), 10, 60_000),
+    ).toEqual([]);
+    expect(
+      await store.due(new Date("2026-11-27T00:10:01.000Z"), 10, 60_000),
+    ).toEqual([{ workspaceId, id }]);
+  });
 });
 
 describe("who holds a listed name", () => {

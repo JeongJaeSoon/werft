@@ -668,13 +668,16 @@ export interface MentionTurnStatusStore {
  * What a turn's "reply" decision did: `enqueued` its answer's outbox row;
  * `duplicate` when an earlier run did; `none` when the turn holds no reply
  * decision (another one, none, or voided by a delete); `no_thread` when its
- * topic has no Slack thread, or the agent no Slack app, to answer in.
+ * topic has no Slack thread, or the agent no Slack app, to answer in;
+ * `mirror_pending` when a web turn's topic has no thread yet but a mirror
+ * of its input on its way will place it: nothing is enqueued yet.
  */
 export type ConversationReplyEffect =
   | "enqueued"
   | "duplicate"
   | "none"
-  | "no_thread";
+  | "no_thread"
+  | "mirror_pending";
 
 export interface ConversationReplyStore {
   /**
@@ -1159,7 +1162,8 @@ export async function endMentionTurns(deps: {
       // A web input's turn answers or keeps quiet, and is tried again as a
       // mention's is, with nothing told in Slack: no 👀, no task, no thread
       // status. Its answer goes where the reply store puts it, nowhere when
-      // its topic has no Slack thread. Marked ended once nothing of it is
+      // its topic has no Slack thread and no mirror is on its way to place
+      // one. Marked ended once nothing of it is
       // left, its next try written or none: as an unasked turn's.
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
@@ -1174,9 +1178,11 @@ export async function endMentionTurns(deps: {
       if (!web && (await deps.tasks.route(turn.turnId)) === "routed") {
         result.routed += 1;
       }
-      if ((await deps.replies.post(turn.turnId)) === "enqueued") {
-        result.replied += 1;
-      }
+      const replied = await deps.replies.post(turn.turnId);
+      if (replied === "enqueued") result.replied += 1;
+      // Its answer goes to the thread its topic's mirror is placing: the
+      // turn stays due, unmarked, until that mirror is in Slack or failed.
+      if (replied === "mirror_pending") continue;
       const retry = web ? deps.retryWeb : deps.retry;
       const tried = await triedAgain(turn.turnId, outcome, ended, at, retry);
       // Not due yet: the turn stays due, its thread "processing".

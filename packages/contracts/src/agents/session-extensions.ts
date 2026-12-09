@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { mcpPrefixedToolNameSchema, mcpServerIdSchema } from "./agents.ts";
+
+// What a session carries of the workspace's MCP servers is sized in bytes,
+// never counted: the engine defers tool definitions itself (tool search), so
+// the only size Werft fixes is what rides in the snapshot and the claim. A
+// protocol size, not policy: no admin setting moves it.
+
+/**
+ * The serialized servers (id, name, URL, tool names) one session's snapshot
+ * and claim carry together. The engine takes 10,000 tools in a session, each
+ * name at most 128 bytes: 10,000 × (128 + a few bytes of JSON) plus the
+ * servers' own fields is about 1.3 MiB. It is 2 MiB so that it never narrows
+ * what an earlier release carried at most (64 servers of 200 tools, about
+ * 1.7 MB). A server is carried whole or not at all: past this, servers ride
+ * in their order and the rest are named to the session and the console.
+ */
+export const SESSION_EXTENSIONS_BYTES = 2 * 1024 * 1024;
+
+/** What one carried server costs of SESSION_EXTENSIONS_BYTES. */
+export function sessionExtensionBytes(server: {
+  id: string;
+  name: string;
+  url?: string | undefined;
+  tools: readonly string[];
+}): number {
+  return new TextEncoder().encode(JSON.stringify(server)).byteLength;
+}
+
+/**
+ * Why a server the agent has on is not in a session: `server_too_large`, its
+ * tool list alone is more than SESSION_EXTENSIONS_BYTES; `tools_unfinished`,
+ * its last tool list read ran out of time before the list's end;
+ * `session_full`, the servers before it in their order took the rest.
+ */
+export const WORKSPACE_MCP_LEFT_OUT_REASONS = [
+  "server_too_large",
+  "tools_unfinished",
+  "session_full",
+] as const;
+export const workspaceMcpLeftOutReasonSchema = z.enum(
+  WORKSPACE_MCP_LEFT_OUT_REASONS,
+);
+export type WorkspaceMcpLeftOutReason = z.infer<
+  typeof workspaceMcpLeftOutReasonSchema
+>;
+
+/** The servers a session's snapshot left out, each whole, in their order. */
+export const workspaceMcpLeftOutSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    name: mcpServerIdSchema,
+    /** The tools the session would have had of it. */
+    tools: z.number().int().nonnegative(),
+    reason: workspaceMcpLeftOutReasonSchema,
+  }),
+);
+export type WorkspaceMcpLeftOut = z.infer<typeof workspaceMcpLeftOutSchema>;
+
+/**
+ * The workspace MCP servers an agent had on as a session starts
+ * (`sessions.workspace_mcp_start`), each with its URL and the tools stored
+ * then. The session calls the tools still stored that are in this list, so
+ * a change narrows at once and widens only the next session; a server moved
+ * to another URL since is refused. Not strict, as `mcpStartSchema`.
+ */
+export const workspaceMcpStartSchema = z.object({
+  servers: z.array(
+    z.object({
+      id: z.uuid(),
+      name: mcpServerIdSchema,
+      // Absent in a snapshot taken before the URL was kept.
+      url: z.url().optional(),
+      tools: z.array(mcpPrefixedToolNameSchema),
+    }),
+  ),
+  // A list this image cannot read costs the session only the notice, never
+  // its servers.
+  left_out: workspaceMcpLeftOutSchema.optional().catch(undefined),
+});
+export type WorkspaceMcpStart = z.infer<typeof workspaceMcpStartSchema>;

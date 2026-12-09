@@ -30,6 +30,8 @@ export type FakeRemoteOptions = {
   token?: (form: URLSearchParams) => Answer;
   registration?: () => Answer;
   toolPages?: unknown[][];
+  /** The cursor after page `at`; by default the next page's, none after the last. */
+  toolCursor?: (at: number) => string | undefined;
   /** Answer MCP requests as an event stream. */
   sse?: boolean;
   accepted?: string[];
@@ -140,9 +142,14 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
         [{ name: "search_issues", description: "Find issues" }],
       ];
       const at = Number(message.params?.cursor ?? "0");
+      const next = options.toolCursor
+        ? options.toolCursor(at)
+        : at + 1 < pages.length
+          ? String(at + 1)
+          : undefined;
       return reply({
         tools: pages[at] ?? [],
-        ...(at + 1 < pages.length ? { nextCursor: String(at + 1) } : {}),
+        ...(next === undefined ? {} : { nextCursor: next }),
       });
     }
     return {
@@ -306,7 +313,6 @@ export function memoryWorkspaceMcpStore(
       );
       if (mine.some((s) => s.record.name === input.name))
         return { outcome: "name_taken" };
-      if (mine.length >= input.max) return { outcome: "quota_exceeded" };
       const bearer = input.bearerToken;
       const stored: Stored = {
         record: {
@@ -319,6 +325,7 @@ export function memoryWorkspaceMcpStore(
           network: input.network,
           tools: [],
           toolsSkipped: 0,
+          toolsIncomplete: null,
           toolsReadAt: null,
           toolsUnlistable: null,
           toolDefault: "read_only",
@@ -544,6 +551,7 @@ export function memoryWorkspaceMcpStore(
         description,
       }));
       stored.record.toolsSkipped = input.skipped;
+      stored.record.toolsIncomplete = input.incomplete;
       stored.record.toolsReadAt = input.readAt;
       stored.record.toolsUnlistable = input.unlistable;
       stored.record.toolsReadOnly = input.tools

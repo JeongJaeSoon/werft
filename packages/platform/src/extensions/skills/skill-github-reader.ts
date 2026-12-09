@@ -89,7 +89,7 @@ export interface GitHubSkillReader {
     repositoryId: number,
     commit: string,
   ): Promise<GitHubRepositoryTree | null>;
-  /** The bytes of those blobs by sha; one that is not there is left out. */
+  /** The bytes of those blobs by sha; one not there, or binary, is left out. */
   blobs(
     app: AppKey,
     installationId: number,

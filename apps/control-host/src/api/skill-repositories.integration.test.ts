@@ -277,9 +277,17 @@ integration("skill repositories against fake GitHub", () => {
       ["skills/pdf", "pdf", "off", false, true, []],
     ]);
     const asked = github.apiRequests.slice(before);
+    // One query names the repository and the two SKILL.md blobs.
+    expect(
+      asked
+        .filter((one) => one.path === "/graphql")
+        .map((one) =>
+          Object.keys((one.body as { variables: object }).variables),
+        ),
+    ).toEqual([["repository", "o0", "o1"]]);
     expect(
       asked.filter((one) => one.path.includes("/git/blobs/")),
-    ).toHaveLength(2);
+    ).toHaveLength(0);
     expect(
       asked.filter((one) => one.path.includes("/git/trees/")),
     ).toHaveLength(1);
@@ -455,7 +463,7 @@ integration("skill repositories against fake GitHub", () => {
       expect(
         github.apiRequests
           .slice(before)
-          .filter((one) => /\/(git|commits)\//.test(one.path)),
+          .filter((one) => /\/(git|commits)\/|^\/graphql$/.test(one.path)),
       ).toEqual([]);
 
       const read = await service.setAccess(caller, id);
@@ -576,7 +584,7 @@ integration("skill repositories against fake GitHub", () => {
       expect(
         github.apiRequests
           .slice(before)
-          .filter((one) => /\/(git|commits)\//.test(one.path)),
+          .filter((one) => /\/(git|commits)\/|^\/graphql$/.test(one.path)),
       ).toEqual([]);
 
       // The App installed again, under another installation: the check moves
@@ -1429,7 +1437,6 @@ integration("skill repositories against fake GitHub", () => {
       "marketplace_too_large",
       "marketplace_invalid",
       "path_outside_repository",
-      "too_many_skills",
       "listing_too_large",
     ] as const) {
       const repo = await publicRepository(MARKETPLACE_REFUSALS[code]());

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type AgentGitHub, MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import { GITHUB_MCP_SERVER } from "../agents/builtin-mcp.ts";
 import {
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
@@ -109,12 +110,6 @@ export const pullRequestReadSchema = z
   })
   .strict();
 export type PullRequestRead = z.infer<typeof pullRequestReadSchema>;
-
-/**
- * The built-in MCP server a session's agent reaches GitHub through. A catalog MCP server may not
- * take this id.
- */
-export const GITHUB_MCP_SERVER = "github";
 
 const runIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 

@@ -141,15 +141,6 @@ export const MARKETPLACE_REFUSALS = {
     ]),
     "skills/empty/README.md": "No skill here.\n",
   }),
-  /** 201 skill paths named. */
-  too_many_skills: (): FixtureFiles =>
-    withPlugins([
-      {
-        name: "many",
-        source: "./",
-        skills: Array.from({ length: 201 }, (_, i) => `./skills/s${i}`),
-      },
-    ]),
   /** SKILL.md files past 4 MiB together, each under 64 KiB. */
   listing_too_large: (): FixtureFiles => {
     const paths = Array.from({ length: 70 }, (_, i) => `skills/big-${i}`);

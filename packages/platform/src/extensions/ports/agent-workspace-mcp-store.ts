@@ -1,4 +1,7 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import type {
+  WorkspaceMcpLeftOutReason,
+  WorkspaceRole,
+} from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** A workspace server as an agent's tab lists it. */
@@ -18,6 +21,8 @@ export type AgentWorkspaceMcpServerRow = {
     workspaceAllowed: boolean;
     agentBlocked: boolean;
   }[];
+  /** Why a session started now would not get it, which is on; absent if it would. */
+  sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
 };
 
 export type PutAgentWorkspaceMcpToolsResult =

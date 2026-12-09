@@ -342,6 +342,16 @@ export type UsageToolRecord = {
   description?: string;
 };
 
+/**
+ * The tool taking the most time in all, the one failing at the highest rate
+ * and the one slowest per call (median), each among every tool called in the
+ * period, ties to the first name. A kind no tool qualifies for (no time, no
+ * failure) is left out.
+ */
+export type UsageToolFindingRecord = Omit<UsageToolRecord, "description"> & {
+  kind: "most_time" | "fails_often" | "slowest";
+};
+
 export type UsageToolsFilter = {
   period: { since: Date; until?: Date };
   /** Only sessions pinned to a release of this agent. */
@@ -424,6 +434,11 @@ export interface UsageReader extends LimitsReader {
     tools: UsageToolsFilter,
     limit: number,
   ): Promise<UsageToolRecord[]>;
+  /** In the order most_time, fails_often, slowest. */
+  usageToolFindings(
+    filter: UsageSummaryFilter,
+    tools: UsageToolsFilter,
+  ): Promise<UsageToolFindingRecord[]>;
   usageToolCalls(
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,
