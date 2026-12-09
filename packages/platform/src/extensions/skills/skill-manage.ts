@@ -1,6 +1,8 @@
 import {
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
@@ -29,16 +31,9 @@ export async function skillManager(
   caller: Caller,
 ): Promise<string> {
   const userId = caller.actor?.userId;
-  if (
-    caller.subject.surface.kind !== "web" ||
-    caller.subject.principal?.kind !== "user" ||
-    !userId
-  ) {
-    throw new SessionServiceError(
-      "FORBIDDEN",
+  if (consoleUserOf(caller) === null || !userId) {
+    throw consoleSessionRequired(
       "Skills are changed from a signed-in console session, not with an API key",
-      undefined,
-      { reason_code: "web_session_required" },
     );
   }
   await requirePermitted(authorization, caller, "workspace.manage", {

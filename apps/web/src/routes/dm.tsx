@@ -19,12 +19,13 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { DmComposer } from "./dm-composer.tsx";
 import {
   dmOn,
   refetchWhileOpen,
@@ -36,24 +37,35 @@ import { DmTopicPane } from "./dm-topic.tsx";
 
 export interface DmSearch {
   readonly topic?: string;
+  /** A new topic, written before it exists. */
+  readonly new?: true;
 }
 
 export function dmSearch(search: Record<string, unknown>): DmSearch {
-  return typeof search.topic === "string" && search.topic !== ""
-    ? { topic: search.topic }
+  if (typeof search.topic === "string" && search.topic !== "") {
+    return { topic: search.topic };
+  }
+  return search.new === true || search.new === 1 || search.new === "1"
+    ? { new: true }
     : {};
 }
 
 /** 작업 > 대화 with no agent chosen yet. */
 export function DmScreen() {
-  return <DmLayout agentId={null} topicId={null} />;
+  return <DmLayout agentId={null} topicId={null} fresh={false} />;
 }
 
 /** One agent's topics, and the topic the address names. */
 export function DmAgentScreen() {
   const { agentId } = useParams({ from: "/authed/dm/$agentId" });
-  const { topic } = useSearch({ from: "/authed/dm/$agentId" });
-  return <DmLayout agentId={agentId} topicId={topic ?? null} />;
+  const search = useSearch({ from: "/authed/dm/$agentId" });
+  return (
+    <DmLayout
+      agentId={agentId}
+      topicId={search.topic ?? null}
+      fresh={search.new === true}
+    />
+  );
 }
 
 /**
@@ -63,9 +75,11 @@ export function DmAgentScreen() {
 function DmLayout({
   agentId,
   topicId,
+  fresh,
 }: {
   readonly agentId: string | null;
   readonly topicId: string | null;
+  readonly fresh: boolean;
 }) {
   const { t } = useI18n();
   const agents = useAgents();
@@ -76,7 +90,11 @@ function DmLayout({
   // Not among the agents the caller sees: deleted, or never theirs to see.
   const missing = agentId !== null && agents.isSuccess && agent === null;
   const shown =
-    topicId !== null ? "topic" : agentId !== null ? "topics" : "agents";
+    topicId !== null || fresh
+      ? "topic"
+      : agentId !== null
+        ? "topics"
+        : "agents";
   return (
     <Page title={t("dm.title")} description={t("dm.description")}>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,20rem)_minmax(0,1fr)]">
@@ -111,13 +129,29 @@ function DmLayout({
           }
           className={shown === "topic" ? undefined : "hidden lg:flex"}
         >
-          {agentId === null || topicId === null || missing ? (
+          {agentId !== null && topicId === null && fresh && !missing ? (
+            <div className="flex min-w-0 flex-col gap-4" data-slot="dm-new">
+              <EmptyState
+                size="sm"
+                title={t("dm.topic.newTitle")}
+                description={t("dm.topic.newBody")}
+              />
+              <DmComposer
+                key={agentId}
+                agentId={agentId}
+                topicId={null}
+                off={!dmOn(agent ?? undefined)}
+              />
+            </div>
+          ) : agentId === null || topicId === null || missing ? (
             <EmptyState
               size="sm"
               title={t(agentId === null ? "dm.agents.pick" : "dm.topics.pick")}
             />
           ) : (
+            // A draft and its send key belong to one topic: another starts afresh.
             <DmTopicPane
+              key={`${agentId}/${topicId}`}
               agentId={agentId}
               topicId={topicId}
               agentName={agent?.name ?? null}
@@ -340,7 +374,19 @@ function TopicList({
           onRetry={() => void topics.refetch()}
         />
       ) : null}
-      {on ? null : (
+      {on ? (
+        <Button asChild variant="outline" size="sm" className="self-start">
+          <RouterLink
+            to="/dm/$agentId"
+            params={{ agentId }}
+            search={{ new: true }}
+            activeOptions={{ includeSearch: true, exact: true }}
+          >
+            <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
+            {t("dm.topics.new")}
+          </RouterLink>
+        </Button>
+      ) : (
         <Text variant="sub" data-dm="off">
           {t("dm.topics.off")}
         </Text>

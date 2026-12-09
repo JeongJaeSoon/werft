@@ -93,7 +93,6 @@ export interface AgentGitHubStore {
     agentId: string;
     expectedRevision: number | null;
     settings: AgentGitHubSettings;
-    startRepositoryId: string | null;
     /** Left out: `allow` on a first save, else the row's value as it is. */
     pushAttached?: PushAttached | undefined;
     userId: string;

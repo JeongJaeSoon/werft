@@ -9,6 +9,7 @@ export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
 export {
   agentMemoryAccessIn,
   agentMemoryAccessOf,
+  memoryLevelsOf,
   setAgentMemoryAccess,
 } from "./memory-access.ts";
 export {

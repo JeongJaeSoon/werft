@@ -17,8 +17,6 @@ import {
   type CheckedMemoryFile,
   checkMemoryFile,
   lowestMemoryAccess,
-  MEMORY_FOLDER_MAX_BYTES,
-  MEMORY_FOLDER_MAX_FILES,
   MEMORY_INDEX_PATH,
   type MemoryActionResult,
   type MemoryFile,
@@ -32,6 +30,7 @@ import {
   type MemoryTurnRef,
   type MemoryUnreadFile,
   memoryFileMove,
+  memoryFolderFull,
   memoryHarvestRefusal,
   mergeMemoryLines,
   mergeSources,
@@ -44,7 +43,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { plainEnvOf, userDisplayName } from "../access-control/index.ts";
-import { agentMemoryAccessOf } from "../agents/index.ts";
+import { memoryLevelsOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -54,7 +53,6 @@ import {
   memoryIndexLines,
   memoryMounts,
   memoryRevisions,
-  memoryWorkspaceSettings,
 } from "../schema.ts";
 import {
   markMemoryMounted,
@@ -63,7 +61,6 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { memoryCeilingOf } from "./ceiling.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
 
 const sha256 = (text: string) =>
@@ -128,15 +125,6 @@ async function folderRows(
     lastRevision: Number(row.lastRevision),
     bytes: row.bytes === null ? null : Number(row.bytes),
   }));
-}
-
-/** How many files the folder mounts, and how many bytes they hold. */
-function folderSize(rows: readonly FolderRow[]) {
-  const active = rows.filter((row) => row.state === "active");
-  return {
-    files: active.length,
-    bytes: active.reduce((sum, row) => sum + (row.bytes ?? 0), 0),
-  };
 }
 
 async function revisionText(
@@ -371,9 +359,7 @@ async function harvestIn(
     agent_access: string | null;
     ceiling: string | null;
   }>(
-    await tx.execute(
-      sql`SELECT ${agentMemoryAccessOf(turn.agentId)} AS agent_access, (SELECT s.access_ceiling FROM ${memoryWorkspaceSettings} s WHERE s.workspace_id = ${workspaceId}) AS ceiling`,
-    ),
+    await tx.execute(sql`SELECT ${memoryLevelsOf(turn.agentId, workspaceId)}`),
   );
   const refused = memoryHarvestRefusal({
     agentId: turn.agentId,
@@ -592,16 +578,8 @@ async function harvestIn(
       return { result: { path: file.path, outcome: "unchanged" } };
     }
     if (move.current === "written") {
-      const size = folderSize([...byPath.values()]);
-      const wasActive = state === "active";
-      if (!wasActive && size.files + 1 > MEMORY_FOLDER_MAX_FILES) {
-        return refuse(db, file.path, body, "file_count");
-      }
-      const bytes =
-        size.bytes - (wasActive ? (doc?.bytes ?? 0) : 0) + bodyBytes(body);
-      if (bytes > MEMORY_FOLDER_MAX_BYTES) {
-        return refuse(db, file.path, body, "folder_size");
-      }
+      const full = memoryFolderFull([...byPath.values()], doc, bodyBytes(body));
+      if (full !== null) return refuse(db, file.path, body, full);
     }
     // The turn's sources and the file's before it: what is in it came from both.
     const before = sourceSetOf(doc?.sources ?? null);
@@ -862,21 +840,6 @@ export function eraseMemoryRevision(
   });
 }
 
-/** Whether making `doc` current with a body of `bytes` keeps the folder in its limits. */
-function overLimit(
-  rows: readonly FolderRow[],
-  doc: FolderRow,
-  bytes: number,
-): "file_count" | "folder_size" | null {
-  const size = folderSize(rows);
-  const wasActive = doc.state === "active";
-  if (!wasActive && size.files + 1 > MEMORY_FOLDER_MAX_FILES) {
-    return "file_count";
-  }
-  const after = size.bytes - (wasActive ? (doc.bytes ?? 0) : 0) + bytes;
-  return after > MEMORY_FOLDER_MAX_BYTES ? "folder_size" : null;
-}
-
 const receiptTarget = (input: MemoryFileAction) => ({
   resource: { kind: "agent", id: input.agentId },
   workspaceId: input.workspaceId,
@@ -966,11 +929,7 @@ export function createPostgresMemoryStore(
       const [row] = rowsOf<{
         agent_access: MemoryAccess | null;
         ceiling: MemoryAccess;
-      }>(
-        await db.execute(sql`
-          SELECT ${agentMemoryAccessOf(agentId)} AS agent_access,
-            ${memoryCeilingOf(workspaceId)} AS ceiling`),
-      );
+      }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return "off";
       // Judged as any turn is, with nothing of the place closing it but
       // that it is a conversation turn.
@@ -1054,7 +1013,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = overLimit(rows, doc, bodyBytes(target.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
         await tx.insert(memoryRevisions).values({
@@ -1110,7 +1069,7 @@ export function createPostgresMemoryStore(
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        const limit = overLimit(rows, doc, bodyBytes(held.body));
+        const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         await tx
           .update(memoryRevisions)

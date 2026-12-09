@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { parseRequestId, type ReceiptOperation } from "@werft-ai/contracts";
+import {
+  isWorkspaceManager,
+  parseRequestId,
+  type ReceiptOperation,
+} from "@werft-ai/contracts";
 import type {
   LoginSettingsRecord,
   LoginSettingsStore,
@@ -120,7 +124,7 @@ export async function adminBySignIn(
     )
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
-  return first?.role === "admin"
+  return first !== undefined && isWorkspaceManager(first.role)
     ? { workspaceId: first.workspaceId, hasPassword: first.hasPassword }
     : null;
 }
@@ -151,7 +155,8 @@ export async function keepsAdminSignIn(
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
   return (
-    landing?.workspaceId !== revived.workspaceId || revived.role === "admin"
+    landing?.workspaceId !== revived.workspaceId ||
+    isWorkspaceManager(revived.role)
   );
 }
 

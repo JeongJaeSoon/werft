@@ -27,6 +27,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -241,15 +243,9 @@ export function createGitHubAppService(deps: {
       kind: "workspace",
       id: workspaceId,
     });
-    if (
-      caller.subject.surface.kind !== "web" ||
-      caller.subject.principal?.kind !== "user"
-    ) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    if (consoleUserOf(caller) === null) {
+      throw consoleSessionRequired(
         "The GitHub App is set from a signed-in console session, not with an API key",
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     if (deps.store === null) throw SECRET_STORE_OFF();

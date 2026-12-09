@@ -16,6 +16,7 @@ import {
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresMemberStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   invites,
@@ -49,7 +50,6 @@ import {
   createPostgresLoginSettingsStore,
   EMERGENCY_ADMIN_CANDIDATES,
 } from "./login-settings.ts";
-import { createPostgresMemberStore } from "./members.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const KEY = SecretKey.fromHex("ab".repeat(32), "test");

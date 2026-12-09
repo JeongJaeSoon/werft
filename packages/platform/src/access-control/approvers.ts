@@ -198,7 +198,7 @@ export async function anyApprover(
 }
 
 type TurnApproverDeps = {
-  sessions: Pick<SessionShareStore, "turnPlace" | "approverCandidates">;
+  sessions: Pick<SessionShareStore, "turnPlace" | "approverCandidatePages">;
   channelMembers?: ChannelMemberCheckable | undefined;
 };
 
@@ -218,14 +218,14 @@ export async function turnNoApprover(
     turn.turnId,
   );
   if (at === null || at.workspaceId === null) return null;
-  const candidates = await deps.sessions.approverCandidates(
+  for await (const page of deps.sessions.approverCandidatePages(
     at.workspaceId,
     at.agentId,
     at.requesterUserId,
-  );
-  return (await anyApprover(at, candidates, deps.channelMembers))
-    ? null
-    : { place: at.place };
+  )) {
+    if (await anyApprover(at, page, deps.channelMembers)) return null;
+  }
+  return { place: at.place };
 }
 
 /** Whether a request the turn is about to register has anyone to answer it. */
