@@ -27,6 +27,7 @@ import {
   installationConfig,
   linkedAccounts,
   memberships,
+  memberTeamMembers,
   pendingRequests,
   sessionLinks,
   sessions,
@@ -454,6 +455,68 @@ describe("a console session's parked turn", () => {
     expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
       w.keyOf("parked", w.requester),
     ]);
+  });
+});
+
+describe("an agent whose managing team has 501 members", () => {
+  // The first reminder goes to the agent's admins alone, as at a scheduled
+  // run's place; the stored turns name no such place, so a console one.
+  test("the first reminder writes a DM for every admin, the last of them by user id too", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const team = Array.from({ length: 501 }, () => crypto.randomUUID()).sort();
+    const teamId = await fixtureTeam(db, w.workspaceId);
+    const [slackTeam] = await db
+      .select({ teamId: slackInstallations.teamId })
+      .from(slackInstallations)
+      .where(eq(slackInstallations.workspaceId, w.workspaceId));
+    if (!slackTeam) throw new Error("no install");
+    await db.insert(users).values(
+      team.map((id) => ({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "member",
+      })),
+    );
+    await db.insert(memberships).values(
+      team.map((userId) => ({
+        workspaceId: w.workspaceId,
+        userId,
+        role: "member" as const,
+      })),
+    );
+    await db.insert(memberTeamMembers).values(
+      team.map((userId) => ({
+        id: crypto.randomUUID(),
+        workspaceId: w.workspaceId,
+        teamId,
+        userId,
+      })),
+    );
+    await db.insert(linkedAccounts).values(
+      team.map((userId, index) => ({
+        id: crypto.randomUUID(),
+        workspaceId: w.workspaceId,
+        userId,
+        provider: "slack" as const,
+        externalTenant: slackTeam.teamId,
+        externalUserId: `U1${String(index).padStart(4, "0")}`,
+        verifiedVia: "slack_oidc" as const,
+        verifiedAt: new Date(),
+      })),
+    );
+    await w.parkedAgo(4 * HOUR + MINUTE);
+    await remindParkedGroups(db, ON);
+    const firsts = (await w.rows()).filter((row) =>
+      row.dedupeKey.includes(":first:"),
+    );
+    expect(firsts.map((row) => row.dedupeKey).sort()).toEqual(
+      [w.admin, ...team].map((userId) => w.keyOf("first", userId)).sort(),
+    );
+    const last = team.at(-1) ?? "";
+    expect(
+      firsts.find((row) => row.dedupeKey === w.keyOf("first", last)),
+    ).toMatchObject({ kind: "approval_dm", channelId: "U10500" });
   });
 });
 
