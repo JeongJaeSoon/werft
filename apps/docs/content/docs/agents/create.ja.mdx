@@ -184,6 +184,8 @@ curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
 
 セッションを作成するときに `agent_release_id` を指定する。セッションはそのリリースの接続とモデルで動く。接続が無効になったかモデルが接続の一覧から外れた場合は 409 `RELEASE_SPEC_UNAVAILABLE` になり、別の接続かモデルでリリースを作り直す必要がある。キーはそのエージェントのエージェントキーを使う。エージェントキーは Web コンソールか Web ログインの cookie で `POST /v1/api-keys` に `kind: "agent"` と `agent_id` を渡して発行する([API キー](/api-keys))。この発行には SDK のメソッドがない。秘密値は変数にだけ入れる。
 
+使えるエージェントとその有効なリリース id は `GET /v1/usable-agents` で調べる。いまセッションを始められるエージェントだけを古い順に 1 ページ 200 件ずつ返す。次のページがあればレスポンスに `next_cursor` が入り、その値を `cursor` として送ると次のページを受け取る。最後のページには `next_cursor` がない。各項目の `active_release_id` を `agent_release_id` に入れる。
+
 `repository_id` は任意である。省くと、GitHub 設定があるエージェントはリポジトリなしで始まり、必要なリポジトリだけを付ける([リポジトリなしのセッション](/sessions/without-repository))。設定がない古いエージェントはリリースのリポジトリで始まる。下の例は `sample-app` を直接指定して、そのリポジトリで始める。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>

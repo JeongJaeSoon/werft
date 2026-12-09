@@ -49,9 +49,10 @@ export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
 export * from "./access-control/approvers.ts";
+export * from "./access-control/console-session.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
-export * from "./access-control/session-share-service.ts";
+export * from "./sessions/session-share-service.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/action-notice.ts";
@@ -71,7 +72,7 @@ export * from "./surface/ports/channel-kind-readable.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";
-export * from "./access-control/surface-binding-service.ts";
+export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
 export * from "./access-control/ports/agent-caller-limits-store.ts";
@@ -109,7 +110,7 @@ export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-turn-list.ts";
 export * from "./memory/memory-refusal-list.ts";
-export * from "./access-control/judgment-review.ts";
+export * from "./surface/judgment-review.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/message-origin.ts";
 export * from "./conversations/web-inputs.ts";
@@ -307,6 +308,7 @@ export {
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
 export * from "./extensions/mcp/server-view.ts";
+export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
 
 export * from "./sessions/achievements/achievement-judge.ts";

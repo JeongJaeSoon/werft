@@ -1,5 +1,6 @@
 import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import {
+  builtinMcpPath,
   type ClaimedMcpServer,
   WERFT_MCP_ENDPOINT,
   werftMcpBinding,
@@ -16,7 +17,7 @@ import {
  * which it resolves against the authorizer it asked, a listener no worker
  * reaches.
  */
-export const WERFT_MCP_UPSTREAM_PATH = "/mcp/werft";
+export const WERFT_MCP_UPSTREAM_PATH = builtinMcpPath(WERFT_MCP_SERVER);
 
 /**
  * The `/mcp/werft` route. It reads no release, agent or workspace: every
