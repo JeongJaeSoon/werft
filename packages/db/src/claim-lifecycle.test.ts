@@ -30,9 +30,11 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
+import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
+import { idOf, person } from "./testing/people.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -73,6 +75,8 @@ class NonceHoldingBackend implements ExecutionBackend {
   failNextCreate = false;
   /** Containers an isolation contract bump left behind. */
   readonly stale = new Set<string>();
+  /** Runs when a terminate has removed its container, before it returns. */
+  onTerminated: (() => Promise<void>) | undefined;
 
   capabilities() {
     return { suspend: false };
@@ -126,9 +130,11 @@ class NonceHoldingBackend implements ExecutionBackend {
   }
 
   async terminate(ref: ExecutionRef) {
-    return this.containers.delete(keyOf(ref))
-      ? { outcome: "terminated" as const, providerRef: keyOf(ref) }
-      : { outcome: "absent" as const };
+    if (!this.containers.delete(keyOf(ref))) {
+      return { outcome: "absent" as const };
+    }
+    await this.onTerminated?.();
+    return { outcome: "terminated" as const, providerRef: keyOf(ref) };
   }
 
   nonceOf(ref: ExecutionRef): string {
@@ -758,6 +764,60 @@ describe("an unclaimed exit", () => {
     if (!next) throw new Error("nothing launched after the takeover");
     expect(next.generation).toBe(ref.generation + 1);
     expect((await claim(next, backend.nonceOf(next))).outcome).toBe("claimed");
+  });
+
+  test("whose takeover mark is cleared between the give-back teardown and the rebuild is built again as the same launch and claimed, with no failure counted and no LAUNCH_FAILED", async () => {
+    const backend = new NonceHoldingBackend();
+    const { sessionId, receiptId, ref } = await launched(backend);
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    const manager = await person(db, workspaceId, "admin");
+    await db
+      .update(sessions)
+      .set({ workspaceId, takeoverRequiredAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("no_session");
+    backend.exit(ref);
+    let takeover: string | undefined;
+    backend.onTerminated = async () => {
+      backend.onTerminated = undefined;
+      takeover = await takeOverSession(db, {
+        sessionId,
+        ownerId: "owner-a",
+        workspaceId,
+        newRequesterId: idOf(manager),
+      });
+    };
+
+    const exited = await pass(backend, ONE_FAILURE);
+    expect(takeover).toBe("taken_over");
+    expect(exited.reensured).toEqual([ref]);
+    expect(exited.launchesAwaitingTakeover).toEqual([]);
+    expect(exited.launchesQuarantined).toEqual([]);
+    expect(exited.launchesBackingOff).toEqual([]);
+    expect(exited.failedLaunches).toEqual([]);
+    const [rebuilt, ...others] = await launchesOf(sessionId);
+    expect(others).toEqual([]);
+    expect({
+      generation: rebuilt?.generation,
+      failures: rebuilt?.launchFailureCount,
+      retryAt: rebuilt?.launchRetryAt,
+      error: rebuilt?.lastLaunchError,
+      released: rebuilt?.slotReleasedAt != null,
+    }).toEqual({
+      generation: ref.generation,
+      failures: 0,
+      retryAt: null,
+      error: null,
+      released: false,
+    });
+
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("claimed");
+    const claimed = await inputOf(sessionId, receiptId);
+    expect(claimed.receipt).toEqual({ status: "accepted", error: null });
+    expect(claimed.session).not.toBe("failed");
   });
 
   test("of a session with no takeover mark is still counted as a failed launch", async () => {
