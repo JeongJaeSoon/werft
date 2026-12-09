@@ -29,6 +29,7 @@ import { DmComposer } from "./dm-composer.tsx";
 import {
   dmOn,
   refetchWhileOpen,
+  rolloutOn,
   TOPIC_STATUS,
   topicStatus,
   topicTitle,
@@ -130,19 +131,11 @@ function DmLayout({
           className={shown === "topic" ? undefined : "hidden lg:flex"}
         >
           {agentId !== null && topicId === null && fresh && !missing ? (
-            <div className="flex min-w-0 flex-col gap-4" data-slot="dm-new">
-              <EmptyState
-                size="sm"
-                title={t("dm.topic.newTitle")}
-                description={t("dm.topic.newBody")}
-              />
-              <DmComposer
-                key={agentId}
-                agentId={agentId}
-                topicId={null}
-                off={!dmOn(agent ?? undefined)}
-              />
-            </div>
+            <NewTopic
+              key={agentId}
+              agentId={agentId}
+              off={!dmOn(agent ?? undefined)}
+            />
           ) : agentId === null || topicId === null || missing ? (
             <EmptyState
               size="sm"
@@ -326,16 +319,37 @@ function AgentRow({
   );
 }
 
-function TopicList({
+/** A new topic, written before it exists. */
+function NewTopic({
   agentId,
-  current,
+  off,
 }: {
   readonly agentId: string;
-  readonly current: string | null;
+  readonly off: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const topics = useDmTopics(agentId);
+  return (
+    <div className="flex min-w-0 flex-col gap-4" data-slot="dm-new">
+      <EmptyState
+        size="sm"
+        title={t("dm.topic.newTitle")}
+        description={t("dm.topic.newBody")}
+      />
+      <DmComposer
+        agentId={agentId}
+        topicId={null}
+        off={off}
+        notOn={!rolloutOn(topics.data?.pages[0])}
+      />
+    </div>
+  );
+}
+
+/** One agent's topics; read again while one of them is open. */
+function useDmTopics(agentId: string) {
   const { client } = useWerft();
-  const topics = useInfiniteQuery({
+  return useInfiniteQuery({
     queryKey: scopedKey(client, "dm-topics", agentId),
     queryFn: ({ pageParam }) =>
       unwrap(
@@ -356,6 +370,17 @@ function TopicList({
         query.state.error,
       ),
   });
+}
+
+function TopicList({
+  agentId,
+  current,
+}: {
+  readonly agentId: string;
+  readonly current: string | null;
+}) {
+  const { t, locale } = useI18n();
+  const topics = useDmTopics(agentId);
   if (topics.isPending) return <Loading />;
   const data = topics.data;
   if (data === undefined) {
@@ -439,19 +464,37 @@ function TopicList({
                     </Text>
                   </span>
                 </RouterLink>
-                {item.slack_thread ? (
+                {item.slack_thread || item.task_session_id ? (
                   // Beside the row, not in it: a link inside a link is not
                   // allowed. Described by the row's title to tell them apart.
-                  <Text as="span" variant="meta" className="self-end px-3">
-                    <Link
-                      href={item.slack_thread.url}
-                      target="_blank"
-                      newTabLabel={t("dm.newTab")}
-                      underline="always"
-                      aria-describedby={titleId}
-                    >
-                      {t("dm.slackLink")}
-                    </Link>
+                  <Text
+                    as="span"
+                    variant="meta"
+                    className="flex flex-wrap justify-end gap-x-3 self-end px-3"
+                  >
+                    {item.task_session_id ? (
+                      <Link asChild underline="always">
+                        <RouterLink
+                          to="/sessions/$id"
+                          params={{ id: item.task_session_id }}
+                          aria-describedby={titleId}
+                          data-slot="dm-task-session"
+                        >
+                          {t("dm.topic.taskSession")}
+                        </RouterLink>
+                      </Link>
+                    ) : null}
+                    {item.slack_thread ? (
+                      <Link
+                        href={item.slack_thread.url}
+                        target="_blank"
+                        newTabLabel={t("dm.newTab")}
+                        underline="always"
+                        aria-describedby={titleId}
+                      >
+                        {t("dm.slackLink")}
+                      </Link>
+                    ) : null}
                   </Text>
                 ) : null}
               </li>

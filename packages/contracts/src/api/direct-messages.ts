@@ -11,6 +11,7 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  sessionIdSchema,
   timestampSchema,
 } from "../shared/ids.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
@@ -151,6 +152,13 @@ export const dmMessageSchema = z
 /** Some turn of it waits or runs: the web reads it again until none does. */
 const openSchema = z.boolean();
 
+/**
+ * The task session a topic's Slack thread opened, for a topic no conversation
+ * turn answered (an agent whose conversations were not on took it as a task).
+ * Null otherwise, and when the thread opened none.
+ */
+const taskSessionSchema = sessionIdSchema.nullable();
+
 export const dmTopicItemSchema = z
   .object({
     id: conversationTopicIdSchema,
@@ -175,15 +183,22 @@ export const dmTopicItemSchema = z
       .strict()
       .nullable(),
     slack_thread: slackLinkSchema.nullable(),
+    task_session_id: taskSessionSchema,
   })
   .strict();
 
 /** The agent's one-to-one conversations are on: a new message may be sent. */
 const dmEnabledSchema = z.boolean();
 
+/**
+ * The agent's conversation rollout is on: a new message's turn may start.
+ * False reads as `not_started` `rollout_not_on`; an older server leaves it out.
+ */
+const rolloutOnSchema = z.boolean().optional();
+
 export const listDmTopicsQuerySchema = paginationQuerySchema;
 export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)
-  .extend({ dm_enabled: dmEnabledSchema })
+  .extend({ dm_enabled: dmEnabledSchema, rollout_on: rolloutOnSchema })
   .strict();
 
 export const dmTopicParamsSchema = z.object({
@@ -199,12 +214,14 @@ export const readDmTopicResponseSchema = z
         started_at: timestampSchema,
         open: openSchema,
         slack_thread: slackLinkSchema.nullable(),
+        task_session_id: taskSessionSchema,
       })
       .strict(),
     /** Oldest first; `next_cursor` reads the ones before. */
     messages: z.array(dmMessageSchema),
     next_cursor: z.string().min(1).nullable(),
     dm_enabled: dmEnabledSchema,
+    rollout_on: rolloutOnSchema,
   })
   .strict();
 

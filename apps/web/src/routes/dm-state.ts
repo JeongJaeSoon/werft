@@ -32,6 +32,16 @@ export function dmOn(
 }
 
 /**
+ * A new message's turn may start: what a sent one's `rollout_not_on` says
+ * after it, read before. An older server leaves the field out: on.
+ */
+export function rolloutOn(
+  answer: { readonly rollout_on?: boolean | undefined } | undefined,
+): boolean {
+  return answer?.rollout_on !== false;
+}
+
+/**
  * The pace to read again at: only while some turn waits or runs, and slower
  * after the last read failed: its Retry-After, between 30 seconds and 5
  * minutes.
@@ -103,13 +113,15 @@ export const TOPIC_STATUS: Readonly<
 
 /** A topic's state in the list, from its newest turn. */
 export function topicStatus(
-  item: Pick<DmTopicItem, "open" | "last_turn">,
+  // An API from before task_session_id leaves it out.
+  item: Pick<DmTopicItem, "open" | "last_turn"> &
+    Partial<Pick<DmTopicItem, "task_session_id">>,
 ): TopicStatus {
   const turn = item.last_turn;
   if (item.open || (turn !== null && turn.state !== "ended")) {
     return "answering";
   }
-  if (turn === null) return "none";
+  if (turn === null) return item.task_session_id ? "handedToTask" : "none";
   if (turn.end_reason === "dm_turned_off") return "dmTurnedOff";
   if (turn.end_reason !== "decided") return "failed";
   if (turn.decision === "reply") return "answered";
@@ -256,6 +268,19 @@ export function mirrorLine(
   if (message.mirror === "pending") return "dm.mirror.pending";
   if (message.mirror === "unconfirmed") return "dm.mirror.unconfirmed";
   return null;
+}
+
+/**
+ * Some web message's Slack mirror is still on its way: the topic is read
+ * again until each is placed, left on the web or unconfirmed, with or without
+ * a turn open.
+ */
+export function mirrorPending(
+  messages: readonly Pick<DmMessage, "source" | "mirror">[],
+): boolean {
+  return messages.some(
+    (message) => message.source === "web" && message.mirror === "pending",
+  );
 }
 
 /** A topic's first line in the list. */

@@ -14,6 +14,7 @@ import type {
   WebInputReceipt,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -48,24 +49,13 @@ export function threadTopicInputs(thread: {
   };
 }
 
-/**
- * A DM topic both made and placed before the person's live link in its team
- * was placed for the Slack account they linked before: not their DM now.
- * One made before the link and placed after it (by a mirror, which keeps
- * created_at) is theirs; its thread's ts is when Slack placed it. On Slack's
- * clock, so the link's time is cut to the second, as a fake ts is.
- * `topic` is an alias of a placed conversation_topics row, read beside `i`
- * and `c`.
- */
-const linkedSince = (topic: SQL) => sql`EXISTS (
-  SELECT 1 FROM linked_accounts ll
-  WHERE ll.workspace_id = i.workspace_id
-    AND ll.user_id = c.person_user_id AND ll.provider = 'slack'
-    AND ll.status = 'active'
-    AND ll.external_tenant = ${topic}.slack_team_id
-    AND floor(extract(epoch FROM ll.created_at)) <= GREATEST(
-      extract(epoch FROM ${topic}.created_at),
-      ${topic}.slack_thread_ts::numeric))`;
+// `topic` read beside the input `i` and its conversation `c`.
+const linkedSince = (topic: SQL) =>
+  dmTopicLinkedSince({
+    topic,
+    workspaceId: sql`i.workspace_id`,
+    personUserId: sql`c.person_user_id`,
+  });
 
 /**
  * Web inputs owed a Slack mirror with no `input_mirror` row yet, oldest
@@ -259,6 +249,26 @@ export function expireUnmirroredInputs(
       WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND ${owed}`);
   });
 }
+
+/**
+ * Whether the web turn `turn` (an alias) holds an answer its topic's mirror
+ * has yet to give a Slack thread: the topic has none, and a web input of it
+ * is still owed its post, no send of it settled. False once the topic has
+ * its thread, or each such mirror is in Slack, unconfirmed, failed or left
+ * on the web: the answer then goes where the reply store puts it, or nowhere.
+ */
+export const replyAwaitsMirror = (turn: SQL) => sql`(
+  ${turn}.slack_installation_id IS NULL
+  AND ${turn}.state = 'decided' AND ${turn}.decision = 'reply'
+  AND EXISTS (
+    SELECT 1 FROM conversation_topics mt
+    JOIN conversation_inputs mi ON mi.topic_id = mt.id
+    WHERE mt.id = ${turn}.topic_id AND mt.slack_thread_ts IS NULL
+      AND mi.requester_kind = 'user'
+      AND mi.slack_mirror = 'pending' AND mi.slack_ts IS NULL
+      AND (NOT EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id)
+        OR EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id
+          AND mo.status IN ('pending', 'sending')))))`;
 
 type InputRow = {
   id: string;

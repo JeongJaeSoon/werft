@@ -3,6 +3,7 @@ import {
   type AuthorizationDecision,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
+  type ConversationRollout,
   type ConversationTopicId,
   type DmMessage,
   type DmNotStartedReason,
@@ -132,15 +133,21 @@ export function createDirectMessageReads(deps: ReadDeps) {
     });
   }
 
-  // What a web input's turn start would find of the agent now; the text is
-  // each message's own.
-  async function agentStanding(
+  const rolloutOf = (
     workspaceId: string,
     agentId: string,
     record: AgentRecord | null,
-  ): Promise<Omit<WebInputTurnStanding, "tooLong">> {
-    const rollout =
-      record === null ? null : await store.rollout({ workspaceId, agentId });
+  ) =>
+    record === null
+      ? Promise.resolve(null)
+      : store.rollout({ workspaceId, agentId });
+
+  // What a web input's turn start would find of the agent now; the text is
+  // each message's own.
+  function agentStanding(
+    record: AgentRecord | null,
+    rollout: ConversationRollout | null,
+  ): Omit<WebInputTurnStanding, "tooLong"> {
     const release = record?.active_release ?? null;
     return {
       agent:
@@ -175,10 +182,12 @@ export function createDirectMessageReads(deps: ReadDeps) {
         cursor: query.cursor,
         limit: query.limit,
       });
+      const record = await agents.get(workspaceId, agentId);
       return {
         items: page.items,
         next_cursor: page.nextCursor,
-        dm_enabled: dmEnabledOf(await agents.get(workspaceId, agentId)),
+        dm_enabled: dmEnabledOf(record),
+        rollout_on: (await rolloutOf(workspaceId, agentId, record)) === "on",
       };
     },
 
@@ -199,10 +208,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
       });
       if (read === null) return null;
       const record = await agents.get(workspaceId, read.agentId);
+      const rollout = await rolloutOf(workspaceId, read.agentId, record);
       const unanswered = (message: DmMessage) =>
         message.source === "web" && message.turns.length === 0;
       const standing = read.messages.some(unanswered)
-        ? await agentStanding(workspaceId, read.agentId, record)
+        ? agentStanding(record, rollout)
         : null;
       const messages = await withPostTexts(grant?.action, workspaceId, read);
       return {
@@ -219,6 +229,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
         }),
         next_cursor: read.nextCursor,
         dm_enabled: dmEnabledOf(record),
+        rollout_on: rollout === "on",
       };
     },
   };
@@ -281,11 +292,17 @@ export function createDirectMessageReadService(
           kind: "agent",
           id: agentId,
         });
+        const record = sees
+          ? await deps.agents.get(caller.ownerId, agentId)
+          : null;
         return {
           items: [],
           next_cursor: null,
-          dm_enabled:
-            sees && dmEnabledOf(await deps.agents.get(caller.ownerId, agentId)),
+          dm_enabled: dmEnabledOf(record),
+          rollout_on:
+            record !== null &&
+            (await store.rollout({ workspaceId: caller.ownerId, agentId })) ===
+              "on",
         };
       }
       return reads.topics(grant, caller.ownerId, agentId, query);

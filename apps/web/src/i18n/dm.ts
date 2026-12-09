@@ -17,6 +17,7 @@ export const dmKo = {
     "아래는 앞서 받은 주제 목록입니다. 지금과 다를 수 있습니다.",
   "dm.topic.noMessage": "글이 없는 주제",
   "dm.topic.fromSlack": "Slack에서 시작한 주제",
+  "dm.topic.taskSession": "작업 세션으로 이어짐",
   "dm.topic.webUnavailable": "남아 있지 않은 글",
   "dm.topics.new": "새 주제",
   "dm.topic.newTitle": "새 주제",
@@ -52,6 +53,8 @@ export const dmKo = {
   "dm.messages.stale": "아래는 앞서 받은 글입니다. 지금과 다를 수 있습니다.",
   "dm.composerOff":
     "이 에이전트는 지금 개인 대화를 받지 않습니다. 지난 대화는 읽을 수 있습니다.",
+  "dm.composer.notOn":
+    "이 에이전트는 아직 대화를 받지 않습니다. 여기서 보낸 글은 처리되지 않습니다.",
   "dm.answer.table": "{n}번째 답에 든 표",
   "dm.answer.unavailable": "남아 있지 않은 답입니다.",
   "dm.newTab": "(새 탭에서 열림)",
@@ -119,6 +122,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The topics below are from an earlier read and may have changed.",
   "dm.topic.noMessage": "Topic with no messages",
   "dm.topic.fromSlack": "Topic started in Slack",
+  "dm.topic.taskSession": "Continued in a task session",
   "dm.topic.webUnavailable": "Message no longer kept",
   "dm.topics.new": "New topic",
   "dm.topic.newTitle": "New topic",
@@ -155,6 +159,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The messages below are from an earlier read and may have changed.",
   "dm.composerOff":
     "This agent is not taking one-to-one conversations right now. You can still read past conversations.",
+  "dm.composer.notOn":
+    "This agent is not taking conversations yet. Messages sent here are not handled.",
   "dm.answer.table": "Table in answer {n}",
   "dm.answer.unavailable": "This answer is no longer kept.",
   "dm.newTab": "(opens in a new tab)",
@@ -224,6 +230,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "以下は先に受け取ったトピック一覧です。現在と異なる場合があります。",
   "dm.topic.noMessage": "メッセージのないトピック",
   "dm.topic.fromSlack": "Slackで始まったトピック",
+  "dm.topic.taskSession": "タスクセッションに続く",
   "dm.topic.webUnavailable": "残っていないメッセージ",
   "dm.topics.new": "新しいトピック",
   "dm.topic.newTitle": "新しいトピック",
@@ -261,6 +268,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "以下は先に受け取ったメッセージです。現在と異なる場合があります。",
   "dm.composerOff":
     "このエージェントは現在、1対1の会話を受け付けていません。過去の会話は読めます。",
+  "dm.composer.notOn":
+    "このエージェントはまだ会話を受け付けていません。ここで送ったメッセージは処理されません。",
   "dm.answer.table": "{n}番目の返答の表",
   "dm.answer.unavailable": "残っていない返答です。",
   "dm.newTab": "（新しいタブで開きます）",

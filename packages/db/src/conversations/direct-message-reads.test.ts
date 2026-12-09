@@ -19,9 +19,13 @@ import {
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 
@@ -303,7 +307,8 @@ describe("a DM topic's messages", () => {
 
   test("a web message carries its text and its mirror; a posted one its Slack place", async () => {
     const c = await dm();
-    const t = await topic(c, { thread: "1765083600.000100" });
+    // A web topic's thread is its first posted message's.
+    const t = await topic(c, { thread: "1765083604.000200" });
     await webInput(c, t, "first", { second: 1, mirror: "not_target" });
     await webInput(c, t, "second", { second: 2, mirror: "pending" });
     await webInput(c, t, "third", { second: 3, mirror: "unconfirmed" });
@@ -331,13 +336,13 @@ describe("a DM topic's messages", () => {
     ).toBe(true);
     expect(messages.every((m) => m.not_started === null)).toBe(true);
     expect(read?.topic.slack_thread).toEqual({
-      url: "https://slack.com/archives/D0DM/p1765083600000100",
+      url: "https://slack.com/archives/D0DM/p1765083604000200",
     });
     expect(read?.agentId).toBe(AGENT);
     expect(read?.thread).toEqual({
       teamId: "T0DM",
       channelId: "D0DM",
-      ts: "1765083600.000100",
+      ts: "1765083604.000200",
     });
   });
 
@@ -669,6 +674,261 @@ describe("a DM's topic list", () => {
   });
 });
 
+describe("a topic started in Slack that no conversation turn took", () => {
+  const THREAD = "1765083640.000100";
+  const APP = "A0DMAPP";
+  const list = (conversationId: ConversationId) =>
+    store().topics({
+      workspaceId: WORKSPACE,
+      conversationId,
+      cursor: undefined,
+      limit: 50,
+    });
+
+  /** A session of `by`, private to them as a DM's task is. */
+  async function dmSession(by = ME): Promise<string> {
+    const id = randomUUID();
+    await db.insert(schema.sessions).values({
+      id,
+      ownerId: WORKSPACE,
+      workspaceId: WORKSPACE,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: by,
+      agentReleaseId: "rel",
+      ...sessionPinColumns(),
+    });
+    await db.insert(schema.sessionShares).values({
+      sessionId: id,
+      ownerId: WORKSPACE,
+      workspaceId: WORKSPACE,
+      scope: "private",
+    });
+    return id;
+  }
+
+  /** The link the thread's task session holds, with the agent's app. */
+  async function taskLink(
+    sessionId: string,
+    options: { thread?: string; agentId?: string; closed?: boolean } = {},
+  ) {
+    const agentId = options.agentId ?? AGENT;
+    const appId = `${APP}${agentId.slice(0, 4)}`;
+    // One app and install per agent, however many links it holds.
+    await client.query(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+         redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'creating', $4, 'https://example.test')
+       ON CONFLICT (app_id) DO NOTHING`,
+      [randomUUID(), WORKSPACE, agentId, appId],
+    );
+    await client.query(
+      `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+       SELECT $1, $2, $3, 'T0DM' WHERE NOT EXISTS (
+         SELECT 1 FROM slack_installations WHERE app_id = $3)`,
+      [randomUUID(), WORKSPACE, appId],
+    );
+    const [installation] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM slack_installations WHERE app_id = $1",
+        [appId],
+      )
+    ).rows;
+    const installationId = installation?.id;
+    const thread = options.thread ?? THREAD;
+    await client.query(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+         installation_id, surface_binding_id, surface_ref, channel_id,
+         thread_id, opened_by_ts, agent_id, release_id, closed_at, closed_reason)
+       VALUES ($1, $2::uuid, $2::text, $3, $4, $5, $6, 'D0DM', $7, $7, $8, 'rel',
+         CASE WHEN $9 THEN now() END, CASE WHEN $9 THEN 'completed' END)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        sessionId,
+        installationId,
+        randomUUID(),
+        `D0DM:${thread}`,
+        thread,
+        agentId,
+        options.closed ?? false,
+      ],
+    );
+  }
+
+  test("shows as started in Slack, its first message not_loaded, and names the task session its thread opened", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    const session = await dmSession();
+    // A link closed since still names the task the thread went to.
+    await taskLink(session, { closed: true });
+
+    const [item] = (await list(c)).items;
+    expect(dmTopicItemSchema.parse(item)).toEqual({
+      id: t,
+      started_at: at(40),
+      last_activity_at: at(40),
+      first_message: {
+        source: "slack",
+        preview: null,
+        body_state: "not_loaded",
+      },
+      open: false,
+      last_turn: null,
+      slack_thread: {
+        url: "https://slack.com/archives/D0DM/p1765083640000100",
+      },
+      task_session_id: session,
+    });
+
+    const read = await readTopic(c, t);
+    expect(read?.topic.task_session_id).toBe(session);
+    expect(read?.messages.map((m) => dmMessageSchema.parse(m))).toEqual([
+      {
+        id: null,
+        source: "slack",
+        sent_at: at(40),
+        body: null,
+        body_state: "not_loaded",
+        slack: {
+          ts: THREAD,
+          url: "https://slack.com/archives/D0DM/p1765083640000100",
+        },
+        mirror: null,
+        not_started: null,
+        turns: [],
+      },
+    ]);
+    expect(read?.thread).toEqual({
+      teamId: "T0DM",
+      channelId: "D0DM",
+      ts: THREAD,
+    });
+  });
+
+  test("names no task session when its thread opened none, or only another agent's or another thread's did", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    await taskLink(await dmSession(), { agentId: randomUUID() });
+    await taskLink(await dmSession(), { thread: "1765083641.000100" });
+
+    const [item] = (await list(c)).items;
+    expect(item?.first_message).toEqual({
+      source: "slack",
+      preview: null,
+      body_state: "not_loaded",
+    });
+    expect(item?.task_session_id).toBeNull();
+    const read = await readTopic(c, t);
+    expect(read?.topic.task_session_id).toBeNull();
+    expect(read?.messages.map((m) => [m.source, m.body_state])).toEqual([
+      ["slack", "not_loaded"],
+    ]);
+  });
+
+  test("a topic a conversation turn took reads as before: its turn's message alone, no task session", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    await turn(c, t, { second: 41, engagedTs: THREAD });
+    await taskLink(await dmSession());
+
+    const [item] = (await list(c)).items;
+    expect(item?.task_session_id).toBeNull();
+    expect(item?.last_turn).toEqual({
+      state: "ended",
+      decision: "reply",
+      end_reason: "decided",
+    });
+    const read = await readTopic(c, t);
+    expect(read?.topic.task_session_id).toBeNull();
+    expect(read?.messages).toHaveLength(1);
+    expect(read?.messages[0]?.sent_at).toBe(at(41));
+    expect(read?.messages[0]?.turns).toHaveLength(1);
+  });
+
+  test("a web topic whose thread is its own message's mirror gains no Slack message", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    await webInput(c, t, "from the web", { second: 40, slackTs: THREAD });
+
+    const [item] = (await list(c)).items;
+    expect(item?.first_message).toEqual({
+      source: "web",
+      preview: "from the web",
+      body_state: null,
+    });
+    expect(item?.task_session_id).toBeNull();
+    const read = await readTopic(c, t);
+    expect(read?.messages.map((m) => m.source)).toEqual(["web"]);
+  });
+
+  test("a web message written later into it follows its Slack first message", async () => {
+    const c = await dm();
+    const t = await topic(c, { second: 40, thread: THREAD });
+    await webInput(c, t, "later from the web", { second: 50 });
+
+    const [item] = (await list(c)).items;
+    expect(item?.first_message).toEqual({
+      source: "slack",
+      preview: null,
+      body_state: "not_loaded",
+    });
+    const read = await readTopic(c, t);
+    expect(read?.messages.map((m) => m.source)).toEqual(["slack", "web"]);
+  });
+
+  test("another person's such topic is neither listed nor read in mine", async () => {
+    const mine = await dm();
+    const theirs = await dm(randomUUID());
+    const t = await topic(theirs, { second: 40, thread: THREAD });
+    await taskLink(await dmSession());
+
+    expect((await list(mine)).items).toEqual([]);
+    expect(await readTopic(mine, t)).toBeNull();
+  });
+
+  test("the task session it names opens for the person whose DM it is, and for no other member", async () => {
+    const c = await dm();
+    await topic(c, { second: 40, thread: THREAD });
+    const session = await dmSession();
+    await taskLink(session);
+    const [item] = (await list(c)).items;
+    expect(item?.task_session_id).toBe(session);
+
+    const sees = async (userId: string) =>
+      rowsOf(
+        await db.execute(sql`
+          SELECT sessions.id FROM sessions
+          WHERE sessions.id = ${session}::uuid
+            AND ${sessionVisibleTo(db, { userId, apiKeyId: null, privateChannels: [] })}`),
+      ).length === 1;
+    expect([await sees(ME), await sees(randomUUID())]).toEqual([true, false]);
+  });
+
+  test("names no session the person whose DM it is cannot see, though their own thread links it", async () => {
+    const c = await dm();
+    const open = await topic(c, { second: 40, thread: THREAD });
+    const invisible = await topic(c, {
+      second: 41,
+      thread: "1765083641.000100",
+    });
+    const mine = await dmSession();
+    await taskLink(mine);
+    await taskLink(await dmSession(randomUUID()), {
+      thread: "1765083641.000100",
+    });
+
+    const byId = new Map(
+      (await list(c)).items.map((item) => [item.id, item.task_session_id]),
+    );
+    expect([byId.get(open), byId.get(invisible)]).toEqual([mine, null]);
+    expect([
+      (await readTopic(c, open))?.topic.task_session_id,
+      (await readTopic(c, invisible))?.topic.task_session_id,
+    ]).toEqual([mine, null]);
+  });
+});
+
 describe("the DM read service on these rows", () => {
   function service(decisionLog: "up" | "down") {
     const base = store();
@@ -748,5 +1008,17 @@ describe("the DM read service on these rows", () => {
       (await decided.reads.readTopic(me(), AGENT, t, query)).topic.id,
     ).toBe(t);
     expect(decided.read).toEqual(["topics", "topic"]);
+  });
+
+  test("a topic no conversation turn took reads its Slack first message from Slack on the person's own read", async () => {
+    const c = await dm();
+    const t = await topic(c, { thread: "1765083650.000100" });
+    const { reads, read } = service("up");
+    const answer = await reads.readTopic(me(), AGENT, t, { limit: 50 });
+    expect(read).toEqual(["topic", "slack"]);
+    // The fake Slack read finds nothing.
+    expect(answer.messages.map((m) => [m.source, m.body_state])).toEqual([
+      ["slack", "unavailable"],
+    ]);
   });
 });
