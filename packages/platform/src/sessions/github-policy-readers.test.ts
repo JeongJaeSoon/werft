@@ -9,12 +9,9 @@ import {
   type RepositoryCeiling,
   startRepositoryOf,
 } from "@werft-ai/contracts";
-import {
-  connectionRefusal,
-  releaseStartable,
-  repositoryInCeiling,
-  type SessionCatalog,
-} from "../catalog/catalog.ts";
+import type { SessionCatalog } from "../catalog/catalog.ts";
+import { repositoryInCeiling } from "../catalog/repository-ceiling.ts";
+import { connectionRefusal, releaseStartable } from "../catalog/startable.ts";
 import {
   TEST_CONNECTION_ID,
   testCatalog,
