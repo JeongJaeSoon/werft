@@ -69,8 +69,8 @@ export function requestDeadline(options: RequestDeadlineOptions) {
     // Anything that keeps running for the response (an SSE stream) runs on
     // its own clocks, as it did before the deadline existed.
     deadline.finish();
-    // An audit export can sit between pages longer than the default idle
-    // clock; its own deadline and watchdog bound it.
+    // An audit export can sit between pages, or wait for its turn, longer
+    // than the default idle clock; its own watchdog and write checks bound it.
     const contentType = context.res.headers.get("Content-Type") ?? "";
     const streaming = STREAM_MEDIA_TYPES.some((type) =>
       contentType.startsWith(type),

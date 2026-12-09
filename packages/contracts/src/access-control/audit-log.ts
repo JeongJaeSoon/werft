@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  apiErrorCodeSchema,
   opaqueCursorSchema,
   timestampSchema,
   userIdSchema,
@@ -11,7 +12,6 @@ export const auditEventKindSchema = z.enum(AUDIT_EVENT_KIND_VALUES);
 
 export const AUDIT_EVENTS_LIMIT_DEFAULT = 50;
 export const AUDIT_EVENTS_LIMIT_MAX = 200;
-export const AUDIT_EXPORT_MAX_ROWS = 100_000;
 
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
 
@@ -136,8 +136,29 @@ export const auditExportEndSchema = z
   .object({
     kind: z.literal("end"),
     rows: z.number().int().nonnegative(),
+    // Always false and null now; kept for readers of releases that stopped
+    // at 100,000 rows.
     truncated: z.boolean(),
     next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
+// Sent before any row while other exports of the workspace come first:
+// `ahead` of them run or wait in this API process.
+export const auditExportWaitingSchema = z
+  .object({
+    kind: z.literal("waiting"),
+    ahead: z.number().int().positive(),
+  })
+  .strict();
+
+// Ends a stream in place of the end line when a page is refused or fails
+// after the rows began.
+export const auditExportErrorSchema = z
+  .object({
+    kind: z.literal("error"),
+    code: apiErrorCodeSchema,
+    message: z.string(),
   })
   .strict();
 
@@ -153,7 +174,9 @@ export const auditExportRowSchema = auditEventSchema
 
 export const auditExportLineSchema = z.union([
   auditExportRowSchema,
+  auditExportWaitingSchema,
   auditExportEndSchema,
+  auditExportErrorSchema,
 ]);
 
 export type AuditEventKind = z.infer<typeof auditEventKindSchema>;
@@ -168,3 +191,5 @@ export type CountAuditEventsResponse = z.infer<
   typeof countAuditEventsResponseSchema
 >;
 export type AuditExportEnd = z.infer<typeof auditExportEndSchema>;
+export type AuditExportWaiting = z.infer<typeof auditExportWaitingSchema>;
+export type AuditExportError = z.infer<typeof auditExportErrorSchema>;

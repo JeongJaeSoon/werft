@@ -1,8 +1,9 @@
 import {
-  AUDIT_EXPORT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE,
   type AuditExportEnd,
+  type AuditExportError,
   type AuditExportRow,
+  type AuditExportWaiting,
   countAuditEventsQuerySchema,
   countAuditEventsResponseSchema,
   listAuditEventsQuerySchema,
@@ -14,21 +15,21 @@ import {
   ApiHttpError,
   type ApiRouter,
   apiRoute,
+  isStorageUnavailable,
   jsonWithSchema,
+  storageUnavailableError,
 } from "../../app.ts";
 import { mapped, requireQuery } from "../errors.ts";
 
-// Export limits.
 const EXPORT_PAGE_ROWS = 500;
-const EXPORT_MAX_MS = 10 * 60_000;
 // As the session event stream: a credential check is good for this long,
 // the next starts halfway through, and a write blocked longer is a dead peer.
+// A waiting export says so again at this pace, which keeps proxies from
+// closing a quiet stream.
 const EXPORT_CHECK_MS = 15_000;
 
 export interface AuditLogRouteOptions {
-  maxRows?: number;
   pageRows?: number;
-  maxMs?: number;
   checkMs?: number;
 }
 
@@ -38,17 +39,66 @@ function wantsExport(accept: string | undefined): boolean {
     .some((part) => part.split(";")[0]?.trim() === AUDIT_EXPORT_MEDIA_TYPE);
 }
 
+interface Place {
+  /** Exports of the workspace before this one; 0 is this one's turn. */
+  ahead(): number;
+  /** Settles when an export before this one leaves. */
+  moved(): Promise<void>;
+  leave(): void;
+}
+
+/** Each workspace's exports in this process, first come first served. */
+function exportTurns() {
+  const lines = new Map<string, Array<() => void>>();
+  return {
+    join(workspace: string): Place {
+      const line = lines.get(workspace) ?? [];
+      lines.set(workspace, line);
+      let wake = () => {};
+      const turn = () => wake();
+      line.push(turn);
+      return {
+        ahead: () => line.indexOf(turn),
+        moved: () =>
+          new Promise<void>((resolve) => {
+            wake = resolve;
+          }),
+        leave() {
+          const index = line.indexOf(turn);
+          if (index < 0) return;
+          line.splice(index, 1);
+          if (line.length === 0) lines.delete(workspace);
+          for (const behind of line.slice(index)) behind();
+        },
+      };
+    },
+  };
+}
+
+async function errorLine(error: unknown): Promise<AuditExportError> {
+  const http = await mapped(() => Promise.reject(error)).catch(
+    (mappedError: unknown) => mappedError,
+  );
+  const known =
+    http instanceof ApiHttpError
+      ? http
+      : isStorageUnavailable(error)
+        ? storageUnavailableError()
+        : null;
+  return known
+    ? { kind: "error", code: known.code, message: known.message }
+    : { kind: "error", code: "INTERNAL_ERROR", message: "The export failed" };
+}
+
 export function registerAuditLogRoutes(
   router: ApiRouter,
   service: AuditLogService,
   options: AuditLogRouteOptions = {},
 ) {
-  const maxRows = options.maxRows ?? AUDIT_EXPORT_MAX_ROWS;
   const pageRows = options.pageRows ?? EXPORT_PAGE_ROWS;
-  const maxMs = options.maxMs ?? EXPORT_MAX_MS;
   const checkMs = options.checkMs ?? EXPORT_CHECK_MS;
-  // One export per workspace in this process.
-  const exporting = new Set<string>();
+  // One export per workspace runs in this process; the rest wait in line.
+  const turns = exportTurns();
 
   apiRoute(router, "countAuditEvents", async (context) => {
     const query = requireQuery(context, countAuditEventsQuerySchema);
@@ -67,22 +117,19 @@ export function registerAuditLogRoutes(
     }
 
     const { cursor: after, limit: _limit, ...filter } = query;
-    // Decided (and recorded) before the slot check, so a refused caller's
-    // attempt is on record whatever else is running.
     const exportPages = await mapped(() => service.startExport(caller, filter));
-    if (exporting.has(caller.ownerId)) {
-      context.header("Retry-After", "60");
-      throw new ApiHttpError(
-        429,
-        "RATE_LIMITED",
-        "An export of this workspace is already running",
-        true,
-      );
-    }
-    exporting.add(caller.ownerId);
+    // The first page is read before the response commits, so a bad cursor
+    // or a storage outage is still an ordinary error, waiting or not.
+    const first: AuditLogPage = await mapped(() =>
+      exportPages.page(after, pageRows),
+    );
+
+    const place = turns.join(caller.ownerId);
     const reauthenticate = context.get("reauthenticate");
-    const startedAt = Date.now();
     const closed = new AbortController();
+    const closedOnce = new Promise<void>((resolve) =>
+      closed.signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
     let onClose: (() => void) | undefined;
     const closeWith = (reason: string) => {
       if (closed.signal.aborted) return;
@@ -90,7 +137,7 @@ export function registerAuditLogRoutes(
       onClose?.();
     };
 
-    let verifiedUntil = startedAt + checkMs;
+    let verifiedUntil = Date.now() + checkMs;
     let inflight: Promise<boolean> | undefined;
     const verify = (): Promise<boolean> => {
       inflight ??= (async () => {
@@ -114,9 +161,11 @@ export function registerAuditLogRoutes(
       })();
       return inflight;
     };
-    // Runs whatever the export awaits: a slow page or a blocked write may
-    // not stretch how long a signed-out admin keeps receiving rows.
+    // Runs whatever the export awaits: a slow page, a blocked write or the
+    // wait for its turn may not stretch how long a signed-out admin keeps
+    // their place or receives rows.
     let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
     const arm = () => {
       watchdog = setTimeout(
         async () => {
@@ -130,27 +179,11 @@ export function registerAuditLogRoutes(
         Math.max(0, verifiedUntil - Date.now() - checkMs / 2),
       );
     };
-    const deadline = setTimeout(() => closeWith("deadline"), maxMs);
-    let finished = false;
     const finish = () => {
       finished = true;
       clearTimeout(watchdog);
-      clearTimeout(deadline);
-      exporting.delete(caller.ownerId);
+      place.leave();
     };
-
-    // The first page is read before the response commits, so a bad cursor
-    // or a storage outage is still an ordinary error.
-    let first: AuditLogPage;
-    try {
-      first = await mapped(() =>
-        exportPages.page(after, Math.min(pageRows, maxRows)),
-      );
-    } catch (error) {
-      closeWith("refused");
-      finish();
-      throw error;
-    }
     arm();
 
     context.header("Content-Type", AUDIT_EXPORT_MEDIA_TYPE);
@@ -182,6 +215,24 @@ export function registerAuditLogRoutes(
         }
       };
       try {
+        for (;;) {
+          // Taken before the write, so a move during it is not missed.
+          const moved = place.moved();
+          const ahead = place.ahead();
+          if (ahead === 0) break;
+          const waiting: AuditExportWaiting = { kind: "waiting", ahead };
+          if (!(await write(waiting))) return;
+          let pause: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            moved,
+            closedOnce,
+            new Promise<void>((resolve) => {
+              pause = setTimeout(resolve, checkMs);
+            }),
+          ]);
+          clearTimeout(pause);
+          if (closed.signal.aborted) return;
+        }
         let page = first;
         let rows = 0;
         for (;;) {
@@ -193,27 +244,26 @@ export function registerAuditLogRoutes(
             if (!(await write(row))) return;
             rows += 1;
           }
-          const remaining = maxRows - rows;
-          if (page.next_cursor === null || remaining <= 0) {
+          if (page.next_cursor === null) {
             const end: AuditExportEnd = {
               kind: "end",
               rows,
-              truncated: page.next_cursor !== null,
-              next_cursor: page.next_cursor,
+              truncated: false,
+              next_cursor: null,
             };
             await write(end);
             return;
           }
-          // A refusal (demoted, removed) or a storage error ends the export
-          // without its end line, which is how the reader knows.
-          page = await exportPages.page(
-            page.next_cursor,
-            Math.min(pageRows, remaining),
-          );
+          try {
+            // A refusal (demoted, removed) or a storage error.
+            page = await exportPages.page(page.next_cursor, pageRows);
+          } catch (error) {
+            await write(await errorLine(error));
+            closeWith("read_failed");
+            return;
+          }
           if (closed.signal.aborted) return;
         }
-      } catch {
-        closeWith("read_failed");
       } finally {
         finish();
       }

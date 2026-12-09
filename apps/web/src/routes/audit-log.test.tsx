@@ -2,22 +2,21 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
   type AuditEvent,
-  AUDIT_EXPORT_MAX_ROWS as CONTRACT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE as CONTRACT_MEDIA_TYPE,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
-import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
+import { json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, within, waitFor } = await appHarness();
 // After the harness: Radix Popover portals only when it found a DOM at import.
 const {
-  AUDIT_EXPORT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE,
   AUDIT_PAGE_SIZE,
   continuesRequest,
   exportEnd,
+  exportFile,
   queryOf,
 } = await import("./audit-log.tsx");
 
@@ -483,15 +482,16 @@ describe("설정 › 감사 기록", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("내보내기는 끝 줄이 온 파일만 저장하고, 상한에서 멈추면 이어서 받게 한다", async () => {
+  test("내보내기는 끝 줄이 온 파일만 저장하고, 오류 줄이나 옛 서버의 100,000행 멈춤은 저장하지 않는다", async () => {
     const user = await setupUser();
     const line = JSON.stringify({ ...row({}), cursor: "c-row" });
     const exports = [
       // Cut: no end line.
       `${line}\n`,
-      `${line}\n{"kind":"end","rows":${AUDIT_EXPORT_MAX_ROWS},"truncated":true,"next_cursor":"c-next"}\n`,
-      // The rest, cut once, then whole.
-      `${line}\n`,
+      // A page refused after the rows began.
+      `${line}\n{"kind":"error","code":"FORBIDDEN","message":"no longer allowed"}\n`,
+      // An earlier server stopped here.
+      `${line}\n{"kind":"end","rows":100000,"truncated":true,"next_cursor":"c-next"}\n`,
       `${line}\n{"kind":"end","rows":1,"truncated":false,"next_cursor":null}\n`,
     ];
     const saved: Blob[] = [];
@@ -530,49 +530,121 @@ describe("설정 › 감사 기록", () => {
       );
       expect(button().className).toContain(tall);
 
-      await user.click(button());
-      expect(
-        await screen.findByText(
-          /내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다/,
-        ),
-      ).toBeTruthy();
-      expect(saved.length).toBe(0);
-
-      await user.click(button());
-      expect(await screen.findByText(/100,000행에서 멈췄습니다/)).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      const resume = () =>
-        screen.getByRole("button", { name: "이어서 내보내기" });
-      expect(resume().className).toContain(tall);
-      await user.click(resume());
-      expect(
-        await screen.findByText(
-          /내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다/,
-        ),
-      ).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      // The failure kept where to continue from.
-      await user.click(resume());
-      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
-      expect(saved.length).toBe(2);
-      expect(names).toHaveLength(2);
-      for (const name of names) {
-        expect(name).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
+      for (const kind of ["cut", "error", "earlier server"]) {
+        await user.click(button());
+        await screen.findByRole("button", { name: "내보내기" });
+        expect(
+          await screen.findByText(
+            /내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다/,
+          ),
+          kind,
+        ).toBeTruthy();
+        expect(saved.length, kind).toBe(0);
       }
-      const resumed = api.calls
+
+      await user.click(button());
+      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
+      expect(saved.length).toBe(1);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
+      const cursors = api.calls
         .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
         .map((call) => new URLSearchParams(call.search).get("cursor"));
-      expect(resumed).toEqual([null, null, "c-next", "c-next"]);
-      expect(
-        screen.queryByRole("button", { name: "이어서 내보내기" }),
-      ).toBeNull();
+      expect(cursors).toEqual([null, null, null, null]);
     } finally {
       URL.createObjectURL = create;
       URL.revokeObjectURL = revoke;
       click.mockRestore();
     }
+  });
+
+  test("차례를 기다리는 동안 앞의 수를 보이고, 저장한 파일에는 기다림 줄이 없다", async () => {
+    const user = await setupUser();
+    const line = JSON.stringify({ ...row({}), cursor: "c-row" });
+    const end = `{"kind":"end","rows":1,"truncated":false,"next_cursor":null}`;
+    let push: (text: string) => void = () => {};
+    let close: () => void = () => {};
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        const encoder = new TextEncoder();
+        push = (text) => controller.enqueue(encoder.encode(text));
+        close = () => controller.close();
+      },
+    });
+    const saved: Blob[] = [];
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = (file: Blob) => {
+      saved.push(file);
+      return "blob:test";
+    };
+    URL.revokeObjectURL = () => {};
+    const click = spyOn(
+      HTMLAnchorElement.prototype,
+      "click",
+    ).mockImplementation(() => {});
+    try {
+      renderAt(
+        PAGE,
+        routes((request?: Request) =>
+          request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
+            ? new Response(body, {
+                headers: { "content-type": CONTRACT_MEDIA_TYPE },
+              })
+            : page([row({})]),
+        ),
+      );
+      await table();
+      await user.click(screen.getByRole("button", { name: "내보내기" }));
+      // The second line arrives split, as a network may cut it.
+      push(`{"kind":"waiting","ahead":2}\n{"kind":"wai`);
+      expect(
+        await screen.findByText(
+          "차례를 기다리는 중입니다. 이 워크스페이스의 내보내기 2개가 먼저입니다.",
+        ),
+      ).toBeTruthy();
+      push(`ting","ahead":1}\n`);
+      expect(
+        await screen.findByText(
+          "차례를 기다리는 중입니다. 이 워크스페이스의 내보내기 1개가 먼저입니다.",
+        ),
+      ).toBeTruthy();
+      push(`${line}\n${end}\n`);
+      close();
+      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
+      expect(saved).toHaveLength(1);
+      expect(await saved[0]?.text()).toBe(`${line}\n${end}\n`);
+    } finally {
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+      click.mockRestore();
+    }
+  });
+
+  test("exportFile keeps every byte after the waiting lines, a row split across chunks included", async () => {
+    const encoder = new TextEncoder();
+    const row1 = JSON.stringify({
+      ...row({ action: "멤버.관리" }),
+      cursor: "1",
+    });
+    const text = `{"kind":"waiting","ahead":1}\n${row1}\n{"kind":"end","rows":1,"truncated":false,"next_cursor":null}\n`;
+    const bytes = encoder.encode(text);
+    // Cut inside a multi-byte character of the row.
+    const cut =
+      encoder.encode(`{"kind":"waiting","ahead":1}\n`).length +
+      encoder.encode(row1.slice(0, row1.indexOf("멤"))).length +
+      1;
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, cut));
+        controller.enqueue(bytes.subarray(cut));
+        controller.close();
+      },
+    });
+    const waits: number[] = [];
+    const file = await exportFile(body, (ahead) => waits.push(ahead));
+    expect(waits).toEqual([1]);
+    expect(await file.text()).toBe(text.slice(text.indexOf("\n") + 1));
   });
 
   test("화면을 떠나면 진행 중인 내보내기를 끊고 그 파일을 저장하지 않는다", async () => {
@@ -653,23 +725,6 @@ describe("설정 › 감사 기록", () => {
         .map((call) => new URLSearchParams(call.search).get("cursor")),
     ).toEqual([null, "m2"]);
   });
-
-  test("다른 내보내기가 진행 중이면 그렇다고 말한다", async () => {
-    const user = await setupUser();
-    renderAt(
-      PAGE,
-      routes((request?: Request) =>
-        request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
-          ? apiError(429, "RATE_LIMITED", "busy", true)
-          : page([row({})]),
-      ),
-    );
-    await table();
-    await user.click(screen.getByRole("button", { name: "내보내기" }));
-    expect(
-      await screen.findByText(/다른 내보내기가 진행 중입니다/),
-    ).toBeTruthy();
-  });
 });
 
 describe("exportEnd", () => {
@@ -724,9 +779,8 @@ describe("exportEnd", () => {
     ).toEqual(["내보내기", "Export", "エクスポート"]);
   });
 
-  test("the copies are the contract's", () => {
+  test("the copy is the contract's", () => {
     expect(AUDIT_EXPORT_MEDIA_TYPE).toBe(CONTRACT_MEDIA_TYPE);
-    expect(AUDIT_EXPORT_MAX_ROWS).toBe(CONTRACT_MAX_ROWS);
   });
 
   test("a row continues the request of the row above only with the same id", () => {
