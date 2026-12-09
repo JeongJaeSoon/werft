@@ -700,9 +700,9 @@ export async function startFakeGitHub(
         },
       };
     }
-    const limit = rateLimited();
-    if (limit) {
-      return { status: limit.status, payload: await limit.json() };
+    const waited = rateLimited();
+    if (waited) {
+      return { status: waited.status, payload: await waited.json() };
     }
     const shas: string[] = [];
     for (let n = 0; typeof variables[`o${n}`] === "string"; n += 1) {
