@@ -380,13 +380,17 @@ describe("conversation turns (0345)", () => {
       ).id;
     });
 
-    const take = (key: string, body: string) =>
+    const take = (
+      key: string,
+      body: string,
+      topicId: ConversationTopicId | null = null,
+    ) =>
       createPostgresConversationInputStore(db).takeWebInput({
         workspaceId,
         agentId,
         requesterUserId: personId,
         conversationId: dmId,
-        topicId: null,
+        topicId,
         clientMessageId: clientMessageIdSchema.parse(key),
         body,
       });
@@ -519,7 +523,9 @@ describe("conversation turns (0345)", () => {
          VALUES ($1, $2, $3, $4, 2, 'user', $5, 'key-old', 'written before', 'not_target')`,
         [oldId, workspaceId, agentId, first.receipt.topicId, personId],
       );
-      expect(await take("key-old", "written before")).toMatchObject({
+      expect(
+        await take("key-old", "written before", first.receipt.topicId),
+      ).toMatchObject({
         outcome: "replayed",
         receipt: { inputId: oldId },
       });
