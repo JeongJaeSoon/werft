@@ -180,8 +180,8 @@ const BUDGET_BYTES: Record<string, number> = {
   // bytes over that, at 172,810 (10 over its budget), so it takes 128 bytes
   // more; ./forms, at 169,836, fits. Workspace MCP servers sized rather than
   // counted (the session's byte measure, the servers left out and why, and
-  // each server's `session_left_out`) put ./schemas at 172,936 (8 over) and
-  // ./forms at 169,914 (58 over), so each takes 128 bytes more.
+  // each server's `session_left_out`) put ./schemas at 172,940 (12 over) and
+  // ./forms at 169,920 (64 over), so each takes 128 bytes more.
   "./schemas": 169 * 1024,
   "./forms": 166 * 1024,
 };
