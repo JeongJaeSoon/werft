@@ -31,11 +31,11 @@ Select the tag from the [package contract](/run-server/self-hosting/reference/pa
 
 A host installed from the release bundle (`werft-test-ops-<tag>.tar.gz`) has no checkout and no Bun. The bundle's `scripts/test-ops.sh` refuses `upgrade`, `backup`, `reseed` and `restore-drill` (`… is not in the release bundle`), so prepare the host before you upgrade.
 
-1. Install Bun 1.3.14 (the repository's `packageManager` is `bun@1.3.14`). On a glibc Linux host with Docker you can copy the executable out of the image the repository pins. If you install it another way, check that `bun --version` prints `1.3.14`.
+1. Install Bun 1.4.5 (the repository's `packageManager` is `bun@1.4.5`). On a glibc Linux host with Docker you can copy the executable out of the image the repository pins. If you install it another way, check that `bun --version` prints `1.4.5`.
 
 ```bash
 mkdir -p ~/.local/bin
-docker create --name bun-copy oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+docker create --name bun-copy oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 docker cp bun-copy:/usr/local/bin/bun ~/.local/bin/bun
 docker rm bun-copy
 ~/.local/bin/bun --version

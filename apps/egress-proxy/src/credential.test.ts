@@ -4396,13 +4396,13 @@ describe("startCredentialProxy", () => {
     expect(whole.status).toBe(502);
     expect(await whole.text()).toBe("upstream connection failed\n");
 
-    // Past bytes that went out with the head: the answer breaks off there.
+    // Past bytes that went out with the head: the connection is cut there,
+    // so the worker reads a broken answer, not a short one that looks whole.
     mode = "split";
     const cut = await messages(server.port);
     expect(cut.status).toBe(200);
     sendRest();
-    const received = await cut.text().catch(() => "<broken>");
-    expect(received).not.toContain(PROVIDER_KEY);
+    expect(await cut.text().catch(() => "<broken>")).toBe("<broken>");
 
     mode = "encoded";
     expect((await messages(server.port)).status).toBe(502);

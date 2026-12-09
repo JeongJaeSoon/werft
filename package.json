@@ -2,7 +2,7 @@
   "name": "werft",
   "private": true,
   "license": "PolyForm-Small-Business-1.0.0",
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",
-    "@types/bun": "1.3.14",
+    "@types/bun": "1.4.5",
     "playwright-core": "1.64.1",
     "typescript": "5.9.2"
   },
