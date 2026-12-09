@@ -1,6 +1,6 @@
-import type { Database } from "@werft-ai/db";
+import { type Database, DatabaseIdentityStore } from "@werft-ai/db";
 import type { IdentityStore } from "@werft-ai/platform";
-import { DatabaseIdentityStore, issueSetupToken } from "../api/auth.ts";
+import { issueSetupToken } from "../api/auth.ts";
 
 /** The token alone, or null when an admin exists, for the tests' admin. */
 export async function issueTestSetupToken(
