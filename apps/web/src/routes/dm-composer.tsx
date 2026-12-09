@@ -72,7 +72,8 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * when it is null. While the agent takes no one-to-one conversations (`off`)
  * a notice stands in its place; text written before it turned off stays
  * shown in the closed field. While its rollout is not on (`notOn`) the field
- * is closed under the line a sent message would get.
+ * is closed under a line that says what sending would do, not the line a
+ * sent message gets, so a topic showing both never says it twice.
  */
 export function DmComposer({
   agentId,
@@ -204,7 +205,7 @@ export function DmComposer({
           data-dm="not-on"
           className="rounded-card bg-secondary px-3 py-2"
         >
-          {t("dm.notStarted.notOn")}
+          {t("dm.composer.notOn")}
         </Text>
       ) : (
         <SlackUnlinked />

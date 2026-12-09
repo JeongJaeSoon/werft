@@ -250,6 +250,26 @@ export function expireUnmirroredInputs(
   });
 }
 
+/**
+ * Whether the web turn `turn` (an alias) holds an answer its topic's mirror
+ * has yet to give a Slack thread: the topic has none, and a web input of it
+ * is still owed its post, no send of it settled. False once the topic has
+ * its thread, or each such mirror is in Slack, unconfirmed, failed or left
+ * on the web: the answer then goes where the reply store puts it, or nowhere.
+ */
+export const replyAwaitsMirror = (turn: SQL) => sql`(
+  ${turn}.slack_installation_id IS NULL
+  AND ${turn}.state = 'decided' AND ${turn}.decision = 'reply'
+  AND EXISTS (
+    SELECT 1 FROM conversation_topics mt
+    JOIN conversation_inputs mi ON mi.topic_id = mt.id
+    WHERE mt.id = ${turn}.topic_id AND mt.slack_thread_ts IS NULL
+      AND mi.requester_kind = 'user'
+      AND mi.slack_mirror = 'pending' AND mi.slack_ts IS NULL
+      AND (NOT EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id)
+        OR EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id
+          AND mo.status IN ('pending', 'sending')))))`;
+
 type InputRow = {
   id: string;
   topic_id: string;

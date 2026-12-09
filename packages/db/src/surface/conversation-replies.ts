@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
+import { replyAwaitsMirror } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -43,6 +44,7 @@ export function createPostgresConversationReplies(
         slack_app_id: string | null;
         requester_name: string | null;
         requester_locale: UserLocale | null;
+        awaits_mirror: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
@@ -55,7 +57,8 @@ export function createPostgresConversationReplies(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
-            u.display_name AS requester_name, u.locale AS requester_locale
+            u.display_name AS requester_name, u.locale AS requester_locale,
+            ${replyAwaitsMirror(sql`t`)} AS awaits_mirror
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A web turn holds no install: its answer goes where the topic's
@@ -100,7 +103,7 @@ export function createPostgresConversationReplies(
         turn.channel_id === null ||
         !turn.thread_ts
       ) {
-        return "no_thread";
+        return turn.awaits_mirror ? "mirror_pending" : "no_thread";
       }
       const name = turn.requester_name?.replace(/\s+/g, " ").trim();
       const enqueued = await outbox.enqueue({

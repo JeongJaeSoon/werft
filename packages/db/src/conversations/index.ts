@@ -17,6 +17,7 @@ export {
 export {
   dropInputMirror,
   expireUnmirroredInputs,
+  replyAwaitsMirror,
   threadTopicInputs,
   unmirroredWebInputs,
 } from "./conversation-inputs.ts";
