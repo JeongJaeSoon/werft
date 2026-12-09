@@ -361,6 +361,44 @@ describe("a summary fold", () => {
     expect(run.log).toEqual(["claim", "release"]);
   });
 
+  test("a 529 is waited as a 429 that asks for no wait, under the same key, and the answer after it is folded", async () => {
+    const run = folderOf({
+      answer: (request) =>
+        request.attempt <= 2
+          ? {
+              outcome: "provider_error",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              status: 529,
+              retryable: true,
+            }
+          : {
+              outcome: "answered",
+              callId: conversationCallIdSchema.parse(randomUUID()),
+              value: "people talked about the release",
+            },
+    });
+    expect(await run.folder.fold(subject)).toBe("written");
+    expect(run.slept).toEqual([10_000, 20_000]);
+    expect(run.calls.map((call) => call.attempt)).toEqual([1, 2, 3]);
+    expect(new Set(run.calls.map((call) => String(call.callKey))).size).toBe(1);
+    expect(run.written).toHaveLength(1);
+  });
+
+  test("a 503 is no limit: the fold ends failed after its one call, with no wait", async () => {
+    const run = folderOf({
+      answer: () => ({
+        outcome: "provider_error",
+        callId: conversationCallIdSchema.parse(randomUUID()),
+        status: 503,
+        retryable: true,
+      }),
+    });
+    expect(await run.folder.fold(subject)).toBe("failed");
+    expect(run.slept).toEqual([]);
+    expect(run.calls).toHaveLength(1);
+    expect(run.written).toEqual([]);
+  });
+
   test("a wait past what its hold leaves for one more call ends the fold failed, the summary as it is", async () => {
     const run = folderOf({
       answer: () => ({
