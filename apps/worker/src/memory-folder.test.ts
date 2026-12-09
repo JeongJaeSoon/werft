@@ -1075,11 +1075,18 @@ describe("the agent's memory folder on a worker", () => {
           taken: 2,
           unread: 2,
         });
+        // The index goes in a request of its own, before the new files.
         expect(asked).toEqual([
           {
             ...SCOPE,
             files: [
               { path: "MEMORY.md", base_revision: 3, body: "- edited\n" },
+            ],
+            unread: [],
+          } as never,
+          {
+            ...SCOPE,
+            files: [
               {
                 path: "project_deploy.md",
                 base_revision: null,
