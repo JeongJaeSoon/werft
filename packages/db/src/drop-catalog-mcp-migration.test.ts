@@ -4,7 +4,6 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import {
@@ -27,6 +26,7 @@ const RETIRED = "installation catalog MCP servers are retired";
 describe("the catalog MCP tables are dropped", () => {
   let client: PGlite;
   let before: string;
+  let through: string;
   const workspaceId = randomUUID();
   const agentId = randomUUID();
   const catalogVersionId = randomUUID();
@@ -122,12 +122,15 @@ describe("the catalog MCP tables are dropped", () => {
     await insertValue("mcp:gone");
     await insertValue("connection:c");
 
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    // Through the drop only: a later migration drops a restore table too.
+    through = migrationsThrough(CATALOG_MCP_DROP);
+    await migrate(drizzle(client), { migrationsFolder: through });
   });
 
   afterAll(async () => {
     await client.close();
     rmSync(before, { recursive: true, force: true });
+    rmSync(through, { recursive: true, force: true });
   });
 
   test("the catalog tables are gone; the restore tables keep their rows", async () => {

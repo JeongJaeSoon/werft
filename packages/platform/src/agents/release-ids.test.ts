@@ -478,6 +478,24 @@ describe("resolveReleaseContent", () => {
     expect(withPerTool({ mcp__werft_docs__x: "deny" }).ok).toBe(true);
   });
 
+  test("a policy naming both built-in servers' tools is refused for github first, with its own reason", () => {
+    const both = resolveReleaseContent(
+      agentCardSchema.parse({
+        ...card,
+        capabilities: {
+          ...card.capabilities,
+          tool_policy: {
+            per_tool: { mcp__werft__guide: "deny", mcp__github__read: "ask" },
+          },
+        },
+      }),
+      run,
+    );
+    expect(!both.ok && both.error.message).toBe(
+      "mcp__github__read belongs to the built-in github server, whose tools follow the agent's GitHub settings, not this policy",
+    );
+  });
+
   test("refuses a card on a model the connection does not offer", () => {
     const resolved = resolveReleaseContent(
       { ...card, model: "claude-haiku-5" },

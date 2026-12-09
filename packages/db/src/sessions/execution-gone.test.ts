@@ -1,0 +1,301 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import * as schema from "../schema.ts";
+import {
+  attempts,
+  executions,
+  sessions,
+  turns,
+  unassignedSessions,
+  workerLaunches,
+} from "../schema.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+
+/**
+ * What confirmExecutionGoneAtomic must keep however its steps are arranged:
+ * one transaction, and its locks taken in one order.
+ */
+
+const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let gateway: WorkerGateway;
+let statements: string[];
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  statements = [];
+  db = drizzle(client, {
+    schema,
+    logger: { logQuery: (query) => statements.push(query) },
+  });
+  gateway = testWorkerGateway(db, CATALOG);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+/** A worker whose turn is still open when its execution is seen gone. */
+async function turnInFlight() {
+  const worker = await claimedSession(db, gateway, OWNER);
+  const first = await gateway.nextInput(worker.principal, worker.scope);
+  if (!first.input) throw new Error("no input delivered");
+  return worker;
+}
+
+/**
+ * A worker between turns, its turn checkpointed, with input queued behind
+ * it: once gone, its session is signalled for the next worker.
+ */
+async function idleWithInputQueued() {
+  const worker = await turnInFlight();
+  const { principal, scope } = worker;
+  await gateway.finalize(principal, {
+    ...scope,
+    turn_id: "1",
+    finalize_key: `${scope.attempt_id}:1`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `manifests/${scope.session_id}/0`,
+      manifest_sha256: createHash("sha256").update("manifest").digest("hex"),
+    },
+  });
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: OWNER,
+    sessionId: worker.sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message: "next input",
+    limits: LIMITS,
+  });
+  expect(appended.outcome).toBe("accepted");
+  return worker;
+}
+
+/** Everything the exit settles, as one comparable value. */
+async function settledState(sessionId: string, executionId: string) {
+  const [launch] = await db
+    .select({ slotReleasedAt: workerLaunches.slotReleasedAt })
+    .from(workerLaunches)
+    .where(eq(workerLaunches.executionId, executionId));
+  const [execution] = await db
+    .select({ observed: executions.observedState })
+    .from(executions)
+    .where(eq(executions.id, executionId));
+  const attemptStates = await db
+    .select({ state: attempts.state })
+    .from(attempts)
+    .where(eq(attempts.executionId, executionId));
+  const [session] = await db
+    .select({
+      executionId: sessions.executionId,
+      leaseEpoch: sessions.leaseEpoch,
+      admissionState: sessions.admissionState,
+      status: sessions.status,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  const turnStatuses = await db
+    .select({ sequence: turns.sequence, status: turns.status })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(turns.sequence);
+  const signalled = await db
+    .select({ sessionId: unassignedSessions.sessionId })
+    .from(unassignedSessions)
+    .where(eq(unassignedSessions.sessionId, sessionId));
+  return {
+    slotReleased: launch?.slotReleasedAt != null,
+    observed: execution?.observed,
+    attempts: attemptStates.map(({ state }) => state),
+    session,
+    turns: turnStatuses,
+    signalled: signalled.length,
+  };
+}
+
+/** Makes every statement of `kind` on `table` fail, as a storage fault would. */
+async function failEvery(kind: "INSERT" | "UPDATE", table: string) {
+  await client.exec(`
+    CREATE FUNCTION test_storage_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'storage fault'; END $$;
+    CREATE TRIGGER test_storage_fault BEFORE ${kind} ON ${table}
+      FOR EACH STATEMENT EXECUTE FUNCTION test_storage_fault();
+  `);
+}
+
+function confirm(executionId: string) {
+  return createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId,
+    now: new Date(),
+  });
+}
+
+/**
+ * The tables the transaction locks, by its first statement that locks a row
+ * of each: a FOR UPDATE read, or a write.
+ */
+function lockOrder(logged: readonly string[]): string[] {
+  const order: string[] = [];
+  for (const statement of logged) {
+    const text = statement.replace(/\s+/g, " ").trim();
+    const table =
+      /^update "(\w+)"/i.exec(text)?.[1] ??
+      /^insert into "(\w+)"/i.exec(text)?.[1] ??
+      /^delete from "(\w+)"/i.exec(text)?.[1] ??
+      (/ for (update|no key update|share)\b/i.test(text)
+        ? / from "(\w+)"/i.exec(text)?.[1]
+        : undefined);
+    if (table !== undefined && !order.includes(table)) order.push(table);
+  }
+  return order;
+}
+
+describe("confirmExecutionGoneAtomic: one transaction", () => {
+  test("a fault in its last write, the next worker's signal, leaves every earlier step undone", async () => {
+    const worker = await idleWithInputQueued();
+    const before = await settledState(worker.sessionId, worker.executionId);
+    await failEvery("INSERT", "unassigned_sessions");
+
+    await expect(confirm(worker.executionId)).rejects.toThrow();
+
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual(
+      before,
+    );
+    expect(before.slotReleased).toBe(false);
+    expect(before.session?.executionId).toBe(worker.executionId);
+    expect(before.signalled).toBe(0);
+  });
+
+  test("a fault at the receipts of a turn left unknown leaves the turn, the attempt, the execution and the slot as they were", async () => {
+    const worker = await turnInFlight();
+    const before = await settledState(worker.sessionId, worker.executionId);
+    await failEvery("UPDATE", "receipts");
+
+    await expect(confirm(worker.executionId)).rejects.toThrow();
+
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual(
+      before,
+    );
+    expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
+  });
+
+  test("a fault at the session's end state undoes the confirmed exit: the slot stays held and the execution unobserved", async () => {
+    const worker = await turnInFlight();
+    const before = await settledState(worker.sessionId, worker.executionId);
+    await failEvery("UPDATE", "sessions");
+    statements.length = 0;
+
+    await expect(confirm(worker.executionId)).rejects.toThrow();
+
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes.indexOf("worker_launches")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("executions")).toBeGreaterThanOrEqual(0);
+    expect(writes.indexOf("turns")).toBeGreaterThanOrEqual(0);
+    expect(writes.at(-1)).toBe("sessions");
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual(
+      before,
+    );
+    expect(before.slotReleased).toBe(false);
+    expect(before.observed).not.toBe("terminated");
+    expect(before.attempts).toEqual(["running"]);
+    expect(before.turns.map(({ status }) => status)).toEqual(["running"]);
+    expect(before.session?.admissionState).toBe("active");
+  });
+
+  test("without the fault, both exits settle: the idle one signals its session, the one in flight leaves its turn unknown", async () => {
+    const idle = await idleWithInputQueued();
+    await confirm(idle.executionId);
+    const idleAfter = await settledState(idle.sessionId, idle.executionId);
+    expect(idleAfter.slotReleased).toBe(true);
+    expect(idleAfter.observed).toBe("terminated");
+    expect(idleAfter.session?.executionId).toBeNull();
+    expect(idleAfter.signalled).toBe(1);
+
+    const busy = await turnInFlight();
+    await confirm(busy.executionId);
+    const busyAfter = await settledState(busy.sessionId, busy.executionId);
+    expect(busyAfter.attempts).toEqual(["lost"]);
+    expect(busyAfter.turns.map(({ status }) => status)).toEqual([
+      "outcome_unknown",
+    ]);
+    expect(busyAfter.session?.admissionState).toBe("recovery_required");
+  });
+});
+
+describe("confirmExecutionGoneAtomic: lock order", () => {
+  test("an idle worker's exit locks the launch, then the session, then the rest in this order", async () => {
+    const worker = await idleWithInputQueued();
+    statements.length = 0;
+
+    await confirm(worker.executionId);
+
+    expect(lockOrder(statements)).toEqual([
+      "worker_launches",
+      "sessions",
+      "attempts",
+      "executions",
+      "worker_credentials",
+      "turns",
+      "pending_requests",
+      "receipts",
+      "unassigned_sessions",
+    ]);
+  });
+
+  test("an exit with a turn in flight locks the launch, then the session, then the rest in this order", async () => {
+    const worker = await turnInFlight();
+    statements.length = 0;
+
+    await confirm(worker.executionId);
+
+    expect(lockOrder(statements)).toEqual([
+      "worker_launches",
+      "sessions",
+      "attempts",
+      "pending_requests",
+      "executions",
+      "worker_credentials",
+      "turns",
+      "control_intents",
+      "receipts",
+      "events",
+    ]);
+  });
+});

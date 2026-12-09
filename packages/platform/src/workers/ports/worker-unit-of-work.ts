@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   MemoryAccess,
   ModelCutCause,
@@ -13,6 +14,7 @@ import type {
   SessionExtension,
   SpecSource,
   WorkerEvent,
+  WorkspaceMcpLeftOut,
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
@@ -81,6 +83,9 @@ export type WorkerBinding = {
   // Absent or empty for a session that started with no workspace server on,
   // and for one whose servers all lost their tools before it started.
   workspaceMcp?: readonly SessionWorkspaceMcp[];
+  // The servers the snapshot left out, whole; absent when none was. Only a
+  // worker that announced `workspace_mcp_ordered` is bound to such a session.
+  workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
   githubMcp?: SessionGitHubMcp | null;
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.
@@ -164,6 +169,11 @@ export type ClaimInput = {
   // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
+  // The worker announced `workspace_mcp_ordered`. A session whose claim would
+  // hold more than SESSION_WORKSPACE_MCP_SERVERS_MAX workspace servers, or
+  // whose snapshot left servers out, is not bound to one that did not: that
+  // worker's claim schema refuses the first and never tells the second.
+  workspaceMcpOrdered?: true;
   // The worker announced `qualified_extension_names`. A session that pinned
   // a repository skill's `<source>:<name>` is not bound to one that did not:
   // that worker's claim schema refuses the name.
@@ -174,12 +184,7 @@ export type ClaimInput = {
   renamedExtensionPlugins?: true;
 };
 
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages";
+export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
 
 export type EgressIssue = {
   providerHash: Uint8Array;
@@ -313,6 +318,8 @@ export type ClaimResult =
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
   | { outcome: "workspace_mcp_wide_unsupported" }
+  // As above, for `workspace_mcp_ordered`.
+  | { outcome: "workspace_mcp_ordered_unsupported" }
   // The session pinned a `<source>:<name>` extension and this worker did not
   // announce `qualified_extension_names`. Nothing was bound and no token rotated.
   | { outcome: "qualified_extension_names_unsupported" }

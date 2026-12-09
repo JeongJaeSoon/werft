@@ -5,6 +5,7 @@ import {
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
 import {
+  builtinMcpPath,
   type ClaimedMcpServer,
   GITHUB_MCP_ENDPOINT,
   githubMcpBinding,
@@ -23,7 +24,7 @@ import {
  * Where the proxy sends the built-in server's exchanges: a path, which it
  * resolves against the authorizer it asked, a listener no worker reaches.
  */
-export const GITHUB_MCP_UPSTREAM_PATH = "/mcp/github";
+export const GITHUB_MCP_UPSTREAM_PATH = builtinMcpPath(GITHUB_MCP_SERVER);
 
 /**
  * The `/mcp/github` route: the release carries GitHub settings, the agent's
