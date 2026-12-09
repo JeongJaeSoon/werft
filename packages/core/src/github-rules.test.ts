@@ -18,6 +18,8 @@ describe("GitHub 규칙의 web 출입구", () => {
     expect(githubRefNamesAgentBranch("release/*")).toBe(false);
     expect(githubRefNamesAgentBranch("main")).toBe(false);
     expect(githubRefNamesAgentBranch("agent")).toBe(false);
+    expect(githubRefNamesAgentBranch("agents")).toBe(false);
+    expect(githubRefNamesAgentBranch("agentx")).toBe(false);
     expect(githubRefNamesAgentBranch("a.ent/x")).toBe(false);
     expect(githubRefNamesAgentBranch("Agent/x")).toBe(false);
   });
