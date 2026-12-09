@@ -299,23 +299,24 @@ export const slackAppSettingsSchema = z
   })
   .strict();
 
-/** How many bots one agent answers; a handful is all agents talk with. */
-export const SLACK_ALLOWED_BOTS_MAX = 20;
-
 /**
  * Bot-started turns one Slack thread runs in a row with no person writing
  * there; the next bot mention stops it (the `botTurnLimit` notice names it).
  */
 export const SLACK_BOT_TURN_LIMIT = 5;
 
-/** `gone`: Slack deleted or deactivated the bot, or no longer lists it. */
-export const SLACK_BOT_STATE_VALUES = ["active", "gone"] as const;
+/**
+ * `gone`: Slack deleted or deactivated the bot, or no longer lists it.
+ * `unverified`: allowed and still answered, but outside the part of a large
+ * workspace's list that was read, so not checked now.
+ */
+export const SLACK_BOT_STATE_VALUES = ["active", "gone", "unverified"] as const;
 
 /** A bot of the agent's Slack workspace, and whether the agent answers it. */
 export const slackBotSchema = z
   .object({
     user_id: slackIdSchema,
-    /** Null when Slack lists it no longer. */
+    /** Null when Slack lists it no longer, or it is unverified. */
     name: z.string().min(1).max(255).nullable(),
     state: z.enum(SLACK_BOT_STATE_VALUES),
     allowed: z.boolean(),
@@ -349,7 +350,6 @@ export const putSlackAppBotsRequestSchema = z
   .object({
     allowed_user_ids: z
       .array(slackIdSchema)
-      .max(SLACK_ALLOWED_BOTS_MAX)
       .refine((ids) => new Set(ids).size === ids.length, {
         message: "must not repeat a bot",
       }),

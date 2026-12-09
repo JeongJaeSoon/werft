@@ -334,6 +334,9 @@ export const slackJa = {
   "slack.botsSave": "保存",
   "slack.botsSaved": "応答するボットを保存しました。",
   "slack.botGone": "Slack から削除済み",
+  "slack.botUnverified": "未確認",
+  "slack.botsUnverifiedHint":
+    "Slack ワークスペースが大きいため、「未確認」のボットは今は確認できませんでした。保存されており、そのまま動作します。",
   "slack.botsTruncated":
     "ワークスペースが大きく、Slack の一覧を最後まで読めませんでした。上にないボットは Slack ユーザー ID で追加してください。追加するとすぐに保存されます。",
   "slack.botAddById": "Slack ユーザー ID で追加",

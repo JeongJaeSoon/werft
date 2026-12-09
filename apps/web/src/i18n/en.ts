@@ -332,6 +332,9 @@ export const slackEn = {
   "slack.botsSave": "Save",
   "slack.botsSaved": "Bots to answer saved.",
   "slack.botGone": "Gone from Slack",
+  "slack.botUnverified": "Not checked",
+  "slack.botsUnverifiedHint":
+    "The Slack workspace is too large to check bots marked “Not checked” now. They are saved and still work.",
   "slack.botsTruncated":
     "The workspace is too large to read Slack's whole list. Add a bot missing above by its Slack user ID; it is saved at once.",
   "slack.botAddById": "Add by Slack user ID",

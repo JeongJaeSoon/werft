@@ -442,7 +442,6 @@ export function createMemorySlackAppStore(input: {
         action === "allow"
           ? [...new Set([...before, botUserId])]
           : before.filter((id) => id !== botUserId);
-      if (after.length > change.max) return "too_many";
       allowedBots.set(change.agentId, after);
       return { before, after };
     },

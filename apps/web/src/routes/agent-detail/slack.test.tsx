@@ -1391,6 +1391,46 @@ describe("Slack management", () => {
     expect(within(basic).queryByText("Slack에서 사라짐") === null).toBe(true);
   });
 
+  test("marks a saved bot of a large Slack as unchecked, says it still works, and adding its id again only ticks it", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/app/bots`]: () =>
+        json(200, {
+          items: [
+            {
+              user_id: "U0FAR",
+              name: null,
+              state: "unverified",
+              allowed: true,
+            },
+          ],
+          truncated: true,
+        }),
+    });
+    const user = await setupUser();
+    const basic = await screen.findByRole("region", { name: "기본" });
+    expect(await within(basic).findByText("확인 안 됨")).toBeDefined();
+    expect(
+      within(basic).getByText(
+        "Slack 워크스페이스가 커서 '확인 안 됨' 봇은 지금 확인하지 못했습니다. 저장되어 있고 그대로 동작합니다.",
+      ),
+    ).toBeDefined();
+    await user.click(within(basic).getByRole("button", { name: "변경" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "답할 봇 고르기",
+    });
+    const far = within(dialog).getByRole("checkbox", { name: /U0FAR/ });
+    expect(far.hasAttribute("disabled")).toBe(false);
+    await user.click(far);
+    await user.type(
+      within(dialog).getByLabelText("Slack 사용자 ID로 추가"),
+      "U0FAR",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect(far.getAttribute("aria-checked")).toBe("true");
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
   test("keeps the bot picker open with Slack's refusal in words", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
