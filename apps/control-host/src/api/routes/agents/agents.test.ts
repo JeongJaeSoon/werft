@@ -257,8 +257,8 @@ function app(
           countAgents: (caller) => service.countAgents(asPerson(caller)),
           listConnections: (caller) =>
             service.listConnections(asPerson(caller)),
-          listUsableAgents: (caller) =>
-            service.listUsableAgents(asPerson(caller)),
+          listUsableAgents: (caller, query) =>
+            service.listUsableAgents(asPerson(caller), query),
           getAgent: (caller, id) => service.getAgent(asPerson(caller), id),
           createAgent: (caller, body) =>
             service.createAgent(asPerson(caller), body),
@@ -579,9 +579,9 @@ describe("GET /v1/usable-agents", () => {
     const response = await send(
       app(
         store({
-          listUsable: async (workspaceId, who, limit) => {
-            asked.push({ workspaceId, who, limit });
-            return [usable];
+          listUsable: async (workspaceId, who, page) => {
+            asked.push({ workspaceId, who, page });
+            return [{ agent: usable, cursor: "0" }];
           },
         }),
         {
@@ -615,7 +615,7 @@ describe("GET /v1/usable-agents", () => {
       {
         workspaceId: "owner-a",
         who: { userId: OWNER_USER, keyAgentId: null },
-        limit: 200,
+        page: { after: null, size: 201 },
       },
     ]);
     // The scope of a start, asked once for the list.
@@ -625,7 +625,9 @@ describe("GET /v1/usable-agents", () => {
   });
 
   test("leaves out an agent a start would refuse on its release", async () => {
-    const listing = store({ listUsable: async () => [usable] });
+    const listing = store({
+      listUsable: async () => [{ agent: usable, cursor: "0" }],
+    });
     const unbound = await send(
       app(listing, { unbound: ["GITHUB_TOKEN"] }),
       "GET",
@@ -638,6 +640,116 @@ describe("GET /v1/usable-agents", () => {
       "/v1/usable-agents",
     );
     expect(await blocked.json()).toEqual({ items: [] });
+  });
+
+  // The store's rows in order, each row's position its index; agents whose
+  // release the store cannot find are ones a start would refuse.
+  const release = storedRelease();
+  function rows(kinds: ("usable" | "refused")[]) {
+    return kinds.map((kind, index) => ({
+      ...usable,
+      id: crypto.randomUUID(),
+      slug: `agent-${index}`,
+      active_release_id: kind === "usable" ? release.id : "rel_gone",
+    }));
+  }
+  function keyset(agents: ReturnType<typeof rows>) {
+    return store({
+      findRelease: async (_workspaceId, id) =>
+        id === release.id ? release : null,
+      listUsable: async (_workspaceId, _who, page) => {
+        const from = page.after === null ? 0 : Number(page.after) + 1;
+        return agents
+          .slice(from, from + page.size)
+          .map((agent, offset) => ({ agent, cursor: String(from + offset) }));
+      },
+    });
+  }
+  async function readAll(api: ReturnType<typeof app>) {
+    const pages: {
+      items: { id: string }[];
+      next_cursor?: string | undefined;
+    }[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await send(
+        api,
+        "GET",
+        `/v1/usable-agents${cursor === undefined ? "" : `?cursor=${cursor}`}`,
+      );
+      expect(response.status).toBe(200);
+      const page = listUsableAgentsResponseSchema.parse(await response.json());
+      pages.push(page);
+      cursor = page.next_cursor;
+    } while (cursor !== undefined && pages.length < 5);
+    return pages;
+  }
+
+  test("the 201st usable agent comes on a second page through next_cursor", async () => {
+    const agents = rows(Array.from({ length: 201 }, () => "usable"));
+    const pages = await readAll(app(keyset(agents)));
+    expect(pages.map((page) => page.items.length)).toEqual([200, 1]);
+    expect(pages[0]?.next_cursor).toBeString();
+    expect(pages[1] && "next_cursor" in pages[1]).toBe(false);
+    expect(pages.flatMap((page) => page.items.map((item) => item.id))).toEqual(
+      agents.map((agent) => agent.id),
+    );
+  });
+
+  test("agents a start would refuse ahead of the page never push a usable one off it", async () => {
+    // 150 refused agents among the first 300 rows, then usable ones up to 201.
+    const kinds = Array.from({ length: 351 }, (_, index) =>
+      index < 300 && index % 2 === 0 ? "refused" : "usable",
+    ) as ("usable" | "refused")[];
+    const agents = rows(kinds);
+    const pages = await readAll(app(keyset(agents)));
+    expect(pages.map((page) => page.items.length)).toEqual([200, 1]);
+    expect(pages.flatMap((page) => page.items.map((item) => item.id))).toEqual(
+      agents
+        .filter((agent) => agent.active_release_id === release.id)
+        .map((agent) => agent.id),
+    );
+
+    // All 200 rows the old cut read were refused: the one usable agent after
+    // them is still listed.
+    const behind = rows([
+      ...Array.from({ length: 200 }, () => "refused" as const),
+      "usable",
+    ]);
+    const [only] = await readAll(app(keyset(behind)));
+    expect(only?.items.map((item) => item.id)).toEqual(
+      behind.slice(200).map((agent) => agent.id),
+    );
+  });
+
+  test("without a cursor the first page is the oldest first, as before, and has no next_cursor when it holds every agent", async () => {
+    const agents = rows(["usable", "refused", "usable", "usable"]);
+    const response = await send(
+      app(keyset(agents)),
+      "GET",
+      "/v1/usable-agents",
+    );
+    const body = await response.json();
+    expect(Object.keys(body)).toEqual(["items"]);
+    expect(
+      listUsableAgentsResponseSchema.parse(body).items.map((item) => item.id),
+    ).toEqual(
+      agents.filter((_, index) => index !== 1).map((agent) => agent.id),
+    );
+  });
+
+  test("answers 400 to a cursor the store did not issue", async () => {
+    for (const query of ["cursor=", "cursor=forged"]) {
+      const response = await send(
+        app(
+          store({ listUsable: () => Promise.reject(new InvalidCursorError()) }),
+        ),
+        "GET",
+        `/v1/usable-agents?${query}`,
+      );
+      expect(response.status, query).toBe(400);
+      expect(await codeOf(response)).toBe("BAD_REQUEST");
+    }
   });
 
   test("requires authentication and maps an outage to 503", async () => {
