@@ -6,11 +6,11 @@ import type {
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   agentAppInstallJoin,
-  dmTopicLinkedSince,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
 
@@ -63,7 +63,6 @@ export function createPostgresConversationReplies(
           LEFT JOIN LATERAL (
             SELECT a.id AS slack_app_id, inst.id AS installation_id
             FROM conversation_topics wt
-            JOIN conversations c ON c.id = wt.conversation_id
             ${agentAppInstallJoin({
               workspaceId: sql`t.workspace_id`,
               agentId: sql`t.agent_id`,
@@ -73,12 +72,13 @@ export function createPostgresConversationReplies(
               AND t.slack_installation_id IS NULL
               AND t.requester_kind = 'user'
               AND wt.slack_thread_ts IS NOT NULL
-              AND (c.kind <> 'dm' OR (
+              -- A DM's web turn is its person's own: the requester.
+              AND (wt.conversation_kind <> 'dm' OR (
                 NOT ${slackDmTurnedOff(sql`t.agent_id`)}
                 AND ${dmTopicLinkedSince({
                   topic: sql`wt`,
                   workspaceId: sql`t.workspace_id`,
-                  personUserId: sql`c.person_user_id`,
+                  personUserId: sql`t.requester_id::uuid`,
                 })}))
           ) web ON true
           LEFT JOIN users u

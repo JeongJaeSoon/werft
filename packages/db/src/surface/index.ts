@@ -33,7 +33,6 @@ export {
   agentAppDmOpenGranted,
   agentAppInstallJoin,
   agentInstalledIn,
-  dmTopicLinkedSince,
   SLACK_DM_OPEN_SCOPE,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";

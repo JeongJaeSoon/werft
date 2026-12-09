@@ -14,6 +14,7 @@ import type {
   WebInputReceipt,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -22,7 +23,6 @@ import {
   agentAppInstallJoin,
   agentInstalledIn,
   closeHeldOfFailedMirror,
-  dmTopicLinkedSince,
   slackDmTurnedOff,
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
