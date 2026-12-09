@@ -22,7 +22,6 @@ import {
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
 import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
-import { INSTRUCTION_FILE_NAMES } from "./instruction-files.ts";
 import {
   check,
   filterOverrides,
@@ -344,6 +343,11 @@ type WorkspaceCaptureInput = {
   keepBranches?: boolean;
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
+  /**
+   * The runtime's instruction file names the worker places at the root:
+   * ignored, and written again by every restore, so not listed as ignored.
+   */
+  instructionFiles?: readonly string[];
 };
 
 export async function captureWorkspace(
@@ -598,12 +602,14 @@ async function captureWorkspaceOnce(
     const paths = await untrackedPaths(runBytes, root, index, limits);
     if (!Array.isArray(paths)) return paths;
 
-    const ignored = await ignoredPaths((args) =>
-      runBytes(
-        args,
-        { GIT_DIR: gitDirectory, GIT_INDEX_FILE: index, GIT_WORK_TREE: root },
-        IGNORED_LISTING_BYTES,
-      ),
+    const ignored = await ignoredPaths(
+      new Set(input.instructionFiles),
+      (args) =>
+        runBytes(
+          args,
+          { GIT_DIR: gitDirectory, GIT_INDEX_FILE: index, GIT_WORK_TREE: root },
+          IGNORED_LISTING_BYTES,
+        ),
     );
 
     const branch = await workspace(["symbolic-ref", "--quiet", "HEAD"]);
@@ -1383,15 +1389,13 @@ async function hashParts(
 
 /** Enough for the names a person reads; past it they are not listed. */
 const IGNORED_LISTING_BYTES = 1024 * 1024;
-/** Ignored, and written again by every restore: nothing to make again. */
-const WERFT_WRITTEN = new Set(INSTRUCTION_FILE_NAMES);
-
 /**
  * What .gitignore keeps out of the capture, each ignored directory once
  * (`--directory`), for the restore to name. Best effort: a listing past
  * its bytes, or one git refuses, names nothing.
  */
 async function ignoredPaths(
+  written: ReadonlySet<string>,
   git: (
     args: string[],
   ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
@@ -1423,7 +1427,7 @@ async function ignoredPaths(
     if (end > start) {
       const path = namesOf(listed.stdout.subarray(start, end));
       if (path === undefined) unreadable += 1;
-      else if (!WERFT_WRITTEN.has(path)) {
+      else if (!written.has(path)) {
         all.push(path);
         for (let slash = path.indexOf("/"); slash >= 0; ) {
           if (slash + 1 < path.length) parents.add(path.slice(0, slash + 1));

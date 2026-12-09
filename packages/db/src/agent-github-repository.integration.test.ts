@@ -275,21 +275,18 @@ integration("turning one repository on or off on PostgreSQL", () => {
     expect(await settingsOf(f)).toMatchObject({
       repositories: [f.sample, f.other],
       push_approval: false,
-      start_repository_id: f.sample,
+      // Read by nothing: a write drops what an older save left.
+      start_repository_id: null,
       // The retired `ask` refuses, so the toggle writes it as the deny it applies.
       push_attached: "deny",
       revision: 4,
     });
-    // The repository sessions start on: turning it off clears the start.
     const off = await toggle(f, {
       enabled: false,
       target: { kind: "catalog", id: f.sample },
     });
     expect(off).toMatchObject({ outcome: "saved", revision: 5 });
-    expect(await settingsOf(f)).toMatchObject({
-      repositories: [f.other],
-      start_repository_id: null,
-    });
+    expect(await settingsOf(f)).toMatchObject({ repositories: [f.other] });
     const receipts = await receiptsOf(f);
     expect(receipts.map((r) => r.operation)).toEqual([
       "set_agent_github",
@@ -388,8 +385,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       // The pin's retired approval switch refuses pushes: the row keeps that as
       // deny and writes the switch off.
       push_approval: false,
-      // The release's repository is kept as the start.
-      start_repository_id: f.sample,
+      start_repository_id: null,
       push_attached: "deny",
       updated_by: f.userId,
     });
@@ -427,18 +423,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
       [f.agentId],
     );
     expect(rows[0]?.features).toEqual(GITHUB_FEATURES_NONE);
-  });
-
-  test("turning off the release's own repository first drops it from the start", async () => {
-    const f = await fixture();
-    await toggle(f, {
-      enabled: false,
-      target: { kind: "catalog", id: f.sample },
-    });
-    expect(await settingsOf(f)).toMatchObject({
-      repositories: [],
-      start_repository_id: null,
-    });
   });
 
   test("with no active release or unreadable pins there is nothing to start from", async () => {
@@ -502,15 +486,12 @@ integration("turning one repository on or off on PostgreSQL", () => {
       });
     }
 
-    // Dropped from the catalog: turned off, and the start repository goes.
+    // Dropped from the catalog: turned off.
     expect(await off(f.sample)).toMatchObject({
       outcome: "saved",
       repository: { id: f.sample },
     });
-    expect(await settingsOf(f)).toMatchObject({
-      repositories: ["ghost"],
-      start_repository_id: null,
-    });
+    expect(await settingsOf(f)).toMatchObject({ repositories: ["ghost"] });
     // Never in the catalog: only its id is known.
     expect(await off("ghost")).toMatchObject({
       outcome: "saved",
@@ -840,7 +821,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
               features: { ...GITHUB_FEATURES_NONE },
               actions_allow: [],
             },
-            startRepositoryId: null,
             userId: f.userId,
             principal: f.principal,
             managerRoles: MANAGERS,

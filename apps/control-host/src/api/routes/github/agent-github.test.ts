@@ -526,13 +526,20 @@ describe("the agent GitHub API", () => {
       });
     });
 
-    test("a start repository outside the list is a 400 before the store", async () => {
+    test("a body from before with any start repository, and one without the field, both save", async () => {
       const { call } = appWith();
-      const refused = await call("PUT", put, {
-        cookie: cookieFor("admin"),
-        body: { ...body(), start_repository_id: "elsewhere" },
-      });
-      expect(refused.status).toBe(400);
+      const { start_repository_id: _gone, ...current } = body();
+      for (const sent of [
+        { ...body(), start_repository_id: "elsewhere" },
+        body(),
+        current,
+      ]) {
+        const saved = await call("PUT", put, {
+          cookie: cookieFor("admin"),
+          body: sent,
+        });
+        expect(saved.status).toBe(200);
+      }
     });
   });
 });

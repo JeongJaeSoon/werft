@@ -13,10 +13,6 @@ import { join } from "node:path";
 
 import { runGit } from "./workspace.ts";
 
-const CANONICAL = "AGENTS.md";
-const LINK = "CLAUDE.md";
-/** Written into the workspace root and kept out of git by `.git/info/exclude`. */
-export const INSTRUCTION_FILE_NAMES: readonly string[] = [CANONICAL, LINK];
 // An exclude file carrying the pre-rename marker is not recognised: its
 // AGENTS.md is "kept" as foreign, and the exclude lines it came with still
 // keep both names out of captures.
@@ -31,11 +27,13 @@ export type InstructionPlacement =
   | "skipped";
 
 /**
- * Puts the platform's instructions at the workspace root as AGENTS.md, with
- * CLAUDE.md a link to it, for engines and tools that open the file themselves.
- * The Claude engine gets the same text through its system prompt either way.
+ * Puts the platform's instructions at the workspace root under the runtime's
+ * instruction file names (its descriptor's `instructionFiles`): the first
+ * holds the text, each other a link to it, for engines and tools that open
+ * the file themselves. The Claude engine gets the same text through its
+ * system prompt either way. A runtime that names no file gets none.
  *
- * Nothing the repository owns is overwritten: when either name is tracked
+ * Nothing the repository owns is overwritten: when any name is tracked
  * (in HEAD or the index) or exists untracked without being ours, nothing is
  * written. The names go into `.git/info/exclude` first, so a file that
  * exists is never one a checkpoint capture or a commit would pick up.
@@ -44,18 +42,21 @@ export async function placeInstructionFiles(input: {
   root: string;
   text: string;
   signal: AbortSignal;
+  files: readonly string[];
 }): Promise<InstructionPlacement> {
-  const { root, signal } = input;
+  const { root, signal, files } = input;
+  const [canonical, ...links] = files;
+  if (canonical === undefined) return "skipped";
   const gitDir = join(root, ".git");
   if (!(await lstat(gitDir).catch(() => null))?.isDirectory()) return "skipped";
   if (input.text.trim() === "") {
     // A file the repository tracks now is the repository's, marker or not.
-    if (await repositoryTracks(root, signal)) return "kept";
-    await removePlacedFiles(root, gitDir);
+    if (await repositoryTracks(root, files, signal)) return "kept";
+    await removePlacedFiles(root, gitDir, canonical, links);
     return "skipped";
   }
 
-  if (await repositoryTracks(root, signal)) return "kept";
+  if (await repositoryTracks(root, files, signal)) return "kept";
 
   const exclude = join(gitDir, "info", "exclude");
   const excludes = await readFile(exclude, "utf8").catch((error: unknown) => {
@@ -63,17 +64,26 @@ export async function placeInstructionFiles(input: {
     throw error;
   });
   const marked = excludes.includes(EXCLUDE_MARKER);
-  const agents = await lstat(join(root, CANONICAL)).catch(() => null);
-  const link = await lstat(join(root, LINK)).catch(() => null);
+  const agents = await lstat(join(root, canonical)).catch(() => null);
+  const linked = [];
+  for (const name of links) {
+    linked.push({
+      name,
+      stat: await lstat(join(root, name)).catch(() => null),
+    });
+  }
   // A path that exists is ours only with the marker, and only in the shape
   // this function leaves it in.
   const agentsOurs = agents === null || (marked && agents.isFile());
-  const linkOurs =
-    link === null ||
-    (marked &&
-      link.isSymbolicLink() &&
-      (await readlink(join(root, LINK))) === CANONICAL);
-  if (!agentsOurs || !linkOurs) return "kept";
+  for (const { name, stat } of linked) {
+    const linkOurs =
+      stat === null ||
+      (marked &&
+        stat.isSymbolicLink() &&
+        (await readlink(join(root, name))) === canonical);
+    if (!linkOurs) return "kept";
+  }
+  if (!agentsOurs) return "kept";
 
   signal.throwIfAborted();
   // The marker is the proof a file is ours. Until AGENTS.md is written it
@@ -88,36 +98,39 @@ export async function placeInstructionFiles(input: {
       await replaceFile(
         gitDir,
         exclude,
-        `${excludes}${excludes === "" || excludes.endsWith("\n") ? "" : "\n"}${EXCLUDE_MARKER}\n/${CANONICAL}\n/${LINK}\n`,
+        `${excludes}${excludes === "" || excludes.endsWith("\n") ? "" : "\n"}${EXCLUDE_MARKER}\n${files.map((name) => `/${name}\n`).join("")}`,
       );
     }
     // The repository's own .gitignore can re-include a name (`!AGENTS.md`),
     // and then the exclude would not keep the file out of a commit or capture.
-    if (!(await ignored(root, [CANONICAL, LINK], signal))) {
+    if (!(await ignored(root, files, signal))) {
       await withdrawMarker();
       return "skipped";
     }
     signal.throwIfAborted();
-    await replaceFile(gitDir, join(root, CANONICAL), ensureNewline(input.text));
+    await replaceFile(gitDir, join(root, canonical), ensureNewline(input.text));
   } catch (error) {
     // AGENTS.md may or may not have landed; only an absent one is unplaced.
-    if (!(await lstat(join(root, CANONICAL)).catch(() => null))) {
+    if (!(await lstat(join(root, canonical)).catch(() => null))) {
       await withdrawMarker();
     }
     throw error;
   }
   signal.throwIfAborted();
-  if (link === null) {
+  for (const { name, stat } of linked) {
+    if (stat !== null) continue;
     const staged = scratchPath(gitDir);
     try {
-      await symlink(CANONICAL, staged);
-      await rename(staged, join(root, LINK));
+      await symlink(canonical, staged);
+      await rename(staged, join(root, name));
     } catch (error) {
       await rm(staged, { force: true });
       throw error;
     }
   }
-  return agents === null && link === null ? "placed" : "refreshed";
+  return agents === null && linked.every(({ stat }) => stat === null)
+    ? "placed"
+    : "refreshed";
 }
 
 /**
@@ -125,21 +138,28 @@ export async function placeInstructionFiles(input: {
  * attempt placed, with text this one no longer sends. Only files carrying
  * the marker, in the shape placeInstructionFiles leaves them, are removed.
  */
-async function removePlacedFiles(root: string, gitDir: string): Promise<void> {
+async function removePlacedFiles(
+  root: string,
+  gitDir: string,
+  canonical: string,
+  links: readonly string[],
+): Promise<void> {
   const excludes = await readFile(
     join(gitDir, "info", "exclude"),
     "utf8",
   ).catch(() => "");
   if (!excludes.includes(EXCLUDE_MARKER)) return;
-  const link = await lstat(join(root, LINK)).catch(() => null);
-  if (
-    link?.isSymbolicLink() &&
-    (await readlink(join(root, LINK)).catch(() => null)) === CANONICAL
-  ) {
-    await rm(join(root, LINK), { force: true });
+  for (const name of links) {
+    const link = await lstat(join(root, name)).catch(() => null);
+    if (
+      link?.isSymbolicLink() &&
+      (await readlink(join(root, name)).catch(() => null)) === canonical
+    ) {
+      await rm(join(root, name), { force: true });
+    }
   }
-  const agents = await lstat(join(root, CANONICAL)).catch(() => null);
-  if (agents?.isFile()) await rm(join(root, CANONICAL), { force: true });
+  const agents = await lstat(join(root, canonical)).catch(() => null);
+  if (agents?.isFile()) await rm(join(root, canonical), { force: true });
 }
 
 function ensureNewline(text: string): string {
@@ -172,7 +192,7 @@ async function replaceFile(
 
 async function ignored(
   root: string,
-  names: string[],
+  names: readonly string[],
   signal: AbortSignal,
 ): Promise<boolean> {
   for (const name of names) {
@@ -190,6 +210,7 @@ async function ignored(
 
 async function repositoryTracks(
   root: string,
+  files: readonly string[],
   signal: AbortSignal,
 ): Promise<boolean> {
   const run = (args: string[]) =>
@@ -200,7 +221,7 @@ async function repositoryTracks(
       redact: (text) => text,
       signal,
     });
-  const names = ["--", CANONICAL, LINK];
+  const names = ["--", ...files];
   const index = await run(["--literal-pathspecs", "ls-files", "-z", ...names]);
   // Unknown is not "untracked": a file this cannot rule out stays alone.
   if (index.code !== 0) return true;

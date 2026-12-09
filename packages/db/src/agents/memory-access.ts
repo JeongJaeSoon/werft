@@ -18,6 +18,16 @@ export const agentMemoryAccessOf = (agentId: SQL | unknown) =>
     string | null
   >`(SELECT a.memory_access FROM ${agents} a WHERE a.id = ${agentId})`;
 
+/**
+ * What every memory access judgment starts from, as two select columns:
+ * `agent_access` (null when no agent has the id) and `ceiling`.
+ */
+export const memoryLevelsOf = (
+  agentId: SQL | unknown,
+  workspaceId: SQL | unknown,
+) =>
+  sql`${agentMemoryAccessOf(agentId)} AS agent_access, ${memoryCeilingOf(workspaceId)} AS ceiling`;
+
 /** A live agent's setting beside its workspace's ceiling; null when the workspace has no such agent. */
 export async function agentMemoryAccessIn(
   db: Database,
