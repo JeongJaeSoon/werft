@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
-  MCP_RESERVED_SERVER_NAMES,
   mcpServerIdSchema,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
-  WERFT_MCP_SERVER,
 } from "../agents/agents.ts";
+import {
+  MCP_RESERVED_SERVER_NAMES,
+  WERFT_MCP_SERVER,
+} from "../agents/builtin-mcp.ts";
 import {
   receiptIdSchema,
   timestampSchema,

@@ -170,7 +170,7 @@ export const baseline: Baseline = {
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3234,
     "packages/adapters/execution/local-docker/src/backend.ts": 2022,
     "packages/adapters/forge/github/src/forge-github.ts": 2095,
-    "packages/contracts/src/agents/agents.ts": 1766,
+    "packages/contracts/src/agents/agents.ts": 1755,
     "packages/contracts/src/worker-protocol/index.ts": 2091,
     "packages/db/src/access-control/identity.ts": 1640,
     "packages/db/src/access-control/surface-bindings.ts": 1734,
@@ -182,7 +182,7 @@ export const baseline: Baseline = {
     "packages/db/src/surface/slack-outbox.ts": 2951,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2377,
-    "packages/platform/src/sessions/session-service.ts": 1941,
+    "packages/platform/src/sessions/session-service.ts": 1893,
     "packages/platform/src/workers/worker-gateway.ts": 4109,
   },
 };
