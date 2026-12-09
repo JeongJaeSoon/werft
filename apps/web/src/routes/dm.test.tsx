@@ -1174,6 +1174,56 @@ describe("웹 DM 화면", () => {
     expect(thread?.getAttribute("href")).toBe(url);
   });
 
+  test("주제를 연 뒤 거울이 pending에서 posted로 바뀐 것을 주제 단이 다시 읽으면 왼쪽 목록의 그 줄에도 Slack에서 보기 링크가 생긴다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const url = "https://acme.slack.com/archives/D1/p1765256400000100";
+    let posted = false;
+    const { services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        // The list is read once: it still shows the topic as it was opened.
+        topics: {
+          [reviewer.id]: () =>
+            json(200, topicList([topicItem({ id: id as never })])),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(
+                id,
+                [message({ mirror: posted ? "posted" : "pending" })],
+                {
+                  topic: {
+                    id: id as never,
+                    started_at: AT,
+                    open: false,
+                    slack_thread: posted ? { url } : null,
+                    task_session_id: null,
+                  },
+                },
+              ),
+            ),
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    const list = await within(topics).findByRole("list", { name: "주제" });
+    const messages = await pane("글");
+    await within(messages).findByText(dmKo["dm.mirror.pending"]);
+    absent(within(list).queryByRole("link", { name: /Slack에서 보기/ }));
+    posted = true;
+    await services.queryClient.refetchQueries({
+      predicate: (q) => q.queryKey.includes("dm-topic"),
+    });
+    const link = await within(list).findByRole("link", {
+      name: /Slack에서 보기/,
+    });
+    expect(link.getAttribute("href")).toBe(url);
+  });
+
   test("턴 없이 Slack에서 시작한 주제는 Slack에서 시작한 주제로 보이고, 이은 작업 세션이 있으면 목록과 주제 위에 작업 세션으로 이어짐 링크가 있다", async () => {
     const reviewer = agent("리뷰 도우미", false);
     const id = crypto.randomUUID();
@@ -2429,6 +2479,18 @@ describe("웹 DM 입력창", () => {
     );
     expect(dmJa["dm.notStarted.notOn"]).toBe(
       "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
+    );
+  });
+
+  test("끄기 경합으로 처리되지 않은 글 아래 줄은 세 언어 모두 보냄 실패가 아니라 처리되지 않음을 말하고 rollout 줄과 같은 꼴이다", () => {
+    expect(dmKo["dm.notStarted.dmOff"]).toBe(
+      "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
+    );
+    expect(dmEn["dm.notStarted.dmOff"]).toBe(
+      "Not handled: one-to-one conversations are off.",
+    );
+    expect(dmJa["dm.notStarted.dmOff"]).toBe(
+      "1対1の会話がオフのため、このメッセージは処理されませんでした。",
     );
   });
 
