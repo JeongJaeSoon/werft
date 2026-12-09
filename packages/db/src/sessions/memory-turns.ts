@@ -6,8 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { turnMemoryAccess } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { agentIdOfRelease, agentMemoryAccessOf } from "../agents/index.ts";
-import { memoryCeilingOf } from "../memory/index.ts";
+import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -87,8 +86,7 @@ export async function memorySessionOf(db: Database, sessionId: string) {
     await db.execute(sql`
       SELECT s.workspace_id,
         ${agentIdOfRelease(sql`s.agent_release_id`)} AS agent_id,
-        ${agentMemoryAccessOf(agentIdOfRelease(sql`s.agent_release_id`))} AS agent_access,
-        ${memoryCeilingOf(sql`s.workspace_id`)} AS ceiling
+        ${memoryLevelsOf(agentIdOfRelease(sql`s.agent_release_id`), sql`s.workspace_id`)}
       FROM ${sessions} s
       WHERE s.id = ${sessionId}`),
   );
@@ -136,8 +134,7 @@ export async function memoryAccessAtHandOut(
   }>(
     await tx.execute(sql`
       SELECT handed.agent_id,
-        ${agentMemoryAccessOf(sql`handed.agent_id`)} AS agent_access,
-        ${memoryCeilingOf(session.workspaceId)} AS ceiling,
+        ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
         (SELECT sh.scope FROM session_shares sh
           WHERE sh.session_id = ${session.id}) AS scope,
         EXISTS (SELECT 1 FROM turns e

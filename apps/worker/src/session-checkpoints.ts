@@ -89,7 +89,6 @@ import {
   workerScratch,
 } from "./workspace.ts";
 import {
-  type BundleBase,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type InstructionsPin,
@@ -169,16 +168,7 @@ export type SessionCheckpointsOptions = {
    */
   instructionsCommit?: () => string | null;
   /** Swapped in by tests that need a workspace refused or captured slowly. */
-  captureWorkspace?: (input: {
-    root: string;
-    bundlePath: string;
-    signal: AbortSignal;
-    limits?: WorkspaceCaptureLimits;
-    instructions?: InstructionsPin;
-    base?: BundleBase;
-    markNewFiles?: boolean;
-    keepBranches?: boolean;
-  }) => Promise<WorkspaceCaptureResult>;
+  captureWorkspace?: typeof captureWorkspace;
   limits?: WorkspaceCaptureLimits;
   /** `DEFAULT_OUTPUT_LIMITS` unless a test sets smaller ones. */
   outputLimits?: OutputLimits;
@@ -1353,6 +1343,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             ? { markNewFiles: true }
             : {}),
           keepBranches: true,
+          instructionFiles: this.#options.instructionFiles,
           ...(previous === undefined
             ? {}
             : {

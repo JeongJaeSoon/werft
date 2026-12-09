@@ -54,9 +54,11 @@ import {
   type ImageRuntime,
   isOwnershipLost,
   isRetryable,
+  mayBeEgressRefusal,
   type ParkedApproval,
-  type RememberRule,
   type RuntimeEvent,
+  routeRuntimeEvent,
+  rulesCover,
   runtimeRequirementsOf,
   type ToolDecisionObserver,
   type TurnEnded,
@@ -3548,35 +3550,45 @@ export class WorkerHost {
             turn.phases.onEvent(event);
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
-          if (event.type === "public") {
-            if (
-              framed == null &&
-              turn?.closed !== false &&
-              event.event.event === "assistant"
-            ) {
-              this.outputUncaptured = true;
-            }
-            this.publisher?.publish([event.event], framed ?? null);
-          } else if (event.type === "inputs.named") {
-            this.frameTurn(event.inputs);
-          } else if (event.type === "tool.called") {
-            this.options.workspaceQuota?.observer.nudge();
-            this.publisher?.toolCalled(event.toolCallId);
-            if (turn?.closed === false && ours) {
-              this.countToolCall(run, turn, event.toolCallId);
-            }
-          } else if (event.type === "runtime.warning") {
-            this.onWarning(event);
-          } else if (event.type === "turn.ended") {
-            this.options.workspaceQuota?.observer.nudge();
-            await this.onTurnEnded(event.turn);
-          } else if (event.type === "approval.requested") {
-            this.onApprovalRequested(run, event.request);
-          } else if (event.type === "approval.resolved") {
-            this.pending?.withdraw(event.localId);
-            const checked = this.checking.get(event.localId);
-            if (checked !== undefined) checked.withdrawn = true;
-          }
+          const settling = routeRuntimeEvent(event, {
+            public: ({ event: published }) => {
+              if (
+                framed == null &&
+                turn?.closed !== false &&
+                published.event === "assistant"
+              ) {
+                this.outputUncaptured = true;
+              }
+              this.publisher?.publish([published], framed ?? null);
+            },
+            "inputs.named": ({ inputs }) => {
+              this.frameTurn(inputs);
+            },
+            "model.activity": () => {},
+            "tool.called": ({ toolCallId }) => {
+              this.options.workspaceQuota?.observer.nudge();
+              this.publisher?.toolCalled(toolCallId);
+              if (turn?.closed === false && ours) {
+                this.countToolCall(run, turn, toolCallId);
+              }
+            },
+            "tool.admitted": () => {},
+            "runtime.warning": (warning) => this.onWarning(warning),
+            // Awaited even when nothing is pending: the pump has always
+            // yielded once at a turn's end.
+            "turn.ended": (ended) => {
+              this.options.workspaceQuota?.observer.nudge();
+              return this.onTurnEnded(ended.turn) ?? Promise.resolve();
+            },
+            "approval.requested": ({ request }) =>
+              this.onApprovalRequested(run, request),
+            "approval.resolved": ({ localId }) => {
+              this.pending?.withdraw(localId);
+              const checked = this.checking.get(localId);
+              if (checked !== undefined) checked.withdrawn = true;
+            },
+          });
+          if (settling !== undefined) await settling;
         }
       } catch (error) {
         this.logger.warn("worker.stream.ended", { reason: describe(error) });
@@ -3696,9 +3708,7 @@ export class WorkerHost {
       turn.limit === undefined &&
       // A park ends on its own terms: it is no person's stop of the turn.
       turn.parking === undefined &&
-      ended.isError &&
-      !ended.abortedByStop &&
-      ended.failure?.httpStatus === 403
+      mayBeEgressRefusal(ended)
     ) {
       return this.settleAskingForStop(turn, ended, cost);
     }
@@ -3729,12 +3739,10 @@ export class WorkerHost {
   }
 
   /**
-   * A provider refusal may be the egress check turning away a call of a turn
-   * whose stop was accepted before the stop reached this worker. The turn's
-   * control is asked for once: an interrupt of it ends the turn interrupted,
-   * as does one taken before the refusal ended the turn. No interrupt, or
-   * no answer within the grace,
-   * leaves the engine's own terminal. Nothing is read from the refusal.
+   * For a turn that may have met an egress refusal (mayBeEgressRefusal), the
+   * turn's control is asked for once: an interrupt of it, taken before or
+   * after the refusal, ends the turn interrupted. No interrupt, or no answer
+   * within the grace, leaves the engine's own terminal.
    */
   private async settleAskingForStop(
     turn: Turn,
@@ -3965,24 +3973,15 @@ export class WorkerHost {
     );
   }
 
-  /**
-   * The newest allow whose rules include every rule the engine offers for
-   * this call, compared as written: the engine's own matching is not
-   * repeated here, so a call it would have covered another way is asked.
-   */
+  /** The newest allow whose rules cover what the engine offers for this call. */
   private sessionAllowFor(
     request: ApprovalRequested,
   ): SessionAllow | undefined {
     if (request.kind !== "permission") return undefined;
     const offered = request.rememberOffer ?? [];
-    if (offered.length === 0) return undefined;
-    const same = (a: RememberRule, b: RememberRule) =>
-      a.toolName === b.toolName && a.ruleContent === b.ruleContent;
     return [...this.sessionAllows]
       .reverse()
-      .find((held) =>
-        offered.every((rule) => held.rules.some((kept) => same(kept, rule))),
-      );
+      .find((held) => rulesCover(held.rules, offered));
   }
 
   /**
