@@ -1,0 +1,177 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type ChannelMemberCheckable,
+  type RequestPlace,
+  turnNoApprover,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  memberships,
+  memberTeamMembers,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import {
+  approverCandidatePages,
+  createPostgresSessionShareStore,
+} from "./session-shares.ts";
+
+/**
+ * Everyone the approver table could name is read, a page at a time, however
+ * big the agent's managing team: none is left out for coming late in order.
+ */
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+afterAll(async () => {
+  await client.close();
+});
+
+async function members(workspaceId: string, count: number, role = "member") {
+  const ids = Array.from({ length: count }, () => randomUUID());
+  await db.insert(users).values(
+    ids.map((id) => ({
+      id,
+      email: `${id}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: role,
+    })),
+  );
+  await db.insert(memberships).values(
+    ids.map((userId) => ({
+      workspaceId,
+      userId,
+      role: role as "member" | "admin",
+    })),
+  );
+  return ids;
+}
+
+/**
+ * A workspace with an admin and an agent its managing team of `size`
+ * members administers, with no admin row of its own; the team in user id
+ * order.
+ */
+async function world(size: number) {
+  const workspaceId = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  const [owner = ""] = await members(workspaceId, 1, "admin");
+  const team = (await members(workspaceId, size)).sort();
+  const teamId = await fixtureTeam(db, workspaceId);
+  await db
+    .insert(memberTeamMembers)
+    .values(
+      team.map((userId) => ({ id: randomUUID(), workspaceId, teamId, userId })),
+    );
+  const id = randomUUID();
+  const agentId = await fixtureAgent(db, {
+    id,
+    workspaceId,
+    managingTeamId: teamId,
+    slug: `a-${id.slice(0, 8)}`,
+    name: "agent",
+  });
+  return { workspaceId, agentId, owner, team };
+}
+
+describe("the candidates' pages", () => {
+  test("the requester heads the first page, the rest follow by user id: each candidate once, none left out", async () => {
+    const w = await world(6);
+    const everyone = [w.owner, ...w.team].sort();
+    // The last by user id asks, so heading the first page is the order's.
+    const requester = everyone.at(-1) ?? "";
+    const expected = [requester, ...everyone.slice(0, -1)];
+    for (const pageSize of [1, 2, 4]) {
+      const pages: string[][] = [];
+      for await (const page of approverCandidatePages(
+        db,
+        w.workspaceId,
+        w.agentId,
+        requester,
+        pageSize,
+      )) {
+        pages.push(page.map((candidate) => candidate.userId));
+      }
+      expect(pages[0]?.[0]).toBe(requester);
+      expect(pages.flat()).toEqual(expected);
+      expect(pages.map((page) => page.length)).toEqual(
+        Array.from({ length: Math.ceil(7 / pageSize) }, (_, index) =>
+          Math.min(pageSize, 7 - index * pageSize),
+        ),
+      );
+    }
+  });
+
+  test("with no requester, by user id alone across pages", async () => {
+    const w = await world(4);
+    const pages: string[][] = [];
+    for await (const page of approverCandidatePages(
+      db,
+      w.workspaceId,
+      w.agentId,
+      null,
+      2,
+    )) {
+      pages.push(page.map((candidate) => candidate.userId));
+    }
+    expect(pages.flat()).toEqual([w.owner, ...w.team].sort());
+    expect(pages.map((page) => page.length)).toEqual([2, 2, 1]);
+  });
+});
+
+describe("a request in a private channel, with no requester", () => {
+  test("a managing team of 501 where only the last by user id is in the channel: someone may answer, so it is not refused", async () => {
+    const w = await world(501);
+    const inChannel = w.team.at(-1) ?? "";
+    const at: RequestPlace = {
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      place: "private_channel",
+      requesterUserId: null,
+      channels: [
+        {
+          conversationId: randomUUID(),
+          agentId: w.agentId,
+          channelId: "C0CHAN",
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const channel = (userId: string) => {
+      asked.push(userId);
+      return userId === inChannel ? "member" : "not_member";
+    };
+    const channelMembers: ChannelMemberCheckable = {
+      isMember: async (input) => channel(input.userId) === "member",
+      membership: async (input) => channel(input.userId),
+      cachedMembership: async (input) => channel(input.userId),
+      answerMembership: async (input) => channel(input.userId),
+    };
+    const verdict = await turnNoApprover(
+      {
+        sessions: {
+          ...createPostgresSessionShareStore(db),
+          turnPlace: async () => at,
+        },
+        channelMembers,
+      },
+      { sessionId: randomUUID(), attemptId: "attempt-1", turnId: "1" },
+    );
+    expect(verdict).toBeNull();
+    expect(asked).toContain(inChannel);
+  });
+});

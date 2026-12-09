@@ -2,11 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { agentCardRequestSchema } from "@werft-ai/contracts";
-import { anyApprover, type Caller } from "@werft-ai/platform";
+import {
+  type ApproverCandidate,
+  anyApprover,
+  type Caller,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createPostgresMemberStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -27,11 +32,27 @@ import {
   lockedAdministers,
 } from "./agent-admins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
-import { createPostgresMemberStore } from "./members.ts";
-import { approverCandidates } from "./session-shares.ts";
+import { approverCandidatePages } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;
 const MANAGERS = ["admin", "admin"] as const;
+
+async function allCandidates(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<ApproverCandidate[]> {
+  const all: ApproverCandidate[] = [];
+  for await (const page of approverCandidatePages(
+    db,
+    workspaceId,
+    agentId,
+    null,
+  )) {
+    all.push(...page);
+  }
+  return all;
+}
 
 describe("an agent's managing team keeps an active member, who administers it", () => {
   let client: PGlite;
@@ -350,7 +371,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
       requesterUserId: null,
       channels: [],
     };
-    const candidates = () => approverCandidates(db, w.ws, agentId, null);
+    const candidates = () => allCandidates(db, w.ws, agentId);
     expect(await candidates()).toContainEqual({
       userId: idOf(member),
       role: "member",
@@ -384,7 +405,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     const held = await holdingTeam(w.ws);
     await joinTeam(db, w.owner, held, outsider);
     const heldAgent = await agentOf(w, held);
-    const heldRows = await approverCandidates(db, w.ws, heldAgent, null);
+    const heldRows = await allCandidates(db, w.ws, heldAgent);
     expect(heldRows.some((c) => c.userId === idOf(outsider))).toBe(false);
   });
 

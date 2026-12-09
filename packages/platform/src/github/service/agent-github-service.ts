@@ -386,7 +386,7 @@ export function createAgentGitHubService(deps: {
         github,
         settings_revision: agentRow?.revision ?? null,
         selected_repositories: selected,
-        start_repository_id: agentRow?.startRepositoryId ?? null,
+        start_repository_id: null,
         // As the gate reads it for a new session: no row, or one from before
         // the column, allows; the retired `ask` or approval switch, or a value
         // this image cannot read, shows as `deny`.
@@ -467,10 +467,6 @@ export function createAgentGitHubService(deps: {
       if (settings.actions_allow.length > 0 && !settings.features.actions) {
         throw refused("settings.actions_allow", "actions_off");
       }
-      const start = request.start_repository_id;
-      if (start !== null && !settings.repositories.includes(start)) {
-        throw refused("start_repository_id", "start_repository_outside");
-      }
       const workspaceId = caller.ownerId;
       const workspace = await deps.githubSettings.get(workspaceId);
       const result = await store.putSettings({
@@ -478,7 +474,6 @@ export function createAgentGitHubService(deps: {
         agentId,
         expectedRevision: request.expected_revision,
         settings,
-        startRepositoryId: start,
         pushAttached: request.push_attached,
         userId,
         principal: caller,

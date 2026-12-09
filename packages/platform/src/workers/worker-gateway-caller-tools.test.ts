@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
-import { withoutDeniedTools } from "../catalog/catalog.ts";
+import { withoutDeniedTools } from "../catalog/bindings.ts";
 import {
   testBinding,
   testCatalog,

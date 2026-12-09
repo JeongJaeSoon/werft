@@ -19,9 +19,11 @@ import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createPostgresInviteStore } from "./access-control/invites.ts";
 import { createPostgresLinkedAccountStore } from "./access-control/linked-accounts.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
-import { createPostgresMemberStore } from "./access-control/members.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { createPostgresPendingRequests } from "./index.ts";
+import {
+  createPostgresMemberStore,
+  createPostgresPendingRequests,
+} from "./index.ts";
 import { findApiKey, touchApiKey } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
