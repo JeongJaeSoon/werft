@@ -45,6 +45,9 @@ export const workspaceRoleSchema = z.enum(WORKSPACE_ROLE_VALUES);
 export const WORKSPACE_MANAGER_ROLES = [
   "admin",
 ] as const satisfies readonly (typeof WORKSPACE_ROLE_VALUES)[number][];
+export function isWorkspaceManager(role: string | null | undefined): boolean {
+  return WORKSPACE_MANAGER_ROLES.some((manager) => manager === role);
+}
 
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;

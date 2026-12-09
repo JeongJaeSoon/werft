@@ -360,6 +360,7 @@ describe("web input receipt", () => {
   test("nothing the store refuses asks for a turn", async () => {
     for (const taken of [
       "body_mismatch",
+      "topic_mismatch",
       "not_member",
       "unlinked",
       "topic_not_found",
@@ -480,6 +481,9 @@ describe("web input receipt", () => {
   test("maps the store's outcomes", async () => {
     expect(
       await harness({ taken: "body_mismatch" }).service.receive(dmInput()),
+    ).toEqual({ outcome: "conflict" });
+    expect(
+      await harness({ taken: "topic_mismatch" }).service.receive(dmInput()),
     ).toEqual({ outcome: "conflict" });
     expect(
       await harness({ taken: "replayed" }).service.receive(dmInput()),

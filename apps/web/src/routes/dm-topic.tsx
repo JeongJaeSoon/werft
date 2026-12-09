@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type { DmMessage, ReadDmTopicResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -18,7 +18,8 @@ import {
 import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { DmComposer } from "./dm-composer.tsx";
 import {
   dmOn,
   endedKey,
@@ -71,17 +72,18 @@ export function DmTopicPane({
   if (topic.isPending) {
     return <Skeleton lines={4} label={t("status.loading.title")} />;
   }
+  // Another person's topic, another agent's, or none: the API says 404 alike.
+  // One gone while open reads the same: what was drawn is not kept.
+  if (isApiError(topic.error, "NOT_FOUND")) {
+    return (
+      <div data-status="not-found" className="flex flex-col gap-1">
+        <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
+        <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+      </div>
+    );
+  }
   const data = topic.data;
   if (data === undefined) {
-    // Another person's topic, another agent's, or none: the API says 404 alike.
-    if (isApiError(topic.error, "NOT_FOUND")) {
-      return (
-        <div data-status="not-found" className="flex flex-col gap-1">
-          <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
-          <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
-        </div>
-      );
-    }
     return (
       <LoadFailure error={topic.error} onRetry={() => void topic.refetch()} />
     );
@@ -129,19 +131,12 @@ export function DmTopicPane({
         <EmptyState size="sm" title={t("dm.topic.noMessage")} />
       ) : (
         <Messages
+          agentId={agentId}
           messages={messages}
           agentName={agentName ?? t("dm.messages.agent")}
         />
       )}
-      {on ? null : (
-        <Text
-          variant="sub"
-          data-dm="off"
-          className="rounded-card bg-secondary px-3 py-2"
-        >
-          {t("dm.composerOff")}
-        </Text>
-      )}
+      <DmComposer agentId={agentId} topicId={topicId} off={!on} />
     </div>
   );
 }
@@ -167,9 +162,11 @@ function useNowFor(outcomes: readonly Outcome[]): number {
 }
 
 function Messages({
+  agentId,
   messages,
   agentName,
 }: {
+  readonly agentId: string;
   readonly messages: readonly DmMessage[];
   readonly agentName: string;
 }) {
@@ -197,7 +194,7 @@ function Messages({
                   : "dm.messages.meSlack",
               )}
               time={time(message.sent_at)}
-              footer={<MessageFooter message={message} />}
+              footer={<MessageFooter agentId={agentId} message={message} />}
             >
               {message.body === null ? (
                 <span className="italic">{t(missingBody(message))}</span>
@@ -293,7 +290,13 @@ function OutcomeNote({
   );
 }
 
-function MessageFooter({ message }: { readonly message: DmMessage }) {
+function MessageFooter({
+  agentId,
+  message,
+}: {
+  readonly agentId: string;
+  readonly message: DmMessage;
+}) {
   const { t } = useI18n();
   const mirror = mirrorLine(message);
   const slackUrl = message.slack?.url ?? null;
@@ -304,7 +307,14 @@ function MessageFooter({ message }: { readonly message: DmMessage }) {
       variant="meta"
       className="flex flex-wrap items-center justify-end gap-x-3"
     >
-      {mirror ? <span data-mirror={message.mirror}>{t(mirror)}</span> : null}
+      {mirror ? (
+        <span data-mirror={message.mirror}>
+          {t(mirror)}
+          {message.mirror === "unconfirmed" && message.id !== null ? (
+            <MirrorResend agentId={agentId} messageId={message.id} />
+          ) : null}
+        </span>
+      ) : null}
       {slackUrl ? (
         <Link
           href={slackUrl}
@@ -316,5 +326,61 @@ function MessageFooter({ message }: { readonly message: DmMessage }) {
         </Link>
       ) : null}
     </Text>
+  );
+}
+
+/** Sends an unconfirmed Slack mirror again; nothing sends it on its own. */
+function MirrorResend({
+  agentId,
+  messageId,
+}: {
+  readonly agentId: string;
+  readonly messageId: string;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<MessageKey | null>(null);
+  const resend = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      await unwrap(
+        client.POST("/v1/agents/{id}/dm/messages/{message_id}/mirror", {
+          params: { path: { id: agentId, message_id: messageId } },
+        }),
+      );
+    } catch (error) {
+      // Not unconfirmed any more: Slack has it, or a send is on its way.
+      if (!isApiError(error, "REVISION_CONFLICT")) {
+        setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+      }
+    } finally {
+      setBusy(false);
+    }
+    await queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "dm-topic", agentId),
+    });
+  };
+  return (
+    <>
+      {" · "}
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto p-0 text-caption"
+        disabled={busy}
+        onClick={() => void resend()}
+      >
+        {t("dm.mirror.resend")}
+      </Button>
+      {failed ? (
+        <span role="alert" className="block">
+          {t(failed)}
+        </span>
+      ) : null}
+    </>
   );
 }

@@ -12,8 +12,11 @@ import {
   type SlackJudgmentChannel,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  requirePermitted,
+} from "../access-control/index.ts";
 
 /** One channel's judged records of the window, a row per reason and decision. */
 export type JudgmentTallyRow = {
