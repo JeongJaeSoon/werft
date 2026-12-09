@@ -126,7 +126,7 @@ function refusal(
 }
 
 /** One change to the providers, then the list read again whatever it said. */
-function useProviderWrite<V, R>(
+export function useProviderWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
     readonly onDone: (answer: R, variables: V) => void;

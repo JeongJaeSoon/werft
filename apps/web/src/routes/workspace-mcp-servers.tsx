@@ -188,7 +188,7 @@ export function WorkspaceMcpServers() {
 }
 
 /** A write on one server, then the list read again. */
-function useServerWrite<V, R>(
+export function useServerWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
     readonly onDone: (answer: R, variables: V) => void;
