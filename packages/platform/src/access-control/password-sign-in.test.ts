@@ -244,6 +244,26 @@ describe("currentPasswordAccepted", () => {
     ).toBeNull();
   });
 
+  test("no account, or no password: the hash is still checked, against null", async () => {
+    const absent = signInWith({ user: null });
+    const noAccount = await absent.service.checkCurrent(
+      "nobody@example.com",
+      "any",
+    );
+    expect(absent.verified).toEqual([null]);
+    expect(noAccount).toEqual({ found: null, verified: false });
+
+    const passwordless = userWith(null);
+    const linked = signInWith({ user: passwordless });
+    const noPassword = await linked.service.checkCurrent(
+      passwordless.email,
+      "any",
+    );
+    expect(linked.verified).toEqual([null]);
+    expect(noPassword).toEqual({ found: passwordless, verified: false });
+    expect(currentPasswordAccepted(noPassword, passwordless.id)).toBeNull();
+  });
+
   test("closed passwords do not apply to the current-password check", async () => {
     const user = userWith("h:now");
     const { service } = signInWith({
