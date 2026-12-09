@@ -11,6 +11,7 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   listConnectionOptionsResponseSchema,
+  listUsableAgentsQuerySchema,
   listUsableAgentsResponseSchema,
   saveAgentResponseSchema,
   updateAgentRequestSchema,
@@ -81,8 +82,9 @@ export function registerAgentRoutes(
   });
 
   apiRoute(router, "listUsableAgents", async (context) => {
+    const query = requireQuery(context, listUsableAgentsQuerySchema);
     const usable = await mapped(() =>
-      service.listUsableAgents(context.get("caller")),
+      service.listUsableAgents(context.get("caller"), query),
     );
     return jsonWithSchema(context, listUsableAgentsResponseSchema, usable);
   });

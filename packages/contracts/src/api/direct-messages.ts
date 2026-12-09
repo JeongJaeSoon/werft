@@ -190,9 +190,15 @@ export const dmTopicItemSchema = z
 /** The agent's one-to-one conversations are on: a new message may be sent. */
 const dmEnabledSchema = z.boolean();
 
+/**
+ * The agent's conversation rollout is on: a new message's turn may start.
+ * False reads as `not_started` `rollout_not_on`; an older server leaves it out.
+ */
+const rolloutOnSchema = z.boolean().optional();
+
 export const listDmTopicsQuerySchema = paginationQuerySchema;
 export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)
-  .extend({ dm_enabled: dmEnabledSchema })
+  .extend({ dm_enabled: dmEnabledSchema, rollout_on: rolloutOnSchema })
   .strict();
 
 export const dmTopicParamsSchema = z.object({
@@ -215,6 +221,7 @@ export const readDmTopicResponseSchema = z
     messages: z.array(dmMessageSchema),
     next_cursor: z.string().min(1).nullable(),
     dm_enabled: dmEnabledSchema,
+    rollout_on: rolloutOnSchema,
   })
   .strict();
 

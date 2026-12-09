@@ -176,13 +176,79 @@ describe("Findings", () => {
     ]);
   });
 
-  test("tools에 없는 이름의 finding은 그리지 않는다", () => {
+  test("숫자를 싣지 않은 옛 서버의 finding이 tools에 없는 이름이면 그리지 않는다", () => {
     const { queryAllByRole } = withPlatform(
       <Findings
         data={{ tools: TOOLS, findings: [{ kind: "slowest", name: "Gone" }] }}
       />,
     );
     expect(queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  test("tools 목록 밖 도구의 finding은 finding에 실린 숫자로 그린다", () => {
+    const listedMs = TOOLS.reduce((sum, tool) => sum + tool.total_ms, 0);
+    const { getAllByRole } = withPlatform(
+      <Findings
+        data={{
+          tools: TOOLS,
+          findings: [
+            {
+              kind: "most_time",
+              name: "mcp__rare__crawl",
+              figures: {
+                calls: 2,
+                failed: 2,
+                total_ms: listedMs,
+                median_ms: 13_100,
+                max_ms: 14_000,
+              },
+            },
+            {
+              kind: "fails_often",
+              name: "mcp__rare__crawl",
+              figures: {
+                calls: 2,
+                failed: 2,
+                total_ms: listedMs,
+                median_ms: 13_100,
+                max_ms: 14_000,
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    // Its time joins the listed tools' in the whole: half of it, not all.
+    expect(getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "가장 오래 걸리는 도구: mcp__rare__crawl5시간 15분 · 전체 도구 시간의 50%",
+      "자주 실패하는 도구: mcp__rare__crawl2번 중 2번 실패 (100.0%)",
+    ]);
+  });
+
+  test("tools에 있는 이름이면 finding의 숫자보다 tools 행을 읽는다", () => {
+    const { getAllByRole } = withPlatform(
+      <Findings
+        data={{
+          tools: TOOLS,
+          findings: [
+            {
+              kind: "fails_often",
+              name: "Edit",
+              figures: {
+                calls: 1,
+                failed: 1,
+                total_ms: 0,
+                median_ms: 0,
+                max_ms: 0,
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    expect(getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "자주 실패하는 도구: Edit702번 중 12번 실패 (1.7%)",
+    ]);
   });
 });
 

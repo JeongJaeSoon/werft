@@ -25,19 +25,22 @@ import {
   dmOn,
   endedKey,
   mirrorLine,
+  mirrorPending,
   missingBody,
   notStartedKey,
   type Outcome,
   outcomeOf,
   queuedLineDueIn,
   refetchWhileOpen,
+  rolloutOn,
   TOPIC_STATUS,
   waitLine,
 } from "./dm-state.ts";
 
 /**
  * One topic of the caller's own DM: each message, then its answer or why
- * there is none. Read again while a turn of it waits or runs.
+ * there is none. Read again while a turn of it waits or runs, or a Slack
+ * mirror of it is on its way.
  */
 export function DmTopicPane({
   agentId,
@@ -66,7 +69,11 @@ export function DmTopicPane({
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) =>
       refetchWhileOpen(
-        query.state.data?.pages[0]?.topic.open ?? false,
+        (query.state.data?.pages[0]?.topic.open ?? false) ||
+          (query.state.data?.pages.some((page) =>
+            mirrorPending(page.messages),
+          ) ??
+            false),
         query.state.error,
       ),
   });
@@ -151,7 +158,12 @@ export function DmTopicPane({
           agentName={agentName ?? t("dm.messages.agent")}
         />
       )}
-      <DmComposer agentId={agentId} topicId={topicId} off={!on} />
+      <DmComposer
+        agentId={agentId}
+        topicId={topicId}
+        off={!on}
+        notOn={!rolloutOn(data.pages[0])}
+      />
     </div>
   );
 }

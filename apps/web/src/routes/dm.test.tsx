@@ -1014,6 +1014,68 @@ describe("웹 DM 화면", () => {
     await waitFor(() => expect(pace()).toBe(false));
   });
 
+  test("열린 턴 없이 보낸 글의 거울이 pending이면 주제를 다시 읽어 posted가 된 줄로 바꾸고, 끝에 닿으면 다시 읽기를 멈춘다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const sent = message({
+      turns: [],
+      not_started: { reason: "rollout_not_on" },
+      mirror: "pending",
+    });
+    const url = "https://acme.slack.com/archives/D0001/p1765256400000100";
+    let reads = 0;
+    const { services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () => {
+            reads += 1;
+            return json(
+              200,
+              topicRead(id, [
+                reads === 1
+                  ? sent
+                  : {
+                      ...sent,
+                      mirror: "posted",
+                      slack: { ts: "1765256400.000100", url },
+                    },
+              ]),
+            );
+          },
+        },
+      }),
+    );
+    const messages = await pane("글");
+    expect(
+      await within(messages).findByText("Slack에 보내는 중"),
+    ).toBeDefined();
+    const pace = () => {
+      const query = services.queryClient
+        .getQueryCache()
+        .findAll({ predicate: (q) => q.queryKey.includes("dm-topic") })[0];
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined) {
+        throw new Error("the topic has no pace");
+      }
+      return interval(query as never);
+    };
+    // The topic is not open: only the pending mirror keeps it read again.
+    expect(pace()).toBe(3_000);
+    await services.queryClient.refetchQueries({
+      predicate: (q) => q.queryKey.includes("dm-topic"),
+    });
+    await waitFor(() => expect(reads).toBe(2));
+    const link = await within(messages).findByRole("link", {
+      name: /Slack에서 보기/,
+    });
+    expect(link.getAttribute("href")).toBe(url);
+    absent(within(messages).queryByText("Slack에 보내는 중"));
+    await waitFor(() => expect(pace()).toBe(false));
+  });
+
   test("이전 글 보기는 앞 쪽의 글을 읽어 위에 붙인다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
@@ -2226,6 +2288,106 @@ describe("웹 DM 입력창", () => {
     await waitFor(() => expect(field.disabled).toBe(false));
     absent(within(messages).queryByText(dmKo["dm.notStarted.dmOff"]));
     expect(field.value).toBe("꺼졌던 글");
+  });
+
+  test("rollout이 on이 아닌 에이전트의 주제는 보내기 전에 입력창 위에 받지 않는다는 문구를 보이고 보내기를 막는다; on이면 그대로다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let on = false;
+    const routes = composerServer(reviewer, id, () =>
+      json(201, sentAnswer(id)),
+    );
+    routes[`GET /v1/agents/${reviewer.id}/dm/topics/${id}`] = () =>
+      json(200, topicRead(id, [message()], { rollout_on: on }));
+    const { api, services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      routes,
+    );
+    const messages = await pane("글");
+    const notice = await within(messages).findByText(
+      "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+    );
+    expect(notice.dataset.dm).toBe("not-on");
+    const field = within(messages).getByRole("textbox", {
+      name: FIELD,
+    }) as HTMLTextAreaElement;
+    // Above the field, not under a message.
+    expect(
+      notice.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(field.disabled).toBe(true);
+    expect(isDisabled(messages, dmKo["dm.composer.send"])).toBe(true);
+    fireEvent.submit(field.closest("form") as HTMLFormElement);
+    expect(posts(api.calls)).toEqual([]);
+
+    on = true;
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(field.disabled).toBe(false));
+    absent(
+      within(messages).queryByText(
+        "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+      ),
+    );
+    write(field, "켜진 뒤 글");
+    await within(messages).findByText(dmKo["dm.composer.sent"]);
+    expect(posts(api.calls)).toHaveLength(1);
+  });
+
+  test("새 주제 화면도 주제 목록의 rollout_on이 false면 같은 문구를 보이고 막는다", async () => {
+    const off = agent("리뷰 도우미", true);
+    renderAt(`/dm/${off.id}?new=true`, {
+      ...dmServer({
+        agents: [off],
+        topics: {
+          [off.id]: () => json(200, topicList([], { rollout_on: false })),
+        },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+    });
+    const messages = await pane("글");
+    expect(
+      await within(messages).findByText(
+        "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      (
+        within(messages).getByRole("textbox", {
+          name: FIELD,
+        }) as HTMLTextAreaElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  test("옛 서버의 새 주제 화면은 rollout 문구 없이 보낼 수 있다", async () => {
+    const older = agent("문서 도우미", true);
+    renderAt(`/dm/${older.id}?new=true`, {
+      ...dmServer({
+        agents: [older],
+        topics: { [older.id]: () => json(200, topicList([])) },
+      }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [linkedSlack("active")] }),
+    });
+    const messages = await pane("글");
+    const field = (await within(messages).findByRole("textbox", {
+      name: FIELD,
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(field.disabled).toBe(false));
+    absent(messages.querySelector('[data-dm="not-on"]'));
+  });
+
+  test("rollout 문구는 세 언어에서 보낸 뒤의 not_started 문구와 글자가 같다", () => {
+    expect(dmKo["dm.notStarted.notOn"]).toBe(
+      "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
+    );
+    expect(dmEn["dm.notStarted.notOn"]).toBe(
+      "Not handled: the agent is not taking conversations yet.",
+    );
+    expect(dmJa["dm.notStarted.notOn"]).toBe(
+      "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
+    );
   });
 
   test("입력창과 거울의 다시 보내기는 세 언어 모두 이름이 다르다", () => {
