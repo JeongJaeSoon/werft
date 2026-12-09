@@ -221,6 +221,7 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",

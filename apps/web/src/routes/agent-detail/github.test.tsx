@@ -9,7 +9,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
-const { pendingCount, refusesAgentRef } = await import("./github.tsx");
+const { pendingCount } = await import("./github.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";
@@ -2782,15 +2782,6 @@ describe("에이전트 GitHub 탭", () => {
 });
 
 describe("GitHub 탭 계산", () => {
-  test("agent/ 브랜치를 가리킬 수 있는 ref 패턴을 알아본다", () => {
-    expect(refusesAgentRef("agent/*")).toBe(true);
-    expect(refusesAgentRef("ag*/x")).toBe(true);
-    expect(refusesAgentRef("*/x")).toBe(true);
-    expect(refusesAgentRef("release/*")).toBe(false);
-    expect(refusesAgentRef("main")).toBe(false);
-    expect(refusesAgentRef("agent")).toBe(false);
-  });
-
   test("바뀐 권한·허용 목록 항목을 하나씩 세고, 저장소는 세지 않는다", () => {
     expect(pendingCount(SETTINGS, SETTINGS)).toBe(0);
     expect(

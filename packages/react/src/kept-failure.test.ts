@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { useKeptFailure } from "./kept-failure.ts";
 
@@ -21,29 +20,7 @@ function kept(first: Read, key = "a") {
   );
 }
 
-/** A hook file without the comment lines that open it. */
-function body(path: URL): string {
-  const lines = readFileSync(path, "utf8").split("\n");
-  return lines
-    .slice(lines.findIndex((line) => !line.startsWith("//")))
-    .join("\n");
-}
-
 describe("useKeptFailure", () => {
-  // A change to either file runs this test: the web app and packages/react
-  // are one CI domain.
-  test("packages/react의 같은 훅과 머리 주석 밖의 글자가 같다", () => {
-    const web = body(new URL("./kept-failure.ts", import.meta.url));
-    const react = body(
-      new URL(
-        "../../../../packages/react/src/kept-failure.ts",
-        import.meta.url,
-      ),
-    );
-    expect(web.length).toBeGreaterThan(0);
-    expect(web).toBe(react);
-  });
-
   test("다시 읽는 동안에는 지난 실패를 그대로 준다", () => {
     const hook = kept({ error: FAILED, errorUpdatedAt: 10, dataUpdatedAt: 0 });
     expect(hook.result.current).toBe(FAILED);
