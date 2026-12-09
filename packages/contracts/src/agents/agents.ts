@@ -1,10 +1,15 @@
 import { z } from "zod";
 
 import {
-  agentGitHubFeaturesSchema,
+  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
+  AGENT_GITHUB_REF_MAX_LENGTH,
+  AGENT_GITHUB_WORKFLOW_FILE,
   GITHUB_AGENT_REF_PREFIX,
-  githubFeaturesSchema,
   githubRefNamesAgentBranch,
+} from "../github/github-rules.ts";
+import {
+  agentGitHubFeaturesSchema,
+  githubFeaturesSchema,
   storedAgentGitHubFeaturesSchema,
   storedGitHubFeaturesSchema,
 } from "../github/github-settings.ts";
@@ -580,7 +585,6 @@ export const runtimeConfigSnapshotSchema = z
 
 /** Enforced on every path that turns a repository on, settings and pins alike. */
 export const AGENT_GITHUB_REPOSITORIES_MAX = 32;
-export const AGENT_GITHUB_ACTIONS_ALLOW_MAX = 32;
 
 /**
  * What an agent's GitHub work may reach, pinned on its release. A release
@@ -598,10 +602,9 @@ const agentGitHubFields = {
     .array(
       z
         .object({
-          /** A file under `.github/workflows/`, never a path. */
-          workflow: z.string().regex(/^[A-Za-z0-9._-]+\.ya?ml$/),
+          workflow: z.string().regex(AGENT_GITHUB_WORKFLOW_FILE),
           /** A branch, or a glob with `*` that stops at `/`; absent: the default branch. */
-          ref: z.string().min(1).max(255).optional(),
+          ref: z.string().min(1).max(AGENT_GITHUB_REF_MAX_LENGTH).optional(),
         })
         .strict(),
     )
