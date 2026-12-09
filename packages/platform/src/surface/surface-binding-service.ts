@@ -17,24 +17,24 @@ import {
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { AgentWelcomable } from "../surface/ports/agent-welcomable.ts";
-import type { ChannelJoinable } from "../surface/ports/channel-joinable.ts";
-import type {
-  ChannelKindReadable,
-  ChannelSharingReadable,
-} from "../surface/ports/channel-kind-readable.ts";
-import type {
-  SurfaceBindingAdmin,
-  SurfaceBindingLookup,
-  SurfaceBindingRecord,
-} from "../surface/ports/surface-binding-store.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
   MANAGEMENT_ROLES,
-} from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
-import { SessionServiceError } from "./service-errors.ts";
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
+import type { ChannelJoinable } from "./ports/channel-joinable.ts";
+import type {
+  ChannelKindReadable,
+  ChannelSharingReadable,
+} from "./ports/channel-kind-readable.ts";
+import type {
+  SurfaceBindingAdmin,
+  SurfaceBindingLookup,
+  SurfaceBindingRecord,
+} from "./ports/surface-binding-store.ts";
 
 // `binding.manage` on the agent, which a workspace admin and that agent's admins
 // hold.
