@@ -10,6 +10,12 @@ export {
   guidanceFor,
 } from "./feedback/error-guidance.ts";
 export {
+  FormError,
+  Notice,
+  type Outcome,
+  OutcomeLine,
+} from "./feedback/outcome-line.tsx";
+export {
   ListToolbar,
   type ListToolbarProps,
   type ListViewOption,
@@ -142,6 +148,11 @@ export {
   type ReceiptSummaryProps,
   type ReceiptTimestamps,
 } from "./receipt/receipt-summary.tsx";
+export {
+  AgentSessionRow,
+  type AgentSessionRowMessages,
+  type AgentSessionRowProps,
+} from "./session/agent-session-row.tsx";
 export {
   ApprovalCard,
   type ApprovalCardMessages,

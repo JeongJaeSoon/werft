@@ -29,6 +29,7 @@ export {
   type StepperState,
   useStepper,
 } from "./funnel/use-stepper.ts";
+export { useKeptFailure } from "./kept-failure.ts";
 export { useMe } from "./me.ts";
 export { useMemberPages } from "./members.ts";
 export {

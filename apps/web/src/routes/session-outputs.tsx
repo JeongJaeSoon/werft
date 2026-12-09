@@ -9,7 +9,7 @@ import type {
   SessionOutcome,
 } from "@werft-ai/contracts";
 import { queryKeysOf, sessionOutcomesQuery } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { useKeptFailure, useWerft } from "@werft-ai/react";
 import type { SessionOutputsSummary } from "@werft-ai/react/blocks";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
 import {
@@ -40,7 +40,6 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { useKeptFailure } from "../components/kept-failure.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { RowMenu, RowMenuLink } from "../components/row-menu.tsx";
 import { SECTION_BODY } from "../components/section-body.ts";
