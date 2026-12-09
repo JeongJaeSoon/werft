@@ -93,7 +93,7 @@ import {
   skillRepositoryQuery,
   skillRepositoryUsageKey,
   skillRepositoryUsageQuery,
-  syncAlertText,
+  syncAlertOf,
   syncResultLabel,
   syncText,
   unanswered,
@@ -816,7 +816,7 @@ function useRepositoryWrite<V, A>(
     readonly moves?: boolean;
   },
 ) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
@@ -862,7 +862,7 @@ function useRepositoryWrite<V, A>(
       }
       writes.speaking(run?.started);
       handlers.onRefused(
-        repositoryRefusalText(t, error, role),
+        repositoryRefusalText(t, error, role, locale),
         error,
         variables,
         overtaken,
@@ -1232,7 +1232,7 @@ function RepositoryInfo({
                 <Text as="span" variant="meta" className="wrap-anywhere">
                   <RelativeTime value={sync.at} locale={locale} now={readAt} />
                   {" · "}
-                  {syncText(t, sync)}
+                  {syncText(t, sync, locale)}
                 </Text>
               )
             }
@@ -1270,9 +1270,9 @@ function RepositoryInfo({
           <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
         </Alert>
       ) : sync !== null && sync.result !== "listed" ? (
-        <Alert variant="amber" role="status">
+        <Alert variant={syncAlertOf(t, sync, locale).tone} role="status">
           <AlertDescription>
-            {t(syncAlertText(sync.result))}
+            {syncAlertOf(t, sync, locale).text}
             {sync.result === "access_lost" ? <RepositoryInstallHelp /> : null}
             {sync.result === "access_changed" ? (
               <div className="mt-2">

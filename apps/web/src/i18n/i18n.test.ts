@@ -98,6 +98,11 @@ import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
+import {
+  skillRepositoryWaitEn,
+  skillRepositoryWaitJa,
+  skillRepositoryWaitKo,
+} from "./skill-repository-wait.ts";
 import { skillsEn, skillsJa, skillsKo } from "./skills.ts";
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
@@ -439,6 +444,7 @@ describe("i18n", () => {
         workspaceKo,
         workspaceMcpKo,
         skillsKo,
+        skillRepositoryWaitKo,
         githubKo,
         githubUserLinkKo,
         agentGitHubKo,
@@ -482,6 +488,7 @@ describe("i18n", () => {
         workspaceJa,
         workspaceMcpJa,
         skillsJa,
+        skillRepositoryWaitJa,
         githubJa,
         githubUserLinkJa,
         agentGitHubJa,
@@ -525,6 +532,7 @@ describe("i18n", () => {
         workspaceEn,
         workspaceMcpEn,
         skillsEn,
+        skillRepositoryWaitEn,
         githubEn,
         githubUserLinkEn,
         agentGitHubEn,

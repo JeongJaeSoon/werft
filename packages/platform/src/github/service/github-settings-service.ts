@@ -16,6 +16,8 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
@@ -345,13 +347,10 @@ export function createGitHubSettingsService(deps: {
       kind: "workspace",
       id: workspaceId,
     });
-    const principal = caller.subject.principal;
-    if (caller.subject.surface.kind !== "web" || principal?.kind !== "user") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
+    const principal = consoleUserOf(caller);
+    if (principal === null) {
+      throw consoleSessionRequired(
         `${what} is set from a signed-in console session, not with an API key`,
-        undefined,
-        { reason_code: "web_session_required" },
       );
     }
     return principal;

@@ -230,6 +230,53 @@ describe("listing a skill repository", () => {
     });
   });
 
+  test("a root skill holds every file, a skill below it its own, and a sibling whose name starts the same none of the other's", async () => {
+    const { entries } = await listed({
+      "SKILL.md": skillFile("root"),
+      "notes.md": "n\n",
+      "a/SKILL.md": skillFile("a"),
+      "a/x/deep.md": "d\n",
+      "ab/SKILL.md": skillFile("ab"),
+    });
+    expect(
+      entries.map((entry) => [entry.path, entry.fileCount, entry.totalBytes]),
+    ).toEqual([
+      [
+        "",
+        5,
+        skillFile("root").length +
+          skillFile("a").length +
+          skillFile("ab").length +
+          4,
+      ],
+      ["a", 2, skillFile("a").length + 2],
+      ["ab", 1, skillFile("ab").length],
+    ]);
+  });
+
+  test("20,000 skills are listed whole, each SKILL.md read once", async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 20_000; n += 1) {
+      files[`s${n}/SKILL.md`] = skillFile(`s${n}`);
+      files[`s${n}/ref.md`] = "r\n";
+    }
+    const built = treeOf(files);
+    const started = performance.now();
+    const listing = await listSkillRepository(built.tree, built.readBlobs);
+    const ms = performance.now() - started;
+    if (listing.kind !== "listed") throw new Error(`listing ${listing.kind}`);
+    expect(listing.entries).toHaveLength(20_000);
+    expect(
+      listing.entries.filter(
+        (entry) => entry.fileCount === 2 && entry.issues.length === 0,
+      ),
+    ).toHaveLength(20_000);
+    expect(built.asked.map((shas) => shas.length)).toEqual([20_000]);
+    expect(new Set(built.asked[0]).size).toBe(20_000);
+    // A pass of the whole tree per skill took seconds here.
+    expect(ms).toBeLessThan(1_000);
+  });
+
   test("the skill limits are judged on the tree's sizes", async () => {
     const big = treeOf({
       "s/SKILL.md": skillFile("s"),
@@ -403,23 +450,15 @@ describe("a repository past what a listing reads", () => {
     expect(built.asked).toEqual([]);
   });
 
-  test("200 skill directories list; one more refuses the repository", async () => {
-    const files = (count: number) =>
-      Object.fromEntries(
-        Array.from({ length: count }, (_, i) => [
-          `s${i}/SKILL.md`,
-          skillFile(`s${i}`),
-        ]),
-      );
-    // The bound is the number itself, not whatever the constant holds.
-    const most = await listed(files(200));
-    expect(most.entries).toHaveLength(200);
-    const over = treeOf(files(201));
-    expect(await listSkillRepository(over.tree, over.readBlobs)).toMatchObject({
-      kind: "refused",
-      issues: [{ code: "too_many_skills" }],
-    });
-    expect(over.asked).toEqual([]);
+  test("skill directories are not counted: a repository of 250 lists them all", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 250 }, (_, i) => [
+        `s${i}/SKILL.md`,
+        skillFile(`s${i}`),
+      ]),
+    );
+    const all = await listed(files);
+    expect(all.entries).toHaveLength(250);
   });
 
   test("SKILL.md files past 4 MiB together refuse the repository, counting only the ones it would fetch", async () => {
@@ -638,7 +677,6 @@ describe("a repository with a marketplace file", () => {
     "marketplace_too_large",
     "marketplace_invalid",
     "path_outside_repository",
-    "too_many_skills",
     "listing_too_large",
   ] as const) {
     test(`${code} refuses the repository, never falling back to its folders`, async () => {
@@ -669,15 +707,6 @@ describe("a repository with a marketplace file", () => {
       JSON.stringify([plugin]),
       JSON.stringify({ name: "no plugins" }),
       JSON.stringify({ plugins: { p: plugin } }),
-      marketplaceJson(
-        Array.from(
-          { length: SKILL_REPOSITORY_LIMITS.maxPlugins + 1 },
-          (_, i) => ({
-            ...plugin,
-            name: `p${i}`,
-          }),
-        ),
-      ),
       marketplaceJson(["p"]),
       marketplaceJson([{ ...plugin, name: "" }]),
       marketplaceJson([{ ...plugin, name: 7 }]),
@@ -744,36 +773,26 @@ describe("a repository with a marketplace file", () => {
     }
   });
 
-  test("the plugins of one marketplace file name at most 1000 paths together", async () => {
+  test("plugins and their paths are not counted: 250 plugins naming 1250 paths list", async () => {
     const folders = Object.fromEntries(
-      Array.from({ length: 6 }, (_, i) => [
+      Array.from({ length: 5 }, (_, i) => [
         `skills/s${i}/SKILL.md`,
         skillFile(`s${i}`),
       ]),
     );
-    // 200 plugins naming five paths each: 1000; one more path on the first: 1001.
-    const plugins = (extra: boolean) =>
-      marketplaceJson(
-        Array.from({ length: 200 }, (_, i) => ({
-          name: `p${i}`,
-          source: "./",
-          skills: Array.from(
-            { length: i === 0 && extra ? 6 : 5 },
-            (_, s) => `skills/s${s}`,
-          ),
-        })),
-      );
     const { entries, plugins: listed } = await listedOnly({
       ...folders,
-      [MARKETPLACE_FILE]: plugins(false),
+      [MARKETPLACE_FILE]: marketplaceJson(
+        Array.from({ length: 250 }, (_, i) => ({
+          name: `p${i}`,
+          source: "./",
+          skills: Array.from({ length: 5 }, (_, s) => `skills/s${s}`),
+        })),
+      ),
     });
     expect(entries).toHaveLength(5);
-    expect(listed.flatMap((plugin) => plugin.paths)).toHaveLength(1000);
-    const { codes } = await refusedWith({
-      ...folders,
-      [MARKETPLACE_FILE]: plugins(true),
-    });
-    expect(codes).toEqual(["too_many_skills"]);
+    expect(listed).toHaveLength(250);
+    expect(listed.flatMap((plugin) => plugin.paths)).toHaveLength(1250);
   });
 
   test("a path that could leave the repository refuses it", async () => {

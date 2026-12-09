@@ -16,6 +16,7 @@ import {
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresMemberStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   linkedAccounts,
@@ -34,7 +35,6 @@ import {
   createPostgresLinkedAccountStore,
   resolveLinkedSubject,
 } from "./linked-accounts.ts";
-import { createPostgresMemberStore } from "./members.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

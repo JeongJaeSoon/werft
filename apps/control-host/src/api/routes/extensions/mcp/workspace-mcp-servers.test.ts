@@ -260,7 +260,6 @@ describe("POST /v1/workspace/mcp-servers", () => {
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],
         ["ALREADY_EXISTS", 409],
-        ["MCP_SERVER_QUOTA_EXCEEDED", 409],
         ["BACKEND_UNAVAILABLE", 503],
       ],
     );

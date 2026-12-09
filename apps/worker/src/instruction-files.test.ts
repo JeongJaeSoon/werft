@@ -31,11 +31,14 @@ function git(args: string[], cwd = root): string {
   return result.stdout.toString().trim();
 }
 
+const FILES = ["AGENTS.md", "CLAUDE.md"];
+
 function place(text = "Platform rules.\n\nAgent rules.") {
   return placeInstructionFiles({
     root,
     text,
     signal: new AbortController().signal,
+    files: FILES,
   });
 }
 
@@ -196,7 +199,12 @@ describe("placeInstructionFiles", () => {
     stop.abort();
 
     await expect(
-      placeInstructionFiles({ root, text: "x\n", signal: stop.signal }),
+      placeInstructionFiles({
+        root,
+        text: "x\n",
+        signal: stop.signal,
+        files: FILES,
+      }),
     ).rejects.toThrow();
     expect(await exists("AGENTS.md")).toBe(false);
   });
@@ -218,7 +226,12 @@ describe("placeInstructionFiles", () => {
     await writeFile(excludePath, "");
 
     await expect(
-      placeInstructionFiles({ root, text: "x\n", signal: stopsOnceMarked }),
+      placeInstructionFiles({
+        root,
+        text: "x\n",
+        signal: stopsOnceMarked,
+        files: FILES,
+      }),
     ).rejects.toThrow("stopped");
 
     expect(await readFile(excludePath, "utf8")).toBe("");
@@ -275,6 +288,40 @@ describe("placeInstructionFiles", () => {
     );
   });
 
+  test("places under the names the runtime gives, the first holding the text", async () => {
+    const placed = await placeInstructionFiles({
+      root,
+      text: "rules\n",
+      signal: new AbortController().signal,
+      files: ["RULES.md", "ENGINE.md"],
+    });
+
+    expect(placed).toBe("placed");
+    expect(await readFile(join(root, "RULES.md"), "utf8")).toBe("rules\n");
+    expect(await readlink(join(root, "ENGINE.md"))).toBe("RULES.md");
+    expect(await exists("AGENTS.md")).toBe(false);
+    expect(await exists("CLAUDE.md")).toBe(false);
+    expect(git(["status", "--porcelain"])).toBe("");
+  });
+
+  test("a runtime that names no file gets none", async () => {
+    const placed = await placeInstructionFiles({
+      root,
+      text: "rules\n",
+      signal: new AbortController().signal,
+      files: [],
+    });
+
+    expect(placed).toBe("skipped");
+    expect(await exists("AGENTS.md")).toBe(false);
+    expect(await exists("CLAUDE.md")).toBe(false);
+    const exclude = await readFile(
+      join(root, ".git", "info", "exclude"),
+      "utf8",
+    ).catch(() => "");
+    expect(exclude.includes("werft: instruction files")).toBe(false);
+  });
+
   test("writes nothing without text, or where .git is not a directory", async () => {
     expect(await place("  \n")).toBe("skipped");
     expect(await exists("AGENTS.md")).toBe(false);
@@ -302,6 +349,7 @@ describe("placeInstructionFiles", () => {
         root: local,
         text: "No repository here.\n",
         signal: new AbortController().signal,
+        files: FILES,
       }),
     ).toBe("placed");
 

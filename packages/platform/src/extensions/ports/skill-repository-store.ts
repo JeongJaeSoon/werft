@@ -28,6 +28,8 @@ export type SkillRepositorySync = {
   commit: string | null;
   result: SkillRepositorySyncResult;
   issues: SkillSyncIssue[];
+  /** `github_waiting`: when GitHub's rate limit lets the next read through. */
+  retryAt?: Date;
 };
 
 /** A gate finding as it is kept: a rule a later host names reads back too. */
@@ -424,6 +426,11 @@ export interface SkillRepositoryCheckStore {
     generation: number;
     sync: SkillRepositorySync;
     read: SkillRepositoryRead | null;
+    /**
+     * When the daily pass counts the repository's day from; `sync.at` when
+     * absent. Never shown: the sync's own time is the check's.
+     */
+    dayFrom?: Date;
   }): Promise<boolean>;
   /**
    * Keeps a check of a switched-on skill that wrote no version. Nothing is

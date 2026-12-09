@@ -62,6 +62,11 @@ export type WorkspaceMcpUnlistableTool = {
   /** The value as JSON. */
   value: string;
 };
+/**
+ * Why a tool list read stopped before the list's end: `too_large`, what it
+ * read passed what a session carries; `unfinished`, it ran out of time.
+ */
+export type WorkspaceMcpToolsIncomplete = "too_large" | "unfinished";
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -91,6 +96,8 @@ export type WorkspaceMcpServerRecord = {
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
+  /** Set when the last read stopped before the list's end: no session carries it. */
+  toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
   toolsReadAt: Date | null;
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
@@ -175,7 +182,7 @@ export type ManagerCheck = { principal: Principal; actorUserId: string };
 
 export type CreateWorkspaceMcpServerResult =
   | { outcome: "created"; record: WorkspaceMcpServerRecord }
-  | { outcome: "name_taken" | "quota_exceeded" | "actor_inactive" };
+  | { outcome: "name_taken" | "actor_inactive" };
 
 export interface WorkspaceMcpServerStore {
   list(workspaceId: string): Promise<WorkspaceMcpServerRecord[]>;
@@ -194,8 +201,6 @@ export interface WorkspaceMcpServerStore {
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
       bearerToken: string | null;
-      /** Servers a workspace may hold. */
-      max: number;
     },
   ): Promise<CreateWorkspaceMcpServerResult>;
   /** Drops the row, its connection and every secret of it. */
@@ -234,6 +239,7 @@ export interface WorkspaceMcpServerStore {
       tools: ListedWorkspaceMcpTool[];
       skipped: number;
       unlistable: WorkspaceMcpUnlistableTool | null;
+      incomplete: WorkspaceMcpToolsIncomplete | null;
       readAt: Date;
     },
   ): Promise<
