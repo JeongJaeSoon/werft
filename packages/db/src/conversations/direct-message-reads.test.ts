@@ -5,7 +5,9 @@ import {
   type ConversationId,
   type ConversationTopicId,
   conversationIdSchema,
+  conversationInputIdSchema,
   conversationTopicIdSchema,
+  DM_NOT_STARTED_REASON_VALUES,
   type DmTurnEndReason,
   dmMessageSchema,
   dmTopicItemSchema,
@@ -27,6 +29,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
+import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresDirectMessageReadStore } from "./direct-message-reads.ts";
 
 let client: PGlite;
@@ -95,6 +98,7 @@ async function webInput(
     second?: number;
     mirror?: "not_target" | "pending" | "unconfirmed";
     slackTs?: string;
+    notStarted?: string;
   } = {},
 ): Promise<string> {
   const holder = randomUUID();
@@ -118,9 +122,10 @@ async function webInput(
   await client.query(
     `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
        requester_kind, requester_id, client_message_id, conversation_turn_id,
-       body_sha256, slack_mirror, slack_team_id, slack_channel_id, slack_ts, received_at)
+       body_sha256, slack_mirror, slack_team_id, slack_channel_id, slack_ts, received_at,
+       not_started_reason)
      VALUES ($1, $2, $3, $4, $5, 'user', $6, $7, $8,
-       sha256(convert_to($9, 'UTF8')), $10, $11, $12, $13, $14)`,
+       sha256(convert_to($9, 'UTF8')), $10, $11, $12, $13, $14, $15)`,
     [
       id,
       WORKSPACE,
@@ -136,6 +141,7 @@ async function webInput(
       options.slackTs === undefined ? null : "D0DM",
       options.slackTs ?? null,
       at(options.second ?? 0),
+      options.notStarted ?? null,
     ],
   );
   return id;
@@ -344,6 +350,108 @@ describe("a DM topic's messages", () => {
       channelId: "D0DM",
       ts: "1765083604.000200",
     });
+  });
+
+  test("a web message no turn answered carries the refusal kept from its start; one that got a turn since, or kept none, carries null", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    await webInput(c, t, "off", { second: 1, notStarted: "dm_off" });
+    const later = await webInput(c, t, "paused, then sent again", {
+      second: 2,
+      notStarted: "agent_paused",
+    });
+    await turn(c, t, { inputId: later, second: 3 });
+    await webInput(c, t, "before refusals were kept", { second: 4 });
+    const messages = (await readTopic(c, t))?.messages ?? [];
+    for (const message of messages) dmMessageSchema.parse(message);
+    expect(
+      messages.map((m) => [m.body, m.not_started, m.turns.length]),
+    ).toEqual([
+      ["off", { reason: "dm_off" }, 0],
+      ["paused, then sent again", null, 1],
+      ["before refusals were kept", null, 0],
+    ]);
+  });
+
+  test("a web input keeps any start refusal a DM read names, the latest over the first, and no other: the column's check is DM_NOT_STARTED_REASON_VALUES without can_start", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    const input = conversationInputIdSchema.parse(
+      await webInput(c, t, "hello"),
+    );
+    const inputs = createPostgresConversationInputStore(db);
+    const kept = DM_NOT_STARTED_REASON_VALUES.filter(
+      (reason) => reason !== "can_start",
+    );
+    for (const reason of kept) {
+      await inputs.keepNotStarted({
+        workspaceId: WORKSPACE,
+        inputId: input,
+        reason,
+      });
+      expect((await readTopic(c, t))?.messages[0]?.not_started, reason).toEqual(
+        {
+          reason,
+        },
+      );
+    }
+    const [check] = rowsOf<{ def: string }>(
+      await db.execute(sql`
+        SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conname = 'conversation_inputs_not_started_reason_check'`),
+    );
+    const allowed = [...(check?.def ?? "").matchAll(/'([a-z_]+)'::text/g)].map(
+      (match) => match[1],
+    );
+    expect([...allowed].sort()).toEqual([...kept].sort());
+    for (const reason of ["can_start", "dm_turned_off"]) {
+      const refused = await client
+        .query(
+          "UPDATE conversation_inputs SET not_started_reason = $2 WHERE id = $1",
+          [input, reason],
+        )
+        .then(
+          () => null,
+          (error: unknown) => String(error),
+        );
+      expect(refused, reason).toContain(
+        "conversation_inputs_not_started_reason_check",
+      );
+    }
+  });
+
+  test("keeping a start refusal writes only the named workspace's input: another workspace's input id is left unwritten", async () => {
+    const workspaceA = WORKSPACE;
+    const cA = await dm();
+    const inputA = await webInput(cA, await topic(cA), "in workspace A");
+    WORKSPACE = randomUUID();
+    AGENT = randomUUID();
+    const workspaceB = WORKSPACE;
+    const cB = await dm();
+    const inputB = await webInput(cB, await topic(cB), "in workspace B");
+    const reasonOf = async (id: string) =>
+      rowsOf<{ not_started_reason: string | null }>(
+        await db.execute(
+          sql`SELECT not_started_reason FROM conversation_inputs WHERE id = ${id}::uuid`,
+        ),
+      )[0]?.not_started_reason;
+    const inputs = createPostgresConversationInputStore(db);
+
+    await inputs.keepNotStarted({
+      workspaceId: workspaceA,
+      inputId: conversationInputIdSchema.parse(inputB),
+      reason: "dm_off",
+    });
+    expect(workspaceB).not.toBe(workspaceA);
+    expect(await reasonOf(inputB)).toBeNull();
+
+    await inputs.keepNotStarted({
+      workspaceId: workspaceA,
+      inputId: conversationInputIdSchema.parse(inputA),
+      reason: "dm_off",
+    });
+    expect(await reasonOf(inputA)).toBe("dm_off");
+    expect(await reasonOf(inputB)).toBeNull();
   });
 
   test("a topic is held to be a DM's by its own row: a DM conversation's is, a channel conversation's is not", async () => {

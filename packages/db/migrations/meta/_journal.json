@@ -2745,6 +2745,13 @@
       "when": 1796788437926,
       "tag": "0486_workspace_mcp_tools_incomplete",
       "breakpoints": true
+    },
+    {
+      "idx": 487,
+      "version": "7",
+      "when": 1796796086332,
+      "tag": "0487_input_not_started_reason",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import type {
   ConversationInputId,
   ConversationInputSlackMirror,
   ConversationTopicId,
+  DmNotStartedReason,
 } from "@werft-ai/contracts";
 
 /** A web input as the server took it. */
@@ -64,6 +65,15 @@ export interface ConversationInputStore {
   resendMirror(
     request: ResendMirrorRequest,
   ): Promise<"enqueued" | "not_found" | "not_unconfirmed">;
+  /**
+   * Keeps on a web input why its turn start refused it, the latest start's
+   * refusal over an earlier one's.
+   */
+  keepNotStarted(request: {
+    workspaceId: string;
+    inputId: ConversationInputId;
+    reason: Exclude<DmNotStartedReason, "can_start">;
+  }): Promise<void>;
 }
 
 export type ResendMirrorRequest = {

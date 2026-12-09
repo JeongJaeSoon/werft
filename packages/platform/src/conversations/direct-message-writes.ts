@@ -42,8 +42,8 @@ const dmOff = () =>
 function notStarted(
   turn: WebInputTurnStart,
   record: AgentRecord,
-): PostDmMessageResponse["not_started"] {
-  const reason = ((): DmNotStartedReason | null => {
+): { reason: Exclude<DmNotStartedReason, "can_start"> } | null {
+  const reason = ((): Exclude<DmNotStartedReason, "can_start"> | null => {
     switch (turn.outcome) {
       case "queued":
       case "duplicate":
@@ -175,12 +175,24 @@ export function createDirectMessageWriteService(deps: {
         case "taken":
         case "replayed": {
           const { receipt } = received;
+          const refused = notStarted(received.turn, record);
+          if (refused !== null) {
+            // The answer stands without it: a read then judges the message
+            // from the agent as it is, as one kept before this was.
+            await deps.inputs
+              .keepNotStarted({
+                workspaceId,
+                inputId: receipt.inputId,
+                reason: refused.reason,
+              })
+              .catch(() => undefined);
+          }
           return {
             id: receipt.inputId,
             topic_id: receipt.topicId,
             seq: receipt.seq,
             mirror: receipt.slackMirror,
-            not_started: notStarted(received.turn, record),
+            not_started: refused,
           };
         }
         case "conflict":
