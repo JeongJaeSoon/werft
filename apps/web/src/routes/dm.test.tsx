@@ -1224,6 +1224,71 @@ describe("웹 DM 화면", () => {
     expect(link.getAttribute("href")).toBe(url);
   });
 
+  test("주제 둘 목록에서 한 주제를 열고 주제 단이 새 작업 세션을 읽으면 그 줄만 바뀌고 다른 줄의 Slack 링크와 작업 세션 링크는 그대로다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const opened = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const openedUrl = "https://acme.slack.com/archives/D1/p1765256400000100";
+    const otherUrl = "https://acme.slack.com/archives/D1/p1765256400000200";
+    const staleTask = crypto.randomUUID();
+    const freshTask = crypto.randomUUID();
+    const otherTask = crypto.randomUUID();
+    renderAt(
+      `/dm/${reviewer.id}?topic=${opened}`,
+      dmServer({
+        agents: [reviewer],
+        // The list row still carries the task it had before the topic was read.
+        topics: {
+          [reviewer.id]: () =>
+            json(
+              200,
+              topicList([
+                topicItem({
+                  id: opened as never,
+                  slack_thread: { url: openedUrl },
+                  task_session_id: staleTask,
+                }),
+                topicItem({
+                  id: other as never,
+                  slack_thread: { url: otherUrl },
+                  task_session_id: otherTask,
+                }),
+              ]),
+            ),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${opened}`]: () =>
+            json(
+              200,
+              topicRead(opened, [message()], {
+                topic: {
+                  id: opened as never,
+                  started_at: AT,
+                  open: false,
+                  slack_thread: { url: openedUrl },
+                  task_session_id: freshTask,
+                },
+              }),
+            ),
+        },
+      }),
+    );
+    const topics = await pane("주제");
+    const list = await within(topics).findByRole("list", { name: "주제" });
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getAllByRole("link", { name: "작업 세션으로 이어짐" })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual([`/sessions/${freshTask}`, `/sessions/${otherTask}`]),
+    );
+    expect(
+      within(list)
+        .getAllByRole("link", { name: /Slack에서 보기/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([openedUrl, otherUrl]);
+  });
+
   test("턴 없이 Slack에서 시작한 주제는 Slack에서 시작한 주제로 보이고, 이은 작업 세션이 있으면 목록과 주제 위에 작업 세션으로 이어짐 링크가 있다", async () => {
     const reviewer = agent("리뷰 도우미", false);
     const id = crypto.randomUUID();
