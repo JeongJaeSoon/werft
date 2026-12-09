@@ -11,13 +11,23 @@ import { Button, Page } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { SLACK_INSTALL_CALLBACK } from "../../auth/limits.ts";
 import { useToast } from "../../components/toast.tsx";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { slackKey } from "./slack/queries.ts";
 import { slackFailure } from "./slack/shared.ts";
 import type { slackInstallSearch } from "./slack-install-search.ts";
 
 type CompleteSlackInstallResponse =
   components["schemas"]["CompleteSlackInstallResponse"];
+type WarningCode = CompleteSlackInstallResponse["warnings"][number]["code"];
+
+/** What an install left for a person, the one to do first first. */
+const LEFT_OVER: readonly (readonly [WarningCode, MessageKey])[] = [
+  ["reinstall_required", "slack.state.reinstall"],
+  ["events_url_unset", "slack.installLeft.eventsUrl"],
+  ["finalize_failed", "slack.installLeft.finalize"],
+  ["config_error", "slack.installLeft.configError"],
+  ["join_failed", "slack.installLeft.joinFailed"],
+];
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -55,14 +65,16 @@ export function SlackInstallCallback() {
   // The page's own output already reads the outcome out.
   const notify = (text: string) => show(text, { silent: true });
   // A channel waiting for `/invite` is not left over here: the Slack tab's
-  // channel list asks for it. No other warning is shown anywhere else.
-  const unfinished = (result: CompleteSlackInstallResponse) =>
-    result.warnings.some((warning) => warning.code === "reinstall_required")
-      ? t("slack.state.reinstall")
-      : !result.finalized ||
-          result.warnings.some((warning) => warning.code !== "awaiting_invite")
-        ? t("slack.verifyNeeded")
-        : null;
+  // channel list asks for it. The first warning in LEFT_OVER order is said.
+  const unfinished = (result: CompleteSlackInstallResponse) => {
+    const codes = new Set(result.warnings.map((warning) => warning.code));
+    const left = LEFT_OVER.find(([code]) => codes.has(code));
+    return left
+      ? t(left[1])
+      : result.finalized
+        ? null
+        : t("slack.installLeft.finalize");
+  };
   const complete = useMutation({
     mutationFn: () =>
       unwrap(

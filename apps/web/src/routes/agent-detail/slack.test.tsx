@@ -1191,6 +1191,111 @@ describe("Slack management", () => {
     ]);
   });
 
+  describe("a channel the bot is not in says why and how to try again", () => {
+    const JOIN_FAILED_WHY =
+      "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.";
+    const JOIN_FAILED_RETRY =
+      "보관을 풀거나 정책을 바꾼 뒤 이 채널의 사용을 껐다 켜면 다시 참여합니다.";
+    const CONFIG_ERROR_WHY =
+      "Slack이 앱의 토큰이나 권한을 거절해 봇이 채널에 있는지 알 수 없습니다.";
+    const CONFIG_ERROR_RETRY =
+      "Slack 앱을 다시 설치하면 다시 확인하고 참여합니다.";
+    const BADGES = ["/invite 필요", "참여 실패", "채널 설정 확인 필요"];
+    const cases = [
+      {
+        name: "waiting for an invite",
+        kind: "private_channel",
+        membership: { state: "awaiting_invite", error: null },
+        badge: "/invite 필요",
+        lines: [],
+      },
+      {
+        name: "a join Slack refused, with Slack's code",
+        kind: "public_channel",
+        membership: { state: "join_failed", error: "is_archived" },
+        badge: "참여 실패",
+        lines: [
+          `${JOIN_FAILED_WHY} (Slack 오류: is_archived)`,
+          JOIN_FAILED_RETRY,
+        ],
+      },
+      {
+        name: "a join Slack refused, with no code",
+        kind: "public_channel",
+        membership: { state: "join_failed", error: null },
+        badge: "참여 실패",
+        lines: [JOIN_FAILED_WHY, JOIN_FAILED_RETRY],
+      },
+      {
+        name: "a token or scope Slack refused",
+        kind: "private_channel",
+        membership: { state: "config_error", error: "token_revoked" },
+        badge: "채널 설정 확인 필요",
+        lines: [
+          `${CONFIG_ERROR_WHY} (Slack 오류: token_revoked)`,
+          CONFIG_ERROR_RETRY,
+        ],
+      },
+    ] as const;
+
+    for (const each of cases) {
+      test(each.name, async () => {
+        renderAt(DETAIL, {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              items: [
+                HOME_ROW,
+                {
+                  ...BINDING,
+                  surface_kind: each.kind,
+                  home: false,
+                  membership: each.membership,
+                },
+              ],
+            }),
+          [`GET ${PATH}/slack/channels`]: () =>
+            json(200, {
+              items: [
+                {
+                  id: "C123",
+                  name: "trouble",
+                  is_private: each.kind === "private_channel",
+                  is_member: false,
+                },
+              ],
+              next_cursor: null,
+              stale: false,
+              truncated: false,
+            }),
+        });
+        const user = await setupUser();
+        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const said = (scope: HTMLElement) => {
+          for (const line of each.lines)
+            expect(within(scope).getByText(line)).toBeDefined();
+          expect(
+            BADGES.filter((badge) => within(scope).queryByText(badge)),
+          ).toEqual([each.badge]);
+        };
+        said(
+          (await within(list).findByText("#trouble")).closest(
+            "[role=row]",
+          ) as HTMLElement,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "채널 추가" }),
+        );
+        const dialog = screen.getByRole("dialog");
+        said(
+          (await within(dialog).findByText("#trouble")).closest(
+            "[data-slot=setting-row], li",
+          ) as HTMLElement,
+        );
+      });
+    }
+  });
+
   for (const refused of [false, true]) {
     test(`connects a new channel in use while mention-only is ${refused ? "unreadable" : "loading"}`, async () => {
       const { api } = renderAt(DETAIL, {

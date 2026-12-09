@@ -94,6 +94,58 @@ function awaitsInvite(
   return Boolean(isPrivate && listed && !listed.member);
 }
 
+const JOIN_TROUBLE = {
+  join_failed: {
+    badge: "slack.joinFailed",
+    variant: "red",
+    why: "slack.joinFailedWhy",
+    retry: "slack.joinFailedRetry",
+  },
+  config_error: {
+    badge: "slack.configError",
+    variant: "amber",
+    why: "slack.configErrorWhy",
+    retry: "slack.configErrorRetry",
+  },
+} as const;
+
+/**
+ * A live binding whose bot Slack kept out. A channel the bot left or Slack
+ * deleted already says so with its status.
+ */
+function joinTroubleOf(
+  binding: Binding | undefined,
+): keyof typeof JOIN_TROUBLE | null {
+  const state = binding?.membership?.state;
+  if (binding?.status === "left" || binding?.status === "gone") return null;
+  return state === "join_failed" || state === "config_error" ? state : null;
+}
+
+/** The badge, why the join failed (with Slack's code), and how to retry. */
+function JoinTrouble({
+  kind,
+  error,
+}: {
+  readonly kind: keyof typeof JOIN_TROUBLE;
+  readonly error: string | null | undefined;
+}) {
+  const { t } = useI18n();
+  const copy = JOIN_TROUBLE[kind];
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <Badge variant={copy.variant}>{t(copy.badge)}</Badge>
+      <Text as="span" variant="sub">
+        {error
+          ? `${t(copy.why)} ${t("slack.slackErrorCode", { code: error })}`
+          : t(copy.why)}
+      </Text>
+      <Text as="span" variant="sub">
+        {t(copy.retry)}
+      </Text>
+    </span>
+  );
+}
+
 /** Copies the `/invite` line for a channel the bot has not joined. */
 function InviteCopy({
   command,
@@ -580,6 +632,7 @@ export function SlackChannels({
                         : t("slack.channelId", {
                             id: row.external_surface_id ?? "",
                           });
+                  const trouble = joinTroubleOf(row);
                   const meta =
                     row.status === "gone" ? (
                       <Text as="span" variant="sub">
@@ -598,6 +651,11 @@ export function SlackChannels({
                       </Text>
                     ) : row.emergency_stop ? (
                       <EmergencyStopLine row={row} />
+                    ) : trouble ? (
+                      <JoinTrouble
+                        kind={trouble}
+                        error={row.membership?.error}
+                      />
                     ) : awaitsInvite(row, known) ? (
                       <span className="flex flex-wrap items-center gap-1">
                         <Badge variant="gray">{t("slack.privateInvite")}</Badge>
@@ -850,67 +908,74 @@ export function SlackChannels({
           >
             {listed.length > 0 ? (
               <RowList variant="joined">
-                {listed.map((channel) => (
-                  <SettingRow
-                    key={channel.id}
-                    title={<ChannelName>{`#${channel.name}`}</ChannelName>}
-                    description={
-                      awaitsInvite(
-                        rows.find(
-                          (row) => row.external_surface_id === channel.id,
-                        ),
-                        {
-                          private: channel.is_private,
-                          member: channel.is_member,
-                        },
-                      ) ? (
-                        <span className="flex flex-wrap items-center gap-1">
-                          <Badge variant="gray">
-                            {t("slack.privateInvite")}
-                          </Badge>
-                          <InviteCopy command={invite} notify={notify} />
+                {listed.map((channel) => {
+                  const bound = rows.find(
+                    (row) => row.external_surface_id === channel.id,
+                  );
+                  const trouble = joinTroubleOf(bound);
+                  return (
+                    <SettingRow
+                      key={channel.id}
+                      title={<ChannelName>{`#${channel.name}`}</ChannelName>}
+                      description={
+                        trouble ? (
+                          <JoinTrouble
+                            kind={trouble}
+                            error={bound?.membership?.error}
+                          />
+                        ) : awaitsInvite(bound, {
+                            private: channel.is_private,
+                            member: channel.is_member,
+                          }) ? (
+                          <span className="flex flex-wrap items-center gap-1">
+                            <Badge variant="gray">
+                              {t("slack.privateInvite")}
+                            </Badge>
+                            <InviteCopy command={invite} notify={notify} />
+                          </span>
+                        ) : undefined
+                      }
+                      actions={
+                        <span className="flex items-center gap-2">
+                          <VisibilityBadge isPrivate={channel.is_private} />
+                          <RowAction
+                            aria-label={t(
+                              pickHome
+                                ? "slack.channelHome"
+                                : "slack.channelConnect",
+                              {
+                                channel: `#${channel.name}`,
+                              },
+                            )}
+                            disabled={
+                              update.isPending ||
+                              !bindings.isSuccess ||
+                              channels.isPlaceholderData ||
+                              input.trim() !== query ||
+                              // The server refuses a home on a binding the bot left
+                              // or one whose channel Slack deleted.
+                              (pickHome &&
+                                rows.some(
+                                  (row) =>
+                                    row.external_surface_id === channel.id &&
+                                    (row.status === "left" ||
+                                      row.status === "gone"),
+                                )) ||
+                              (!pickHome &&
+                                rows.some(
+                                  (row) =>
+                                    row.external_surface_id === channel.id,
+                                ))
+                            }
+                            onClick={() => connectChannel(channel.id)}
+                          >
+                            {t(pickHome ? "slack.setHome" : "slack.add")}
+                          </RowAction>
                         </span>
-                      ) : undefined
-                    }
-                    actions={
-                      <span className="flex items-center gap-2">
-                        <VisibilityBadge isPrivate={channel.is_private} />
-                        <RowAction
-                          aria-label={t(
-                            pickHome
-                              ? "slack.channelHome"
-                              : "slack.channelConnect",
-                            {
-                              channel: `#${channel.name}`,
-                            },
-                          )}
-                          disabled={
-                            update.isPending ||
-                            !bindings.isSuccess ||
-                            channels.isPlaceholderData ||
-                            input.trim() !== query ||
-                            // The server refuses a home on a binding the bot left
-                            // or one whose channel Slack deleted.
-                            (pickHome &&
-                              rows.some(
-                                (row) =>
-                                  row.external_surface_id === channel.id &&
-                                  (row.status === "left" ||
-                                    row.status === "gone"),
-                              )) ||
-                            (!pickHome &&
-                              rows.some(
-                                (row) => row.external_surface_id === channel.id,
-                              ))
-                          }
-                          onClick={() => connectChannel(channel.id)}
-                        >
-                          {t(pickHome ? "slack.setHome" : "slack.add")}
-                        </RowAction>
-                      </span>
-                    }
-                  />
-                ))}
+                      }
+                    />
+                  );
+                })}
               </RowList>
             ) : null}
             {channels.isSuccess && listed.length === 0 ? (

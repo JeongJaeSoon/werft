@@ -94,8 +94,14 @@ export const slackKo = {
   "agent.tabs.slack": "Slack",
   "agents.flow.channels": "채널 연결",
   "slack.app": "Slack 앱",
-  "slack.verifyNeeded":
-    "앱은 설치했지만 이벤트 등록 확인이 필요합니다. 관리자에게 확인을 요청하세요.",
+  "slack.installLeft.eventsUrl":
+    "앱은 설치했지만 이벤트를 받을 https 주소가 없어 Slack 이벤트를 등록하지 못했습니다. 워크스페이스 Slack 설정에 이벤트 주소를 저장한 뒤 Slack 탭에서 다시 확인을 누르세요.",
+  "slack.installLeft.finalize":
+    "앱은 설치했지만 이벤트 등록과 채널 참여를 마치지 못했습니다. Slack 탭에서 이벤트 주소를 다시 확인하고 채널 상태를 확인하세요.",
+  "slack.installLeft.configError":
+    "앱은 설치했지만 Slack이 앱의 토큰이나 권한을 거절해 채널을 확인하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
+  "slack.installLeft.joinFailed":
+    "앱은 설치했지만 봇이 채널에 참여하지 못했습니다. Slack 탭의 채널 목록에서 까닭을 확인하세요.",
   "slack.joinHintAuto":
     "공개 채널은 반응을 켜면 봇이 자동으로 참여합니다. 비공개 채널은 /invite로 봇을 초대하세요.",
   "slack.appId": "앱 ID",
@@ -359,6 +365,17 @@ export const slackKo = {
   "slack.botIdInvalid": "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
   "slack.search": "채널 찾기",
   "slack.privateInvite": "/invite 필요",
+  "slack.joinFailed": "참여 실패",
+  "slack.joinFailedWhy":
+    "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.",
+  "slack.joinFailedRetry":
+    "보관을 풀거나 정책을 바꾼 뒤 이 채널의 사용을 껐다 켜면 다시 참여합니다.",
+  "slack.configError": "채널 설정 확인 필요",
+  "slack.configErrorWhy":
+    "Slack이 앱의 토큰이나 권한을 거절해 봇이 채널에 있는지 알 수 없습니다.",
+  "slack.configErrorRetry":
+    "Slack 앱을 다시 설치하면 다시 확인하고 참여합니다.",
+  "slack.slackErrorCode": "(Slack 오류: {code})",
   "slack.pendingApproval": "승인 대기",
   "slack.pendingApprovalHint":
     "에이전트 관리자가 승인하기 전에는 이 채널의 메시지에 답하지 않습니다.",
