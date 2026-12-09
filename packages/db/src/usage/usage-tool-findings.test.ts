@@ -23,6 +23,8 @@ import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import * as schema from "../schema.ts";
+import { events, sessions, users } from "../schema.ts";
+import { projectToolCalls } from "../sessions/tool-calls.ts";
 import { bucketMs, histMedianMs } from "../sessions/tool-calls-hist.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -236,4 +238,198 @@ describe("tool findings", () => {
       { runs: 60 },
     );
   });
+
+  test("one call at ~13 s beats two at ~8 s; three calls take the middle one", async () => {
+    const reader = createPostgresUsageReader(db);
+    const tool = async (
+      name: string,
+      counts: Record<number, number>,
+      maxMs: number,
+    ) => {
+      const h = Array<number>(161).fill(0);
+      let n = 0;
+      for (const [bucket, c] of Object.entries(counts)) {
+        h[Number(bucket)] = c;
+        n += c;
+      }
+      await db.execute(sql`
+        INSERT INTO tool_call_days
+          (scope_key, agent_key, day, name, calls, failed, timed, total_ms, max_ms, hist)
+        VALUES ('', '', ${DAY}::date, ${name}, ${n}, 0, ${n}, 1, ${maxMs},
+          ${`{${h.join(",")}}`}::int[])`);
+    };
+    // Bucket 100 reads back as 13139 ms, bucket 95 as 8158 ms.
+    await tool("Single", { 100: 1 }, 14_000);
+    await tool("Pair", { 95: 2 }, 10_000);
+    expect(
+      (await reader.usageToolFindings(installation, PERIOD)).at(-1),
+    ).toMatchObject({ kind: "slowest", name: "Single", medianMs: 13139 });
+    await db.execute(sql`TRUNCATE tool_call_days`);
+    // Buckets 10, 100, 110 (2, 13139, 34080 ms): the middle is 13139 ms,
+    // above the pair's bucket 99 (11945 ms).
+    await tool("Three", { 10: 1, 100: 1, 110: 1 }, 40_000);
+    await tool("Pair", { 99: 2 }, 13_000);
+    expect(
+      (await reader.usageToolFindings(installation, PERIOD)).at(-1),
+    ).toMatchObject({ kind: "slowest", name: "Three", medianMs: 13139 });
+  });
+});
+
+describe("tool findings for scope=me", () => {
+  const owner = "owner-a";
+  const me = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const T0 = new Date("2026-10-20T12:00:00.000Z");
+  const at = (ms: number) => new Date(T0.getTime() + ms);
+  let sequence = 0;
+
+  beforeAll(async () => {
+    await db.insert(users).values([
+      { id: me, email: "me@example.invalid", displayName: "me" },
+      { id: other, email: "other@example.invalid", displayName: "other" },
+    ]);
+  });
+
+  beforeEach(async () => {
+    await db.execute(
+      sql`TRUNCATE tool_call_days, tool_calls, tool_descriptions, events, sessions CASCADE`,
+    );
+    await db.execute(
+      sql`UPDATE tool_call_progress SET applied_through = 0 WHERE id = 1`,
+    );
+  });
+
+  async function session(createdBy: string): Promise<string> {
+    const id = crypto.randomUUID();
+    await db.insert(sessions).values({
+      id,
+      ownerId: owner,
+      repoUrl: "https://example.invalid/app.git",
+      branch: "main",
+      createdByUserId: createdBy,
+    });
+    return id;
+  }
+
+  async function event(
+    sessionId: string,
+    type: string,
+    occurredAt: Date,
+    payload: Record<string, unknown>,
+  ) {
+    sequence += 1;
+    await db.insert(events).values({
+      sessionId,
+      type,
+      payload,
+      attemptId: "att-1",
+      sourceSequence: sequence,
+      occurredAt,
+      createdAt: T0,
+    });
+  }
+
+  async function call(
+    sessionId: string,
+    id: string,
+    name: string,
+    ms: number,
+    failed = false,
+  ) {
+    await event(sessionId, "tool_use", at(0), {
+      type: "assistant",
+      tool_call: { id, name, input: {} },
+      parent_tool_use_id: null,
+    });
+    await event(sessionId, "tool_result", at(ms), {
+      type: "tool_result",
+      tool_result: { tool_call_id: id, is_error: failed, text: "done" },
+    });
+  }
+
+  for (const [label, since, until] of [
+    ["whole day (tool_call_days)", DAY, "2026-10-21"],
+    // No whole day: read from tool_calls.
+    [
+      "part of a day (tool_calls)",
+      "2026-10-20T06:00:00.000Z",
+      "2026-10-20T23:00:00.000Z",
+    ],
+  ] as const) {
+    test(`findings for me count only my sessions: ${label}`, async () => {
+      const mine = await session(me);
+      const theirs = await session(other);
+      await call(mine, "m1", "Bash", 100);
+      await call(mine, "m2", "Read", 10);
+      // Another person's calls: a tool failing every time, slow, and Bash
+      // calls that would add time and a failure to my Bash.
+      await call(theirs, "t1", "Crawl", 50_000, true);
+      await call(theirs, "t2", "Bash", 90_000, true);
+      await projectToolCalls(db, {
+        batchSize: 1000,
+        budgetMs: 60_000,
+        marginSeconds: 0,
+      });
+      const reader = createPostgresUsageReader(db);
+      const period = {
+        period: { since: new Date(since), until: new Date(until) },
+      };
+      const read = async (filter: Parameters<typeof reader.usageTools>[0]) => ({
+        tools: await reader.usageTools(filter, period, 200),
+        findings: await reader.usageToolFindings(filter, period),
+      });
+
+      const mineRead = await read({ kind: "user", ownerId: owner, userId: me });
+      expect(mineRead.findings).toEqual([
+        expect.objectContaining({
+          kind: "most_time",
+          name: "Bash",
+          calls: 1,
+          failed: 0,
+          totalMs: 100,
+        }),
+        expect.objectContaining({
+          kind: "slowest",
+          name: "Bash",
+          calls: 1,
+          failed: 0,
+          totalMs: 100,
+        }),
+      ]);
+      const all = await read(installation);
+      expect(all.findings).toEqual([
+        expect.objectContaining({
+          kind: "most_time",
+          name: "Bash",
+          calls: 2,
+          failed: 1,
+          totalMs: 90_100,
+        }),
+        expect.objectContaining({
+          kind: "fails_often",
+          name: "Crawl",
+          calls: 1,
+          failed: 1,
+          totalMs: 50_000,
+        }),
+        expect.objectContaining({
+          kind: "slowest",
+          name: "Crawl",
+          calls: 1,
+          failed: 1,
+          totalMs: 50_000,
+        }),
+      ]);
+      // Same scope as the table: a finding naming a listed tool carries
+      // exactly that row's figures.
+      for (const r of [mineRead, all]) {
+        for (const { kind: _kind, ...figures } of r.findings) {
+          const row = r.tools.find((t) => t.name === figures.name);
+          if (row === undefined) throw new Error(`${figures.name} not listed`);
+          const { description: _description, ...rowFigures } = row;
+          expect(figures).toEqual(rowFigures);
+        }
+      }
+    });
+  }
 });
