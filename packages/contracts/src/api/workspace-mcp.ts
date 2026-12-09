@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
+import { mcpServerIdSchema } from "../agents/agents.ts";
 import {
   MCP_RESERVED_SERVER_NAMES,
-  mcpServerIdSchema,
   WERFT_MCP_SERVER,
-} from "../agents/agents.ts";
+} from "../agents/builtin-mcp.ts";
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import {
   receiptIdSchema,

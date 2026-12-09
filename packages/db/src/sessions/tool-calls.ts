@@ -4,7 +4,7 @@ import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { histMedianMs } from "./tool-calls-hist.ts";
+import { bucketMs, histMedianMs } from "./tool-calls-hist.ts";
 
 /**
  * How far behind now the cursor stays. Event ids are taken at insert and
@@ -488,10 +488,41 @@ export async function toolCallTotals(
   filter: UsageSummaryFilter,
   options: { since: Date; until?: Date; agentId?: string; limit: number },
 ): Promise<ToolCallTotals[]> {
+  const result = await db.execute(sql`
+    WITH ${totalsByName(filter, options)}
+    SELECT * FROM totals
+    ORDER BY calls DESC, name
+    LIMIT ${options.limit}`);
+  return rowsOf<TotalsRow>(result).map(totalsOf);
+}
+
+type TotalsRow = {
+  name: string;
+  calls: string | number;
+  failed: string | number;
+  total_ms: string | number;
+  max_ms: string | number;
+  hist: number[];
+};
+
+const totalsOf = (row: TotalsRow): ToolCallTotals => ({
+  name: row.name,
+  calls: Number(row.calls),
+  failed: Number(row.failed),
+  totalMs: Number(row.total_ms),
+  medianMs: histMedianMs(row.hist, Number(row.max_ms)),
+  maxMs: Number(row.max_ms),
+});
+
+// CTEs ending in `totals`: one row per tool name called in the period.
+function totalsByName(
+  filter: UsageSummaryFilter,
+  options: { since: Date; until?: Date; agentId?: string },
+): SQL {
   const scope = scopeOf(filter, options.agentId);
   const { days, ends } = periodParts(options.since, options.until);
-  const result = await db.execute(sql`
-    WITH whole AS (
+  return sql`
+    whole AS (
       SELECT name, sum(calls) AS calls, sum(failed) AS failed,
         sum(total_ms) AS total_ms, max(max_ms) AS max_ms, tool_hist_sum(hist) AS hist
       FROM tool_call_days
@@ -505,26 +536,65 @@ export async function toolCallTotals(
       FROM tool_calls c JOIN sessions s ON s.id = c.session_id
       WHERE (${ends}) AND ${scope.sessions}
       GROUP BY c.name
+    ),
+    totals AS (
+      SELECT name, sum(calls) AS calls, sum(failed) AS failed, sum(total_ms) AS total_ms,
+        max(max_ms) AS max_ms, tool_hist_sum(hist) AS hist
+      FROM (SELECT * FROM whole UNION ALL SELECT * FROM ends) AS both_parts
+      GROUP BY name
+    )`;
+}
+
+const FINDING_KINDS = ["most_time", "fails_often", "slowest"] as const;
+
+export type ToolCallFinding = ToolCallTotals & {
+  kind: (typeof FINDING_KINDS)[number];
+};
+
+// bucketMs of every histogram bucket, so SQL reads a median back exactly as
+// histMedianMs does.
+const BUCKET_MS = `{${Array.from({ length: 161 }, (_, b) => bucketMs(b)).join(",")}}`;
+
+/**
+ * Among every tool called in the period, the one taking the most time in
+ * all, the one failing at the highest rate and the one with the slowest
+ * median, ties to the first name in code-unit order; a kind none scores
+ * above 0 on is left out. In FINDING_KINDS order.
+ */
+export async function toolCallFindings(
+  db: Database,
+  filter: UsageSummaryFilter,
+  options: { since: Date; until?: Date; agentId?: string },
+): Promise<ToolCallFinding[]> {
+  const pick = (kind: ToolCallFinding["kind"], score: SQL) =>
+    sql`(SELECT ${kind}::text AS kind, name, calls, failed, total_ms, max_ms, hist
+      FROM scored WHERE ${score} > 0
+      ORDER BY ${score} DESC, name COLLATE "C" LIMIT 1)`;
+  // The median as histMedianMs takes it: the mean of the calls ranked
+  // ceil(n/2) and floor(n/2) + 1 by bucket, rounded, never above max_ms.
+  const result = await db.execute(sql`
+    WITH ${totalsByName(filter, options)},
+    scored AS (
+      SELECT t.*, t.failed::float8 / nullif(t.calls, 0) AS fail_rate, m.median_ms
+      FROM totals t CROSS JOIN LATERAL (
+        SELECT CASE WHEN max(b.timed) > 0 THEN least(round((
+            min(b.ms) FILTER (WHERE b.seen >= (b.timed + 1) / 2) +
+            min(b.ms) FILTER (WHERE b.seen >= b.timed / 2 + 1)) / 2.0), t.max_ms)
+          ELSE 0 END AS median_ms
+        FROM (
+          SELECT (${BUCKET_MS}::int[])[h.i::int] AS ms,
+            sum(h.n) OVER (ORDER BY h.i) AS seen, sum(h.n) OVER () AS timed
+          FROM unnest(t.hist) WITH ORDINALITY AS h(n, i)
+        ) AS b
+      ) AS m
     )
-    SELECT name, sum(calls) AS calls, sum(failed) AS failed, sum(total_ms) AS total_ms,
-      max(max_ms) AS max_ms, tool_hist_sum(hist) AS hist
-    FROM (SELECT * FROM whole UNION ALL SELECT * FROM ends) AS both_parts
-    GROUP BY name
-    ORDER BY sum(calls) DESC, name
-    LIMIT ${options.limit}`);
-  return rowsOf<{
-    name: string;
-    calls: string | number;
-    failed: string | number;
-    total_ms: string | number;
-    max_ms: string | number;
-    hist: number[];
-  }>(result).map((row) => ({
-    name: row.name,
-    calls: Number(row.calls),
-    failed: Number(row.failed),
-    totalMs: Number(row.total_ms),
-    medianMs: histMedianMs(row.hist, Number(row.max_ms)),
-    maxMs: Number(row.max_ms),
-  }));
+    ${pick("most_time", sql`total_ms`)}
+    UNION ALL ${pick("fails_often", sql`fail_rate`)}
+    UNION ALL ${pick("slowest", sql`median_ms`)}`);
+  const rows = rowsOf<TotalsRow & { kind: ToolCallFinding["kind"] }>(result);
+  return FINDING_KINDS.flatMap((kind) =>
+    rows
+      .filter((row) => row.kind === kind)
+      .map((row) => ({ kind, ...totalsOf(row) })),
+  );
 }
