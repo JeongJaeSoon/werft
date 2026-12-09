@@ -6,7 +6,7 @@ import {
 import {
   type SessionWorkspaceMcp,
   workspaceMcpBinding,
-} from "../catalog/catalog.ts";
+} from "../catalog/bindings.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";

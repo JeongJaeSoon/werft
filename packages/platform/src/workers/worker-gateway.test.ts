@@ -6,11 +6,8 @@ import {
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
-import {
-  type CatalogRepository,
-  repositoryBinding,
-  type SessionCatalog,
-} from "../catalog/catalog.ts";
+import { repositoryBinding } from "../catalog/bindings.ts";
+import type { CatalogRepository, SessionCatalog } from "../catalog/catalog.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
 import {

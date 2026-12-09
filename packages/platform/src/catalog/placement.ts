@@ -1,10 +1,9 @@
-import {
-  type CatalogConnectionView,
-  connectionModels,
-  type RuntimeAtVersion,
-  type RuntimeVersions,
-  runtimeListed,
+import type {
+  CatalogConnectionView,
+  RuntimeAtVersion,
+  RuntimeVersions,
 } from "./catalog.ts";
+import { connectionModels, runtimeListed } from "./startable.ts";
 
 /**
  * What this host can run: the connections it holds with the models each

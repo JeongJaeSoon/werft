@@ -5,13 +5,17 @@ import {
   type SetSessionShareRequest,
   type SetSessionShareResponse,
 } from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
 import type {
   SessionShare,
   SessionShareStore,
-} from "../sessions/ports/session-share-store.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
-import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
+} from "./ports/session-share-store.ts";
 
 // Session share scopes. Reading a share is reading the session; changing it is
 // `session.share`, which the policy gives a person's session to its creator
