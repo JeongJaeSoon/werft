@@ -230,6 +230,53 @@ describe("listing a skill repository", () => {
     });
   });
 
+  test("a root skill holds every file, a skill below it its own, and a sibling whose name starts the same none of the other's", async () => {
+    const { entries } = await listed({
+      "SKILL.md": skillFile("root"),
+      "notes.md": "n\n",
+      "a/SKILL.md": skillFile("a"),
+      "a/x/deep.md": "d\n",
+      "ab/SKILL.md": skillFile("ab"),
+    });
+    expect(
+      entries.map((entry) => [entry.path, entry.fileCount, entry.totalBytes]),
+    ).toEqual([
+      [
+        "",
+        5,
+        skillFile("root").length +
+          skillFile("a").length +
+          skillFile("ab").length +
+          4,
+      ],
+      ["a", 2, skillFile("a").length + 2],
+      ["ab", 1, skillFile("ab").length],
+    ]);
+  });
+
+  test("20,000 skills are listed whole, each SKILL.md read once", async () => {
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 20_000; n += 1) {
+      files[`s${n}/SKILL.md`] = skillFile(`s${n}`);
+      files[`s${n}/ref.md`] = "r\n";
+    }
+    const built = treeOf(files);
+    const started = performance.now();
+    const listing = await listSkillRepository(built.tree, built.readBlobs);
+    const ms = performance.now() - started;
+    if (listing.kind !== "listed") throw new Error(`listing ${listing.kind}`);
+    expect(listing.entries).toHaveLength(20_000);
+    expect(
+      listing.entries.filter(
+        (entry) => entry.fileCount === 2 && entry.issues.length === 0,
+      ),
+    ).toHaveLength(20_000);
+    expect(built.asked.map((shas) => shas.length)).toEqual([20_000]);
+    expect(new Set(built.asked[0]).size).toBe(20_000);
+    // A pass of the whole tree per skill took seconds here.
+    expect(ms).toBeLessThan(1_000);
+  });
+
   test("the skill limits are judged on the tree's sizes", async () => {
     const big = treeOf({
       "s/SKILL.md": skillFile("s"),

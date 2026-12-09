@@ -320,7 +320,21 @@ export async function listSkillRepository(
       .filter((entry) => entry.type === "tree")
       .map((entry) => [entry.path, entry.sha]),
   );
-  const files = tree.entries.filter((entry) => entry.type !== "tree");
+  // Each file under the skill directories above it, in tree order: one pass,
+  // not one pass of the whole tree per skill.
+  const skillPaths = new Set(skills.map(({ path }) => path));
+  const filesUnder = new Map<string, GitHubTreeEntry[]>();
+  for (const entry of tree.entries) {
+    if (entry.type === "tree") continue;
+    const parts = entry.path.split("/");
+    for (let depth = 0; depth < parts.length; depth += 1) {
+      const above = parts.slice(0, depth).join("/");
+      if (!skillPaths.has(above)) continue;
+      const under = filesUnder.get(above);
+      if (under === undefined) filesUnder.set(above, [entry]);
+      else under.push(entry);
+    }
+  }
 
   const candidates = skills.map(({ path, file, issue }) => {
     const treeSha = path === "" ? tree.sha : (trees.get(path) ?? "");
@@ -340,9 +354,10 @@ export async function listSkillRepository(
       };
     }
     const prefix = path === "" ? "" : `${path}/`;
-    const inside = files
-      .filter((entry) => entry.path.startsWith(prefix))
-      .map((entry) => ({ ...entry, rest: entry.path.slice(prefix.length) }));
+    const inside = (filesUnder.get(path) ?? []).map((entry) => ({
+      ...entry,
+      rest: entry.path.slice(prefix.length),
+    }));
     const issues: SkillSyncIssue[] = [];
     let totalBytes = 0;
     for (const entry of inside) {
