@@ -137,6 +137,7 @@ function DmLayout({
                 description={t("dm.topic.newBody")}
               />
               <DmComposer
+                key={agentId}
                 agentId={agentId}
                 topicId={null}
                 off={!dmOn(agent ?? undefined)}
@@ -148,7 +149,9 @@ function DmLayout({
               title={t(agentId === null ? "dm.agents.pick" : "dm.topics.pick")}
             />
           ) : (
+            // A draft and its send key belong to one topic: another starts afresh.
             <DmTopicPane
+              key={`${agentId}/${topicId}`}
               agentId={agentId}
               topicId={topicId}
               agentName={agent?.name ?? null}

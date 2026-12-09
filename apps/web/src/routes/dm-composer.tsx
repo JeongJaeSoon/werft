@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { PostDmMessageResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Composer } from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { type SendFailure, sendFailure } from "./dm-state.ts";
+import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
 
 type SendState =
   | { readonly kind: "idle" }
@@ -47,6 +47,21 @@ export function DmComposer({
   const kept = useRef<{ readonly body: string; readonly id: string } | null>(
     null,
   );
+  // After a 429 nothing goes out until its Retry-After has passed.
+  const [wait, setWait] = useState<number | null>(null);
+  useEffect(() => {
+    if (wait === null) return;
+    const id = setTimeout(() => setWait(null), wait);
+    return () => clearTimeout(id);
+  }, [wait]);
+  // A refused send's dm_off line goes once the reads show it on again.
+  const [wasOff, setWasOff] = useState(off);
+  if (wasOff !== off) {
+    setWasOff(off);
+    if (!off && state.kind === "failed" && state.failure === "dmOff") {
+      setState({ kind: "idle" });
+    }
+  }
 
   const send = async (body: string) => {
     const id =
@@ -80,6 +95,9 @@ export function DmComposer({
     } catch (error) {
       const failure = sendFailure(error);
       if (failure !== "retry") kept.current = null;
+      if (isApiError(error) && error.status === 429) {
+        setWait(retryWaitMs(error));
+      }
       setState({ kind: "failed", failure, error, body });
       if (failure === "dmOff") {
         // The agent's setting changed: the reads show it is off.
@@ -103,7 +121,7 @@ export function DmComposer({
     <div className="flex min-w-0 flex-col gap-2" data-slot="dm-composer">
       {off ? <DmOffNotice /> : <SlackUnlinked />}
       <Composer
-        disabled={off}
+        disabled={off || wait !== null}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
@@ -117,9 +135,15 @@ export function DmComposer({
         }}
         onSend={send}
         pending={state.kind === "sending"}
-        error={failed ? t(failureKey(failed.failure, failed.error)) : undefined}
+        error={
+          wait !== null
+            ? t("dm.composer.wait")
+            : failed
+              ? t(failureKey(failed.failure, failed.error))
+              : undefined
+        }
       />
-      {failed?.failure === "retry" && !off ? (
+      {failed?.failure === "retry" && !off && wait === null ? (
         <Button
           type="button"
           variant="outline"

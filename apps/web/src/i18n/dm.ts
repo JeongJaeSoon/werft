@@ -28,6 +28,8 @@ export const dmKo = {
   "dm.composer.sent": "보냈습니다.",
   "dm.composer.failed": "보내지 못했습니다. 쓴 글은 그대로 있습니다.",
   "dm.composer.resend": "다시 보내기",
+  "dm.composer.wait":
+    "보내는 글이 많아 잠시 뒤에 보낼 수 있습니다. 쓴 글은 그대로 있습니다.",
   "dm.composer.invalid":
     "보낼 수 없는 글입니다. 너무 길거나 보낼 수 없는 글자가 들어 있습니다.",
   "dm.composer.conflict":
@@ -88,7 +90,7 @@ export const dmKo = {
   "dm.body.webUnavailable": "남아 있지 않은 글입니다.",
   "dm.mirror.pending": "Slack에 보내는 중",
   "dm.mirror.unconfirmed": "Slack 반영을 확인하지 못했습니다",
-  "dm.mirror.resend": "다시 보내기",
+  "dm.mirror.resend": "Slack에 다시 보내기",
   "dm.back.agents": "에이전트 목록",
   "dm.back.topics": "주제 목록",
   "dm.notFound.agentTitle": "이 에이전트를 찾을 수 없습니다",
@@ -128,6 +130,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.composer.sent": "Sent.",
   "dm.composer.failed": "Could not send. What you wrote is still here.",
   "dm.composer.resend": "Send again",
+  "dm.composer.wait":
+    "Too many messages for now: you can send again shortly. What you wrote is still here.",
   "dm.composer.invalid":
     "This message cannot be sent: it is too long or holds characters that cannot be sent.",
   "dm.composer.conflict":
@@ -191,7 +195,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.body.webUnavailable": "This message is no longer kept.",
   "dm.mirror.pending": "Sending to Slack",
   "dm.mirror.unconfirmed": "Could not confirm it reached Slack",
-  "dm.mirror.resend": "Send again",
+  "dm.mirror.resend": "Send to Slack again",
   "dm.back.agents": "Agents",
   "dm.back.topics": "Topics",
   "dm.notFound.agentTitle": "This agent cannot be found",
@@ -232,6 +236,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.composer.failed":
     "送信できませんでした。書いた内容はそのまま残っています。",
   "dm.composer.resend": "再送信",
+  "dm.composer.wait":
+    "送信が多いため、しばらくしてから送信できます。書いた内容はそのまま残っています。",
   "dm.composer.invalid":
     "送信できないメッセージです。長すぎるか、送信できない文字が含まれています。",
   "dm.composer.conflict":
@@ -302,7 +308,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.body.webUnavailable": "残っていないメッセージです。",
   "dm.mirror.pending": "Slackに送信中",
   "dm.mirror.unconfirmed": "Slackへの反映を確認できませんでした",
-  "dm.mirror.resend": "再送信",
+  "dm.mirror.resend": "Slackに再送信",
   "dm.back.agents": "エージェント一覧",
   "dm.back.topics": "トピック一覧",
   "dm.notFound.agentTitle": "このエージェントが見つかりません",

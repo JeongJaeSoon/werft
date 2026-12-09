@@ -42,6 +42,11 @@ export function refetchWhileOpen(
 ): number | false {
   if (!open) return false;
   if (error === null || error === undefined) return DM_REFETCH_MS;
+  return retryWaitMs(error);
+}
+
+/** How long to wait after a failure: its Retry-After, between 30 seconds and 5 minutes. */
+export function retryWaitMs(error: unknown): number {
   const asked = error instanceof ApiError ? error.retryAfterMs : undefined;
   return Math.min(
     Math.max(asked ?? DM_FAILED_REFETCH_MS, DM_FAILED_REFETCH_MS),
