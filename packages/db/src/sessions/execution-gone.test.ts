@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  createAuthorizationPolicy,
+  createPendingRequestService,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -19,6 +27,7 @@ import {
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
@@ -79,7 +88,7 @@ async function turnInFlight() {
  * A worker between turns, its turn checkpointed, with input queued behind
  * it: once gone, its session is signalled for the next worker.
  */
-async function idleWithInputQueued() {
+async function idleWithInputQueued(options: { checkpointed?: boolean } = {}) {
   const worker = await turnInFlight();
   const { principal, scope } = worker;
   await gateway.finalize(principal, {
@@ -88,11 +97,16 @@ async function idleWithInputQueued() {
     finalize_key: `${scope.attempt_id}:1`,
     final_source_sequence: 0,
     terminal: { status: "completed", reason: null, result: null, usage: null },
-    checkpoint: {
-      revision: 0,
-      manifest_ref: `manifests/${scope.session_id}/0`,
-      manifest_sha256: createHash("sha256").update("manifest").digest("hex"),
-    },
+    checkpoint:
+      options.checkpointed === false
+        ? null
+        : {
+            revision: 0,
+            manifest_ref: `manifests/${scope.session_id}/0`,
+            manifest_sha256: createHash("sha256")
+              .update("manifest")
+              .digest("hex"),
+          },
   });
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
     principal: OWNER,
@@ -104,6 +118,49 @@ async function idleWithInputQueued() {
   });
   expect(appended.outcome).toBe("accepted");
   return worker;
+}
+
+/**
+ * A turn that asked for a permission, with the answer already given: the
+ * exit parks the request on its checkpoint and carries the turn on.
+ */
+async function answeredAskingTurn() {
+  const pending = testWorkerGateway(db, CATALOG, {
+    pending: createPostgresWorkerPendingStore(db),
+  });
+  const worker = await claimedSession(db, pending, OWNER);
+  const next = await pending.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  const requestId = `req_${crypto.randomUUID()}`;
+  await pending.registerPending(worker.principal, {
+    ...worker.scope,
+    turn_id: next.input.turn_id,
+    request_id: requestId,
+    input_hash: "a".repeat(64),
+    request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+    announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `sessions/${worker.sessionId}/checkpoints/0000000000/${worker.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+      manifest_sha256: "c".repeat(64),
+      answers_through: 0,
+    },
+  });
+  await createPendingRequestService({
+    authorization: createAuthorizationPolicy(),
+    store: createPostgresPendingRequests(db),
+  }).answer(OWNER, worker.sessionId, {
+    idempotencyKey: crypto.randomUUID(),
+    body: { request_id: requestId, kind: "permission", decision: "allow" },
+  });
+  return worker;
+}
+
+/** Every message of a failure and of the causes under it. */
+function failureText(error: unknown): string {
+  const messages: string[] = [];
+  for (let e = error; e instanceof Error; e = e.cause) messages.push(e.message);
+  return messages.join(" | ");
 }
 
 /** Everything the exit settles, as one comparable value. */
@@ -271,6 +328,87 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     expect(writes).toContain("attempts");
     expect(writes).toContain("turns");
 
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual({
+      slotReleased: false,
+      observed: "running",
+      attempts: ["running"],
+      session: {
+        executionId: worker.executionId,
+        leaseEpoch: 1,
+        admissionState: "active",
+        status: "running",
+      },
+      turns: [{ sequence: 1, status: "running" }],
+      signalled: 0,
+    });
+  });
+
+  test("a fault only in the context gap's own event, raised after the pause's outcome, rolls back every step before it", async () => {
+    const worker = await idleWithInputQueued({ checkpointed: false });
+    await client.exec(`
+      CREATE FUNCTION test_context_gap_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'context gap fault'; END $$;
+      CREATE TRIGGER test_context_gap_fault BEFORE INSERT ON events
+        FOR EACH ROW WHEN (NEW.payload->>'subtype' = 'context_gap_detected')
+        EXECUTE FUNCTION test_context_gap_fault();
+    `);
+    statements.length = 0;
+
+    const failure = await confirm(worker.executionId).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failureText(failure)).toContain("context gap fault");
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes).toContain("worker_launches");
+    expect(writes).toContain("executions");
+    expect(writes).toContain("attempts");
+    expect(writes).toContain("sessions");
+    expect(await settledState(worker.sessionId, worker.executionId)).toEqual({
+      slotReleased: false,
+      observed: "running",
+      attempts: ["running"],
+      session: {
+        executionId: worker.executionId,
+        leaseEpoch: 1,
+        admissionState: "active",
+        status: "idle",
+      },
+      turns: [
+        { sequence: 1, status: "completed" },
+        { sequence: 2, status: "queued" },
+      ],
+      signalled: 0,
+    });
+  });
+
+  test("a fault only in the write that carries a parked answer on, a turn continuation, rolls back every step before it", async () => {
+    const worker = await answeredAskingTurn();
+    await client.exec(`
+      CREATE FUNCTION test_parked_answer_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'parked answer fault'; END $$;
+      CREATE TRIGGER test_parked_answer_fault BEFORE INSERT ON turn_continuations
+        FOR EACH ROW EXECUTE FUNCTION test_parked_answer_fault();
+    `);
+    statements.length = 0;
+
+    const failure = await confirm(worker.executionId).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failureText(failure)).toContain("parked answer fault");
+    const writes = statements
+      .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
+      .filter((table) => table !== undefined);
+    expect(writes).toContain("worker_launches");
+    expect(writes).toContain("executions");
+    expect(writes).toContain("attempts");
+    expect(writes).toContain("turns");
+    expect(writes).toContain("sessions");
     expect(await settledState(worker.sessionId, worker.executionId)).toEqual({
       slotReleased: false,
       observed: "running",
