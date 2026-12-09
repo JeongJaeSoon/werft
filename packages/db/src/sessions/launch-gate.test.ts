@@ -247,13 +247,11 @@ describe("launchRefusal answers as the condition it replaced, for every session"
     expect(differing).toEqual([]);
   });
 
-  test("catalogGiveUp: a reserved session the catalog dropped, and the takeover and backoff the condition it replaced left unread; revocation and source stay unread, and the clock is read only for a backoff left to judge", async () => {
+  test("catalogGiveUp: a reserved session the catalog dropped, and the backoff the condition it replaced left unread; revocation, source and takeover stay unread, and the clock is read only for a backoff left to judge", async () => {
     const differing: unknown[] = [];
     for (const budget of BUDGETS) {
       for (const session of SESSIONS) {
-        const judgedBefore =
-          BEFORE.catalogGiveUp(session, budget, NOW) &&
-          session.takeoverRequiredAt === null;
+        const judgedBefore = BEFORE.catalogGiveUp(session, budget, NOW);
         const expected = {
           through: judgedBefore && restoreRetryDueSql(session, NOW),
           clockReads: judgedBefore && session.restoreRetryAt !== null ? 1 : 0,
@@ -276,7 +274,7 @@ describe("launchRefusal answers as the condition it replaced, for every session"
     expect(differing).toEqual([]);
   });
 
-  test("catalogGiveUp refuses as a claim's pick does on the takeover and the backoff: a session waiting for either is not given up on", async () => {
+  test("catalogGiveUp refuses as a claim's pick does on the backoff, so a session waiting for it is not given up on, and lets through a session awaiting a takeover that the pick refuses", async () => {
     const waiting = {
       podId: null,
       admissionState: "active",
@@ -298,7 +296,7 @@ describe("launchRefusal answers as the condition it replaced, for every session"
       restoreRetryAt: new Date(NOW.getTime() + 1),
     };
     expect((await judged("catalogGiveUp", takeover, budget, NOW)).refusal).toBe(
-      "no_takeover",
+      null,
     );
     expect(
       (await judged("claimCandidate", takeover, budget, NOW)).refusal,

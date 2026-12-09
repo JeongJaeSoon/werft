@@ -734,6 +734,8 @@ integration("claim against a catalog that dropped the pair", () => {
         imageRuntime?: ImageRuntime;
         /** The connection's list, when it is not the session's own model. */
         models?: readonly string[];
+        /** The claiming host's clock. */
+        now?: Date;
       } = {},
     ) {
       return createPostgresWorkerUnitOfWork(db).claimAtomic({
@@ -769,7 +771,7 @@ integration("claim against a catalog that dropped the pair", () => {
           }),
         },
         leaseTtlMs: 60_000,
-        now: new Date(),
+        now: settings.now ?? new Date(),
       });
     }
 
@@ -1051,29 +1053,38 @@ integration("claim against a catalog that dropped the pair", () => {
       stops: ["model_removed"],
     };
 
-    // Taken from its requester between the reservation and the claim.
-    test("a session whose model left its list and that awaits a takeover since its launch was reserved, until the takeover ends; then it stops for the model's removal", async () => {
+    // Taken from its requester between the reservation and the claim. A
+    // takeover has no end, so the session is not left to wait for it.
+    test("a session whose model left its list and that awaits a takeover since its launch was reserved stops for the model's removal at once", async () => {
       const session = await queuedSession();
       const launch = await reserved(session.session_id);
       await db
         .update(sessions)
         .set({ takeoverRequiredAt: new Date() })
         .where(eq(sessions.id, session.session_id));
-      const modelOff = { models: [NEWER] };
-      expect((await claim(launch, 1_000, new Set(), modelOff)).outcome).toBe(
-        "no_session",
-      );
-      await untouched(session.session_id, launch.ref);
-      expect(await inputOf(session)).toEqual(WAITING);
+      expect(
+        (await claim(launch, 1_000, new Set(), { models: [NEWER] })).outcome,
+      ).toBe("catalog_mismatch");
+      expect(await inputOf(session)).toEqual(MODEL_STOPPED);
+    });
 
+    test("a session whose model left its list and whose restore backoff runs past the database clock is left in line, though the claiming host's clock is past the backoff's end", async () => {
+      const session = await queuedSession();
+      const launch = await reserved(session.session_id);
       await db
         .update(sessions)
-        .set({ takeoverRequiredAt: null })
+        .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
         .where(eq(sessions.id, session.session_id));
-      expect((await claim(launch, 1_000, new Set(), modelOff)).outcome).toBe(
-        "catalog_mismatch",
-      );
-      expect(await inputOf(session)).toEqual(MODEL_STOPPED);
+      expect(
+        (
+          await claim(launch, 1_000, new Set(), {
+            models: [NEWER],
+            now: new Date(Date.now() + 2 * 3_600_000),
+          })
+        ).outcome,
+      ).toBe("no_session");
+      await untouched(session.session_id, launch.ref);
+      expect(await inputOf(session)).toEqual(WAITING);
     });
 
     test("a session whose model left its list and whose restore backoff began after its launch was reserved, until the backoff is over; then it stops for the model's removal", async () => {

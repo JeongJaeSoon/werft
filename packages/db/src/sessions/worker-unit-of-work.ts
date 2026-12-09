@@ -1430,9 +1430,9 @@ function versionUnknownHere(
  * the whole time for an answer that is already known here. When the pinned
  * session is otherwise claimable and only the pair stands in the way, the
  * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, awaiting a
- * takeover or its restore backoff, or the launch already asked to go — is
- * left to the ordinary "nothing to claim".
+ * row lock. Anything else — the session bound, paused, spent, awaiting its
+ * restore backoff, or the launch already asked to go — is left to the
+ * ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
