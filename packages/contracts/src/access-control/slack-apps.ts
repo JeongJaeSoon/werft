@@ -305,14 +305,18 @@ export const slackAppSettingsSchema = z
  */
 export const SLACK_BOT_TURN_LIMIT = 5;
 
-/** `gone`: Slack deleted or deactivated the bot, or no longer lists it. */
-export const SLACK_BOT_STATE_VALUES = ["active", "gone"] as const;
+/**
+ * `gone`: Slack deleted or deactivated the bot, or no longer lists it.
+ * `unverified`: allowed and still answered, but outside the part of a large
+ * workspace's list that was read, so not checked now.
+ */
+export const SLACK_BOT_STATE_VALUES = ["active", "gone", "unverified"] as const;
 
 /** A bot of the agent's Slack workspace, and whether the agent answers it. */
 export const slackBotSchema = z
   .object({
     user_id: slackIdSchema,
-    /** Null when Slack lists it no longer. */
+    /** Null when Slack lists it no longer, or it is unverified. */
     name: z.string().min(1).max(255).nullable(),
     state: z.enum(SLACK_BOT_STATE_VALUES),
     allowed: z.boolean(),

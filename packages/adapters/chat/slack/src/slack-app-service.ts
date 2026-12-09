@@ -174,11 +174,13 @@ const SLACK_NOT_INSTALLED = () =>
 
 /**
  * The live bots by name, each saying whether the agent answers it, then the
- * allowed ones Slack deleted, deactivated or no longer lists.
+ * allowed ones Slack deleted, deactivated or no longer lists. When the list
+ * was read only in part, an allowed bot outside that part is unverified.
  */
 export function botItems(
   allowed: readonly string[],
   bots: readonly SlackWorkspaceBot[],
+  truncated: boolean,
 ): SlackBot[] {
   const allow = new Set(allowed);
   const byId = new Map(bots.map((bot) => [bot.id, bot]));
@@ -193,12 +195,18 @@ export function botItems(
     }));
   const gone = allowed
     .filter((id) => byId.get(id)?.deleted !== false)
-    .map((id) => ({
-      user_id: id,
-      name: byId.get(id)?.name ?? null,
-      state: "gone" as const,
-      allowed: true,
-    }));
+    .map((id) => {
+      const bot = byId.get(id);
+      return {
+        user_id: id,
+        name: bot?.name ?? null,
+        state:
+          bot === undefined && truncated
+            ? ("unverified" as const)
+            : ("gone" as const),
+        allowed: true,
+      };
+    });
   return [...live, ...gone];
 }
 
@@ -297,26 +305,8 @@ export function createSlackAppService(deps: {
     managerRoles: MANAGEMENT_ROLES[action] ?? [],
   });
 
-  /**
-   * The agent's allowed bots, and every bot account of its install's Slack
-   * workspace but its own, read from Slack now.
-   */
-  /**
-   * The install team's bots but the agent's own. When the list stops short
-   * of Slack's end, the allowed and `asked` ids it did not reach are read
-   * one by one, so none of them is taken for gone or unknown.
-   */
-  async function workspaceBots(
-    workspaceId: string,
-    agentId: string,
-    asked: readonly string[] = [],
-  ): Promise<{
-    allowed: string[];
-    bots: SlackWorkspaceBot[];
-    truncated: boolean;
-    /** Why an id that is no live bot of ours cannot be allowed. */
-    refusalOf: (id: string) => SlackBotRefusal;
-  }> {
+  /** The agent's allowed bots and its install's token, read without Slack. */
+  async function botSource(workspaceId: string, agentId: string) {
     const { apps } = ready();
     const facts = await apps.getAllowedBots(workspaceId, agentId);
     if (facts === null) throw NOT_FOUND();
@@ -329,19 +319,47 @@ export function createSlackAppService(deps: {
     ) {
       throw SLACK_NOT_INSTALLED();
     }
-    const { install } = facts;
     const token = await deps.bots.secrets.get({
       workspaceId: record.workspaceId,
       owner: { kind: "slack_app", id: record.id },
       purpose: "slack_bot_token",
     });
     if (token === null) throw SLACK_NOT_INSTALLED();
-    const bots: SlackWorkspaceBot[] = [];
-    // Bots of other teams Slack showed, Slack Connect's among them.
-    const foreign = new Set<string>();
+    const { install } = facts;
     // This install's agents, the agent itself among them: agents do not
     // call each other over Slack.
     const werft = new Set([...facts.werftBotUserIds, install.botUserId]);
+    return {
+      directory: deps.bots.api,
+      install,
+      token,
+      werft,
+      // A bot allowed before its agent's app was made here is out of the
+      // list, and a save that names it again is refused.
+      allowed: facts.allowedBotUserIds.filter((id) => !werft.has(id)),
+    };
+  }
+
+  /**
+   * The install team's bots but the agent's own, read from Slack now. When
+   * the list stops short of Slack's end, only the `asked` ids not allowed
+   * yet are read one by one: an allowed id is not asked again, so a large
+   * list costs no more calls than a small one.
+   */
+  async function workspaceBots(
+    source: Awaited<ReturnType<typeof botSource>>,
+    asked: readonly string[] = [],
+  ): Promise<{
+    allowed: string[];
+    bots: SlackWorkspaceBot[];
+    truncated: boolean;
+    /** Why an id that is no live bot of ours cannot be allowed. */
+    refusalOf: (id: string) => SlackBotRefusal;
+  }> {
+    const { directory, install, token, werft, allowed } = source;
+    const bots: SlackWorkspaceBot[] = [];
+    // Bots of other teams Slack showed, Slack Connect's among them.
+    const foreign = new Set<string>();
     const keep = (bot: SlackWorkspaceBot) => {
       if (bot.teamId !== install.teamId) foreign.add(bot.id);
       else if (!werft.has(bot.id)) bots.push(bot);
@@ -349,16 +367,21 @@ export function createSlackAppService(deps: {
     let cursor: string | null = null;
     try {
       for (let page = 0; page < SLACK_BOT_LIST_MAX_PAGES; page += 1) {
-        const read = await deps.bots.api.listBots(token, cursor);
+        const read = await directory.listBots(token, cursor);
         for (const bot of read.bots) keep(bot);
         cursor = read.nextCursor;
         if (cursor === null) break;
       }
       if (cursor !== null) {
-        const seen = new Set([...bots.map((bot) => bot.id), ...foreign]);
-        for (const id of new Set([...facts.allowedBotUserIds, ...asked])) {
-          if (seen.has(id) || werft.has(id)) continue;
-          const found = await deps.bots.api.findBot(token, id);
+        const seen = new Set([
+          ...bots.map((bot) => bot.id),
+          ...foreign,
+          ...werft,
+          ...allowed,
+        ]);
+        for (const id of new Set(asked)) {
+          if (seen.has(id)) continue;
+          const found = await directory.findBot(token, id);
           if (found !== null) keep(found);
         }
       }
@@ -383,9 +406,7 @@ export function createSlackAppService(deps: {
       throw error;
     }
     return {
-      // A bot allowed before its agent's app was made here is out of the
-      // list, and a save that names it again is refused.
-      allowed: facts.allowedBotUserIds.filter((id) => !werft.has(id)),
+      allowed,
       bots,
       truncated: cursor !== null,
       refusalOf: (id) =>
@@ -643,16 +664,17 @@ export function createSlackAppService(deps: {
     ): Promise<GetSlackAppBotsResponse> {
       await readAgent(caller, agentId);
       const { allowed, bots, truncated } = await workspaceBots(
-        caller.ownerId,
-        agentId,
+        await botSource(caller.ownerId, agentId),
       );
-      return { items: botItems(allowed, bots), truncated };
+      return { items: botItems(allowed, bots, truncated), truncated };
     },
 
     /**
      * Saves the bots the agent answers. A bot added must be a live bot of
      * the install's Slack workspace and not the agent's own; one already
-     * allowed may stay after Slack lost it, shown as gone.
+     * allowed may stay after Slack lost it, shown as gone. A save that adds
+     * nothing reads Slack only after it, and still saves when Slack does
+     * not answer.
      */
     async putAgentAppBots(
       caller: Caller,
@@ -660,13 +682,14 @@ export function createSlackAppService(deps: {
       request: PutSlackAppBotsRequest,
     ): Promise<GetSlackAppBotsResponse> {
       await permitAgent(caller, agentId);
-      const state = await workspaceBots(
-        caller.ownerId,
-        agentId,
-        request.allowed_user_ids,
+      const source = await botSource(caller.ownerId, agentId);
+      const adds = request.allowed_user_ids.some(
+        (id) => !source.allowed.includes(id),
       );
-      assertAddable(request.allowed_user_ids, state);
-      const { bots, truncated } = state;
+      const checked = adds
+        ? await workspaceBots(source, request.allowed_user_ids)
+        : null;
+      if (checked !== null) assertAddable(request.allowed_user_ids, checked);
       const result = await ready().apps.putAllowedBots({
         workspaceId: caller.ownerId,
         agentId,
@@ -676,7 +699,23 @@ export function createSlackAppService(deps: {
       if (result === "not_found") throw NOT_FOUND();
       if (result === "actor_inactive") throw ACTOR_INACTIVE();
       if (result === "outranked") throw OUTRANKED();
-      return { items: botItems(request.allowed_user_ids, bots), truncated };
+      const state =
+        checked ??
+        (await workspaceBots(source).catch((error: unknown) => {
+          // Saved already: Slack's failure only leaves the list unread.
+          if (error instanceof SessionServiceError) return null;
+          throw error;
+        }));
+      if (state === null) {
+        return {
+          items: botItems(request.allowed_user_ids, [], true),
+          truncated: true,
+        };
+      }
+      return {
+        items: botItems(request.allowed_user_ids, state.bots, state.truncated),
+        truncated: state.truncated,
+      };
     },
 
     /** The operator CLI's read of the list: whoever holds the database may. */
@@ -685,10 +724,9 @@ export function createSlackAppService(deps: {
       agentId: string,
     ): Promise<GetSlackAppBotsResponse> {
       const { allowed, bots, truncated } = await workspaceBots(
-        workspaceId,
-        agentId,
+        await botSource(workspaceId, agentId),
       );
-      return { items: botItems(allowed, bots), truncated };
+      return { items: botItems(allowed, bots, truncated), truncated };
     },
 
     /**
@@ -709,20 +747,22 @@ export function createSlackAppService(deps: {
     }> {
       const { apps } = ready();
       if (change.action === "allow") {
-        const state = await workspaceBots(workspaceId, agentId, [
-          change.botUserId,
-        ]);
-        // Already allowed, as far as it was read: nothing to add, so a
-        // disallow made meanwhile is not undone, and a bot Slack lost may stay.
-        if (state.allowed.includes(change.botUserId)) {
+        const source = await botSource(workspaceId, agentId);
+        // Already allowed, as far as it was read: nothing to add or ask
+        // Slack, so a disallow made meanwhile is not undone, and a bot Slack
+        // lost may stay.
+        if (source.allowed.includes(change.botUserId)) {
           return {
             changed: false,
             added: [],
             removed: [],
-            allowed_user_ids: state.allowed,
+            allowed_user_ids: source.allowed,
           };
         }
-        assertAddable([change.botUserId], state);
+        assertAddable(
+          [change.botUserId],
+          await workspaceBots(source, [change.botUserId]),
+        );
       } else if ((await apps.getAllowedBots(workspaceId, agentId)) === null) {
         throw NOT_FOUND();
       }

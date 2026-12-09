@@ -337,6 +337,9 @@ export const slackKo = {
   "slack.botsSave": "저장",
   "slack.botsSaved": "답할 봇을 저장했습니다.",
   "slack.botGone": "Slack에서 사라짐",
+  "slack.botUnverified": "확인 안 됨",
+  "slack.botsUnverifiedHint":
+    "Slack 워크스페이스가 커서 '확인 안 됨' 봇은 지금 확인하지 못했습니다. 저장되어 있고 그대로 동작합니다.",
   "slack.botsTruncated":
     "워크스페이스가 커서 Slack 목록을 끝까지 읽지 못했습니다. 위에 없는 봇은 Slack 사용자 ID로 추가하세요. 추가하면 바로 저장됩니다.",
   "slack.botAddById": "Slack 사용자 ID로 추가",

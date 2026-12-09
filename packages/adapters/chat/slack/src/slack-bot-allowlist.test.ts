@@ -113,6 +113,7 @@ function setup(
   const reads: (string | null)[] = [];
   const looked: string[] = [];
   let failure: Error | null = null;
+  let lookupFailure: Error | null = null;
   const api: SlackBotDirectory = {
     async listBots(_token, cursor) {
       if (failure) throw failure;
@@ -128,6 +129,7 @@ function setup(
     },
     async findBot(_token, id) {
       looked.push(id);
+      if (lookupFailure) throw lookupFailure;
       return options.beyond?.find((found) => found.id === id) ?? null;
     },
   };
@@ -146,6 +148,9 @@ function setup(
     looked,
     fail(error: Error) {
       failure = error;
+    },
+    failLookup(error: Error) {
+      lookupFailure = error;
     },
   };
 }
@@ -235,7 +240,7 @@ describe("the operator's changes to the agent's Slack bot allow list", () => {
   });
 
   test("disallows one bot without asking Slack, and a bot not allowed changes nothing", async () => {
-    const { service, reads, apps } = setup(pages());
+    const { service, reads, looked, apps } = setup(pages());
     await apps.store.putAllowedBots({
       workspaceId: WORKSPACE,
       agentId: AGENT,
@@ -261,6 +266,7 @@ describe("the operator's changes to the agent's Slack bot allow list", () => {
     });
     expect(none.changed).toBe(false);
     expect(reads).toEqual([]);
+    expect(looked).toEqual([]);
   });
 
   test("a 21st bot is allowed on top of 20, and an unknown agent is not found", async () => {
@@ -400,7 +406,7 @@ describe("the agent's Slack bot allow list", () => {
     ).rejects.toMatchObject({ code: "SLACK_NOT_INSTALLED" });
   });
 
-  test("past the pages it reads, allowed and asked ids are looked up one by one", async () => {
+  test("past the pages it reads, asked ids not allowed yet are looked up one by one", async () => {
     const { service, reads, looked } = setup([[bot("U0NEAR", "near")]], {
       beyond: [
         bot("U0FAR", "far"),
@@ -435,7 +441,7 @@ describe("the agent's Slack bot allow list", () => {
     }
   });
 
-  test("past the pages it reads, a save answers a bot saved before as active with its name", async () => {
+  test("past the pages it reads, a bot saved before is not looked up again and comes back unverified", async () => {
     const { service, looked } = setup([[bot("U0NEAR", "near")]], {
       beyond: [bot("U0FAR", "far"), bot("U0FARTWO", "far-two")],
     });
@@ -446,14 +452,138 @@ describe("the agent's Slack bot allow list", () => {
     const saved = await service.putAgentAppBots(admin(), AGENT, {
       allowed_user_ids: ["U0FAR", "U0FARTWO"],
     });
-    expect(looked).toEqual(["U0FAR", "U0FARTWO"]);
-    const both: SlackBot[] = [
-      { user_id: "U0FAR", name: "far", state: "active", allowed: true },
+    expect(looked).toEqual(["U0FARTWO"]);
+    expect(saved.items.filter((item) => item.allowed)).toEqual([
       { user_id: "U0FARTWO", name: "far-two", state: "active", allowed: true },
-    ];
-    expect(saved.items.filter((item) => item.allowed)).toEqual(both);
+      { user_id: "U0FAR", name: null, state: "unverified", allowed: true },
+    ] satisfies SlackBot[]);
+    looked.length = 0;
     const read = await service.getAgentAppBots(admin(), AGENT);
-    expect(read.items.filter((item) => item.allowed)).toEqual(both);
+    expect(looked).toEqual([]);
+    expect(read.items.filter((item) => item.allowed)).toEqual([
+      { user_id: "U0FAR", name: null, state: "unverified", allowed: true },
+      { user_id: "U0FARTWO", name: null, state: "unverified", allowed: true },
+    ] satisfies SlackBot[]);
+  });
+
+  describe("4,679 bots saved in a Slack whose list never ends", () => {
+    const saved = Array.from({ length: 4679 }, (_, i) => `U0SAVED${i}`);
+    async function big() {
+      const made = setup([[bot("U0NEAR", "near")]], {
+        beyond: [bot("U0NEW", "new")],
+      });
+      await made.apps.store.putAllowedBots({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        actor: null,
+        allowedBotUserIds: saved,
+      });
+      return made;
+    }
+
+    test("a read asks users.info 0 times and shows them unverified", async () => {
+      const { service, looked } = await big();
+      const read = await service.getAgentAppBots(admin(), AGENT);
+      expect(looked).toEqual([]);
+      expect(read.truncated).toBe(true);
+      const allowed = read.items.filter((item) => item.allowed);
+      expect(allowed).toHaveLength(4679);
+      expect(allowed[0]).toEqual({
+        user_id: "U0SAVED0",
+        name: null,
+        state: "unverified",
+        allowed: true,
+      });
+    });
+
+    test("a web save down to 10 asks users.info 0 times", async () => {
+      const { service, looked } = await big();
+      const ten = saved.slice(0, 10);
+      const result = await service.putAgentAppBots(admin(), AGENT, {
+        allowed_user_ids: ten,
+      });
+      expect(looked).toEqual([]);
+      expect(
+        result.items.filter((item) => item.allowed).map((i) => i.user_id),
+      ).toEqual(ten);
+      const listed = await service.listAgentAppBotsAsOperator(WORKSPACE, AGENT);
+      expect(listed.items.filter((item) => item.allowed)).toHaveLength(10);
+    });
+
+    test("a web save adding one new bot asks users.info 1 time", async () => {
+      const { service, looked } = await big();
+      const result = await service.putAgentAppBots(admin(), AGENT, {
+        allowed_user_ids: [...saved, "U0NEW"],
+      });
+      expect(looked).toEqual(["U0NEW"]);
+      expect(result.items.filter((item) => item.allowed)).toHaveLength(4680);
+    });
+
+    test("the operator's allow asks users.info only for the new bot, and its disallow asks Slack nothing", async () => {
+      const { service, looked, reads } = await big();
+      const again = await service.changeAgentAppBotAsOperator(
+        WORKSPACE,
+        AGENT,
+        { action: "allow", botUserId: "U0SAVED7" },
+      );
+      expect(again.changed).toBe(false);
+      expect(reads).toEqual([]);
+      expect(looked).toEqual([]);
+      const added = await service.changeAgentAppBotAsOperator(
+        WORKSPACE,
+        AGENT,
+        { action: "allow", botUserId: "U0NEW" },
+      );
+      expect(added.added).toEqual(["U0NEW"]);
+      expect(looked).toEqual(["U0NEW"]);
+      reads.length = 0;
+      looked.length = 0;
+      const removed = await service.changeAgentAppBotAsOperator(
+        WORKSPACE,
+        AGENT,
+        { action: "disallow", botUserId: "U0SAVED7" },
+      );
+      expect(removed).toMatchObject({ changed: true, removed: ["U0SAVED7"] });
+      expect(reads).toEqual([]);
+      expect(looked).toEqual([]);
+    });
+
+    test("a web save down to 10 saves while Slack limits, and the list comes back unverified", async () => {
+      const { service, fail, apps } = await big();
+      fail(new SlackRateLimitedError("users.list", 30));
+      const ten = saved.slice(0, 10);
+      const result = await service.putAgentAppBots(admin(), AGENT, {
+        allowed_user_ids: ten,
+      });
+      expect(result.truncated).toBe(true);
+      expect(result.items).toHaveLength(10);
+      expect(result.items[0]).toEqual({
+        user_id: "U0SAVED0",
+        name: null,
+        state: "unverified",
+        allowed: true,
+      });
+      expect(
+        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
+      ).toEqual(ten);
+    });
+
+    test("a new bot Slack limits the check of is a wait and saves nothing", async () => {
+      const { service, failLookup, looked, apps } = await big();
+      failLookup(new SlackRateLimitedError("users.info", 30));
+      await expect(
+        service.putAgentAppBots(admin(), AGENT, {
+          allowed_user_ids: ["U0NEW"],
+        }),
+      ).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+        retry: { afterSeconds: 30 },
+      });
+      expect(looked).toEqual(["U0NEW"]);
+      expect(
+        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
+      ).toEqual(saved);
+    });
   });
 
   test("21 bots save at once from the web", async () => {
