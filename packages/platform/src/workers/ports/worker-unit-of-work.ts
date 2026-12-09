@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   MemoryAccess,
   ModelCutCause,
@@ -183,12 +184,7 @@ export type ClaimInput = {
   renamedExtensionPlugins?: true;
 };
 
-export type EgressPurpose =
-  | "provider"
-  | "repository"
-  | "object_store"
-  | "mcp"
-  | "packages";
+export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
 
 export type EgressIssue = {
   providerHash: Uint8Array;
